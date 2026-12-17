@@ -73,6 +73,8 @@ namespace chim {
         bool readingPassage = false;
         // A sung performance must have real audio and stops when the scene becomes unsafe.
         bool bardSong = false;
+        // The performer's introduction to a song. Like the song, it replaces the bard's vanilla scene.
+        bool bardPerformance = false;
         std::function<bool()> journalCurrent;
         std::function<bool()> journalActorsCurrent;
         // A companion comment keeps an independent encounter witness for audio or text delivery.

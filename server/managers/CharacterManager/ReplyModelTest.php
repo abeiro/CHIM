@@ -71,7 +71,7 @@ final class ReplyModelTest implements HttpTransportInterface
             $config->isOn(ConfigManager::SCENE_CLASSIFIER_ENABLED) ? null : 'Scene classification is off.');
         $turns = $config->isOn('conversations.enabled') && $config->get('conversations.next_speaker') === 'jev';
         $add('Next speaker', $config->decisionConnectorId(ConfigManager::TURN_CONNECTOR), true,
-            $turns ? null : 'Jev speaker selection is off.');
+            $turns ? null : 'Decision speaker selection is off.');
         $add('Lore', $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID), true,
             $config->isOn(ConfigManager::OGHMA_ENABLED) ? null : 'Oghma is off.');
 

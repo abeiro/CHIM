@@ -72,6 +72,7 @@ The methods notify-server lets through are listed in `RPC_METHODS` in
 | `schedule.task.apply` | `playthrough_id`, `session_id`, `operation_token`, `actor`, `target`, `mode` (`travel` or `stay`), `until_gamets` (null for travel; for stay an integer after the clock's gamets and at most 20000000 ahead) | the game's result, only while the clock's witness is still the newest game |
 | `schedule.task.status` | `playthrough_id`, `session_id`, `operation_token` | the game's result, for that same witness |
 | `schedule.task.release` | `playthrough_id`, `session_id`, `operation_token` | the game's result, for that same witness |
+| `schedule.task.arrive` | `playthrough_id`, `session_id`, `operation_token` | the game's result, for that same witness; an older game answers `unknown_method` |
 | `bgl.encounter.observe` | `playthrough_id`, `session_id`, `request_id`, `actors` (1 to 6 of `{plugin, refid}`) | the same scope, `gamets`, and one actor record each; see "Background Life encounters and courier" |
 | `bgl.encounter.apply` | `playthrough_id`, `session_id`, `operation_id`, `actor` (`plugin`, `refid`), `outcome` | the same scope and operation, `actor`, `intended_outcome`, `applied_outcome`, `status` |
 | `bgl.encounter.loot` | `playthrough_id`, `session_id`, `operation_id`, `source`, `recipient`, `item` (`plugin`, `baseid`), `count` | the same scope and operation, the same actors and item, `status`, `requested_count`, `applied_count`, `source_count`, `recipient_count` |

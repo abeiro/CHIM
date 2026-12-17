@@ -497,6 +497,40 @@ class NpcDAO
     }
 
     /**
+     * Merges $state into extended_data.state and, when given, replaces extended_data.inventory, in one UPDATE.
+     *
+     * Keys of the stored state that $state does not name stay as they are, and
+     * other extended_data keys are not touched, so other writers keep their changes.
+     *
+     * @param array<string, mixed> $state
+     * @param array<string, mixed>|null $inventory
+     */
+    public static function storeGameState(int $characterId, array $state, ?array $inventory): void
+    {
+        $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION;
+        $base = "CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END";
+        $parts = [$base];
+        $params = ['characterId' => $characterId];
+        if ($state !== []) {
+            $key = NpcDataKeys::EXTENDED_STATE;
+            $parts[] = "jsonb_build_object('{$key}', (CASE WHEN jsonb_typeof(extended_data -> '{$key}') = 'object' "
+                . "THEN extended_data -> '{$key}' ELSE '{}'::jsonb END) || CAST(:state AS jsonb))";
+            $params['state'] = json_encode($state, $flags);
+        }
+        if ($inventory !== null) {
+            $parts[] = "jsonb_build_object('" . NpcDataKeys::EXTENDED_INVENTORY . "', CAST(:inventory AS jsonb))";
+            $params['inventory'] = json_encode($inventory, $flags);
+        }
+        if (count($parts) === 1) {
+            return;
+        }
+        self::getInstance()->entityManager->getConnection()->executeStatement(
+            'UPDATE core_npc SET extended_data = ' . implode(' || ', $parts) . ' WHERE character_id = :characterId',
+            $params
+        );
+    }
+
+    /**
      * Returns the race stored for an NPC's actor at registration.
      *
      * The lowest plugin and refid is used when the NPC has several actors.

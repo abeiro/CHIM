@@ -137,7 +137,7 @@
     }
     // Supplied text CHIM wrote itself (ItemVision) is labelled Generated, with where it came from, so it never reads as
     // the shipped catalog. An override keeps the usual badge.
-    const GENERATED = {picture: ['from a picture', 'Described by the vision model from a picture of the item'], game_text: ['from game text', 'The game\'s own description of the item']};
+    const GENERATED = {picture: ['from a picture', 'Described by the vision model from a picture of the item, followed by the game\'s own text when it has some'], game_text: ['from game text', 'The game\'s own description of the item']};
     function sourceHtml(item) {
         const generated = item.source === 'stock' ? GENERATED[item.supplied_origin] : null;
         if (!generated) return sources.badgeHtml(item.source, item.replaces_stock ? 'replaces stock' : '');

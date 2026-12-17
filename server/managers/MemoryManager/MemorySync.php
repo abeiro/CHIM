@@ -41,7 +41,7 @@ final class MemorySync
         MemorySourcesWorker::NAME => 'Diaries and letters to copy',
         IndividualMemoryWorker::NAME => 'Individual memory banks',
         MemoryEmbeddingWorker::NAME => 'Memories to embed',
-        MiddleTermMemoryWorker::NAME => 'NPC digests',
+        MiddleTermMemoryWorker::NAME => 'Recollections',
     ];
 
     public function __construct(private readonly WorkerWake $wake = new WorkerWake())

@@ -91,7 +91,7 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | POST | `/edit/memory-edits/{playthrough_id}/undo/{audit_id}` | Puts back one memory change (`{}`); 409 `conflict` or `undone`. |
 | GET | `/edit/memory-edits/{playthrough_id}/history` | Pages the memory changes (`limit`, `offset`). |
 | GET, POST | `/edit/memory-edits/{playthrough_id}/sync` | GET: each memory worker's pending count and the supervisor state. POST `{}`: wakes the memory workers now (`MemorySync`). Active playthrough only (409 `not_active`). |
-| POST | `/edit/memory-edits/{playthrough_id}/digests/{character_id}/rebuild` | Removes every digest of that NPC at `expected_gamets` (the latest key) and wakes the middle-term worker. |
+| POST | `/edit/memory-edits/{playthrough_id}/digests/{character_id}/rebuild` | Removes every digest of that NPC at `expected_gamets` (the latest key) and wakes the Recollections (internally middle-term) worker. |
 | GET, PUT, POST | `/edit/interact-compositions[/{composition_id}[/reset]\|/batch]` | Stock chim Interact recipes, local and same-origin only (`X-Chim-Request: interact-compositions`). `{composition_id}` is one segment, such as `chim:mend`. |
 
 NPC history reads advertise `capabilities: {inject: true, remove: true}`.
@@ -645,7 +645,7 @@ that Save fail with 409 before any fields are written. A successful guarded
 Save returns the new `profile_hash` alongside `item`.
 
 `POST /edit/npc/{character_id}/profile-revisions/evolution-report` asks the
-middle-term connector for a plain-text report of how this NPC's saved
+Recollections connector for a plain-text report of how this NPC's saved
 biography and personality changed. `{character_id}` is the same canonical NPC
 ID as the list: digits, no sign and no leading zero, from 1 to 2147483647.
 The body is exactly `{}`. There is no query string. The request must come
@@ -667,7 +667,7 @@ Fewer than two remaining pairs answers `409` with `reason`
 `insufficient_versions` and does not call a provider. The connector is only
 `memory.middle_term.llm_connector_id`. Zero, a missing connector row, or a
 connector that cannot be built answers `409` with `reason` `no_connector`
-and the message `The middle-term connector is not set, or it cannot be used.
+and the message `The Recollections connector is not set, or it cannot be used.
 No other connector is asked.` Characters & World and the default background
 model are not substitutes. A known NPC with fewer than two pairs is
 `insufficient_versions` even when the connector is unset.
@@ -1404,7 +1404,11 @@ routes, document fields, caps, conflict behavior and remaining integration work.
 
 `POST /npc/{id}/biography/generate` with body `{}` writes a first biography
 (core, background, personality, occupation, speech style) for an NPC with no
-biography text and no matching template, and returns them as `item`. Manual
+biography text and no matching template, and returns them as `item`. The body
+may instead be `{"instructions": "..."}`: the author's custom instructions, at
+most 1000 characters after trimming (blank means none), added to the prompt
+under "Additional instructions from the user". They steer the content only and
+are not stored. Any other key or type is `400`. Manual
 NPC edits leave the biography lock as set unless they explicitly change
 `lock_profile`. Generation never replaces text: refusals are `409 {error, reason}` with reason
 `no_connector`, `profile_locked`, `no_actor`,
@@ -1665,7 +1669,7 @@ A stale or missing witness does not rewrite the array. The active playthrough,
 scope and lock order are unchanged. The worker's cursor still reads object
 keys only, so an array left as stored is not coverage for that cursor.
 
-Key `0` is a normal numeric summary key. The middle-term worker's cursor is
+Key `0` is a normal numeric summary key. The Recollections worker's cursor is
 the maximum numeric key in the object, including `0` and including a non-text
 value at that key. A stored `0` is coverage through game time 0, so the next
 summary waits for the usual new-memory count and reads memories after 0. These
@@ -1728,9 +1732,12 @@ merge omitted name, description and tags fields with the saved values.
 `GET /item-descriptions` also takes `source` (empty, `stock` for keys without an override, `custom` for overrides
 stored from an upload, `manual` for overrides typed in the editor), and each item has `source` and `replaces_stock`.
 Each item also has `supplied_origin`: `picture` or `game_text` when the supplied text was written by CHIM itself
-(VisionManager README, "Item descriptions"), else null. Supplied rows with no text (a picture that gave none) are
-never listed or read.
-Overrides record their origin in `core_item_description_custom.origin` (`manual` or `import`).
+(VisionManager README, "Item descriptions"), else null. That text is stored in `core_item_description_custom` with
+`origin` `picture` or `game`, but is listed and read as the supplied layer, never as an override: `source` stays
+`stock`, `custom` is null and `revision` null. Saving such an item replaces CHIM's row with a `manual` one. Rows with
+no text (a picture that gave none) are never listed or read.
+Overrides record their origin in `core_item_description_custom.origin` (`manual` or `import`). Exports, imports,
+the import review digest and Reset cover only these authored rows.
 `GET /item-descriptions` pages combined supplied/authored keys. Options: `q`
 (literal case-insensitive plugin/baseid/display-name/description/tag search, up to 128 characters),
 `letter` (empty or A–Z), `scope` (`all` or `custom`), `limit` (1–200, default 50),

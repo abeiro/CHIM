@@ -184,7 +184,7 @@ drops changes made after it that were never saved.
 
 Long-term memories (`core_memory`) record the `gamets` they belong to and
 are deleted after T on load, and after the point of a save, together with the
-context events. The middle-term memory lives in `core_npc.extended_data`, so it
+context events. The Recollections (internally middle-term) summary lives in `core_npc.extended_data`, so it
 is copied and restored with that playthrough's runtime. Switching away parks
 it and switching back returns the copy for the playthrough now active. See
 `../../workers/README.md`. Other memory sources, when added, must record

@@ -2795,7 +2795,9 @@ namespace chim {
             }
             return;
         }
-        if (!isPlayerLine && payload->value("check_player_turn", false)) {
+        // A performance is not dropped when the player's turn times out while it waits; a newer player line or a
+        // cancel still drops it with the other queued replies.
+        if (!isPlayerLine && payload->value("check_player_turn", false) && !line->bardSong && !line->bardPerformance) {
             line->beforePresentation = playerTurnCheck(line->chainId);
         }
         std::size_t turnChannel = 0;
@@ -3182,6 +3184,7 @@ namespace chim {
         line.listenerId = formId(listenerRid);
         line.audioPath = audioFile(*result);
         line.bardSong = result->value("bard_song", nlohmann::json(false)) == true;
+        line.bardPerformance = result->value("bard_performance", nlohmann::json(false)) == true;
         // Legacy wire name identifies book passages; it no longer makes audio mandatory.
         line.readingPassage = result->value("requires_audio", nlohmann::json(false)) == true;
         setMood(line, speech);

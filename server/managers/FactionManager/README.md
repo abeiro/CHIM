@@ -71,7 +71,7 @@ to the game's name.
 
 | Visibility | The member is told | NPCs nearby are told |
 |---|---|---|
-| public | yes | yes, with `context.include.nearby_actor_factions` on |
+| public | yes | yes, unless the NPC leaves `nearby_actors.factions` out |
 | secret | yes, marked secret | never |
 | hidden | no | never |
 
@@ -83,11 +83,12 @@ werewolves, cults and the like) are secret; every other named faction is public.
 ## Prompts
 
 - The answering NPC's own factions are the `<groups>` block of its character
-  section, on every turn, while `context.include.listener_factions` is on.
-  `character.groups` leaves the block out. A trader whose vendor faction has no
+  section, on every turn. `character.groups` in the NPC's Prompt sections list
+  leaves the block out. A trader whose vendor faction has no
   showable name is still told it trades.
 - Nearby NPCs' public factions follow their rows in `<nearby_actors>` while the
-  answering NPC's `context.include.nearby_actor_factions` is on (default off).
+  answering NPC's Prompt sections list keeps `nearby_actors.factions` (left out
+  by default).
   The game's per-line sample of six base-game groups is merged into the same
   rows and obeys the same visibility.
 - The live guild rank reading (`faction-awareness.md` in CharacterManager) is

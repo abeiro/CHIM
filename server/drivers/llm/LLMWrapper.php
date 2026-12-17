@@ -134,7 +134,7 @@ final class LLMWrapper
     {
         $parts = parse_url(trim((string) $connector->getUrl()));
         if (!self::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : [])) {
-            self::rejectConfiguration('The selected connector is not a Jev decision connector.');
+            self::rejectConfiguration('The selected connector is not a decision connector.');
         }
         $settings = self::buildSettings($connector);
 

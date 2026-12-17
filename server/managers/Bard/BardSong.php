@@ -219,8 +219,10 @@ final class BardSong {
                 ['role' => 'user', 'content' => json_encode(['performer' => $name, 'topic' => $topic, 'introduction' => mb_substr($introduction, 0, 500)], JSON_THROW_ON_ERROR)],
             ],
             stream: false,
-            connectTimeout: 5.0, readTimeout: 30.0, totalTimeout: 40.0, maxResponseBytes: 32768,
-            cancelWhen: $cancelled, meta: ['purpose' => 'bard_song', 'request_id' => $requestId, 'omit_payload_logs' => true]
+            // No token limit: a reasoning model can spend the connector's whole max_tokens before it writes the verse.
+            connectTimeout: 5.0, readTimeout: 90.0, totalTimeout: 120.0,
+            cancelWhen: $cancelled, options: ['max_tokens' => null],
+            meta: ['purpose' => 'bard_song', 'request_id' => $requestId, 'omit_payload_logs' => true]
         );
         $answer = LLMWrapper::forDialogue($connectorId)->run($request, static fn (StreamResult $update): bool => !$cancelled());
         $text = trim($answer?->content ?? '');

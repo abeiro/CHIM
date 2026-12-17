@@ -229,7 +229,7 @@
         el('p', {className: 'meta-line', text: 'Relationship changes CHIM learned from dialogue on the current save timeline.'}),
         // The retention setting decides whether loading an older save returns to that save's history.
         el('p', {className: 'meta-line'}, 'Loading an older save shows the history up to that save, unless ',
-            el('a', {href: root.dataset.uiBase + '/configuration?tab=settings&settings_tab=ai-memory', text: 'Never clear relationship data'}),
+            el('a', {href: root.dataset.uiBase + '/configuration?tab=settings&settings_tab=context-knowledge', text: 'Never clear relationship data'}),
             ' keeps the newer changes.'),
         el('div', {className: 'control-toolbar'}, filterForm, el('div', {className: 'btn-row'}, refresh)),
         status,

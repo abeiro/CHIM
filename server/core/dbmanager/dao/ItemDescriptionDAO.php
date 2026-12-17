@@ -1,12 +1,14 @@
 <?php
 
 /**
- * Reads and writes supplied item descriptions (core_item_description), and reads one together with its authored override.
+ * Reads and writes supplied item descriptions (core_item_description), and reads one together with its custom row.
  *
- * Besides the catalog import, the rows of a key no catalog covers can come
- * from the game's own text or from a picture of the item (see
- * ItemDescription::GAME_TEXT_VERSION and PICTURE_VERSION). They never
- * replace a row that has text.
+ * Only the catalog import writes the supplied table. The text CHIM generates
+ * for a key the catalog does not describe, the game's own text or a picture of
+ * the item, goes to core_item_description_custom with origin game or picture
+ * (ItemDescriptionCustom::ORIGIN_GAME_TEXT, ORIGIN_PICTURE). Generated rows
+ * never replace an authored row or a row with text, and a catalog import that
+ * describes the key removes them.
  *
  * Plain SQL through DBAL is used, so an import never flushes other pending
  * entity changes. The prompt reads the supplied and the authored row of one
@@ -168,7 +170,9 @@ final class ItemDescriptionDAO
     {
         $rows = $db->fetchAllAssociative(<<<'SQL'
             WITH described AS (
-                SELECT plugin, baseid, 0 AS priority FROM core_item_description_custom
+                -- Authored rows (manual, import) come first; generated rows count only with text, like supplied ones.
+                SELECT plugin, baseid, CASE WHEN origin IN ('game', 'picture') THEN 1 ELSE 0 END AS priority
+                FROM core_item_description_custom WHERE origin NOT IN ('game', 'picture') OR description <> ''
                 UNION ALL
                 SELECT plugin, baseid, 1 FROM core_item_description WHERE description <> ''
             ), checked AS (
@@ -216,7 +220,7 @@ final class ItemDescriptionDAO
             JOIN core_item_description_custom c
                 ON c.plugin = CASE WHEN strpos(id, ':') > 0 THEN split_part(id, ':', 1) ELSE 'skyrim.esm' END
                 AND c.baseid = '00' || right(id, 6)
-            WHERE c.tags <> '' OR trim(c.name) <> ''
+            WHERE (c.tags <> '' OR trim(c.name) <> '') AND c.origin NOT IN ('game', 'picture')
             SQL, [json_encode(array_values($ids), JSON_THROW_ON_ERROR)]);
     }
 
@@ -296,88 +300,145 @@ final class ItemDescriptionDAO
     }
 
     /**
-     * Stores the game's own text for a key that has no row yet, or replaces a blank picture claim of it.
+     * Stores the game's own text for a key that has no custom row yet, or replaces a blank picture claim of it.
      *
-     * Written rows carry catalog_version $gameVersion. Any row with text,
-     * from the catalog, the game or a picture, is never touched, so the first
-     * text kept for a key stays until a catalog import or an author replaces it.
+     * The row is written to core_item_description_custom with origin
+     * $gameOrigin. A row with text (the game's or a picture's) and an authored
+     * row are never touched, so the first text kept for a key stays until an
+     * author replaces it or a catalog import describes the key.
      */
-    public static function saveGameText(array $row, string $pictureVersion, string $gameVersion, DateTimeImmutable $now): bool
+    public static function saveGameText(string $plugin, string $baseid, string $name, string $description, string $pictureOrigin, string $gameOrigin, DateTimeImmutable $now): bool
     {
         return self::getInstance()->connection()->executeStatement(
-            'INSERT INTO core_item_description (plugin, baseid, reported_plugin, name, description, row_sha256, catalog_version, created_at, updated_at) '
-            . 'VALUES (:plugin, :baseid, :reported_plugin, :name, :description, :row_sha256, :game, :now, :now) '
-            . 'ON CONFLICT (plugin, baseid) DO UPDATE SET reported_plugin = EXCLUDED.reported_plugin, name = EXCLUDED.name, '
-            . 'description = EXCLUDED.description, row_sha256 = EXCLUDED.row_sha256, catalog_version = EXCLUDED.catalog_version, '
+            'INSERT INTO core_item_description_custom (plugin, baseid, name, description, origin, created_at, updated_at) '
+            . 'VALUES (:plugin, :baseid, :name, :description, :game, :now, :now) '
+            . 'ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, origin = EXCLUDED.origin, '
             . 'created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at '
-            . "WHERE core_item_description.description = '' AND core_item_description.catalog_version = :picture",
-            $row + ['game' => $gameVersion, 'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT)]
+            . "WHERE core_item_description_custom.description = '' AND core_item_description_custom.origin = :picture",
+            ['plugin' => $plugin, 'baseid' => $baseid, 'name' => $name, 'description' => $description, 'game' => $gameOrigin,
+                'picture' => $pictureOrigin, 'now' => $now->format(self::TIME_FORMAT)]
         ) > 0;
     }
 
     /**
-     * Claims a key for one picture description: a blank row is written, or a blank claim older than $retryBefore is renewed.
+     * Returns what ItemVision needs to know about one key: the authored row, the catalog text, and the generated text with its origin.
      *
-     * The claim is the attempt: created_at and updated_at are both set to its
-     * time, so countWrittenSince() counts it once whether or not a picture ever
-     * arrives. False when the key has any other row or a newer claim.
+     * authored is true for a custom row that is not generated (manual or
+     * import), with or without a description. catalog is the supplied text.
+     * description and version are the generated custom row (origin $gameOrigin
+     * or $pictureOrigin). unspent is true for a generated row whose updated_at
+     * still equals its created_at, which for a picture claim means its picture
+     * has not arrived.
+     *
+     * @return array{authored: bool, catalog: ?string, description: ?string, version: ?string, unspent: bool}
      */
-    public static function claimForPicture(array $row, string $pictureVersion, DateTimeImmutable $now, DateTimeImmutable $retryBefore): bool
+    public static function findForVision(string $plugin, string $baseid, string $gameOrigin, string $pictureOrigin): array
+    {
+        $row = self::getInstance()->connection()->fetchAssociative(
+            'SELECT c.origin, c.description AS custom_text, f.description AS catalog, '
+            . 'COALESCE(c.updated_at = c.created_at, FALSE) AS unspent FROM (SELECT 1 AS one) k '
+            . 'LEFT JOIN core_item_description f ON f.plugin = :plugin AND f.baseid = :baseid '
+            . 'LEFT JOIN core_item_description_custom c ON c.plugin = :plugin AND c.baseid = :baseid',
+            ['plugin' => $plugin, 'baseid' => $baseid]
+        );
+        $origin = is_array($row) && $row['origin'] !== null ? (string) $row['origin'] : null;
+        $generated = $origin === $gameOrigin || $origin === $pictureOrigin;
+        $text = is_array($row) && $row['custom_text'] !== null ? (string) $row['custom_text'] : null;
+
+        return [
+            'authored' => $origin !== null && !$generated,
+            'catalog' => is_array($row) && $row['catalog'] !== null ? (string) $row['catalog'] : null,
+            'description' => $generated ? $text : null,
+            'version' => $generated ? $origin : null,
+            'unspent' => $generated && in_array($row['unspent'], [true, 1, 't'], true),
+        ];
+    }
+
+    /**
+     * Claims a key for one picture description.
+     *
+     * Claimable are a key with no custom row (a blank claim row is written), a
+     * row holding only the game's text (it becomes a claim that keeps the text,
+     * so readers still show it), and a claim older than $retryBefore that is
+     * blank or whose picture never arrived. The claim is the attempt: created_at
+     * and updated_at are both set to its time, so countWrittenSince() counts it
+     * once whether or not a picture ever arrives. False for any other row: an
+     * authored row, a finished picture, or a newer claim.
+     */
+    public static function claimForPicture(string $plugin, string $baseid, string $name, string $pictureOrigin, string $gameOrigin, DateTimeImmutable $now, DateTimeImmutable $retryBefore): bool
     {
         return self::getInstance()->connection()->executeStatement(
-            'INSERT INTO core_item_description (plugin, baseid, reported_plugin, name, description, row_sha256, catalog_version, created_at, updated_at) '
-            . "VALUES (:plugin, :baseid, :reported_plugin, :name, '', :row_sha256, :picture, :now, :now) "
-            . 'ON CONFLICT (plugin, baseid) DO UPDATE SET reported_plugin = EXCLUDED.reported_plugin, name = EXCLUDED.name, '
-            . 'row_sha256 = EXCLUDED.row_sha256, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at '
-            . "WHERE core_item_description.description = '' AND core_item_description.catalog_version = :picture "
-            . 'AND core_item_description.updated_at < :retry_before',
-            $row + ['picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT), 'retry_before' => $retryBefore->format(self::TIME_FORMAT)]
+            'INSERT INTO core_item_description_custom (plugin, baseid, name, description, origin, created_at, updated_at) '
+            . "VALUES (:plugin, :baseid, :name, '', :picture, :now, :now) "
+            . 'ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name, '
+            . 'origin = EXCLUDED.origin, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at '
+            . "WHERE (core_item_description_custom.origin = :game AND core_item_description_custom.description <> '') "
+            . 'OR (core_item_description_custom.origin = :picture AND core_item_description_custom.updated_at < :retry_before '
+            . "AND (core_item_description_custom.description = '' OR core_item_description_custom.updated_at = core_item_description_custom.created_at))",
+            ['plugin' => $plugin, 'baseid' => $baseid, 'name' => $name, 'picture' => $pictureOrigin, 'game' => $gameOrigin,
+                'now' => $now->format(self::TIME_FORMAT), 'retry_before' => $retryBefore->format(self::TIME_FORMAT)]
         ) > 0;
     }
 
     /**
-     * Spends a fresh claim once, right before its picture goes to the provider, and returns the item's name and plugin.
+     * Spends a fresh claim once, when its picture arrives, and returns the item's name and the text the claim holds.
      *
-     * An unspent claim has updated_at equal to created_at; spending moves
-     * updated_at on, so a second picture for the same claim gets null and no
-     * second provider call. A claim made before $claimedAfter has expired.
+     * The text is blank, or the game's own text the claim kept. An unspent
+     * claim has updated_at equal to created_at; spending moves updated_at on, so
+     * a second picture for the same claim gets null and is never queued. A claim
+     * made before $claimedAfter has expired.
      *
-     * @return array{name: string, reported_plugin: string}|null
+     * @return array{name: string, description: string}|null
      */
-    public static function spendPictureClaim(string $plugin, string $baseid, string $pictureVersion, DateTimeImmutable $now, DateTimeImmutable $claimedAfter): ?array
+    public static function spendPictureClaim(string $plugin, string $baseid, string $pictureOrigin, DateTimeImmutable $now, DateTimeImmutable $claimedAfter): ?array
     {
         $claim = self::getInstance()->connection()->fetchAssociative(
-            'UPDATE core_item_description SET updated_at = :now '
-            . "WHERE plugin = :plugin AND baseid = :baseid AND description = '' AND catalog_version = :picture "
-            . 'AND updated_at = created_at AND created_at > :claimed_after RETURNING name, reported_plugin',
-            ['plugin' => $plugin, 'baseid' => $baseid, 'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT),
+            // Always later than the claim, even when the clock did not move or went back.
+            "UPDATE core_item_description_custom SET updated_at = GREATEST(CAST(:now AS TIMESTAMPTZ), created_at + INTERVAL '1 microsecond') "
+            . 'WHERE plugin = :plugin AND baseid = :baseid AND origin = :picture '
+            . 'AND updated_at = created_at AND created_at > :claimed_after RETURNING name, description',
+            ['plugin' => $plugin, 'baseid' => $baseid, 'picture' => $pictureOrigin, 'now' => $now->format(self::TIME_FORMAT),
                 'claimed_after' => $claimedAfter->format(self::TIME_FORMAT)]
         );
 
-        return is_array($claim) ? ['name' => (string) $claim['name'], 'reported_plugin' => (string) $claim['reported_plugin']] : null;
+        return is_array($claim) ? ['name' => (string) $claim['name'], 'description' => (string) $claim['description']] : null;
     }
 
     /**
-     * Writes the text a picture gave into its still blank claim; false when the claim was replaced meanwhile.
+     * Writes the text a picture gave into its claim while the claim still holds $before; false when it changed meanwhile.
      */
-    public static function savePictureText(string $plugin, string $baseid, string $description, string $rowSha256, string $pictureVersion, DateTimeImmutable $now): bool
+    public static function savePictureText(string $plugin, string $baseid, string $description, string $before, string $pictureOrigin, DateTimeImmutable $now): bool
     {
         return self::getInstance()->connection()->executeStatement(
-            'UPDATE core_item_description SET description = :description, row_sha256 = :row_sha256, updated_at = :now '
-            . "WHERE plugin = :plugin AND baseid = :baseid AND description = '' AND catalog_version = :picture",
-            ['plugin' => $plugin, 'baseid' => $baseid, 'description' => $description, 'row_sha256' => $rowSha256,
-                'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT)]
+            'UPDATE core_item_description_custom SET description = :description, updated_at = :now '
+            . 'WHERE plugin = :plugin AND baseid = :baseid AND description = :before AND origin = :picture',
+            ['plugin' => $plugin, 'baseid' => $baseid, 'description' => $description, 'before' => $before,
+                'picture' => $pictureOrigin, 'now' => $now->format(self::TIME_FORMAT)]
         ) > 0;
     }
 
     /**
-     * Counts the rows of one generated catalog version written or claimed since $since, for the hourly limits.
+     * Counts the generated custom rows of one origin written or claimed since $since, for the hourly limits.
      */
-    public static function countWrittenSince(string $catalogVersion, DateTimeImmutable $since): int
+    public static function countWrittenSince(string $origin, DateTimeImmutable $since): int
     {
         return (int) self::getInstance()->connection()->fetchOne(
-            'SELECT COUNT(*) FROM core_item_description WHERE catalog_version = :version AND created_at >= :since',
-            ['version' => $catalogVersion, 'since' => $since->format(self::TIME_FORMAT)]
+            'SELECT COUNT(*) FROM core_item_description_custom WHERE origin = :origin AND created_at >= :since',
+            ['origin' => $origin, 'since' => $since->format(self::TIME_FORMAT)]
+        );
+    }
+
+    /**
+     * Removes the generated custom rows of keys the catalog now describes, so its text shows; authored rows stay.
+     *
+     * Called inside inImportTransaction() after the package rows are written.
+     */
+    public static function removeGeneratedCovered(string $gameOrigin, string $pictureOrigin): int
+    {
+        return self::getInstance()->connection()->executeStatement(
+            'DELETE FROM core_item_description_custom WHERE origin IN (:game, :picture) AND EXISTS (SELECT 1 FROM core_item_description f '
+            . "WHERE f.plugin = core_item_description_custom.plugin AND f.baseid = core_item_description_custom.baseid AND f.description <> '')",
+            ['game' => $gameOrigin, 'picture' => $pictureOrigin]
         );
     }
 

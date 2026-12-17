@@ -414,7 +414,10 @@ window.ChimSettings = (() => {
         }
     };
     // Tab keys stay as they were so saved links, bookmarks and other pages' links keep working; only the labels changed.
-    const categories = {'global-connectors':'Models','voice':'Voice','prompt-rechat':'Conversations','context-knowledge':'Knowledge','ai-memory':'Memory','world':'World','lore':'Lore'};
+    // Voice, Memory and Lore were merged into Conversations, Context & Memory and World & Lore; ui/public/index.php
+    // redirects their old links and `placement` below still names them, mapped by mergedCategories.
+    const categories = {'global-connectors':'Models','prompt-rechat':'Conversations','context-knowledge':'Context & Memory','world':'World & Lore'};
+    const mergedCategories = {'voice':'prompt-rechat','ai-memory':'context-knowledge','lore':'world'};
     // The Global page also has Common first: the starred settings, which profiles do not have.
     const globalCategories = {'common':'Common',...categories};
     // Where each setting is shown: [Settings tab, group card]. Which model does a job lives in Models; whether a feature runs,
@@ -423,8 +426,8 @@ window.ChimSettings = (() => {
     const placement = {
         'player.auto_chat':['player','Global voice defaults'],
         'player.respeech':['player','Global voice defaults'],
-        'player.respeech_stage_directions':['prompt-rechat','Inline narration'],
-        'player.input_asterisks':['prompt-rechat','Inline narration'],
+        'player.respeech_stage_directions':['prompt-rechat','Your speech'],
+        'player.input_asterisks':['prompt-rechat','Your speech'],
         'player.tts':['player','Global voice defaults'],
         'player.tts_connector_id':['player','Global voice defaults'],
         'player.voice_id':['player','Global voice defaults'],
@@ -436,10 +439,10 @@ window.ChimSettings = (() => {
         'player.menu_voice_cold_wait_ms':['player','Global voice defaults'],
         'dialogue.reply_language':['prompt-rechat','How NPCs reply'],
         'dialogue.reply_language_from_voice':['prompt-rechat','How NPCs reply'],
-        'dialogue.roleplay_guidance':['prompt-rechat','How NPCs reply'],
+        'dialogue.roleplay_guidance':['context-knowledge','Reply instructions'],
         'dialogue.private_thoughts.enabled':['prompt-rechat','How NPCs reply'],
-        'dialogue.compact_prompt_info':['prompt-rechat','Dialogue'],
-        'dialogue.emotions':['prompt-rechat','How NPCs reply'],
+        'dialogue.compact_prompt_info':['context-knowledge','Reply instructions'],
+        'dialogue.emotions':['context-knowledge','Reply instructions'],
         'dialogue.inline_narration.mode':['prompt-rechat','Inline narration'],
         'dialogue.inline_narration.strip_npc_marks':['prompt-rechat','Inline narration'],
         'dialogue.inline_narration.preserve_in_context':['context-knowledge','Conversation history'],
@@ -461,7 +464,7 @@ window.ChimSettings = (() => {
         'conversations.sneaking':['prompt-rechat','NPC conversations'],
         'conversations.combat':['prompt-rechat','NPC conversations'],
         'dialogue.rechat.strict_reply':['prompt-rechat','NPC conversations'],
-        'conversations.connector_id':['prompt-rechat','NPC conversations'],
+        'conversations.connector_id':['global-connectors','Decisions'],
         'dialogue.rechat.allow_actions':['prompt-rechat','NPC conversations'],
         'dialogue.companion_comments.enabled':['prompt-rechat','Unprompted speech'],
         'dialogue.companion_comments.chance':['prompt-rechat','Unprompted speech'],
@@ -480,7 +483,7 @@ window.ChimSettings = (() => {
         'quest.npc_comments.enabled':['prompt-rechat','Unprompted speech'],
         'quest.npc_comments.chance':['prompt-rechat','Unprompted speech'],
         'quest.npc_comments.cooldown_minutes':['prompt-rechat','Unprompted speech'],
-        'actions.use_soulgaze.authorized':['prompt-rechat','Actions'],
+        'actions.use_soulgaze.authorized':['world','Soulgaze gallery'],
         'llm.conversation_mode':['global-connectors','Chat models'],
         'dialogue.connector.rotate':['global-connectors','Chat models'],
         'llm.background.default_connector_id':['global-connectors','Task connectors'],
@@ -500,7 +503,7 @@ window.ChimSettings = (() => {
         'llm.character_connector_id':['global-connectors','Task connectors'],
         'llm.player_respeech_connector_id':['global-connectors','Task connectors'],
         'llm.player_auto_chat_connector_id':['global-connectors','Task connectors'],
-        'music.connector_id':['voice','Music'],
+        'music.connector_id':['global-connectors','Other connectors'],
         'oghma.routing_connector_id':['global-connectors','Decisions'],
         'bgl.llm_connector_id':['global-connectors','Task connectors'],
         'relationship.evaluation.enabled':['ai-memory','Relationships'],
@@ -510,7 +513,7 @@ window.ChimSettings = (() => {
         'memory.middle_term.llm_connector_id':['global-connectors','Task connectors'],
         'biography.generation.connector_id':['global-connectors','Task connectors'],
         'quest.creation.connector_id':['global-connectors','Quest creation'],
-        'stt.connector_id':['voice','Speech input'],
+        'stt.connector_id':['global-connectors','Other connectors'],
         'speech.open_mic.enabled':['voice','Open mic'],
         'speech.open_mic.end_delay_ms':['voice','Open mic'],
         'speech.open_mic.min_speech_ms':['voice','Open mic'],
@@ -527,7 +530,7 @@ window.ChimSettings = (() => {
         'tts.filler_voices':['voice','NPC voice'],
         'tts.pronunciation.rules':['voice','Pronunciation'],
         'tts.pronunciation.defaults':['voice','Pronunciation'],
-        'tts.npc_connector_id':['voice','NPC voice'],
+        'tts.npc_connector_id':['global-connectors','Other connectors'],
         'vision.connector_id':['global-connectors','Vision'],
         'npc.silent_voice':['voice','Silent NPC lines'],
         'npc.silent_voice_scope':['voice','Silent NPC lines'],
@@ -537,18 +540,18 @@ window.ChimSettings = (() => {
         'relationships.never_clear_data':['ai-memory','Save loading'],
         'timeline.rollback_prompt_days':['ai-memory','Save loading'],
         'timeline.kept_branches':['ai-memory','Save loading'],
-        'memory.compact_scene_history':['ai-memory','Memory in replies'],
-        'memory.compact_scene_history.limit':['ai-memory','Memory in replies'],
-        'memory.gap_memories.limit':['ai-memory','Memory in replies'],
+        'memory.compact_scene_history':['context-knowledge','Memory in replies'],
+        'memory.compact_scene_history.limit':['context-knowledge','Memory in replies'],
+        'memory.gap_memories.limit':['context-knowledge','Memory in replies'],
         'memory.summary.enabled':['ai-memory','Memory'],
         'memory.middle_term.enabled':['ai-memory','Memory'],
         'memory.middle_term.min_memories':['ai-memory','Memory'],
         'memory.middle_term.keep':['ai-memory','Memory'],
-        'memory.recall.enabled':['ai-memory','Memory'],
-        'memory.recall.limit':['ai-memory','Memory'],
+        'memory.recall.enabled':['context-knowledge','Memory in replies'],
+        'memory.recall.limit':['context-knowledge','Memory in replies'],
         'minime.enabled':['ai-memory','MiniMe'],
         'minime.url':['ai-memory','MiniMe'],
-        'minime.action_trigger':['ai-memory','MiniMe'],
+        'minime.action_trigger':['prompt-rechat','Actions'],
         'biography.dynamic.enabled':['ai-memory','Dynamic profiles'],
         'biography.dynamic.npc_default':['ai-memory','Dynamic profiles'],
         'biography.dynamic.min_events':['ai-memory','Dynamic profiles'],
@@ -628,9 +631,9 @@ window.ChimSettings = (() => {
         'bgl.anomaly.gold_delta':['world','Background Life trade'],
         'diary.connector_id':['global-connectors','Task connectors'],
         'oghma.enabled':['lore','Oghma lore'],
-        'oghma.max_articles':['lore','Oghma lore'],
-        'oghma.force_location':['lore','Oghma lore'],
-        'oghma.force_race':['lore','Oghma lore'],
+        'oghma.max_articles':['context-knowledge','Lore in replies'],
+        'oghma.force_location':['context-knowledge','Lore in replies'],
+        'oghma.force_race':['context-knowledge','Lore in replies'],
         'oghma.updates.enabled':['lore','Oghma lore'],
         'oghma.updates.shadow':['context-knowledge','Oghma'],
         'context.max_events':['context-knowledge','Conversation history'],
@@ -654,21 +657,15 @@ window.ChimSettings = (() => {
         'context.include.bgl_conversation':['context-knowledge','Events NPCs learn about'],
         'context.include.quest_progress':['context-knowledge','Events NPCs learn about'],
         'context.include.editor_event':['context-knowledge','Events NPCs learn about'],
-        'context.include.first_meeting':['context-knowledge','Recorded events'],
         'context.first_meeting.exchanges':['context-knowledge','Prompt sections'],
-        'context.include.nearby_items':['context-knowledge','Items'],
         'context.include.nearby_items_descriptions_only':['context-knowledge','Items'],
-        'context.include.power_awareness':['context-knowledge','Prompt sections'],
-        'context.include.player_identity':['context-knowledge','Prompt sections'],
         'context.include.transformation_state':['context-knowledge','Prompt sections'],
         'context.group_nearby_items':['context-knowledge','Prompt sections'],
         'context.include.inventory_items_descriptions_only':['context-knowledge','Items'],
-        'context.include.listener_factions':['context-knowledge','Prompt sections'],
-        'context.include.nearby_actor_factions':['context-knowledge','Prompt sections'],
         'context.include.speech_tags':['voice','NPC voice'],
-        'context.pickup_min_value':['context-knowledge','Items'],
-        'vision.items.enabled':['context-knowledge','Items'],
-        'vision.items.calls_per_hour':['context-knowledge','Items'],
+        'context.pickup_min_value':['context-knowledge','Events NPCs learn about'],
+        'vision.items.enabled':['world','Item pictures'],
+        'vision.items.calls_per_hour':['world','Item pictures'],
         'context.record.npc_spell_casts':['context-knowledge','Events NPCs learn about'],
         'context.record.ignored_spells':['context-knowledge','Events NPCs learn about'],
         'location.vicinity':['context-knowledge','Places'],
@@ -694,8 +691,8 @@ window.ChimSettings = (() => {
         'oghma.gameplay.rumors.faction_days':['lore','Rumors'],
         'oghma.gameplay.rumors.neighbour_days':['lore','Rumors'],
         'oghma.gameplay.rumors.common_days':['lore','Rumors'],
-        'oghma.gameplay.rumors.in_prompt':['lore','Rumors'],
-        'oghma.gameplay.rumors.max_age_days':['lore','Rumors'],
+        'oghma.gameplay.rumors.in_prompt':['context-knowledge','Lore in replies'],
+        'oghma.gameplay.rumors.max_age_days':['context-knowledge','Lore in replies'],
         'oghma.gameplay.rumors.judge':['lore','Rumors'],
         'oghma.gameplay.rumors.scanner.enabled':['lore','Rumors'],
         'oghma.gameplay.rumors.scanner.max_per_day':['lore','Rumors'],
@@ -763,19 +760,45 @@ window.ChimSettings = (() => {
         'bard.cooldown':['voice','Bards'],
         'bard.daily_limit':['voice','Bards'],
     };
+    for (const spot of Object.values(placement)) spot[0] = mergedCategories[spot[0]] ?? spot[0];
     const placementOrder = Object.keys(placement);
-    // Card order inside each section; Chat models and Task connectors lead Connectors with their own layout.
+    // The sections of a merged category, in order, each with the cards it shows. A section opens with its own heading and
+    // its cards follow as subheadings; a card in no section follows them on its own. The Jump to bar lists the sections.
+    const groupSections = {
+        'prompt-rechat':[
+            ['NPC conversations',['NPC conversations','Rechat']],
+            ['How NPCs reply',['How NPCs reply','Inline narration','Actions','Dialogue']],
+            ['Unprompted speech',['Unprompted speech','Books']],
+            ['NPC voice',['NPC voice','Pronunciation','Silent NPC lines']],
+            ['Player Voice',['Speech input','Open mic',"Your character's voice",'Your speech']],
+            ['Music and bards',['Music','Bards']],
+        ],
+        'context-knowledge':[
+            ['Prompt sections',['Prompt sections','Reply instructions']],
+            ['History',['Conversation history','Events NPCs learn about','Recorded events','Save loading']],
+            ['Scene',['Items','Places','NPC perception']],
+            ['Memory',['Memory','Memory in replies','MiniMe']],
+            ['Lore in replies',['Lore in replies']],
+            ['Characters over time',['Relationships','Dynamic profiles','First biographies','NPC diaries']],
+        ],
+        'world':[
+            ['Background Life',['Background Life','Background Life NPC defaults','Background Life trade']],
+            ['Letters and Plans',['Letters','NPC plans']],
+            ['Quests',['CHIM Quests']],
+            ['Interact',['Interact power']],
+            ['Vision',['Background vision','Soulgaze gallery','Portrait appearance','Item pictures']],
+            ['Oghma lore',['Oghma lore']],
+            ['NPC Learning Rules',['Learning sources','Who knows whom','Witnessed facts','Learning from Background Life']],
+            ['Rumors',['Rumors','Rumor sizes','Rumor scoring']],
+        ],
+    };
+    // Card order inside each category; Chat models and Task connectors lead Connectors with their own layout.
     const groupOrder = {
         'global-connectors':['Chat models','Task connectors','Decisions','Relationship evaluation','Quest creation','Vision'],
-        'voice':['NPC voice','Pronunciation','Speech input','Open mic','Your character\'s voice','Silent NPC lines','Music','Bards'],
-        'prompt-rechat':['NPC conversations','How NPCs reply','Inline narration','Unprompted speech','Books','Actions'],
-        'context-knowledge':['Prompt sections','Events NPCs learn about','Conversation history','Items','Places','NPC perception'],
-        'ai-memory':['Memory','Memory in replies','MiniMe','Relationships','Dynamic profiles','First biographies','NPC diaries','Save loading'],
-        'world':['Background Life','Background Life NPC defaults','Background Life trade','Letters','NPC plans','CHIM Quests','Interact power','Background vision','Soulgaze gallery'],
-        'lore':['Oghma lore','Learning sources','Who knows whom','Witnessed facts','Learning from Background Life','Rumors','Rumor sizes','Rumor scoring'],
+        ...Object.fromEntries(Object.entries(groupSections).map(([tab,sections]) => [tab,sections.flatMap(([,groups]) => groups)])),
     };
     // Visible card headings that differ from the group name; the name keeps data-group and the card's fragment.
-    const groupTitles = {'Inline narration':'Stage directions','Rechat':'Rechat follow-ups','Prompt sections':'Prompt sections','NPC diaries':'NPC diaries','CHIM Quests':'Quests','Chat models':'Chat models','Task connectors':'Task connectors','Decisions':'Decisions'};
+    const groupTitles = {'Your speech':'Player speech','Inline narration':'Stage directions','Soulgaze gallery':'Soulgaze','Rechat':'Rechat follow-ups','Prompt sections':'Prompt sections','NPC diaries':'NPC diaries','CHIM Quests':'Quests','Chat models':'Chat models','Task connectors':'Task connectors','Decisions':'Decisions'};
     const groupNotes = {
         'Rumor scoring':'Advanced. A happening adds up these points; its score sets its size. The lowest scores must rise from notable to legendary, and Bounty must stay below Big bounty.',
         'Rumor sizes':'Days are game days. Reach is how far a rumor of that size travels.',
@@ -786,6 +809,9 @@ window.ChimSettings = (() => {
         'Relationship evaluation':'Proposes directed relationship updates from fully delivered dialogue when the relationship worker is scheduled. Authored relationships are never changed by these settings.',
         'Quest creation':'Allows draft generation in the AI Quest Manager when a connector is selected. Pausing keeps saved drafts and the connector selection.',
         'Prompt sections':'Choose what NPC dialogue prompts show, omit or group.',
+        'Memory in replies':'Memories and scene summaries added to each reply.',
+        'Lore in replies':'Lore articles and rumors added to each reply.',
+        'Reply instructions':'Guidance and answer rules sent with every reply.',
         'Unprompted speech':'Lines NPCs say without being spoken to: after fights, while idle and about quests.',
         'Books':'What companions say while a book is read aloud, and the voice used for reading.',
         'Recorded events':'Which game events NPCs see in their history.',
@@ -796,49 +822,49 @@ window.ChimSettings = (() => {
     };
     // Server descriptions that name the legacy fallback connectors, which have no row here; the rest of each text is kept.
     const descriptionText = {
-        'player.respeech_stage_directions':'Lets a rewritten line keep one short action before the words. Only applies when lines are rewritten.',
-        'player.input_asterisks':'How your voice handles *marked* text. Subtitles and history keep the text as typed.',
+        'player.respeech_stage_directions':'When CHIM rewrites your line in your character\'s voice, it may keep one short action, such as *sighs*. Your subtitle is unchanged.',
+        'player.input_asterisks':'How your own voice handles text between asterisks. Subtitles and history keep what you typed.',
         'dialogue.reply_language':'The language NPCs speak. Automatic lets the model choose.',
         'dialogue.reply_language_from_voice':'When Reply language is Automatic, NPCs speak their voice\'s language if it has one.',
         'dialogue.roleplay_guidance':'Shared instructions on how NPCs should roleplay. A profile can replace it; blank turns it off.',
         'dialogue.private_thoughts.enabled':'NPCs keep a short unspoken thought that can shape what they say later.',
         'dialogue.emotions':'The emotion words NPCs can choose from. Empty lets them use any word.',
-        'dialogue.inline_narration.mode':'Whether a short action before an NPC\'s words is hidden, shown in subtitles, or spoken.',
-        'dialogue.inline_narration.strip_npc_marks':'Removes *actions* and (asides) so NPCs do not read them aloud.',
+        'dialogue.inline_narration.mode':'Hide a short action before an NPC\'s words, show it in subtitles, or speak it.',
+        'dialogue.inline_narration.strip_npc_marks':'Removes *actions* and (asides) from what NPCs say aloud. With stage directions on, it also tidies leftover marks in subtitles.',
         'dialogue.inline_narration.preserve_in_context':'Keeps stage directions in dialogue history so NPCs can recall them.',
         'dialogue.rechat.strict_reply':'Each follow-up answers the NPC who just spoke.',
-        'dialogue.rechat.allow_actions':'Lets NPCs sleep, toast or play a song during a follow-up when the game allows it.',
-        'dialogue.companion_comments.enabled':'Lets followers comment after a fight.',
+        'dialogue.rechat.allow_actions':'NPCs may sleep, toast or play a song during a follow-up when the game allows it.',
+        'dialogue.companion_comments.enabled':'Followers comment after a fight.',
         'dialogue.companion_comments.chance':'Chance that a follower comments after a fight.',
-        'dialogue.event_comments.types':'Which game events this NPC may comment on when near you. Empty means none.',
-        'dialogue.event_comments.chance':'How readily this NPC comments on game events. 50 is normal, 0 never, 100 double.',
+        'dialogue.event_comments.types':'Game events NPCs may react to when near you. An empty list stops event comments, unless a profile or NPC has its own list.',
+        'dialogue.event_comments.chance':'How readily NPCs react to game events: 0 never, 50 normal, 100 twice as often.',
         'dialogue.event_comments.rules':'Chance and wait time for each kind of game event comment.',
         'dialogue.event_comments.npc_cooldown_seconds':'How long one NPC waits before commenting on another event, so others get a turn.',
-        'dialogue.unprompted.min_gap_seconds':'Shortest time between any two lines NPCs say on their own.',
+        'dialogue.unprompted.min_gap_seconds':'Shortest time between NPC lines nobody asked for: after-fight, event, overheard and idle comments.',
         'dialogue.unprompted.max_per_10_minutes':'Most lines NPCs say on their own in any 10 minutes. 0 means no cap.',
-        'dialogue.interjections.enabled':'Lets a follower add a brief remark when two nearby NPCs talk.',
-        'dialogue.combat_barks.cooldown_seconds':'Shortest time between two combat shouts.',
-        'dialogue.bored_event.chance':'Chance that an idle NPC says a bored line when the game checks. 0 turns it off.',
-        'book.comments_enabled':'Lets a companion comment while reading a book to you.',
-        'book.passages_before_comment':'How many passages are read before the companion comments.',
-        'diary.latest_context.enabled':'When this NPC replies to you, its latest diary entry is included so it can shape the reply.',
-        'quest.npc_comments.enabled':'Lets this NPC be picked to comment on your quests.',
+        'dialogue.interjections.enabled':'A follower adds a brief remark when two nearby NPCs talk. Its chance and wait are under Per-event chance and wait.',
+        'dialogue.combat_barks.cooldown_seconds':'Shortest time, in seconds, between two NPC combat callouts.',
+        'dialogue.bored_event.chance':'Chance, each time the game checks on an idle NPC, that it says a bored line. 0 turns idle chatter off.',
+        'book.comments_enabled':'A companion comments while reading a book to you.',
+        'book.passages_before_comment':'Spoken passages between two reading comments. Takes effect the next time a reading starts.',
+        'diary.latest_context.enabled':'Adds the NPC\'s latest diary entry to its replies to you. Makes prompts longer.',
+        'quest.npc_comments.enabled':'NPCs may be picked to comment when your quests change.',
         'quest.npc_comments.chance':'Chance that the NPC picked to comment on a quest actually speaks.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
-        'actions.use_soulgaze.authorized':'Lets NPCs look through your eyes with the vision model when asked. Needs a vision model.',
-        'llm.conversation_mode':'Which chat mode NPCs use for replies. Rotate picks a different chat mode for each reply.',
-        'dialogue.connector.rotate':'When the chat mode is Rotate, lets this NPC get a different chat mode each reply. Off uses Standard.',
+        'actions.use_soulgaze.authorized':'NPCs can look at your screen when you ask them to. Needs a vision model; each look is one vision call.',
+        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks a chat mode ticked In rotation at random for each exchange; a profile or NPC can opt out in game with Random LLM.',
+        'dialogue.connector.rotate':'In Rotate mode, this NPC gets a chat mode ticked In rotation at random. Off keeps it on Standard.',
         'llm.background.small_connector_id':'Fast model for small jobs such as rewording your lines and Auto Chat.',
         'llm.background.large_connector_id':'Stronger model for heavy jobs: memory summaries, biographies, Background Life, rumors and quest drafts.',
-        'llm.decisions_connector_id':'Small decision model that makes quick yes/no and pick-one choices, such as actions and scene starts.',
+        'llm.decisions_connector_id':'A small, fast model for quick choices: NPC actions, who answers, scene mood, quest progress. Empty turns off the choices that have no model of their own; NPC actions then need the actions backup.',
         'llm.dialogue_fallback_connector_id':'Tried once when an NPC\'s chat model fails or is too slow. An NPC\'s own backup comes first.',
-        'llm.dialogue_first_text_seconds':'How long to wait for the first words before using the backup chat model. 0 waits normally.',
-        'llm.action_fallback_connector_id':'Chat model that picks NPC actions when the decision model is missing, fails or gives an unusable answer.',
-        'llm.action_fallback_always':'Always pick actions with the action backup model instead of the decision model.',
-        'speech.target_connector_id':'Decides which NPC you meant when push-to-talk is unclear. Empty uses the decision model; Off uses distance only.',
-        'decisions.enabled':'Lets the decision model make quick choices. Off, every choice uses its safe default.',
+        'llm.dialogue_first_text_seconds':'Seconds to wait for an NPC\'s first words before trying the backup chat model. Only used when a backup is set. 0 never switches early.',
+        'llm.action_fallback_connector_id':'A normal chat model that picks NPC actions if the decision model is missing or fails. With neither set, NPCs take no actions.',
+        'llm.action_fallback_always':'Testing: always use the actions backup instead of the decision model.',
+        'speech.target_connector_id':'When you speak and several NPCs could be meant, this decides who you meant. Empty uses the decision model; off picks the nearest NPC you face.',
+        'decisions.enabled':'Lets the decision model make quick choices. Off stops them all, NPC actions included; each uses its safe default.',
         'decisions.confidence_floor':'How sure the decision model must be before its choice is used; below this the safe default is used.',
-        'scene.classifier.enabled':'Adds a short mood cue for the current scene to NPC replies.',
+        'scene.classifier.enabled':'Adds a one-word mood (tense, light and so on) to NPC replies. Needs the decision model. Can add a short delay to replies.',
         'scene.classifier.connector_id':'Decision model that reads the scene mood. Empty uses the decision model.',
         'llm.director_connector_id':'Chat model that turns your Director instructions into NPC scenes. Must be chosen for Director to work.',
         'llm.player_respeech_connector_id':'Model that rewrites your typed or spoken lines in your character\'s voice. Empty uses the small tasks model.',
@@ -846,11 +872,11 @@ window.ChimSettings = (() => {
         'music.connector_id':'Music service bards use to sing songs. Off disables songs.',
         'oghma.routing_connector_id':'Picks the right lore entry when a question matches several. Empty uses the decision model; Off uses built-in matching.',
         'bgl.llm_connector_id':'Model that writes Background Life events. Empty uses the large tasks model; Off stops it.',
-        'relationship.evaluation.enabled':'Lets NPCs\' feelings toward others change from conversations. Off pauses new changes; written relationships stay.',
-        'relationship.evaluation.connector_id':'Model that judges how conversations change relationships. Empty uses the large tasks model.',
-        'quest.engine.connector_id':'Decision model that judges quest progress. Empty uses the decision model; Off asks none.',
-        'quest.dialogue_intent.enabled':'Lets what you say in conversation move supported quests forward.',
-        'memory.middle_term.llm_connector_id':'Model that writes memory summaries. Empty uses the large tasks model; Off stops them.',
+        'relationship.evaluation.enabled':'NPCs\' feelings toward others change from conversations. Off pauses changes; existing ones stay.',
+        'relationship.evaluation.connector_id':'Model that writes relationship updates. Empty: automatic updates use an older saved model or the large tasks model; Build relationships needs this set.',
+        'quest.engine.connector_id':'Decision model that judges quest progress. Empty uses the decision model. Only used when Run CHIM quests is on.',
+        'quest.dialogue_intent.enabled':'Reads supported conversation for what you want to do in a quest. Needed to advance quests from dialogue.',
+        'memory.middle_term.llm_connector_id':'Model that writes each NPC\'s recollections. Empty uses the large tasks model. Off stops updates.',
         'biography.generation.connector_id':'Model that writes NPC biographies. Empty uses the large tasks model.',
         'quest.creation.connector_id':'Model that writes quest drafts with Generate Draft. Empty uses the large tasks model.',
         'stt.connector_id':'Service that turns your voice into text for push-to-talk and open mic. Off disables voice input.',
@@ -863,120 +889,120 @@ window.ChimSettings = (() => {
         'speech.open_mic.loudness_speech_mode':'After calibrating your mic, quiet lines are sent as whispers and loud ones as shouts.',
         'speech.open_mic.max_per_minute':'Most open mic lines sent for recognition each minute, so a noisy room can\'t run up costs.',
         'speech.echo_guard':'Drops what the mic hears when it picks up an NPC\'s line from your speakers.',
-        'speech.filler_filter':'Drops text like "Thank you." that some speech services invent for near-silent recordings.',
-        'tts.filler_voices':'NPCs make short hesitation sounds while their reply loads. Paid voice services may charge for these clips.',
+        'speech.filler_filter':'Drops lines like "Thank you." that some speech services invent from silence.',
+        'tts.filler_voices':'Short sounds, such as a laugh or a breath, made in the background for each voice. Paid voice services charge for them.',
         'tts.pronunciation.rules':'Words NPC voices say differently, such as Jarl as Yarl. Subtitles keep the written word.',
         'tts.pronunciation.defaults':'Also apply the built-in Skyrim name pronunciations after your own rules.',
         'tts.npc_connector_id':'Voice service for NPCs whose profile doesn\'t choose one. Empty leaves them silent.',
-        'vision.connector_id':'Model that lets NPCs see what\'s on screen, for NPCs whose profile doesn\'t choose one. Empty turns vision off.',
+        'vision.connector_id':'Lets NPCs see what\'s on screen when their profile picks no model. Empty turns vision off.',
         'npc.silent_voice':'Gives game lines with no voice file, mostly from mods, the NPC\'s own CHIM voice.',
         'npc.silent_voice_scope':'Menu replies only, or menu replies and scenes. Scene lines play only if their voice is ready in time.',
         'npc.silent_voice_cold_wait_ms':'How long the game waits for a voice that is not ready before leaving the line silent.',
         'npc.silent_voice_hold_next_choice':'Holds your next dialogue choice until the NPC finishes its voiced reply, so lines do not overlap.',
-        'relationships.update_chance':'How often a finished conversation updates the NPC\'s relationship with you. 0 stops updates.',
+        'relationships.update_chance':'Percent of finished conversations that update the NPC\'s relationship with you. 0 stops updates; saved relationships still apply.',
         'relationships.never_clear_data':'Loading an older save of this playthrough keeps relationships NPCs learned later. Other playthroughs are never used.',
-        'timeline.rollback_prompt_days':'Loading a save this far behind asks whether to keep the later events as a separate timeline. 0 always deletes them.',
-        'timeline.kept_branches':'How many unanswered timelines each playthrough keeps. The oldest unanswered ones are deleted first; timelines you chose to keep stay.',
-        'memory.compact_scene_history':'In Compact Chat, adds summaries of recent scenes before the conversation. Off makes prompts shorter.',
-        'memory.compact_scene_history.limit':'How many recent scene summaries Compact Chat adds.',
-        'memory.gap_memories.limit':'Adds a few memories from just before the recent conversation so nothing is missed. 0 adds none.',
-        'memory.summary.enabled':'Writes short summaries of each conversation for NPCs to remember. Off pauses new summaries.',
-        'memory.middle_term.enabled':'Keeps a running summary of each NPC\'s recent memories.',
-        'memory.middle_term.min_memories':'How many new memories an NPC needs before its middle-term summary is refreshed.',
-        'memory.middle_term.keep':'How many middle-term summaries each NPC keeps.',
+        'timeline.rollback_prompt_days':'Loading a save this many game days behind your latest events asks whether to keep the later events as a timeline. Shorter jumps delete them. 0 always deletes.',
+        'timeline.kept_branches':'Unanswered timelines kept per playthrough, oldest deleted first. Timelines you chose to keep stay.',
+        'memory.compact_scene_history':'Compact story style only: adds summaries of recent scenes before the conversation. Off makes prompts shorter.',
+        'memory.compact_scene_history.limit':'Compact story style only: most recent scene summaries added. More makes prompts longer.',
+        'memory.gap_memories.limit':'Line by line style only: adds up to this many memories from just before the history starts. 0 adds none.',
+        'memory.summary.enabled':'Writes short memories of each conversation in the background with the large tasks model. Recollections, recall and scene summaries are built from them; off pauses all new ones.',
+        'memory.middle_term.enabled':'Keeps a short running summary of what each NPC remembers lately, refreshed in the background from its memory summaries.',
+        'memory.middle_term.min_memories':'How many new memories an NPC needs before its recollections are refreshed.',
+        'memory.middle_term.keep':'Older versions kept for the history editor; does not change replies.',
         'memory.recall.enabled':'Brings older memories that fit the conversation into the NPC\'s reply.',
-        'memory.recall.limit':'Most older memories added to one reply.',
-        'minime.enabled':'Uses the local MiniMe service to find memories and filter actions.',
+        'memory.recall.limit':'Most older memories added to one reply. More makes prompts longer.',
+        'minime.enabled':'Uses the local MiniMe service to find fitting memories and filter actions. Turn off if MiniMe is not running.',
         'minime.url':'Address of the MiniMe service. Change it only if MiniMe runs on another machine or port.',
-        'minime.action_trigger':'MiniMe can leave actions out when a line clearly needs none. Off always offers actions.',
+        'minime.action_trigger':'MiniMe leaves actions out when a line clearly needs none. Off always offers actions.',
         'biography.dynamic.enabled':'Lets NPC profiles change over time from what happens in game. Backstories and locked profiles never change.',
         'biography.dynamic.npc_default':'Gives dynamic profiles to NPCs set to Inherit. NPCs set to Yes or No keep their own choice.',
-        'biography.dynamic.min_events':'New events an NPC needs before its profile updates, when no newer memory summary exists.',
-        'biography.dynamic.min_update_events':'Skips profile updates with fewer new events than this, so nothing is invented. 0 turns the check off.',
+        'biography.dynamic.min_events':'New events an NPC needs before its profile updates on its own, when its recollections have not refreshed.',
+        'biography.dynamic.min_update_events':'Any profile update with fewer new events is skipped, so nothing is invented. 0 turns the check off.',
         'biography.dynamic.max_events':'Most new events one profile update reads.',
         'biography.dynamic.max_event_tokens':'Rough size limit on the events one profile update reads.',
         'biography.dynamic.min_interval_hours':'Least time between two automatic updates of one NPC. Update profile now ignores it.',
         'biography.autofill.enabled':'Writes a biography for an NPC that has none once it has talked enough. Locked profiles are never filled.',
         'biography.autofill.min_lines':'How many lines an NPC must speak in this playthrough before its first biography is written.',
         'diary.cooldown_seconds':'Least time between two automatic diary entries by one NPC after you wait. Failed attempts count.',
-        'quest.engine.enabled':'Runs the CHIM quests you have activated.',
-        'quest.ai_progression.enabled':'Lets conversation move an active CHIM quest to its next step. Needs the Quest Engine on.',
+        'quest.engine.enabled':'Runs the CHIM quests you activated on the Quests page, using your decision model. Off pauses them.',
+        'quest.ai_progression.enabled':'Conversation moves an active CHIM quest to its next step. Needs Run CHIM quests and Quests from conversation on.',
         'quest.player_only_advancement':'Only your lines can move a quest forward. Off lets an NPC deliver a quest step.',
-        'quest.creation.enabled':'Lets the AI Quest Manager draft new quests for you.',
-        'quest.vanilla.enabled':'Lets CHIM pick which game quest line you meant when talking to an NPC: Off, Watch only, or Live.',
-        'quest.vanilla.shadow':'Watch only logs choices and never runs a game line.',
+        'quest.creation.enabled':'The AI drafts new CHIM quests for you to review. Uses your quest writing model.',
+        'quest.vanilla.enabled':'CHIM picks which game quest line you meant when talking to an NPC. Off asks nothing.',
+        'quest.vanilla.shadow':'Only logs which game line CHIM would pick and never runs it. Off lets the game run it.',
         'quest.vanilla.scope':'Only quests and plugins you allow, or every quest not blocked. Applies only in Live mode.',
         'quest.vanilla.confirm':'Shows the game line and lets you confirm or cancel before it runs.',
         'quest.vanilla.max_runs_per_hour':'Most game quest lines CHIM may run per real hour. 0 runs none.',
         'vision.background.enabled':'Describes NPCs and places from game pictures in the background. Each description is one paid vision call.',
-        'vision.background.interval_seconds':'Least time between two background descriptions.',
+        'vision.background.interval_seconds':'Least time between two background descriptions, in seconds.',
         'vision.background.calls_per_hour':'Most background descriptions per real hour.',
         'vision.background.subjects_per_session':'Most NPCs and places described in one game session.',
-        'vision.background.npc_refresh_hours':'Time before an NPC\'s look is described again.',
-        'vision.background.location_refresh_hours':'Time before a place\'s look is described again.',
+        'vision.background.npc_refresh_hours':'Real hours before an NPC\'s look is described again.',
+        'vision.background.location_refresh_hours':'Real hours before a place\'s look is described again.',
         'vision.gallery.keep_images':'Saves each Soulgaze picture you take in the gallery. Pictures include the HUD and subtitles.',
-        'vision.gallery.max_megabytes':'Disk space the gallery may use. New pictures are refused once it is full.',
-        'vision.items.enabled':'Describes an item you look at from a picture of it, once, when no item list or game text has one. Needs Phantasm. Each item is one paid vision call.',
-        'vision.items.calls_per_hour':'Most items described from pictures per real hour.',
-        'vision.portrait_appearance.mode':'Writes an empty NPC appearance from the portrait the game takes: Created characters only, Every NPC (not objects or locked profiles), or Off. One paid vision call per NPC. A written appearance is never replaced.',
-        'vision.portrait_appearance.calls_per_hour':'Most appearances described from portraits per real hour. An NPC over the limit waits until its portrait is refreshed.',
+        'vision.gallery.max_megabytes':'Disk space the gallery may use, in megabytes. New pictures are refused once it is full.',
+        'vision.items.enabled':'Describes items with no description yet, once each: the one you look at, then slowly what you and nearby NPCs carry or wear. Needs Phantasm; each picture is one vision call.',
+        'vision.items.calls_per_hour':'Most items described from pictures per real hour. Each picture is one vision call.',
+        'vision.portrait_appearance.mode':'Writes an NPC\'s appearance from its game portrait when it has none. One vision call per NPC. Written appearances are never replaced.',
+        'vision.portrait_appearance.calls_per_hour':'Most portrait appearances per real hour. NPCs over the limit wait for a new portrait.',
         'perception.enabled':'NPCs know the people and objects in their line of sight. Free, no AI call.',
-        'perception.max_age_minutes':'How long what an NPC saw stays in its replies before a fresh look is needed.',
+        'perception.max_age_minutes':'How many game minutes what an NPC saw stays in its replies before a fresh look is needed.',
         'perception.image.mode':'Off, Shared view (only when your view matches the NPC\'s), or Blink (experimental camera jump). Each picture is a paid vision call.',
         'perception.image.cooldown_minutes':'Least time before the same NPC\'s view picture is taken again.',
         'perception.image.calls_per_hour':'Most NPC view pictures per real hour, across all NPCs.',
         'perception.notice.enabled':'NPCs privately remember notable things they see, such as a body or an enemy, once per game day.',
         'interact.enabled':'Gives you the Interact power. Off removes it from the game.',
-        'interact.freetext':'Lets you type an action in your own words; the AI turns it into Interact steps.',
-        'interact.max_range':'How far away an object Interact may target. 0 uses the normal activate reach.',
+        'interact.freetext':'Type an action in your own words; the AI turns it into Interact steps.',
+        'interact.max_range':'How far away Interact may target an object, in game units. 0 uses the normal activate reach.',
         'interact.max_steps':'Most effects one described action may apply.',
         'interact.npc_reaction':'After the Narrator describes what happened, the NPC you targeted says a short reaction.',
         'interact.rate_per_minute':'Most described actions the AI plans in one minute.',
         'dialogue.auto_greeting.enabled':'NPCs greet you when you meet again after two full game days apart.',
-        'bgl.auto_enroll.enabled':'Adds NPCs you talk to often to Background Life, watching only. Their normal routines continue.',
+        'bgl.auto_enroll.enabled':'NPCs you talk to often are added automatically. Their routine is kept, but they get AI thoughts, diaries and letters on your Background Life model. Off stops new additions.',
         'bgl.map_reveal_all':'Shows every place on the Background Life map. Off shows only places you have been to.',
-        'bgl.auto_enroll.min_events':'How many shared events in this playthrough before an NPC is added.',
-        'bgl.auto_drive.enabled':'Lets CHIM move auto-added NPCs itself. Can interrupt quests and other mods. Per-NPC choices win.',
-        'bgl.auto_drive.min_events':'How many shared events before an auto-added NPC can be moved by CHIM.',
+        'bgl.auto_enroll.min_events':'Lines and actions you and the NPC were both present for in this playthrough before it is added.',
+        'bgl.auto_drive.enabled':'CHIM can send automatically added NPCs on trips. This can break quests and other mods that move NPCs. Each NPC\'s own setting wins.',
+        'bgl.auto_drive.min_events':'Lines and actions you and the NPC were both present for before CHIM may move it. It must also be added first.',
         'bgl.schedule':'Standard runs several times a day with actions. Daily runs once a game day: thoughts and letters only.',
         'bgl.control':'Observe keeps the NPC\'s normal routine. Drive lets Background Life move the NPC.',
-        'bgl.relation':'Companions remember recent talks, follow your orders and may write to you. Detached NPCs never write.',
-        'bgl.llm_enabled':'Lets Background Life use the AI for thoughts, diaries, letters and Run now. Off pauses it.',
-        'bgl.track.max_age_hours':'How often a watched NPC\'s position is checked again.',
-        'bgl.track.drive_max_age_hours':'How often the position of an NPC that Background Life moves is checked again.',
+        'bgl.relation':'Companion: remembers recent talks and carries out your orders. Detached: lives its own life. Any NPC with letters on may write to you.',
+        'bgl.llm_enabled':'Background Life uses your Background Life model for thoughts, diaries, letters and Run now. Each request is a model call. Off pauses it.',
+        'bgl.track.max_age_hours':'Game hours before a watched NPC\'s position is checked again.',
+        'bgl.track.drive_max_age_hours':'Game hours before the position of an NPC that Background Life moves is checked again.',
         'bgl.standard.period_hours':'Game hours between two runs of a standard NPC. Daily NPCs run once a game day.',
-        'bgl.budget.calls_per_hour':'Most AI requests Background Life may send in one real hour; extra work waits.',
+        'bgl.budget.calls_per_hour':'Most Background Life model calls per real hour. 60 is about one a minute.',
         'bgl.courier.fee':'Gold the courier takes from you for each letter you send. 0 is free.',
-        'bgl.courier.delay_hours':'How long your letter travels before the NPC receives it.',
-        'bgl.courier.timeout_seconds':'How long the courier may take to reach you; after that letters are sent anyway, free.',
+        'bgl.courier.delay_hours':'Game hours your letter travels before the NPC receives it.',
+        'bgl.courier.timeout_seconds':'Real seconds the courier may take to reach you; after that letters are sent anyway, free.',
         'bgl.courier.daily_limit':'Most letters you may send in one game day. 0 is no limit.',
-        'bgl.economy':'Simulate records work and trades without changing the game. Real also moves the gold and items in game.',
+        'bgl.economy':'Off: no trading. Simulate: trades are recorded only. Real: changes your save\'s gold and items and can clash with other economy mods.',
         'bgl.job':'The job an NPC works at. Miners and farmers bring back their job item; others earn gold.',
         'bgl.job_item':'What a miner or farmer brings back, by in-game name, such as Iron Ore. Empty earns gold instead.',
         'schedules.dialogue':'NPCs may agree to one-time or repeating plans when you talk to them.',
         'schedules.background':'NPCs that Background Life moves may review and adjust their plans while you are away.',
-        'schedules.author':'Lets NPCs change routines you wrote yourself, in conversation or Background Life.',
+        'schedules.author':'NPCs may change routines you wrote yourself, in conversation or Background Life.',
         'schedules.notify':'Shows a notice in game when an NPC agrees to change a routine.',
         'bgl.home':'Where a moved NPC calls home, by place name. Empty uses where its trip started.',
-        'bgl.needs.max_awake_hours':'How long a moved NPC may stay awake; after that it only sleeps, eats or goes home.',
-        'bgl.trade.sell_factor':'Share of an item\'s value an NPC gets when selling at the market.',
-        'bgl.trade.buy_factor':'How many times an item\'s value an NPC pays when buying from a merchant.',
-        'bgl.trade.max_value':'Most one sale may be worth; bigger sales are refused.',
+        'bgl.needs.max_awake_hours':'Game hours a moved NPC may stay awake; after that it only sleeps, eats or goes home.',
+        'bgl.trade.sell_factor':'Share of an item\'s base value an NPC gets when selling at the market.',
+        'bgl.trade.buy_factor':'Times an item\'s base value an NPC pays when buying from a merchant.',
+        'bgl.trade.max_value':'Most gold one sale may be worth; bigger sales are refused.',
         'bgl.trade.max_per_day':'Most gold of sales one NPC may make in a game day.',
         'bgl.anomaly.gold_delta':'If an NPC\'s gold changes more than this in a game day, its trading stops and is flagged.',
-        'diary.connector_id':'Model for diaries when the profile picks none. Empty uses the large background model.',
+        'diary.connector_id':'Model that writes NPC diaries when their profile picks none. Empty uses the large tasks model.',
         'oghma.enabled':'NPCs use Skyrim lore articles they would know when they reply.',
-        'oghma.max_articles':'Most lore articles added to one reply.',
+        'oghma.max_articles':'Most lore articles added to one reply. More makes prompts longer.',
         'oghma.force_location':'Also adds the lore for your current location and hold, when the NPC knows it.',
         'oghma.force_race':'Also adds the lore for the NPC\'s own race, when the NPC knows it.',
         'oghma.updates.enabled':'Lore articles gain what this playthrough changed, such as finished quests and deaths.',
-        'context.max_events':'Most past events an NPC sees in each reply.',
-        'context.max_tokens':'Caps how much past history goes into each reply; unanswered lines are always kept.',
-        'context.history_mode':'Standard lists each line on its own; compact writes the history as one story block.',
-        'context.exact_timestamps':'Adds in-game dates and times to the history.',
-        'context.rough_timestamps':'Adds rough \'how long ago\' labels to the history.',
+        'context.max_events':'Most past events an NPC sees in each reply. More makes prompts longer.',
+        'context.max_tokens':'Rough size budget for past history in each reply (2000 is about 1,500 words). History length and this cap both apply; the smaller wins.',
+        'context.history_mode':'Compact story (default) writes the history as one block and adds scene summaries. Line by line lists each line and adds bridging memories.',
+        'context.exact_timestamps':'Adds in-game dates and times to the history. Makes prompts longer.',
+        'context.rough_timestamps':'Adds rough \'how long ago\' labels to the history. Ignored while exact times are on.',
         'context.skyrim_start_date':'The in-game date your game began. Change it only for an alternate start on another date.',
-        'context.hide_ambient_combat':'Leaves out deaths from fights between other NPCs.',
+        'context.hide_ambient_combat':'Leaves deaths from fights between other NPCs out of history. Kills involving you or companions stay.',
         'context.prompt_excluded_sections':'Untick a section to keep it out of NPC replies.',
         'context.prompt_excluded_items':'Item names NPCs never mention. Trades and actions still use the real items.',
         'context.prompt_excluded_locations':'Place names left out of the nearby doors and paths NPCs are told about.',
@@ -986,44 +1012,44 @@ window.ChimSettings = (() => {
         'context.include.player_action':'NPCs involved and your party know what you did.',
         'context.include.location':'Your party knows where you have been.',
         'context.include.time_skip':'Every NPC knows when you skipped time.',
-        'context.include.bgl_thought':'NPCs remember thoughts they had while you were away.',
-        'context.include.bgl_conversation':'NPCs remember talks they had with others while you were away.',
+        'context.include.bgl_thought':'NPCs see thoughts they had while you were away in their history.',
+        'context.include.bgl_conversation':'NPCs see talks they had with others while you were away in their history.',
         'context.include.quest_progress':'Followers who were with you know your quest objectives and results.',
         'context.include.editor_event':'NPCs named in a history editor note know it.',
         'context.first_meeting.exchanges':'How many exchanges an NPC still treats you as someone new.',
         'context.include.nearby_items_descriptions_only':'Lists only nearby loose items that have a description.',
         'context.include.transformation_state':'Tells an NPC when it is in werewolf or vampire lord form.',
-        'context.group_nearby_items':'Shows repeated nearby items once, with a count.',
+        'context.group_nearby_items':'Shows repeated nearby items once, with a count. Keeps prompts shorter.',
         'context.include.inventory_items_descriptions_only':'Lists only inventory items that have a description. Trades still use the full inventory.',
-        'context.include.speech_tags':'Lets voices that support it add a sound, such as a laugh or sigh, to replies.',
-        'context.pickup_min_value':'Pickups worth less than this are not recorded. 0 records all. Applies from the next load.',
-        'context.record.npc_spell_casts':'Records the spells NPCs cast.',
+        'context.include.speech_tags':'Voices that support it can add a sound, such as a laugh or sigh, to replies.',
+        'context.pickup_min_value':'Pickups worth less, in gold, are not recorded. 0 records all. Applies from the next load.',
+        'context.record.npc_spell_casts':'Records the spells NPCs cast. Off, new NPC casts are not stored at all; your own casts still are.',
         'context.record.ignored_spells':'Spells whose casts are never recorded, such as Candlelight.',
         'location.vicinity':'Tells NPCs the place you are at, or the nearest named one.',
         'location.near_radius':'How close counts as near a place. 4096 is one outdoor cell.',
         'location.around_radius':'How far counts as around a place; beyond it only the hold is named.',
-        'oghma.gameplay.enabled':'Lets play itself teach NPCs: who they know, what they saw, and news that spreads.',
+        'oghma.gameplay.enabled':'Master switch: NPCs pick up names, witnessed events and rumors as you play. Off turns off everything in this section.',
         'oghma.gameplay.knows.enabled':'NPCs who talk, travel together or bond learn each other\'s names.',
         'oghma.gameplay.knows.talk_days':'Game days two NPCs must talk before they know each other well.',
         'oghma.gameplay.knows.party_days':'Game days two NPCs must spend in your party before they know each other well.',
         'oghma.gameplay.knows.relationship_affinity':'How strong a liking or dislike must be before two NPCs know each other well.',
         'oghma.gameplay.knows.bgl_counts':'Background Life conversations between NPCs count as talking together.',
         'oghma.gameplay.facts.deaths':'A death becomes a fact known first to the killer and those who saw it.',
-        'oghma.gameplay.facts.crime_murder':'Which of your crimes witnesses remember and may spread: murder, assault, theft, pickpocketing.',
-        'oghma.gameplay.facts.crime_assault':'Part of the Witnessed crimes checklist.',
-        'oghma.gameplay.facts.crime_theft':'Part of the Witnessed crimes checklist.',
-        'oghma.gameplay.facts.crime_pickpocket':'Part of the Witnessed crimes checklist.',
+        'oghma.gameplay.facts.crime_murder':'Witnesses remember a murder by you and may spread it.',
+        'oghma.gameplay.facts.crime_assault':'Witnesses remember an assault by you and may spread it.',
+        'oghma.gameplay.facts.crime_theft':'Witnesses remember a theft by you and may spread it.',
+        'oghma.gameplay.facts.crime_pickpocket':'Witnesses remember pickpocketing by you and may spread it.',
         'oghma.gameplay.facts.place_articles':'Deaths are also noted on the place where they happened, or its hold.',
         'oghma.gameplay.facts.max_per_article_day':'Most new facts recorded about one person or place in one game day.',
-        'oghma.gameplay.rumors.enabled':'News spreads beyond the witnesses over game days. Off, it stays with those who saw it.',
+        'oghma.gameplay.rumors.enabled':'News spreads beyond the witnesses over game days. Off keeps it with those who saw it.',
         'oghma.gameplay.rumors.hold_days':'Game days before news reaches the hold where it happened.',
         'oghma.gameplay.rumors.faction_days':'Game days before news reaches the factions of the person it is about.',
         'oghma.gameplay.rumors.neighbour_days':'Game days before bigger news reaches the neighbouring holds.',
         'oghma.gameplay.rumors.common_days':'Game days before the biggest news reaches everyone. 0 means never.',
-        'oghma.gameplay.rumors.in_prompt':'How many recent rumors an NPC has heard are added to its dialogue. 0 none.',
-        'oghma.gameplay.rumors.max_age_days':'How old a fact without a rumor size may be and still be told.',
-        'oghma.gameplay.rumors.judge':'The decisions model checks each new rumor: would people spread it, and how big is it.',
-        'oghma.gameplay.rumors.scanner.enabled':'At the end of each game day, a model reads the day and suggests rumors people would spread.',
+        'oghma.gameplay.rumors.in_prompt':'Recent rumors an NPC has heard added to its dialogue. 0 adds none; more makes prompts longer.',
+        'oghma.gameplay.rumors.max_age_days':'How many game days an ordinary rumor can still be mentioned. Big rumors last as long as their size allows.',
+        'oghma.gameplay.rumors.judge':'Each new rumor is checked by the decision model: would people spread it, and how big is it? Off: rumors spread by their score alone.',
+        'oghma.gameplay.rumors.scanner.enabled':'At the end of each game day, your large tasks model reads the day once and suggests rumors. One call per game day.',
         'oghma.gameplay.rumors.scanner.max_per_day':'Most rumors the daily scan may suggest for one game day.',
         'oghma.gameplay.rumors.lifetime.minor':'Game days a minor rumor is told as news.',
         'oghma.gameplay.rumors.lifetime.notable':'Game days a notable rumor is told as news.',
@@ -1038,68 +1064,104 @@ window.ChimSettings = (() => {
         'oghma.gameplay.rumors.threshold.notable':'Lowest score that makes a rumor notable.',
         'oghma.gameplay.rumors.threshold.major':'Lowest score that makes a rumor major.',
         'oghma.gameplay.rumors.threshold.legendary':'Lowest score that makes a rumor legendary.',
-        'oghma.gameplay.rumors.points.death':'Score points when a death.',
-        'oghma.gameplay.rumors.points.murder':'Score points when a murder by you (instead of the death points).',
-        'oghma.gameplay.rumors.points.crime':'Score points when a witnessed theft or pickpocketing.',
-        'oghma.gameplay.rumors.points.assault':'Score points when a witnessed assault.',
-        'oghma.gameplay.rumors.points.fight':'Score points when a fight between NPCs.',
-        'oghma.gameplay.rumors.points.follower':'Score points when a follower joining, leaving or dying.',
-        'oghma.gameplay.rumors.points.famous':'Score points when a Jarl or a great faction leader or officer is involved.',
-        'oghma.gameplay.rumors.points.settlement':'Score points when it happened in a city or town.',
-        'oghma.gameplay.rumors.points.witnessed':'Score points when someone saw it.',
-        'oghma.gameplay.rumors.points.crowd':'Score points when a crowd saw it.',
-        'oghma.gameplay.rumors.points.bounty':'Score points when the crime carries a bounty.',
-        'oghma.gameplay.rumors.points.big_bounty':'Score points when the crime carries a big bounty (instead of the bounty points).',
-        'oghma.gameplay.rumors.points.extra_death':'Score points when each extra death in a group of deaths.',
-        'oghma.gameplay.rumors.points.dragon_kill':'Score points when a dragon was slain.',
-        'oghma.gameplay.rumors.points.stronger_kill':'Score points when a far stronger foe was killed.',
-        'oghma.gameplay.rumors.points.dragon_soul':'Score points when you absorbed a dragon soul.',
-        'oghma.gameplay.rumors.points.shout':'Score points when you shouted in a city or town.',
-        'oghma.gameplay.rumors.points.transform':'Score points when a werewolf, werebear or vampire lord transformation.',
-        'oghma.gameplay.rumors.points.reanimate':'Score points when someone was raised from the dead.',
-        'oghma.gameplay.rumors.points.jarl_change':'Score points when a hold got a new Jarl.',
-        'oghma.gameplay.rumors.points.hold_side':'Score points when a hold changed sides in the war.',
+        'oghma.gameplay.rumors.points.death':'Points when someone dies.',
+        'oghma.gameplay.rumors.points.murder':'Points when you murder someone (replaces the death points).',
+        'oghma.gameplay.rumors.points.crime':'Points for a witnessed theft or pickpocketing.',
+        'oghma.gameplay.rumors.points.assault':'Points for a witnessed assault.',
+        'oghma.gameplay.rumors.points.fight':'Points for a Background Life fight between NPCs.',
+        'oghma.gameplay.rumors.points.follower':'Points when a follower joins, leaves or dies.',
+        'oghma.gameplay.rumors.points.famous':'Points when a Jarl or a great faction\'s leader or officer is involved.',
+        'oghma.gameplay.rumors.points.settlement':'Points when it happens in a city or town.',
+        'oghma.gameplay.rumors.points.witnessed':'Points when someone saw it.',
+        'oghma.gameplay.rumors.points.crowd':'Points when a crowd saw it.',
+        'oghma.gameplay.rumors.points.bounty':'Points when the crime carries a bounty.',
+        'oghma.gameplay.rumors.points.big_bounty':'Points when the crime carries a big bounty (replaces the bounty points).',
+        'oghma.gameplay.rumors.points.extra_death':'Points for each extra death in a group of deaths.',
+        'oghma.gameplay.rumors.points.dragon_kill':'Points when a dragon is slain.',
+        'oghma.gameplay.rumors.points.stronger_kill':'Points when a far stronger foe is killed.',
+        'oghma.gameplay.rumors.points.dragon_soul':'Points when you absorb a dragon soul.',
+        'oghma.gameplay.rumors.points.shout':'Points when you shout in a city or town.',
+        'oghma.gameplay.rumors.points.transform':'Points for a werewolf, werebear or vampire lord transformation.',
+        'oghma.gameplay.rumors.points.reanimate':'Points when someone is raised from the dead.',
+        'oghma.gameplay.rumors.points.jarl_change':'Points when a hold gets a new Jarl.',
+        'oghma.gameplay.rumors.points.hold_side':'Points when a hold changes sides in the war.',
         'oghma.gameplay.rumors.crowd_size':'How many witnesses make a crowd.',
         'oghma.gameplay.rumors.bounty':'Bounty gold that makes a crime bigger news.',
         'oghma.gameplay.rumors.big_bounty':'Bounty gold that makes a crime much bigger news.',
         'oghma.gameplay.rumors.group.window_hours':'Deaths at one place within this many game hours count as one rumor.',
         'oghma.gameplay.rumors.group.min_deaths':'Deaths at one place needed to make one group rumor.',
-        'oghma.gameplay.npc.learns':'NPCs get to know names and hear facts and rumors. Can be changed per NPC.',
-        'oghma.gameplay.npc.tracked':'Others can learn about an NPC from play. Can be changed per NPC.',
-        'oghma.gameplay.bgl.enabled':'Which Background Life events teach NPCs: conversations, fights and letters as meetings, fight facts, letter facts.',
+        'oghma.gameplay.npc.learns':'Default for NPCs without their own setting: they learn from play.',
+        'oghma.gameplay.npc.tracked':'Default for NPCs without their own setting: others can learn about them.',
+        'oghma.gameplay.bgl.enabled':'Master switch: Background Life conversations, fights and letters teach NPCs. The switches below pick which.',
         'oghma.gameplay.bgl.facts':'A Background Life fight is recorded on each fighter: who won, who was hurt or killed.',
         'oghma.gameplay.bgl.letters':'A delivered Background Life letter is recorded on both writer and reader.',
-        'oghma.gameplay.lore.enabled':'Listeners learn places and lore named in conversation. Places and lore heard per line sets how many.',
-        'oghma.gameplay.lore.per_line':'When a line names places or lore, listeners learn up to this many. 0 turns it off.',
+        'oghma.gameplay.lore.enabled':'Listeners learn places and lore named in conversation.',
+        'oghma.gameplay.lore.per_line':'Most places or lore listeners learn from one line. 0 turns it off.',
         'oghma.gameplay.places.discovered':'Your first visit to a place is recorded and spreads to your party and the hold.',
-        'oghma.gameplay.books.enabled':'Followers learn places, people and lore from books you read. Topics per book sets how many.',
-        'oghma.gameplay.books.topics_per_book':'When you read a book, followers learn up to this many places, people or lore it names. 0 turns it off.',
+        'oghma.gameplay.books.enabled':'Followers learn places, people and lore from books you read.',
+        'oghma.gameplay.books.topics_per_book':'Most places, people or lore followers learn from one book you read. 0 turns it off.',
         'oghma.gameplay.followers.enabled':'A follower joining or leaving your party is recorded and spreads to the party and hold.',
-
+        'llm.background.default_connector_id':'Model for background jobs that have no model of their own. NPC chat uses the chat modes.',
+        'llm.character_connector_id':'Default model for Characters & World jobs, such as biographies and NPC drafts.',
+        'speech.open_mic.device_id':'Microphone the game records from, chosen in the game\'s Settings window. Empty uses the game\'s own setting, else the Windows default.',
+        'speech.open_mic.noise_floor_dbfs':'Background noise level measured by the game\'s microphone calibration. Empty until calibrated.',
+        'speech.open_mic.speech_level_dbfs':'Your normal speaking level measured by the game\'s microphone calibration. Empty until calibrated.',
+        'conversations.enabled':'NPCs talk to one another and reply to each other in your conversations.',
+        'conversations.max_turns':'How many replies NPCs add after the first line. Each costs a model call. 0 means no limit and can keep costing.',
+        'conversations.background':'Nearby conversations allowed besides your own. Zero stops new ones starting.',
+        'conversations.delay':'Seconds after a nearby conversation ends before another can start.',
+        'conversations.volume':'Volume of other conversations, in percent, while you or your NPC are talking.',
+        'conversations.next_speaker':'AI decides uses your decision model to pick who answers or to end the exchange. Fixed turn order is set once and uses no extra calls.',
+        'conversations.group_size':'Most NPCs in one conversation you are not part of.',
+        'conversations.members':'Most NPCs who can join a conversation with you.',
+        'conversations.orders':'Most companions one spoken order, such as "follow me", can reach.',
+        'conversations.gap':'Seconds between spoken lines starting, across all conversations, before timing variation.',
+        'conversations.variation':'Random change to line gaps and overlap length, in percent.',
+        'conversations.overlap':'Percent of replies that may start before the last line ends, when allowed.',
+        'conversations.overlap_ms':'Most milliseconds a reply can start before the previous line ends.',
+        'conversations.voices':'Most voices playing at once, including short reactions.',
+        'conversations.generations':'Replies generated at once. One gives your conversation priority.',
+        'conversations.sneaking':'Stops NPC follow-ups and nearby talk while you sneak.',
+        'conversations.combat':'When you enter combat, NPCs finish the current sentence and drop pending turns.',
+        'conversations.connector_id':'Decision model that picks which NPC answers in group talk. Empty uses your decision model.',
+        'bard.singing_voice':'Blank keeps the original singer. "auto" uses this NPC\'s ElevenLabs voice. Extra ElevenLabs charges apply.',
+        'bard.performer':'Overrides Only bards sing for this NPC or profile. Needs a bard music service.',
+        'bard.restrict':'Only NPCs with the bard class or a bard faction sing, unless an NPC or profile overrides it.',
+        'bard.autonomous':'Bards may sing during NPC conversations without being asked. May use paid credits.',
+        'bard.memories':'Verses can use public details from the bard\'s introduction, including memories it chose to share.',
+        'bard.cache':'Replays a saved song when the same bard and music service get the same request.',
+        'bard.cooldown':'Shortest time, in seconds, before the same bard sings a new song.',
+        'bard.daily_limit':'Most new songs made per day across all saves. 0 replays saved songs only. Failed attempts count.',
+        'dialogue.compact_prompt_info':'Formats the information in NPC prompts with Markdown headings. Off uses tags instead.',
+        'diary.auto.enabled':'NPCs write a diary entry after you pass time: party members after a wait, nearby NPCs after a wait or sleep.',
+        'diary.prompt':'Instructions NPCs follow for an automatic diary entry. #HERIKA_NAME# is the NPC, #PLAYER_NAME# is you.',
+        'oghma.updates.shadow':'Still records quest lore updates but keeps them out of NPC prompts.',
+        'context.history_excluded_event_types':'Event types left out of NPC history; still recorded and remembered. Direct conversation can\'t be hidden.',
+        'oghma.gameplay.shadow':'Still records gameplay knowledge on the Dynamic Oghma page but keeps it out of prompts.',
+        'oghma.gameplay.knows.max_names_per_level':'Most names play adds to one level of an article; past it, only names moving up to advanced are added.',
+        'oghma.gameplay.rumors.scanner.max_log_chars':'Most characters of the day\'s events the daily rumor scan reads; the most important lines are kept.',
+        'oghma.gameplay.worker.batch':'Game events Dynamic Oghma reads in one batch.',
+        'biography.dynamic.fields':'Profile fields dynamic profiles may update. The Backstory never changes.',
+        'bgl.enabled':'Gives an NPC a background life while you are away.',
     };
     const descriptionOf = (entry) => descriptionText[entry.key] ?? entry.description;
     // What the runtime does with a setting, where its description alone is easy to misread (checked against the readers).
     const helpNotes = {
-        'context.prompt_excluded_locations':'Omits matching points of interest, such as named doors and passages, from dialogue context.',
-        'context.prompt_excluded_sections':'Clear a checkbox to omit an eligible section from dialogue and Rechat. This grid affects Goals, Knowledge and Nearby actors on narrator turns.',
-        'context.include.nearby_actor_factions':'Covers the people near the NPC, not the answering NPC\'s own factions or Profile group guidance. The Factions page decides which factions are public. Choose faction names and descriptions under Prompt sections, Nearby actor details.',
-        'context.prompt_excluded_items':'Omits matching inventory, equipment, crosshair and nearby items from dialogue context. Trades and actions still use the real items.',
-        'decisions.enabled':'Controls optional typed choices. Turning this off uses each caller’s typed-choice fallback. Two-step action resolution uses the Decisions connector and follows its own switch.',
+        'context.prompt_excluded_sections':'To stop a feature and its model calls, use its own switch. On narrator turns this grid affects only Goals, Knowledge and Nearby actors.',
+        'context.prompt_excluded_items':'Covers inventory, equipment, crosshair and nearby items.',
         'book.passages_before_comment':'A passage counts toward a comment once the game confirms it was spoken.',
-        'biography.dynamic.fields':'Picked fields are updated from what the NPC lived while its Dynamic Profile is 1; the Backstory is never changed. An NPC\'s own choice comes first, then its assigned Profile, then Global. By default Personality, Occupation, Speech Style and Goals. None picked keeps only the recent-developments summary.',
-        'biography.dynamic.npc_default':'Turns on the dynamic profile for every NPC of this level whose own Dynamic Profile is Inherit. NPCs set to Yes or No in their editor keep their choice. An NPC follows its Profile, then NPC defaults, then Global.',
+        'biography.dynamic.fields':'An NPC\'s own choice comes first, then its Profile, then Global. Defaults: Personality, Occupation, Speech Style and Goals. None picked keeps only the recent-developments summary.',
+        'biography.dynamic.npc_default':'An NPC follows its Profile, then NPC defaults, then Global.',
         'quest.npc_comments.chance':'NPC quest comments do not advance quests. Narrator quest comments follow their own settings.',
-        // Rotate is the last Active chat mode choice; the chat modes themselves ignore the switch.
-        'llm.conversation_mode':'Rotate picks one chat mode marked Rotate (Chat modes, below) for each player and NPC exchange where Rotate chat models is on, and uses Standard elsewhere.',
-        'dialogue.connector.rotate':'Applies only while Active chat mode (above) is Rotate: each player and NPC exchange then uses one chat mode marked Rotate. Off uses Standard. The other chat modes ignore this switch.',
-        'dialogue.private_thoughts.enabled':'An NPC’s own choice comes first, then its assigned named Profile, then Global. NPC Defaults and the legacy fallback profile are never read.',
+        'dialogue.private_thoughts.enabled':'You can also turn this on or off for one NPC or profile; that choice wins over this one.',
+        'bard.singing_voice':'Auto uses the saved ElevenLabs dialogue voice. Songs, including local ones, go to ElevenLabs for conversion. Needs ElevenLabs conversion on the music service. Extra charges apply.',
     };
     const helpNoteOf = (entry) => entry.key === 'diary.cooldown_seconds' ? diaryCooldownNote(entry) : helpNotes[entry.key];
     // Automatic NPC diary cooldown: what an attempt is, with the range the server declares for the row (its default is the row's Built-in default).
     const diaryCooldownNote = (entry) => {
         const {minimum,maximum} = entry.json_schema ?? {};
         const range = Number.isFinite(minimum) && Number.isFinite(maximum) ? ` Allowed: ${minimum} to ${maximum} seconds.` : '';
-        return 'An attempt is one automatic diary request for one NPC, written or not. Diaries you request yourself are not affected.' + range;
+        return 'Diaries you request yourself are not affected.' + range;
     };
     // Fixed tag lists use catalog order for drafts, Save All and presets.
     const bioFieldChoices = [['personality','Personality'],['occupation','Occupation'],['speechstyle','Speech Style'],['goals','Goals'],['core','Core'],['appearance','Appearance']];
@@ -1147,7 +1209,7 @@ window.ChimSettings = (() => {
     const sectionCatalog = [
         ['Top-level sections',[
             ['roleplay_instructions','Roleplay instructions','The shared roleplay preamble.'],
-            ['shared_roleplay_guidance','Prompt head','The shared Prompt head from settings.'],
+            ['shared_roleplay_guidance','Roleplay guidance','The shared roleplay guidance from settings.'],
             ['world','World','Location, place, interior, hold, weather, date and time.'],
             ['knowledge','Knowledge','The lore selected for the prompt.'],
             ['first_meeting','First meeting','The note that the NPC and the player have only just met.'],
@@ -1166,6 +1228,7 @@ window.ChimSettings = (() => {
             ['world.location','Location','The named location.'],
             ['world.place','Place','Where the player stands relative to a place.'],
             ['world.location_look','Location look','The stored look of the place.'],
+            ['world.location_about','Location description','The description written for the place on the Locations page.'],
             ['world.interior','Interior','Whether the scene is indoors.'],
             ['world.hold','Hold','The hold.'],
             ['world.weather','Weather','The weather.'],
@@ -1185,7 +1248,7 @@ window.ChimSettings = (() => {
             ['character.speech_style','Speech style','The NPC\'s speech style.'],
             ['character.goals','Goals','The NPC\'s goals.'],
             ['character.recent_developments','Recent developments','What has changed for the NPC lately, noted from its memories.'],
-            ['character.middle_term_memory','Middle-term memory','The middle-term memory summary. Recalled memories stay.'],
+            ['character.middle_term_memory','Recollections','What this NPC remembers lately. Recalled memories stay.'],
             ['current_quest','Current quest','Title and briefing of an active quest the author cast the NPC in.'],
             ['quest_topics','Quest topics','Authored topics of an active quest that the NPC gives.'],
         ]],
@@ -1279,7 +1342,6 @@ window.ChimSettings = (() => {
     // the stable id narration-inline, which old Narration, Player and Prompts Manager links open.
     const inlineNarrationGroups = [
         ['NPC replies',['dialogue.inline_narration.mode','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context']],
-        ['Player speech',['player.input_asterisks','player.respeech_stage_directions']],
     ];
     const relocated = Object.fromEntries(Object.entries(promptWording).map(([key,prompt]) => [key,['Prompts Manager','tab=prompts&prompt=' + prompt]]));
     // Connector settings whose saved value 0 means "none" keep 0 as an explicit Off choice instead of an empty one.
@@ -1311,7 +1373,7 @@ window.ChimSettings = (() => {
     // The empty choice of a global connector route means "no global value": the route's own fallback applies.
     const emptyChoices = {
         'vision.connector_id':'Off',
-        'diary.connector_id':'Use large background model',
+        'diary.connector_id':'Use large tasks model',
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
@@ -1320,16 +1382,16 @@ window.ChimSettings = (() => {
         'llm.director_connector_id':'Choose a model',
         'llm.player_respeech_connector_id':'Not selected',
         'llm.player_auto_chat_connector_id':'Not selected',
-        'speech.target_connector_id':'Use Decisions connector',
+        'speech.target_connector_id':'Use decision model',
         'llm.action_fallback_connector_id':'Not selected: no chat fallback',
         'llm.dialogue_fallback_connector_id':'Not selected: profile fallbacks only',
-        'oghma.routing_connector_id':'Use Decisions connector',
-        'scene.classifier.connector_id':'Use Decisions connector',
-        'conversations.connector_id':'Use Decisions connector',
-        'quest.engine.connector_id':'Use Decisions connector',
+        'oghma.routing_connector_id':'Use decision model',
+        'scene.classifier.connector_id':'Use decision model',
+        'conversations.connector_id':'Use decision model',
+        'quest.engine.connector_id':'Use decision model',
         'relationship.evaluation.connector_id':'Not selected',
         'biography.generation.connector_id':'Not selected',
-        'quest.creation.connector_id':'Choose a connector',
+        'quest.creation.connector_id':'Use large tasks model',
         'tts.npc_connector_id':'Not selected',
     };
     // Numbers whose unset value is meaningful, shown as a placeholder. A blank or invalid entry is refused; only Reset or Inherit clears one.
@@ -1349,8 +1411,8 @@ window.ChimSettings = (() => {
         'bgl.auto_enroll.enabled':'🌍','bgl.auto_enroll.min_events':'🔢','bgl.map_reveal_all':'🗺️','context.skyrim_start_date':'📅','quest.ai_progression.enabled':'🗺️',
         'quest.player_only_advancement':'🧍','quest.vanilla.enabled':'📜','quest.vanilla.shadow':'👁️','quest.vanilla.scope':'✅','quest.vanilla.confirm':'🙋','quest.vanilla.max_runs_per_hour':'⏱️','npc.silent_voice':'🗣️','npc.silent_voice_scope':'🎬','npc.silent_voice_cold_wait_ms':'⏳','npc.silent_voice_hold_next_choice':'✋','quest.npc_comments.enabled':'💬','quest.npc_comments.chance':'🎲','quest.npc_comments.cooldown_minutes':'⏳','scene.classifier.enabled':'🎭','relationship.evaluation.enabled':'💞',
         'relationship.evaluation.connector_id':'🔗','relationships.update_chance':'🎲','relationships.never_clear_data':'🕰️','timeline.rollback_prompt_days':'⏪','timeline.kept_branches':'🗂️','context.hide_ambient_combat':'🕊️',
-        'context.include.nearby_items_descriptions_only':'🪨','context.include.inventory_items_descriptions_only':'🎒','context.include.transformation_state':'🐺','context.include.player_identity':'🧝',
-        'context.include.power_awareness':'⚔️','context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
+        'context.include.nearby_items_descriptions_only':'🪨','context.include.inventory_items_descriptions_only':'🎒','context.include.transformation_state':'🐺',
+        'context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
         'context.record.ignored_spells':'🪄','context.prompt_excluded_locations':'📍','context.prompt_excluded_items':'📦','context.history_excluded_event_types':'🔍',
         'memory.middle_term.llm_connector_id':'🧠','llm.decisions_connector_id':'⚖️','scene.classifier.connector_id':'🎭','llm.director_connector_id':'🎬',
         'bgl.llm_connector_id':'⏱️','oghma.routing_connector_id':'📖','llm.character_connector_id':'👥',
@@ -1382,18 +1444,18 @@ window.ChimSettings = (() => {
         'speech.open_mic.min_speech_ms': 'Shortest speech',
         'speech.open_mic.margin_db': 'Voice sensitivity',
         'speech.open_mic.pause_in_combat': 'Pause in combat',
-        'speech.open_mic.loudness_speech_mode': 'Whisper and shout by volume',
+        'speech.open_mic.loudness_speech_mode': 'Whisper and shout',
         'speech.open_mic.max_per_minute': 'Lines per minute limit',
         'speech.open_mic.device_id': 'Microphone',
         'speech.open_mic.noise_floor_dbfs': 'Calibrated noise level (dBFS)',
         'speech.open_mic.speech_level_dbfs': 'Calibrated speaking level (dBFS)',
         'speech.echo_guard': 'Ignore NPC echo',
-        'speech.filler_filter': 'Ignore made-up words',
+        'speech.filler_filter': 'Ignore phantom phrases',
         'llm.background.default_connector_id': 'Default background model',
         'llm.background.small_connector_id': 'Small tasks model',
         'llm.background.large_connector_id': 'Large tasks model',
         'llm.decisions_connector_id': 'Decision model',
-        'llm.character_connector_id': 'Default model',
+        'llm.character_connector_id': 'Characters & World model',
         'llm.director_connector_id': 'Director model',
         'llm.player_respeech_connector_id': 'Reword my lines model',
         'llm.player_auto_chat_connector_id': 'Auto Chat model',
@@ -1406,14 +1468,14 @@ window.ChimSettings = (() => {
         'dialogue.compact_prompt_info': 'Markdown prompt headings',
         'dialogue.connector.rotate': 'Include in rotation',
         'conversations.enabled': 'NPC conversations',
-        'conversations.max_turns': 'Max turns',
+        'conversations.max_turns': 'Follow-up replies',
         'conversations.background': 'Background conversations',
         'conversations.delay': 'Next conversation delay',
-        'conversations.volume': 'Background volume',
-        'conversations.next_speaker': 'Next speaker',
-        'conversations.group_size': 'Background group size',
-        'conversations.members': 'Your group members',
-        'conversations.orders': 'Order recipients',
+        'conversations.volume': 'Nearby talk volume',
+        'conversations.next_speaker': 'Who speaks next',
+        'conversations.group_size': 'Nearby conversation size',
+        'conversations.members': 'Your conversation size',
+        'conversations.orders': 'Companions per group order',
         'conversations.gap': 'Line start gap',
         'conversations.variation': 'Timing variation',
         'conversations.overlap': 'Overlap chance',
@@ -1422,74 +1484,72 @@ window.ChimSettings = (() => {
         'conversations.generations': 'Concurrent AI requests',
         'conversations.sneaking': 'Quiet while sneaking',
         'conversations.combat': 'Cancel on player combat',
-        'dialogue.rechat.strict_reply': 'Strict reply',
-        'conversations.connector_id': 'Turn model',
+        'dialogue.rechat.strict_reply': 'Answer the last speaker',
+        'conversations.connector_id': 'Who answers model',
         'dialogue.rechat.allow_actions': 'Actions in follow-ups',
         'relationships.update_chance': 'Relationship update chance',
-        'relationships.never_clear_data': 'Keep relationships on older saves',
-        'timeline.rollback_prompt_days': 'Ask about rollbacks of at least',
+        'relationships.never_clear_data': 'Keep relationships on reload',
+        'timeline.rollback_prompt_days': 'Ask on loads older than (game days)',
         'timeline.kept_branches': 'Saved timelines per playthrough',
         'dialogue.companion_comments.enabled': 'After-fight comments',
         'dialogue.companion_comments.chance': 'After-fight comment chance',
         'dialogue.event_comments.types': 'Game events to comment on',
-        'dialogue.event_comments.chance': 'Event comment readiness',
+        'dialogue.event_comments.chance': 'How often NPCs react to events',
         'dialogue.event_comments.rules': 'Per-event chance and wait',
         'dialogue.event_comments.npc_cooldown_seconds': 'Per-NPC event comment wait',
         'dialogue.interjections.enabled': 'Overheard conversation remarks',
         'dialogue.unprompted.min_gap_seconds': 'Gap between unprompted lines',
-        'dialogue.unprompted.max_per_10_minutes': 'Unprompted lines per 10 minutes',
-        'dialogue.combat_barks.cooldown_seconds': 'Combat shout wait',
+        'dialogue.unprompted.max_per_10_minutes': 'Unprompted line limit',
+        'dialogue.combat_barks.cooldown_seconds': 'Combat callout wait',
         'dialogue.bored_event.chance': 'Idle chatter chance',
-        'diary.auto.enabled': 'Auto Diary',
-        'diary.prompt': 'Automatic NPC diary prompt',
+        'diary.auto.enabled': 'Automatic diary entries',
+        'diary.prompt': 'Diary prompt',
         'diary.cooldown_seconds': 'Time between diary entries',
         'dialogue.inline_narration.mode': 'NPC stage directions',
         'dialogue.inline_narration.strip_npc_marks': 'Clean up NPC emotes',
         'dialogue.inline_narration.preserve_in_context': 'Remember stage directions',
         'context.max_events': 'History length',
-        'context.max_tokens': 'History size limit',
+        'context.max_tokens': 'History size cap (tokens)',
         'context.history_mode': 'History style',
-        'context.exact_timestamps': 'Time labels in history',
+        'context.exact_timestamps': 'Exact times in history',
         'context.skyrim_start_date': 'Game start date',
-        'context.rough_timestamps': 'Time labels in history',
-        'context.history_excluded_event_types': 'Excluded history event types',
+        'context.rough_timestamps': 'Rough times in history',
+        'context.history_excluded_event_types': 'Hidden event types',
         'context.hide_ambient_combat': 'Hide background fights',
         'context.prompt_excluded_sections': 'Prompt sections',
         'context.group_nearby_items': 'Group matching items',
-        'context.include.power_awareness': 'Power awareness',
         'context.include.transformation_state': 'Werewolf and vampire lord form',
-        'context.include.player_identity': 'Player race and visible gear',
         'context.include.speech_tags': 'Voice sounds',
         'context.prompt_excluded_items': 'Hidden items',
         'context.prompt_excluded_locations': 'Hidden places',
         'oghma.enabled': 'Oghma lore',
         'oghma.max_articles': 'Lore articles per reply',
         'oghma.force_location': 'Always add local lore',
-        'oghma.force_race': 'Always add the NPC\'s race',
+        'oghma.force_race': 'Always add race lore',
         'oghma.updates.enabled': 'Lore follows your quests',
-        'oghma.updates.shadow': 'World Oghma shadow mode (record only)',
-        'oghma.gameplay.enabled': 'Dynamic Oghma',
-        'oghma.gameplay.shadow': 'Dynamic Oghma shadow mode (record only)',
+        'oghma.updates.shadow': 'World Oghma record only',
+        'oghma.gameplay.enabled': 'NPCs learn from play',
+        'oghma.gameplay.shadow': 'Dynamic Oghma record only',
         'oghma.gameplay.knows.enabled': 'Who knows whom',
-        'oghma.gameplay.knows.talk_days': 'Days talking to know well',
-        'oghma.gameplay.knows.party_days': 'Days travelling to know well',
-        'oghma.gameplay.knows.relationship_affinity': 'Bond strength to know well',
+        'oghma.gameplay.knows.talk_days': 'Days talking',
+        'oghma.gameplay.knows.party_days': 'Days travelling together',
+        'oghma.gameplay.knows.relationship_affinity': 'Bond strength',
         'oghma.gameplay.knows.bgl_counts': 'Background Life conversations',
-        'oghma.gameplay.knows.max_names_per_level': 'Most gameplay names per article level',
+        'oghma.gameplay.knows.max_names_per_level': 'Names per article level',
         'oghma.gameplay.facts.deaths': 'Deaths',
-        'oghma.gameplay.facts.crime_murder': 'Witnessed crimes',
+        'oghma.gameplay.facts.crime_murder': 'Murder',
         'oghma.gameplay.facts.crime_assault': 'Assault',
         'oghma.gameplay.facts.crime_theft': 'Theft',
         'oghma.gameplay.facts.crime_pickpocket': 'Pickpocketing',
-        'oghma.gameplay.facts.place_articles': 'Also record on the place',
-        'oghma.gameplay.facts.max_per_article_day': 'Facts per person per day',
+        'oghma.gameplay.facts.place_articles': 'Record on the place',
+        'oghma.gameplay.facts.max_per_article_day': 'Facts per day',
         'oghma.gameplay.rumors.enabled': 'Rumors spread',
         'oghma.gameplay.rumors.hold_days': 'To the hold',
         'oghma.gameplay.rumors.faction_days': 'To their factions',
         'oghma.gameplay.rumors.neighbour_days': 'To neighbouring holds',
         'oghma.gameplay.rumors.common_days': 'To all of Skyrim',
         'oghma.gameplay.rumors.in_prompt': 'Rumors an NPC mentions',
-        'oghma.gameplay.rumors.max_age_days': 'Oldest unsized news told',
+        'oghma.gameplay.rumors.max_age_days': 'Rumor age limit (game days)',
         'oghma.gameplay.rumors.judge': 'Judge new rumors',
         'oghma.gameplay.rumors.lifetime.minor': 'Minor: days told',
         'oghma.gameplay.rumors.reach.minor': 'Minor: reach',
@@ -1504,56 +1564,56 @@ window.ChimSettings = (() => {
         'oghma.gameplay.rumors.threshold.notable': 'Notable from score',
         'oghma.gameplay.rumors.threshold.major': 'Major from score',
         'oghma.gameplay.rumors.threshold.legendary': 'Legendary from score',
-        'oghma.gameplay.rumors.points.death': 'Death',
-        'oghma.gameplay.rumors.points.murder': 'Murder by you',
-        'oghma.gameplay.rumors.points.crime': 'Theft or pickpocketing',
-        'oghma.gameplay.rumors.points.assault': 'Assault',
-        'oghma.gameplay.rumors.points.fight': 'Background Life fight',
-        'oghma.gameplay.rumors.points.follower': 'Follower',
-        'oghma.gameplay.rumors.points.famous': 'Famous person',
-        'oghma.gameplay.rumors.points.settlement': 'In a city or town',
-        'oghma.gameplay.rumors.points.witnessed': 'Witnessed',
-        'oghma.gameplay.rumors.points.crowd': 'Seen by a crowd',
+        'oghma.gameplay.rumors.points.death': 'Death points',
+        'oghma.gameplay.rumors.points.murder': 'Murder by you points',
+        'oghma.gameplay.rumors.points.crime': 'Theft or pickpocketing points',
+        'oghma.gameplay.rumors.points.assault': 'Assault points',
+        'oghma.gameplay.rumors.points.fight': 'Background Life fight points',
+        'oghma.gameplay.rumors.points.follower': 'Follower points',
+        'oghma.gameplay.rumors.points.famous': 'Famous person points',
+        'oghma.gameplay.rumors.points.settlement': 'Town or city points',
+        'oghma.gameplay.rumors.points.witnessed': 'Witnessed points',
+        'oghma.gameplay.rumors.points.crowd': 'Crowd points',
         'oghma.gameplay.rumors.crowd_size': 'Crowd size',
-        'oghma.gameplay.rumors.points.bounty': 'Bounty',
-        'oghma.gameplay.rumors.points.big_bounty': 'Big bounty',
+        'oghma.gameplay.rumors.points.bounty': 'Bounty points',
+        'oghma.gameplay.rumors.points.big_bounty': 'Big bounty points',
         'oghma.gameplay.rumors.bounty': 'Bounty from',
         'oghma.gameplay.rumors.big_bounty': 'Big bounty from',
         'oghma.gameplay.rumors.group.window_hours': 'Group deaths window',
         'oghma.gameplay.rumors.group.min_deaths': 'Deaths for a group',
         'oghma.gameplay.rumors.scanner.enabled': 'Daily rumor scan',
-        'oghma.gameplay.rumors.scanner.max_log_chars': 'Daily scanner: most characters of the day log',
+        'oghma.gameplay.rumors.scanner.max_log_chars': 'Daily scan size',
         'oghma.gameplay.rumors.scanner.max_per_day': 'Scanned rumors per day',
-        'oghma.gameplay.rumors.points.extra_death': 'Each extra death',
-        'oghma.gameplay.rumors.points.dragon_kill': 'Dragon slain',
-        'oghma.gameplay.rumors.points.stronger_kill': 'Far stronger foe killed',
-        'oghma.gameplay.rumors.points.dragon_soul': 'Dragon soul absorbed',
-        'oghma.gameplay.rumors.points.shout': 'Shout in town',
-        'oghma.gameplay.rumors.points.transform': 'Transformation',
-        'oghma.gameplay.rumors.points.reanimate': 'Raised the dead',
-        'oghma.gameplay.rumors.points.jarl_change': 'New Jarl',
-        'oghma.gameplay.rumors.points.hold_side': 'Hold changes sides',
-        'oghma.gameplay.npc.learns': 'NPCs learn from play',
-        'oghma.gameplay.npc.tracked': 'Others learn about NPCs',
-        'oghma.gameplay.worker.batch': 'Events per Gameplay Oghma worker batch',
+        'oghma.gameplay.rumors.points.extra_death': 'Extra death points',
+        'oghma.gameplay.rumors.points.dragon_kill': 'Dragon slain points',
+        'oghma.gameplay.rumors.points.stronger_kill': 'Stronger foe kill points',
+        'oghma.gameplay.rumors.points.dragon_soul': 'Dragon soul points',
+        'oghma.gameplay.rumors.points.shout': 'Shout in town points',
+        'oghma.gameplay.rumors.points.transform': 'Transformation points',
+        'oghma.gameplay.rumors.points.reanimate': 'Raised dead points',
+        'oghma.gameplay.rumors.points.jarl_change': 'New Jarl points',
+        'oghma.gameplay.rumors.points.hold_side': 'Hold side change points',
+        'oghma.gameplay.npc.learns': 'Default: NPCs learn',
+        'oghma.gameplay.npc.tracked': 'Default: NPCs can be learned about',
+        'oghma.gameplay.worker.batch': 'Events per batch',
         'oghma.gameplay.bgl.enabled': 'Background Life teaches NPCs',
         'oghma.gameplay.bgl.facts': 'Fight facts',
         'oghma.gameplay.bgl.letters': 'Letter facts',
-        'oghma.gameplay.lore.enabled': 'Learn places and lore from talk',
-        'oghma.gameplay.lore.per_line': 'Places and lore heard per line',
+        'oghma.gameplay.lore.enabled': 'Learn lore from talk',
+        'oghma.gameplay.lore.per_line': 'Lore heard per line',
         'oghma.gameplay.places.discovered': 'Record places you find',
         'oghma.gameplay.books.enabled': 'Followers learn from books',
-        'oghma.gameplay.books.topics_per_book': 'Topics followers learn per book',
+        'oghma.gameplay.books.topics_per_book': 'Topics per book',
         'oghma.gameplay.followers.enabled': 'Record party changes',
         'oghma.routing_connector_id': 'Lore lookup model',
         'memory.summary.enabled': 'Memory summaries',
-        'memory.compact_scene_history': 'Recent scene summaries',
-        'memory.compact_scene_history.limit': 'Recent scenes to include',
-        'memory.gap_memories.limit': 'Bridging memories',
-        'memory.middle_term.enabled': 'Middle-term memory',
-        'memory.middle_term.llm_connector_id': 'Memory summary model',
-        'memory.middle_term.min_memories': 'New memories per summary update',
-        'memory.middle_term.keep': 'Summaries kept per NPC',
+        'memory.compact_scene_history': 'Scene summaries (compact story)',
+        'memory.compact_scene_history.limit': 'Scene summaries to include',
+        'memory.gap_memories.limit': 'Bridging memories (line by line)',
+        'memory.middle_term.enabled': 'Recollections',
+        'memory.middle_term.llm_connector_id': 'Recollections model',
+        'memory.middle_term.min_memories': 'Memories per refresh',
+        'memory.middle_term.keep': 'Old recollections kept per NPC',
         'memory.recall.enabled': 'Recall old memories',
         'memory.recall.limit': 'Memories recalled per reply',
         'bgl.enabled': 'Background Life',
@@ -1564,18 +1624,18 @@ window.ChimSettings = (() => {
         'bgl.llm_enabled': 'Background Life AI',
         'relationship.evaluation.enabled': 'Relationship changes',
         'relationship.evaluation.connector_id': 'Relationship model',
-        'llm.action_fallback_connector_id': 'Action backup model',
+        'llm.action_fallback_connector_id': 'Actions backup (chat model)',
         'llm.dialogue_fallback_connector_id': 'Backup chat model',
         'llm.dialogue_first_text_seconds': 'Switch to backup after',
-        'llm.action_fallback_always': 'Always use action backup',
+        'llm.action_fallback_always': 'Always use actions backup (testing)',
         'biography.generation.connector_id': 'Biography model',
-        'quest.creation.enabled': 'Quest creation',
+        'quest.creation.enabled': 'AI writes new quests',
         'quest.creation.connector_id': 'Quest writing model',
         'bgl.track.max_age_hours': 'Position check, watched NPCs',
         'bgl.track.drive_max_age_hours': 'Position check, moved NPCs',
         'minime.enabled': 'Use MiniMe',
         'minime.url': 'MiniMe address',
-        'minime.action_trigger': 'Let MiniMe skip actions',
+        'minime.action_trigger': 'Skip actions on plain lines',
         'player.tts': 'Player TTS',
         'player.respeech': 'Player Respeech',
         'player.auto_chat': 'Auto Chat',
@@ -1588,8 +1648,8 @@ window.ChimSettings = (() => {
         'player.menu_voice_wait': 'Dialogue-Menu NPC Answer Timing',
         'player.menu_voice_skip_goodbye': 'Dialogue-Menu Skip Goodbye',
         'player.menu_voice_cold_wait_ms': 'Dialogue-Menu Unready Wait (ms)',
-        'player.input_asterisks': 'Marked *text* in your voice',
-        'player.respeech_stage_directions': 'Keep stage directions',
+        'player.input_asterisks': 'Your *action* text',
+        'player.respeech_stage_directions': 'Keep actions in your rewritten lines',
         'stt.connector_id': 'Speech recognition',
         'tts.pronunciation.rules': 'Pronunciation rules',
         'tts.filler_voices': 'Filler sounds',
@@ -1611,21 +1671,17 @@ window.ChimSettings = (() => {
         'context.include.quest_progress': 'Quest progress',
         'context.include.bgl_thought': 'Background Life thoughts',
         'context.include.bgl_conversation': 'Background Life talks',
-        'context.include.first_meeting': 'Tell NPCs about a first meeting',
         'context.first_meeting.exchanges': 'First-meeting length',
-        'context.include.nearby_items': 'Nearby loose items',
         'context.include.nearby_items_descriptions_only': 'Only described ground items',
         'context.include.inventory_items_descriptions_only': 'Only described inventory items',
         'actions.use_soulgaze.authorized': 'Allow Soulgaze',
         'context.include.editor_event': 'Notes from the editor',
-        'context.pickup_min_value': 'Minimum pickup value',
+        'context.pickup_min_value': 'Record pickups worth at least (gold)',
         'context.record.npc_spell_casts': 'NPC spell casts',
         'context.record.ignored_spells': 'Ignored spells',
-        'context.include.listener_factions': 'Own factions and guild ranks',
-        'context.include.nearby_actor_factions': 'Nearby actor factions',
         'location.vicinity': 'Name the current place',
-        'location.near_radius': 'Near distance',
-        'location.around_radius': 'Surroundings distance',
+        'location.near_radius': 'Near distance (game units)',
+        'location.around_radius': 'Surroundings distance (game units)',
         'vision.connector_id': 'Vision model',
         'vision.background.enabled': 'Background vision',
         'vision.background.interval_seconds': 'Time between descriptions',
@@ -1635,32 +1691,32 @@ window.ChimSettings = (() => {
         'vision.background.location_refresh_hours': 'Redescribe places after',
         'vision.gallery.keep_images': 'Save Soulgaze pictures',
         'vision.gallery.max_megabytes': 'Gallery size limit',
-        'vision.items.enabled': 'Describe items from pictures',
+        'vision.items.enabled': 'Item descriptions',
         'vision.items.calls_per_hour': 'Item pictures per hour',
-        'vision.portrait_appearance.mode': 'Appearance from portrait',
+        'vision.portrait_appearance.mode': 'Describe NPC looks from portraits',
         'vision.portrait_appearance.calls_per_hour': 'Portrait appearances per hour',
-        'perception.enabled': 'NPCs see what is in front of them',
-        'perception.max_age_minutes': 'Sight stays current for',
+        'perception.enabled': 'NPC sight',
+        'perception.max_age_minutes': 'Sight stays current for (game minutes)',
         'perception.image.mode': 'NPC view picture',
-        'perception.image.cooldown_minutes': 'Same view picture again after',
+        'perception.image.cooldown_minutes': 'View picture cooldown',
         'perception.image.calls_per_hour': 'View pictures per hour',
         'perception.notice.enabled': 'Remember notable sights',
         'biography.dynamic.enabled': 'Dynamic profiles',
-        'biography.dynamic.npc_default': 'On for all NPCs by default',
-        'biography.dynamic.min_events': 'Events before an update',
-        'biography.dynamic.min_update_events': 'Fewest events for any update',
+        'biography.dynamic.npc_default': 'Default on for NPCs',
+        'biography.dynamic.min_events': 'Events before a scheduled update',
+        'biography.dynamic.min_update_events': 'Skip updates with fewer events than',
         'biography.dynamic.max_events': 'Events read per update',
-        'biography.dynamic.max_event_tokens': 'Text read per update',
+        'biography.dynamic.max_event_tokens': 'Text read per update (tokens)',
         'biography.dynamic.min_interval_hours': 'Time between updates',
         'biography.dynamic.fields': 'Dynamic profile fields',
         'biography.autofill.enabled': 'Write first biographies',
         'biography.autofill.min_lines': 'Lines spoken before writing',
         'bgl.standard.period_hours': 'Time between runs',
-        'bgl.auto_enroll.enabled': 'Auto Observe',
+        'bgl.auto_enroll.enabled': 'Add NPCs you know to Background Life',
         'bgl.map_reveal_all': 'Reveal all map locations',
-        'bgl.auto_enroll.min_events': 'Shared events for Auto Observe',
-        'bgl.auto_drive.enabled': 'Auto Drive (experimental)',
-        'bgl.auto_drive.min_events': 'Shared events for Auto Drive',
+        'bgl.auto_enroll.min_events': 'Lines before an NPC is added',
+        'bgl.auto_drive.enabled': 'Let CHIM move added NPCs (experimental)',
+        'bgl.auto_drive.min_events': 'Lines before CHIM may move an NPC',
         'bgl.budget.calls_per_hour': 'AI requests per hour',
         'bgl.courier.fee': 'Courier fee',
         'bgl.courier.delay_hours': 'Letter travel time',
@@ -1676,29 +1732,29 @@ window.ChimSettings = (() => {
         'bgl.trade.max_value': 'Largest single sale',
         'bgl.trade.max_per_day': 'Daily sales limit',
         'bgl.anomaly.gold_delta': 'Daily gold change limit',
-        'quest.engine.enabled': 'Quest Engine',
+        'quest.engine.enabled': 'Run CHIM quests',
         'quest.engine.connector_id': 'Quest progress model',
         'quest.dialogue_intent.enabled': 'Quests from conversation',
         'quest.ai_progression.enabled': 'Advance quests from dialogue',
-        'quest.player_only_advancement': 'Only I can advance quests',
-        'quest.vanilla.enabled': 'Help with game quest lines',
-        'quest.vanilla.shadow': 'Help with game quest lines',
+        'quest.player_only_advancement': 'Only you advance quests',
+        'quest.vanilla.enabled': 'Game quest line help',
+        'quest.vanilla.shadow': 'Quest lines: watch only',
         'quest.vanilla.scope': 'Quests it may run',
-        'quest.vanilla.confirm': 'Ask before running a line',
-        'quest.vanilla.max_runs_per_hour': 'Lines run per hour',
+        'quest.vanilla.confirm': 'Ask before running a quest line',
+        'quest.vanilla.max_runs_per_hour': 'Quest lines run per hour',
         'npc.silent_voice': 'Voice silent game lines',
-        'bard.singing_voice': 'ElevenLabs singing voice',
-        'bard.performer': 'Bard capability',
-        'bard.restrict': 'Restrict songs to bards',
+        'bard.singing_voice': 'Singing voice (ElevenLabs)',
+        'bard.performer': 'Can sing',
+        'bard.restrict': 'Only bards sing',
         'bard.autonomous': 'Autonomous bard songs',
         'bard.memories': 'Use memories in songs',
         'bard.cache': 'Reuse bard songs',
-        'bard.cooldown': 'Bard cooldown (seconds)',
-        'bard.daily_limit': 'Daily song generation limit',
-        'music.connector_id': 'Bard music model',
+        'bard.cooldown': 'Wait between songs',
+        'bard.daily_limit': 'New songs per day',
+        'music.connector_id': 'Bard music service',
         'npc.silent_voice_scope': 'Lines to voice',
-        'npc.silent_voice_cold_wait_ms': 'Wait for an unready line',
-        'npc.silent_voice_hold_next_choice': 'Wait for the NPC to finish',
+        'npc.silent_voice_cold_wait_ms': 'Unready line wait',
+        'npc.silent_voice_hold_next_choice': 'Hold next choice',
         'quest.npc_comments.enabled': 'Quest comments',
         'quest.npc_comments.chance': 'Quest comment chance',
         'quest.npc_comments.cooldown_minutes': 'Quest comment wait',
@@ -1709,8 +1765,8 @@ window.ChimSettings = (() => {
         'interact.npc_reaction': 'NPC reactions',
         'interact.rate_per_minute': 'Described actions per minute',
         'dialogue.auto_greeting.enabled': 'Greet after time apart',
-        'schedules.dialogue': 'Agree to plans in conversation',
-        'schedules.background': 'Review plans in Background Life',
+        'schedules.dialogue': 'Plans in conversation',
+        'schedules.background': 'Plans in Background Life',
         'schedules.author': 'May change your routines',
         'schedules.notify': 'Show plan changes',
         'diary.connector_id': 'Diary model',
@@ -1719,12 +1775,12 @@ window.ChimSettings = (() => {
     // let the first switch win. The effective choice is shown without changing a mixed or inherited stored pair.
     // The raw keys keep their own revisions, presets, import and export.
     const settingPairs = [
-        {id:'context.history_timestamps',label:'History timestamps',keys:['context.exact_timestamps','context.rough_timestamps'],
-            description:'Time labels in conversation history: Relative adds rough labels such as “About an hour ago”, Exact adds in-game dates and times. The oldest labels are dropped when space runs out.',
+        {id:'context.history_timestamps',label:'History time labels',keys:['context.exact_timestamps','context.rough_timestamps'],
+            description:'Off, Relative (\'About an hour ago\') or Exact in-game dates and times. Labels make prompts longer.',
             options:[['off','Off',[false,false]],['relative','Relative',[false,true]],['exact','Exact',[true,false]]]},
         // Off whenever the first switch is off; on, the second switch picks Watch only (the default) or Live.
         {id:'quest.vanilla.mode',label:'Game quest lines',keys:['quest.vanilla.enabled','quest.vanilla.shadow'],
-            description:'Lets CHIM choose lines in the game\'s own quests. Watch only logs what it would choose; Live lets the game run it.',
+            description:'CHIM picks lines in the game\'s own quests. Watch only logs its choice; Live runs it.',
             options:[['off','Off',[false,true]],['watch','Watch only',[true,true]],['live','Live',[true,false]]],
             choose:(first, second) => first !== true ? 0 : second === false ? 2 : 1},
     ];
@@ -1743,10 +1799,10 @@ window.ChimSettings = (() => {
     // Characters & World). No row, draft, kept-exception card or Save All touches them.
     // Also the settings edited elsewhere or not by players (the reviewed hidden list): the assistant bubble, NPC-only
     // rules, the open mic microphone and calibration the game sets, test-only modes and storage caps.
-    const unlistedSettings = new Set(['ui.favorite_settings','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','assistant.enabled','assistant.in_game','assistant.name','assistant.connector_id','assistant.tts_connector_id','assistant.voice','assistant.brain','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','context.include.first_meeting','context.include.nearby_items','context.include.power_awareness','context.include.player_identity','context.include.listener_factions','context.include.nearby_actor_factions','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch']);
+    const unlistedSettings = new Set(['ui.favorite_settings','dialogue.connector.rotate','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','vision.background.interval_seconds']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
-    // Settings most players never change; Global shows them after Show advanced.
-    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.types','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters']);
+    // Settings most players never change; Global shows them after the More settings button of their section.
+    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item']);
     for (const key of [
         'conversations.group_size',
         'conversations.members',
@@ -1770,7 +1826,7 @@ window.ChimSettings = (() => {
         if (['llm','stt','music','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
         if (entry.group === 'player') return 'player';
         if (['bgl','quest'].includes(entry.group) || entry.key.startsWith('vision.background.')) return 'world';
-        if (['memory','biography','minime'].includes(entry.group)) return 'ai-memory';
+        if (['memory','biography','minime'].includes(entry.group)) return 'context-knowledge';
         if (['context','oghma','location','vision'].includes(entry.group)) return 'context-knowledge';
         return 'prompt-rechat';
     };
@@ -2023,6 +2079,10 @@ window.ChimSettings = (() => {
             if (!button) return;
             const count = drafts.filter((draft) => draft.changed()).length;
             button.textContent = count ? `Save All (${count})` : 'Save All';
+            // An unsaved change in a closed More settings stays in view: its section opens.
+            for (const row of container.querySelectorAll('[data-more-unit]:not(.is-more-open) .setting-row.is-advanced.is-dirty')) openMore(row.closest('[data-more-unit]'),true);
+            // Tells the Context tab's prompt preview that a draft changed or was saved.
+            container.dispatchEvent(new CustomEvent('chim-settings-drafts'));
             for (const box of container.querySelectorAll('[data-jev-overrides]')) {
                 const set = [...box.querySelectorAll('form[data-key] input[name="mode"]')].filter((mode) => mode.value === 'override').length;
                 box.querySelector('[data-overrides-count]').textContent = set ? ` (${set} set)` : '';
@@ -2144,7 +2204,6 @@ window.ChimSettings = (() => {
         };
         // One paired row: the choice select, the scope tag and actions of an ordinary row, a Mixed note, and one hidden
         // [data-key] target per raw key so Import Settings still finds and stages each key on its own.
-        const pairKeysNote = (pair) => 'Stored as ' + pair.keys.join(' and ') + '.';
         const renderPair = (entry, tab, global) => {
             const {pair, parts} = entry;
             const id = rowId(global,entry.key), label = escape(pair.label);
@@ -2167,7 +2226,7 @@ window.ChimSettings = (() => {
                     <span class="setting-actions" data-actions>${actions}</span>
                 </div>
                 <div class="setting-help provider-help">
-                    <p class="setting-desc" id="${id}-desc">${escape(pair.description)} <span class="setting-note" data-help-note>${escape(pairKeysNote(pair))}</span></p>
+                    <p class="setting-desc" id="${id}-desc">${escape(pair.description)}</p>
                     ${global ? `<p class="setting-default" data-default-note>Built-in default: ${escape(pairChoice(pair,parts[0].default,parts[1].default)[1])}</p>`
                         : '<p class="setting-next" data-next-inherited></p>'}
                     <p class="setting-next setting-pair-note" id="${id}-mixed" data-pair-note hidden></p>
@@ -2182,7 +2241,7 @@ window.ChimSettings = (() => {
         let llmCatalog = [];
         const strayLabel = (text) => {
             const item = llmCatalog.find((choice) => String(Number(choice?.id)) === text);
-            return item ? `${connectorTitle(item)} · not JEV` : 'Missing connector';
+            return item ? `${connectorTitle(item)} · not a decision model` : 'Missing connector';
         };
         // A decision picker: the empty choice (Off, or the route it inherits), Quest Engine's explicit Off, and JEV
         // connectors only. A stored ID the list lacks stays selected as it is, so nothing is replaced or saved.
@@ -2203,8 +2262,8 @@ window.ChimSettings = (() => {
             const choices = rowChoices.get(control.id) || [];
             const text = control.value;
             const stray = text !== '' && text !== '0' && !choices.some((item) => String(Number(item.id)) === text);
-            note.textContent = stray ? 'Choose a JEV connector.'
-                : form.dataset.key === DECISIONS_KEY && !choices.length ? 'No JEV connector yet. Add one under LLM connectors.' : '';
+            note.textContent = stray ? 'Choose a decision connector.'
+                : form.dataset.key === DECISIONS_KEY && !choices.length ? 'No decision connector yet. Add one under LLM connectors.' : '';
             note.hidden = !note.textContent;
             if (stray) control.setAttribute('aria-invalid','true'); else control.removeAttribute('aria-invalid');
         };
@@ -2217,7 +2276,7 @@ window.ChimSettings = (() => {
         const diaryGroupNote = () => {
             const link = (query, text) => `<a data-settings-destination href="${escape(uiBase)}/configuration?${escape(query)}">${escape(text)}</a>`;
             return `<div class="settings-note settings-diary-help" data-diary-help>
-                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry through the Diary Connector of its assigned profile. Auto Diary below allows it for every NPC at once, in every playthrough; each profile and each NPC can set its own value. The Global cooldown below sets how often. Elsewhere:</p>
+                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry with its profile's diary model. Automatic diary entries turns this on for every NPC; each profile and NPC can set its own. Time between diary entries sets how often. Elsewhere:</p>
                 <ul>
                     <li>Automatic NPC diary prompt, the Global wording and each named profile’s own, with a preview: ${link('tab=prompts&prompt=wait_npc_diary','Prompts Manager')}.</li>
                     <li>Allow per NPC and playthrough: ${link('tab=npc','NPCs')} → Edit NPC → General → Auto Diary Wait.</li>
@@ -2237,12 +2296,17 @@ window.ChimSettings = (() => {
             // Global Connectors; profile cards are override_editor.php .prof-ovr-category boxes.
             const profile = prefix.startsWith('profile-');
             const cardClass = profile ? 'settings-group prof-ovr-category' : 'settings-group content-section' + (tab === 'global-connectors' ? ' connector-section' : '');
-            return groups.map((group) => {
+            const sections = profile ? [] : groupSections[tab] ?? [];
+            const sectionOf = (group) => sections.find(([,members]) => members.includes(group))?.[0];
+            const cards = groups.map((group) => {
                 // Preserve the original Quests fragment when the group is renamed.
                 const anchor = group === 'CHIM Quests' ? 'Quests' : group;
                 const id = 'group-' + prefix + '-' + String(anchor).replace(/[^a-z0-9]+/gi,'-');
                 const heading = escape(groupTitles[group] ?? group);
+                // Inside a section the card's name is a subheading, hidden when it only repeats the section's name.
+                const section = sectionOf(group);
                 const title = profile ? `<h3 class="settings-group-title prof-ovr-category-title" id="${id}">${heading}</h3>`
+                    : section ? `<h3 class="settings-group-title${section === (groupTitles[group] ?? group) ? ' is-repeat' : ''}" id="${id}">${heading}</h3>`
                     : `<h2 class="settings-group-title" id="${id}">${heading}</h2>`;
                 const note = !profile && group === 'NPC diaries' ? diaryGroupNote()
                     : groupNotes[group] ? `<p class="settings-note">${escape(groupNotes[group])}</p>` : '';
@@ -2256,11 +2320,19 @@ window.ChimSettings = (() => {
                 const others = groupEntries.filter((entry) => !grid.includes(entry));
                 const rows = custom[group] ?? (grid.length && others.length
                     ? `<a class="settings-skip-link" href="#${id}-options">Skip to Context options</a>${grid.map(render).join('')}`
-                        + `<h3 class="settings-subgroup-title" id="${id}-options" tabindex="-1">Context options</h3>${others.map(render).join('')}`
+                        + `<${section ? 'h4' : 'h3'} class="settings-subgroup-title" id="${id}-options" tabindex="-1">Context options</${section ? 'h4' : 'h3'}>${others.map(render).join('')}`
                     : groupEntries.map(render).join(''));
                 const body = `<div class="${profile ? 'prof-ovr-category-settings' : 'provider-grid'}">${note}${profileHint}${rows}</div>`;
-                return `<section class="${cardClass}${compactGroups.has(group) ? ' is-compact' : ''}" data-group="${escape(group)}" aria-labelledby="${id}">${title}${body}</section>`;
+                return `<section class="${cardClass}${compactGroups.has(group) ? ' is-compact' : ''}${section ? ' in-section' : ''}" data-group="${escape(group)}" aria-labelledby="${id}">${title}${body}</section>`;
+            });
+            if (!sections.length) return cards.join('');
+            const html = new Map(groups.map((group,index) => [group,cards[index]]));
+            const wrapped = sections.map(([name,members]) => {
+                const inner = members.filter((group) => html.has(group)).map((group) => html.get(group)).join('');
+                const id = 'section-' + prefix + '-' + name.replace(/[^a-z0-9]+/gi,'-');
+                return inner ? `<div class="settings-section" data-section="${escape(name)}" role="group" aria-labelledby="${id}"><h2 class="settings-section-title" id="${id}" tabindex="-1">${escape(name)}</h2>${inner}</div>` : '';
             }).join('');
+            return wrapped + groups.filter((group) => !sectionOf(group)).map((group) => html.get(group)).join('');
         };
         // Find a setting by name, key or description across every category of this page. Choosing a result only
         // navigates: `go` opens its category in place and moves focus there. Nothing is edited or saved from here.
@@ -2367,15 +2439,40 @@ window.ChimSettings = (() => {
         // Brings a found row into view, opens a closed card around it, marks it briefly and focuses its control.
         // The mark is removed after a short time, also when reduced motion shows it without animation.
         let foundRow = null, foundTimer = 0;
-        const ADVANCED_KEY = 'chimSettingsShowAdvanced';
-        const setAdvanced = (on) => {
-            container.classList.toggle('show-advanced',on);
-            document.querySelector('[data-show-advanced]')?.setAttribute('aria-pressed',String(on));
-            try { window.localStorage.setItem(ADVANCED_KEY,on ? '1' : '0'); } catch { /* The choice then lasts for this page only. */ }
+        // Advanced rows wait behind a More settings button at the end of their section (or card, where a category has no
+        // sections), so each part of a Global category opens on its own. Common lists starred rows and has no button.
+        const openMore = (unit, open) => {
+            unit.classList.toggle('is-more-open',open);
+            const button = unit.querySelector(':scope > [data-more-toggle]');
+            if (button) {
+                button.setAttribute('aria-expanded',String(open));
+                button.textContent = open ? 'Fewer settings' : `More settings (${button.dataset.count})`;
+            }
+            paintJump();
+        };
+        const paintMore = () => {
+            const stops = '.settings-section, section.settings-group, section.cx-list:not(.cx-guide)';
+            for (const panel of container.querySelectorAll('.settings-panel[data-category]')) {
+                if (panel.dataset.category === 'common') continue;
+                for (const unit of panel.querySelectorAll(stops)) {
+                    const count = unit.querySelectorAll('.setting-row.is-advanced').length;
+                    if (unit.parentElement.closest(stops) || !count) continue;
+                    unit.dataset.moreUnit = '';
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'settings-more';
+                    button.dataset.moreToggle = '';
+                    button.dataset.count = String(count);
+                    button.addEventListener('click',() => openMore(unit,!unit.classList.contains('is-more-open')));
+                    unit.append(button);
+                    openMore(unit,false);
+                }
+            }
         };
         const revealRow = (row, target) => {
-            // A found or linked advanced row is shown with the other advanced rows.
-            if (row.classList.contains('is-advanced') && !container.classList.contains('show-advanced')) setAdvanced(true);
+            // A found or linked advanced row opens the More settings of its section.
+            const moreUnit = row.classList.contains('is-advanced') ? row.closest('[data-more-unit]') : null;
+            if (moreUnit && !moreUnit.classList.contains('is-more-open')) openMore(moreUnit,true);
             const card = row.closest('details');
             if (card && !card.open) card.open = true;
             row.scrollIntoView({block:'center'});
@@ -2510,6 +2607,19 @@ window.ChimSettings = (() => {
         };
         // Raw key → the state its paired row shows, so a Settings Preset reads the pair's draft per key.
         const pairDrafts = new Map();
+        // The Context tab's prompt preview (context-preview.js) reads the changed Global drafts, as they would be saved.
+        container.chimPreviewDrafts = () => {
+            const values = {};
+            for (const draft of drafts) {
+                const entry = draft.preview && draft.changed() ? draft.preview() : null;
+                if (entry) values[entry.key] = entry.present ? {present:true,value:entry.value} : {present:false};
+            }
+            for (const [key,state] of pairDrafts) {
+                const own = state();
+                if (own) values[key] = own.present ? {present:true,value:own.value} : {present:false};
+            }
+            return values;
+        };
         // Save All keeps each key's guard. Imported raw values use the individual setting routes.
         const wirePair = (entry, global, profileId, inheritedOf, {ownSources = ['profile'], nextLevel = 'Global or the built-in default', copy = true} = {}) => {
             const {pair, parts} = entry;
@@ -2790,17 +2900,22 @@ window.ChimSettings = (() => {
                 let draft = null;
                 // After Inherit the disabled control keeps the profile's unsaved value for the next Override.
                 let retained = false;
+                // The value a Global row shows while it inherits, so editing back to it is no change at all.
+                const shown = () => control.type === 'checkbox' ? control.checked : control.value;
+                let inheritedValue = global && mode.value === 'inherit' ? shown() : undefined;
                 if (global) {
                     // Editing a global value sets it; a connector route's empty choice is the same as Reset.
                     const follow = (event) => {
                         if (event.target !== control && !((fieldList || ruleTable) && event.target.hasAttribute?.('data-value-part'))) return;
-                        mode.value = byEmpty && control.value === '' ? 'inherit' : 'override';
+                        const backToInherited = inheritedValue !== undefined && shown() === inheritedValue;
+                        mode.value = (byEmpty && control.value === '') || backToInherited ? 'inherit' : 'override';
                     };
                     form.addEventListener('input',follow);
                     form.addEventListener('change',follow);
                     reset.addEventListener('click', () => {
                         mode.value = 'inherit';
                         setControl(form,entry,inheritedDisplay());
+                        inheritedValue = shown();
                         draft.refresh();
                         focusControl(form,focusTarget);
                     });
@@ -2887,11 +3002,20 @@ window.ChimSettings = (() => {
                     // The row then shows the code as saved, so the normalized value is not left as a draft.
                     if (languageCode) setControl(form,entry,override.value);
                     // A saved Inherit starts the next Override from the now-inherited value.
-                    if (!present) { retained = false; setControl(form,entry,byEmpty ? null : entry.effective.value); }
+                    if (!present) { retained = false; setControl(form,entry,byEmpty ? null : entry.effective.value); if (global) inheritedValue = shown(); }
                     // A trimmed name list shows what was saved, so the row is clean again.
                     else if (expected !== value) setControl(form,entry,entry.override.value);
                     onSaved?.(entry);
                 },entry.override.valid === false,view);
+                // The Context tab's prompt preview reads a changed Global row as it would be saved (context-preview.js).
+                if (global) draft.preview = () => {
+                    const present = mode.value === 'override';
+                    let value = control.type === 'checkbox' ? control.checked : control.value;
+                    if (present && control.type !== 'checkbox' && ['boolean','integer','number','array','object'].includes(entry.json_schema.type)) {
+                        try { value = JSON.parse(value); } catch { return null; }
+                    }
+                    return {key:entry.key,present,value};
+                };
                 // Bind the extra controls after the draft snapshot. Only the original fields take part in it.
                 if (!ruleTable && !fieldList && !choices) {
                     const sharedRange = ['biography.dynamic.min_events','biography.dynamic.max_events'].includes(entry.key);
@@ -3009,6 +3133,61 @@ window.ChimSettings = (() => {
         const sectionLinks = [...document.querySelectorAll('.chim-top-nav [data-settings-section], .chim-navigation [data-settings-section], .chim-settings-nav [data-settings-section]')]
             .filter((link) => Object.hasOwn(globalCategories,link.dataset.settingsSection));
         let activeTab = null;
+        // The Global page's Jump to bar: one chip per section of the shown category (per card where it has no sections).
+        // It sticks to the top while the page scrolls, marks the section on screen and keeps Top in reach.
+        let jumpSpy = null, panelWatch = null;
+        const smooth = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+        // Global headings in Title Case (keys and fragments keep their own spelling), and an emoji before each
+        // section heading that the Jump to chip repeats.
+        const smallWords = new Set(['a','an','and','or','the','of','in','on','to','for','at','by','per','with']);
+        const titleCase = (words) => words.replace(/\S+/g,(word, offset) => offset > 0 && smallWords.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1));
+        const titleIcons = {'NPC Conversations':'💬','How NPCs Reply':'🗨️','Unprompted Speech':'📢','NPC Voice':'🔊','Player Voice':'🎙️',
+            'Music and Bards':'🎵','Prompt Sections':'🧩','History':'📜','Scene':'🏞️','Memory':'🧠','Lore in Replies':'📚',
+            'Characters Over Time':'⏳','Prompt Preview':'🔍','Background Life':'🏘️','Letters and Plans':'✉️','Quests':'🗺️','Interact':'✋',
+            'Vision':'👁️','Oghma Lore':'📖','NPC Learning Rules':'🎓','Rumors':'🗣️','What Each Model Does':'❓','Chat':'💬',
+            'Background':'⚙️','Voice, Vision and Music':'🎧','Common Settings':'⭐','Settings Edited on Other Pages':'↪️'};
+        const tidyHeadings = (panel) => {
+            for (const heading of panel.querySelectorAll('.settings-section-title, .settings-group-title, .settings-subgroup-title, .provider-subsection-title')) {
+                if (heading.dataset.tidy !== undefined) continue;
+                heading.dataset.tidy = '';
+                for (const node of heading.childNodes) if (node.nodeType === Node.TEXT_NODE) node.textContent = titleCase(node.textContent);
+                const words = [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim();
+                const outer = heading.matches('.settings-section-title') || heading.tagName === 'H2';
+                if (outer && titleIcons[words]) heading.insertAdjacentHTML('afterbegin',`<span class="settings-title-icon" aria-hidden="true">${titleIcons[words]}</span>`);
+            }
+        };
+        const paintJump = () => {
+            const bar = container.querySelector('[data-settings-jump]');
+            const panel = bar && [...container.querySelectorAll('.settings-panel[data-category]')].find((item) => item.dataset.category === activeTab);
+            if (!bar || !panel) return;
+            tidyHeadings(panel);
+            // Outermost sections only: a card inside a section, or a Models (settings-connectors.js) list, is not its own stop.
+            const stops = '.settings-section, section.settings-group, section.cx-list:not(.cx-guide)';
+            const targets = [...panel.querySelectorAll(stops)].filter((item) => !item.parentElement.closest(stops) && item.getClientRects().length);
+            jumpSpy?.disconnect();
+            bar.hidden = targets.length < 2;
+            bar.innerHTML = '<span class="settings-jump-label">Jump to</span>' + targets.map((target, index) => {
+                // The heading's own words, without a token note or other badge inside it.
+                const heading = target.querySelector('.settings-section-title, .settings-group-title');
+                const name = heading ? [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim() : '';
+                const icon = heading?.querySelector(':scope > .settings-title-icon')?.textContent ?? '';
+                return `<button type="button" class="settings-jump-chip" data-jump="${index}"${index ? '' : ' aria-current="true"'}>${icon ? `<span aria-hidden="true">${icon}</span> ` : ''}${escape(name)}</button>`;
+            }).join('') + '<button type="button" class="settings-jump-top" data-jump-top>↑ Top</button>';
+            const chips = [...bar.querySelectorAll('[data-jump]')];
+            for (const chip of chips) chip.addEventListener('click', () => {
+                const target = targets[Number(chip.dataset.jump)];
+                target.scrollIntoView({behavior:smooth(),block:'start'});
+                target.querySelector(':scope > .settings-section-title')?.focus({preventScroll:true});
+            });
+            bar.querySelector('[data-jump-top]').addEventListener('click', () => (container.closest('.chim-settings') ?? container).scrollIntoView({behavior:smooth(),block:'start'}));
+            jumpSpy = new IntersectionObserver((seen) => {
+                const shown = seen.find((item) => item.isIntersecting);
+                if (!shown) return;
+                const index = targets.indexOf(shown.target);
+                chips.forEach((chip, position) => { if (position === index) chip.setAttribute('aria-current','true'); else chip.removeAttribute('aria-current'); });
+            }, {rootMargin:'-90px 0px -65% 0px'});
+            targets.forEach((target) => jumpSpy.observe(target));
+        };
         const categoryTabs = (available, label = 'Profile setting categories') => `
             <div class="pf-tabs" role="tablist" aria-label="${escape(label)}">
                 ${available.map(([key,label]) => `<button type="button" class="pf-tab" role="tab" id="tab-${key}" aria-controls="panel-${key}" data-tab="${key}">${label}</button>`).join('')}
@@ -3034,6 +3213,7 @@ window.ChimSettings = (() => {
             window.history.replaceState(null,'',url);
             const categorySelector = page === 'globals' ? '[data-category]' : '[role="tabpanel"][data-category]';
             for (const row of container.querySelectorAll(categorySelector)) row.hidden = row.dataset.category !== tab;
+            if (page === 'globals') paintJump();
         };
         // Kept NPC exceptions on the Global page. Each applicable value the protected record still stores
         // is shown under the Global row it overrides for NPCs whose own
@@ -3215,7 +3395,7 @@ window.ChimSettings = (() => {
             const inlineListed = new Set(inlineNarrationGroups.flatMap(([,keys]) => keys));
             const inlineParts = [...inlineNarrationGroups.map(([title,keys]) => [title,keys.map((key) => inlineRows.find((entry) => entry.key === key)).filter(Boolean)]),
                 ['Other',inlineRows.filter((entry) => !inlineListed.has(entry.key))]].filter(([,rows]) => rows.length);
-            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies and in your own speech. A profile or NPC can still set its own NPC emote cleanup.</p>'
+            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies. Your own speech is under Player Voice.</p>'
                 + inlineParts.map(([title,rows]) => {
                     const id = 'narration-inline-' + title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
                     return `<div class="narration-inline-group" role="group" data-inline-part="${escape(title)}" aria-labelledby="${id}">
@@ -3242,7 +3422,7 @@ window.ChimSettings = (() => {
                 + taskRoutes.map(([heading,keys]) => !keys.some((key) => byKey.get(key)) ? '' : `<h3 class="provider-subsection-title">${escape(heading)}</h3>`
                     + (heading === 'Size' && !globalOnly ? '<p class="settings-note" data-size-note>Optional. Each size is set only when chosen.</p>' : '') + keys.map((key) => byKey.get(key) ? row(byKey.get(key),'global-connectors') : '').join('')).join('')
                 + `<h3 class="provider-subsection-title">Memory</h3><p class="settings-note">Read only here. Memory connectors are set in their Overrides.</p>`
-                + Object.entries(routing?.memory || {}).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('');
+                + Object.entries(routing?.memory || {}).map(([label,item]) => readonlyRow(escape(label === 'Middle-term consolidation' ? 'Recollections' : label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('');
             // Decisions: the one global JEV selector and its switches, then the per-feature JEV overrides, collapsed.
             const decisionEntries = ordinary.filter((entry) => settingGroup(entry) === 'Decisions');
             const decisionMain = [DECISIONS_KEY,'decisions.enabled','decisions.confidence_floor','quest.dialogue_intent.enabled'];
@@ -3274,7 +3454,6 @@ window.ChimSettings = (() => {
                 if (rest.length) connectorsHtml += groupCards(withPairs(rest),(entry) => row(entry,'global-connectors'),'global-global-connectors','global-connectors');
             }
             toolbar.innerHTML = '<span class="settings-status" data-save-status role="status"></span>'
-                + '<button type="button" class="btn-secondary settings-advanced-toggle" data-show-advanced aria-pressed="false">Show advanced</button>'
                 + '<button type="button" class="btn-save-green" data-save-all>Save All</button>';
             // Before the settings migration an NPC without a profile still reads the legacy fallback profile first.
             const legacyId = routing?.legacy_fallback_profile_id ?? null;
@@ -3286,6 +3465,7 @@ window.ChimSettings = (() => {
                 ? '<p role="alert" class="settings-compat-note" data-kept-unread>Kept NPC exceptions could not be read, so they are not shown. Reload Settings to check.</p>'
                 : keptProblem === 'invalid' ? '<p role="alert" class="settings-compat-note" data-kept-unread>The server reported an invalid protected settings record, so kept NPC exceptions are not shown.</p>' : '';
             container.innerHTML = `
+                <nav class="settings-jump" data-settings-jump aria-label="Sections of this category" hidden></nav>
                 <div class="settings-panels">
                     ${Object.entries(globalCategories).map(([key,label]) => `
                         <div class="settings-panel" id="panel-${key}" data-category="${key}" role="region" aria-label="${escape(label)}">
@@ -3548,13 +3728,6 @@ window.ChimSettings = (() => {
         // Keep category keyboard navigation identical in both scopes.
         const bindCategoryTabs = (available) => {
             toolbar.querySelector('[data-save-all]')?.addEventListener('click',saveAll);
-            const advancedButton = toolbar.querySelector('[data-show-advanced]');
-            if (advancedButton) {
-                let remembered = false;
-                try { remembered = window.localStorage.getItem(ADVANCED_KEY) === '1'; } catch { remembered = false; }
-                setAdvanced(remembered);
-                advancedButton.addEventListener('click',() => setAdvanced(!container.classList.contains('show-advanced')));
-            }
             // Plain clicks switch global categories in place, keeping drafts in every category; modifier clicks stay native.
             if (page === 'globals') for (const link of sectionLinks) link.addEventListener('click', (event) => {
                 if (disposed || event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -3583,8 +3756,12 @@ window.ChimSettings = (() => {
             const linkedTab = container.contains(linked) && !linked.closest('[data-relocated]') ? linked.closest('.settings-panel[data-category]')?.dataset.category : null;
             const requestedTabs = page === 'globals' ? [questLink ? 'world' : null,linkedTab] : [query.get('profile_tab')];
             const initialTab = [...requestedTabs,query.get('settings_tab')].find((tab) => available.some(([key]) => key === tab));
+            if (page === 'globals') paintMore();
             activate(initialTab ?? available[0][0]);
             if (page !== 'globals') return;
+            panelWatch?.disconnect();
+            panelWatch = new MutationObserver(paintJump);
+            container.querySelectorAll('.settings-panel[data-category]').forEach((panel) => panelWatch.observe(panel,{childList:true}));
             // A row link also shows its row: on load, and when the shell's search links to another row of this page.
             const revealLinked = () => {
                 let control = null;
@@ -4092,7 +4269,7 @@ window.ChimSettings = (() => {
             if (dirty() || page !== 'profiles' || !selected) return false;
             try { return Number(window.sessionStorage.getItem(appliedKey(selected)) || 0) > profileReadAt; } catch { return false; }
         };
-        return {navigate,discarded:() => discarded,stale,dispose:() => {disposeRules?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
+        return {navigate,discarded:() => discarded,stale,dispose:() => {jumpSpy?.disconnect();panelWatch?.disconnect();disposeRules?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
     }
     // The shell's search (settings-search.js) names each setting as this page does and links to its row.
     const catalog = {categories,groupTitles,relocated,editable,settingPairs,settingTab,settingGroup,settingLabel,descriptionOf,rowId};

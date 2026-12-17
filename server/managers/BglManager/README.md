@@ -364,7 +364,7 @@ merchant reads would fail. A chim.dll or notify-server that does not know
 | `standard` | A thought; the first run of each game day also writes the day's diary entry (`BglLifeWorker::diaryDue()`: no entry yet, or none this game day), and the others are told not to. |
 | `daily` | The same, plus at most one letter to the player, only for a `companion`; a `detached` NPC never writes to the player. |
 
-The prompt has the NPC's profile, newest middle-term summary, last 3 thoughts
+The prompt has the NPC's profile, latest Recollections (internally middle-term), last 3 thoughts
 and diary entries, its place (from its newest position), the game date and
 time and its current package. The thought is three to six sentences that end
 with what the NPC means to do next; an action, when one is offered, carries

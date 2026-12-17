@@ -6,7 +6,9 @@
 // until_gamets and was still there, without a break, when that time arrived. One later look, or a
 // clock jump across the deadline, is not completion. The result is kept on the ended token. The
 // player update ends a Stay whose time has passed without a server call. Travel expires locally even if the
-// server disconnects. Scheduled Stay switches packages here on the game clock. The
+// server disconnects. Scheduled Stay switches packages here on the game clock. A scheduled Travel
+// nobody can watch is finished by the server's arrive call, which moves the NPC to its marker only
+// while neither is near the player, as Background Life does; its Stay is then watched where it stands. The
 // records are qualified at data load; until then every task call answers schedule_unavailable and
 // nothing in the quest is started. Everything runs on the game thread. See docs/design/npc-schedule.md.
 
@@ -26,12 +28,13 @@
 #include <string>
 
 namespace chim {
-    // Owns the schedule task slot and answers schedule.task.apply, schedule.task.status and schedule.task.release.
+    // Owns the schedule task slot and answers schedule.task.apply, status, release and arrive.
     class ScheduleTask {
     public:
         static constexpr auto APPLY_METHOD = "schedule.task.apply";
         static constexpr auto STATUS_METHOD = "schedule.task.status";
         static constexpr auto RELEASE_METHOD = "schedule.task.release";
+        static constexpr auto ARRIVE_METHOD = "schedule.task.arrive";
         static constexpr auto PLUGIN = "CHIM.esp";
         // Local IDs in CHIM.esp, after the last order Sleep package (0x879): mode, quest, Travel, Stay.
         static constexpr RE::FormID FIRST_ID = 0x87A;
@@ -56,7 +59,7 @@ namespace chim {
         // The one instance for the process.
         static ScheduleTask& get();
 
-        // Registers the three game calls as bound tasks. Called once from the plugin entry point.
+        // Registers the four game calls as bound tasks. Called once from the plugin entry point.
         // A call queued on a connection that has since been replaced is skipped before the slot is
         // read or written.
         static void installRpc();
@@ -107,6 +110,8 @@ namespace chim {
             bool stayInterrupted = false;
             // Completion is latched when uninterrupted observations cross the deadline.
             bool stayComplete = false;
+            // The arrive call moved the NPC to the marker; while it stays unloaded its Stay is watched by position.
+            bool offscreen = false;
         };
 
         // How an owner's task ended: released by its token, preempted by the game or a companion
@@ -141,6 +146,11 @@ namespace chim {
         // Game thread. params: playthrough_id, session_id, operation_token. Empties the slot only when
         // the token owns it.
         static RpcOutcome release(const nlohmann::json& argParams);
+
+        // Game thread. params: playthrough_id, session_id, operation_token. Moves the NPC of a scheduled
+        // Travel to its marker while neither is near the player. A Visit then ends as arrived; a Stay
+        // whose activity has started switches to the Stay package.
+        static RpcOutcome arrive(const nlohmann::json& argParams);
 
         // Checks the slot's records and keeps them when they are exactly the generated layout.
         bool qualify(const RE::TESFile& argFile, std::size_t argIndex);

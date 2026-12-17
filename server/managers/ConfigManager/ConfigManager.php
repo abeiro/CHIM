@@ -84,15 +84,6 @@ final class ConfigManager
 
     public const PLAYER_RESPEECH = 'player.respeech';
 
-    // Distro assistant (managers/AssistantManager). Edited only from the assistant panel, so not published.
-    public const ASSISTANT_ENABLED = 'assistant.enabled';
-    public const ASSISTANT_IN_GAME = 'assistant.in_game';
-    public const ASSISTANT_NAME = 'assistant.name';
-    public const ASSISTANT_CONNECTOR_ID = 'assistant.connector_id';
-    public const ASSISTANT_TTS_CONNECTOR_ID = 'assistant.tts_connector_id';
-    public const ASSISTANT_VOICE = 'assistant.voice';
-    public const ASSISTANT_BRAIN = 'assistant.brain';
-    public const ASSISTANT_NAME_MAX = 40;
     public const PLAYER_RESPEECH_STAGE_DIRECTIONS = 'player.respeech_stage_directions';
     // Lets a chat Auto Chat line replace the player's instruction with a generated player line (PlayerGhostwrite).
     public const PLAYER_AUTO_CHAT = 'player.auto_chat';
@@ -419,7 +410,7 @@ final class ConfigManager
         'character.groups' => 'the factions the game says the NPC belongs to',
         'character.goals' => "the NPC's goals",
         'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',
-        'character.middle_term_memory' => "the NPC's middle-term memory summary, keeping recalled memories",
+        'character.middle_term_memory' => "the NPC's recollections, keeping recalled memories",
         'relationships' => "the author's relationships of the NPC to the people present",
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
@@ -477,20 +468,12 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_EDITOR_EVENT = 'context.include.editor_event';
     // Quest text from the player's journal, for the followers who were with the player and nobody else.
     public const CONTEXT_INCLUDE_QUEST_PROGRESS = 'context.include.quest_progress';
-    public const CONTEXT_INCLUDE_FIRST_MEETING = 'context.include.first_meeting';
     public const CONTEXT_FIRST_MEETING_EXCHANGES = 'context.first_meeting.exchanges';
-    public const CONTEXT_INCLUDE_NEARBY_ITEMS = 'context.include.nearby_items';
     public const CONTEXT_INCLUDE_NEARBY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.nearby_items_descriptions_only';
-    public const CONTEXT_INCLUDE_POWER_AWARENESS = 'context.include.power_awareness';
-    // The player's race, sex and visible worn and wielded gear, as the game reads them for each line.
-    public const CONTEXT_INCLUDE_PLAYER_IDENTITY = 'context.include.player_identity';
     // The answering NPC's current werewolf or vampire lord form, from its validated voice state (ActorVoiceState).
     public const CONTEXT_INCLUDE_TRANSFORMATION_STATE = 'context.include.transformation_state';
     public const CONTEXT_GROUP_NEARBY_ITEMS = 'context.group_nearby_items';
     public const CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.inventory_items_descriptions_only';
-    public const CONTEXT_INCLUDE_LISTENER_FACTIONS = 'context.include.listener_factions';
-    // Off by default. A live read, like nearby items: a change during the turn is what the prompt uses.
-    public const CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS = 'context.include.nearby_actor_factions';
     // Opt-in: one approved opening sound on ordinary replies and Rechat, spoken only by that NPC.
     public const CONTEXT_INCLUDE_SPEECH_TAGS = 'context.include.speech_tags';
     // Read by the game when it loads a save, through GET /api/v1/context/pickup-policy.
@@ -578,6 +561,51 @@ final class ConfigManager
      * Keys that were once retired, NPC or profile rows included, and are live global settings again.
      * An NPC or profile row, or a stored profile preset entry, of one stays stored and is skipped.
      */
+    /**
+     * The retired prompt-part switches and the Prompt sections part each one became (Version20270201090000).
+     * The bool says whether a profile or NPC could set it; power awareness was Global only.
+     */
+    public const RETIRED_PROMPT_PART_SWITCHES = [
+        'context.include.first_meeting' => ['first_meeting', true],
+        'context.include.nearby_items' => ['ground_items', true],
+        'context.include.power_awareness' => ['nearby_actors.power_awareness', false],
+        'context.include.player_identity' => ['player_identity', true],
+        'context.include.listener_factions' => ['character.groups', true],
+        'context.include.nearby_actor_factions' => ['nearby_actors.factions', true],
+    ];
+
+    /**
+     * Turns retired prompt-part switches saved as off, in an older preset or export, into Prompt sections entries.
+     *
+     * A switch that is off (false, 0 or an off word) adds its part to the settings' own list, or to a copy of the
+     * default list when they hold none. Other values add nothing. The switches stay in the result; callers drop
+     * them as retired keys. $global is false for profile values, where power awareness never applied.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    public static function withRetiredPromptPartSwitches(array $settings, bool $global): array
+    {
+        $key = self::CONTEXT_PROMPT_EXCLUDED_SECTIONS;
+        foreach (self::RETIRED_PROMPT_PART_SWITCHES as $switch => [$section, $scoped]) {
+            if ((!$global && !$scoped) || !array_key_exists($switch, $settings)) {
+                continue;
+            }
+            $value = $settings[$switch];
+            $off = $value === false || ((is_string($value) || is_int($value)) && in_array(strtolower(trim((string) $value)), self::FALSE_WORDS, true));
+            if (!$off) {
+                continue;
+            }
+            $list = is_array($settings[$key] ?? null) && array_is_list($settings[$key]) ? $settings[$key] : self::SETTINGS[$key]['default'];
+            if (!in_array($section, $list, true)) {
+                $list[] = $section;
+            }
+            $settings[$key] = $list;
+        }
+
+        return $settings;
+    }
+
     public const GLOBAL_AGAIN_SETTING_KEYS = [
         'minime.action_trigger',
     ];
@@ -594,6 +622,13 @@ final class ConfigManager
         'biography.auto_lock.enabled',
         'dialogue.connector.compatibility',
         'tts.npc_compatibility',
+        // The Prompt sections list is the one control for these parts; Version20270201090000 moved saved values into it.
+        'context.include.first_meeting',
+        'context.include.nearby_items',
+        'context.include.power_awareness',
+        'context.include.player_identity',
+        'context.include.listener_factions',
+        'context.include.nearby_actor_factions',
         'mcp.enabled',
         'mcp.allow_writes',
         'scene.classifier.legacy_enabled',
@@ -665,6 +700,15 @@ final class ConfigManager
         // Removed: a common word such as "stranger" matched an NPC's name, so listeners learned of NPCs nobody named.
         'oghma.gameplay.knows.heard_of',
         'oghma.gameplay.knows.heard_of_per_line',
+        // The distro assistant has no settings: it always answers through the DwemerDistro Launcher's assistant, is
+        // named Assistant and speaks with the NPC voice connector's default voice. Stored rows stay and are ignored.
+        'assistant.enabled',
+        'assistant.in_game',
+        'assistant.name',
+        'assistant.connector_id',
+        'assistant.tts_connector_id',
+        'assistant.voice',
+        'assistant.brain',
 
     ];
     public const VISION_CONNECTOR_ID = 'vision.connector_id';
@@ -882,43 +926,14 @@ final class ConfigManager
      * @var array<string, array{type: string, default: mixed, scopes: list<string>, description: string, unit?: string, control?: string, range?: array{0: int|float, 1: int|float}, choices?: list<string>, choice_labels?: list<string>}>
      */
     private const SETTINGS = [
-        self::ASSISTANT_ENABLED => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Shows the distro assistant on the web pages.',
-        ],
-        self::ASSISTANT_IN_GAME => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Lets the player talk to the distro assistant in game.',
-        ],
-        self::ASSISTANT_NAME => [
-            'type' => 'display_name', 'default' => 'Assistant', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'The name the assistant uses on the web pages and in game.',
-        ],
-        self::ASSISTANT_CONNECTOR_ID => [
-            'unit' => 'connector',
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Chat connector the assistant uses. Empty uses the large background model, else the default background model.',
-        ],
-        self::ASSISTANT_TTS_CONNECTOR_ID => [
-            'unit' => 'connector',
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'TTS connector for the assistant in game. Empty uses the NPC voice connector.',
-        ],
-        self::ASSISTANT_VOICE => [
-            'type' => 'voice', 'default' => 'malenord', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Voice ID for the assistant in game, malenord (the male Nord voice) by default. Empty uses the connector default.',
-        ],
-        self::ASSISTANT_BRAIN => [
-            'type' => 'choice', 'choices' => ['distro', 'local'], 'default' => 'distro', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Who answers: distro is the DwemerDistro Launcher\'s assistant (its engine, CHIM 4\'s tools); local is the older CHIM 4 model loop.',
-        ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
         ],
+        // On by default, so Rotate follows the chat modes ticked In rotation; a profile or NPC can opt out (Random LLM).
         self::DIALOGUE_CONNECTOR_ROTATE => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Choose one chat mode in rotation for each eligible exchange in Rotate mode.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'In Rotate mode, gives this NPC one chat mode ticked In rotation, at random, for each exchange. Off keeps it on Standard.',
         ],
         self::LLM_DEFAULT => [
             'unit' => 'connector',
@@ -938,7 +953,7 @@ final class ConfigManager
         self::LLM_DECISIONS => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for typed choices. Empty is off. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for typed choices. Empty is off. A saved chat connector is left as stored and is not asked.',
         ],
         self::DIALOGUE_FALLBACK_CONNECTOR_ID => [
             'unit' => 'connector',
@@ -953,16 +968,16 @@ final class ConfigManager
         self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chat connector two-step action resolution asks when the Jev Decisions connector is not set, fails, times out or gives an unusable answer. Empty means no fallback. A Jev connector is not asked here.',
+            'description' => 'Chat connector two-step action resolution asks when the Decision connector is not set, fails, times out or gives an unusable answer. Empty means no fallback. A decision connector is not asked here.',
         ],
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Jev Decisions connector. Needs a chat fallback connector; without one the Jev choice is used as usual.',
+            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Needs a chat fallback connector; without one the decision model is used as usual.',
         ],
         self::SPEECH_TARGET_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for ambiguous push-to-talk. Empty uses Decisions. Off (0) uses local targeting. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for ambiguous push-to-talk. Empty uses Decisions. Off (0) uses local targeting. A saved chat connector is left as stored and is not asked.',
         ],
         self::DECISIONS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -981,7 +996,7 @@ final class ConfigManager
         self::SCENE_CLASSIFIER_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
         ],
         self::LLM_DIRECTOR => [
             'unit' => 'connector',
@@ -1048,7 +1063,7 @@ final class ConfigManager
         ],
         self::PLAYER_INPUT_ASTERISKS => [
             'type' => 'choice', 'choices' => ['unchanged', 'keep_words', 'skip_actions'],
-            'choice_labels' => ['Keep current playback', 'Off · speak marked words', 'On · skip marked actions'],
+            'choice_labels' => ['Read as typed', 'Say the words, drop the asterisks', 'Skip *actions*'],
             'default' => 'unchanged', 'scopes' => self::GLOBAL_ONLY,
             'description' => "Off removes asterisk marks from the player's synthesized voice and keeps the words. On also skips words between paired marks. Subtitles and recorded dialogue keep their text.",
         ],
@@ -1103,7 +1118,7 @@ final class ConfigManager
             'description' => 'Blank keeps the original singer. Enter auto for the saved ElevenLabs dialogue voice or an authorised ElevenLabs voice ID. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
         ],
         'bard.performer' => [
-            'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Use game role', 'Allow', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
+            'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Follow Only bards sing', 'Always', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
             'description' => 'Override bard eligibility for this NPC or profile. Select a music connector in Global Settings first.',
         ],
         'bard.restrict' => [
@@ -1230,7 +1245,7 @@ final class ConfigManager
             'description' => 'Controls how NPC replies present a leading stage direction. If the selected narrator has no audio, the direction stays visible and NPC speech continues.',
         ],
         self::INLINE_NARRATION_STRIP_NPC_MARKS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'With stage directions off, remove marked directions and parenthetical asides from spoken NPC replies. With stage directions on, remove known emotes and clean stray marks from NPC speech subtitles.',
         ],
         self::INLINE_NARRATION_PRESERVE_IN_CONTEXT => [
@@ -1262,8 +1277,8 @@ final class ConfigManager
             'description' => 'Percent volume while your conversation is speaking or your microphone is open.',
         ],
         'conversations.next_speaker' => [
-            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['Jev', 'System'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev can select a listener or end the exchange. System chooses a turn order once per conversation.',
+            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['AI decides', 'Fixed turn order'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The decision model can select a listener or end the exchange. System chooses a turn order once per conversation.',
         ],
         'conversations.group_size' => [
             'unit' => 'count',
@@ -1321,7 +1336,7 @@ final class ConfigManager
         self::TURN_CONNECTOR => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev connector for selecting a listener. Leave empty to use the Decisions connector.',
+            'description' => 'Decision connector for selecting a listener. Leave empty to use the Decisions connector.',
         ],
         self::RECHAT_STRICT_REPLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -1379,7 +1394,7 @@ final class ConfigManager
         self::EVENT_COMMENTS_RULES => [
             'type' => 'event_comment_rules', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
             'description' => 'The chance (percent) and cooldown (seconds) of each game event comment. When the chance hits, the decision '
-                . 'model (Jev) picks who says it, or nobody. An event left out uses its built-in values.',
+                . 'model picks who says it, or nobody. An event left out uses its built-in values.',
         ],
         self::EVENT_COMMENTS_NPC_COOLDOWN_SECONDS => [
             'unit' => 'seconds',
@@ -1441,7 +1456,7 @@ final class ConfigManager
         self::OGHMA_ROUTING_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses Decisions. Off (0) uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses Decisions. Off (0) uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
         ],
         self::OGHMA_FORCE_LOCATION => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
@@ -1871,8 +1886,7 @@ final class ConfigManager
             'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
                 . 'By default the descriptions of nearby NPCs\' equipped items (their names stay), how strong nearby actors look and nearby people\'s '
-                . 'groups are omitted. This list is the one control for those parts; the context.include '
-                . 'switches only leave a part out when a value saved earlier turned them off. '
+                . 'groups are omitted. This list is the one control for every part it names. '
                 . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
@@ -1931,32 +1945,15 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Puts a note written in the NPC history editor (editor.event) in the context of the NPCs it was addressed to.',
         ],
-        // Off for an NPC the player knew before any recorded talk, such as a spouse or a housecarl.
-        self::CONTEXT_INCLUDE_FIRST_MEETING => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Tells the NPC when it has no recorded conversation with the player, so it talks to a stranger.',
-        ],
         // The first exchange and the next few: a new acquaintance does not use the player's name right away.
         self::CONTEXT_FIRST_MEETING_EXCHANGES => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 50], 'default' => 5, 'scopes' => self::EVERY_SCOPE,
             'description' => 'How many exchanges with the player, counting the first, the NPC is still told it has only just met them.',
         ],
-        self::CONTEXT_INCLUDE_NEARBY_ITEMS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Lets the answering NPC discuss potentially visible loose objects near it.',
-        ],
         self::CONTEXT_INCLUDE_NEARBY_ITEMS_DESCRIPTIONS_ONLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Only include nearby loose items with a description in dialogue.',
-        ],
-        self::CONTEXT_INCLUDE_POWER_AWARENESS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Give the answering NPC a rough comparison of its strength and the strength of nearby actors in direct dialogue.',
-        ],
-        self::CONTEXT_INCLUDE_PLAYER_IDENTITY => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Tells the speaking NPC the player\'s race and sex and the gear that can be seen on them, read from the game for each line. What you wrote about your character is kept either way.',
         ],
         // Global and on by default, as HerikaServer's TRANSFORMATION_DETECTION; independent of the automatic voice effects.
         self::CONTEXT_INCLUDE_TRANSFORMATION_STATE => [
@@ -1971,17 +1968,6 @@ final class ConfigManager
         self::CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Only include inventory items with a description when the answering NPC talks in eligible dialogue. Confirmed trades still use its full inventory.',
-        ],
-        self::CONTEXT_INCLUDE_LISTENER_FACTIONS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Lets the answering NPC use its own factions: the ones the game reported when it registered the NPC, '
-                . 'as the Factions page shows them, and its current Skyrim guild ranks.',
-        ],
-        // Off until chosen. It does not change the NPC's own guilds or the profile group guidance.
-        self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Tells the answering NPC the public factions of the people near it, as the Factions page shows them. '
-                . 'Secret and hidden factions are never told. The NPC\'s own factions are unchanged.',
         ],
         // Off until a stored value turns it on. It is not an event filter and does not change a reply by itself.
         self::CONTEXT_INCLUDE_SPEECH_TAGS => [
@@ -2018,7 +2004,7 @@ final class ConfigManager
         self::MEMORY_GAP_MEMORIES_LIMIT => [
             'unit' => 'count',
             'type' => 'int', 'range' => [0, 10], 'default' => 2, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Most memories added from between the newest middle-term summary and the start of the recent history, the newest first, so the prompt has no gap. 0 adds none. Compact Chat uses its own scene summaries instead.',
+            'description' => 'Most memories added from between the latest recollections and the start of the recent history, the newest first, so the prompt has no gap. 0 adds none. Compact Chat uses its own scene summaries instead.',
         ],
         // On by default; off pauses new summaries and keeps a stored legacy connector row.
         self::MEMORY_SUMMARY_ENABLED => [
@@ -2054,15 +2040,15 @@ final class ConfigManager
             'description' => 'Shared events before an automatically observed NPC can enter Drive. Both thresholds must be met.',
         ],
         self::BGL_SCHEDULE => [
-            'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'choice_labels' => ['Standard', 'Daily'], 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Standard: a run every 8 game hours with actions, and at most one letter a game day. Daily: once a game day, thoughts and letters only.',
         ],
         self::BGL_CONTROL => [
-            'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'choice_labels' => ['Observe', 'Drive'], 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Observe keeps the vanilla AI packages. Drive lets Background Life move the NPC with its own packages.',
         ],
         self::BGL_RELATION => [
-            'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'choice_labels' => ['Detached', 'Companion'], 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, and carry out their orders. Any NPC with Send Letters on may write to the player.',
         ],
         // NPC scope only, like enrollment. A profile or global value cannot turn letters on or off for every NPC.
@@ -2131,11 +2117,11 @@ final class ConfigManager
             'description' => 'Most letters the player may send in one game day. 0 is no limit.',
         ],
         self::BGL_ECONOMY => [
-            'type' => 'choice', 'choices' => self::BGL_ECONOMIES, 'default' => 'off', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_ECONOMIES, 'choice_labels' => ['Off', 'Simulate', 'Real'], 'default' => 'off', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Simulate lets standard Background Life NPCs work, sell at the market and buy from merchants nearby: the server checks each deal and writes it to the ledger, but nothing changes in the game. Real does the same and then has the game move the gold and items.',
         ],
         self::BGL_JOB => [
-            'type' => 'choice', 'choices' => BglJobs::KEYS_FOR_CONFIG, 'default' => BglJobs::NONE, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => BglJobs::KEYS_FOR_CONFIG, 'choice_labels' => ['None', 'Service', 'Laborer', 'Farmer', 'Miner', 'Hunter', 'Smith', 'Merchant', 'Innkeeper', 'Guard', 'Scribe', 'Bard'], 'default' => BglJobs::NONE, 'scopes' => self::EVERY_SCOPE,
             'description' => 'The job a Background Life NPC works at; the server decides what a shift earns. Miners and farmers bring back their bgl.job_item; the other jobs, service among them, earn gold. None: the NPC cannot work.',
         ],
         self::BGL_JOB_ITEM => [
@@ -2236,7 +2222,7 @@ final class ConfigManager
         self::QUEST_ENGINE_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for the Quest Engine. Empty uses the Decisions connector. Off (0) asks no model. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for the Quest Engine. Empty uses the Decisions connector. Off (0) asks no model. A saved chat connector is left as stored and is not asked.',
         ],
         self::QUEST_DIALOGUE_INTENT_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -2314,17 +2300,17 @@ final class ConfigManager
         self::MIDDLE_TERM_LLM_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'LLM connector that writes the middle-term summaries; 0 for none.',
+            'description' => 'LLM connector that updates each NPC\'s recollections; 0 for none.',
         ],
         self::MIDDLE_TERM_MIN_MEMORIES => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 1000], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'New memories an NPC needs before its middle-term summary is updated.',
+            'description' => 'New memories an NPC needs before its recollections are updated.',
         ],
         self::MIDDLE_TERM_KEEP => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Middle-term summaries kept per NPC.',
+            'description' => 'Versions of recollections kept per NPC.',
         ],
         // Dynamic updates require global opt-in. Biography autofill runs independently.
         // An NPC has a dynamic profile only when it, its profile, the NPC defaults or Global say Yes (followers, usually).
@@ -2340,12 +2326,12 @@ final class ConfigManager
         self::BIOGRAPHY_DYNAMIC_MIN_EVENTS => [
             'unit' => 'events',
             'type' => 'int', 'range' => [1, 1000], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'New events an NPC needs before its dynamic profile is updated, when no newer middle-term summary exists.',
+            'description' => 'New events an NPC needs before its dynamic profile is updated, when no newer version of recollections exists.',
         ],
         self::BIOGRAPHY_DYNAMIC_MIN_UPDATE_EVENTS => [
             'unit' => 'events',
             'type' => 'int', 'range' => [0, 1000], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Fewest new events an NPC needs for any dynamic profile update, also a newer middle-term summary or Update profile now. With fewer the update is skipped, so the model does not invent what did not happen. Force update ignores it. 0 turns the check off.',
+            'description' => 'Fewest new events an NPC needs for any dynamic profile update, including updates triggered by new recollections or Update profile now. With fewer the update is skipped, so the model does not invent what did not happen. Force update ignores it. 0 turns the check off.',
         ],
         self::BIOGRAPHY_DYNAMIC_MAX_EVENTS => [
             'unit' => 'events',
@@ -2394,7 +2380,7 @@ final class ConfigManager
         // On by default; off leaves memories, summaries and middle-term memory as they are and only stops long-term recall.
         self::MEMORY_RECALL_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Recalls long-term memories that fit the conversation into the NPC's prompt, and keeps the one recalled after a reply for the next line. Off adds no recalled memories; middle-term memory and memory summaries are unchanged.",
+            'description' => "Recalls long-term memories that fit the conversation into the NPC's prompt, and keeps the one recalled after a reply for the next line. Off adds no recalled memories; recollections and memory summaries are unchanged.",
         ],
         self::MEMORY_RECALL_LIMIT => [
             'unit' => 'count',
@@ -2546,10 +2532,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [64, 102400], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Space the Soulgaze gallery may use, in megabytes. New captures, uploads and tool results are refused once it is full.',
         ],
-        // Off, the game sends no item picture; the game's own item text is still kept.
+        // The one switch of item descriptions: off, the game draws no item pictures and nothing is stored or described.
         self::VISION_ITEMS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Describes an item you look at from a Phantasm picture of it when neither the item catalog nor the game has text for it. Each item is described once, with one image call to the vision connector.',
+            'description' => 'Describes items that have no description yet, once each: the item you look at, and slowly the items you and nearby NPCs carry or wear. The look comes from a Phantasm picture (one image call to the vision connector), followed by the game\'s own item text. Off: no item pictures and no descriptions.',
         ],
         self::VISION_ITEMS_CALLS_PER_HOUR => [
             'unit' => 'count',
@@ -2577,7 +2563,7 @@ final class ConfigManager
             'description' => 'Game minutes a scan stays in the prompt; an older scan is left out until the game sends a new one.',
         ],
         self::PERCEPTION_IMAGE_MODE => [
-            'type' => 'choice', 'choices' => ['off', 'shared', 'blink'], 'default' => 'off', 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'choice', 'choices' => ['off', 'shared', 'blink'], 'choice_labels' => ['Off', 'Shared view', 'Blink (experimental)'], 'default' => 'off', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'A picture of what the NPC sees, described by its vision connector (one paid call each). shared: only when your own view matches the NPC view. blink: the camera jumps to the NPC eyes for one frame (experimental). Off by default.',
         ],
         self::PERCEPTION_IMAGE_COOLDOWN_MINUTES => [
@@ -2660,6 +2646,64 @@ final class ConfigManager
      * @var array{overrides: array<string, mixed>, id: int|null}|null
      */
     private ?array $npcDefaults = null;
+
+    /**
+     * Unsaved Global values a prompt preview reads in place of the stored ones, by key; set only inside withPreviewGlobals().
+     *
+     * @var array<string, array{present: bool, value: mixed}>|null
+     */
+    private static ?array $previewGlobals = null;
+
+    /**
+     * Runs $read with unsaved Global values in place of the stored ones, for a prompt preview that writes nothing.
+     *
+     * Each key must be a published setting with a Global scope and each present value must pass the setting's
+     * validation, or nothing runs. An absent value reads as the default, as after Reset. The values apply only to
+     * this process and only until $read returns.
+     *
+     * @param array<string, array{present: bool, value?: mixed}> $values
+     * @throws InvalidArgumentException When a key or a value is not accepted.
+     */
+    public static function withPreviewGlobals(array $values, callable $read): mixed
+    {
+        $config = new self();
+        $checked = [];
+        foreach ($values as $key => $entry) {
+            $key = self::normalizeKey((string) $key);
+            if (!self::isPublished($key) || !self::hasGlobalScope($key) || !is_array($entry) || !is_bool($entry['present'] ?? null)) {
+                throw new InvalidArgumentException('A previewed setting is not accepted.');
+            }
+            $checked[$key] = $entry['present']
+                ? ['present' => true, 'value' => $config->validateValue($key, $entry['value'] ?? null)]
+                : ['present' => false, 'value' => null];
+        }
+        self::$previewGlobals = $checked;
+        try {
+            return $read();
+        } finally {
+            self::$previewGlobals = null;
+        }
+    }
+
+    /**
+     * Puts the previewed Global values over stored ones read by key; an absent one removes the stored value.
+     *
+     * @param array<string, mixed> $stored
+     * @param list<string> $keys
+     * @return array<string, mixed>
+     */
+    private static function withPreviewValues(array $stored, array $keys): array
+    {
+        foreach (array_intersect_key(self::$previewGlobals ?? [], array_flip($keys)) as $key => $preview) {
+            if ($preview['present']) {
+                $stored[$key] = $preview['value'];
+            } else {
+                unset($stored[$key]);
+            }
+        }
+
+        return $stored;
+    }
 
     /**
      * Tells whether the player's TTS voice speaks the player's lines.
@@ -2961,6 +3005,9 @@ final class ConfigManager
     public function get(string $key): mixed
     {
         $key = self::normalizeKey($key);
+        if (isset(self::$previewGlobals[$key])) {
+            return $this->acceptedGlobalValue($key, self::$previewGlobals[$key]['value'], self::$previewGlobals[$key]['present']);
+        }
         $setting = self::hasGlobalScope($key) ? ConfigSetting::findByKey($key) : null;
 
         return $this->acceptedGlobalValue($key, $setting?->getValue(), $setting !== null);
@@ -2999,7 +3046,7 @@ final class ConfigManager
     public function getMany(string ...$keys): array
     {
         $keys = array_map(self::normalizeKey(...), $keys);
-        $stored = ConfigSetting::readValues($keys);
+        $stored = self::withPreviewValues(ConfigSetting::readValues($keys), $keys);
 
         return array_combine($keys, array_map(
             fn (string $key): mixed => $this->acceptedGlobalValue(
@@ -3025,7 +3072,7 @@ final class ConfigManager
     public function getLocked(string ...$keys): array
     {
         $keys = array_map(self::normalizeKey(...), $keys);
-        $stored = ConfigSetting::findLockedValues($keys);
+        $stored = self::withPreviewValues(ConfigSetting::findLockedValues($keys), $keys);
 
         return array_map(fn (string $key): mixed => $this->acceptedGlobalValue(
             $key,
@@ -3060,59 +3107,59 @@ final class ConfigManager
         return $this->liveScopedBoolean(self::RECHAT_ALLOW_ACTIONS, $characterId);
     }
 
-    /** Reads the current inheritance chain together, bypassing request and entity caches around a live read. */
+    /** Reads the NPC's Prompt sections list live, past the request and entity caches. */
     public function listenerFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId)
-            && !$this->promptSectionLeftOut('character.groups', $characterId);
+        return $this->promptSectionKeptLive('character.groups', $characterId);
     }
 
-    /** Checks the current inherited setting before requesting or using nearby item context. */
+    /** Checks the NPC's Prompt sections list before requesting or using nearby item context. */
     public function nearbyItemsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ITEMS, $characterId)
-            && !$this->promptSectionLeftOut('ground_items', $characterId);
+        return $this->promptSectionKeptLive('ground_items', $characterId);
     }
 
-    /** Checks the current inherited switch before using nearby public group names. Off leaves that reading out. */
+    /** Checks the NPC's Prompt sections list before using nearby public group names. Left out leaves that reading out. */
     public function nearbyActorFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS, $characterId)
-            && !$this->promptSectionLeftOut('nearby_actors.factions', $characterId);
+        return $this->promptSectionKeptLive('nearby_actors.factions', $characterId);
+    }
+
+    /**
+     * Tells whether the NPC's Prompt sections list keeps this part, read live: its own list, its profile's, the NPC
+     * defaults profile's, then Global, from one query past the request and entity caches. A missing NPC gets none.
+     */
+    private function promptSectionKeptLive(string $section, int $characterId): bool
+    {
+        $key = self::CONTEXT_PROMPT_EXCLUDED_SECTIONS;
+        $row = $this->liveInheritanceRow($key, $characterId);
+        if ($row === false) {
+            return false;
+        }
+        $list = null;
+        foreach (['npc_metadata', 'profile_metadata', 'defaults_metadata'] as $field) {
+            $metadata = is_string($row[$field]) ? json_decode($row[$field], true) : null;
+            $list = $this->overrideValue($key, self::overridesOf(is_array($metadata) ? $metadata : null));
+            if ($list !== null) {
+                break;
+            }
+        }
+        $list ??= $row['global_value'] === null ? self::SETTINGS[$key]['default'] : json_decode((string) $row['global_value'], true);
+
+        return !is_array($list) || !in_array($section, $list, true);
     }
 
     /**
      * Tells whether the NPC's Prompt sections list leaves this part out, so the game is not asked for data the prompt drops.
      *
-     * The list is the one control for these parts; the old context.include switches only add an Off saved earlier.
+     * The list is the one control for the parts it names.
      */
-    private function promptSectionLeftOut(string $section, int $characterId): bool
+    public function promptSectionLeftOut(string $section, int $characterId): bool
     {
         $candidate = $this->explain(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $characterId)['value'];
         $sections = $this->appliedOverride(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, [self::OVERRIDES_FIELD => [self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => $candidate]]);
 
         return is_array($sections) && in_array($section, $sections, true);
-    }
-
-    /** Bypass request and entity caches when an optional observation can be disabled mid-turn. */
-    private function currentObservationSetting(string $key, int $characterId): bool
-    {
-        $row = $this->liveInheritanceRow($key, $characterId);
-        if ($row === false) {
-            return false;
-        }
-        $levels = in_array(self::SCOPE_PROFILE, self::SETTINGS[$key]['scopes'], true)
-            ? ['npc_metadata', 'profile_metadata', 'defaults_metadata'] : ['npc_metadata', 'profile_metadata'];
-        foreach ($levels as $field) {
-            $metadata = is_string($row[$field]) ? json_decode($row[$field], true) : null;
-            $value = $this->overrideValue($key, self::overridesOf(is_array($metadata) ? $metadata : null));
-            if ($value !== null) {
-                return $value === true;
-            }
-        }
-        return $row['global_value'] === null
-            ? self::SETTINGS[$key]['default']
-            : json_decode((string) $row['global_value']) === true;
     }
 
     /**
@@ -3391,6 +3438,9 @@ final class ConfigManager
         foreach ($globalKeys as $index => $key) {
             $globals[$key] = $row["global_{$index}"] ?? null;
         }
+        foreach (array_intersect_key(self::$previewGlobals ?? [], $globals) as $key => $preview) {
+            $globals[$key] = $preview['present'] ? json_encode($preview['value'], JSON_THROW_ON_ERROR) : null;
+        }
         foreach ($keys as $key) {
             if (!self::isPublished($key)) {
                 continue;
@@ -3530,6 +3580,13 @@ final class ConfigManager
             }
 
             return $inherited;
+        }
+        if (isset(self::$previewGlobals[$key])) {
+            $preview = self::$previewGlobals[$key];
+
+            return ['key' => $key, 'value' => $preview['present'] ? $preview['value'] : self::SETTINGS[$key]['default'],
+                'source' => $preview['present'] ? self::SCOPE_GLOBAL : self::SOURCE_DEFAULT, 'profile_id' => $profileId]
+                + ($ignored === [] ? [] : ['ignored' => $ignored]);
         }
         $setting = self::hasGlobalScope($key) ? ConfigSetting::findByKey($key) : null;
 
@@ -3674,8 +3731,6 @@ final class ConfigManager
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
             self::NPC_TTS_CONNECTOR_ID => 'tts',
             self::VISION_CONNECTOR_ID => 'itt',
-            self::ASSISTANT_CONNECTOR_ID => 'llm',
-            self::ASSISTANT_TTS_CONNECTOR_ID => 'tts',
         ];
     }
 
@@ -4037,7 +4092,7 @@ final class ConfigManager
                 'skyrim_datetime' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'],
                 'float' => ['type' => 'number', 'minimum' => $range[0], 'maximum' => $range[1]],
                 'conversation_mode' => self::conversationModeSchema(),
-                'history_mode' => ['type' => 'string', 'enum' => self::HISTORY_MODES],
+                'history_mode' => ['type' => 'string', 'enum' => self::HISTORY_MODES, 'enumNames' => ['Line by line', 'Compact story']],
                 'voice_filter' => [
                     'type' => 'string',
                     'enum' => array_column(VoiceFilterCatalog::options(), 'id'),
@@ -4857,7 +4912,7 @@ final class ConfigManager
                 $connector = LlmConnector::findById($value);
                 throw new InvalidArgumentException($connector === null
                     ? 'The selected connector does not exist.'
-                    : 'Choose a Jev decision connector.');
+                    : 'Choose a decision connector.');
             }
         }
         if ($key === 'bard.singing_voice' && (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $value))) {
@@ -4874,16 +4929,6 @@ final class ConfigManager
             }
             if (mb_strlen($value, 'UTF-8') > self::MAX_ROLEPLAY_GUIDANCE_LENGTH) {
                 throw new InvalidArgumentException("Configuration '{$key}' is longer than " . self::MAX_ROLEPLAY_GUIDANCE_LENGTH . ' characters.');
-            }
-        }
-        if ($type === 'display_name') {
-            // One printable line, used as a spoken and shown name.
-            if (!is_string($value) || preg_match('/[\x00-\x1F\x7F]/', $value) === 1 || !mb_check_encoding($value, 'UTF-8')) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be one line of printable text.");
-            }
-            $value = trim($value);
-            if ($value === '' || mb_strlen($value, 'UTF-8') > self::ASSISTANT_NAME_MAX) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be 1 to " . self::ASSISTANT_NAME_MAX . ' characters.');
             }
         }
         if ($type === 'voice') {

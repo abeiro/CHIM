@@ -182,8 +182,13 @@ final class ScheduleEditor
             $rows = SkyrimRoutines::rows($native);
             $now = PlaythroughDAO::latestGamets([$path['playthrough_id']])[$path['playthrough_id']] ?? null;
             $today = $now === null ? null : WorldManager::calendarDay($now);
+            $travel = new ScheduleTravel();
             foreach ($items as &$item) {
                 $item['conflict'] = SkyrimRoutines::conflict($item, $rows);
+                // The walk from the previous stop is shown, never written: the travel time stays the stored one.
+                $route = $item['enabled'] ? $travel->fromPrevious($item, $items, $item['schedule_id']) : null;
+                $item['route'] = $route === null ? null
+                    : ['from_location_id' => (string) $route['from_location_id'], 'text' => ScheduleTravel::describe($route)] + $route;
                 $id = $item['schedule_id'];
                 $status = match ($latest[$id] ?? null) {
                     'arrived' => 'Completed',

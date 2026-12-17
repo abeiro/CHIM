@@ -60,6 +60,7 @@ use Chim\Lib\PlayerName;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
+use Chim\Managers\CharacterManager\NpcGameState;
 use Chim\Managers\CharacterManager\ActorPowerObservation;
 use Chim\Managers\CharacterManager\ActorVoiceState;
 use Chim\Managers\CharacterManager\FactionObservation;
@@ -1233,6 +1234,15 @@ try {
     $originalEventId = $observation === null && !$silentTurn
         ? recordPlayerLine($session['playthrough_id'], $input, $request->requestId, $speakerRid, $listenerRid)
         : null;
+    // The addressed NPC keeps what the game read about it for this line (inventory, equipment, condition, skills, spells).
+    $listenerCharacterId = $admission['listener'] === null ? null : characterId($admission['listener']);
+    if ($listenerCharacterId !== null && $admission['listener']->rid === listenerRid($input)) {
+        try {
+            NpcGameState::record($listenerCharacterId, $input['gamets'], $inventory, $condition, $skillObservation, $spellObservation);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::WARN, 'DialogueApi', "The game data of NPC {$listenerCharacterId} was not stored: {$exception->getMessage()}");
+        }
+    }
     // Captured before the reply is generated; the quest is evaluated only after the reply, so it never delays it.
     $questProgression = prepareQuestProgression($questOrigin, $originalEventId, $request->requestId, $listenerRid, $admission['listener']);
     processDialogue(
@@ -2907,7 +2917,7 @@ function processCompanionComment(
             return;
         }
         if ($plugin === null) {
-            $clean = npcReplyCleaner($config, (int) $input['speaker_character_id']);
+            $clean = npcReplyCleaner($config);
             $line = UnpromptedLine::read($clean === null ? $text : $clean($text));
         } else {
             // A plugin's line keeps its own limit exactly.
@@ -4073,6 +4083,11 @@ function sendAcceptedResponse(array $answer = ['type' => 'dialogue.accepted', 's
     header('Content-Length: ' . $size);
     ob_end_flush();
     flush();
+    // Under PHP-FPM, flush() alone keeps the 202 until the script ends, so a slow turn such as a bard song
+    // outlasts the game's 10 s read timeout. Lines still reach the game over the socket.
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    }
 }
 
 /**
@@ -4906,7 +4921,7 @@ function processDialogue(
             && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true)
             && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
             && $listener->rid === listenerRid($input) && $listener->rid === $actorPowerObservation['owner_rid']
-            && $npcId !== null && $config->isOn(ConfigManager::CONTEXT_INCLUDE_POWER_AWARENESS)) {
+            && $npcId !== null) {
             $powerSelection = PromptContextSelection::forCharacter($npcId);
             if (!$powerSelection->excludes('nearby_actors') && !$powerSelection->excludes(ActorPowerObservation::SECTION)) {
                 $actorPowerContext = ActorPowerObservation::render(
@@ -5938,7 +5953,7 @@ function processDialogue(
         $hasNpcAudio = false;
         $pendingOrder = null;
         $orderAudio = null;
-        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
+        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null, bool $bardIntro = false) use (
             $groupOffer, &$hasNpcAudio, &$actionFeedback, &$pendingOrder, &$orderAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
@@ -6191,6 +6206,10 @@ function processDialogue(
             if ($songAudio === null && $presentation === null) {
                 // Keep the source text for playback receipts. Narration parts have their own subtitles.
                 $payload['result']['speech']['subtitle'] = DeliveryCues::display($spokenLine);
+            }
+            if ($bardIntro) {
+                // The performer's introduction belongs to the performance, which replaces the bard's vanilla scene.
+                $payload['result']['bard_performance'] = true;
             }
             if ($songAudio !== null) {
                 $payload['result']['bard_song'] = true;
@@ -7644,7 +7663,7 @@ function processDialogue(
                     continue;
                 }
                 $next = $index > 0 && $index + 1 !== $songIndex && isset($segments[$index + 1]) && $voicesAhead ? ['line' => $segments[$index + 1], 'data' => $replyData] : null;
-                $deliverLine($segment, $index, count($segments), $replyData, false, $next);
+                $deliverLine($segment, $index, count($segments), $replyData, false, $next, bardIntro: $songIndex !== null && $index < $songIndex);
             }
         }
         if (($replyData['action'] ?? null) === ReturnBackHomeAction::ACTION && $offersReturnBackHome && !$journalGrounded
@@ -8821,11 +8840,11 @@ function withObservationsAfterHistory(array $prompt, array $observations, array 
 }
 
 /**
- * Returns what takes stage directions out of the NPC's lines under its narration settings, or null to leave them as written.
+ * Returns what takes stage directions out of the NPC's lines under the global narration settings, or null to leave them as written.
  */
-function npcReplyCleaner(ConfigManager $config, int $npcId): ?Closure
+function npcReplyCleaner(ConfigManager $config): ?Closure
 {
-    if ($config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId) !== true) {
+    if ($config->get(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS) !== true) {
         return null;
     }
 
@@ -8855,7 +8874,7 @@ function singleSpeechNarrationSettings(
         return [null, false];
     }
     try {
-        return [npcReplyCleaner($config, $npcId), $config->get(ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT) === true];
+        return [npcReplyCleaner($config), $config->get(ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT) === true];
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', 'Narration formatting unavailable (' . $exception::class . '); the reply is unchanged.');
 
@@ -8893,17 +8912,15 @@ function inlineNarrationFor(
     try {
         [
             ConfigManager::INLINE_NARRATION_MODE => $narrationMode,
+            ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS => $stripNpcMarks,
             ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT => $preserveInContext,
         ] = $config->getMany(
             ConfigManager::INLINE_NARRATION_MODE,
+            ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS,
             ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT
         );
         if (!in_array($narrationMode, [InlineNarration::NARRATOR, InlineNarration::NPC, InlineNarration::TEXT_ONLY], true)
-            || !is_bool($preserveInContext)) {
-            return null;
-        }
-        $stripNpcMarks = $config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId);
-        if (!is_bool($stripNpcMarks)) {
+            || !is_bool($preserveInContext) || !is_bool($stripNpcMarks)) {
             return null;
         }
 
@@ -10302,7 +10319,7 @@ function observedActorRow(array $actor, array $identities): array
 
 /**
  * Returns what the player looks like for this NPC's prompt, named as the line names them, or null when the game read
- * nothing or context.include.player_identity is off. What the player wrote about their character is separate.
+ * nothing or the NPC's Prompt sections list leaves player_identity out. What the player wrote about their character is separate.
  *
  * @param array<string, mixed> $input
  * @return array<string, mixed>|null
@@ -10310,7 +10327,7 @@ function observedActorRow(array $actor, array $identities): array
 function playerLook(array $input, ?int $npcId, ConfigManager $config): ?array
 {
     $look = $input[SceneObservation::FIELD]['player'] ?? null;
-    if (!is_array($look) || $npcId === null || !$config->isOn(ConfigManager::CONTEXT_INCLUDE_PLAYER_IDENTITY, $npcId)) {
+    if (!is_array($look) || $npcId === null || $config->promptSectionLeftOut('player_identity', $npcId)) {
         return null;
     }
     // A bored, companion or event comment carries no dialogue at all.

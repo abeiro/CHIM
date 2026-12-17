@@ -3,7 +3,8 @@
 // npc_plan.step.status until it answers "done" or "failed", and ends it with npc_plan.step.release.
 // approach and give walk the NPC to a named actor near it (or the player) with a plan-owned CHIM order package: Follow
 // for the player, Follow Actor for an actor within FollowActor::RANGE. The package stands a seated NPC up and walks it
-// over; arrival is measured here on each status call. A farther target, or a walk whose order could not be queued or
+// over; arrival is measured here on each status call. A farther actor is refused at apply (target_too_far). A walk
+// whose order could not be queued or
 // did not take effect within ORDER_LIMIT, is walked on the shared approach offset (ActorApproach, purpose Plan) by
 // CHIM_Helpers.PlanApproach, after a seated NPC was stood up by a plan-owned Follow order. give then hands over an
 // item the NPC carries, or a written note named with its title (BglLetterNotes keeps its text), and is

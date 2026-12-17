@@ -104,9 +104,9 @@ most the plugin's protocol.
 
 `server.capabilities.distro_assistant` is `true` on a server with the distro assistant routes
 (`assistant/game`, `assistant/audio`, `assistant/cancel`, `assistant/transcribe`; see
-`managers/AssistantManager/README.md`). `server.assistant` is `{enabled, in_game, name}`, read from
-`cache/assistant-public.json` so the health route still opens no database; the plugin shows that name and
-never a fixed one.
+`managers/AssistantManager/README.md`). `server.assistant` is `{enabled, in_game, name}`. The assistant has no
+settings, so it is always `{"enabled": true, "in_game": true, "name": "Assistant"}` and the health route still
+opens no database; the plugin shows that name and never a fixed one.
 
 `server.capabilities.assistant_game_actions` is `true` on a server whose `assistant/game` route takes
 `game_actions: true` and may then answer with `action`: one narrator action result (give an item, give
@@ -312,11 +312,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `disabled` (Off, the default). Off keeps every reply as one speech line and
   does not ask for a stage direction. On ordinary direct and Rechat answers, Off
   drops marked directions and parenthetical asides when `dialogue.inline_narration.strip_npc_marks`
-  is effectively true. Mode (`dialogue.inline_narration.mode`) and marked history
-  (`dialogue.inline_narration.preserve_in_context`, default `false`) are
-  Global settings. For NPC mark removal (`dialogue.inline_narration.strip_npc_marks`,
-  default `true`), a valid Profile or NPC override takes precedence in the
-  usual order. A missing or invalid override inherits the broader value.
+  is on (the default). Cleanup, mode (`dialogue.inline_narration.mode`) and
+  marked history (`dialogue.inline_narration.preserve_in_context`, default `false`)
+  are Global only.
   All three settings use the generic settings routes. An inactive or invalid
   mode, a non-boolean effective flag, or a failed read keeps single speech lines.
   Journal, relationship, book, observation and scene turns are never changed.
@@ -338,7 +336,6 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   Enabled modes ask for one optional leading direction; Off does not.
   The saved mode values, in order, are `disabled`, `text_only`, `npc` and
   `narrator` (Off, Subtitles only, NPC voice, Narrator voice).
-  `dialogue.inline_narration.strip_npc_marks` is Global, Profile and NPC.
 - `server.capabilities.inline_narration_part_receipts`: `true` when a multipart
   reply that opted in can be closed by one `dialogue.spoken` whose
   `presentation_parts` lists `audio_completed`, `subtitle_completed` or `none`

@@ -4,8 +4,8 @@
  * Renders and keeps the distro assistant's in-game speech, outside the public dialogue cache.
  *
  * Mirrors the private narrator audio rules: a private 0700 directory, files named by a random token,
- * kept RETENTION_SECONDS, at most MAX_BYTES. The connector is the assistant TTS connector, else the
- * NPC voice connector; the voice is the assistant voice, else the connector default.
+ * kept RETENTION_SECONDS, at most MAX_BYTES. The connector is the NPC voice connector and the voice is
+ * AssistantSettings::VOICE.
  */
 declare(strict_types=1);
 
@@ -43,7 +43,7 @@ final class AssistantAudio
         $job = $tts->open(new TTSRequest(
             text: $text,
             cacheKey: bin2hex(random_bytes(16)) . '.wav',
-            voiceId: $tts->resolveVoiceId(AssistantSettings::all()['voice']),
+            voiceId: $tts->resolveVoiceId(AssistantSettings::VOICE),
             connectTimeout: 4.0,
             readTimeout: 18.0,
             totalTimeout: 24.0,

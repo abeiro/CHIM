@@ -8,7 +8,7 @@ namespace Chim\Migrations;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
-final class Version20261217010000 extends AbstractMigration
+final class Version20270203090000 extends AbstractMigration
 {
     /** Names the change in server status. */
     public function getDescription(): string
