@@ -255,14 +255,15 @@
         showTitle();
         // The NPC's portrait beside the title: the Soulgaze picture chosen for it, else the art on its card in the list
         // under the dialog, else the default art. A picture that does not load (gallery files are served to this
-        // machine only) falls back to the default art.
+        // machine only) falls back to the default art. The Soulgaze picture is also the face of the Oghma map's centre.
+        let soulgazePortrait = '';
         if (heading && saved) {
             const bases = (page.closest('.shell') ?? document.querySelector('.shell[data-api-root]'))?.dataset ?? {};
             const fallback = (bases.uiBase ?? '') + '/assets/npc-default.png';
             const cardArt = page.ownerDocument.querySelector(`.npc-card[data-character-id="${CSS.escape(String(saved.character_id))}"] img.npc-race-art`);
             let source = cardArt?.getAttribute('src') || fallback;
             if (typeof saved.portrait_image_id === 'string' && /^[0-9a-f-]{36}$/.test(saved.portrait_image_id) && bases.apiRoot) {
-                source = bases.apiRoot + '/gallery/file/' + saved.portrait_image_id;
+                source = soulgazePortrait = bases.apiRoot + '/gallery/file/' + saved.portrait_image_id;
             }
             const portrait = document.createElement('img');
             portrait.className = 'npc-editor-portrait'; portrait.alt = ''; portrait.width = 52; portrait.height = 52; portrait.decoding = 'async';
@@ -2166,7 +2167,7 @@
             group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma map');
             (extras.get('plans') || extras.get('relationships') || form).after(group); extras.set('oghma-map',group);
             buttons.get('oghma-map').setAttribute('aria-controls',panels.get('oghma-map').id+' '+group.id);
-            oghmaMap = window.ChimNpcOghmaMap.mount(group,{characterId:saved.character_id,apiBase:shell.dataset.apiBase});
+            oghmaMap = window.ChimNpcOghmaMap.mount(group,{characterId:saved.character_id,apiBase:shell.dataset.apiBase,portrait:soulgazePortrait});
         } else {
             const note = document.createElement('p'); note.className = 'muted';
             note.textContent = saved ? 'Not available in this editor.' : 'Create the NPC first.';

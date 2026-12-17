@@ -14,6 +14,8 @@
     const RING_START = 120, RING_STEP = 58, MAX_RINGS = 4, ITEM_SPACING = 26;
     // Up to this many articles keep their labels and spokes; past it only learned ones do, the rest on hover or focus.
     const LABEL_ALL = 28, MAX_NODES = 250, SEARCH_DELAY_MS = 120;
+    // The centre orb's radius, and the smallest and largest group orbs; a group orb's area follows its share of the level.
+    const CENTRE_R = 56, HUB_MIN_R = 20, HUB_MAX_R = 46;
     const HOLDS = new Set(['haafingar', 'hjaalmarch', 'pale', 'winterhold', 'eastmarch', 'rift', 'falkreath', 'reach', 'whiterun', 'solstheim']);
     const CATEGORY_NAMES = {npcs: 'People', locationother: 'Other places', '': 'Uncategorised'};
     const SVG = 'http://www.w3.org/2000/svg';
@@ -75,7 +77,7 @@
      * Draws the map's controls into the host and returns {show}; the map is read the first time show() is called.
      * Later redraws use the data already read, until Refresh or opening common knowledge reads it again.
      */
-    function mount(host, {characterId, apiBase}) {
+    function mount(host, {characterId, apiBase, portrait = ''}) {
         const base = apiBase + '/npc/' + characterId + '/oghma-map';
         const status = el('p', {class: 'oghma-map-status', role: 'status', 'aria-live': 'polite'});
         const summary = el('p', {class: 'oghma-map-summary'});
@@ -86,23 +88,24 @@
         const refresh = el('button', {type: 'button', class: 'secondary chim-btn-sm', text: 'Refresh'});
         const trail = el('nav', {class: 'oghma-map-trail', 'aria-label': 'Oghma map level'});
         const web = svg('svg', {viewBox: `0 0 ${W} ${H}`, class: 'oghma-map-web', role: 'group', 'aria-label': 'Oghma map'});
-        // The fixed backdrop: a soft orange glow in the middle and the centre's fill.
+        const stops = (...pairs) => pairs.map(([offset, colour]) => svg('stop', {offset, 'stop-color': colour}));
+        // The fixed paints: a faint teal light in the middle, the glass laid over every orb whatever its colour (a light
+        // top left, light caught low inside, shade at the rim), the centre's ink and gold, and the portrait's round cut.
         web.append(svg('defs', {},
-            svg('radialGradient', {id: 'oghma-map-glow'},
-                svg('stop', {offset: '0%', 'stop-color': 'rgba(242,124,17,.12)'}),
-                svg('stop', {offset: '45%', 'stop-color': 'rgba(242,124,17,.035)'}),
-                svg('stop', {offset: '70%', 'stop-color': 'rgba(242,124,17,0)'})),
-            svg('radialGradient', {id: 'oghma-map-core'},
-                svg('stop', {offset: '0%', 'stop-color': '#3a2614'}),
-                svg('stop', {offset: '100%', 'stop-color': '#201a14'}))),
+            svg('radialGradient', {id: 'oghma-map-glow'}, ...stops(['0%', 'rgba(70,190,160,.13)'], ['45%', 'rgba(70,190,160,.04)'], ['70%', 'rgba(70,190,160,0)'])),
+            svg('radialGradient', {id: 'oghma-map-gloss', cx: '.36', cy: '.3', r: '.78'},
+                ...stops(['0%', 'rgba(255,255,255,.5)'], ['22%', 'rgba(255,255,255,.14)'], ['55%', 'rgba(255,255,255,0)'], ['82%', 'rgba(0,0,0,.18)'], ['100%', 'rgba(0,0,0,.5)'])),
+            svg('radialGradient', {id: 'oghma-map-glint', cx: '.5', cy: '.92', r: '.55'}, ...stops(['0%', 'rgba(255,255,255,.3)'], ['100%', 'rgba(255,255,255,0)'])),
+            svg('radialGradient', {id: 'oghma-map-core', cx: '.42', cy: '.36', r: '.75'}, ...stops(['0%', '#1d4a3f'], ['60%', '#0b211c'], ['100%', '#040d0a'])),
+            svg('linearGradient', {id: 'oghma-map-gold', x1: '0', y1: '0', x2: '1', y2: '1'}, ...stops(['0%', '#f8e3a3'], ['45%', '#c08d38'], ['70%', '#f0c76a'], ['100%', '#8a6224'])),
+            svg('clipPath', {id: 'oghma-map-face'}, svg('circle', {cx: MX, cy: MY, r: CENTRE_R - 3}))),
         svg('rect', {width: W, height: H, fill: 'url(#oghma-map-glow)'}));
         const stage = svg('g');
         web.append(stage);
-        // Apocrypha behind the web, from Skyrim's own textures (assets/oghma-map/SOURCES.md): the sky and book stacks,
-        // the Oghma Infinium faint in the middle and black ink creeping in from the top and bottom edges.
+        // Apocrypha behind the web, drawn in CSS only: green-black ink with a teal haze and black ink creeping in from
+        // the top and bottom edges.
         const backdrop = el('div', {class: 'oghma-map-backdrop', 'aria-hidden': 'true'},
-            el('div', {class: 'oghma-map-plate'}), el('div', {class: 'oghma-map-tome'}),
-            el('div', {class: 'oghma-map-ooze is-top'}), el('div', {class: 'oghma-map-ooze is-bottom'}));
+            el('div', {class: 'oghma-map-haze'}), el('div', {class: 'oghma-map-ooze is-top'}), el('div', {class: 'oghma-map-ooze is-bottom'}));
         const empty = el('p', {class: 'oghma-map-void', hidden: true});
         const more = el('p', {class: 'oghma-map-more', hidden: true});
         const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article details'});
@@ -114,7 +117,7 @@
             key('Learned in play', svg('circle', {cx: 10, cy: 10, r: 6, class: 'oghma-map-key-gain'})),
             key('Recent', svg('circle', {cx: 10, cy: 10, r: 5, class: 'oghma-map-key-gain'}), svg('circle', {cx: 10, cy: 10, r: 8.5, class: 'oghma-map-key-halo'})),
             key('Advanced', svg('circle', {cx: 10, cy: 10, r: 5.5, class: 'oghma-map-key-advanced'})),
-            key('Has learned items', svg('circle', {cx: 10, cy: 10, r: 5.5, class: 'oghma-map-key-hub'}), svg('circle', {cx: 10, cy: 10, r: 8.5, class: 'oghma-map-key-ring'})));
+            key('Has learned items', svg('circle', {cx: 9, cy: 11, r: 7, class: 'oghma-map-key-hub'}), svg('circle', {cx: 15, cy: 5, r: 3.5, class: 'oghma-map-key-badge'})));
         // One toolbar above the web; the level trail and the legend sit on the web itself. The tab names the map, so
         // its heading is for assistive technology only.
         host.append(
@@ -276,8 +279,9 @@
             }));
         };
 
-        // Draws one node: its spoke, a halo when recent, its dot, the count inside a hub and its label. Hubs are sized
-        // by their share of the level; articles are small, larger when learned.
+        // Draws one node: its spoke, then its orb (a halo when recent, the coloured glass, the count inside a hub, a badge
+        // with how many were learned in play, the selection and focus ring) and its label. Hubs are sized by their share
+        // of the level; articles are small, larger when learned.
         const nodeGroup = (node, point, index, total, levelTotal) => {
             const {x, y} = point;
             const article = node.kind === 'article';
@@ -293,24 +297,38 @@
                 svg('title', {}));
             group.firstChild.textContent = describe;
             group.append(svg('line', {x1: MX, y1: MY, x2: x, y2: y, class: 'oghma-map-spoke'}));
-            let radius = 4.5;
-            if (!article) radius = 22 + 26 * Math.sqrt(node.count / levelTotal);
+            let radius = 5;
+            if (!article) radius = Math.min(HUB_MAX_R, Math.max(HUB_MIN_R, 18 + 30 * Math.sqrt(node.count / levelTotal)));
             else if (node.recent) radius = 9;
             else if (node.gain) radius = 8;
-            if (node.recent) group.append(svg('circle', {cx: x, cy: y, r: radius + 3, class: 'oghma-map-halo'}));
-            if (!article && node.gain) group.append(svg('circle', {cx: x, cy: y, r: radius + 5, class: 'oghma-map-gain-ring'}));
-            group.append(svg('circle', {cx: x, cy: y, r: radius, class: 'oghma-map-dot'}));
+            const orb = svg('g', {class: 'oghma-map-orb'});
+            if (article && node.recent) orb.append(svg('circle', {cx: x, cy: y, r: radius + 3, class: 'oghma-map-halo'}));
+            orb.append(svg('circle', {cx: x, cy: y, r: radius, class: 'oghma-map-dot'}));
+            if (!article) orb.append(svg('circle', {cx: x, cy: y, r: radius, fill: 'url(#oghma-map-glint)', class: 'oghma-map-gloss'}));
+            orb.append(svg('circle', {cx: x, cy: y, r: radius, fill: 'url(#oghma-map-gloss)', class: 'oghma-map-gloss'}),
+                svg('circle', {cx: x, cy: y, r: radius + (article ? 4 : 6), class: 'oghma-map-mark'}));
             if (!article) {
-                const count = svg('text', {x, y: y + 4.5, 'text-anchor': 'middle', class: 'oghma-map-count'});
+                const count = svg('text', {x, y, dy: '.35em', 'text-anchor': 'middle', 'font-size': Math.round(Math.min(18, Math.max(12, radius * .42))), class: 'oghma-map-count'});
                 count.textContent = number(node.count);
-                group.append(count);
+                orb.append(count);
+                // How many of the group were learned in play, on a small orange badge at the orb's shoulder; it pulses while recent.
+                if (node.gain) {
+                    const bx = x + radius * .72, by = y - radius * .72;
+                    const badge = svg('g', {class: 'oghma-map-badge'});
+                    if (node.recent) badge.append(svg('circle', {cx: bx, cy: by, r: 10, class: 'oghma-map-halo'}));
+                    const gained = svg('text', {x: bx, y: by, dy: '.35em', 'text-anchor': 'middle'});
+                    gained.textContent = number(node.gain);
+                    badge.append(svg('circle', {cx: bx, cy: by, r: node.gain > 99 ? 11 : 9}), gained);
+                    orb.append(badge);
+                }
             }
-            // A hub is named under its dot; an article beside it, on the side away from the middle.
-            let labelAt = {x, y: y + radius + (node.gain ? 24 : 19), 'text-anchor': 'middle'};
+            group.append(orb);
+            // A hub is named under its orb on a dark plate, sized once drawn; an article beside it, on the side away from the middle.
+            let labelAt = {x, y: y + radius + 23, 'text-anchor': 'middle'};
             if (article) {
                 const right = x >= MX;
                 labelAt = {x: right ? x + radius + 6 : x - radius - 6, y: y + 4, 'text-anchor': right ? 'start' : 'end'};
-            }
+            } else group.append(svg('rect', {class: 'oghma-map-plate', rx: 10}));
             const text = svg('text', {...labelAt, class: 'oghma-map-label'});
             text.textContent = (node.gain && article ? '✦ ' : '') + node.label;
             group.append(text);
@@ -342,8 +360,20 @@
             const rings = layout.radii.map(radius => svg('ellipse', {cx: MX, cy: MY, rx: radius * STRETCH, ry: radius, class: 'oghma-map-ring'}));
             const groups = placed.map((node, index) => nodeGroup(node, layout.points[index], index, placed.length, levelTotal));
             const back = path.length > 0 || search.value.trim() !== '';
+            // The centre is an ink orb in a gold rune ring. At the top it is the NPC: its portrait, or its initials, with
+            // its name on a plate under it; deeper, it names the level and goes back up.
             const centre = svg('g', {class: 'oghma-map-centre', tabindex: back ? 0 : -1, role: back ? 'button' : 'img', 'aria-label': back ? `${centreLabel}: back` : centreLabel},
-                svg('circle', {cx: MX, cy: MY, r: 56, class: 'oghma-map-centre-dot'}), centreText(centreLabel, back));
+                svg('circle', {cx: MX, cy: MY, r: CENTRE_R + 9, class: 'oghma-map-runes'}),
+                svg('circle', {cx: MX, cy: MY, r: CENTRE_R, class: 'oghma-map-centre-dot'}));
+            if (!back) centre.append(portrait && !faceFailed ? face() : monogram(centreLabel));
+            centre.append(svg('circle', {cx: MX, cy: MY, r: CENTRE_R, fill: 'url(#oghma-map-gloss)', class: 'oghma-map-gloss'}),
+                svg('circle', {cx: MX, cy: MY, r: CENTRE_R, class: 'oghma-map-centre-rim'}));
+            if (back) centre.append(centreText(centreLabel, back));
+            else {
+                const name = svg('text', {x: MX, y: MY + CENTRE_R + 34, 'text-anchor': 'middle', class: 'oghma-map-label oghma-map-centre-name'});
+                name.textContent = centreLabel;
+                centre.append(svg('rect', {class: 'oghma-map-plate', rx: 11}), name);
+            }
             const up = () => {
                 if (search.value.trim()) { search.value = ''; draw(); }
                 else if (path.length) go(path.slice(0, -1));
@@ -354,6 +384,46 @@
             const plain = groups.filter(group => !group.classList.contains('is-gain'));
             const learned = groups.filter(group => group.classList.contains('is-gain'));
             stage.replaceChildren(...rings, ...plain, ...learned, centre);
+            fitPlates();
+        };
+
+        // Sizes each label's dark plate to its label. Text measures differently while hidden or while the entering
+        // animation scales it, so the plates are sized again once it ends and whenever the web is shown or resized
+        // (narrow screens also set larger labels).
+        const fitPlates = () => {
+            if (!web.getBoundingClientRect().width) return;
+            for (const plate of stage.querySelectorAll('.oghma-map-plate')) {
+                const box = plate.nextSibling.getBBox();
+                for (const [name, value] of Object.entries({x: box.x - 9, y: box.y - 3, width: box.width + 18, height: box.height + 6})) plate.setAttribute(name, value.toFixed(1));
+            }
+        };
+        let fitQueued = false;
+        const refit = () => {
+            if (fitQueued) return;
+            fitQueued = true;
+            requestAnimationFrame(() => { fitQueued = false; fitPlates(); });
+        };
+        new ResizeObserver(refit).observe(web);
+        web.addEventListener('animationend', refit);
+
+        // The NPC's portrait cut round for the centre. If it does not load, the initials take its place from then on.
+        let faceFailed = false;
+        const face = () => {
+            // The picture is drawn three orbs wide from its top, so a head and shoulders portrait shows the face.
+            const width = CENTRE_R * 3;
+            const image = svg('image', {href: portrait, x: MX - width / 2, y: MY - CENTRE_R * 1.02, width, height: width,
+                preserveAspectRatio: 'xMidYMin slice', 'clip-path': 'url(#oghma-map-face)', class: 'oghma-map-face'});
+            image.addEventListener('error', () => { faceFailed = true; image.replaceWith(monogram(data?.name ?? '')); }, {once: true});
+            return image;
+        };
+
+        // The NPC's initials for the centre when it has no portrait: the first and last words, past "the" and "of".
+        const monogram = name => {
+            const words = name.split(/\s+/).filter(word => word && !/^(the|of)$/i.test(word));
+            const letters = words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] ?? '?').slice(0, 2);
+            const text = svg('text', {x: MX, y: MY, dy: '.35em', 'text-anchor': 'middle', class: 'oghma-map-monogram'});
+            text.textContent = letters.toUpperCase();
+            return text;
         };
 
         // Orders articles so the learned ones (sorted first) sit evenly round the first ring instead of side by side,
