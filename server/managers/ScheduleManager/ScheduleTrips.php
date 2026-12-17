@@ -50,7 +50,8 @@ final class ScheduleTrips
      * from_location_id and from (null when there is no stop before it),
      * to_discovered and from_discovered (false: the name is null and there
      * is no route), here (both stops in one town), starts, arrives and ends
-     * ({date, time, gamets}) and route ([[x, y], ...] from the cache, or null).
+     * ({date, time, gamets}), route ([[x, y], ...] from the cache, or null) and meeting
+     * ({with: 'player', outcome: null|'met'|'no_show'|'npc_missed'} for a meeting with the player, else null).
      *
      * @return array{as_of: array{date: string, time: string, gamets: int}|null, trips: list<array<string, mixed>>}
      */
@@ -62,7 +63,8 @@ final class ScheduleTrips
         }
         $rows = $this->connection->fetchAllAssociative(
             "SELECT s.schedule_id, s.character_id, s.revision, s.name, s.kind, s.destination_location_id, s.arrive_minute,
-                    s.travel_minutes, s.duration_minutes, s.recurrence, n.canonical_name AS npc_name, l.name AS place_name,
+                    s.travel_minutes, s.duration_minutes, s.recurrence, s.meeting, s.meeting_outcome,
+                    n.canonical_name AS npc_name, l.name AS place_name,
                     o.state AS occurrence_state, e.execution->>'phase' AS run_phase, e.execution->>'reason' AS run_reason,
                     (e.execution->>'present')::boolean AS run_present
                FROM core_npc_schedule s
@@ -132,7 +134,8 @@ final class ScheduleTrips
             'phase' => $best['window']['phase'], 'status' => self::status($row), 'to_location_id' => $toId,
             'to' => $row['place_name'], 'from_location_id' => $fromId, 'from' => null, 'here' => false,
             'starts' => self::time($best['window']['travel_starts_at']), 'arrives' => self::time($best['window']['arrives_at']),
-            'ends' => self::time($best['window']['ends_at']), 'route' => null];
+            'ends' => self::time($best['window']['ends_at']), 'route' => null,
+            'meeting' => $row['meeting'] === 'player' ? ['with' => 'player', 'outcome' => $row['meeting_outcome']] : null];
         if ($fromId === null) {
             return $trip;
         }

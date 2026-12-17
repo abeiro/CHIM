@@ -221,14 +221,14 @@
             const reload = el('button', {type: 'button', class: 'secondary', text: 'Refresh', 'aria-label': 'Refresh schedules'});
             const editorHost = el('div');
             node.append(el('div', {class: 'npc-plans-head'}, el('h3', {id: 'npc-schedules-title', text: 'Schedules'}), el('div', {class: 'npc-plans-head-actions'}, reload, editable ? add : null)),
-                el('p', {class: 'muted npc-plans-hint', text: 'Choose when the NPC visits or stays at a place. Dates use the Skyrim calendar and refer to arrival, even if travel starts the night before. Refresh to see the last reported activity. Travel requires a reachable marker within the destination. Turn a schedule off to stop it.'}),
+                el('p', {class: 'muted npc-plans-hint', text: 'Choose when the NPC visits or stays at a place, or waits once to meet the player there until the end of its time. Dates use the Skyrim calendar and refer to arrival, even if travel starts the night before. Refresh to see the last reported activity. Travel requires a reachable marker within the destination. Turn a schedule off to stop it.'}),
                 status, rows, editorHost);
             let gameDate = '', items = [], skyrim = [], availability = "", max = 12, reading = false, draft = null;
             const live = () => current(token) && node.isConnected;
             const validItem = item => item && DECIMAL.test(item.schedule_id) && DECIMAL.test(item.revision) && typeof item.name === 'string'
                 && ['visit', 'stay'].includes(item.kind) && DECIMAL.test(item.destination_location_id)
                 && isInt(item.arrive_minute, 0, 1439) && isInt(item.travel_minutes, 0, 720) && isInt(item.duration_minutes, 1, 1440)
-                && typeof item.enabled === 'boolean';
+                && typeof item.enabled === 'boolean' && [undefined, null, 'player', 'npc'].includes(item.meeting);
             const held = () => Boolean(draft && (draft.phase === 'saving' || draft.phase === 'unknown'));
             const controls = () => {
                 add.disabled = reading || Boolean(draft) || items.length >= max;
@@ -248,9 +248,9 @@
                     const row = el('li', {class: 'npc-plans-row' + (item.enabled ? '' : ' is-off')});
                     row.append(el('div', {class: 'npc-plans-row-head'},
                         el('strong', {text: item.name}),
-                        el('span', {class: 'npc-plans-chip', text: item.kind === 'visit' ? 'Visit' : 'Stay'}),
+                        el('span', {class: 'npc-plans-chip', text: item.meeting ? 'Meeting' : (item.kind === 'visit' ? 'Visit' : 'Stay')}),
                         el('span', {class: 'npc-plans-chip' + (item.enabled ? ' is-on' : ''), text: 'CHIM · ' + (item.runtime_status || (item.enabled ? 'On' : 'Off'))})),
-                    el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${item.kind === 'stay' ? 'stays' : 'visit window'} ${item.duration_minutes} min · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
+                    el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${item.meeting === 'player' ? `waits for the player ${clock(item.arrive_minute)}–${clock((item.arrive_minute + item.duration_minutes) % 1440)}` : `${item.kind === 'stay' ? 'stays' : 'visit window'} ${item.duration_minutes} min`} · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
                     if (item.conflict) row.append(el('p', {class: 'npc-plans-row-detail', text: item.conflict}));
                     if (typeof item.route?.text === 'string') row.append(el('p', {class: 'npc-plans-row-detail' + (item.route.fits === false ? ' npc-plans-error' : ''), text: item.route.text}));
                     if (editable) {
@@ -300,10 +300,11 @@
                 if (reason === 'invalid_destination') return 'Not saved: that location cannot be a destination (it needs a named game location with a marker, or a named place with its own centre). Only turning the schedule off is accepted until you choose another.';
                 if (reason === 'destination_changed') return 'Not saved: the location behind this ID changed since the schedule was written.';
                 if (reason === 'revision_exhausted') return 'Not saved: this schedule cannot take more revisions.';
+                if (reason === 'meeting_rules') return 'Not saved: a meeting with the player is a stay on one date. Choose Once, or change the kind.';
                 return `Not saved (${typeof reason === 'string' ? reason : 'HTTP ' + answer.status}).`;
             };
             const fieldsOf = item => ({name: item.name, kind: item.kind, destination_location_id: item.destination_location_id,
-                arrive_minute: item.arrive_minute, travel_minutes: item.travel_minutes, duration_minutes: item.duration_minutes, recurrence: item.recurrence, enabled: item.enabled});
+                arrive_minute: item.arrive_minute, travel_minutes: item.travel_minutes, duration_minutes: item.duration_minutes, recurrence: item.recurrence, meeting: item.meeting ?? null, enabled: item.enabled});
             const quickToggle = async item => {
                 if (!live() || draft || reading) return;
                 reading = true; controls(); status.textContent = `${item.enabled ? 'Turning off' : 'Turning on'} ${item.name}…`;
@@ -321,7 +322,8 @@
                 const isNew = !item;
                 const form = el('form', {class: 'npc-plans-editor', novalidate: true, 'aria-label': isNew ? 'New schedule' : `Edit schedule ${item.name}`});
                 const nameInput = el('input', {name: 'name', maxlength: '80', required: true, autocomplete: 'off'});
-                const kind = el('select', {name: 'kind'}, el('option', {value: 'visit', text: 'Visit (released on arrival)'}), el('option', {value: 'stay', text: 'Stay (kept there until the end)'}));
+                const kind = el('select', {name: 'kind'}, el('option', {value: 'visit', text: 'Visit (released on arrival)'}), el('option', {value: 'stay', text: 'Stay (kept there until the end)'}),
+                    el('option', {value: 'meet', text: 'Meet the player (waits there once, until the end)'}));
                 const destination = el('input', {name: 'destination', inputmode: 'numeric', autocomplete: 'off', placeholder: 'Location ID'});
                 const arrive = el('input', {name: 'arrive', type: 'time', step: '60', required: true});
                 const travel = el('input', {name: 'travel', type: 'number', min: '0', max: '720', step: '1', required: true});
@@ -360,8 +362,15 @@
                     }
                     if (repeat.value === 'monthly') options.append(el('label', {}, 'Dates separated by commas (skip missing dates)', month));
                 };
+                // A meeting happens on one date: the other repeat rules are off while Meet the player is chosen.
+                const meetRule = () => {
+                    const meeting = kind.value === 'meet';
+                    for (const option of repeat.options) option.disabled = meeting && option.value !== 'once';
+                    if (meeting && repeat.value !== 'once') { repeat.value = 'once'; showRule(); }
+                };
                 showRule();
                 repeat.addEventListener('change', showRule);
+                kind.addEventListener('change', meetRule);
                 const recurrence = () => {
                     switch (repeat.value) {
                         case 'once': return 'once:' + date.value.trim();
@@ -371,8 +380,9 @@
                         default: return 'daily';
                     }
                 };
-                nameInput.value = values.name; kind.value = values.kind; destination.value = values.destination_location_id;
+                nameInput.value = values.name; kind.value = values.meeting === 'player' ? 'meet' : values.kind; destination.value = values.destination_location_id;
                 arrive.value = clock(values.arrive_minute); travel.value = String(values.travel_minutes); duration.value = String(values.duration_minutes); enabled.checked = values.enabled;
+                meetRule();
                 form.append(
                     el('label', {}, 'Name', nameInput), el('label', {}, 'Kind', kind),
                     el('label', {}, 'Destination location ID', destination), locationPicker(destination, [['game', 'Game locations'], ['named', 'Named places']],
@@ -417,6 +427,7 @@
                         if (!/^\d{4}-\d\d-\d\d$/.test(date.value.trim()) || !year || m < 1 || m > 12 || day < 1 ||
                             day > [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) return [date, 'Enter a Skyrim date as YYYY-MM-DD.'];
                     }
+                    if (kind.value === 'meet' && repeat.value !== 'once') return [repeat, 'A meeting with the player happens once: choose Once and its date.'];
                     if (repeat.value === 'every' && !/^[1-9]\d{0,2}$/.test(interval.value)) return [interval, 'Choose 1 to 999 days.'];
                     if (repeat.value === 'weekly' && !week.some(box => box.checked)) return [week[0], 'Choose at least one weekday.'];
                     if (repeat.value === 'monthly') {
@@ -424,7 +435,8 @@
                         if (list.some(value => !/^([1-9]|[12]\d|3[01])$/.test(value)) || new Set(list).size !== list.length)
                             return [month, 'List days from 1 to 31 without duplicates.'];
                     }
-                    return {name: title, recurrence: recurrence(), kind: kind.value, destination_location_id: destination.value.trim(), arrive_minute: Number(minutes[1]) * 60 + Number(minutes[2]),
+                    const meeting = kind.value === 'meet';
+                    return {name: title, recurrence: recurrence(), kind: meeting ? 'stay' : kind.value, meeting: meeting ? 'player' : null, destination_location_id: destination.value.trim(), arrive_minute: Number(minutes[1]) * 60 + Number(minutes[2]),
                         travel_minutes: travelValue, duration_minutes: durationValue, enabled: enabled.checked};
                 };
                 form.addEventListener('input', () => { if (draft?.phase === 'editing') error.textContent = ''; });

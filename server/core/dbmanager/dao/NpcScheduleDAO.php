@@ -32,11 +32,18 @@ final class NpcScheduleDAO
     public const NAME_MAX_LENGTH = 80;
     // Schedules one NPC may have in one playthrough, disabled ones included.
     public const MAX_PER_CHARACTER = 12;
+    // A one-time Stay that waits for the player; the only meeting a writer may set.
+    public const MEETING_PLAYER = 'player';
+    // What became of a meeting, decided once per revision by ScheduleOutcome.
+    public const MEETING_OUTCOMES = ['met', 'no_show', 'npc_missed'];
 
     // Every write sends all of these, and nothing else.
     private const FIELDS = ['name', 'kind', 'destination_location_id', 'arrive_minute', 'travel_minutes', 'duration_minutes', 'enabled'];
     private const COLUMNS = 'schedule_id, playthrough_id, character_id, revision, name, kind, destination_location_id, '
-        . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence';
+        . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence, '
+        . 'meeting, meeting_outcome, meeting_outcome_at';
+    // A change to any of these makes a meeting a new appointment, so its earlier outcome no longer applies.
+    public const MEETING_TERMS = ['kind', 'destination_location_id', 'arrive_minute', 'travel_minutes', 'duration_minutes', 'recurrence', 'meeting'];
 
     // Only the canonical lowercase form; PostgreSQL would also accept braces, upper case or no dashes.
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -116,7 +123,13 @@ final class NpcScheduleDAO
      *   as destination_changed when it is not the key the location has now;
      * - an enabled schedule must not overlap the travel or activity window of
      *   any other enabled schedule of the same NPC, midnight rollover
-     *   included (overlap, with conflict_schedule_id).
+     *   included (overlap, with conflict_schedule_id);
+     * - a meeting must be a Stay with a once: rule (meeting_rules). A write
+     *   without the meeting key keeps the row's meeting, as an omitted
+     *   recurrence keeps the row's rule.
+     * A written change keeps a meeting's outcome only when its kind, times,
+     * destination, rule and meeting stay the same (switching it off or
+     * renaming it); otherwise the outcome is cleared with the new revision.
      * A change that is written also cancels, as superseded, the open
      * occurrence reserved from an older revision of the schedule.
      *
@@ -180,6 +193,13 @@ final class NpcScheduleDAO
 
             // Older editors omit recurrence, including when toggling an existing plan.
             $values['recurrence'] ??= $current['recurrence'] ?? 'daily';
+            // A writer that does not know meetings (an older editor, a toggle) keeps the row's meeting as it is.
+            if (!array_key_exists('meeting', $values)) {
+                $values['meeting'] = $current['meeting'] ?? null;
+            }
+            if ($values['meeting'] !== null && ($values['kind'] !== 'stay' || !str_starts_with($values['recurrence'], 'once:'))) {
+                return $this->refused('meeting_rules') + ($current === null ? [] : ['schedule' => $current]);
+            }
             $destination = $this->destination($playthroughId, $values['destination_location_id']);
             if ($rebindKey !== null && ($destination === null || $destination['key'] !== $rebindKey)) {
                 return $this->refused('destination_changed') + ['schedule' => $current]
@@ -265,6 +285,39 @@ final class NpcScheduleDAO
     }
 
     /**
+     * Stores what became of one meeting revision, once: returns the stored schedule, or null when it was already decided.
+     *
+     * Under the character's lock, so it must run inside a transaction. Only a
+     * meeting row of exactly this owner and revision that has no outcome yet
+     * is written; a later revision, another owner or a second writer gets
+     * null and writes nothing. That null is the exactly-once marker for the
+     * NPC's memory of the meeting.
+     *
+     * @return array<string, mixed>|null
+     * @throws InvalidArgumentException When the owner, the ID, the revision, the outcome or the game time is invalid.
+     */
+    public function recordMeetingOutcome(string $playthroughId, int $characterId, int $scheduleId, int $revision, string $outcome, int $gamets): ?array
+    {
+        $this->checkOwner($playthroughId, $characterId);
+        $this->checkScheduleId($scheduleId);
+        if ($revision < 1 || $gamets < 0 || !in_array($outcome, self::MEETING_OUTCOMES, true)) {
+            throw new InvalidArgumentException('A meeting outcome needs a revision, a game time and one of: ' . implode(', ', self::MEETING_OUTCOMES) . '.');
+        }
+        $this->lockCharacter($characterId);
+        $row = $this->connection->fetchAssociative(
+            'UPDATE core_npc_schedule SET meeting_outcome = :outcome, meeting_outcome_at = :gamets '
+            . 'WHERE schedule_id = :id AND playthrough_id = :playthrough AND character_id = :character AND revision = :revision '
+            . 'AND meeting IS NOT NULL AND meeting_outcome IS NULL RETURNING ' . self::COLUMNS,
+            ['outcome' => $outcome, 'gamets' => $gamets, 'id' => $scheduleId, 'playthrough' => $playthroughId,
+                'character' => $characterId, 'revision' => $revision],
+            ['gamets' => ParameterType::INTEGER, 'id' => ParameterType::INTEGER, 'character' => ParameterType::INTEGER,
+                'revision' => ParameterType::INTEGER]
+        );
+
+        return $row === false ? null : $this->view($row);
+    }
+
+    /**
      * Tells whether a schedule revision looked usable when it was read, and returns it with its destination.
      *
      * This is an advisory read, not a guard: it runs two statements (the
@@ -295,6 +348,7 @@ final class NpcScheduleDAO
         $row = $this->connection->fetchAssociative(
             'SELECT s.schedule_id, s.playthrough_id, s.character_id, s.revision, s.name, s.kind, s.destination_location_id, '
             . 's.destination_key, s.arrive_minute, s.travel_minutes, s.duration_minutes, s.enabled, s.origin, s.recurrence, '
+            . 's.meeting, s.meeting_outcome, s.meeting_outcome_at, '
             . 'COALESCE(p.active, FALSE) AS playthrough_active, '
             . "COALESCE(jsonb_typeof(n.metadata) = 'object' AND n.metadata -> 'active' = 'true'::jsonb, FALSE) AS character_active "
             . 'FROM core_npc_schedule s '
@@ -389,21 +443,26 @@ final class NpcScheduleDAO
         if ($current === null) {
             $row = $this->connection->fetchAssociative(
                 'INSERT INTO core_npc_schedule (playthrough_id, character_id, revision, name, kind, destination_location_id, '
-                . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence) VALUES (:playthrough, :character, '
+                . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence, meeting) VALUES (:playthrough, :character, '
                 . ':revision, :name, :kind, :destination_location_id, :destination_key, :arrive_minute, :travel_minutes, '
-                . ':duration_minutes, :enabled, :origin, :recurrence) RETURNING ' . self::COLUMNS,
+                . ':duration_minutes, :enabled, :origin, :recurrence, :meeting) RETURNING ' . self::COLUMNS,
                 $owner + $values + ['revision' => 1],
                 $types + ['character' => ParameterType::INTEGER]
             );
 
             return $this->view($row);
         }
+        // Switching a meeting off or renaming it keeps its outcome; a new time, place or rule is a new appointment.
+        $keep = $this->sameValues($current, array_intersect_key($values, array_flip(self::MEETING_TERMS)));
         $row = $this->connection->fetchAssociative(
             'UPDATE core_npc_schedule SET revision = :revision, name = :name, kind = :kind, '
             . 'destination_location_id = :destination_location_id, destination_key = :destination_key, '
             . 'arrive_minute = :arrive_minute, travel_minutes = :travel_minutes, duration_minutes = :duration_minutes, '
-            . 'enabled = :enabled, origin = :origin, recurrence = :recurrence WHERE schedule_id = :id RETURNING ' . self::COLUMNS,
-            $values + ['revision' => $current['revision'] + 1, 'id' => $scheduleId],
+            . 'enabled = :enabled, origin = :origin, recurrence = :recurrence, meeting = :meeting, '
+            . 'meeting_outcome = :meeting_outcome, meeting_outcome_at = :meeting_outcome_at WHERE schedule_id = :id RETURNING ' . self::COLUMNS,
+            $values + ['revision' => $current['revision'] + 1, 'id' => $scheduleId,
+                'meeting_outcome' => $keep ? $current['meeting_outcome'] : null,
+                'meeting_outcome_at' => $keep ? $current['meeting_outcome_at'] : null],
             $types + ['id' => ParameterType::INTEGER]
         );
 
@@ -475,6 +534,13 @@ final class NpcScheduleDAO
         if (array_key_exists('recurrence', $fields)) {
             ScheduleRule::parse($fields['recurrence']);
             $expected[] = 'recurrence';
+        }
+        // Optional, like recurrence: null for an ordinary schedule or a meeting with the player. write() checks its kind and rule.
+        if (array_key_exists('meeting', $fields)) {
+            if ($fields['meeting'] !== null && $fields['meeting'] !== self::MEETING_PLAYER) {
+                throw new InvalidArgumentException('A schedule meeting must be null or "' . self::MEETING_PLAYER . '".');
+            }
+            $expected[] = 'meeting';
         }
         sort($expected);
         if ($keys !== $expected) {
@@ -589,6 +655,9 @@ final class NpcScheduleDAO
             'travel_minutes' => (int) $row['travel_minutes'],
             'duration_minutes' => (int) $row['duration_minutes'],
             'enabled' => (bool) $this->connection->convertToPHPValue($row['enabled'], 'boolean'),
+            'meeting' => $row['meeting'] === null ? null : (string) $row['meeting'],
+            'meeting_outcome' => $row['meeting_outcome'] === null ? null : (string) $row['meeting_outcome'],
+            'meeting_outcome_at' => $row['meeting_outcome_at'] === null ? null : (int) $row['meeting_outcome_at'],
         ];
     }
 }

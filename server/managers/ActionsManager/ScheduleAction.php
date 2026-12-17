@@ -41,6 +41,8 @@ final class ScheduleAction
 
     public const INSTRUCTION = 'For an agreed schedule put in action_item new|stay|PLACE|HH:MM|MINUTES|PURPOSE|RULE '
         . '(replace with actual visit or stay, exact place, 24-hour time, minutes). Use a short activity name for PURPOSE, without times or place. '
+        . 'To agree to meet the player use meet (wait for the player, once only) instead of visit or stay, '
+        . 'with MINUTES the longest you will wait and a once RULE. '
         . self::RULES . 'For update_schedule replace new with the listed R number '
         . 'and include the full revised plan. For cancel_schedule or resume_schedule put only R1 or the matching R number. '
         . 'Never change locked routines. Ask if ambiguous.';

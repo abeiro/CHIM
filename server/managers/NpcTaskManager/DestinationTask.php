@@ -93,8 +93,9 @@ final class DestinationTask
                 if (in_array($release['state'] ?? null, ['arrived', 'stayed'], true)) {
                     return 'schedule_pending';
                 }
+                // Keep a meeting's stay_seen on the occurrence, so the meeting is still decided from when the NPC waited there.
                 if (!(new NpcScheduleOccurrenceDAO($this->connection))->interrupt(
-                    $scope['playthrough_id'], $characterId, $scope['session_id'], $token, $scope['gamets']
+                    $scope['playthrough_id'], $characterId, $scope['session_id'], $token, $scope['gamets'], $pending['stay_seen'] ?? null
                 )) {
                     return 'schedule_pending';
                 }

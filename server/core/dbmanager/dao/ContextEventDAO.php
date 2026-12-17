@@ -431,6 +431,55 @@ final class ContextEventDAO
     }
 
     /**
+     * Tells whether an NPC spoke or was spoken to in a dialogue line with a game time in [$from, $to).
+     *
+     * The same lines as countConversationsWith() count: spoken (or game-authored) dialogue and menu_dialogue
+     * with the NPC as speaker or listener, never barks, greetings or companion comments. Read when a
+     * meeting with the player is closed.
+     */
+    public static function spokeWithBetween(string $playthroughId, int $characterId, int $from, int $to): bool
+    {
+        $role = static fn (string $role): string => json_encode([['character_id' => $characterId, 'role' => $role]], JSON_THROW_ON_ERROR);
+
+        return self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT 1 FROM core_context_event WHERE playthrough_id = :playthrough '
+            . "AND event_type IN ('dialogue', 'menu_dialogue') "
+            . "AND (payload->>'source' IS NULL OR payload->>'source' NOT IN ('companion_comment', 'combat_bark', 'npc_greeting')) "
+            . 'AND (dialogue_status IS NULL OR dialogue_status = :spoken) '
+            . 'AND gamets >= :from AND gamets < :to '
+            . 'AND (characters_present @> CAST(:speaker AS jsonb) OR characters_present @> CAST(:listener AS jsonb)) LIMIT 1',
+            [
+                'playthrough' => $playthroughId,
+                'spoken' => self::SPOKEN,
+                'from' => $from,
+                'to' => $to,
+                'speaker' => $role('speaker'),
+                'listener' => $role('listener'),
+            ],
+            ['from' => ParameterType::INTEGER, 'to' => ParameterType::INTEGER]
+        ) !== false;
+    }
+
+    /**
+     * Returns the distinct resolved locations of the playthrough's location events with a game time in [$from, $to).
+     *
+     * Where the player already was at $from is findLocationIdAt($from, ...), which this leaves out.
+     *
+     * @return list<int>
+     */
+    public static function locationIdsBetween(string $playthroughId, int $from, int $to): array
+    {
+        $ids = self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            "SELECT DISTINCT location_id FROM core_context_event WHERE playthrough_id = :playthrough AND event_type = 'location' "
+            . 'AND gamets >= :from AND gamets < :to AND location_id IS NOT NULL LIMIT 64',
+            ['playthrough' => $playthroughId, 'from' => $from, 'to' => $to],
+            ['from' => ParameterType::INTEGER, 'to' => ParameterType::INTEGER]
+        );
+
+        return array_map('intval', $ids);
+    }
+
+    /**
      * Returns a subquery counting each character's distinct observations of a playthrough, for other DAOs to join.
      *
      * Its columns are character_id and observed. An observation is an event

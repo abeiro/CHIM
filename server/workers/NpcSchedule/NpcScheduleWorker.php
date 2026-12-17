@@ -9,6 +9,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\GameRpc\ScheduleBroker;
+use Chim\Managers\ScheduleManager\ScheduleOutcome;
 use Chim\Managers\ScheduleManager\ScheduleWorker;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\WorkerInterface;
@@ -88,14 +89,22 @@ final class NpcScheduleWorker implements WorkerInterface {
             ['play' => $playthrough, 'minute' => $minute, 'now' => $scope['gamets'], 'rotation' => (string) intdiv(time(), 2)]
         );
         $worker = new ScheduleWorker($db, $broker);
+        $stopped = null;
         foreach ($rows as $row) {
             if ($limits->reached(0) || $limits->elapsedMilliseconds() >= 4000) {
                 break;
             }
             $result = $worker->tick((int) $row['character_id'], (int) $row['schedule_id'], (int) $row['revision'], $scope);
             if (in_array($result, ['game_unconfirmed', 'stale_session', 'schedule_unavailable'], true)) {
-                return WorkerReport::idle(self::NAME, $result);
+                $stopped = $result;
+                break;
             }
+        }
+        // Meetings with the player are decided as soon as their window ends, not when a later reservation sweeps them.
+        // This is DB-only and fenced by the session, so one stuck NPC tick never holds every meeting open.
+        ScheduleOutcome::closeDue($playthrough, $scope['session_id'], $scope['gamets']);
+        if ($stopped !== null) {
+            return WorkerReport::idle(self::NAME, $stopped);
         }
         // Schedule observations do not produce work for the downstream memory and quest workers.
         return WorkerReport::waiting(self::NAME, 0, 1);

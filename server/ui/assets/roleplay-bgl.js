@@ -201,6 +201,7 @@
     const tripText = trip => {
         const to = stopName(trip.to_discovered, trip.to);
         if (trip.phase === 'travel') return `on the way to ${to}, arrives ${trip.arrives.time}`;
+        if (trip.phase === 'activity' && trip.meeting) return `waiting for you at ${to} until ${trip.ends.time}`;
         if (trip.phase === 'activity') return `${trip.kind === 'stay' ? 'staying at' : 'visiting'} ${to} until ${trip.ends.time}`;
         return `leaves for ${to} at ${trip.starts.time}`;
     };
@@ -238,7 +239,7 @@
             <dl class="bgl-facts">
                 <dt>Now</dt><dd>${escape(tripText(trip))}${trip.status ? `<br><small class="bgl-muted">${escape(trip.status)}</small>` : ''}</dd>
                 <dt>From</dt><dd>${trip.from_location_id === null ? 'No stop before it' : escape(stopName(trip.from_discovered, trip.from))}</dd>
-                <dt>To</dt><dd>${escape(stopName(trip.to_discovered, trip.to))} (${trip.kind === 'stay' ? 'stay' : 'visit'})</dd>
+                <dt>To</dt><dd>${escape(stopName(trip.to_discovered, trip.to))} (${trip.meeting ? 'meeting' : (trip.kind === 'stay' ? 'stay' : 'visit')})</dd>
                 <dt>Leaves</dt><dd>${when(trip.starts)}</dd>
                 <dt>Arrives</dt><dd>${when(trip.arrives)}</dd>
                 <dt>Ends</dt><dd>${when(trip.ends)}</dd>

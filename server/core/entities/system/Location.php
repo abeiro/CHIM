@@ -186,6 +186,14 @@ class Location extends AbstractLocation
     }
 
     /**
+     * Tells whether $outer is $inner or one of its parents: one way, so a city does not count as being in its inn.
+     */
+    public static function isWithin(int $inner, int $outer): bool
+    {
+        return LocationDAO::isWithin($inner, $outer);
+    }
+
+    /**
      * Tells where a location sits in the catalog: its parent, the town it is in and its hold, or null when unknown.
      *
      * Each part is {locationId, name} with the shown name, or null when the catalog does not know it. The town is the

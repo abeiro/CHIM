@@ -6947,7 +6947,7 @@ function processDialogue(
                 $firstCallItem = substr($firstCallItem, 5);
             }
             if ($scheduleOffer && $actionIntent === '' && is_string($firstCallItem)
-                && preg_match('/^(new|R[1-9][0-9]?)\|(?:stay|visit)\|/i', $firstCallItem, $match)) {
+                && preg_match('/^(new|R[1-9][0-9]?)\|(?:stay|visit|meet)\|/i', $firstCallItem, $match)) {
                 $actionIntent = strtolower($match[1]) === 'new' ? 'create_schedule' : 'update_schedule';
             }
             if ($actionIntent === '' && is_string($firstCallItem) && isset($scheduleOffer['choices'][trim($firstCallItem)])) {

@@ -8,6 +8,8 @@ switches to Stay and releases assignments at the deadline even if the server dis
 Code:
 
 - `ScheduleClock.php`: when occurrences happen, from the game clock only.
+- `ScheduleOutcome.php`: what became of a meeting with the player, see
+  [Meetings with the player](#meetings-with-the-player).
 - `ScheduleEditor.php` and `api/v1/editing/npc-schedules.php`: the editor
   API, see [Editor API](#editor-api).
 - `core/entities/system/NpcSchedule.php`: what other code calls to read,
@@ -42,6 +44,59 @@ NPCs can say `once:today` or `once:tomorrow` in a proposal. The server fixes the
 Travel can start on the previous day. A missed appointment never moves to a later day. An expired
 entry remains available to edit, and counts toward the same 12-entry limit. Disable or reuse an old
 entry if it would conflict on an earlier save. Omitted recurrence preserves the current rule on edits.
+
+## Meetings with the player
+
+A meeting is a one-time Stay with `meeting = 'player'` (migration `Version20270217130000`, which also adds
+`meeting_outcome` and `meeting_outcome_at`). The NPC travels to the place, waits there from the arrival
+time and stays until the planned end, like any Stay: the game ends it at `ends_at` even without the server.
+There is no extra cap: travel plus waiting is at most 1440 minutes, as for every schedule.
+
+- **Rules.** `NpcScheduleDAO` refuses a meeting that is not a Stay with a `once:` rule (`meeting_rules`).
+  Writers may only set `meeting` to `null` or `'player'`; `'npc'` is reserved for meetups between NPCs.
+  A write without the `meeting` key keeps the row's meeting, as an omitted recurrence keeps the rule, so
+  a toggle from an older editor never turns a meeting into a plain Stay.
+- **Dialogue and Background Life.** `create_schedule` takes `new|meet|PLACE|HH:MM|MINUTES|PURPOSE|once:...`
+  (`once:today` and `once:tomorrow` are fixed when proposed). `propose()` turns every meeting proposal,
+  and every update of a meeting, into a Stay with `meeting = 'player'` and refuses one without a `once:`
+  rule, so the DAO never has to. The default name is `Meet {Player} at {place}`, cut to 80 characters.
+  Background Life may create or change meetings through the same path.
+- **Outcome.** `met` (the player came), `no_show` (the NPC waited the whole window and the player never
+  came) or `npc_missed` (the NPC did not get there), stored once per revision by
+  `NpcScheduleDAO::recordMeetingOutcome()`. `ScheduleOutcome::record()` writes it in one transaction,
+  fenced to the active playthrough and load session, with an `editor.event` addressed to the NPC and a
+  private memory (`schedule_outcome`). The timetable in the NPC's prompt shows it, and so do the editor's
+  status and the Background Life trip. Player no-shows stay private to the NPC (no gossip).
+- **Met as soon as seen.** The schedule runner records `met` when the waiting NPC is loaded at its
+  marker inside the window and, for a game location, the player's newest location is that place or a
+  place inside it (one way up the parents; a city does not count for its inn). Curated and player places
+  have no location events, so the loaded NPC at its marker is enough there. A follower (the game refuses
+  the Stay as `player_teammate`, or preempts it as `player_follower`) is with the player, so that is
+  `met` too, but only from the arrival time on: a follower dismissed before then still has to go. When
+  the game preempts the Stay as `player_follower`, the time is kept on the occurrence (`follower_at`),
+  and `closeDue()` counts it as `met` only when it falls inside the meeting time. Being seen changes nothing else:
+  the Stay runs to its end.
+- **Closed after the window.** At the end of every `npc-schedule` run, even one a stuck NPC cut short,
+  `ScheduleOutcome::closeDue()` decides up to 20 ended meetings that no execution row still owns, oldest
+  window first, with no age limit. Dialogue with the NPC inside the window counts as `met`. The player's
+  location inside the place counts only from when the NPC was there: its proven arrival, or the first
+  time the run saw it holding the Stay at its marker (`stay_seen`), since a Stay the game ends when the
+  player walks up has no native proof. The runner decides that case itself when the game ends the Stay;
+  when it cannot yet, it keeps `stay_seen` on the occurrence (`seen_at`) for `closeDue()`, with the time
+  the run ended (`left_at`); without a completed Stay, the player's location counts only until then. A
+  plan or destination task that takes the NPC over keeps `stay_seen` the same way. Being seen at
+  the marker outranks an earlier refused off-screen arrival.
+  Otherwise an NPC that was there is `no_show`, and one that never got there `npc_missed`.
+- **Player already waiting.** The game refuses to move a distant NPC to a loaded marker
+  (`target_loaded`), so it must walk. When a run's last off-screen arrival was refused that way and the
+  window ends without evidence, the outcome is still `npc_missed` but the NPC's memory says
+  "I could not reach {place} in time to meet {Player}." instead of blaming itself.
+- **Edits and loads.** Switching a meeting off or renaming it keeps its outcome; a new time, place, kind
+  or rule clears it with the new revision. Loading an earlier save clears outcomes decided after the save
+  point (their event and memory are deleted with the rest of that future) so they are decided again. An
+  outcome decided at or before the save point stays with its event and memory, even when the save's
+  routine snapshot was taken before it was decided: it is carried onto the restored row whenever the
+  meeting terms match, whatever the revision, so a later rename or switch-off never decides it twice.
 
 ## Unified NPC timetable
 
