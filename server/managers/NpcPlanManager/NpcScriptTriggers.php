@@ -145,7 +145,7 @@ final class NpcScriptTriggers
         if ($state === false) {
             throw new InvalidArgumentException('This playthrough has no trigger with that id.');
         }
-        $this->releaseWatch(json_decode((string) $state, true));
+        $this->releaseWatch(json_decode((string) $state, true) + ['playthrough_id' => $playthrough]);
         Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_removed trigger={$triggerId}");
 
         return ['trigger_id' => strtolower(trim($triggerId)), 'removed' => true];
