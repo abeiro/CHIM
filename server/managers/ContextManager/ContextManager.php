@@ -1157,14 +1157,14 @@ final class ContextManager
      * counts. From context.first_meeting.exchanges earlier exchanges on, the
      * NPC knows the player and this is null. A load deletes the events after
      * the loaded point, so a talk the player loaded away is forgotten too.
-     * The NPC's context.include.first_meeting switch turns the note off, for
-     * NPCs the player knew before anything was recorded.
+     * Leaving first_meeting out of the NPC's Prompt sections list turns the
+     * note off, for NPCs the player knew before anything was recorded.
      */
     private function newAcquaintance(DialogueContextRequest $request): ?int
     {
         $npcId = $request->npcCharacterId;
         $config = new ConfigManager();
-        if ($npcId === null || !$request->talksToPlayer || !$config->isOn(ConfigManager::CONTEXT_INCLUDE_FIRST_MEETING, $npcId)) {
+        if ($npcId === null || !$request->talksToPlayer || $config->promptSectionLeftOut('first_meeting', $npcId)) {
             return null;
         }
         $limit = (int) $config->getForCharacter(ConfigManager::CONTEXT_FIRST_MEETING_EXCHANGES, $npcId);

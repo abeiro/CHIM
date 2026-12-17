@@ -736,7 +736,7 @@
                     field.pattern = '[a-zA-Z0-9_\\x2d]*';
                     field.autocomplete = 'off';
                 } else {
-                    for (const [value,text] of [['','Inherit'],['auto','Use game role'],['allow','Allow'],['deny','Never']]) {
+                    for (const [value,text] of [['','Inherit'],['auto','Follow Only bards sing'],['allow','Always'],['deny','Never']]) {
                         field.add(new Option(text,value));
                     }
                 }

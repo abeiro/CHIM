@@ -317,7 +317,7 @@
     const playerVoiceSection = '<section class="panel player-voice-defaults" aria-labelledby="player-voice-title">'
         + '<h2 id="player-voice-title">Voice</h2>'
         + '<p class="muted player-card-note">Used in every playthrough. Each setting saves on its own.</p>'
-        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in generated speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#narration-inline">Dialogue › Stage directions</a>.</p>`
+        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in your own speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#group-global-prompt-rechat-Your-speech">Conversations › Player Voice</a>.</p>`
         + '<div id="player-voice"><p class="muted" role="status">Loading voice settings…</p></div></section>';
     // Every Player page state opens with the same short title. The character name under it is read-only game data.
     // Its actions box gets Export and Import once the Voice card has read its settings (renderPlayerVoice).
@@ -4062,7 +4062,7 @@
                 const saved = entry.override.value;
                 const missing = entry.override.present && !choices.some((option) => Number(option.id) === saved);
                 return '<select name="value">'
-                    + (missing ? '<option value="invalid" selected disabled>' + (jevOnly ? 'Choose a JEV connector' : 'Saved selection is invalid or missing') + '</option>' : '')
+                    + (missing ? '<option value="invalid" selected disabled>' + (jevOnly ? 'Choose a decision connector' : 'Saved selection is invalid or missing') + '</option>' : '')
                     + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : jevOnly ? 'Off' : 'Inherit') + '</option>'
                     + choices.map((option) => '<option value="' + Number(option.id) + '"' + (Number(option.id) === saved ? ' selected' : '') + '>'
                         + escapeHtml(connectorOption(option)) + '</option>').join('')
@@ -4184,7 +4184,7 @@ ${escapeHtml(value)}</textarea>`;
             + routeRow(modeKey, 'Active chat mode')
             + unavailable(['Narrator dialogue'])
             + '</section><section class="routing-section"><h2>Background models</h2>'
-            + '<h3>Decisions</h3>' + routeRow('llm.decisions_connector_id', 'Decisions connector (JEV)')
+            + '<h3>Decisions</h3>' + routeRow('llm.decisions_connector_id', 'Decision connector')
             + unavailable(['Speech targeting', 'Scene classification', 'Quest-intent classification'])
             + '<h3>Player respeech</h3>' + routeRow('llm.player_respeech_connector_id', 'Player respeech model')
             + '<h3>Auto Chat</h3>' + routeRow('llm.player_auto_chat_connector_id', 'Auto Chat model')

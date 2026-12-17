@@ -4921,7 +4921,7 @@ function processDialogue(
             && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true)
             && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
             && $listener->rid === listenerRid($input) && $listener->rid === $actorPowerObservation['owner_rid']
-            && $npcId !== null && $config->isOn(ConfigManager::CONTEXT_INCLUDE_POWER_AWARENESS)) {
+            && $npcId !== null) {
             $powerSelection = PromptContextSelection::forCharacter($npcId);
             if (!$powerSelection->excludes('nearby_actors') && !$powerSelection->excludes(ActorPowerObservation::SECTION)) {
                 $actorPowerContext = ActorPowerObservation::render(
@@ -10319,7 +10319,7 @@ function observedActorRow(array $actor, array $identities): array
 
 /**
  * Returns what the player looks like for this NPC's prompt, named as the line names them, or null when the game read
- * nothing or context.include.player_identity is off. What the player wrote about their character is separate.
+ * nothing or the NPC's Prompt sections list leaves player_identity out. What the player wrote about their character is separate.
  *
  * @param array<string, mixed> $input
  * @return array<string, mixed>|null
@@ -10327,7 +10327,7 @@ function observedActorRow(array $actor, array $identities): array
 function playerLook(array $input, ?int $npcId, ConfigManager $config): ?array
 {
     $look = $input[SceneObservation::FIELD]['player'] ?? null;
-    if (!is_array($look) || $npcId === null || !$config->isOn(ConfigManager::CONTEXT_INCLUDE_PLAYER_IDENTITY, $npcId)) {
+    if (!is_array($look) || $npcId === null || $config->promptSectionLeftOut('player_identity', $npcId)) {
         return null;
     }
     // A bored, companion or event comment carries no dialogue at all.

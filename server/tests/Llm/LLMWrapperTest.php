@@ -213,7 +213,7 @@ final class LLMWrapperTest extends TestCase
         $this->assertSame('http://127.0.0.1:8080/api/alpha/decisions', $local->getEndpoint());
 
         foreach ([
-            'chat model' => [['model' => 'google/gemini-2.5-flash', 'apiBadgeId' => self::$badgeId], 'not a Jev decision connector'],
+            'chat model' => [['model' => 'google/gemini-2.5-flash', 'apiBadgeId' => self::$badgeId], 'not a decision connector'],
             'no badge' => [['model' => 'typesafe/jev-1.13'], 'needs an API key'],
             'cleartext remote' => [['url' => 'http://openrouter.ai/api/alpha/decisions'] + $seeded, 'needs an HTTP or HTTPS decisions endpoint'],
             'other host' => [['url' => 'https://example.com/v1/chat/completions'] + $seeded, 'needs an HTTP or HTTPS decisions endpoint'],

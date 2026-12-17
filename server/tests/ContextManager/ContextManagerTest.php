@@ -1195,11 +1195,11 @@ final class ContextManagerTest extends TestCase
         $this->spokenDialogue('fifth', 800, 0);
         $this->assertNull($firstMeeting($this->lydia));
 
-        // The NPC's own switch keeps the note out for an NPC the player already knew; the global one for all.
+        // The NPC's own Prompt sections list keeps the note out for an NPC the player already knew; the global one for all.
         $camilla = $this->registerNpc('Camilla', self::CAMILLA_RID);
         $this->assertSame(0, $firstMeeting($camilla));
         $this->schema->connection->executeStatement(
-            'UPDATE core_npc SET metadata = COALESCE(metadata, \'{}\'::jsonb) || \'{"settings": {"context.include.first_meeting": false}}\'::jsonb WHERE character_id = :id',
+            'UPDATE core_npc SET metadata = COALESCE(metadata, \'{}\'::jsonb) || \'{"settings": {"context.prompt_excluded_sections": ["first_meeting"]}}\'::jsonb WHERE character_id = :id',
             ['id' => $camilla]
         );
         Database::getEntityManager()->clear();
@@ -1210,7 +1210,7 @@ final class ContextManagerTest extends TestCase
         (new ConfigManager())->set(ConfigManager::CONTEXT_FIRST_MEETING_EXCHANGES, 1);
         $this->assertSame(0, $firstMeeting($carlotta));
         $this->assertNull($firstMeeting($faendal));
-        (new ConfigManager())->set(ConfigManager::CONTEXT_INCLUDE_FIRST_MEETING, false);
+        (new ConfigManager())->set(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS, ['first_meeting']);
         $this->assertNull($firstMeeting($carlotta));
     }
 

@@ -76,11 +76,23 @@ final class PromptPreview
             return ['state' => 'no_npc', 'candidates' => $candidates];
         }
 
-        return ConfigManager::withPreviewGlobals($settings, static fn (): array => [
-            'state' => 'ready',
-            'candidates' => $candidates,
-            ...self::render($playthroughId, $characterId, $npc->getCanonicalName()),
-        ]);
+        $name = $npc->getCanonicalName();
+        $preview = ConfigManager::withPreviewGlobals($settings, static fn (): array => self::render($playthroughId, $characterId, $name));
+        // What only a real line adds (offered actions, quest notes, reminders, private readings, plugin parts, the reply
+        // format the model gets) is the gap between the NPC's last real prompt and this preview with the saved settings.
+        $real = $preview['last_reply']['prompt_tokens'] ?? null;
+        $saved = $settings === [] ? $preview['total_tokens'] : self::render($playthroughId, $characterId, $name)['total_tokens'];
+        if (is_int($real) && $real > $saved) {
+            $preview['sections'][] = [
+                'tag' => 'line_extras',
+                'text' => 'Added when a line is sent: the actions the game offers, quest notes, task reminders, private readings, '
+                    . 'plugin parts and the reply format. Measured from ' . $name . '\'s last real prompt; not shown here.',
+                'tokens' => $real - $saved, 'source' => 'last_reply', 'stable' => false, 'excluded' => false,
+            ];
+            $preview['total_tokens'] += $real - $saved;
+        }
+
+        return ['state' => 'ready', 'candidates' => $candidates, ...$preview];
     }
 
     /**
@@ -226,17 +238,17 @@ final class PromptPreview
         }
         $body = json_decode((string) $row['request_body'], true);
         $payload = json_decode((string) $row['request_payload'], true);
-        $system = '';
-        foreach (is_array($body['messages'] ?? null) ? $body['messages'] : [] as $message) {
-            if (is_array($message) && ($message['role'] ?? null) === 'system' && is_string($message['content'] ?? null)) {
-                $system .= $message['content'] . "\n\n";
-            }
-        }
+        // Compact history writes these sections in system messages, standard history in user messages; each is read alone.
         $sections = [];
-        foreach (self::GAME_SECTIONS as $tag) {
-            $text = self::sectionText($system, $tag);
-            if ($text !== '') {
-                $sections[$tag] = $text;
+        foreach (is_array($body['messages'] ?? null) ? $body['messages'] : [] as $message) {
+            if (!is_array($message) || !is_string($message['content'] ?? null)) {
+                continue;
+            }
+            foreach (self::GAME_SECTIONS as $tag) {
+                $text = isset($sections[$tag]) ? '' : self::sectionText($message['content'], $tag);
+                if ($text !== '') {
+                    $sections[$tag] = $text;
+                }
             }
         }
         $location = $payload[SceneObservation::FIELD]['location'] ?? $payload['location'] ?? [];
@@ -251,16 +263,16 @@ final class PromptPreview
     }
 
     /**
-     * Finds one section in a written system prompt, as an XML tag or as a Markdown "## Label" block
-     * (PromptManager::formatSection()), or '' when it is not there.
+     * Finds one section in one written prompt message, as an XML tag or as a Markdown "## Label" block
+     * (PromptManager::formatSection()) that runs to the next "## " heading or the message's end, or '' when absent.
      */
-    private static function sectionText(string $system, string $tag): string
+    private static function sectionText(string $message, string $tag): string
     {
-        if (preg_match('~<' . $tag . '>\n.*?\n</' . $tag . '>~s', $system, $match) === 1) {
+        if (preg_match('~<' . $tag . '>\n.*?\n</' . $tag . '>~s', $message, $match) === 1) {
             return $match[0];
         }
         $heading = '## ' . ucfirst(str_replace(['_', '-'], ' ', $tag));
-        if (preg_match('~^' . preg_quote($heading, '~') . '\n(?:(?!## |\n\n).*\n?)*~m', $system, $match) === 1) {
+        if (preg_match('~^' . preg_quote($heading, '~') . '\n.*?(?=^## |\z)~ms', $message, $match) === 1) {
             return rtrim($match[0]);
         }
 

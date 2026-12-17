@@ -3,7 +3,7 @@
 Stored memberships of every faction, their visibility and the Factions page are described in
 [`../FactionManager/README.md`](../FactionManager/README.md). This file covers the two live readings.
 
-`context.include.listener_factions` defaults to on and follows NPC, profile and global settings. It applies to a direct typed or push-to-talk player turn when the client advertises a bound read. Old clients continue normal dialogue. A disabled setting prevents the RPC and keeps any client snapshot out of the provider prompt, history, and storage.
+The `character.groups` part of `context.prompt_excluded_sections` is kept by default and follows NPC, profile and global settings. It applies to a direct typed or push-to-talk player turn when the client advertises a bound read. Old clients continue normal dialogue. Leaving the part out prevents the RPC and keeps any client snapshot out of the provider prompt, history, and storage.
 
 After admitting the same NPC and building the ordinary prompt, the server may issue one `dialogue.factions.get` RPC. The wait is bounded at 150 ms. The result must match the exact session, chain, original input times, runtime actor ID, admitted character and request. Current clients capture at request preparation on the game main thread. The RPC redeems that snapshot once and does not read the actor again. Capture times describe the original request-time observation. Unknown, malformed, expired, disabled or redirected observations are omitted.
 
@@ -11,8 +11,8 @@ Only the final admitted NPC receives its own facts, using the curated Skyrim.esm
 
 ## Nearby actor factions
 
-`context.include.nearby_actor_factions` defaults to Off and follows NPC, Profile,
-NPC Defaults and Global resolution. The client can sample up to eight other
+The `nearby_actors.factions` part of `context.prompt_excluded_sections` is left out
+by default and follows NPC, Profile, NPC Defaults and Global resolution. The client can sample up to eight other
 present NPCs on the original typed or spoken line. The answering NPC sees only
 allowlisted public base-game affiliations, without ranks, plus one description
 per shown faction. Context Selections can hide both via Nearby actors or Actor

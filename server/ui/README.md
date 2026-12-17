@@ -198,15 +198,15 @@ links work): **Models** (`global-connectors`), **Voice** (`voice`),
 holds where each setting goes (`placement`), its plain label (`labels`) and its
 plain description (`descriptionText`); the server keeps its fuller description
 for the API and the assistant. Settings most players never change are marked
-advanced (`advancedSettings`) and stay hidden on Global until **Show advanced**
-(remembered in this browser); a Search or row link to one shows them. Short
+advanced (`advancedSettings`) and stay hidden on Global behind the **More settings** button of their
+section; a Search or row link to one opens that section. Short
 related rows (event checklists, rumor tables) share a compact card
 (`compactGroups`). Settings edited elsewhere or not by players (NPC-only Background Life rules, the open mic microphone and
 calibration the game sets, test-only modes and storage caps) have no row
 (`unlistedSettings`). The **Prompt sections** list is the one control for the
 first-meeting note, player identity, power awareness, nearby and listener
-factions, ground items and active quests: the old `context.include.*` switches
-have no row and only leave a part out when a value saved earlier turned them off.
+factions, ground items and active quests. Six old `context.include.*` switches for
+those parts are retired; migration Version20270201090000 moved their saved values into the list.
 Settings are Global first: every ordinary setting is edited once, as Global,
 in its own category, and there is no NPC Defaults tab, switch or badge.
 Named profiles are optional and hold only their differences from Global; an
@@ -705,7 +705,7 @@ Global rows with the same keys, defaults, Reset and revision-checked
 `PATCH /config/{key}`; Off and false are saved values. A value the protected
 NPC Defaults record still keeps for one of them is shown under its row, with
 Use Global and Copy to Global. **Clean up NPC emotes** is Global only and
-on by default. Turn on **Show advanced** under **Conversations** to see it in
+on by default. Open **More settings** in **How NPCs reply** under **Conversations** to see it in
 **Stage directions**. The card links the shared Inline narration instructions and, when the
 prompt catalog lists them, the Narrator voice and NPC voice prompts in Prompts
 Manager, and says which one the chosen mode uses; Prompts Manager links back

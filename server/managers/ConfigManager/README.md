@@ -382,10 +382,11 @@ the global value, of an NPC's by the value that applies to it.
 | `context.include.time_skip` | `time.skip` |
 | `context.include.bgl_thought` | `bgl.thought` (only ever in its own NPC's context) |
 
-`context.include.first_meeting` (boolean, default `true`, every scope) is not
-an event type: it decides whether an NPC that has never spoken with the player
-is told so (see `managers/ContextManager/README.md`, "First meeting"). Turn
-it off for an NPC the player already knew before any recorded conversation.
+The first-meeting note is not an event type: the `first_meeting` entry of
+`context.prompt_excluded_sections` (every scope) leaves out the note that an
+NPC has never spoken with the player (see `managers/ContextManager/README.md`,
+"First meeting"). Leave it out for an NPC the player already knew before any
+recorded conversation.
 `context.first_meeting.exchanges` (integer 1 to 50, default `5`, every scope)
 is how many exchanges, counting the first, the NPC is still told it has only
 just met the player.
@@ -540,21 +541,26 @@ server that does not list it. The same applies to `shared_roleplay_guidance`, `p
 `character.recent_developments` before rolling
 back to a server that does not list them.
 
-**Player race and visible gear** (`context.include.player_identity`, every
-scope, on by default) adds the player's row at the top of `<nearby_actors>`: race, sex,
+**Player race and visible gear** (the `player_identity` part of
+`context.prompt_excluded_sections`, kept by default) adds the player's row at the top of `<nearby_actors>`: race, sex,
 visibly worn and wielded gear and whether they sneak, as the game read them
 for that line (`scene_observation`, see the ContextManager's
-`SCENE-OBSERVATION.md`). Off leaves the block out for that NPC. The background
+`SCENE-OBSERVATION.md`). The background
 and appearance the player wrote are separate and unchanged. The
 `player_identity` and `player_identity.equipment` exclusion keys leave out the
 block or its gear lines; `character.identity` and `nearby_actors.identity`
 leave out the stored sex and race of the speaking NPC and of the actors
 around it.
 
-**Power awareness** (`context.include.power_awareness`, global, off by
-default) allows qualitative comparisons for the answering NPC in direct
-dialogue. Excluding `nearby_actors` or `nearby_actors.power_awareness` for
-that NPC omits the comparison.
+**Power awareness** allows qualitative comparisons for the answering NPC in
+direct dialogue. `nearby_actors.power_awareness` is left out by default;
+removing it from an NPC's `context.prompt_excluded_sections` turns it on, and
+excluding `nearby_actors` omits it too.
+
+The six old `context.include` switches for the first-meeting note, nearby
+items, player identity, power awareness and own and nearby factions are
+retired (`RETIRED_SETTING_KEYS`); migration `Version20270201090000` moved
+their saved values into the list.
 
 **Transformation detection** (`context.include.transformation_state`, global,
 on by default, as HerikaServer's `TRANSFORMATION_DETECTION`) tells the

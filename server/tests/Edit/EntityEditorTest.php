@@ -1021,6 +1021,8 @@ final class EntityEditorTest extends TestCase
 
         self::assertSame(['standard', 'quick'], NpcDialogueModel::eligibleRotationRoles($id));
         $manager->set(ConfigManager::CONVERSATION_MODE, 'rotate');
+        // Rotation is on by default; an NPC that opted out stays on Standard.
+        $manager->set(ConfigManager::DIALOGUE_CONNECTOR_ROTATE, false);
         self::assertSame('standard', NpcDialogueModel::exchangeMode($id));
         $manager->set(ConfigManager::DIALOGUE_CONNECTOR_ROTATE, true);
         self::assertSame('standard', NpcDialogueModel::exchangeMode(null));

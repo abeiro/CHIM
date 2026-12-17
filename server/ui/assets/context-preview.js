@@ -14,7 +14,7 @@
 
     // Colour groups of the prompt; each tag belongs to one, plugin sections and anything new to Instructions.
     const GROUPS = {
-        instr: ['Instructions', ['roleplay_instructions', 'shared_roleplay_guidance', 'general_instructions', 'available_actions_list', 'context_guidance', 'turn']],
+        instr: ['Instructions', ['roleplay_instructions', 'shared_roleplay_guidance', 'general_instructions', 'available_actions_list', 'context_guidance', 'turn', 'line_extras']],
         id: ['Who the NPC is', ['relationships', 'player_background', 'player_identity', 'standing_orders', 'quest_journal', 'letter_correspondence', 'scene_notes', 'inventory', 'character']],
         scene: ['The scene now', ['world', 'player_condition', 'nearby_actors', 'nearby_creatures', 'nearby_items', 'in_sight', 'adventuring_party', 'points_of_interest']],
         know: ['What they know', ['knowledge', 'memories', 'rumors', 'first_meeting']],
@@ -32,7 +32,7 @@
         'Lore in replies': ['knowledge', 'rumors'],
         'Reply instructions': ['shared_roleplay_guidance', 'general_instructions', 'turn'],
     };
-    const NAMES = {history: 'Conversation history', turn: 'Your line and answer format', context_guidance: 'Grounding guidance', available_actions_list: 'Offered actions', knowledge: 'Oghma lore'};
+    const NAMES = {history: 'Conversation history', turn: 'Your line and answer format', line_extras: 'Added when the line is sent', context_guidance: 'Grounding guidance', available_actions_list: 'Offered actions', knowledge: 'Oghma lore'};
     const fmt = (value) => Number(value).toLocaleString();
     const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
@@ -61,9 +61,9 @@
         card.dataset.contextPreview = '';
         card.dataset.group = 'Prompt preview';
         card.setAttribute('aria-labelledby', 'group-global-context-knowledge-Prompt-preview');
-        card.innerHTML = `<h2 class="settings-group-title" id="group-global-context-knowledge-Prompt-preview">Prompt preview</h2>
+        card.innerHTML = `<h2 class="settings-group-title" id="group-global-context-knowledge-Prompt-preview">Prompt Preview</h2>
             <div class="context-preview-body">
-                <p class="settings-note">How one NPC's dialogue prompt looks with the settings above, unsaved changes included, and its estimated size.
+                <p class="settings-note">An estimate of one NPC's dialogue prompt with the settings above, unsaved changes included.
                     People, items and other things the game sees at that moment come from the NPC's last real reply.</p>
                 <div class="context-preview-controls">
                     <label>NPC <select data-preview-npc><option value="">Last NPC who replied</option></select></label>
@@ -196,7 +196,9 @@
         const total = (sections || []).reduce((sum, section) => sum + section.tokens, 0);
         for (const card of target.querySelectorAll('section[data-group]')) {
             const tags = card.dataset.group === 'Prompt sections' ? null : CARD_TAGS[card.dataset.group];
-            const heading = card.querySelector(':scope > .settings-group-title');
+            // A card whose name repeats its section's is named by the section heading (settings.js groupSections).
+            const own = card.querySelector(':scope > .settings-group-title');
+            const heading = own?.classList.contains('is-repeat') ? card.closest('.settings-section')?.querySelector('.settings-section-title') : own;
             if (!heading || card.hasAttribute('data-context-preview') || (tags === undefined)) continue;
             let chip = heading.querySelector('.context-preview-chip');
             if (!sections) { chip?.remove(); continue; }

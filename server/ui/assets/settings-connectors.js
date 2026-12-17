@@ -4,7 +4,7 @@
  * setting rows that settings.js renders and wires, so drafts, the saved-value guards, Reset, the finder and Save All
  * behave as on every other row; only their help text is folded away here. This view has no presets, import or export.
  *
- * Chat shows the active chat mode, Rotate chat models, then the Chat modes editor, then Director Mode and its own
+ * Chat shows the active chat mode, then the Chat modes editor (each mode ticked In rotation or not), then Director Mode and its own
  * connector. Chat modes are user-defined records (the chat-mode edit entity, at most 8, Global only): each names its
  * LLM connector (empty uses Standard's), icon, colour and whether Rotate may pick it. Unlike the setting rows, they save
  * as they change and are not part of Save All; the Active chat mode choices follow them in place.
@@ -16,7 +16,7 @@
  * Every model route is placed here. A route a server places in another category keeps its row there, and this view
  * shows a mirror whose Choose button stages a draft in the owner's row. The Player voice is only summarised here.
  *
- * Other connectors is one section: speech input, NPC voice (with the Player voice summary) and NPC vision. The
+ * Voice, vision and music is one section: speech input, NPC voice (with the Player voice summary), NPC vision and bard music. The
  * pronunciation rows follow under their own Voice heading.
  *
  * The typed picker writes the chosen connector ID into the row's own control and fires its input and change events;
@@ -50,6 +50,7 @@ window.ChimSettingsConnectors = (() => {
     const RELATIONSHIP = 'relationship.evaluation.connector_id', STT = 'stt.connector_id', NPC_TTS = 'tts.npc_connector_id';
     const VISION = 'vision.connector_id', MUSIC = 'music.connector_id', DYNAMIC = 'dynamic-biography', ACTION_FALLBACK = 'llm.action_fallback_connector_id';
     const CHAT_FALLBACK = 'llm.dialogue_fallback_connector_id', FIRST_TEXT = 'llm.dialogue_first_text_seconds';
+    const TURN = 'conversations.connector_id', DIARY = 'diary.connector_id';
     // [type, short name, fallback steps (each read for its own value only, in order), what applies when none is set].
     // The steps follow the runtime readers (ConfigManager::resolveTaskConnector, EntityEditor's task summaries), minus the
     // legacy fallback connectors, which this view never names.
@@ -57,8 +58,8 @@ window.ChimSettingsConnectors = (() => {
     const ROUTES = {
         [CHAT_FALLBACK]:route('llm','Chat fallback',[],'Not selected: profile fallbacks only'),
         [DIRECTOR]:route('llm','Director',[],'Not selected: Director Mode needs its own model'),
-        [SMALL]:route('llm','Small default',[],'Not selected: tasks keep their current fallback'),
-        [LARGE]:route('llm','Large default',[],'Not selected: tasks keep their current fallback'),
+        [SMALL]:route('llm','Small tasks model',[],'Not selected'),
+        [LARGE]:route('llm','Large tasks model',[],'Not selected'),
         [RESPEECH]:route('llm','Player respeech',[SMALL],'Not selected'),
         [AUTO_CHAT]:route('llm','Auto Chat',[SMALL],'Not selected'),
         [MIDDLE]:route('llm','Recollections',[LARGE],'Off (built-in default)'),
@@ -67,16 +68,18 @@ window.ChimSettingsConnectors = (() => {
         [BGL]:route('llm','Background Life',[LARGE],'Off (built-in default)'),
         [QUEST_CREATION]:route('llm','Quest creation',[LARGE],'Not selected: Generate Draft is unavailable'),
         // `jev`: only JEV connectors are listed (settings.js supplies them per route).
-        [DECISIONS]:route('llm','Dialogue actions',[],'Off',{jev:true}),
-        [ACTION_FALLBACK]:route('llm','Two-step actions chat fallback',[],'Not selected: no chat fallback'),
+        [DECISIONS]:route('llm','Decision model',[],'Off: quick choices without their own model are off',{jev:true}),
+        [ACTION_FALLBACK]:route('llm','Actions backup',[],'Not selected: no backup for actions'),
         [SCENE]:route('llm','Scene classification',[DECISIONS],'Not selected: no scene cue',{jev:true}),
-        [TARGET]:route('llm','Voice targeting',[DECISIONS],'Not selected: local targeting only',{jev:true}),
+        [TARGET]:route('llm','Voice targeting',[DECISIONS],'Not selected: the nearest NPC you face',{jev:true}),
         [LORE]:route('llm','Lore topic routing',[DECISIONS],'Not selected: built-in matching only',{jev:true}),
-        [RELATIONSHIP]:route('llm','Relationship evaluation',[],'Not selected'),
+        [RELATIONSHIP]:route('llm','Relationship updates',[],'Not selected'),
         [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS],'Off',{jev:true}),
-        [MUSIC]:route('music','Music',[],'Off (built-in default)'),
+        [TURN]:route('llm','Who answers',[DECISIONS],'Not selected',{jev:true}),
+        [DIARY]:route('llm','Diaries',[LARGE],'Not selected'),
+        [MUSIC]:route('music','Bard music service',[],'Off: no songs'),
         [STT]:route('stt','Speech input',[],'Off (built-in default)'),
-        [NPC_TTS]:route('tts','NPC voice',[],'Not selected',{profile:true}),
+        [NPC_TTS]:route('tts','NPC voice',[],'Not selected: NPCs without a profile voice are silent',{profile:true}),
         [VISION]:route('itt','NPC vision',[],'Not selected: vision disabled',{profile:true}),
     };
     const domId = (key) => String(key).replace(/[^a-z0-9]+/gi,'-');
@@ -85,7 +88,7 @@ window.ChimSettingsConnectors = (() => {
     const ICONS = {
         [DIRECTOR]:'🎬',[SMALL]:'🪶',[LARGE]:'🏋️',[DECISIONS]:'⚖️',[ACTION_FALLBACK]:'🛟','llm.action_fallback_always':'🔁',[CHAT_FALLBACK]:'🛟',[FIRST_TEXT]:'⏳',
         [RESPEECH]:'🦜',[AUTO_CHAT]:'✒️',[MIDDLE]:'🧠',[BIO]:'📜',[DYNAMIC]:'✍️',[BGL]:'⏱️',[QUEST_CREATION]:'🗺️',
-        [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',
+        [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',[TURN]:'👂',[DIARY]:'📙',
         [STT]:'🎙️',[MUSIC]:'🎵',[NPC_TTS]:'🔊',[VISION]:'👁️','llm.conversation_mode':'💬','dialogue.connector.rotate':'🎲','player-voice':'🗣️','event-summaries':'📝',
     };
     // Picker: the modality beside the type badge; local artwork for known services, initials for unknown drivers.
@@ -160,32 +163,37 @@ window.ChimSettingsConnectors = (() => {
         const group = (type, body, kind = 'cx-group') => `<div class="${kind}" id="cx-panel-${type}" data-connector-type="${type}">${body}</div>`;
 
         // LLM › Chat: the active chat mode, the Chat modes editor (filled by wire), then Director Mode with its own connector.
-        // Rotate chat models follows the mode row; on a server that places it elsewhere, a note under the mode row names it.
-        const rotateRow = take('dialogue.connector.rotate');
-        const rotateNote = !rotateRow && has('dialogue.connector.rotate') ? `<p class="cx-note" data-cx-rotate-note>Rotate uses one configured chat model for each exchange where `
-            + `<a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#setting-global-dialogue-connector-rotate">Rotate chat models</a> is on, and Standard elsewhere.</p>` : '';
+        // Rotate picks among the chat modes ticked In rotation; there is no separate Global switch.
         // A reply whose chat model fails, or is silent past the deadline, tries the profile's fallback, else this one.
-        const chat = take('llm.conversation_mode') + rotateRow + rotateNote + '<div class="cx-modes" data-cx-modes></div>' + take(CHAT_FALLBACK) + take(FIRST_TEXT)
+        const chat = take('llm.conversation_mode') + '<div class="cx-modes" data-cx-modes></div>' + take(CHAT_FALLBACK) + take(FIRST_TEXT)
             + legacyAnchor('Director-Mode') + take(DIRECTOR);
 
         // LLM › Background: each workload default is followed by its own Overrides. Nothing here is a shared catch-all.
-        const overrides = (sectionId, context, body, note = '') => more(sectionId,'Overrides',body,context,note);
-        const small = anchor('cx-h-small') + (has(SMALL) ? take(SMALL) : notOffered(SMALL,'Small default'))
-            + overrides('small-overrides','Small default',take(RESPEECH) + take(AUTO_CHAT));
-        const large = anchor('cx-h-large') + (has(LARGE) ? take(LARGE) : notOffered(LARGE,'Large default'))
-            + overrides('large-overrides','Large default',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL)
+        // Each default model is followed by the jobs that may use a different one, collapsed.
+        const overrides = (sectionId, context, body, note = '') => more(sectionId,'Use a different model for…',body,context,note);
+        const small = anchor('cx-h-small') + (has(SMALL) ? take(SMALL) : notOffered(SMALL,'Small tasks model'))
+            + overrides('small-overrides','Small tasks model',take(RESPEECH) + take(AUTO_CHAT));
+        const large = anchor('cx-h-large') + (has(LARGE) ? take(LARGE) : notOffered(LARGE,'Large tasks model'))
+            + overrides('large-overrides','Large tasks model',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL) + placed(DIARY)
                 + legacyAnchor('Quest-creation') + take(QUEST_CREATION)
+                + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP)
                 + (memoryRows || '').replace('<div class="provider-head provider-title">','$&' + iconHtml('event-summaries')));
         // Global JEV-only. Scene classification and Quest Engine use Dialogue actions when empty; the others do not.
-        const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take(ACTION_FALLBACK) + take('llm.action_fallback_always')
-            + overrides('decision-overrides','Dialogue actions',take('decisions.enabled') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
+        // The decision model's on/off switch stays in view; the actions backup, testing switch and per-job models are advanced.
+        const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take('decisions.enabled') + take(ACTION_FALLBACK)
+            + overrides('decision-overrides','Decision model',take('llm.action_fallback_always') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
                 + legacyAnchor('Scene-classification') + take('scene.classifier.enabled') + take(SCENE)
-                + legacyAnchor('Voice-targeting') + take(TARGET) + placed(LORE)
-                + legacyAnchor('Quest-Engine') + take(QUEST_ENGINE)
-                + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP));
+                + legacyAnchor('Voice-targeting') + take(TARGET) + placed(TURN) + placed(LORE)
+                + legacyAnchor('Quest-Engine') + take(QUEST_ENGINE));
         // Old #cx-h-fallback links land at the end of Background; the legacy fallback rows are gone.
         const fallbacks = anchor('cx-h-fallback');
-        const llm = section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
+        const guide = '<section class="content-section cx-list cx-guide" aria-labelledby="cx-h-guide"><h2 class="settings-group-title" id="cx-h-guide">What Each Model Does</h2><ul class="cx-guide-list">'
+            + '<li><b>Chat model</b>: what NPCs say to you. The model of the Standard chat mode, or the chat mode you pick.</li>'
+            + '<li><b>Small tasks model</b>: quick text jobs, such as rewording your lines and Auto Chat.</li>'
+            + '<li><b>Large tasks model</b>: background writing: memories, biographies, diaries, Background Life and quests.</li>'
+            + '<li><b>Decision model</b>: a small, fast model for instant choices: NPC actions, who answers, scene mood. Choices without their own model are off when it is empty.</li>'
+            + '<li><b>Backups</b>: used only when the main model fails or is missing.</li></ul></section>';
+        const llm = guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
             + section('cx-h-background','Background',small + large + decisions + fallbacks,legacyAnchor('Task-connectors'));
 
         // Other connectors: speech input, NPC voice and NPC vision in one section; the old section anchors stay.
@@ -198,7 +206,7 @@ window.ChimSettingsConnectors = (() => {
         // Keep playback preferences with the existing voice controls.
         const voiceRows = take('tts.filler_voices') + take('tts.pronunciation.rules') + take('tts.pronunciation.defaults');
         const voice = rowsIn(voiceRows) ? section('cx-h-voice','Voice',voiceRows) : '';
-        const other = section('cx-h-other','Other connectors',group('stt',stt) + group('tts',tts) + group('itt',itt) + group('music',take(MUSIC))) + manage('stt','tts','itt','music') + voice;
+        const other = section('cx-h-other','Voice, Vision and Music',group('stt',stt) + group('tts',tts) + group('itt',itt) + group('music',take(MUSIC))) + manage('stt','tts','itt','music') + voice;
 
         return `<div class="cx-root" data-cx-root>${group('llm',llm + manage('llm'),'cx-panel')}${other}
             <p class="cx-live" data-cx-live role="status" aria-live="polite"></p></div>`;
@@ -222,7 +230,7 @@ window.ChimSettingsConnectors = (() => {
         const record = (key, id) => listOf(key).find((item) => Number(item.id) === Number(id)) || null;
         const missing = (key, id) => known[ROUTES[key].type] && !record(key,id);
         const nameOf = (key, id) => { const item = record(key,id); return item ? connectorName(item,ROUTES[key].type)
-            : missing(key,id) ? (isJev(key) ? 'Choose a JEV connector' : 'Missing connector') : 'Saved connector (list unavailable)'; };
+            : missing(key,id) ? (isJev(key) ? 'Choose a decision connector' : 'Missing connector') : 'Saved connector (list unavailable)'; };
         // A route's one Global row (rendered once by settings.js, in Connectors or in its owner category).
         const formOf = (key) => [...container.querySelectorAll('form[data-scope="global"][data-key]')].find((form) => form.dataset.key === key && !form.closest('[data-relocated]')) || null;
         const labelOf = (key) => ROUTES[key]?.short || settingLabel(key);
@@ -435,13 +443,13 @@ window.ChimSettingsConnectors = (() => {
             specials.push({kind:'unset',name:'Not set',sub:unsetMeaning(key),current:['unset','default'].includes(mine.state),saved:false});
             specials.filter((item) => !terms.length || matches(item.name + ' ' + item.sub + ' none off inherit empty reset')).forEach((item) => { html += option(item,''); });
             // A value with no record stays visible so it is never silently replaced.
-            if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isJev(key) ? 'Choose a JEV connector' : 'Missing connector',cid:mine.id,
-                sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isJev(key) ? 'Not a JEV connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
+            if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isJev(key) ? 'Choose a decision connector' : 'Missing connector',cid:mine.id,
+                sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isJev(key) ? 'Not a decision connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
                 current:true,disabled:true,saved:saved === mine.id},'Current value');
             const records = listOf(key).filter((item) => matches([connectorName(item,spec.type),item.label,item.model,item.driver].filter(Boolean).join(' ')));
             records.forEach((item, index) => {
                 html += option({kind:'record',name:connectorName(item,spec.type),cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter(Boolean).join(' · '),
-                    current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isJev(key) ? 'JEV connectors' : `${TYPES[spec.type].name} connectors`) : '');
+                    current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isJev(key) ? 'Decision connectors' : `${TYPES[spec.type].name} connectors`) : '');
             });
             list.innerHTML = html || '<li class="cx-picker-empty" role="presentation">No match. Clear the search.</li>';
             const usable = options.filter((item) => !item.disabled);
@@ -560,7 +568,7 @@ window.ChimSettingsConnectors = (() => {
                 + `<select data-mode-field="icon" aria-label="Icon for ${label}">${iconOptions}</select>`
                 + `<input type="color" class="cx-mode-color" data-mode-field="color" value="${color || '#808080'}" aria-label="Colour for ${label}"${color ? '' : ' data-mode-unset'}>`
                 + (color ? `<button type="button" class="setting-action" data-mode-clear-color aria-label="Clear the colour of ${label}">No colour</button>` : '')
-                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> Rotate</label>`
+                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> In rotation</label>`
                 + `<span class="setting-actions"><button type="button" class="setting-action" data-mode-move="-1" aria-label="Move ${label} up"${index === 0 ? ' disabled' : ''}>↑</button>`
                 + `<button type="button" class="setting-action" data-mode-move="1" aria-label="Move ${label} down"${index === modes.length - 1 ? ' disabled' : ''}>↓</button>`
                 + (mode.is_standard ? '' : `<button type="button" class="setting-action" data-mode-delete aria-label="Delete ${label}">Delete</button>`)
@@ -581,8 +589,8 @@ window.ChimSettingsConnectors = (() => {
                         + '<button type="button" class="setting-action" data-mode-create>Add</button><button type="button" class="setting-action" data-mode-cancel>Cancel</button>'
                         : `<button type="button" class="setting-action" data-mode-add${full ? ' disabled' : ''}>Add mode</button>`}<span class="cx-note">Up to ${MODE_LIMIT} chat modes.</span></div>`;
             }
-            modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat modes</h3>'
-                + '<span class="cx-note">Chat modes save as you change them.</span></div>' + body
+            modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat Modes</h3>'
+                + '<span class="cx-note">Chat modes save as you change them. With Chat mode on Rotate, each exchange picks one mode ticked In rotation at random.</span></div>' + body
                 + `<p class="cx-note${modeProblem ? ' cx-mode-error' : ''}" data-mode-status role="status">${escape(modeMessage)}</p>`;
             for (const control of modesBox.querySelectorAll('input, select, button')) control.disabled ||= modeWrites > 0;
             if (adding && modeWrites === 0) modesBox.querySelector('[data-mode-new]')?.focus();
