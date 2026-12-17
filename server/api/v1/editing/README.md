@@ -1404,7 +1404,11 @@ routes, document fields, caps, conflict behavior and remaining integration work.
 
 `POST /npc/{id}/biography/generate` with body `{}` writes a first biography
 (core, background, personality, occupation, speech style) for an NPC with no
-biography text and no matching template, and returns them as `item`. Manual
+biography text and no matching template, and returns them as `item`. The body
+may instead be `{"instructions": "..."}`: the author's custom instructions, at
+most 1000 characters after trimming (blank means none), added to the prompt
+under "Additional instructions from the user". They steer the content only and
+are not stored. Any other key or type is `400`. Manual
 NPC edits leave the biography lock as set unless they explicitly change
 `lock_profile`. Generation never replaces text: refusals are `409 {error, reason}` with reason
 `no_connector`, `profile_locked`, `no_actor`,
