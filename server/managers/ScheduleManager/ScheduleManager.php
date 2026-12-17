@@ -189,13 +189,18 @@ final class ScheduleManager {
         }
         // NPC-authored travel follows the walk from the previous stop. A trip that cannot fit is not agreed to.
         // Without a known route the stored travel time stays; it is never stored from the route on its own.
+        // A known walk on to the next stop must also still fit after this one ends.
         if ($fields['enabled'] && $action !== 'cancel_schedule') {
-            $route = (new ScheduleTravel())->fromPrevious($fields, $offer['items'], $old['schedule_id'] ?? null);
+            $travel = new ScheduleTravel();
+            $route = $travel->fromPrevious($fields, $offer['items'], $old['schedule_id'] ?? null);
             if ($route !== null && $route['minutes'] !== null) {
                 if (!$route['fits']) {
                     return null;
                 }
                 $fields['travel_minutes'] = $route['minutes'];
+            }
+            if (($travel->toNext($fields, $offer['items'], $old['schedule_id'] ?? null)['fits'] ?? null) === false) {
+                return null;
             }
         }
         foreach ($offer['items'] as $other) {
