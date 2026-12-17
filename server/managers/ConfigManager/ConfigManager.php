@@ -2070,15 +2070,15 @@ final class ConfigManager
             'description' => 'Shared events before an automatically observed NPC can enter Drive. Both thresholds must be met.',
         ],
         self::BGL_SCHEDULE => [
-            'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'choice_labels' => ['Standard', 'Daily'], 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Standard: a run every 8 game hours with actions, and at most one letter a game day. Daily: once a game day, thoughts and letters only.',
         ],
         self::BGL_CONTROL => [
-            'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'choice_labels' => ['Observe', 'Drive'], 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Observe keeps the vanilla AI packages. Drive lets Background Life move the NPC with its own packages.',
         ],
         self::BGL_RELATION => [
-            'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'choice_labels' => ['Detached', 'Companion'], 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, and carry out their orders. Any NPC with Send Letters on may write to the player.',
         ],
         // NPC scope only, like enrollment. A profile or global value cannot turn letters on or off for every NPC.
@@ -2147,11 +2147,11 @@ final class ConfigManager
             'description' => 'Most letters the player may send in one game day. 0 is no limit.',
         ],
         self::BGL_ECONOMY => [
-            'type' => 'choice', 'choices' => self::BGL_ECONOMIES, 'default' => 'off', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => self::BGL_ECONOMIES, 'choice_labels' => ['Off', 'Simulate', 'Real'], 'default' => 'off', 'scopes' => self::EVERY_SCOPE,
             'description' => 'Simulate lets standard Background Life NPCs work, sell at the market and buy from merchants nearby: the server checks each deal and writes it to the ledger, but nothing changes in the game. Real does the same and then has the game move the gold and items.',
         ],
         self::BGL_JOB => [
-            'type' => 'choice', 'choices' => BglJobs::KEYS_FOR_CONFIG, 'default' => BglJobs::NONE, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'choice', 'choices' => BglJobs::KEYS_FOR_CONFIG, 'choice_labels' => ['None', 'Service', 'Laborer', 'Farmer', 'Miner', 'Hunter', 'Smith', 'Merchant', 'Innkeeper', 'Guard', 'Scribe', 'Bard'], 'default' => BglJobs::NONE, 'scopes' => self::EVERY_SCOPE,
             'description' => 'The job a Background Life NPC works at; the server decides what a shift earns. Miners and farmers bring back their bgl.job_item; the other jobs, service among them, earn gold. None: the NPC cannot work.',
         ],
         self::BGL_JOB_ITEM => [
@@ -2593,7 +2593,7 @@ final class ConfigManager
             'description' => 'Game minutes a scan stays in the prompt; an older scan is left out until the game sends a new one.',
         ],
         self::PERCEPTION_IMAGE_MODE => [
-            'type' => 'choice', 'choices' => ['off', 'shared', 'blink'], 'default' => 'off', 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'choice', 'choices' => ['off', 'shared', 'blink'], 'choice_labels' => ['Off', 'Shared view', 'Blink (experimental)'], 'default' => 'off', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'A picture of what the NPC sees, described by its vision connector (one paid call each). shared: only when your own view matches the NPC view. blink: the camera jumps to the NPC eyes for one frame (experimental). Off by default.',
         ],
         self::PERCEPTION_IMAGE_COOLDOWN_MINUTES => [
