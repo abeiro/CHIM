@@ -101,6 +101,18 @@ Run `cmake --build <build-dir> --config Release --target installer` to write
 and compiled scripts. It stages a clean mod folder under the build directory and ignores the
 configured deploy destination.
 
+For a release, configure with `-DCHIM_SKQE_W=<path to skqe-w.exe>`. The installer target then
+checks the staged mod before it writes the archive, and stops on a problem:
+
+- `skqe-w check` on `CHIM.esp`, with the masters from `CHIM_SKYRIM_DIR/Data`: any error or
+  warning stops it.
+- `skqe-w check-assets` on the staged folder (scripts, meshes, textures, animations): a tier 3
+  (serious) or tier 4 (critical) finding stops it. Tier 2 findings are printed and allowed. The
+  known one is `AS-PEX-002` in `CHIM_Helpers.FakeDialogueWith`, which CHIM always calls with
+  animation 0, so its `Game.GetForm` never runs.
+
+Without the setting the installer is built unchecked, as before.
+
 For a first install, choose **Install default settings** to include the documented
 `chim.ini`. This option also resets an existing file.
 

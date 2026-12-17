@@ -646,6 +646,11 @@ add_custom_target(
 add_dependencies(deploy chim papyrus companion_orders_plugin)
 
 # Stage a clean copy separately so an installer never reads a player's deployed settings.
+set(CHIM_SKQE_W "" CACHE FILEPATH "skqe-w.exe. When set, the installer target refuses a CHIM.esp or scripts it finds broken.")
+set(installerCheck "")
+if(CHIM_SKQE_W)
+	set(installerCheck --skqe-w "${CHIM_SKQE_W}" --data "${CHIM_SKYRIM_DIR}/Data")
+endif()
 if(consolidatedPlugin AND EXISTS "${CHIM_PAPYRUS_COMPILER}")
 	set(installerCore "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/Core")
 	add_custom_target(installer
@@ -658,7 +663,7 @@ if(consolidatedPlugin AND EXISTS "${CHIM_PAPYRUS_COMPILER}")
 			"-DCHIM_CONSOLIDATED_PLUGIN=${consolidatedPlugin}"
 			-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
 		COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/installer/package.py"
-			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}"
+			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}" ${installerCheck}
 		COMMENT "Packaging CHIM with selectable interface themes"
 		VERBATIM
 	)
