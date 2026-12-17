@@ -16,6 +16,7 @@ use Chim\Core\Entities\System\Memory;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Workers\WorkerInterface;
 use Chim\Workers\WorkerLimits;
 use Chim\Workers\WorkerReport;
@@ -142,6 +143,7 @@ final class MemorySourcesWorker implements WorkerInterface
                         break 2;
                     }
                     $report->unitsDone++;
+                    CoreEvents::memoriesStored($playthroughId, $unitKey, array_values(array_unique(array_column($entries, 'source_key'))));
                 } catch (Throwable $exception) {
                     $recorded = $capture === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(
                         $capture,

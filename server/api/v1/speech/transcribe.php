@@ -47,6 +47,9 @@ use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\SpeechTranscriptPayload;
+use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
@@ -97,7 +100,8 @@ try {
             sendJsonResponse(429, ['error' => 'Speech input is busy; try again.']);
             return;
         }
-        sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text]);
+        $kept = pluginTranscript($text, false, true);
+        sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $kept ?? ''] + ($kept === null ? ['dropped' => 'plugin'] : []));
         return;
     }
 
@@ -156,7 +160,13 @@ try {
         sprintf('Transcribed %.1f s of speech into %d characters.', $recording->seconds, mb_strlen($text, 'UTF-8'))
     );
     DiagnosticEvents::recover(DiagnosticEvents::STT_RECOVERED);
-    sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text]);
+    // Private narrator and assistant speech never reaches plugins.
+    $kept = $privateNarrator ? $text : pluginTranscript($text, $openMic, false);
+    if ($kept === null) {
+        sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => '', 'dropped' => 'plugin']);
+        return;
+    }
+    sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $kept]);
 } catch (InvalidArgumentException $exception) {
     sendJsonResponse(400, ['error' => $privateNarrator ? 'Private speech transcription failed.' : $exception->getMessage()]);
 } catch (STTConfigurationException $exception) {
@@ -171,6 +181,22 @@ try {
     Logger::log(Logger::ERROR, 'SpeechTranscribeApi', $privateNarrator ? 'Private speech transcription failed.' : $exception->getMessage());
     DiagnosticEvents::failure(DiagnosticEvents::STT_PROVIDER);
     sendJsonResponse(503, ['error' => 'Service unavailable']);
+}
+
+/**
+ * Lets server plugins fix or drop a transcript (the speech.transcript hook); returns the text, or null when dropped.
+ *
+ * An empty transcript is returned as it is, without asking plugins.
+ */
+function pluginTranscript(string $text, bool $openMic, bool $streaming): ?string
+{
+    $plugins = PluginHost::shared();
+    if (trim($text) === '' || !$plugins->isUsed(Hooks::SPEECH_TRANSCRIPT)) {
+        return $text;
+    }
+    $payload = $plugins->filter(Hooks::SPEECH_TRANSCRIPT, new SpeechTranscriptPayload($text, $openMic, $streaming));
+
+    return $payload->dropped ? null : $payload->text;
 }
 
 /**

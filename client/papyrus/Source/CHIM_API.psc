@@ -1,5 +1,5 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 2, level 2. chim.dll registers these natives.
+{Game API for CHIM 4 plugins, game API 2, level 3. chim.dll registers these natives.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/plugins/game-api.md}
 
@@ -10,7 +10,8 @@ Int Function GetApiVersion() Global Native
 
 ; Returns the additive level within version 2. Level 0 is the first release of version 2; level 1 added
 ; FindNearbyActor, action targets, SetActorState ttlSeconds 0, the load hook and the argument readers; level 2
-; added ClearActorStateForAll.
+; added ClearActorStateForAll; level 3 added the mod events CHIM_MemoryAdded, CHIM_DiaryWritten,
+; CHIM_RelationshipSettled and CHIM_PlanFinished for plugins that list them in plugin.json "game_events".
 Int Function GetApiLevel() Global Native
 
 ; ----- Events and turns -----

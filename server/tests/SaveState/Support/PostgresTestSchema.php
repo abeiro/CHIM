@@ -218,6 +218,8 @@ final class PostgresTestSchema
         'Version20270203090000' => ['core_npc_script_def', 'core_npc_script_trigger'],
         // Adds the plugin owner and plugin-hidden marker to offline narrator rows; no new table.
         'Version20270210120000' => [],
+        // Widens the plugin push kind check to core_event (plugin API 2.1); no new table.
+        'Version20270216090000' => [],
         // Adds the plugin owner to saved NPC scripts and their triggers; no new table.
         'Version20270216150000' => [],
     ];

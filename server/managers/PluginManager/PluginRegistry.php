@@ -154,6 +154,8 @@ final class PluginRegistry
                 'suggests' => $manifest->suggests,
                 // API 1.14: workers the supervisor keeps running instead of planning bounded runs.
                 'persistent_workers' => $manifest->persistentWorkers,
+                // API 2.1: core happenings announced to the game as mod events while this plugin is enabled.
+                'game_events' => $manifest->gameEvents,
                 // API 1.8.1: the NPC biographies of "content.bios" by NPC key, read once here so a request never opens the file.
                 'npc_bios' => self::npcBios($manifest),
                 // The World Oghma rules of "content.world_rules" and their panel labels, read once here as well.
@@ -444,6 +446,25 @@ final class PluginRegistry
         $ids = [];
         foreach ($this->plugins as $id => $plugin) {
             if (in_array($hook, $plugin['hooks'], true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Returns the ids of the enabled plugins that listed a core happening in "game_events", in load order.
+     *
+     * A registry compiled before API 2.1 has none, so nothing is announced until it is rebuilt.
+     *
+     * @return list<string>
+     */
+    public function idsForGameEvent(string $gameEvent): array
+    {
+        $ids = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (in_array($gameEvent, $plugin['game_events'] ?? [], true)) {
                 $ids[] = $id;
             }
         }

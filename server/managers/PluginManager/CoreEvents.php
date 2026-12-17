@@ -1,0 +1,228 @@
+<?php
+
+/**
+ * Tells plugins and game mods about core's own happenings (API 2.1): memories stored, diary entries written,
+ * relationship changes the game applied and NPC plans that ended.
+ *
+ * Each happening is one deferred hook for the plugins that declared it, and, when at least one enabled plugin
+ * listed its name in the manifest's "game_events", one plugin.core_event push: the game sends a fixed mod event
+ * (GAME_EVENTS) to Papyrus once, with a JSON object of at most 4 KiB as strArg and the NPC as sender. Callers
+ * publish only after the happening is committed. Nothing here ever fails the caller.
+ */
+declare(strict_types=1);
+
+namespace Chim\Managers\PluginManager;
+
+use Chim\Core\DbManager\Dao\MemoryDAO;
+use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
+use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
+use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
+use Throwable;
+
+final class CoreEvents
+{
+    // The mod event of each "game_events" name; ManifestReader::GAME_EVENTS lists the same names.
+    public const GAME_EVENTS = [
+        'memory' => 'CHIM_MemoryAdded',
+        'diary' => 'CHIM_DiaryWritten',
+        'relationship' => 'CHIM_RelationshipSettled',
+        'plan' => 'CHIM_PlanFinished',
+    ];
+    // The game's limit on a mod event's strArg.
+    public const MAX_JSON_BYTES = 4096;
+    // The most memories one memory.recorded event lists, and the most CHIM_MemoryAdded lists (numArg is the full count).
+    private const MAX_MEMORIES = 50;
+    private const MAX_GAME_MEMORIES = 5;
+
+    /**
+     * Tells whether a plugin declared the hook or listed the game event, so callers can skip reading what they would send.
+     */
+    public static function heard(string $hook, string $gameEvent): bool
+    {
+        try {
+            $host = PluginHost::shared();
+
+            return $host->isUsed($hook) || $host->gameEventListeners($gameEvent) !== [];
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'Plugins', "Could not check who hears {$hook}: " . $exception->getMessage());
+
+            return false;
+        }
+    }
+
+    /**
+     * Queues the hook for the plugins that declared it, then announces the happening to the game when a plugin opted in.
+     *
+     * $json is the mod event's strArg object. When it encodes to more than MAX_JSON_BYTES, every "text" in it is cut
+     * until it fits, and it is dropped from the push when it still does not. $pushDelaySeconds above 0 leaves the push
+     * to the plugin-events worker, for callers on the dialogue path.
+     *
+     * @param array<string, mixed> $json
+     */
+    public static function publish(
+        string $hook,
+        DeferredEvent $event,
+        string $gameEvent,
+        string $playthroughId,
+        array $json,
+        ?int $characterId,
+        float $num = 0.0,
+        int $pushDelaySeconds = 0,
+    ): void
+    {
+        try {
+            $host = PluginHost::shared();
+            $host->defer($hook, $event);
+            $listeners = $host->gameEventListeners($gameEvent);
+            if ($listeners === []) {
+                return;
+            }
+            $encoded = self::fitted($json);
+            if ($encoded === null) {
+                Logger::log(Logger::WARN, 'Plugins', "Core event {$gameEvent} was not announced: its JSON is over " . self::MAX_JSON_BYTES . ' bytes.');
+                return;
+            }
+            (new GameBridge())->coreEvent(self::GAME_EVENTS[$gameEvent], $playthroughId, $encoded, $num, $characterId, $listeners, $pushDelaySeconds);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'Plugins', "Could not publish {$hook}: " . $exception->getMessage());
+        }
+    }
+
+    /**
+     * Publishes memory.recorded and CHIM_MemoryAdded for batches a memory worker just committed.
+     *
+     * The stored rows are read back only when someone listens, so the workers keep their own write paths.
+     *
+     * @param list<string> $sourceKeys
+     */
+    public static function memoriesStored(string $playthroughId, string $source, array $sourceKeys): void
+    {
+        if (!self::heard(Hooks::MEMORY_RECORDED, 'memory')) {
+            return;
+        }
+        try {
+            $rows = MemoryDAO::findStoredBatches($playthroughId, $source, $sourceKeys, MemoryRecordedEvent::MAX_TEXT_CHARACTERS, self::MAX_MEMORIES);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'Plugins', 'Could not read the stored memories for memory.recorded: ' . $exception->getMessage());
+            return;
+        }
+        if ($rows === []) {
+            return;
+        }
+        $memories = array_map(static fn (array $row): array => array_diff_key($row, ['gamets' => true, 'source_key' => true]), $rows);
+        $event = new MemoryRecordedEvent($playthroughId, $source, implode(',', $sourceKeys), max(array_column($rows, 'gamets')), $memories);
+        $owner = $memories[0]['owner_character_id'] ?? ($memories[0]['character_ids'][0] ?? null);
+        self::publish(Hooks::MEMORY_RECORDED, $event, 'memory', $playthroughId, [
+            'source' => $source,
+            'gamets' => $event->gamets,
+            'memories' => array_map(static fn (array $memory): array => [
+                'id' => $memory['id'], 'character_id' => $memory['owner_character_id'], 'type' => $memory['type'], 'text' => $memory['text'],
+            ], array_slice($memories, 0, self::MAX_GAME_MEMORIES)),
+        ], $owner, (float) count($memories));
+    }
+
+    /**
+     * Publishes diary.published and CHIM_DiaryWritten for one stored entry.
+     *
+     * @param array{id: int, gamets: int, text: string} $entry The stored entry, as the diary stores return it.
+     * @param int|null $characterId The NPC that wrote it; null for the player's diary.
+     */
+    public static function diaryWritten(string $playthroughId, string $source, array $entry, ?int $characterId): void
+    {
+        if (!self::heard(Hooks::DIARY_PUBLISHED, 'diary')) {
+            return;
+        }
+        $event = new DiaryPublishedEvent($playthroughId, $source, (int) $entry['id'], $characterId, (int) $entry['gamets'],
+            mb_substr((string) $entry['text'], 0, DiaryPublishedEvent::MAX_TEXT_CHARACTERS));
+        self::publish(Hooks::DIARY_PUBLISHED, $event, 'diary', $playthroughId, [
+            'source' => $source, 'entry_id' => $event->entryId, 'character_id' => $characterId, 'gamets' => $event->gamets, 'text' => $event->text,
+        ], $characterId);
+    }
+
+    /**
+     * Publishes relationship.settled and CHIM_RelationshipSettled for each change of a checkpoint the game just applied.
+     *
+     * It runs while a dialogue reply is made, so the game push waits one second for the plugin-events worker.
+     */
+    public static function relationshipsSettled(string $playthroughId, string $token, ?string $parentToken): void
+    {
+        if (!self::heard(Hooks::RELATIONSHIP_SETTLED, 'relationship')) {
+            return;
+        }
+        try {
+            $changes = (new RelationshipCheckpointDAO(Database::getEntityManager()->getConnection()))->changesOf($token);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'Plugins', 'Could not read the settled relationship changes: ' . $exception->getMessage());
+            return;
+        }
+        foreach ($changes as $change) {
+            $event = new RelationshipSettledEvent($playthroughId, $token, $parentToken, $change['source_character_id'], $change['target_kind'],
+                $change['target_character_id'], $change['source'], $change['before'], $change['after']);
+            self::publish(Hooks::RELATIONSHIP_SETTLED, $event, 'relationship', $playthroughId, [
+                'target_kind' => $event->targetKind, 'target_character_id' => $event->targetCharacterId, 'source' => $event->source,
+                'before' => $event->before, 'after' => $event->after,
+            ], $event->sourceCharacterId, (float) ($event->after['affinity'] - $event->before['affinity']), 1);
+        }
+    }
+
+    /**
+     * Publishes npc.plan.finished and CHIM_PlanFinished for one NPC plan or script that ended.
+     *
+     * @param array{playthrough_id: string, plan_id: string, kind?: string, character_id: int|null, status: string, reason?: string|null, origin: string} $plan
+     *     The stored row, with its final status and reason.
+     */
+    public static function planFinished(array $plan): void
+    {
+        if (!self::heard(Hooks::NPC_PLAN_FINISHED, 'plan')) {
+            return;
+        }
+        $event = new NpcPlanFinishedEvent((string) $plan['playthrough_id'], (string) $plan['plan_id'], (string) ($plan['kind'] ?? NpcPlanFinishedEvent::PLAN),
+            $plan['character_id'] === null ? null : (int) $plan['character_id'], (string) $plan['status'], $plan['reason'] ?? null, (string) $plan['origin']);
+        self::publish(Hooks::NPC_PLAN_FINISHED, $event, 'plan', $event->playthroughId, [
+            'plan_id' => $event->planId, 'kind' => $event->kind, 'status' => $event->status, 'reason' => $event->reason, 'origin' => $event->origin,
+        ], $event->characterId, $event->status === 'completed' ? 1.0 : 0.0);
+    }
+
+    /**
+     * Encodes the strArg object, cutting its "text" values to fewer characters until it fits; null when it never does.
+     *
+     * @param array<string, mixed> $json
+     */
+    private static function fitted(array $json): ?string
+    {
+        foreach ([null, 500, 200, 0] as $limit) {
+            $cut = $limit === null ? $json : self::cutTexts($json, $limit);
+            $encoded = json_encode((object) $cut, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (strlen($encoded) <= self::MAX_JSON_BYTES) {
+                return $encoded;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns $value with every "text" string, at any depth, cut to $limit characters.
+     *
+     * @param array<mixed> $value
+     * @return array<mixed>
+     */
+    private static function cutTexts(array $value, int $limit): array
+    {
+        foreach ($value as $key => $item) {
+            if (is_array($item)) {
+                $value[$key] = self::cutTexts($item, $limit);
+            } elseif ($key === 'text' && is_string($item)) {
+                $value[$key] = mb_substr($item, 0, $limit);
+            }
+        }
+
+        return $value;
+    }
+}

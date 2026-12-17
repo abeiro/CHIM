@@ -88,3 +88,16 @@
 .plugins-page .plugins-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; }
 .plugins-page .plugins-toolbar-note { color: #bbb; font-size: 0.85em; }
 .plugins-page .plugin-embed-frame { display: block; width: 100%; min-height: 70vh; border: 0; border-radius: 6px; }
+
+/* chim: what a plugin can do, from its manifest, and its settings opened inline in the card. */
+.plugins-page .plugin-abilities { margin-top: 4px; color: #bbb; font-size: 0.85em; }
+.plugins-page .plugin-abilities span { color: #999; }
+.plugins-page .plugin-settings { margin-top: 6px; border-top: 1px solid #333; }
+.plugins-page .plugin-settings > summary { padding: 6px 0 2px; color: rgb(242, 124, 17); font-size: 0.9em; cursor: pointer; }
+.plugins-page .plugin-settings .chim-settings { margin: 4px 0 0; padding: 0; border: 0; }
+.plugins-page .plugin-settings .chim-settings input:not([type=checkbox]),
+.plugins-page .plugin-settings .chim-settings select,
+.plugins-page .plugin-settings .chim-settings textarea { max-width: 100%; }
+/* An open Settings section takes the whole row, so the form has room; the picture steps aside meanwhile. */
+.plugins-page .plugin-card:has(.plugin-settings[open]) { grid-column: 1 / -1; }
+.plugins-page .plugin-card:has(.plugin-settings[open]) .plugin-picture { display: none; }

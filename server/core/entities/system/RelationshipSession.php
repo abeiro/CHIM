@@ -121,10 +121,15 @@ final class RelationshipSession extends AbstractRelationshipSession
         if ($session === null || $session['session_id'] !== $sessionId || $session['grant_id'] !== $echo['grant']) {
             return null;
         }
+        $applied = $session['applied_token'];
         $session = $dao->promote($session, $echo['token']);
         if ($session === null) {
             return null;
         }
+        // The checkpoint the game just applied, for relationship.settled once this transaction is committed (API 2.1).
+        $settled = $session['applied_token'] !== $applied && is_string($session['applied_token'])
+            ? ['token' => $session['applied_token'], 'parent' => is_string($applied) ? $applied : null]
+            : null;
         $session = self::eligibleOffer($dao, $playthrough, $session);
         $chance = (new ConfigManager())->get(ConfigManager::RELATIONSHIP_UPDATE_CHANCE);
         $seen = [];
@@ -141,7 +146,7 @@ final class RelationshipSession extends AbstractRelationshipSession
             }
         }
 
-        return $session + ['seen' => $seen];
+        return $session + ['seen' => $seen, 'settled' => $settled];
     }
 
     /**

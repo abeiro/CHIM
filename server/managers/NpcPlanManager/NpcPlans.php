@@ -21,6 +21,7 @@ use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\PluginManager\Api\Core\CoreService;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PluginManager\HostGameService;
 use Chim\Workers\NpcPlan\NpcPlanWorker;
 use Chim\Workers\Supervisor\WorkerWake;
@@ -68,6 +69,8 @@ final class NpcPlans
         if ($replaced !== null) {
             // The replaced plan lets its game task go before the new plan's first step can take the NPC.
             $this->releaseNow($replaced['plan_id'], $session);
+            CoreEvents::planFinished(['playthrough_id' => $session['playthrough_id'], 'plan_id' => $replaced['plan_id'], 'character_id' => $characterId,
+                'status' => 'cancelled', 'reason' => 'replaced', 'origin' => $replaced['origin']]);
         }
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_created plan={$planId} character={$characterId} steps=" . count($normalized) . " origin={$origin}");
@@ -115,6 +118,7 @@ final class NpcPlans
         $released = $session !== null && $session['playthrough_id'] === $plan['playthrough_id'] && $this->releaseNow($plan['plan_id'], $session);
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_cancelled plan={$plan['plan_id']} released=" . ($released ? 'yes' : 'no'));
+        CoreEvents::planFinished(['status' => 'cancelled', 'reason' => 'cancelled'] + $plan);
 
         return ['plan_id' => $plan['plan_id'], 'released' => $released];
     }
