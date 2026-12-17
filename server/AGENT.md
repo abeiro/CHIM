@@ -30,8 +30,8 @@ component you work on.
 
 ## Plugins
 
-- CHIM_4 `docs/plugins/`: **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
-- CHIM_4 `docs/plugins/author-kit.md`: **Plugin tutorial.** Scaffold, link, pack, test and publish.
+- [CHIM_4 `client/docs/plugins/`](../client/docs/plugins/README.md): **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
+- [CHIM_4 `client/docs/plugins/author-kit.md`](../client/docs/plugins/author-kit.md): **Plugin tutorial.** Scaffold, link, pack, test and publish.
 - [`plugins/time-awareness/README.md`](./plugins/time-awareness/README.md): **Time Awareness.** Reference plugin telling an NPC how long since it last talked to the player.
 
 ## Managers

@@ -15,7 +15,9 @@ namespace Chim\Managers\PluginManager\Api;
 final class PluginApi
 {
     // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting.
-    public const VERSION = '2.0.0';
+    // 2.1.0 adds event type text templates, content.prompt_fragments and content-only plugin drafts the assistant
+    // builds (/api/v1/plugins/drafts), content.narrators, content actions on Rechat and memories()->remove().
+    public const VERSION = '2.1.0';
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
     public const CAPABILITIES = [
@@ -39,10 +41,14 @@ final class PluginApi
         'own_tables',
         'content_packs',
         'world_rules',
+        'prompt_fragments',
+        'content_narrators',
         'memories',
+        'memory_remove',
         'event_tags',
         // Actions.
         'actions',
+        'rechat_content_actions',
         'game_actions',
         'action_follow_up',
         'later_action_results',
@@ -64,6 +70,7 @@ final class PluginApi
         'game_route_bridge',
         // Events.
         'event_types',
+        'event_text_templates',
         'derived_event_switches',
         'dialogue_line_spoken',
         'save_events',
@@ -94,6 +101,7 @@ final class PluginApi
         'hook_check',
         'sync_removed',
         'plugin_problems',
+        'plugin_drafts',
     ];
 
     /**

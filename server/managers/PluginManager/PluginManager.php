@@ -55,6 +55,10 @@ final class PluginManager implements PluginFailures
     public const SOURCE_BUNDLED = 'bundled';
     // An author's folder linked with "bin/plugins.php link" (API 1.8.2).
     public const SOURCE_DEV = 'dev';
+    // API 2.1: a plugin draft the assistant builds through /api/v1/plugins/drafts (PluginDrafts); it runs in place like a dev link.
+    public const SOURCE_STUDIO = 'studio';
+    // Sources that run straight from a folder outside the store's hashed copies; sync and scan leave them alone.
+    public const LINKED_SOURCES = [self::SOURCE_DEV, self::SOURCE_STUDIO];
     // The advisory lock plugin syncs and installs hold; refreshing a dev link takes it too.
     public const SYNC_LOCK_KEY = 'chim.plugin_sync';
 
@@ -179,8 +183,8 @@ final class PluginManager implements PluginFailures
                 $report[$id] = 'mod copy active';
                 continue;
             }
-            if ($row !== null && $row->getSource() === self::SOURCE_DEV) {
-                // A linked folder runs instead of this one until it is unlinked.
+            if ($row !== null && in_array($row->getSource(), self::LINKED_SOURCES, true)) {
+                // A linked folder or draft runs instead of this one until it is unlinked or deleted.
                 $report[$id] = 'dev link active';
                 continue;
             }
@@ -201,7 +205,7 @@ final class PluginManager implements PluginFailures
         }
 
         foreach ($rows as $id => $row) {
-            if (in_array($row->getSource(), [self::SOURCE_MOD, self::SOURCE_DEV], true)) {
+            if (in_array($row->getSource(), [self::SOURCE_MOD, ...self::LINKED_SOURCES], true)) {
                 continue;
             }
             if ($row->getState() !== PluginState::Missing->value) {
@@ -395,12 +399,12 @@ final class PluginManager implements PluginFailures
      * upgrade(), then enabled unless the user switched it off. A store copy it
      * replaces stays in the store. Sync and scan leave a linked plugin
      * alone, and loadRegistry() links it again whenever its manifest or
-     * migration files change.
+     * migration files change. PluginDrafts links a draft with $source "studio".
      *
      * @return array{state: string, code: int, version: string, source: string, reason: string|null, message: string}
      * @throws InvalidArgumentException When the folder has no valid manifest or the plugin cannot run.
      */
-    public function link(string $folder): array
+    public function link(string $folder, string $source = self::SOURCE_DEV): array
     {
         $directory = realpath($folder);
         if ($directory === false || !is_file($directory . DIRECTORY_SEPARATOR . ManifestReader::FILE_NAME)) {
@@ -412,7 +416,7 @@ final class PluginManager implements PluginFailures
             throw new InvalidArgumentException(implode(' ', $exception->problems));
         }
 
-        $status = $this->installCopy($id, $directory, self::SOURCE_DEV, null);
+        $status = $this->installCopy($id, $directory, $source, null);
         if (in_array($status['state'], ['failed', 'incompatible'], true)) {
             throw new InvalidArgumentException("Linking '{$id}' failed: {$status['message']}");
         }
@@ -514,10 +518,10 @@ final class PluginManager implements PluginFailures
     private function relink(string $id): void
     {
         $row = Plugin::find($id);
-        if ($row === null || $row->getSource() !== self::SOURCE_DEV || $row->getStorePath() === null) {
+        if ($row === null || !in_array($row->getSource(), self::LINKED_SOURCES, true) || $row->getStorePath() === null) {
             return;
         }
-        $status = $this->installCopy($id, $row->getStorePath(), self::SOURCE_DEV, null);
+        $status = $this->installCopy($id, $row->getStorePath(), $row->getSource(), null);
         if (in_array($status['state'], ['failed', 'incompatible'], true)) {
             Logger::log(Logger::ERROR, 'Plugins', "Linked plugin '{$id}' not refreshed: {$status['message']}");
         } else {
@@ -728,7 +732,8 @@ final class PluginManager implements PluginFailures
      * be read. Deleting data undoes its migrations (with their .down.sql
      * files when the folder is there), drops every table left whose name
      * starts with its prefix (plugin_<id>_, tables only), and removes its stores,
-     * queued events, per-NPC settings and NPC data, saved NPC states included.
+     * queued events, per-NPC settings and NPC data, saved NPC states included,
+     * and retires the narrators it shipped (PluginNarrators::forget()).
      * Without $deleteData all of that stays, and scanning the folder again
      * installs the plugin anew on top of it. The folder itself is never
      * deleted: remove it, or the next scan finds it again.
@@ -753,6 +758,7 @@ final class PluginManager implements PluginFailures
             $this->migrator->rollback($id, is_dir($this->folder($id)) ? $this->folder($id) : null);
             $this->migrator->dropPrefixedTables($id);
             PluginData::purge($id);
+            PluginNarrators::forget($id);
         }
         Plugin::remove($id);
         $this->rebuildRegistry();
@@ -857,7 +863,7 @@ final class PluginManager implements PluginFailures
         $known = [];
         $devFolders = [];
         foreach (Plugin::findAll() as $row) {
-            if ($row->getSource() === self::SOURCE_DEV && $row->getStorePath() !== null) {
+            if (in_array($row->getSource(), self::LINKED_SOURCES, true) && $row->getStorePath() !== null) {
                 $devFolders[$row->getId()] = $row->getStorePath();
             }
             if ($row->getState() === PluginState::Enabled->value) {

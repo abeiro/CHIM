@@ -303,6 +303,14 @@ class Memory extends AbstractMemory
     }
 
     /**
+     * Deletes one memory a plugin added; false when no memory of that source and plugin has this id.
+     */
+    public static function removePluginMemory(int $memoryId, string $sourceType, string $pluginId): bool
+    {
+        return MemoryDAO::deletePluginMemory($memoryId, $sourceType, $pluginId);
+    }
+
+    /**
      * Returns memories still waiting for a minime-384 vector, newest first.
      *
      * Rows named for another model are not included.

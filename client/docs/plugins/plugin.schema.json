@@ -200,14 +200,16 @@
       }
     },
     "content": {
-      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies and World Oghma rules.",
+      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies, World Oghma rules, content actions, prompt fragments and private narrators.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "lore": {"$ref": "#/$defs/contentFile"},
         "bios": {"$ref": "#/$defs/contentFile"},
         "world_rules": {"$ref": "#/$defs/contentFile"},
-        "actions": {"$ref": "#/$defs/contentFile"}
+        "actions": {"$ref": "#/$defs/contentFile"},
+        "prompt_fragments": {"$ref": "#/$defs/contentFile"},
+        "narrators": {"$ref": "#/$defs/contentFile"}
       }
     }
   },
@@ -274,7 +276,13 @@
           "items": {"type": "string", "pattern": "^[a-z][a-z_]{0,31}$"}
         },
         "visible_to_npcs": {"type": "boolean"},
-        "lifetime_hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 744}
+        "lifetime_hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 744},
+        "text_template": {
+          "description": "Markdown the server writes as the event's text when the game sends none. Placeholders: {{<field>}}, {{<role>}} and {{player}}.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
       }
     },
     "eventField": {

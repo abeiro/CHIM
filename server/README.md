@@ -34,7 +34,7 @@ Component documentation lives alongside its code:
   SaveState, CharacterManager, PromptManager, WorldManager, and
   ConfigManager).
 - Background workers: [`workers/README.md`](./workers/README.md).
-- Server plugins: CHIM_4 `docs/plugins/` for authors and
+- Server plugins: CHIM_4 [`client/docs/plugins/`](../client/docs/plugins/README.md) for authors and
   [`managers/PluginManager`](./managers/PluginManager/) for the host.
 
 ## Recent changes

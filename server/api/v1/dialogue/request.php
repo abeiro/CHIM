@@ -206,6 +206,7 @@ use Chim\Managers\PluginManager\ActorOverrides;
 use Chim\Managers\PluginManager\ActorStates;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginPromptFragments;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\ListenerManager\InlineNarration;
@@ -4839,8 +4840,20 @@ function processDialogue(
                 && $config->isOn('bard.autonomous') && CompanionOrders::rechatActionsPermitted($npcId)))
             && PerformSongAction::allowed($config, $npcId, $bardRole);
         $rechatSong = $offersSong && $rechat !== null;
-        $offersRechatAction = $offersRechatSleep || $offersRechatToast || $rechatSong;
+        // Plugin content actions that opt in with on_rechat join a Rechat follow-up to the same resolved NPC. Their own
+        // switch, rules and cooldown still decide below, as on an ordinary line.
+        $rechatContentNames = [];
+        if ($rechat !== null && $listener !== null && $listener->isResolved() && $npcId !== null && $pluginTurn === null
+            && ($input['type'] ?? null) === 'dialogue.rechat' && $listener->rid === listenerRid($input)
+            && CompanionOrders::rechatActionsPermitted($npcId)) {
+            $rechatContentNames = array_column(ContentActions::offeredRows(true), 'name');
+        }
+        $offersRechatAction = $offersRechatSleep || $offersRechatToast || $rechatSong || $rechatContentNames !== [];
         $rechatActionNames = [];
+        if ($rechatContentNames !== []) {
+            $rechatActionMode = 'intent';
+            array_push($rechatActionNames, ...$rechatContentNames);
+        }
         if ($rechatSong) {
             $rechatActionMode = 'intent';
             $rechatActionNames[] = PerformSongAction::ACTION;
@@ -5174,6 +5187,7 @@ function processDialogue(
                 rechatSleepAction: $offersRechatSleep ? $rechatActionMode : null,
                 rechatSong: $rechatSong,
                 rechatToastAction: $offersRechatToast ? $rechatActionMode : null,
+                rechatContentActions: $rechatContentNames !== [],
                 oghmaRequestId: $request->requestId
             );
             $prompt = $rendered['messages'];
@@ -7122,7 +7136,7 @@ function processDialogue(
                     CompanionOrders::SLEEP_ACTION => !CompanionOrders::sleepReplyHasArguments($resolved),
                     PerformSongAction::ACTION => $rechatSong,
                     ToastAction::ACTION => !ToastAction::replyHasArguments($resolved),
-                    default => false,
+                    default => in_array($resolvedAction, $rechatContentNames, true),
                 };
                 if ($valid && in_array($resolvedAction, $rechatActionNames, true)) {
                     $modelData['action'] = $resolvedAction;
@@ -7141,7 +7155,8 @@ function processDialogue(
             $replyData['action'] = '';
         } elseif ($rechat !== null && !in_array($replyData['action'] ?? null, $rechatActionNames, true)) {
             $replyData['action'] = '';
-        } elseif ($rechat === null && $replyData['action'] !== '' && ActionRegistry::find($replyData['action']) === null
+        } elseif (($rechat === null || in_array($replyData['action'], $rechatContentNames, true))
+            && $replyData['action'] !== '' && ActionRegistry::find($replyData['action']) === null
             && !($offersTakeHeldItem && $replyData['action'] === TakeHeldItemAction::ACTION)) {
             if (replyCancelledCheck($messages, $request, $input, $messageIds)(true)) {
                 $replyData['action'] = '';
@@ -9643,6 +9658,7 @@ function buildPromptMessages(
     ?string $rechatSleepAction = null,
     ?string $rechatToastAction = null,
     bool $rechatSong = false,
+    bool $rechatContentActions = false,
     ?string $oghmaRequestId = null,
     bool $guardActionsOnly = false,
     array $nearbyFactions = [],
@@ -10023,6 +10039,15 @@ function buildPromptMessages(
         if ($rechatSong) {
             array_push($offeredRows, ...PerformSongAction::actions());
         }
+        if ($rechatContentActions) {
+            // Plugin content actions with on_rechat; the rules and cooldowns below still apply to them.
+            $offeredNames = array_column($offeredRows, 'name');
+            foreach (ContentActions::offeredRows(true) as $contentRow) {
+                if (!in_array($contentRow['name'], $offeredNames, true)) {
+                    $offeredRows[] = $contentRow;
+                }
+            }
+        }
     }
     // The user's switch and text for each built-in that does not read its own metadata, then the saved per-NPC,
     // faction, role and context rules and the generic cooldowns: a second gate on the rows the game's flags already
@@ -10112,6 +10137,15 @@ function buildPromptMessages(
     }
     $sections = $context->sections;
     $sections['actions'] = $offeredRows;
+    // Plugin prompt fragments (content.prompt_fragments, API 2.1) whose rules this line passes, after any filter ran.
+    $fragmentSections = PluginPromptFragments::sections($npcId, $turnContext, [
+        'npc' => is_string($routing['listener_name'] ?? null) ? $routing['listener_name'] : '',
+        'player' => PlayerName::forDisplay(),
+        'location' => is_string($turnContext['location'] ?? null) ? $turnContext['location'] : '',
+    ], array_column(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : [], 'name'));
+    if ($fragmentSections !== []) {
+        $sections['plugins'] = [...(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : []), ...$fragmentSections];
+    }
     $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);
 
     // Two-step mode: the first call sees one line per action; the second call gets the full definitions.

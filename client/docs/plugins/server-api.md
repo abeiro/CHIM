@@ -11,6 +11,7 @@ Each job has one supported way. Start here.
 | Job | The one way |
 |---|---|
 | Add prompt text | `$registrar->promptSection('name', fn (ContextSectionsPayload $turn): array => [...lines], after: 'world')` |
+| Fixed prompt text, no PHP | Manifest `content.prompt_fragments` ([layout.md](layout.md#prompt-fragments)) |
 | Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
@@ -26,7 +27,7 @@ Each job has one supported way. Start here.
 | Data for every playthrough | `$context->globalStore()` |
 | Data that follows saves | `$context->saveStore()`; per NPC `$context->npcData()` |
 | Big or relational data | Own tables from `migrations/*.sql`, `$context->database()`; rewind on `save.loaded` |
-| Events from the game | Manifest `event_types`; Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
+| Events from the game | Manifest `event_types` (a `text_template` writes the prompt line); Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
 | A page | Manifest `page`, served from `web/` |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |
@@ -113,6 +114,8 @@ No hook turns line streaming off. To fix the reply's emotion or listener, use
 | `ContextSectionsPayload` method | Effect for this turn |
 |---|---|
 | `withPluginSection($name, $lines, $after)` | What `promptSection()` does |
+| `withSection($name, $value)` | Replace one core section, such as `world` or `memories`. `plugins` is refused; use `withPluginSection()` |
+| `withoutSection($name)` | Remove one core section, so the prompt leaves it out. Core still offers its own actions; use `withoutActions()` to hide them |
 | `withNearbyActorCustomState($position, $fact)` | A short fact about one nearby actor |
 | `withoutActions($names)` | Hide core or plugin actions |
 | `withEmotions($words)` | Add emotion words the model may pick |
@@ -328,6 +331,7 @@ one transaction.
 | `core()->addPrivateThought($id, $text)` | A thought the NPC sees in its own prompt |
 | `core()->memories()->add($id, $text, $gamets)` | A long-term memory your plugin owns. NPCs recall it only while your plugin is enabled. |
 | `core()->memories()->list($id, $options)` | Memories the NPC can recall now; options `limit`, `offset`, `fromGamets`, `toGamets`, `onlyMine`, `withEmbedding` |
+| `core()->memories()->remove($memoryId)` | Deletes a memory your plugin added (the `id` from `list()`); false for any other memory (2.1) |
 | `core()->relationship()->adjust($id, $otherId, $delta, $reason)` | Moves affinity by −20 to 20. Toward the player it applies after the next spoken reply. |
 | `core()->relationship()->setType($id, $otherId, $type, $reason)` | Sets the relationship type; toward the player only `neutral`, `grateful` or `suspicious` |
 

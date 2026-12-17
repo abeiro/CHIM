@@ -2,7 +2,7 @@
 
 /**
  * core()->memories(): adds long-term memories for an NPC, stored like the memories core copies from its own sources,
- * and (API 1.14) lists the memories an NPC can recall.
+ * (API 1.14) lists the memories an NPC can recall, and (API 2.1) removes a memory the plugin added.
  */
 declare(strict_types=1);
 
@@ -66,6 +66,22 @@ final class MemoryWriter
             'tags' => '',
             'plugin_id' => $this->pluginId,
         ]]) === 1;
+    }
+
+    /**
+     * Removes one memory this plugin added with add(), and tells whether it was removed (API 2.1).
+     *
+     * $memoryId is the "id" list() reports. A memory core wrote, one another plugin added, or an unknown id is left
+     * alone and the answer is false. The stored row is deleted, so NPCs no longer recall it.
+     */
+    public function remove(int $memoryId): bool
+    {
+        if ($memoryId < 1) {
+            return false;
+        }
+        Database::boot();
+
+        return Memory::removePluginMemory($memoryId, self::SOURCE_TYPE, $this->pluginId);
     }
 
     /**

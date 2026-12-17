@@ -5,7 +5,7 @@
  * the plugin's own Papyrus script.
  *
  * The file is {"actions": [{...}]}; the keys of one action are listed in KEYS and documented for modders in
- * docs/plugins/actions.md. Each wire name is <plugin id with "-" as "_">_<id>. A file with any problem is refused
+ * CHIM_4 client/docs/plugins/actions.md. Each wire name is <plugin id with "-" as "_">_<id>. A file with any problem is refused
  * whole, so the manifest check reports every problem and the registry never holds half a file. The plugin's values
  * are the defaults; they follow the installed plugin version, and the user's edits live in core_action_custom.
  */
@@ -21,7 +21,7 @@ final class ContentActionFile
     /** Every key one action may have. */
     public const KEYS = [
         'id', 'label', 'summary', 'description', 'return_message', 'category', 'available_to', 'script', 'params',
-        'confirmation', 'rules', 'enabled', 'settings', 'replaces', 'item_options',
+        'confirmation', 'rules', 'enabled', 'settings', 'replaces', 'item_options', 'on_rechat',
     ];
 
     /** At most this many item choices an action with an item argument may list, each at most ITEM_OPTION_MAX characters. */
@@ -64,7 +64,8 @@ final class ContentActionFile
      *
      * Each action holds id (the wire name), label, summary, description, return_message, category, available_to,
      * script, params (argument => instruction), confirmation (none or ask), rules, enabled, settings (name =>
-     * the editable field ActionMetadata shows and checks) and replaces (built-in wire names it hides while offered).
+     * the editable field ActionMetadata shows and checks), replaces (built-in wire names it hides while offered) and
+     * on_rechat (API 2.1: also offered on Rechat follow-ups; false by default).
      *
      * @param list<string> $problems
      * @return list<array<string, mixed>>
@@ -185,6 +186,10 @@ final class ContentActionFile
             $problems[] = "{$where}: enabled must be true or false.";
         }
         $settings = self::settings($entry['settings'] ?? [], $where, $problems);
+        $onRechat = $entry['on_rechat'] ?? false;
+        if (!is_bool($onRechat)) {
+            $problems[] = "{$where}: on_rechat must be true or false.";
+        }
         // Built-ins hidden while this action is offered; only built-in wire names, never another plugin's action.
         $replaces = $entry['replaces'] ?? [];
         if (!is_array($replaces) || !array_is_list($replaces) || count($replaces) > self::MAX_REPLACES
@@ -230,6 +235,7 @@ final class ContentActionFile
             'settings' => $settings,
             'replaces' => $replaces,
             'item_options' => $itemOptions,
+            'on_rechat' => $onRechat,
         ];
     }
 

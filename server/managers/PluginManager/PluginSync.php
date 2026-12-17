@@ -14,7 +14,7 @@
  * The file list is what the game generates: one "<sha256>  <path>" line per
  * file, sorted by path in byte order, LF line ends. Its SHA-256 is the folder
  * hash. Authors do not ship it; on the wire it travels as the reserved path
- * "checksums.sha256" (docs/plugins/sync.md in CHIM_4).
+ * "checksums.sha256" (client/docs/plugins/sync.md in CHIM_4).
  *
  * Every failure the game must act on is a PluginSyncException carrying
  * the HTTP status and wire error code. The API script holds a database
@@ -112,8 +112,8 @@ final class PluginSync
                 $forget[] = $id;
                 $refused = null;
             }
-            if ($row !== null && $row->getSource() === PluginManager::SOURCE_DEV) {
-                // A folder linked in dev mode runs instead of the game's copy until it is unlinked (API 1.8.2).
+            if ($row !== null && in_array($row->getSource(), PluginManager::LINKED_SOURCES, true)) {
+                // A folder linked in dev mode (API 1.8.2) or an assistant draft (API 2.1) runs instead of the game's copy.
                 $status[$id] = PluginStatus::of($row);
                 continue;
             }

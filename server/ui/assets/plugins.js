@@ -109,7 +109,7 @@ ChimUi.page('plugins', ctx => {
     };
 
     // Labels of the wire sources (core_plugins.source) and state reasons, as the list shows them.
-    const SOURCES = {mod:'Game mod',bundled:'Bundled',manual:'Manual',linked:'Linked',dev:'Dev (linked folder)'};
+    const SOURCES = {mod:'Game mod',bundled:'Bundled',manual:'Manual',linked:'Linked',dev:'Dev (linked folder)',studio:'Assistant draft'};
     const REASONS = {user:'Switched off by you',auto_disabled:'Switched off after errors',absent:'Mod not installed',bad_manifest:'Bad manifest',
         migration_failed:'Migration failed',install_failed:'Install failed',needs_newer_server_api:'Needs a newer server',built_for_older_plugin_api:'Built for an older plugin API: update the plugin',
         missing_plugin:'Needs another plugin',conflict:'Conflicts with another plugin',cannot_downgrade:'Cannot go back to an older version',

@@ -1,5 +1,6 @@
 // In-game assistant console commands. See ConsoleCommand.h. A command goes to the engine's own console compiler
-// (RE::Script::CompileAndRun with no selected reference), so it behaves as if typed in the console.
+// (RE::Script::CompileAndRun, with no selected reference unless a script names one), so it behaves as if typed in
+// the console.
 
 #include "features/assistant/ConsoleCommand.h"
 
@@ -101,9 +102,9 @@ namespace chim {
         return command;
     }
 
-    bool ConsoleCommand::execute(const std::string& argCommand) {
+    bool ConsoleCommand::execute(const std::string& argCommand, RE::TESObjectREFR* argSelected) {
         if (verbOf(argCommand) == "placeatme") {
-            return placeAtPlayer(argCommand);
+            return argSelected ? false : placeAtPlayer(argCommand);
         }
         const auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
         const auto created = factory ? factory->Create() : nullptr;
@@ -114,7 +115,7 @@ namespace chim {
         // The form is the engine's temporary console script; it is deleted once the command has run.
         const std::unique_ptr<RE::Script> owned(script);
         owned->SetCommand(argCommand);
-        owned->CompileAndRun(nullptr);
+        owned->CompileAndRun(argSelected);
         return true;
     }
 }
