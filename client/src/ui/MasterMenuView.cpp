@@ -848,6 +848,9 @@ namespace chim {
             // The server home page opens in the player's web browser; the menu closes.
             close();
             openServerHome();
+        } else if (action == "serverPlugins") {
+            // The server's Server Plugins page opens in the in-game server browser.
+            handOff("server_plugins", []() { BrowserView::openFromMenu(BrowserView::Page::SERVER_PLUGINS); });
         } else if (action == "diaries") {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
