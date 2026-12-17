@@ -1,8 +1,9 @@
 # PluginManager
 
 Loads, runs and manages server plugins (the successor of the old `ext/`
-plugins). Authors should read CHIM_4 `docs/plugins/`;
-this page describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
+plugins). Authors should read CHIM_4
+[`client/docs/plugins/`](../../../client/docs/plugins/README.md); this page
+describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
 
 ## Pieces
 
@@ -70,11 +71,8 @@ shows, and `last_seen_at` the last sync that listed the plugin.
    registry; the running process stops calling it immediately.
 
 Routes under `/api/v1/plugin/<id>/` go to `PluginHost::handleRoute()`,
-which loads that plugin only. `api/index.php` runs `app.boot` and
-`api.request` before choosing a route, then includes `api/routes.php`, and
-buffers the output for `api.response` only when a plugin uses it and the
-route does not answer the DLL early. API scripts read their body through
-`Chim\Lib\RequestBody` so a changed body reaches them.
+which loads that plugin only. API scripts read their body through
+`Chim\Lib\RequestBody`, with the size limit `api/index.php` sets for the route.
 
 Deferred events cannot be notified directly. `defer()` stores one row per
 enabled plugin that declared the hook, without loading any plugin, and
@@ -85,9 +83,8 @@ longer enabled are dropped. `WorkerRegistry` lists plugin workers as
 `<id>:<name>` from the compiled registry, and loads the plugin only when
 one is created. The worker supervisor rereads that list whenever the
 registry's generation changes. Actions are filters on `dialogue.context.sections` (adding to
-the `actions` section). A legacy provider is told through `chosen()`. A
-versioned one is told through `execute()` after its declared arguments check
-out; `invokeOfferedAction()` is the only call. A name that fails during
+the `actions` section). A provider is told through `execute()` after its
+declared arguments check out; `invokeOfferedAction()` is the only call. A name that fails during
 registration is dropped, and a failed `register()` drops every name that
 plugin reserved.
 
