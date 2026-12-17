@@ -68,9 +68,9 @@ The verse uses the request and bard name. **Use memories in songs** also supplie
 introduction, which can include events the NPC remembers and shares. The verse writer does
 not fetch private diaries. Only the verse and musical directions go to the music service.
 
-## Playthrough → Bard Songs
+## Roleplay → Songs
 
-Open Bard Songs beside Diaries. Search by title, lyrics, performer or location, filter by bard or
+Open Songs beside Diaries. Search by title, lyrics, performer or location, filter by bard or
 playthrough, and mark favourites. Select a song to play or pause it. The player provides seeking,
 volume and a WAV download. Delete permanently removes the library entry and its playback copy.
 

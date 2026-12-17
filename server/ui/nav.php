@@ -97,7 +97,7 @@ $navigation = [
         ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
             ['key' => 'memory', 'icon' => '🧠', 'label' => 'Memories', 'href' => '/?section=roleplay&tab=memory'],
             ['key' => 'diaries', 'icon' => '📔', 'label' => 'CHIM Diaries', 'href' => '/?section=roleplay&tab=diaries'],
-            ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Bard Songs', 'href' => '/?section=roleplay&tab=bardsongs'],
+            ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Songs', 'href' => '/?section=roleplay&tab=bardsongs'],
             ['key' => 'soulgaze', 'icon' => '🖼️', 'label' => 'Soulgaze', 'href' => '/?section=roleplay&tab=soulgaze'],
         ]],
         ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
