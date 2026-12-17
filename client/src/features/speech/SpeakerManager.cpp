@@ -144,10 +144,11 @@ namespace chim {
 
         constexpr RE::FormID IDLE_LUTE_START = 0x96F8D;
 
-        // Read the live scene only on the game thread, before playback and at each speech tick.
+        // Read the live scene only on the game thread, before playback and at each speech tick. Only the player
+        // ends a song: leaving the bard's cell, dying, or a new line or cancel (the stop generation). Combat does not.
         bool canPerform(RE::Actor* argActor) {
             auto* player = RE::PlayerCharacter::GetSingleton();
-            return player && argActor && argActor != player && !player->IsInCombat() && !argActor->IsInCombat() &&
+            return player && argActor && argActor != player && !argActor->IsDead() &&
                 !player->IsDead() && player->GetParentCell() && player->GetParentCell() == argActor->GetParentCell();
         }
 
@@ -1632,7 +1633,7 @@ namespace chim {
             performer = std::make_shared<RE::ActorHandle>();
             runOnGameThread([performer, originEpoch, id = argLine.speakerId]() {
                 auto* actor = isCurrent(originEpoch) ? speakerActor(id) : nullptr;
-                if (!canPerform(actor) || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
+                if (!canPerform(actor) || actor->IsInCombat() || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
                     actor->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
                     return;
                 }

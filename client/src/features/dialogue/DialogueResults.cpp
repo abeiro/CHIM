@@ -2795,7 +2795,9 @@ namespace chim {
             }
             return;
         }
-        if (!isPlayerLine && payload->value("check_player_turn", false)) {
+        // A performance is not dropped when the player's turn times out while it waits; a newer player line or a
+        // cancel still drops it with the other queued replies.
+        if (!isPlayerLine && payload->value("check_player_turn", false) && !line->bardSong && !line->bardPerformance) {
             line->beforePresentation = playerTurnCheck(line->chainId);
         }
         std::size_t turnChannel = 0;
