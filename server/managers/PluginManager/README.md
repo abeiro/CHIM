@@ -72,7 +72,7 @@ shows, and `last_seen_at` the last sync that listed the plugin.
 
 Routes under `/api/v1/plugin/<id>/` go to `PluginHost::handleRoute()`,
 which loads that plugin only. API scripts read their body through
-`Chim\Lib\RequestBody`, so a body `api/index.php` replaces reaches them.
+`Chim\Lib\RequestBody`, with the size limit `api/index.php` sets for the route.
 
 Deferred events cannot be notified directly. `defer()` stores one row per
 enabled plugin that declared the hook, without loading any plugin, and
