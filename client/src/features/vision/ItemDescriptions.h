@@ -51,6 +51,8 @@ namespace chim {
         static constexpr std::size_t MAX_WAITING = 32;
         static constexpr float SCAN_RADIUS = 1500.0f;
         static constexpr std::size_t MAX_SCANNED_ACTORS = 8;
+        // Items one holder adds to a scan, so a full inventory never keeps nearby NPCs' items from being asked about.
+        static constexpr std::size_t MAX_PER_HOLDER = 4;
         // Background items: the shortest time between two asks, the pause after one that drew a still, and the most
         // stills drawn in one game start.
         static constexpr std::chrono::seconds BACKGROUND_INTERVAL{5};

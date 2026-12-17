@@ -135,7 +135,7 @@ namespace chim {
     void ItemDescriptions::scanCarried() {
         // The player's items, then those of loaded NPCs within SCAN_RADIUS, without setting up an NPC's inventory the
         // game has not set up yet. Only item kinds not yet asked about are kept, and no non-playable gear such as a
-        // creature's skin, up to MAX_WAITING.
+        // creature's skin: at most MAX_PER_HOLDER from each holder, so every holder gets a turn, and MAX_WAITING in all.
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* processLists = RE::ProcessLists::GetSingleton();
         if (!player) {
@@ -166,12 +166,14 @@ namespace chim {
                     return isItem(argObject) && (!gear || argObject.GetPlayable()) && !asked.contains(argObject.GetFormID());
                 },
                 true);
+            std::size_t added = 0;
             for (const auto& [object, data] : inventory) {
-                if (waiting.size() >= MAX_WAITING) {
+                if (waiting.size() >= MAX_WAITING || added >= MAX_PER_HOLDER) {
                     break;
                 }
                 if (object && data.first > 0 && listed.insert(object->GetFormID()).second) {
                     waiting.push_back(object->GetFormID());
+                    ++added;
                 }
             }
         }

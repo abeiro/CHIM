@@ -233,7 +233,8 @@ equipped and inventory items.
 
 - **Triggers.** The game asks about an item the player keeps under the
   crosshair for about a second, and, slowly in the background, about the items
-  the player and up to 8 loaded NPCs within 1,500 units carry or wear
+  the player and up to 8 loaded NPCs within 1,500 units carry or wear, at most
+  4 from each of them per scan so a full inventory never crowds the others out
   (`client/src/features/vision/ItemDescriptions`). Each item is asked about
   once per game start, one at a time, never in combat, menus or dialogue;
   background items also wait while an NPC speaks. Background asks are at least
