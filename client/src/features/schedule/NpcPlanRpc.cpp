@@ -129,6 +129,17 @@ namespace chim {
             }
         }
 
+        // True when argActor and argTarget stand in different cells and one of them is indoors or in another
+        // worldspace, so a walk would have to cross a load door. A cell the game cannot name counts as the same.
+        bool otherCell(RE::Actor& argActor, RE::Actor& argTarget) {
+            const auto* cell = argActor.GetParentCell();
+            const auto* targetCell = argTarget.GetParentCell();
+            if (!cell || !targetCell || cell == targetCell) {
+                return false;
+            }
+            return cell->IsInteriorCell() || targetCell->IsInteriorCell() || argActor.GetWorldspace() != argTarget.GetWorldspace();
+        }
+
         // The wire name of a step's state.
         const char* nameOf(int argState) {
             static constexpr const char* NAMES[] = {"walking", "handing_over", "queued", "done", "failed", "following"};
@@ -386,10 +397,17 @@ namespace chim {
             fail("player_order_held");
             return;
         }
+        // No plan walk crosses a load door (seen on the rig: an NPC at home never got a walk to the player in the
+        // inn), so the step fails at once and the server's on_fail decides; the assistant adds a travel step first.
+        if (otherCell(*actor, *target)) {
+            fail("target_other_cell");
+            return;
+        }
         // An NPC that is not loaded cannot walk here; the server's timeout covers it.
         if (!actor->Is3DLoaded() || !target->Is3DLoaded()) {
             return;
         }
+        getUp(argStep, *actor);
         // A walk whose order could not be queued or did not take effect goes on by the stand-up and PlanApproach route.
         const bool nearTarget = target->IsPlayerRef() || (distance >= 0.0f && distance <= FollowActor::RANGE);
         if (nearTarget && !argStep.orderFailed && walkByOrder(argStep, *actor, *target)) {
@@ -398,6 +416,27 @@ namespace chim {
         if (standUp(argStep, *actor)) {
             issueWalk(argStep, *actor, *target);
         }
+    }
+
+    void NpcPlanRpc::getUp(Step& argStep, RE::Actor& argActor) {
+        // The order package is the first try because it plays the stand-up; this is the fallback when the NPC is still
+        // seated GET_UP_AFTER later, asked for again every REISSUE_INTERVAL. It runs the same for both walk routes.
+        const auto now = std::chrono::steady_clock::now();
+        if (!seated(argActor)) {
+            argStep.seatedSince.reset();
+            return;
+        }
+        if (!argStep.seatedSince) {
+            argStep.seatedSince = now;
+            return;
+        }
+        if (now - *argStep.seatedSince < GET_UP_AFTER || now - argStep.lastGetUp < REISSUE_INTERVAL) {
+            return;
+        }
+        argStep.lastGetUp = now;
+        argActor.InitiateGetUpPackage();
+        spdlog::info("npc_plan_get_up token={} actor={:08X} sit_state={}", argStep.token, argStep.actorId,
+            static_cast<int>(argActor.AsActorState()->GetSitSleepState()));
     }
 
     bool NpcPlanRpc::walkByOrder(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
