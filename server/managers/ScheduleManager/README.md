@@ -414,8 +414,8 @@ Game locations use their enabled markers. A named place uses exterior markers in
 worldspace and radius. Up to eight candidates are checked. No usable marker means no movement.
 A distant NPC is never seen arriving. Once its whole walk has passed (from `arrives_at`, or from a late
 start plus the walk), the worker calls `schedule.task.arrive` and the game moves the NPC to its marker
-off-screen, as Background Life does, only while neither is near the player. A Visit then counts as
-arrived. A Stay is watched by position while the NPC stays unloaded. An older game answers
+off-screen, as Background Life does, only while neither is near the player. A refusal is asked again
+after ten game minutes. A Visit then counts as arrived. A Stay is watched by position while the NPC stays unloaded. An older game answers
 `unknown_method`, and that operation stops asking.
 
 The old `bin/npc-schedule-tick.php` command remains a manual compatibility check for the

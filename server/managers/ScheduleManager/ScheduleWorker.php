@@ -18,6 +18,8 @@ final class ScheduleWorker
 {
     private const TIMEOUT_MS = 2000;
     private const FIRST_STAY_SAMPLE_GAMETS = 2000;
+    // How long a refused off-screen arrival waits before it is asked again: ten game minutes.
+    private const ARRIVE_RETRY_GAMETS = 69444;
     public const LOCK_NAMESPACE = 20261128;
     public const LOCK_SCHEDULE = 707;
 
@@ -297,6 +299,14 @@ final class ScheduleWorker
             $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
             return 'rewound';
         }
+        // Every marker was refused: nothing is sent again, and the window simply runs out.
+        if ($run['phase'] === 'travel_no_marker') {
+            if ($now >= $o['ends_at']) {
+                $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
+                return 'window_ended';
+            }
+            return 'no_eligible_marker';
+        }
         try {
             $reply = $this->broker->status(...$args);
         } catch (GameCallFailedException $error) {
@@ -316,11 +326,15 @@ final class ScheduleWorker
                 $reply = $this->broker->schedule($scope, $args[3], $run['actor'], $marker, $o, self::TIMEOUT_MS);
             } catch (GameCallFailedException $refusal) {
                 // Only explicit target refusals allow a different marker under this token.
-                if (in_array($refusal->errorCode, ['target_not_found', 'target_unavailable'], true)
-                    && isset($run['markers'][$run['candidate'] + 1])) {
-                    ++$run['candidate'];
+                if (in_array($refusal->errorCode, ['target_not_found', 'target_unavailable'], true)) {
+                    if (isset($run['markers'][$run['candidate'] + 1])) {
+                        ++$run['candidate'];
+                        $this->save($scope, $run);
+                        return 'try_next_marker';
+                    }
+                    $run['phase'] = 'travel_no_marker';
                     $this->save($scope, $run);
-                    return 'try_next_marker';
+                    return 'no_eligible_marker';
                 }
                 if (($run['reason'] ?? null) !== $refusal->errorCode) {
                     $run['reason'] = $refusal->errorCode;
@@ -377,13 +391,16 @@ final class ScheduleWorker
         // Nobody sees a distant NPC arrive. Once its whole walk has passed, counted from a late start too, the game
         // moves it to the marker off-screen as Background Life does. It refuses while either is near the player.
         $walk = $o['arrives_at'] - $o['travel_starts_at'];
+        // A refusal (the player is near, combat) is asked again only after ARRIVE_RETRY_GAMETS.
         if ($next['phase'] === 'travel_active' && ($reply['actor_loaded'] ?? true) === false && empty($run['offscreen_unsupported'])
-            && $now >= max($o['arrives_at'], $run['requested_at'] + $walk)) {
+            && $now >= max($o['arrives_at'], $run['requested_at'] + $walk, $run['arrive_retry_at'] ?? 0)) {
             try {
                 $this->broker->arrive(...$args);
             } catch (GameCallFailedException $refusal) {
                 if (in_array($refusal->errorCode, ['unknown_method', 'unsupported_runtime'], true)) {
                     $next['offscreen_unsupported'] = true;
+                } else {
+                    $next['arrive_retry_at'] = $now + self::ARRIVE_RETRY_GAMETS;
                 }
             }
         }
