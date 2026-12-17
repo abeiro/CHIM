@@ -212,6 +212,8 @@ final class PostgresTestSchema
         'Version20270123090000' => [],
         // NPC plans: the assistant's multi-step NPC errands.
         'Version20261216040000' => ['core_npc_plan'],
+        // NPC scripts share core_npc_plan (kind 'script'); no new table.
+        'Version20261216230000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

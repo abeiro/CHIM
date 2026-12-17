@@ -20,10 +20,10 @@ namespace chim {
         // Any verb passes.
         static std::optional<std::string> consoleLine(const std::string& argCommand);
 
-        // Game thread: hands one command to the engine's console compiler with no selected reference, as if typed in
-        // the console. No confirmation and no verb check. "[player.]placeatme <form ID> [count]" is run with
-        // PlaceObjectAtMe instead, because compiling it from the plugin crashed the game. False when the command
-        // could not be run.
-        static bool execute(const std::string& argCommand);
+        // Game thread: hands one command to the engine's console compiler, as if typed in the console with
+        // argSelected clicked (none by default). No confirmation and no verb check. "[player.]placeatme <form ID>
+        // [count]" with no selected reference is run with PlaceObjectAtMe instead, because compiling it from the
+        // plugin crashed the game; with a selected reference it is refused. False when the command could not be run.
+        static bool execute(const std::string& argCommand, RE::TESObjectREFR* argSelected = nullptr);
     };
 }
