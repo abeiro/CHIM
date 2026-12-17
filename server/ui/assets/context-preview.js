@@ -161,7 +161,7 @@
             <ul class="context-preview-legend">${Object.keys(GROUPS).map((key) =>
                 `<li><i class="cp-${key}"></i>${escape(GROUPS[key][0])} <b>${fmt(byGroup[key])}</b></li>`).join('')}</ul>
             <ol class="context-preview-parts">${[...sections].filter((section) => section.tokens > 0).sort((a, b) => b.tokens - a.tokens).map((section) =>
-                `<li><button type="button" data-preview-jump="${escape(section.tag)}"><i class="cp-${groupOf(section.tag)}"></i>${escape(nameOf(section.tag))}`
+                `<li><button type="button" class="context-preview-jump" data-preview-jump="${escape(section.tag)}"><i class="cp-${groupOf(section.tag)}"></i>${escape(nameOf(section.tag))}`
                 + `${section.source === 'last_reply' ? ' <small>last reply</small>' : ''}</button><span>${fmt(section.tokens)}</span></li>`).join('')}</ol>
             ${lastReply}`;
         let cacheLine = false;
