@@ -30,9 +30,10 @@ final class ManifestReader
     private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
     private const MAX_ID_LENGTH = 64;
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
-    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog" and
-    // "releases" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id.
-    private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases'];
+    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
+    // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
+    // "drafts" is also the plugin store folder that holds assistant drafts (API 2.1).
+    private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases', 'drafts'];
     // Game files (.esm, .esp, .esl) and SKSE plugins in "requires", which only the game checks.
     private const MAX_REQUIRED_GAME_FILES = 32;
     private const MAX_REQUIRED_SKSE = 16;

@@ -6,6 +6,7 @@ namespace Chim\Tests\Plugins;
 
 use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
+use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\PluginSync;
@@ -139,6 +140,49 @@ final class PluginSyncTest extends TestCase
 
         $this->deliver($this->modCopy('1.0.0'));
         self::assertSame([], $this->manager->problems()->gameProblems());
+    }
+
+    public function testAnAssistantDraftChecksRunsInPlaceOutlivesASyncAndExports(): void
+    {
+        $drafts = new PluginDrafts($this->manager);
+        $drafts->create('ledger', 'Ledger', 'Guards remark on stolen goods.');
+        $drafts->put('ledger', 'assets/lore.json', (string) json_encode(['articles' => [[
+            'topic' => 'stolen_goods', 'basic_text' => 'Guards notice stolen goods.', 'basic_tags' => 'guards',
+            'advanced_text' => '', 'advanced_tags' => '',
+        ]]]));
+        $drafts->put('ledger', 'assets/actions.json', (string) json_encode(['actions' => [[
+            'id' => 'remark', 'description' => 'Remark on stolen goods the player carries.', 'script' => 'LedgerChim',
+        ]]]));
+        $manifest = json_decode((string) file_get_contents($this->workDirectory . '/store/drafts/ledger/plugin.json'), true);
+        $manifest['content'] = ['lore' => 'assets/lore.json', 'actions' => 'assets/missing.json'];
+        $put = $drafts->put('ledger', 'plugin.json', (string) json_encode($manifest));
+        self::assertNotSame([], $put['problems']);
+
+        $manifest['content']['actions'] = 'assets/actions.json';
+        self::assertSame([], $drafts->put('ledger', 'plugin.json', (string) json_encode($manifest))['problems']);
+        self::assertSame('enabled', $drafts->enable('ledger')['state']);
+        self::assertSame(PluginManager::SOURCE_STUDIO, Plugin::find('ledger')?->getSource());
+
+        // The game's own copy waits while the draft runs.
+        $answer = $this->sync->sync($this->request([$this->modCopy('1.0.0')]));
+        self::assertSame([], $answer['need']);
+        self::assertSame(PluginManager::SOURCE_STUDIO, $answer['status']->ledger['source']);
+
+        $zip = new \ZipArchive();
+        $file = $drafts->export('ledger');
+        self::assertTrue($zip->open($file));
+        $names = [];
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $names[] = $zip->getNameIndex($index);
+        }
+        $zip->close();
+        unlink($file);
+        sort($names);
+        self::assertSame(['CHIM/Plugins/ledger/assets/actions.json', 'CHIM/Plugins/ledger/assets/lore.json', 'CHIM/Plugins/ledger/plugin.json'], $names);
+
+        $drafts->delete('ledger');
+        self::assertNull(Plugin::find('ledger'));
+        self::assertSame([], $drafts->all());
     }
 
     /**

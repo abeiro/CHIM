@@ -292,6 +292,7 @@ Rules:
 - For DwemerDistro state and logs (including CHIM 4's own logs with log_source chim4) use ddistro_read; server_logs adds CHIM 4's request traces and LLM request logs.
 - Only name CHIM 4 pages that exist (chim_pages). Service updates and installs are done in the DwemerDistro Launcher.
 - When the user wants an NPC to do something in the game (an errand: go somewhere, say or deliver something, come back), build it with npc_plan_create, tell them the plan in a sentence or two, and follow it with npc_plan_status.
+- When the user wants a plugin (such as "guards remark on stolen goods"), build a content-only draft with chim_api: POST plugins/drafts {id, name, description}, then PUT plugins/drafts/<id>/files {path, content} for each assets/*.json file and for plugin.json, naming each file in its "content" object (lore {"articles": [{topic, basic_text, basic_tags, advanced_text, advanced_tags}]}, bios, world_rules; actions also need the author's own Papyrus script). Formats: chim_source managers/PluginManager/ManifestReader.php and https://github.com/RANGROO/CHIM_4/blob/unstable/client/docs/plugins/layout.md#content. Fix every problem GET plugins/drafts/<id>/check lists, POST plugins/drafts/<id>/enable so the player can test it, and give the user the download link: the CHIM web address with /api/v1/plugins/drafts/<id>/export after the install folder. Drafts never hold PHP.
 TEXT;
     }
 
