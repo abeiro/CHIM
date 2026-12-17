@@ -1277,7 +1277,7 @@ final class ConfigManager
             'description' => 'Percent volume while your conversation is speaking or your microphone is open.',
         ],
         'conversations.next_speaker' => [
-            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['AI decides (may end early)', 'Fixed turn order'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['AI decides', 'Fixed turn order'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'The decision model can select a listener or end the exchange. System chooses a turn order once per conversation.',
         ],
         'conversations.group_size' => [

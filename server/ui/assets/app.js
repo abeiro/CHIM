@@ -317,7 +317,7 @@
     const playerVoiceSection = '<section class="panel player-voice-defaults" aria-labelledby="player-voice-title">'
         + '<h2 id="player-voice-title">Voice</h2>'
         + '<p class="muted player-card-note">Used in every playthrough. Each setting saves on its own.</p>'
-        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in your own speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#group-global-prompt-rechat-Your-speech">Conversations › Your voice directions</a>.</p>`
+        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in your own speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#group-global-prompt-rechat-Your-speech">Conversations › Player Voice</a>.</p>`
         + '<div id="player-voice"><p class="muted" role="status">Loading voice settings…</p></div></section>';
     // Every Player page state opens with the same short title. The character name under it is read-only game data.
     // Its actions box gets Export and Import once the Voice card has read its settings (renderPlayerVoice).

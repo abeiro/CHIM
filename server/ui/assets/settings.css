@@ -953,6 +953,8 @@ body .chim-settings button.setting-action[data-favorite][aria-pressed="true"] { 
 [data-settings-page="globals"] .settings-jump[hidden] { display: none; }
 .settings-jump-label { margin-right: 2px; color: #9b968c; font: 600 11px/1 system-ui, sans-serif; letter-spacing: .7px; text-transform: uppercase; }
 body .chim-settings .settings-jump button:is(.settings-jump-chip, .settings-jump-top) { min-height: 0 !important; padding: 3px 11px !important; border: 1px solid #3a3a3a !important; border-radius: 999px !important; background: #1c1c1c !important; color: #ddd8ce !important; font-size: 12.5px !important; font-weight: 500; line-height: 1.4; }
+body .chim-settings .settings-jump button.settings-jump-chip { font-weight: 700 !important; }
+.chim-settings .settings-title-icon { margin-right: 7px; font-family: system-ui, sans-serif; font-size: .9em; }
 body .chim-settings .settings-jump button.settings-jump-chip[aria-current] { border-color: rgb(242, 124, 17) !important; color: rgb(242, 124, 17) !important; }
 body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto; }
 @media (max-width: 760px) {

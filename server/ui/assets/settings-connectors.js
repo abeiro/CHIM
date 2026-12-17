@@ -187,7 +187,7 @@ window.ChimSettingsConnectors = (() => {
                 + legacyAnchor('Quest-Engine') + take(QUEST_ENGINE));
         // Old #cx-h-fallback links land at the end of Background; the legacy fallback rows are gone.
         const fallbacks = anchor('cx-h-fallback');
-        const guide = '<section class="content-section cx-list cx-guide" aria-labelledby="cx-h-guide"><h2 class="settings-group-title" id="cx-h-guide">What each model does</h2><ul class="cx-guide-list">'
+        const guide = '<section class="content-section cx-list cx-guide" aria-labelledby="cx-h-guide"><h2 class="settings-group-title" id="cx-h-guide">What Each Model Does</h2><ul class="cx-guide-list">'
             + '<li><b>Chat model</b>: what NPCs say to you. The model of the Standard chat mode, or the chat mode you pick.</li>'
             + '<li><b>Small tasks model</b>: quick text jobs, such as rewording your lines and Auto Chat.</li>'
             + '<li><b>Large tasks model</b>: background writing: memories, biographies, diaries, Background Life and quests.</li>'
@@ -206,7 +206,7 @@ window.ChimSettingsConnectors = (() => {
         // Keep playback preferences with the existing voice controls.
         const voiceRows = take('tts.filler_voices') + take('tts.pronunciation.rules') + take('tts.pronunciation.defaults');
         const voice = rowsIn(voiceRows) ? section('cx-h-voice','Voice',voiceRows) : '';
-        const other = section('cx-h-other','Voice, vision and music',group('stt',stt) + group('tts',tts) + group('itt',itt) + group('music',take(MUSIC))) + manage('stt','tts','itt','music') + voice;
+        const other = section('cx-h-other','Voice, Vision and Music',group('stt',stt) + group('tts',tts) + group('itt',itt) + group('music',take(MUSIC))) + manage('stt','tts','itt','music') + voice;
 
         return `<div class="cx-root" data-cx-root>${group('llm',llm + manage('llm'),'cx-panel')}${other}
             <p class="cx-live" data-cx-live role="status" aria-live="polite"></p></div>`;
@@ -589,7 +589,7 @@ window.ChimSettingsConnectors = (() => {
                         + '<button type="button" class="setting-action" data-mode-create>Add</button><button type="button" class="setting-action" data-mode-cancel>Cancel</button>'
                         : `<button type="button" class="setting-action" data-mode-add${full ? ' disabled' : ''}>Add mode</button>`}<span class="cx-note">Up to ${MODE_LIMIT} chat modes.</span></div>`;
             }
-            modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat modes</h3>'
+            modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat Modes</h3>'
                 + '<span class="cx-note">Chat modes save as you change them. With Chat mode on Rotate, each exchange picks one mode ticked In rotation at random.</span></div>' + body
                 + `<p class="cx-note${modeProblem ? ' cx-mode-error' : ''}" data-mode-status role="status">${escape(modeMessage)}</p>`;
             for (const control of modesBox.querySelectorAll('input, select, button')) control.disabled ||= modeWrites > 0;

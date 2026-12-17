@@ -770,25 +770,25 @@ window.ChimSettings = (() => {
             ['How NPCs reply',['How NPCs reply','Inline narration','Actions','Dialogue']],
             ['Unprompted speech',['Unprompted speech','Books']],
             ['NPC voice',['NPC voice','Pronunciation','Silent NPC lines']],
-            ['Your voice',['Speech input','Open mic',"Your character's voice",'Your speech']],
+            ['Player Voice',['Speech input','Open mic',"Your character's voice",'Your speech']],
             ['Music and bards',['Music','Bards']],
         ],
         'context-knowledge':[
             ['Prompt sections',['Prompt sections','Reply instructions']],
             ['History',['Conversation history','Events NPCs learn about','Recorded events','Save loading']],
-            ['The scene',['Items','Places','NPC perception']],
+            ['Scene',['Items','Places','NPC perception']],
             ['Memory',['Memory','Memory in replies','MiniMe']],
             ['Lore in replies',['Lore in replies']],
             ['Characters over time',['Relationships','Dynamic profiles','First biographies','NPC diaries']],
         ],
         'world':[
             ['Background Life',['Background Life','Background Life NPC defaults','Background Life trade']],
-            ['Letters and plans',['Letters','NPC plans']],
+            ['Letters and Plans',['Letters','NPC plans']],
             ['Quests',['CHIM Quests']],
             ['Interact',['Interact power']],
             ['Vision',['Background vision','Soulgaze gallery','Portrait appearance','Item pictures']],
             ['Oghma lore',['Oghma lore']],
-            ['What NPCs learn',['Learning sources','Who knows whom','Witnessed facts','Learning from Background Life']],
+            ['NPC Learning Rules',['Learning sources','Who knows whom','Witnessed facts','Learning from Background Life']],
             ['Rumors',['Rumors','Rumor sizes','Rumor scoring']],
         ],
     };
@@ -798,7 +798,7 @@ window.ChimSettings = (() => {
         ...Object.fromEntries(Object.entries(groupSections).map(([tab,sections]) => [tab,sections.flatMap(([,groups]) => groups)])),
     };
     // Visible card headings that differ from the group name; the name keeps data-group and the card's fragment.
-    const groupTitles = {'Inline narration':'Stage directions','Soulgaze gallery':'Soulgaze','Rechat':'Rechat follow-ups','Prompt sections':'Prompt sections','NPC diaries':'NPC diaries','CHIM Quests':'Quests','Chat models':'Chat models','Task connectors':'Task connectors','Decisions':'Decisions'};
+    const groupTitles = {'Your speech':'Player speech','Inline narration':'Stage directions','Soulgaze gallery':'Soulgaze','Rechat':'Rechat follow-ups','Prompt sections':'Prompt sections','NPC diaries':'NPC diaries','CHIM Quests':'Quests','Chat models':'Chat models','Task connectors':'Task connectors','Decisions':'Decisions'};
     const groupNotes = {
         'Rumor scoring':'Advanced. A happening adds up these points; its score sets its size. The lowest scores must rise from notable to legendary, and Bounty must stay below Big bounty.',
         'Rumor sizes':'Days are game days. Reach is how far a rumor of that size travels.',
@@ -852,7 +852,7 @@ window.ChimSettings = (() => {
         'quest.npc_comments.chance':'Chance that the NPC picked to comment on a quest actually speaks.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
         'actions.use_soulgaze.authorized':'NPCs can look at your screen when you ask them to. Needs a vision model; each look is one vision call.',
-        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks one chat mode ticked In rotation at random for each exchange.',
+        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks a chat mode ticked In rotation at random for each exchange; a profile or NPC can opt out in game with Random LLM.',
         'dialogue.connector.rotate':'In Rotate mode, this NPC gets a chat mode ticked In rotation at random. Off keeps it on Standard.',
         'llm.background.small_connector_id':'Fast model for small jobs such as rewording your lines and Auto Chat.',
         'llm.background.large_connector_id':'Stronger model for heavy jobs: memory summaries, biographies, Background Life, rumors and quest drafts.',
@@ -862,7 +862,7 @@ window.ChimSettings = (() => {
         'llm.action_fallback_connector_id':'A normal chat model that picks NPC actions if the decision model is missing or fails. With neither set, NPCs take no actions.',
         'llm.action_fallback_always':'Testing: always use the actions backup instead of the decision model.',
         'speech.target_connector_id':'When you speak and several NPCs could be meant, this decides who you meant. Empty uses the decision model; off picks the nearest NPC you face.',
-        'decisions.enabled':'Lets the decision model make quick choices. Off, every choice uses its safe default.',
+        'decisions.enabled':'Lets the decision model make quick choices. Off stops them all, NPC actions included; each uses its safe default.',
         'decisions.confidence_floor':'How sure the decision model must be before its choice is used; below this the safe default is used.',
         'scene.classifier.enabled':'Adds a one-word mood (tense, light and so on) to NPC replies. Needs the decision model. Can add a short delay to replies.',
         'scene.classifier.connector_id':'Decision model that reads the scene mood. Empty uses the decision model.',
@@ -926,7 +926,7 @@ window.ChimSettings = (() => {
         'biography.autofill.min_lines':'How many lines an NPC must speak in this playthrough before its first biography is written.',
         'diary.cooldown_seconds':'Least time between two automatic diary entries by one NPC after you wait. Failed attempts count.',
         'quest.engine.enabled':'Runs the CHIM quests you activated on the Quests page, using your decision model. Off pauses them.',
-        'quest.ai_progression.enabled':'Conversation moves an active CHIM quest to its next step. Needs the Quest Engine and Quests from conversation on.',
+        'quest.ai_progression.enabled':'Conversation moves an active CHIM quest to its next step. Needs Run CHIM quests and Quests from conversation on.',
         'quest.player_only_advancement':'Only your lines can move a quest forward. Off lets an NPC deliver a quest step.',
         'quest.creation.enabled':'The AI drafts new CHIM quests for you to review. Uses your quest writing model.',
         'quest.vanilla.enabled':'CHIM picks which game quest line you meant when talking to an NPC. Off asks nothing.',
@@ -1147,16 +1147,12 @@ window.ChimSettings = (() => {
     const descriptionOf = (entry) => descriptionText[entry.key] ?? entry.description;
     // What the runtime does with a setting, where its description alone is easy to misread (checked against the readers).
     const helpNotes = {
-        'context.prompt_excluded_locations':'Omits matching points of interest, such as named doors and passages, from dialogue context.',
-        'context.prompt_excluded_sections':'Unticking only hides a section from replies. To stop a feature and its model calls, use its own switch. On narrator turns this grid affects only Goals, Knowledge and Nearby actors.',
-        'context.prompt_excluded_items':'Hides matching inventory, equipment, crosshair and nearby items. Trades and actions still use the real items.',
-        'decisions.enabled':'Off stops all quick choices, NPC actions included. Each choice then uses its safe default.',
+        'context.prompt_excluded_sections':'To stop a feature and its model calls, use its own switch. On narrator turns this grid affects only Goals, Knowledge and Nearby actors.',
+        'context.prompt_excluded_items':'Covers inventory, equipment, crosshair and nearby items.',
         'book.passages_before_comment':'A passage counts toward a comment once the game confirms it was spoken.',
-        'biography.dynamic.fields':'Picked fields update from what the NPC lived while its Dynamic Profile is on. An NPC\'s own choice comes first, then its Profile, then Global. Defaults: Personality, Occupation, Speech Style and Goals. None picked keeps only the recent-developments summary.',
-        'biography.dynamic.npc_default':'Turns on dynamic profiles for every NPC of this level set to Inherit. NPCs set to Yes or No keep their choice. An NPC follows its Profile, then NPC defaults, then Global.',
+        'biography.dynamic.fields':'An NPC\'s own choice comes first, then its Profile, then Global. Defaults: Personality, Occupation, Speech Style and Goals. None picked keeps only the recent-developments summary.',
+        'biography.dynamic.npc_default':'An NPC follows its Profile, then NPC defaults, then Global.',
         'quest.npc_comments.chance':'NPC quest comments do not advance quests. Narrator quest comments follow their own settings.',
-        // Rotate is the last Active chat mode choice; the chat modes themselves ignore the switch.
-        'llm.conversation_mode':'Rotate picks from the chat modes ticked In rotation; a profile or NPC can opt out in game with Random LLM.',
         'dialogue.private_thoughts.enabled':'You can also turn this on or off for one NPC or profile; that choice wins over this one.',
         'bard.singing_voice':'Auto uses the saved ElevenLabs dialogue voice. Songs, including local ones, go to ElevenLabs for conversion. Needs ElevenLabs conversion on the music service. Extra charges apply.',
     };
@@ -1165,7 +1161,7 @@ window.ChimSettings = (() => {
     const diaryCooldownNote = (entry) => {
         const {minimum,maximum} = entry.json_schema ?? {};
         const range = Number.isFinite(minimum) && Number.isFinite(maximum) ? ` Allowed: ${minimum} to ${maximum} seconds.` : '';
-        return 'An attempt is one automatic diary request for one NPC, written or not. Diaries you request yourself are not affected.' + range;
+        return 'Diaries you request yourself are not affected.' + range;
     };
     // Fixed tag lists use catalog order for drafts, Save All and presets.
     const bioFieldChoices = [['personality','Personality'],['occupation','Occupation'],['speechstyle','Speech Style'],['goals','Goals'],['core','Core'],['appearance','Appearance']];
@@ -1377,7 +1373,7 @@ window.ChimSettings = (() => {
     // The empty choice of a global connector route means "no global value": the route's own fallback applies.
     const emptyChoices = {
         'vision.connector_id':'Off',
-        'diary.connector_id':'Use large background model',
+        'diary.connector_id':'Use large tasks model',
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
@@ -1386,16 +1382,16 @@ window.ChimSettings = (() => {
         'llm.director_connector_id':'Choose a model',
         'llm.player_respeech_connector_id':'Not selected',
         'llm.player_auto_chat_connector_id':'Not selected',
-        'speech.target_connector_id':'Use Decisions connector',
+        'speech.target_connector_id':'Use decision model',
         'llm.action_fallback_connector_id':'Not selected: no chat fallback',
         'llm.dialogue_fallback_connector_id':'Not selected: profile fallbacks only',
-        'oghma.routing_connector_id':'Use Decisions connector',
-        'scene.classifier.connector_id':'Use Decisions connector',
-        'conversations.connector_id':'Use Decisions connector',
-        'quest.engine.connector_id':'Use Decisions connector',
+        'oghma.routing_connector_id':'Use decision model',
+        'scene.classifier.connector_id':'Use decision model',
+        'conversations.connector_id':'Use decision model',
+        'quest.engine.connector_id':'Use decision model',
         'relationship.evaluation.connector_id':'Not selected',
         'biography.generation.connector_id':'Not selected',
-        'quest.creation.connector_id':'Choose a connector',
+        'quest.creation.connector_id':'Use large tasks model',
         'tts.npc_connector_id':'Not selected',
     };
     // Numbers whose unset value is meaningful, shown as a placeholder. A blank or invalid entry is refused; only Reset or Inherit clears one.
@@ -2208,7 +2204,6 @@ window.ChimSettings = (() => {
         };
         // One paired row: the choice select, the scope tag and actions of an ordinary row, a Mixed note, and one hidden
         // [data-key] target per raw key so Import Settings still finds and stages each key on its own.
-        const pairKeysNote = (pair) => 'Stored as ' + pair.keys.join(' and ') + '.';
         const renderPair = (entry, tab, global) => {
             const {pair, parts} = entry;
             const id = rowId(global,entry.key), label = escape(pair.label);
@@ -2231,7 +2226,7 @@ window.ChimSettings = (() => {
                     <span class="setting-actions" data-actions>${actions}</span>
                 </div>
                 <div class="setting-help provider-help">
-                    <p class="setting-desc" id="${id}-desc">${escape(pair.description)} <span class="setting-note" data-help-note>${escape(pairKeysNote(pair))}</span></p>
+                    <p class="setting-desc" id="${id}-desc">${escape(pair.description)}</p>
                     ${global ? `<p class="setting-default" data-default-note>Built-in default: ${escape(pairChoice(pair,parts[0].default,parts[1].default)[1])}</p>`
                         : '<p class="setting-next" data-next-inherited></p>'}
                     <p class="setting-next setting-pair-note" id="${id}-mixed" data-pair-note hidden></p>
@@ -2281,7 +2276,7 @@ window.ChimSettings = (() => {
         const diaryGroupNote = () => {
             const link = (query, text) => `<a data-settings-destination href="${escape(uiBase)}/configuration?${escape(query)}">${escape(text)}</a>`;
             return `<div class="settings-note settings-diary-help" data-diary-help>
-                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry through the Diary Connector of its assigned profile. Auto Diary below allows it for every NPC at once, in every playthrough; each profile and each NPC can set its own value. The Global cooldown below sets how often. Elsewhere:</p>
+                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry with its profile's diary model. Automatic diary entries turns this on for every NPC; each profile and NPC can set its own. Time between diary entries sets how often. Elsewhere:</p>
                 <ul>
                     <li>Automatic NPC diary prompt, the Global wording and each named profile’s own, with a preview: ${link('tab=prompts&prompt=wait_npc_diary','Prompts Manager')}.</li>
                     <li>Allow per NPC and playthrough: ${link('tab=npc','NPCs')} → Edit NPC → General → Auto Diary Wait.</li>
@@ -3142,10 +3137,30 @@ window.ChimSettings = (() => {
         // It sticks to the top while the page scrolls, marks the section on screen and keeps Top in reach.
         let jumpSpy = null, panelWatch = null;
         const smooth = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+        // Global headings in Title Case (keys and fragments keep their own spelling), and an emoji before each
+        // section heading that the Jump to chip repeats.
+        const smallWords = new Set(['a','an','and','or','the','of','in','on','to','for','at','by','per','with']);
+        const titleCase = (words) => words.replace(/\S+/g,(word, offset) => offset > 0 && smallWords.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1));
+        const titleIcons = {'NPC Conversations':'💬','How NPCs Reply':'🗨️','Unprompted Speech':'📢','NPC Voice':'🔊','Player Voice':'🎙️',
+            'Music and Bards':'🎵','Prompt Sections':'🧩','History':'📜','Scene':'🏞️','Memory':'🧠','Lore in Replies':'📚',
+            'Characters Over Time':'⏳','Prompt Preview':'🔍','Background Life':'🏘️','Letters and Plans':'✉️','Quests':'🗺️','Interact':'✋',
+            'Vision':'👁️','Oghma Lore':'📖','NPC Learning Rules':'🎓','Rumors':'🗣️','What Each Model Does':'❓','Chat':'💬',
+            'Background':'⚙️','Voice, Vision and Music':'🎧','Common Settings':'⭐','Settings Edited on Other Pages':'↪️'};
+        const tidyHeadings = (panel) => {
+            for (const heading of panel.querySelectorAll('.settings-section-title, .settings-group-title, .settings-subgroup-title, .provider-subsection-title')) {
+                if (heading.dataset.tidy !== undefined) continue;
+                heading.dataset.tidy = '';
+                for (const node of heading.childNodes) if (node.nodeType === Node.TEXT_NODE) node.textContent = titleCase(node.textContent);
+                const words = [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim();
+                const outer = heading.matches('.settings-section-title') || heading.tagName === 'H2';
+                if (outer && titleIcons[words]) heading.insertAdjacentHTML('afterbegin',`<span class="settings-title-icon" aria-hidden="true">${titleIcons[words]}</span>`);
+            }
+        };
         const paintJump = () => {
             const bar = container.querySelector('[data-settings-jump]');
             const panel = bar && [...container.querySelectorAll('.settings-panel[data-category]')].find((item) => item.dataset.category === activeTab);
             if (!bar || !panel) return;
+            tidyHeadings(panel);
             // Outermost sections only: a card inside a section, or a Models (settings-connectors.js) list, is not its own stop.
             const stops = '.settings-section, section.settings-group, section.cx-list:not(.cx-guide)';
             const targets = [...panel.querySelectorAll(stops)].filter((item) => !item.parentElement.closest(stops) && item.getClientRects().length);
@@ -3155,7 +3170,8 @@ window.ChimSettings = (() => {
                 // The heading's own words, without a token note or other badge inside it.
                 const heading = target.querySelector('.settings-section-title, .settings-group-title');
                 const name = heading ? [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim() : '';
-                return `<button type="button" class="settings-jump-chip" data-jump="${index}"${index ? '' : ' aria-current="true"'}>${escape(name)}</button>`;
+                const icon = heading?.querySelector(':scope > .settings-title-icon')?.textContent ?? '';
+                return `<button type="button" class="settings-jump-chip" data-jump="${index}"${index ? '' : ' aria-current="true"'}>${icon ? `<span aria-hidden="true">${icon}</span> ` : ''}${escape(name)}</button>`;
             }).join('') + '<button type="button" class="settings-jump-top" data-jump-top>↑ Top</button>';
             const chips = [...bar.querySelectorAll('[data-jump]')];
             for (const chip of chips) chip.addEventListener('click', () => {
@@ -3379,7 +3395,7 @@ window.ChimSettings = (() => {
             const inlineListed = new Set(inlineNarrationGroups.flatMap(([,keys]) => keys));
             const inlineParts = [...inlineNarrationGroups.map(([title,keys]) => [title,keys.map((key) => inlineRows.find((entry) => entry.key === key)).filter(Boolean)]),
                 ['Other',inlineRows.filter((entry) => !inlineListed.has(entry.key))]].filter(([,rows]) => rows.length);
-            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies. Your own speech is under Your voice.</p>'
+            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies. Your own speech is under Player Voice.</p>'
                 + inlineParts.map(([title,rows]) => {
                     const id = 'narration-inline-' + title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
                     return `<div class="narration-inline-group" role="group" data-inline-part="${escape(title)}" aria-labelledby="${id}">
