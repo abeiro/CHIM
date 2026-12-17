@@ -198,7 +198,10 @@ final class NpcScriptValidator
     private function planLeaf(array $node, string $path): array
     {
         $fields = ['step' => null, 'actor' => null];
-        if ($node['type'] !== 'wait') {
+        if (in_array($node['type'], ['approach', 'follow_player'], true) && is_array($node['actor'] ?? null) && array_key_exists('var', $node['actor'])) {
+            // An NPC the script placed, or any other actor a variable holds, read when the step starts.
+            $fields['actor'] = ['var' => $this->varName($node['actor']['var'], "{$path}.actor.var", false)];
+        } elseif ($node['type'] !== 'wait') {
             $fields['actor'] = $this->npc($node['actor'] ?? null, "{$path}.actor");
         }
         $step = array_diff_key($node, ['actor' => true, 'target' => true]);

@@ -290,19 +290,21 @@ final class NpcPlanRunner
      * that ends the whole plan or script) or plan_changed (the owner's row moved meanwhile). $owner names the plan or
      * script in the log. $release is where the game task the step holds is written; $persist saves the owner before a
      * game call that may change the game, so a lost reply still knows its token. Plans and NPC scripts both use it.
+     * A script's approach or follow_player step may name its actor as {plugin, refid} instead, such as an NPC it placed.
      *
      * @param array<string, mixed>|null $release
      * @param array<string, mixed> $step
+     * @param array{plugin: string, refid: string}|null $actor
      * @return array{0: string, 1: ?string}
      */
-    public function runLeaf(string $owner, int $characterId, ?array &$release, array &$step, array $scope, callable $persist): array
+    public function runLeaf(string $owner, int $characterId, ?array &$release, array &$step, array $scope, callable $persist, ?array $actor = null): array
     {
         try {
             [$outcome, $reason] = match ($step['type']) {
                 'travel', 'stay' => $this->scheduleStep($owner, $characterId, $release, $step, $scope, $persist),
                 'wait' => $this->waitStep($step, $scope['gamets']),
                 'say' => $this->sayStep($owner, $characterId, $step),
-                default => $this->clientStep($owner, $characterId, $release, $step, $scope, $persist),
+                default => $this->clientStep($owner, $characterId, $release, $step, $scope, $persist, $actor),
             };
         } catch (GameCallFailedException $error) {
             [$outcome, $reason] = ['failed', $error->errorCode];
@@ -505,17 +507,19 @@ final class NpcPlanRunner
     }
 
     /**
-     * follow_player, approach and give: the game runs them under the step's token and reports done or failed.
+     * follow_player, approach and give: the game runs them under the step's token and reports done or failed. $actor,
+     * when given, is the NPC in place of the character's one placed actor.
      *
      * @param array<string, mixed>|null $release
      * @param array<string, mixed> $step
+     * @param array{plugin: string, refid: string}|null $actor
      * @return array{0: string, 1: ?string}
      */
-    private function clientStep(string $owner, int $characterId, ?array &$release, array &$step, array $scope, callable $persist): array
+    private function clientStep(string $owner, int $characterId, ?array &$release, array &$step, array $scope, callable $persist, ?array $actor): array
     {
         $ids = ['playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id'], 'operation_token' => $step['token']];
         if (!$step['dispatched']) {
-            $actor = $this->actor($characterId);
+            $actor ??= $this->actor($characterId);
             if ($actor === null) {
                 return ['failed', 'ambiguous_actor'];
             }

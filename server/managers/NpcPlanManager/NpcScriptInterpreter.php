@@ -276,7 +276,17 @@ final class NpcScriptInterpreter
                 return true;
             default:
                 $step = $node['step'];
-                $thread['op'] = ['kind' => 'leaf', 'step' => $step, 'character_id' => $node['actor']['character_id'] ?? null];
+                $actor = null;
+                if (isset($node['actor']['var'])) {
+                    $form = $this->resolve($script, $node['actor']);
+                    if (!self::isForm($form)) {
+                        $this->nodeFailed($script, $index, $node + ['on_fail' => $step['on_fail'] === 'abort' ? 'abort' : 'skip'], $scope, "no_actor: {$node['actor']['var']} holds no actor");
+
+                        return true;
+                    }
+                    $actor = ['plugin' => $form['plugin'], 'refid' => $form['id']];
+                }
+                $thread['op'] = ['kind' => 'leaf', 'step' => $step, 'character_id' => $node['actor']['character_id'] ?? null, 'actor' => $actor];
                 NpcPlanRunner::startStep($thread['op']['step'], "script:" . substr($script['plan_id'], 0, 8) . ":{$thread['id']}:" . $script['executed'], $scope['gamets']);
                 Logger::log(Logger::INFO, 'NpcScript', "npc_script_step_started script={$script['plan_id']} node={$node['path']} type={$node['type']}");
 
@@ -596,7 +606,7 @@ final class NpcScriptInterpreter
             [$outcome, $reason] = $this->runner->runLeaf($script['plan_id'], (int) ($op['character_id'] ?? 0), $thread['release'], $step, $scope,
                 function () use (&$script): bool {
                     return $this->persist($script);
-                });
+                }, $op['actor'] ?? null);
         } finally {
             if ($locked) {
                 $this->connection->fetchOne('SELECT pg_advisory_unlock(?, ?)', $scheduleLock);

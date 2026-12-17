@@ -34,6 +34,8 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   `say {actor, text, mode}` (mode `line` or `improvise`), `approach {actor, target}` (an actor near the NPC, or
   "player"), `give {actor, target, item, count}` or `give {actor, target, note {title, body}}`, `follow_player {actor}`.
   They take `on_fail` (`skip`, `abort` or `retry`), `retries` and `timeout_minutes` as in `npc_plan_create`.
+  `approach` and `follow_player` also take `{"actor": {"var": "guard"}}`: an NPC the script placed, or any actor a
+  variable holds. Give a placed NPC a few seconds (`wait {seconds: 5}`) first, so CHIM has picked it up.
 
 ## Blocks
 
@@ -93,7 +95,9 @@ Methods take `self`; global functions do not. Every argument is required.
 - `ObjectReference.PlaceAtMe(Form akFormToPlace, Int aiCount, Bool abForcePersist, Bool abInitiallyDisabled)` returns
   ObjectReference.
 - `ObjectReference.PlaceActorAtMe(ActorBase akActorToPlace, Int aiLevelMod, EncounterZone akZone)` returns Actor
-  (`aiLevelMod` 0-4, 4 is boss; `akZone` None).
+  (`aiLevelMod` 0-4, 4 is boss; `akZone` None). Place NPCs from a fixed actor base of a plugin (`core_npc_actor`
+  `base_plugin, base_formid`). A leveled base, or a base the console made (an `FF...` id from `help`), gives an NPC
+  the game removes again after about 25 seconds.
 - `ObjectReference.MoveTo(ObjectReference akTarget, Float afXOffset, Float afYOffset, Float afZOffset, Bool abMatchRotation)`.
 - `ObjectReference.GetDistance(ObjectReference akOther)` returns Float (game units; 70 is about a metre).
 - `ObjectReference.Enable(Bool abFadeIn)`, `ObjectReference.Disable(Bool abFadeOut)`, `ObjectReference.Delete()`.
@@ -141,7 +145,8 @@ A summoned NPC that walks to the player, speaks and vanishes (run with `cleanup:
 [
   {"type": "papyrus", "script": "ObjectReference", "function": "PlaceActorAtMe", "self": {"ref": "player"},
    "args": [{"form": "Skyrim.esm:0x000XXXXX"}, 1, null], "into": "guard"},
-  {"type": "papyrus", "script": "Actor", "function": "PathToReference", "self": {"var": "guard"}, "args": [{"ref": "player"}, 0.5], "timeout_s": 60},
+  {"type": "wait", "seconds": 5},
+  {"type": "approach", "actor": {"var": "guard"}, "target": "player"},
   {"type": "papyrus", "script": "Debug", "function": "Notification", "args": ["The guard salutes you."]},
   {"type": "wait", "seconds": 60},
   {"type": "papyrus", "script": "ObjectReference", "function": "Disable", "self": {"var": "guard"}, "args": [true]},

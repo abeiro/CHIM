@@ -142,7 +142,7 @@ nodes), `threads`, `vars` (the script's variables, plus its own bookkeeping unde
 references, log, call counter, player controls it took, cleanup), `checkpoints`, `actors` (every NPC it names, plus
 `actors` from the tool), `name` and `executed`. `character_id` is null for a script. The one active plan per NPC rule
 holds for plans only. The schedule workers (`ScheduleWorker`, `NpcScheduleWorker`) start no occurrence for an NPC an
-active plan or script claims (`character_id = ? OR ? = ANY(actors)`).
+active plan or script claims (`character_id = ? OR actors @> ARRAY[?]::bigint[]`, served by the GIN index).
 
 ### How a script runs
 
@@ -150,11 +150,15 @@ active plan or script claims (`character_id = ? OR ? = ANY(actors)`).
   (`LOCK_NAMESPACE`/`LOCK_SCRIPT`); `travel` and `stay` take the schedule lock (`LOCK_SCHEDULE`) only while they run.
 - The plan steps run through `NpcPlanRunner::runLeaf`, the same code plans use, with the actor, the held game task and a
   save callback passed in: a plan passes its own row, a script the thread's own `release`. Their tokens are
-  `script:<id>:<thread>:<n>:<attempt>`.
+  `script:<id>:<thread>:<n>:<attempt>`. A script's `approach` and `follow_player` may take `{actor: {var}}`: the
+  variable's form (such as an NPC the script placed) is sent as the step's actor in place of the character's one placed
+  actor; the game uses the same CHIM order walk, which needs the NPC to be one CHIM manages.
 - A run executes at most 64 instructions in 2.5 seconds. A Papyrus call (`script.call.apply`) or a condition is asked
   about for up to 0.4 seconds in the same run, so quick calls finish at once; longer ones are asked about on the next
   runs (the worker runs again after 2 seconds while work is pending). A call is written to the row before it is sent;
-  a lost reply sends the same call id again, never a second call.
+  a lost reply sends the same call id again, never a second call. A console line is written as sent before it is
+  sent, so a lost reply moves on instead of running it twice. When a reply is lost the run still saves what it settled.
+  A game that answers `busy` (all its call or watch slots taken) leaves the call or condition unsent for a later run.
 - Conditions are evaluated by the game: an `if` or `repeat until` sends `script.watch.start` with `timeout_s` 0 (checked
   once), `wait_until` one the game checks every `poll_ms`.
 - `parallel` starts a thread per branch; `join any` stops the others (their calls, watches and game tasks are let go).
@@ -166,7 +170,9 @@ active plan or script claims (`character_id = ? OR ? = ANY(actors)`).
   reference are allowed and logged (`npc_script_risky_call`).
 - When a script ends (`completed`, `failed`, `cancelled`, `rewound`) its `release` is set to `script_end`; the worker lets
   every call, watch and game task go, runs `EnablePlayerControls` and `Game.SetPlayerAIDriven(false)` when the script took
-  them, and with `cleanup` disables and deletes the references it placed with `PlaceAtMe`/`PlaceActorAtMe`.
+  them, and with `cleanup` disables and deletes the references it placed with `PlaceAtMe`/`PlaceActorAtMe` that
+  `script.refs.check` still finds with the same base (`ok` or `disabled`). A `rewound` script only lets its game tasks go:
+  the loaded game never had its changes.
 
 ### Saves and loads
 
