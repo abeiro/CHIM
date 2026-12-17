@@ -119,9 +119,9 @@ sample.
 The client takes a short-lived sample when a typed or push-to-talk request
 starts for a direct listener in the same loaded cell. Chim can redeem that
 sample once for the final admitted listener. The two optional dialogue
-observations share a 150 ms request budget. The feature setting
-`context.include.nearby_items` controls disclosure to Chim and use in the
-reply. The client can still hold the bounded sample briefly in memory.
+observations share a 150 ms request budget. The `ground_items` part of the
+NPC's `context.prompt_excluded_sections` controls disclosure to Chim and use
+in the reply. The client can still hold the bounded sample briefly in memory.
 
 Only the answering NPC receives the sample. The prompt describes potentially
 visible objects, limits the escaped text to 2,000 Unicode characters, and

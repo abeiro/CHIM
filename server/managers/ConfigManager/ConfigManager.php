@@ -570,6 +570,51 @@ final class ConfigManager
      * Keys that were once retired, NPC or profile rows included, and are live global settings again.
      * An NPC or profile row, or a stored profile preset entry, of one stays stored and is skipped.
      */
+    /**
+     * The retired prompt-part switches and the Prompt sections part each one became (Version20270131090000).
+     * The bool says whether a profile or NPC could set it; power awareness was Global only.
+     */
+    public const RETIRED_PROMPT_PART_SWITCHES = [
+        'context.include.first_meeting' => ['first_meeting', true],
+        'context.include.nearby_items' => ['ground_items', true],
+        'context.include.power_awareness' => ['nearby_actors.power_awareness', false],
+        'context.include.player_identity' => ['player_identity', true],
+        'context.include.listener_factions' => ['character.groups', true],
+        'context.include.nearby_actor_factions' => ['nearby_actors.factions', true],
+    ];
+
+    /**
+     * Turns retired prompt-part switches saved as off, in an older preset or export, into Prompt sections entries.
+     *
+     * A switch that is off (false, 0 or an off word) adds its part to the settings' own list, or to a copy of the
+     * default list when they hold none. Other values add nothing. The switches stay in the result; callers drop
+     * them as retired keys. $global is false for profile values, where power awareness never applied.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    public static function withRetiredPromptPartSwitches(array $settings, bool $global): array
+    {
+        $key = self::CONTEXT_PROMPT_EXCLUDED_SECTIONS;
+        foreach (self::RETIRED_PROMPT_PART_SWITCHES as $switch => [$section, $scoped]) {
+            if ((!$global && !$scoped) || !array_key_exists($switch, $settings)) {
+                continue;
+            }
+            $value = $settings[$switch];
+            $off = $value === false || ((is_string($value) || is_int($value)) && in_array(strtolower(trim((string) $value)), self::FALSE_WORDS, true));
+            if (!$off) {
+                continue;
+            }
+            $list = is_array($settings[$key] ?? null) && array_is_list($settings[$key]) ? $settings[$key] : self::SETTINGS[$key]['default'];
+            if (!in_array($section, $list, true)) {
+                $list[] = $section;
+            }
+            $settings[$key] = $list;
+        }
+
+        return $settings;
+    }
+
     public const GLOBAL_AGAIN_SETTING_KEYS = [
         'minime.action_trigger',
     ];
@@ -3091,7 +3136,7 @@ final class ConfigManager
         return $this->liveScopedBoolean(self::RECHAT_ALLOW_ACTIONS, $characterId);
     }
 
-    /** Reads the current inheritance chain together, bypassing request and entity caches around a live read. */
+    /** Reads the NPC's Prompt sections list live, past the request and entity caches. */
     public function listenerFactionsEnabled(int $characterId): bool
     {
         return $this->promptSectionKeptLive('character.groups', $characterId);
@@ -3109,11 +3154,28 @@ final class ConfigManager
         return $this->promptSectionKeptLive('nearby_actors.factions', $characterId);
     }
 
-    /** Tells whether the NPC exists and its Prompt sections list keeps this part; a missing NPC gets none. */
+    /**
+     * Tells whether the NPC's Prompt sections list keeps this part, read live: its own list, its profile's, the NPC
+     * defaults profile's, then Global, from one query past the request and entity caches. A missing NPC gets none.
+     */
     private function promptSectionKeptLive(string $section, int $characterId): bool
     {
-        return $this->liveInheritanceRow(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $characterId) !== false
-            && !$this->promptSectionLeftOut($section, $characterId);
+        $key = self::CONTEXT_PROMPT_EXCLUDED_SECTIONS;
+        $row = $this->liveInheritanceRow($key, $characterId);
+        if ($row === false) {
+            return false;
+        }
+        $list = null;
+        foreach (['npc_metadata', 'profile_metadata', 'defaults_metadata'] as $field) {
+            $metadata = is_string($row[$field]) ? json_decode($row[$field], true) : null;
+            $list = $this->overrideValue($key, self::overridesOf(is_array($metadata) ? $metadata : null));
+            if ($list !== null) {
+                break;
+            }
+        }
+        $list ??= $row['global_value'] === null ? self::SETTINGS[$key]['default'] : json_decode((string) $row['global_value'], true);
+
+        return !is_array($list) || !in_array($section, $list, true);
     }
 
     /**

@@ -6,14 +6,17 @@
  * Each part used to need both its switch on and the list not naming it. Every saved level (Global, the NPC defaults
  * profile, a named profile, an NPC) that holds its own list or its own switch is checked against that old rule, and
  * its list gets the part added or removed so the part is shown or left out exactly as before. A level without its own
- * list gets one only when the inherited list would now say otherwise. The NPC power awareness switch was Global only,
- * so only its Global value counts. The retired switches stay stored and unread (ConfigManager::RETIRED_SETTING_KEYS).
+ * list gets one only when the inherited list would now say otherwise. An NPC without a profile reads the configured
+ * default profile until the settings migration is applied, as ConfigManager does, and the NPC defaults profile after.
+ * A switch saved as an on or off word counts as that word, as the runtime read it; at Global only true was on. The
+ * NPC power awareness switch was Global only, so only its Global value counts. The retired switches stay stored and unread (ConfigManager::RETIRED_SETTING_KEYS).
  * Fresh installs store none of them, and running it again changes nothing.
  */
 declare(strict_types=1);
 
 namespace Chim\Migrations;
 
+use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -75,7 +78,22 @@ final class Version20270131090000 extends AbstractMigration
         $newNpcs = [];
         $listOf = static fn (array $settings): ?array => is_array($settings[self::LIST_KEY] ?? null) && array_is_list($settings[self::LIST_KEY])
             ? $settings[self::LIST_KEY] : null;
-        $switchOf = static fn (array $settings, string $switch): ?bool => is_bool($settings[$switch] ?? null) ? $settings[$switch] : null;
+        // A profile or NPC value is a boolean or an on/off word or number; anything else was ignored, as if unset.
+        $switchOf = static function (array $settings, string $switch): ?bool {
+            $value = $settings[$switch] ?? null;
+            if (is_bool($value) || $value === null) {
+                return $value;
+            }
+            if (!is_string($value) && !is_int($value)) {
+                return null;
+            }
+            $word = strtolower(trim((string) $value));
+
+            return in_array($word, ConfigManager::TRUE_WORDS, true) ? true : (in_array($word, ConfigManager::FALSE_WORDS, true) ? false : null);
+        };
+        // Before the settings migration an NPC without a profile reads the configured default profile.
+        $fallbackProfileId = $this->connection->fetchOne('SELECT 1 FROM core_config_setting WHERE config_key = :key', ['key' => ConfigManager::SETTINGS_MIGRATION_KEY]) === false
+            ? ConfigManager::defaultProfileId() : null;
 
         foreach (self::PARTS as $switch => [$section, $scoped]) {
             // Global: the part was left out when its switch was off or the list named it.
@@ -101,8 +119,9 @@ final class Version20270131090000 extends AbstractMigration
                 $profileChains[$id] = $this->level($settings, $newProfiles[$id] ?? $listOf($settings), $defaultsOld, $defaultsNew,
                     $switch, $section, $scoped, $newProfiles, $id, $listOf, $switchOf);
             }
-            // An NPC reads its profile, else the NPC defaults profile.
+            // An NPC reads its profile (or, without one, the fallback profile), else the NPC defaults profile.
             foreach ($npcs as $id => [$profileId, $settings]) {
+                $profileId ??= $fallbackProfileId;
                 [$parentOld, $parentNew] = $profileId !== null && isset($profileChains[$profileId]) ? $profileChains[$profileId] : [$defaultsOld, $defaultsNew];
                 $this->level($settings, $newNpcs[$id] ?? $listOf($settings), $parentOld, $parentNew,
                     $switch, $section, $scoped, $newNpcs, $id, $listOf, $switchOf);

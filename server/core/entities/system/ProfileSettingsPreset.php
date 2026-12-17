@@ -165,6 +165,12 @@ final class ProfileSettingsPreset
         $inherit = array_values(array_filter($inherit, static fn (mixed $name): bool => $name !== ConfigManager::DIARY_LATEST_CONTEXT_ENABLED));
         $retired = false;
         if (!$fresh) {
+            // A retired prompt-part switch saved as off keeps its part out through the Prompt sections list.
+            $converted = ConfigManager::withRetiredPromptPartSwitches($settings, false);
+            if (array_key_exists(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $converted) && !array_key_exists(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $settings)) {
+                $inherit = array_values(array_filter($inherit, static fn (mixed $name): bool => $name !== ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS));
+            }
+            $settings = $converted;
             $before = count($settings) + count($inherit);
             // A key that is global again is skipped here like a retired one: a profile never held it as a live value.
             $skipped = [...ConfigManager::RETIRED_SETTING_KEYS, ...ConfigManager::GLOBAL_AGAIN_SETTING_KEYS];

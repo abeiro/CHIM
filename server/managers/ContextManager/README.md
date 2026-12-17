@@ -272,11 +272,11 @@ right away.
   that fell out of `context.max_events` or the token budget still counts. A
   load deletes the events after the loaded point, so a talk the player loaded
   away no longer counts.
-- `context.include.first_meeting` (default on, every scope) turns the note
-  off, such as for an NPC the player knew before anything was recorded (a
-  spouse, a housecarl, a save from before CHIM was installed). The count is
-  one query that stops after `context.first_meeting.exchanges` exchanges, and
-  runs only while the switch is on.
+- Leaving `first_meeting` out of the NPC's `context.prompt_excluded_sections`
+  turns the note off, such as for an NPC the player knew before anything was
+  recorded (a spouse, a housecarl, a save from before CHIM was installed). The
+  count is one query that stops after `context.first_meeting.exchanges`
+  exchanges, and runs only while the list keeps the note.
 
 [`PromptManager`](../PromptManager/README.md) writes the note.
 

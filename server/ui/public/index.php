@@ -132,7 +132,7 @@ $legacyRedirect = static function (ServerRequestInterface $request) use ($uiBase
     // Voice, Memory and Lore were merged into Conversations, Context & Memory and World & Lore (ui/nav.php); their old
     // Global and profile category links open the category that now holds those settings. A row fragment is kept by the browser.
     $mergedCategories = ['voice' => 'prompt-rechat', 'ai-memory' => 'context-knowledge', 'lore' => 'world'];
-    foreach (['settings' => 'settings_tab', 'profiles' => 'profile_tab'] as $categoryTab => $parameter) {
+    foreach (['settings' => 'settings_tab', 'globals' => 'settings_tab', 'profiles' => 'profile_tab'] as $categoryTab => $parameter) {
         $category = $query[$parameter] ?? null;
         if ($onConfiguration && $tab === $categoryTab && is_string($category) && isset($mergedCategories[$category])) {
             return $uiBasePath . '/configuration?' . http_build_query([$parameter => $mergedCategories[$category]] + $query, '', '&', PHP_QUERY_RFC3986);

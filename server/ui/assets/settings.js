@@ -852,7 +852,7 @@ window.ChimSettings = (() => {
         'quest.npc_comments.chance':'Chance that the NPC picked to comment on a quest actually speaks.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
         'actions.use_soulgaze.authorized':'NPCs can look through your eyes when asked. Needs a vision model.',
-        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks a different one for each reply.',
+        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate switches modes only for NPCs with Include in rotation on.',
         'dialogue.connector.rotate':'When the chat mode is Rotate, lets this NPC get a different chat mode each reply. Off uses Standard.',
         'llm.background.small_connector_id':'Fast model for small jobs such as rewording your lines and Auto Chat.',
         'llm.background.large_connector_id':'Stronger model for heavy jobs: memory summaries, biographies, Background Life, rumors and quest drafts.',
@@ -942,7 +942,7 @@ window.ChimSettings = (() => {
         'vision.background.location_refresh_hours':'Real hours before a place\'s look is described again.',
         'vision.gallery.keep_images':'Saves each Soulgaze picture you take in the gallery. Pictures include the HUD and subtitles.',
         'vision.gallery.max_megabytes':'Disk space the gallery may use, in megabytes. New pictures are refused once it is full.',
-        'vision.items.enabled':'Describes items with no description yet, once each: the one you look at, then slowly what you and nearby NPCs carry or wear. Needs Phantasm; each picture is a paid vision call.',
+        'vision.items.enabled':'Describes items with no description yet, once each: the one you look at, then slowly what you and nearby NPCs carry or wear. Needs Phantasm; each picture is one vision call.',
         'vision.items.calls_per_hour':'Most items described from pictures per real hour.',
         'vision.portrait_appearance.mode':'Fills an empty NPC appearance from the game\'s portrait; one paid vision call per NPC. Written ones are kept.',
         'vision.portrait_appearance.calls_per_hour':'Most portrait appearances per real hour. NPCs over the limit wait for a new portrait.',
@@ -1133,7 +1133,7 @@ window.ChimSettings = (() => {
         'bard.cooldown':'Shortest time between new songs by the same bard in this playthrough.',
         'bard.daily_limit':'Most new songs tried per day (UTC) across the server. Zero plays saved songs only; failed tries count.',
         'dialogue.compact_prompt_info':'Formats the information in NPC prompts with Markdown headings. Off uses tags instead.',
-        'diary.auto.enabled':'NPCs in your party or nearby write a diary entry after you wait or sleep.',
+        'diary.auto.enabled':'NPCs write a diary entry after you pass time: party members after a wait, nearby NPCs after a wait or sleep.',
         'diary.prompt':'Instructions NPCs follow for an automatic diary entry. #HERIKA_NAME# is the NPC, #PLAYER_NAME# is you.',
         'oghma.updates.shadow':'Still records quest lore updates but keeps them out of NPC prompts.',
         'context.history_excluded_event_types':'Event types left out of NPC history; still recorded and remembered. Direct conversation can\'t be hidden.',
@@ -2324,7 +2324,7 @@ window.ChimSettings = (() => {
                 const others = groupEntries.filter((entry) => !grid.includes(entry));
                 const rows = custom[group] ?? (grid.length && others.length
                     ? `<a class="settings-skip-link" href="#${id}-options">Skip to Context options</a>${grid.map(render).join('')}`
-                        + `<h3 class="settings-subgroup-title" id="${id}-options" tabindex="-1">Context options</h3>${others.map(render).join('')}`
+                        + `<${section ? 'h4' : 'h3'} class="settings-subgroup-title" id="${id}-options" tabindex="-1">Context options</${section ? 'h4' : 'h3'}>${others.map(render).join('')}`
                     : groupEntries.map(render).join(''));
                 const body = `<div class="${profile ? 'prof-ovr-category-settings' : 'provider-grid'}">${note}${profileHint}${rows}</div>`;
                 return `<section class="${cardClass}${compactGroups.has(group) ? ' is-compact' : ''}${section ? ' in-section' : ''}" data-group="${escape(group)}" aria-labelledby="${id}">${title}${body}</section>`;
@@ -3110,7 +3110,7 @@ window.ChimSettings = (() => {
         let activeTab = null;
         // The Global page's Jump to bar: one chip per section of the shown category (per card where it has no sections).
         // It sticks to the top while the page scrolls, marks the section on screen and keeps Top in reach.
-        let jumpSpy = null;
+        let jumpSpy = null, panelWatch = null;
         const smooth = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
         const paintJump = () => {
             const bar = container.querySelector('[data-settings-jump]');
@@ -3129,14 +3129,14 @@ window.ChimSettings = (() => {
             for (const chip of chips) chip.addEventListener('click', () => {
                 const target = targets[Number(chip.dataset.jump)];
                 target.scrollIntoView({behavior:smooth(),block:'start'});
-                target.querySelector('[tabindex="-1"]')?.focus({preventScroll:true});
+                target.querySelector(':scope > .settings-section-title')?.focus({preventScroll:true});
             });
             bar.querySelector('[data-jump-top]').addEventListener('click', () => (container.closest('.chim-settings') ?? container).scrollIntoView({behavior:smooth(),block:'start'}));
             jumpSpy = new IntersectionObserver((seen) => {
                 const shown = seen.find((item) => item.isIntersecting);
                 if (!shown) return;
                 const index = targets.indexOf(shown.target);
-                chips.forEach((chip, position) => chip.toggleAttribute('aria-current', position === index));
+                chips.forEach((chip, position) => { if (position === index) chip.setAttribute('aria-current','true'); else chip.removeAttribute('aria-current'); });
             }, {rootMargin:'-90px 0px -65% 0px'});
             targets.forEach((target) => jumpSpy.observe(target));
         };
@@ -3718,7 +3718,8 @@ window.ChimSettings = (() => {
             const initialTab = [...requestedTabs,query.get('settings_tab')].find((tab) => available.some(([key]) => key === tab));
             activate(initialTab ?? available[0][0]);
             if (page !== 'globals') return;
-            const panelWatch = new MutationObserver(paintJump);
+            panelWatch?.disconnect();
+            panelWatch = new MutationObserver(paintJump);
             container.querySelectorAll('.settings-panel[data-category]').forEach((panel) => panelWatch.observe(panel,{childList:true}));
             // A row link also shows its row: on load, and when the shell's search links to another row of this page.
             const revealLinked = () => {
@@ -4227,7 +4228,7 @@ window.ChimSettings = (() => {
             if (dirty() || page !== 'profiles' || !selected) return false;
             try { return Number(window.sessionStorage.getItem(appliedKey(selected)) || 0) > profileReadAt; } catch { return false; }
         };
-        return {navigate,discarded:() => discarded,stale,dispose:() => {disposeRules?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
+        return {navigate,discarded:() => discarded,stale,dispose:() => {jumpSpy?.disconnect();panelWatch?.disconnect();disposeRules?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
     }
     // The shell's search (settings-search.js) names each setting as this page does and links to its row.
     const catalog = {categories,groupTitles,relocated,editable,settingPairs,settingTab,settingGroup,settingLabel,descriptionOf,rowId};
