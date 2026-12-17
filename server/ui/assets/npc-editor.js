@@ -6786,15 +6786,17 @@
                 if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
             }
 
-            // Info: Saved values, Record and Emote moods, beside the character's stored state; the raw data and editable
+            // Info: Saved values and Record, beside the character's stored state; the raw data and editable
             // record times in Advanced.
             {
                 const panel = panels.get('info');
-                const record = card('Record','read'), moods = card('Emote moods','save'), state = card('Character state','read');
+                const record = card('Record','read'), state = card('Character state','read');
+                // Emote Moods is not shown (no prompt reads it); its field stays in the form, hidden, so Save keeps the stored value.
+                const moods = make('div',{hidden:true});
                 const savedSlot = make('div',{class:'npc-sec-slot'});
                 const stored = card('Stored data','save'), times = card('Record times','save');
                 const other = otherCard();
-                const layout = make('div',{class:'npc-sec-layout'},columns([savedSlot,record,moods],[state]),other.section);
+                const layout = make('div',{class:'npc-sec-layout'},columns([savedSlot,record],[state]),moods,other.section);
                 const fold = advanced('Metadata · Extended data · Plugin-owned data · Record times',columns([stored],[times]));
                 panel.append(layout,fold);
                 // The raw data leave their own fold for Advanced; its unsaved marker moves to the Advanced title.
@@ -6822,7 +6824,7 @@
                 factsBox?.remove();
                 route(panel,[
                     ['.npc-saved-values',savedSlot,section => { section.classList.add('npc-saved-card'); adopt(section,'read'); }],
-                    [field('emote_moods'),moods.body,fieldRow('emote_moods')],
+                    [field('emote_moods'),moods],
                     ['[data-npc-info-stored]',state.body],
                     [field('tags'),stored.body],
                 ],new Set([layout,fold]),other);
