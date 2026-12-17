@@ -571,7 +571,7 @@ final class ConfigManager
      * An NPC or profile row, or a stored profile preset entry, of one stays stored and is skipped.
      */
     /**
-     * The retired prompt-part switches and the Prompt sections part each one became (Version20270131090000).
+     * The retired prompt-part switches and the Prompt sections part each one became (Version20270201090000).
      * The bool says whether a profile or NPC could set it; power awareness was Global only.
      */
     public const RETIRED_PROMPT_PART_SWITCHES = [
@@ -631,7 +631,7 @@ final class ConfigManager
         'biography.auto_lock.enabled',
         'dialogue.connector.compatibility',
         'tts.npc_compatibility',
-        // The Prompt sections list is the one control for these parts; Version20270131090000 moved saved values into it.
+        // The Prompt sections list is the one control for these parts; Version20270201090000 moved saved values into it.
         'context.include.first_meeting',
         'context.include.nearby_items',
         'context.include.power_awareness',

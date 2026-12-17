@@ -20,7 +20,7 @@ use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
-final class Version20270131090000 extends AbstractMigration
+final class Version20270201090000 extends AbstractMigration
 {
     private const LIST_KEY = 'context.prompt_excluded_sections';
     // The list's built-in default, as ConfigManager declares it.

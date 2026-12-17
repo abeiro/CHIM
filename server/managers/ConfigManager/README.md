@@ -559,7 +559,7 @@ excluding `nearby_actors` omits it too.
 
 The six old `context.include` switches for the first-meeting note, nearby
 items, player identity, power awareness and own and nearby factions are
-retired (`RETIRED_SETTING_KEYS`); migration `Version20270131090000` moved
+retired (`RETIRED_SETTING_KEYS`); migration `Version20270201090000` moved
 their saved values into the list.
 
 **Transformation detection** (`context.include.transformation_state`, global,
