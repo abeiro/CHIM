@@ -2035,7 +2035,8 @@
         // A first biography is written only on request, for a saved NPC without biography text, and never replaces any.
         if (saved && mode === 'edit' && shell?.dataset.apiBase) {
             // Like the donor's AI Generate Profile, it sits in the header toolbar between Save and Cancel; its
-            // progress and answer show under the header with the other save feedback. The confirmation says what it does.
+            // progress and answer show under the header with the other save feedback. A small dialog says what it does
+            // and takes optional custom instructions, kept for the next try while the editor stays open.
             const generate = document.createElement('button'); generate.type = 'button'; generate.className = 'secondary'; generate.textContent = 'Generate biography';
             generate.setAttribute('data-npc-biography-generate','');
             const status = document.createElement('p'); status.className = 'npc-biography-status'; status.setAttribute('role','status');
@@ -2045,32 +2046,28 @@
                 cancelButton.before(generate);
             } else panels.get('roleplay').append(generate);
             summary.append(status);
-            let running = false;
-            generate.addEventListener('click',async () => {
-                if (running || !page.isConnected) return;
-                if (versionsHeld()) {
-                    status.dataset.blocked = '';
-                    status.textContent = 'Check the profile restore or reload the NPC first.';
-                    return;
-                }
+            const INSTRUCTIONS_MAX = 1000;
+            let running = false, dialog = null, instructions = '';
+            // Why a biography may not be generated now, or '' when it may.
+            const blocked = () => {
+                if (versionsHeld()) return 'Check the profile restore or reload the NPC first.';
                 // The memory draft would be lost when the NPC is read again after a biography.
-                if (memoryDirty()) {
-                    status.dataset.blocked = '';
-                    status.textContent = memoryHeld() ? 'Finish or check the save for Recollections in Relationships first.' : 'Save or discard your changes to Recollections in Relationships first.';
-                    return;
-                }
+                if (memoryDirty()) return memoryHeld() ? 'Finish or check the save for Recollections in Relationships first.' : 'Save or discard your changes to Recollections in Relationships first.';
                 // A save still running or with an unknown outcome must be settled first, like unsaved changes.
-                if (last.phase === 'saving' || last.phase === 'unknown' || last.changed.length) {
-                    status.dataset.blocked = '';
-                    status.textContent = 'Finish or check your save first.';
-                    return;
-                }
+                if (last.phase === 'saving' || last.phase === 'unknown' || last.changed.length) return 'Finish or check your save first.';
+                return '';
+            };
+            const block = text => { status.dataset.blocked = ''; status.textContent = text; };
+            const run = async () => {
+                if (running || !page.isConnected) return;
+                const reason = blocked();
+                if (reason) { block(reason); return; }
                 delete status.dataset.blocked;
-                if (!window.confirm('Generate a biography for '+literal(saved.canonical_name)+'? This sends one model request.')) return;
                 running = true; generate.disabled = true; status.textContent = 'Writing the biography… This can take a minute.';
+                const body = instructions.trim() ? {instructions:instructions.trim()} : {};
                 let response = null, result = null;
                 try {
-                    response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:'{}'});
+                    response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:JSON.stringify(body)});
                     result = await response.json();
                 } catch {
                     // A lost connection or an error page that is not JSON: the server may still have stored a biography.
@@ -2096,6 +2093,41 @@
                 } else {
                     status.textContent = 'Biography outcome unknown: the server gave no clear answer. Reload the NPC to check whether a biography was written.';
                 }
+            };
+            generate.addEventListener('click',() => {
+                if (running || dialog || !page.isConnected) return;
+                const reason = blocked();
+                if (reason) { block(reason); return; }
+                delete status.dataset.blocked;
+                dialog = document.createElement('dialog'); dialog.className = 'npc-bio-generate-dialog'; dialog.dataset.npcBiographyGenerateDialog = '';
+                dialog.setAttribute('aria-labelledby','npc-bio-generate-title'); dialog.setAttribute('aria-describedby','npc-bio-generate-note');
+                dialog.innerHTML = '<form method="dialog"><h2 id="npc-bio-generate-title">Generate biography</h2><p class="muted" data-name></p>'
+                    +'<label for="npc-bio-generate-instructions">Custom instructions (optional)</label>'
+                    +'<textarea id="npc-bio-generate-instructions" rows="5" maxlength="'+INSTRUCTIONS_MAX+'" aria-describedby="npc-bio-generate-count" placeholder="Make her a former Thalmor spy who hates magic"></textarea>'
+                    +'<p class="muted npc-bio-generate-count" id="npc-bio-generate-count"></p>'
+                    +'<p class="muted" id="npc-bio-generate-note">This sends one model request. It only fills an empty biography.</p>'
+                    +'<div class="npc-bio-generate-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
+                dialog.querySelector('[data-name]').textContent = 'For '+literal(saved.canonical_name)+'.';
+                const text = dialog.querySelector('textarea'), counter = dialog.querySelector('#npc-bio-generate-count');
+                const count = () => { counter.textContent = [...text.value].length.toLocaleString('en-US')+' / '+INSTRUCTIONS_MAX.toLocaleString('en-US')+' characters'; };
+                text.value = instructions; count();
+                text.addEventListener('input',() => { instructions = text.value; count(); });
+                const close = () => {
+                    if (!dialog) return;
+                    const closing = dialog; dialog = null; observer.disconnect(); window.removeEventListener('pagehide',close);
+                    if (closing.open) closing.close();
+                    closing.remove();
+                    if (generate.isConnected) generate.focus();
+                };
+                const observer = new MutationObserver(() => { if (!page.isConnected || (dialog && !dialog.isConnected)) close(); });
+                observer.observe(document.body,{childList:true,subtree:true});
+                window.addEventListener('pagehide',close);
+                dialog.querySelector('[data-cancel]').addEventListener('click',close);
+                dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
+                // Escape closes only this dialog, never the editor around it.
+                dialog.addEventListener('keydown',event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
+                dialog.querySelector('form').addEventListener('submit',event => { event.preventDefault(); close(); run(); });
+                page.append(dialog); dialog.showModal(); text.focus();
             });
         }
         const extras = new Map();

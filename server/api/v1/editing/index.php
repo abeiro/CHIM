@@ -22,7 +22,7 @@
  *          Local access and same-origin JSON with X-Chim-Request: npc-profile-evolution.
  *          No query parameters. Nothing is stored.
  * - DELETE /edit/{entity}/{key...}   deletes the record.
- * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {}).
+ * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {} or {"instructions": "..."}).
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
  * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh).
  * - POST   /edit/npc/{character_id}/biography/dynamic/revert   puts back the profile before the last update ({"expected_revision"}).
@@ -689,11 +689,17 @@ try {
             sendJsonResponse(403, ['error' => 'invalid_origin']);
             return;
         }
-        if ($_GET !== [] || readEditBody() !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
-            throw EditError::invalid('Biography generation takes a canonical NPC ID, an empty JSON object and no query parameters.');
+        $body = readEditBody();
+        if ($_GET !== [] || array_diff(array_keys($body), ['instructions']) !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
+            throw EditError::invalid('Biography generation takes a canonical NPC ID, a JSON object with at most instructions and no query parameters.');
+        }
+        // Optional custom instructions from the author; blank means none.
+        $instructions = array_key_exists('instructions', $body) ? $body['instructions'] : '';
+        if (!is_string($instructions) || mb_strlen($instructions = trim($instructions), 'UTF-8') > BiographyGenerator::MAX_INSTRUCTIONS_CHARACTERS) {
+            throw EditError::invalid('instructions must be text of at most ' . BiographyGenerator::MAX_INSTRUCTIONS_CHARACTERS . ' characters.');
         }
         try {
-            sendJsonResponse(200, ['item' => (new BiographyGenerator())->generate((int) $editKey[0])]);
+            sendJsonResponse(200, ['item' => (new BiographyGenerator())->generate((int) $editKey[0], instructions: $instructions === '' ? null : $instructions)]);
         } catch (BiographyGenerationRefused $refusal) {
             $status = $refusal->reason === BiographyGenerationRefused::NOT_FOUND ? 404 : 409;
             sendJsonResponse($status, ['error' => $refusal->getMessage(), 'reason' => $refusal->reason]);

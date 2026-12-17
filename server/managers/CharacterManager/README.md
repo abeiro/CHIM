@@ -55,7 +55,9 @@ and class, with one JSON call to `biography.generation.connector_id`, or to
 `llm.character_connector_id` when that is empty (never the default
 background model). It runs only
 when asked (`POST /api/v1/edit/npc/{id}/biography/generate`, the NPC editor's
-Generate biography button). It throws `BiographyGenerationRefused`, before any
+Generate biography button). The author may add custom instructions (at most
+1000 characters); they go to the model in their own section of the user
+message, steer the content only and are never stored. It throws `BiographyGenerationRefused`, before any
 call, when no connector
 is chosen, the profile is locked, there is no actor link, any authored text,
 appearance, expertise or goal exists, or an enabled biography template

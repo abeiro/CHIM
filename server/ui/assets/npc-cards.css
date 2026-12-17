@@ -172,6 +172,12 @@
 .npc-knowledge-dialog .npc-knowledge-head h2 { margin:0; }
 .npc-knowledge-dialog input, .npc-knowledge-dialog select { max-width:100%; }
 .npc-knowledge-dialog label { min-width:0; max-width:100%; }
+.npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); overflow-wrap:anywhere; }
+.npc-bio-generate-dialog h2 { margin:0 0 .25rem; }
+.npc-bio-generate-dialog p { margin:.35rem 0; }
+.npc-bio-generate-dialog label { margin:.75rem 0 0; }
+.npc-bio-generate-dialog textarea { max-width:100%; font-family:inherit; }
+.npc-bio-generate-dialog .npc-bio-generate-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; margin-top:1rem; }
 .npc-line { color:#e0e0e0; font-size:13px; line-height:1.35; }
 .npc-muted { color:#9a9a9a; }
 .npc-actions { display:flex; gap:8px; margin-top:6px; justify-content:center; }
