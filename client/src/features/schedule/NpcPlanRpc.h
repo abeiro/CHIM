@@ -3,7 +3,9 @@
 // npc_plan.step.status until it answers "done" or "failed", and ends it with npc_plan.step.release.
 // approach and give walk the NPC to a named actor near it (or the player) with a plan-owned CHIM order package: Follow
 // for the player, Follow Actor for an actor within FollowActor::RANGE. The package stands a seated NPC up and walks it
-// over; arrival is measured here on each status call. A farther actor is refused at apply (target_too_far). A walk
+// over; arrival is measured here on each status call. An NPC still seated GET_UP_AFTER into the walk gets the game's
+// get-up package. A farther actor is refused at apply (target_too_far), and an NPC and target on two sides of a load
+// door fail the step at once (target_other_cell). A walk
 // whose order could not be queued or
 // did not take effect within ORDER_LIMIT, is walked on the shared approach offset (ActorApproach, purpose Plan) by
 // CHIM_Helpers.PlanApproach, after a seated NPC was stood up by a plan-owned Follow order. give then hands over an
@@ -33,6 +35,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -57,6 +60,8 @@ namespace chim {
         static constexpr std::chrono::seconds REISSUE_INTERVAL{3};
         // A walk order not in effect this long after it was first queued gives way to the PlanApproach route.
         static constexpr std::chrono::seconds ORDER_LIMIT{2 * REISSUE_INTERVAL.count()};
+        // A walking NPC still seated this long is asked to get up by the game's own get-up package (getUp).
+        static constexpr std::chrono::seconds GET_UP_AFTER{2 * REISSUE_INTERVAL.count()};
         // The longest a note or item hand-over may take to show in the recipient's inventory.
         static constexpr std::chrono::seconds HANDOVER_LIMIT{10};
         // How long a follow_player Follow order must hold before the step is done.
@@ -107,6 +112,9 @@ namespace chim {
             // True while the last PlanApproach helper has not returned; helperIssue names that helper.
             bool helperRunning = false;
             std::uint64_t helperIssue = 0;
+            // When the walking NPC was first seen seated, while it still is, and the last getUp request.
+            std::optional<std::chrono::steady_clock::time_point> seatedSince;
+            std::chrono::steady_clock::time_point lastGetUp;
         };
 
         NpcPlanRpc() = default;
@@ -134,6 +142,10 @@ namespace chim {
         // PathToReference never returns for a seated NPC and KeepOffsetFromActor slides it out of the seat, so the walk
         // waits for this.
         bool standUp(Step& argStep, RE::Actor& argActor);
+
+        // A walking NPC still seated GET_UP_AFTER after it was first seen so gets the game's get-up package, whatever
+        // walk route the step takes: on the rig a seated NPC kept its seat under the plan's Follow order.
+        void getUp(Step& argStep, RE::Actor& argActor);
 
         // Asks for the approach offset and queues the walk, at most once per REISSUE_INTERVAL and never while the
         // previous helper is still running.

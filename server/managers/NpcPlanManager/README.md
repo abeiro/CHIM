@@ -38,7 +38,7 @@ Available on the web and in game (`AssistantTools`):
 | `wait` | `minutes` (1-2880) | The game clock passed the end. The NPC goes about its own day. |
 | `say` | `text` (1-300), `mode` `line` or `improvise` | `line`: `plugin.say` was taken and the words had time to be spoken. `improvise`: a short turn (up to 40 words) about the text was spoken. |
 | `follow_player` | none | The CHIM Follow order applied (`CompanionOrders::queuePlanFollow`, up to 4096 units from the player) and held for 12 seconds. It is the player's own Follow: it stays after the plan and saves keep it. An order ended within those 12 seconds fails the step with `follow_not_held` (see below). |
-| `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. An actor other than the player more than 1024 units from the NPC is refused (`target_too_far`): put a `travel` step to their place first. |
+| `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. An actor other than the player more than 1024 units from the NPC is refused (`target_too_far`): put a `travel` step to their place first. An NPC and target on two sides of a load door (one indoors, the other outside or in another building) fail the step at once with `target_other_cell`: put a `travel` step to the target's place first. |
 | `give` | `actor_name`, and `item` + `count` or `note {title, body}` | The NPC walked to within 350 units, then the recipient holds the item or the named note. Same 1024-unit limit as `approach`. |
 
 `approach` and `give` do not replace an order the player (or a reply) gave the NPC: while it holds Wait, Sit,
@@ -79,7 +79,9 @@ refusal ends the whole plan whatever `on_fail` says.
 - `follow_player`, `approach` and `give` use `npc_plan.step.apply/status/release` (notify-server allows them
   for the newest game only, and the answer must repeat the load and token).
 - An `approach` or `give` walk uses a plan-owned CHIM order package: Follow toward the player, Follow Actor toward
-  an actor within 1024 units. The package stands a seated NPC up with its animation and walks it over. On the rig,
+  an actor within 1024 units. The package stands a seated NPC up with its animation and walks it over. On the rig a
+  seated NPC kept its seat under that order, so an NPC still seated 6 seconds into the walk also gets the game's
+  own get-up package (`npc_plan_get_up`), asked for again every 3 seconds, on either walk route. On the rig,
   `KeepOffsetFromActor` and `PathToReference` did not move an NPC held by its own package. An actor farther
   away is refused at apply with `target_too_far` (a 2000-3500 unit `PlanApproach` walk never arrived on the rig).
   A walk whose order could not be queued or was not in effect 6 seconds after it was first queued, is walked by
@@ -94,6 +96,8 @@ refusal ends the whole plan whatever `on_fail` says.
   codebase.
 - `say` is pushed under the plugin id `chim-npc-plan`; no plugin is installed with that id.
 - Nothing is simulated for an NPC the game does not have loaded. A step that cannot finish runs into its timeout.
+  The exception is an `approach` or `give` whose NPC and target are on two sides of a load door: the game fails it
+  at once with `target_other_cell` (no plan walk crosses a door), so `on_fail` decides without waiting.
 
 ## Saves and loads
 
@@ -291,6 +295,21 @@ Why new tables: `core_npc_plan` rows are runs with progress, one playthrough eac
 the one-active-plan index, schedule claims) treats a row as something running. A saved script is a global definition
 with no progress, and a trigger is a per-playthrough listener with its own cursor or watch; keeping either there would
 put non-running rows in all of those queries.
+
+### Automations page
+
+Control Panel → Automations (`ui/assets/automations.js`, `GET/POST /api/v1/automations`) shows the player what the
+assistant and plugins set up in the active playthrough, in three views:
+
+- **Running now**: active plans and scripts (`NpcPlanStore::active`), with the NPC, the current step or what each thread
+  does, when it started and who started it (the assistant, or a trigger's owner). Stop calls `NpcPlans::cancel` or
+  `NpcScripts::cancel`.
+- **Triggers**: every trigger (`NpcScriptTriggers::overview`), any event name and its filter shown as they are stored.
+  Switch off and on use `NpcScriptTriggers::switchTo`: off keeps the row, of the assistant or a plugin; on starts it
+  again from now within the caps. Remove (assistant triggers only) is `npc_trigger_remove`.
+- **Saved scripts**: `NpcScriptLibrary::list`, with the program read-only. Delete is offered for the assistant's own.
+
+Changes need a page of this server (`X-Chim-Request: automations`); nothing is limited to one machine.
 
 ## Not built
 

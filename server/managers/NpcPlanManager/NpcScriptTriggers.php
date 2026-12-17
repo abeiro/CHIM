@@ -969,6 +969,80 @@ final class NpcScriptTriggers
     }
 
     /**
+     * Every trigger of a playthrough for the Automations page, active ones first: the list() fields plus the owner's
+     * entry key, the game time it last fired and when it was made. A disabled plugin's are left out.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function overview(string $playthroughId): array
+    {
+        return array_map(static fn (array $row): array => [
+            'trigger_id' => $row['trigger_id'], 'event' => $row['event'], 'filter' => array_diff_key(json_decode((string) $row['filter'], true) ?? [], ['condition' => true]),
+            'script' => $row['name'], 'args' => json_decode((string) $row['args'], true), 'once' => (bool) $row['once'],
+            'cooldown_minutes' => (int) $row['cooldown_minutes'], 'status' => $row['status'], 'fired' => (int) $row['fired'],
+            'last_fired_gamets' => $row['last_fired_gamets'] === null ? null : (int) $row['last_fired_gamets'], 'last_result' => $row['last_result'],
+            'plugin' => $row['plugin_id'], 'plugin_key' => $row['plugin_key'], 'created_at' => $row['created_at'],
+        ], $this->connection->fetchAllAssociative(
+            'SELECT t.*, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) WHERE t.playthrough_id = ? AND NOT t.plugin_hidden '
+            . "ORDER BY t.status = 'active' DESC, t.created_at LIMIT 200",
+            [$playthroughId]
+        ));
+    }
+
+    /**
+     * Switches a trigger of the active playthrough off or on (the Automations page). Off keeps the row, of the
+     * assistant or a plugin, and lets its watch go. On starts it again from now within add()'s caps: an event cursor
+     * moves to the newest event and any other state is dropped, so nothing that happened while it was off fires it.
+     *
+     * @return array{trigger_id: string, status: string}
+     */
+    public function switchTo(mixed $triggerId, bool $on): array
+    {
+        $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('No playthrough is active.');
+        if (!is_string($triggerId) || preg_match('/\A[0-9a-f-]{36}\z/i', trim($triggerId)) !== 1) {
+            throw new InvalidArgumentException('trigger_id must be an id from npc_trigger_list.');
+        }
+        $id = strtolower(trim($triggerId));
+        if (!$on) {
+            $state = $this->connection->fetchOne("UPDATE core_npc_script_trigger SET status = 'off', last_result = 'switched off by the player', updated_at = now() "
+                . "WHERE trigger_id = ? AND playthrough_id = ? AND status <> 'off' AND NOT plugin_hidden RETURNING state", [$id, $playthrough]);
+            if ($state !== false) {
+                $this->releaseWatch(json_decode((string) $state, true) + ['playthrough_id' => $playthrough]);
+            }
+        } else {
+            $this->connection->transactional(function () use ($id, $playthrough): void {
+                $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
+                $row = $this->connection->fetchAssociative("SELECT event, state FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? AND status <> 'active' "
+                    . 'AND NOT plugin_hidden', [$id, $playthrough]);
+                if ($row === false) {
+                    return;
+                }
+                if ($this->countActive($playthrough) >= self::MAX_ACTIVE) {
+                    throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE . ' triggers are active. Switch one off first.');
+                }
+                if (in_array($row['event'], self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
+                    "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND event IN ('combat_start', 'combat_end', 'sees')",
+                    [$playthrough]
+                ) >= self::MAX_WATCHED) {
+                    throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . ' combat or sees triggers are active; each keeps a game watch busy. Switch one off first.');
+                }
+                $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
+                $state = isset(json_decode((string) $row['state'], true)['cursor']) ? ['cursor' => $newest, 'floor' => $newest, 'seen' => []] : [];
+                $this->connection->executeStatement("UPDATE core_npc_script_trigger SET status = 'active', state = ?, last_result = 'switched on by the player', "
+                    . 'updated_at = now() WHERE trigger_id = ?', [self::json((object) $state), $id]);
+            });
+            (new WorkerWake())->signal(NpcPlanWorker::NAME);
+        }
+        $status = $this->connection->fetchOne('SELECT status FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? AND NOT plugin_hidden', [$id, $playthrough]);
+        if ($status === false) {
+            throw new InvalidArgumentException('This playthrough has no trigger with that id.');
+        }
+        Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_switched trigger={$id} status={$status}");
+
+        return ['trigger_id' => $id, 'status' => (string) $status];
+    }
+
+    /**
      * A one-call condition as the game evaluates it.
      *
      * @param array<string, string> $self
