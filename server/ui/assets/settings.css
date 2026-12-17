@@ -937,7 +937,7 @@ body .chim-settings button.setting-action[data-favorite][aria-pressed="true"] { 
 
 /* Global page: the sections of a merged category (settings.js groupSections) hold their cards as subheadings. */
 [data-settings-page="globals"] .settings-section { margin: 0 0 14px; padding: 10px 14px 12px; border: 1px solid #404040; border-radius: 10px; background: rgba(35, 35, 35, 0.92); scroll-margin-top: 64px; }
-[data-settings-page="globals"] .settings-panel > section.settings-group { scroll-margin-top: 64px; }
+[data-settings-page="globals"] .settings-panel :is(section.settings-group, section.cx-list) { scroll-margin-top: 64px; }
 [data-settings-page="globals"] .settings-section-title { margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(242, 124, 17, 0.2); color: rgb(242, 124, 17); font-family: 'MagicCards', Georgia, serif; font-size: 1.18em; font-weight: 600; word-spacing: 7px; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); }
 [data-settings-page="globals"] .settings-section-title:focus { outline: none; }
 [data-settings-page="globals"] .settings-section > section.settings-group.in-section { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
@@ -975,3 +975,6 @@ body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto;
     [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) .setting-row.provider-card[data-key]:not(.is-wide):not(.is-section-list) .setting-value { flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; }
     [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) .setting-row.provider-card[data-key]:not(.is-wide):not(.is-section-list) .setting-value > * { min-width: 0; max-width: 100%; }
 }
+
+/* Reset to default shows only when the row differs from its default; the space stays so rows do not shift. */
+[data-settings-page="globals"] .setting-row button.setting-action[data-reset]:disabled { visibility: hidden; }

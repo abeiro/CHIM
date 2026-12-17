@@ -16,7 +16,7 @@
  * Every model route is placed here. A route a server places in another category keeps its row there, and this view
  * shows a mirror whose Choose button stages a draft in the owner's row. The Player voice is only summarised here.
  *
- * Other connectors is one section: speech input, NPC voice (with the Player voice summary) and NPC vision. The
+ * Voice, vision and music is one section: speech input, NPC voice (with the Player voice summary), NPC vision and bard music. The
  * pronunciation rows follow under their own Voice heading.
  *
  * The typed picker writes the chosen connector ID into the row's own control and fires its input and change events;
@@ -50,6 +50,7 @@ window.ChimSettingsConnectors = (() => {
     const RELATIONSHIP = 'relationship.evaluation.connector_id', STT = 'stt.connector_id', NPC_TTS = 'tts.npc_connector_id';
     const VISION = 'vision.connector_id', MUSIC = 'music.connector_id', DYNAMIC = 'dynamic-biography', ACTION_FALLBACK = 'llm.action_fallback_connector_id';
     const CHAT_FALLBACK = 'llm.dialogue_fallback_connector_id', FIRST_TEXT = 'llm.dialogue_first_text_seconds';
+    const TURN = 'conversations.connector_id', DIARY = 'diary.connector_id';
     // [type, short name, fallback steps (each read for its own value only, in order), what applies when none is set].
     // The steps follow the runtime readers (ConfigManager::resolveTaskConnector, EntityEditor's task summaries), minus the
     // legacy fallback connectors, which this view never names.
@@ -74,6 +75,8 @@ window.ChimSettingsConnectors = (() => {
         [LORE]:route('llm','Lore topic routing',[DECISIONS],'Not selected: built-in matching only',{jev:true}),
         [RELATIONSHIP]:route('llm','Relationship evaluation',[],'Not selected'),
         [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS],'Off',{jev:true}),
+        [TURN]:route('llm','Conversation listener',[DECISIONS],'Not selected',{jev:true}),
+        [DIARY]:route('llm','Diaries',[LARGE],'Not selected'),
         [MUSIC]:route('music','Music',[],'Off (built-in default)'),
         [STT]:route('stt','Speech input',[],'Off (built-in default)'),
         [NPC_TTS]:route('tts','NPC voice',[],'Not selected',{profile:true}),
@@ -85,7 +88,7 @@ window.ChimSettingsConnectors = (() => {
     const ICONS = {
         [DIRECTOR]:'🎬',[SMALL]:'🪶',[LARGE]:'🏋️',[DECISIONS]:'⚖️',[ACTION_FALLBACK]:'🛟','llm.action_fallback_always':'🔁',[CHAT_FALLBACK]:'🛟',[FIRST_TEXT]:'⏳',
         [RESPEECH]:'🦜',[AUTO_CHAT]:'✒️',[MIDDLE]:'🧠',[BIO]:'📜',[DYNAMIC]:'✍️',[BGL]:'⏱️',[QUEST_CREATION]:'🗺️',
-        [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',
+        [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',[TURN]:'👂',[DIARY]:'📙',
         [STT]:'🎙️',[MUSIC]:'🎵',[NPC_TTS]:'🔊',[VISION]:'👁️','llm.conversation_mode':'💬','dialogue.connector.rotate':'🎲','player-voice':'🗣️','event-summaries':'📝',
     };
     // Picker: the modality beside the type badge; local artwork for known services, initials for unknown drivers.
@@ -173,14 +176,14 @@ window.ChimSettingsConnectors = (() => {
         const small = anchor('cx-h-small') + (has(SMALL) ? take(SMALL) : notOffered(SMALL,'Small default'))
             + overrides('small-overrides','Small default',take(RESPEECH) + take(AUTO_CHAT));
         const large = anchor('cx-h-large') + (has(LARGE) ? take(LARGE) : notOffered(LARGE,'Large default'))
-            + overrides('large-overrides','Large default',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL)
+            + overrides('large-overrides','Large default',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL) + placed(DIARY)
                 + legacyAnchor('Quest-creation') + take(QUEST_CREATION)
                 + (memoryRows || '').replace('<div class="provider-head provider-title">','$&' + iconHtml('event-summaries')));
         // Global JEV-only. Scene classification and Quest Engine use Dialogue actions when empty; the others do not.
         const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take(ACTION_FALLBACK) + take('llm.action_fallback_always')
             + overrides('decision-overrides','Dialogue actions',take('decisions.enabled') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
                 + legacyAnchor('Scene-classification') + take('scene.classifier.enabled') + take(SCENE)
-                + legacyAnchor('Voice-targeting') + take(TARGET) + placed(LORE)
+                + legacyAnchor('Voice-targeting') + take(TARGET) + placed(TURN) + placed(LORE)
                 + legacyAnchor('Quest-Engine') + take(QUEST_ENGINE)
                 + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP));
         // Old #cx-h-fallback links land at the end of Background; the legacy fallback rows are gone.
@@ -198,7 +201,7 @@ window.ChimSettingsConnectors = (() => {
         // Keep playback preferences with the existing voice controls.
         const voiceRows = take('tts.filler_voices') + take('tts.pronunciation.rules') + take('tts.pronunciation.defaults');
         const voice = rowsIn(voiceRows) ? section('cx-h-voice','Voice',voiceRows) : '';
-        const other = section('cx-h-other','Other connectors',group('stt',stt) + group('tts',tts) + group('itt',itt) + group('music',take(MUSIC))) + manage('stt','tts','itt','music') + voice;
+        const other = section('cx-h-other','Voice, vision and music',group('stt',stt) + group('tts',tts) + group('itt',itt) + group('music',take(MUSIC))) + manage('stt','tts','itt','music') + voice;
 
         return `<div class="cx-root" data-cx-root>${group('llm',llm + manage('llm'),'cx-panel')}${other}
             <p class="cx-live" data-cx-live role="status" aria-live="polite"></p></div>`;
