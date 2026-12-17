@@ -121,7 +121,8 @@ Methods take `self`; global functions do not. Every argument is required.
 Two NPCs of the same faction may refuse to fight. `StartCombat` both ways is usually enough; `SetRelationshipRank`
 to -4 makes them real enemies who fight to the death (seen in game), so only use it for a real fight. For a brawl,
 make both fighters essential first (`ActorBase.SetEssential`) and set it back afterwards, and check `IsBleedingOut`
-or `IsDead`. Skyrim restores health when combat ends, so read health before `StopCombat`. Guards may join a brawl.
+or `IsDead`. Skyrim restores health when combat ends, so read health before `StopCombat`. Heal both and wait until
+neither is bleeding out before setting essential back, or the loser dies (seen in game). Guards may join a brawl.
 
 # examples
 
@@ -147,6 +148,11 @@ A brawl that nobody dies in, stopped when one fighter is nearly beaten, and won 
   {"type": "papyrus", "script": "Actor", "function": "GetActorValuePercentage", "self": {"actor": "Hulda"}, "args": ["Health"], "into": "hulda_hp"},
   {"type": "papyrus", "script": "Actor", "function": "StopCombat", "self": {"actor": "Sinmir"}},
   {"type": "papyrus", "script": "Actor", "function": "StopCombat", "self": {"actor": "Hulda"}},
+  {"type": "papyrus", "script": "Actor", "function": "RestoreActorValue", "self": {"actor": "Sinmir"}, "args": ["Health", 1000.0]},
+  {"type": "papyrus", "script": "Actor", "function": "RestoreActorValue", "self": {"actor": "Hulda"}, "args": ["Health", 1000.0]},
+  {"type": "wait_until", "timeout_s": 30, "cond": {"all": [
+    {"not": {"left": {"call": {"script": "Actor", "function": "IsBleedingOut", "self": {"actor": "Sinmir"}}}}},
+    {"not": {"left": {"call": {"script": "Actor", "function": "IsBleedingOut", "self": {"actor": "Hulda"}}}}}]}},
   {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "sinmir_base"}, "args": [false]},
   {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "hulda_base"}, "args": [false]},
   {"type": "if", "cond": {"left": {"var": "hulda_hp"}, "op": ">", "right": {"var": "sinmir_hp"}},
