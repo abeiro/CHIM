@@ -324,6 +324,60 @@ final class NarratorAuthoredDAO
     }
 
     /**
+     * Returns the rows a plugin added ("content.narrators"), by narrator id: the plugin and whether the row is retired
+     * only because that plugin is disabled or no longer ships it.
+     *
+     * @return array<string, array{plugin_id: string, plugin_hidden: bool}>
+     */
+    public function pluginMarkers(): array
+    {
+        $markers = [];
+        foreach ($this->db->fetchAllAssociative(
+            'SELECT narrator_id, plugin_id, CASE WHEN plugin_hidden THEN 1 ELSE 0 END AS plugin_hidden '
+            . 'FROM core_narrator_authored WHERE playthrough_id = ? AND plugin_id IS NOT NULL',
+            [$this->playthrough]
+        ) as $row) {
+            $markers[(string) $row['narrator_id']] = ['plugin_id' => (string) $row['plugin_id'], 'plugin_hidden' => (int) $row['plugin_hidden'] === 1];
+        }
+
+        return $markers;
+    }
+
+    /** Sets the plugin that owns a row (null: none) and whether its plugin is what hides it. */
+    public function markPlugin(string $narrator, ?string $pluginId, bool $hidden): void
+    {
+        $this->db->executeStatement(
+            'UPDATE core_narrator_authored SET plugin_id = ?, plugin_hidden = ? WHERE playthrough_id = ? AND narrator_id = ?',
+            [$pluginId, $hidden, $this->playthrough, $narrator],
+            [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ParameterType::BOOLEAN]
+        );
+    }
+
+    /**
+     * Lists the playthroughs that hold a row this plugin added.
+     *
+     * @return list<string>
+     */
+    public static function pluginPlaythroughs(Connection $db, string $pluginId): array
+    {
+        return array_map('strval', $db->fetchFirstColumn(
+            'SELECT DISTINCT playthrough_id FROM core_narrator_authored WHERE plugin_id = ?',
+            [$pluginId]
+        ));
+    }
+
+    /** The id of the ordinary profile with this name (the lowest id when several share it), or null. */
+    public static function profileIdNamed(Connection $db, string $label): ?int
+    {
+        $id = $db->fetchOne(
+            'SELECT id FROM core_profiles WHERE label = ? AND settings_role IS NULL ORDER BY id LIMIT 1',
+            [$label]
+        );
+
+        return $id === false ? null : (int) $id;
+    }
+
+    /**
      * Returns how many authored narrators this playthrough already has, retired ones left out.
      */
     public function count(): int

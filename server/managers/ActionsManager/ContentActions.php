@@ -151,14 +151,18 @@ final class ContentActions
     /**
      * Returns the prompt rows of the content actions that are enabled, with the user's text.
      *
-     * Who is offered each one, when and where is decided afterwards by ActionEligibility, with the other rows.
+     * With $rechat only the actions that opt in to Rechat follow-ups (on_rechat) are returned. Who is offered each
+     * one, when and where is decided afterwards by ActionEligibility, with the other rows.
      *
      * @return list<array{name: string, description: string, summary: string, arguments: array<string, string>}>
      */
-    public static function offeredRows(): array
+    public static function offeredRows(bool $rechat = false): array
     {
         $rows = [];
         foreach (self::all() as $action) {
+            if ($rechat && ($action['on_rechat'] ?? false) !== true) {
+                continue;
+            }
             $effective = ActionMetadata::effective($action['owner'], $action['id']);
             if ($effective === null || $effective['blocked']) {
                 continue;

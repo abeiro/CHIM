@@ -114,7 +114,7 @@ final class ActionEligibility
 
     /**
      * The policy fields of a plugin content action: the name lists, the context rules and a generic cooldown. A content
-     * action is offered on ordinary lines only, never on Rechat turns, so it has no rechat rule.
+     * action is offered on ordinary lines, and on Rechat turns only when it sets on_rechat, so it has no rechat rule.
      */
     public const CONTENT_FIELDS = [
         'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', 'available_to', 'require_state', 'forbid_state',

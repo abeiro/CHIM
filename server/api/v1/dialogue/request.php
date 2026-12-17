@@ -4839,8 +4839,20 @@ function processDialogue(
                 && $config->isOn('bard.autonomous') && CompanionOrders::rechatActionsPermitted($npcId)))
             && PerformSongAction::allowed($config, $npcId, $bardRole);
         $rechatSong = $offersSong && $rechat !== null;
-        $offersRechatAction = $offersRechatSleep || $offersRechatToast || $rechatSong;
+        // Plugin content actions that opt in with on_rechat join a Rechat follow-up to the same resolved NPC. Their own
+        // switch, rules and cooldown still decide below, as on an ordinary line.
+        $rechatContentNames = [];
+        if ($rechat !== null && $listener !== null && $listener->isResolved() && $npcId !== null && $pluginTurn === null
+            && ($input['type'] ?? null) === 'dialogue.rechat' && $listener->rid === listenerRid($input)
+            && CompanionOrders::rechatActionsPermitted($npcId)) {
+            $rechatContentNames = array_column(ContentActions::offeredRows(true), 'name');
+        }
+        $offersRechatAction = $offersRechatSleep || $offersRechatToast || $rechatSong || $rechatContentNames !== [];
         $rechatActionNames = [];
+        if ($rechatContentNames !== []) {
+            $rechatActionMode = 'intent';
+            array_push($rechatActionNames, ...$rechatContentNames);
+        }
         if ($rechatSong) {
             $rechatActionMode = 'intent';
             $rechatActionNames[] = PerformSongAction::ACTION;
@@ -5174,6 +5186,7 @@ function processDialogue(
                 rechatSleepAction: $offersRechatSleep ? $rechatActionMode : null,
                 rechatSong: $rechatSong,
                 rechatToastAction: $offersRechatToast ? $rechatActionMode : null,
+                rechatContentActions: $rechatContentNames !== [],
                 oghmaRequestId: $request->requestId
             );
             $prompt = $rendered['messages'];
@@ -7122,7 +7135,7 @@ function processDialogue(
                     CompanionOrders::SLEEP_ACTION => !CompanionOrders::sleepReplyHasArguments($resolved),
                     PerformSongAction::ACTION => $rechatSong,
                     ToastAction::ACTION => !ToastAction::replyHasArguments($resolved),
-                    default => false,
+                    default => in_array($resolvedAction, $rechatContentNames, true),
                 };
                 if ($valid && in_array($resolvedAction, $rechatActionNames, true)) {
                     $modelData['action'] = $resolvedAction;
@@ -7141,7 +7154,8 @@ function processDialogue(
             $replyData['action'] = '';
         } elseif ($rechat !== null && !in_array($replyData['action'] ?? null, $rechatActionNames, true)) {
             $replyData['action'] = '';
-        } elseif ($rechat === null && $replyData['action'] !== '' && ActionRegistry::find($replyData['action']) === null
+        } elseif (($rechat === null || in_array($replyData['action'], $rechatContentNames, true))
+            && $replyData['action'] !== '' && ActionRegistry::find($replyData['action']) === null
             && !($offersTakeHeldItem && $replyData['action'] === TakeHeldItemAction::ACTION)) {
             if (replyCancelledCheck($messages, $request, $input, $messageIds)(true)) {
                 $replyData['action'] = '';
@@ -9643,6 +9657,7 @@ function buildPromptMessages(
     ?string $rechatSleepAction = null,
     ?string $rechatToastAction = null,
     bool $rechatSong = false,
+    bool $rechatContentActions = false,
     ?string $oghmaRequestId = null,
     bool $guardActionsOnly = false,
     array $nearbyFactions = [],
@@ -10022,6 +10037,15 @@ function buildPromptMessages(
         }
         if ($rechatSong) {
             array_push($offeredRows, ...PerformSongAction::actions());
+        }
+        if ($rechatContentActions) {
+            // Plugin content actions with on_rechat; the rules and cooldowns below still apply to them.
+            $offeredNames = array_column($offeredRows, 'name');
+            foreach (ContentActions::offeredRows(true) as $contentRow) {
+                if (!in_array($contentRow['name'], $offeredNames, true)) {
+                    $offeredRows[] = $contentRow;
+                }
+            }
         }
     }
     // The user's switch and text for each built-in that does not read its own metadata, then the saved per-NPC,

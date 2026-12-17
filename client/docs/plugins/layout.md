@@ -328,3 +328,25 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
    "appends": [{"topic": "my_mod_temple", "basic_text": "{{player}} cleansed the temple of its undead."}]}
 ]}
 ```
+
+- **`narrators`:** private narrators the player can choose in CHIM chat (plugin API 2.1),
+  `{"narrators": [{"id", "name", "personality", "background", "style", "voice", "profile"}]}`, at most 8.
+  - `id` is 1 to 41 lowercase letters, digits or `_`, unique in the file. `name` is required. The
+    other fields are optional texts with the Narrators page limits (name 120, personality 4,000,
+    background 8,000, style 4,000, voice 256 characters). `profile` is a profile name; an unknown name
+    uses the server's default profile.
+  - Each narrator is added to a playthrough the next time one of its saves loads, if it has room for
+    another narrator (32 at most). It shows on the Narrators page and in CHIM chat like the player's
+    own. The player can select it, edit it or retire it. Their edits stay: a new plugin version never
+    changes a narrator already added.
+  - Disabling the plugin, or removing a narrator from the file, retires it at the next load. Enabling
+    the plugin again brings it back, unless the player retired it.
+  - Uninstalling with **Delete data** retires them for good; older saves keep them, as with any
+    retired narrator.
+
+```json
+{"narrators": [
+  {"id": "temple_spirit", "name": "The Temple Spirit", "personality": "Calm and ancient.",
+   "background": "A spirit bound to the temple of my mod.", "style": "Short, solemn sentences.", "voice": ""}
+]}
+```

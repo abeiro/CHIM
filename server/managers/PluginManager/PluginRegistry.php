@@ -160,6 +160,8 @@ final class PluginRegistry
                 'world_rules' => self::readWorldRules($manifest),
                 // The data-only actions of "content.actions", checked and read once here as well.
                 'content_actions' => self::readContentActions($manifest),
+                // API 2.1: the private narrators of "content.narrators", read once here as well.
+                'narrators' => self::readNarrators($manifest),
             ];
         }
 
@@ -249,6 +251,39 @@ final class PluginRegistry
         $problems = [];
 
         return ContentActionFile::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['actions'], '"content.actions"', $manifest->id, $problems);
+    }
+
+    /**
+     * Reads the plugin's "content.narrators" file, already checked when its manifest was read; none without one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function readNarrators(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['narrators'])) {
+            return [];
+        }
+        $problems = [];
+
+        return PluginNarrators::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['narrators'], '"content.narrators"', $problems);
+    }
+
+    /**
+     * Returns the private narrators every enabled plugin ships, by plugin id, in load order. A registry compiled
+     * before plugins could ship narrators has none.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function narrators(): array
+    {
+        $narrators = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (($plugin['narrators'] ?? []) !== []) {
+                $narrators[(string) $id] = $plugin['narrators'];
+            }
+        }
+
+        return $narrators;
     }
 
     /**

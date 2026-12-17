@@ -783,6 +783,20 @@ final class MemoryDAO
     }
 
     /**
+     * Deletes one memory a plugin added (source_type $sourceType and its plugin_id), and tells whether it was there.
+     *
+     * Any other memory, including one another plugin added, is left alone and the answer is false. A memory that
+     * reinforced it keeps its own row; its link becomes null (ON DELETE SET NULL).
+     */
+    public static function deletePluginMemory(int $memoryId, string $sourceType, string $pluginId): bool
+    {
+        return self::getInstance()->connection()->executeStatement(
+            'DELETE FROM core_memory WHERE id = :id AND source_type = :source AND plugin_id = :plugin',
+            ['id' => $memoryId, 'source' => $sourceType, 'plugin' => $pluginId]
+        ) === 1;
+    }
+
+    /**
      * Tells whether a carried recall of this memory may be shown to this NPC in this playthrough.
      *
      * A missing row keeps the old payload while the bank is off, and is dropped

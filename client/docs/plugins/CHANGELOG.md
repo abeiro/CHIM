@@ -3,6 +3,21 @@
 The plugin API version is chim's `PluginApi::VERSION`, which `plugin.json` `"api"` ranges match.
 From 2.0.0 the version changes once per planned release, never per change.
 
+## 2.1.0
+
+Additive: plugins made for 2.0 keep working.
+
+- `content.narrators`: ship up to 8 private narrators, `{"narrators": [{"id", "name", "personality",
+  "background", "style", "voice", "profile"}]}`. Each is added to a playthrough at its next load, and the
+  player can select, edit or retire it. Disabling the plugin retires them until it is enabled again;
+  uninstall with delete-data retires them for good. See [layout.md](layout.md).
+- Content actions: optional `on_rechat: true` also offers the action on Rechat follow-ups, with the same
+  switch, rules and cooldown, run through `OnChimAction` as on a player's line. Default `false`, so
+  existing actions are unchanged. See [actions.md](actions.md).
+- `core()->memories()->remove($memoryId)` deletes a memory your plugin added and returns false for any
+  other memory.
+- Capabilities `content_narrators`, `rechat_content_actions` and `memory_remove`.
+
 ## 2.0.0
 
 The first release of plugin API 2, with game API 2 level 0. It replaces plugin API 1.x ("extensions",
