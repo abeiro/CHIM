@@ -311,16 +311,23 @@ put non-running rows in all of those queries.
 
 ### Automations page
 
-Control Panel → Automations (`ui/assets/automations.js`, `GET/POST /api/v1/automations`) shows the player what the
-assistant and plugins set up in the active playthrough, in three views:
+Settings → Automations (`/ui/configuration?tab=automations`, `ui/templates/automations.twig`,
+`ui/assets/automations.js`, `GET/POST /api/v1/automations`; the old Control Panel link redirects there) shows the
+player what the assistant and plugins set up in the active playthrough, in plain words:
 
-- **Running now**: active plans and scripts (`NpcPlanStore::active`), with the NPC, the current step or what each thread
-  does, when it started and who started it (the assistant, or a trigger's owner). Stop calls `NpcPlans::cancel` or
-  `NpcScripts::cancel`.
-- **Triggers**: every trigger (`NpcScriptTriggers::overview`), any event name and its filter shown as they are stored.
-  Switch off and on use `NpcScriptTriggers::switchTo`: off keeps the row, of the assistant or a plugin; on starts it
-  again from now within the caps. Remove (assistant triggers only) is `npc_trigger_remove`.
-- **Saved scripts**: `NpcScriptLibrary::list`, with the program read-only. Delete is offered for the assistant's own.
+- **Running now**: a strip at the top that refreshes every few seconds while the page is visible. Active plans and
+  scripts (`NpcPlanStore::active`) with their NPCs, the current step as a sentence (a script's `now` lists the node
+  each thread is at), when it started and who started it (the assistant, or a trigger's owner). Stop calls
+  `NpcPlans::cancel` or `NpcScripts::cancel` at once.
+- **Triggers**: every trigger (`NpcScriptTriggers::overview`) as a sentence ("When you enter The Bannered Mare → Tavern
+  toast runs (Hulda)"). `automations.js` words every event type; an unknown one shows its name and filter values. The
+  on/off switch uses `NpcScriptTriggers::switchTo`: off keeps the row, of the assistant or a plugin; on starts it again
+  from now within the caps. Remove (assistant triggers only, after a confirmation) is `npc_trigger_remove`.
+- **Saved scripts**: `NpcScriptLibrary::list` as cards. View steps shows the program as sentences, with the raw JSON
+  on request. Delete is offered for the assistant's own, after a confirmation.
+
+Search and filter chips (All, On, Off, From plugins, Mine) narrow the cards. With nothing set up, the page explains
+automations and offers example requests that it puts into the assistant chat.
 
 Changes need a page of this server (`X-Chim-Request: automations`); nothing is limited to one machine.
 

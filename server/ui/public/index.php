@@ -91,6 +91,7 @@ $app->add(TwigMiddleware::create($app, $twig));
 //   /configuration?tab=xtts                                   /tts-studio (arguments dropped)
 //   /configuration?tab=playthrough|dbmgr                      /?section=control&tab=storage (arguments dropped)
 //   /?section=control&tab=latency                             /?section=control&tab=requests (arguments dropped)
+//   /?section=control&tab=automations                         /configuration?tab=automations (arguments dropped)
 //   /?section=roleplay&tab=eventlog                           /?section=roleplay&tab=events (all kept)
 //   /?section=roleplay&tab=adventure                          /?section=roleplay&tab=events&view=adventure (all kept)
 //   /?section=roleplay&tab=quests                             /configuration?tab=player#active-quests (arguments dropped)
@@ -168,6 +169,11 @@ $legacyRedirect = static function (ServerRequestInterface $request) use ($uiBase
         && ($query['section'] ?? null) === 'control' && $tab === 'latency') {
         return $uiBasePath . '/?section=control&tab=requests';
     }
+    // Automations moved from the Control Panel to Configuration's Settings group; its old view argument means nothing there.
+    if (in_array($path, [$uiBasePath, $uiBasePath . '/'], true)
+        && ($query['section'] ?? null) === 'control' && $tab === 'automations') {
+        return $uiBasePath . '/configuration?tab=automations';
+    }
     if (in_array($path, [$uiBasePath, $uiBasePath . '/'], true)
         && ($query['section'] ?? null) === 'roleplay' && $tab === 'eventlog') {
         $query['tab'] = 'events';
@@ -216,6 +222,7 @@ $configurationPages = [
     'narration' => ['template' => 'narration.twig'],
     'keys' => ['template' => 'keys.twig', 'no_store' => true],
     'serverplugins' => ['template' => 'plugins.twig'],
+    'automations' => ['template' => 'automations.twig'],
     'llm' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'llm-connector', 'title' => 'LLM Connectors', 'description' => 'Configure Language Model connectors for AI dialogue generation']],
     'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-speech connectors for NPC voices']],
     'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connectors', 'description' => 'Speech-to-text connectors for the player\'s microphone']],
