@@ -22,8 +22,8 @@ separately from the main NPC Save; the displayed choices come from the server.
 
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
-(CHIM Home), three menus from `nav.menus` in `ui/nav.php` (**Roleplay**: This save (Home,
-Player, Events and the other pages of one playthrough), then Characters · all saves and Places & Lore · all saves;
+(CHIM Home), three menus from `nav.menus` in `ui/nav.php` (**Roleplay**: Playthrough (Home,
+Player, Events and the other pages of one playthrough), then Characters and Places & Lore;
 **Settings**: Settings (Common, Models, Conversations, Context & Memory, World & Lore, Profiles), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
@@ -52,7 +52,7 @@ prompt catalog and the installed plugins; profiles and NPCs are asked of the
 server while typing. A setting found on the Settings page opens in place through
 its row link (`#setting-global-<key>`), which keeps unsaved drafts; other
 results are links that page's unsaved-changes guard still checks. The legacy Narration position is the Narrators
-page of the Roleplay menu's Characters · all saves section (see Narrators below), a working page. The
+page of the Roleplay menu's Characters section (see Narrators below), a working page. The
 legacy Action Editor position now opens the read-only
 Action Catalog, and the Prompts Manager position opens the Prompts Manager
 (see below).
