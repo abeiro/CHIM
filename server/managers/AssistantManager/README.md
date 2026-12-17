@@ -77,7 +77,7 @@ a cancelled or superseded turn runs nothing. Each command is written to the plug
 The assistant is the only place console commands run: NPC dialogue, Cheat Mode included, is never offered one,
 because Cheat Mode stays inside the roleplay and the console is for things outside it.
 
-Form IDs for console commands come from data the server already stores, through `sql_read`: `core_item_description`
+Form IDs for console commands come from data the server already stores, through `sql_read`: `core_item_description` and `core_item_description_custom`
 (plugin, local `baseid`, item name) joined with `core_game_files` (`formid_prefix` of the current load order) gives
 an item's console ID (`formid_prefix || right(baseid, 6)`, or `right(baseid, 3)` for a light plugin), and
 `core_npc_actor` holds known NPCs in the same local form. Creatures, spells, perks and other base forms have no table;
