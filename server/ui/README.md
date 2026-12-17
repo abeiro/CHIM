@@ -22,8 +22,9 @@ separately from the main NPC Save; the displayed choices come from the server.
 
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
-(CHIM Home), four menus from `nav.menus` in `ui/nav.php` (**Playthrough**;
-**Roleplay**: Characters and Places & Lore; **Settings**: Settings (Common, Models, Conversations, Context & Memory, World & Lore, Profiles), Tools (Prompts Manager, Server Plugins),
+(CHIM Home), three menus from `nav.menus` in `ui/nav.php` (**Roleplay**: This save (Home,
+Player, Events and the other pages of one playthrough), then Characters · all saves and Places & Lore · all saves;
+**Settings**: Settings (Common, Models, Conversations, Context & Memory, World & Lore, Profiles), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
 in the CHIM title face with an icon, and left of the logo the assistant's own
@@ -33,8 +34,8 @@ only. Each menu lists its pages
 with their icons, its sections side by side; one opens at a time and Escape or an
 outside click closes it, and double-clicking a menu title opens its first page
 (`assets/top-nav.js`). Under the bar, a row shows the
-pages of the current page's menu, one box per section
-(`components/chim-nav.twig`). The pages of the Settings menu show one **Settings
+pages of the current page's menu, one box per section; on Roleplay pages it shows
+only the section that holds the page (`components/chim-nav.twig`). The pages of the Settings menu show one **Settings
 bar** there instead (`components/settings-nav.twig`, `assets/settings-shell.css`),
 in the top bar's format: every section of the menu side by side under a small
 heading, the current page underlined in orange, and a Search button at the right
@@ -51,7 +52,7 @@ prompt catalog and the installed plugins; profiles and NPCs are asked of the
 server while typing. A setting found on the Settings page opens in place through
 its row link (`#setting-global-<key>`), which keeps unsaved drafts; other
 results are links that page's unsaved-changes guard still checks. The legacy Narration position is the Narrators
-page of the Roleplay menu's Characters section (see Narrators below), a working page. The
+page of the Roleplay menu's Characters · all saves section (see Narrators below), a working page. The
 legacy Action Editor position now opens the read-only
 Action Catalog, and the Prompts Manager position opens the Prompts Manager
 (see below).

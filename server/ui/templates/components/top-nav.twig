@@ -1,11 +1,11 @@
 {#
   The top bar of both page shells (herika-shell.twig, shell.twig): the logo (CHIM Home), the menus of nav.menus in
-  ui/nav.php in bar order (Playthrough, Roleplay, Settings, Control Panel; titles in the CHIM title face with their icons,
+  ui/nav.php in bar order (Roleplay, Settings, Control Panel; titles in the CHIM title face with their icons,
   a menu of several sections shows them side by side), and left of the logo the assistant's title button (an empty
   slot that distro-assistant.js fills; it stays hidden on pages without the assistant). Each menu is a <details> that lists its pages with their icons; top-nav.js keeps one open at a
   time and closes it on Escape or an outside click. Below 1000px the menus fold into one "Pages" menu of every group.
   The router names the page's tab (nav_current) and its menu (nav_menu); both are marked. The wrapper is the shell's.
-  Roleplay tabs carry the selected playthrough (scope_query), as in the row below. Global Settings categories carry
+  This save tabs carry the selected playthrough (scope_query), as in the row below. Global Settings categories carry
   data-settings-section, so on the Settings page settings.js switches them in place.
 #}
 {% set nav_current = nav_current|default(null) %}
@@ -17,8 +17,8 @@
     <a class="chim-top-brand" href="{{ ui_base_path|e }}/?section=home" title="CHIM Home"><img src="{{ ui_base_path|e }}/assets/DwemerDynamics.png" alt="" class="chim-top-mark"><img src="{{ ui_base_path|e }}/assets/serverlogo.png" alt="CHIM Home"></a>
     <ul class="chim-top-menus">
 {% for menu in nav.menus %}
-{# Menus from the third on open leftwards from their right edge, so wide panels stay on screen. #}
-        <li>{{ top.menu(menu, nav_current, nav_menu, ui_base_path, scope, loop.index > 2 ? 'chim-top-panel-end' : '') }}</li>
+{# Menus from the second on open leftwards from their right edge, so wide panels stay on screen. #}
+        <li>{{ top.menu(menu, nav_current, nav_menu, ui_base_path, scope, loop.index > 1 ? 'chim-top-panel-end' : '') }}</li>
 {% endfor %}
     </ul>
     <details class="chim-top-menu chim-top-all" data-chim-menu>
