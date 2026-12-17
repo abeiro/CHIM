@@ -207,7 +207,8 @@ Context event types the game may send as `plugin.<id>.<name>`.
     "fields": {"deity": {"type": "string", "description": "The god of the shrine."}},
     "roles": ["worshipper"],
     "visible_to_npcs": true,
-    "lifetime_hours": 48
+    "lifetime_hours": 48,
+    "text_template": "{{worshipper}} prayed to {{deity}}."
   }
 }
 ```
@@ -220,6 +221,18 @@ Context event types the game may send as `plugin.<id>.<name>`.
 | `roles` | At most 8 lowercase words, such as `witness`. |
 | `visible_to_npcs` | Default `true`. |
 | `lifetime_hours` | Above 0, at most 744. |
+| `text_template` | Optional, API 2.1. Markdown of at most 500 characters. |
+
+**`text_template`** lets the game send only the fields. When an event comes without `text`, chim writes
+it from the template and stores it as the event's `text`, so the prompt shows it like any other line.
+An event that sends `text` keeps its own. A template may use:
+
+- `{{<field>}}`: a declared field. A boolean is written `true` or `false`; a missing optional field
+  is written as nothing.
+- `{{<role>}}`: the name of the character with that declared role.
+- `{{player}}`: the player's name.
+
+Any other placeholder refuses the manifest. A field cannot share its name with a role or `player`.
 
 chim adds a boolean setting `include_<name>` (on by default) for each type: the user's switch for
 showing it in prompts. Declare it yourself only to change its label; it must stay a boolean.
@@ -298,7 +311,7 @@ chim's own happenings your game half wants to hear about, as mod events (plugin 
 | `memory` | `CHIM_MemoryAdded` | NPC memories were stored |
 | `diary` | `CHIM_DiaryWritten` | A diary entry was written |
 | `relationship` | `CHIM_RelationshipSettled` | The game applied a learned relationship change |
-| `plan` | `CHIM_PlanFinished` | An NPC plan ended |
+| `plan` | `CHIM_PlanFinished` | An NPC plan or NPC script ended |
 
 While at least one enabled plugin lists a name, chim sends its event to the game once per happening,
 for every Papyrus script that registered for it. No PHP is needed, so a game-only plugin can use it.
@@ -311,7 +324,8 @@ The arguments are in [game-api.md](game-api.md#mod-events); it needs game API le
 Data files under `assets/` that chim uses while the plugin is enabled. No PHP needed.
 
 ```json
-"content": {"lore": "assets/lore.json", "bios": "assets/bios.json", "world_rules": "assets/world_rules.json"}
+"content": {"lore": "assets/lore.json", "bios": "assets/bios.json", "world_rules": "assets/world_rules.json",
+            "prompt_fragments": "assets/prompt_fragments.json"}
 ```
 
 Each is a `.json` file under `assets/`, at most 2 MiB.
@@ -342,6 +356,9 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
     card. The user can turn a rule off or replace it with their own version. Disabling the plugin
     removes its rules; appends already made stay.
   - A broken rule refuses the whole manifest, with the reason listed.
+- **`prompt_fragments`:** prompt text without PHP (API 2.1), `{"fragments": [{"id", "anchor", "file",
+  "when"}]}`, at most 8. Each fragment is one Markdown file that dialogue prompts show as its own
+  section. See [Prompt fragments](#prompt-fragments) below.
 
 ```json
 {"rules": [
@@ -350,3 +367,31 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
    "appends": [{"topic": "my_mod_temple", "basic_text": "{{player}} cleansed the temple of its undead."}]}
 ]}
 ```
+
+#### Prompt fragments
+
+```json
+{"fragments": [
+  {"id": "shrine_lore", "anchor": "world", "file": "assets/prompt/shrine_lore.md",
+   "when": {"allow_locations": ["Temple"], "hours_from": 6, "hours_to": 20}}
+]}
+```
+
+| Key | Rule |
+|---|---|
+| `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. |
+| `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
+| `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
+| `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. |
+
+- The text may use `{{npc}}` (the answering NPC), `{{player}}` and `{{location}}`. Any other
+  placeholder refuses the manifest.
+- Fragments go into the prompts of the player's lines, Rechat turns and plugin turns, when their
+  `when` rules pass for the answering NPC on that line.
+- At most 1,200 characters of one plugin's fragments go into one prompt. Fragments are taken in file
+  order; one that would pass the limit is left out.
+- A fragment whose name another plugin section already uses on that line is left out.
+- Each fragment is listed under **Plugins** in the Prompts Manager, so the user can change its wording
+  or reset it to yours. Disabling the plugin removes the fragments and their entries.
+- A broken fragment refuses the whole manifest, with the reason listed.
+

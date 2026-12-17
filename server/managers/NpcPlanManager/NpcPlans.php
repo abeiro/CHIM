@@ -54,7 +54,7 @@ final class NpcPlans
     public function start(mixed $npc, mixed $steps, bool $replace, string $origin): array
     {
         $session = Playthrough::findActiveSession() ?? throw new InvalidArgumentException('No game load is active. A plan runs only while the player is in a loaded game.');
-        [$characterId, $name] = $this->npc($npc);
+        [$characterId, $name] = self::npc($npc);
         $core = new CoreService(NpcPlanRunner::PLUGIN_ID);
         $actors = (int) $this->connection->fetchOne(
             "SELECT count(*) FROM core_npc_actor WHERE character_id = ? AND plugin <> '' AND refid ~ '^00[0-9A-Fa-f]{6}$'", [$characterId]
@@ -69,7 +69,8 @@ final class NpcPlans
         if ($replaced !== null) {
             // The replaced plan lets its game task go before the new plan's first step can take the NPC.
             $this->releaseNow($replaced['plan_id'], $session);
-            CoreEvents::planFinished($session['playthrough_id'], $replaced['plan_id'], $characterId, 'cancelled', 'replaced', $replaced['origin']);
+            CoreEvents::planFinished(['playthrough_id' => $session['playthrough_id'], 'plan_id' => $replaced['plan_id'], 'character_id' => $characterId,
+                'status' => 'cancelled', 'reason' => 'replaced', 'origin' => $replaced['origin']]);
         }
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_created plan={$planId} character={$characterId} steps=" . count($normalized) . " origin={$origin}");
@@ -117,7 +118,7 @@ final class NpcPlans
         $released = $session !== null && $session['playthrough_id'] === $plan['playthrough_id'] && $this->releaseNow($plan['plan_id'], $session);
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_cancelled plan={$plan['plan_id']} released=" . ($released ? 'yes' : 'no'));
-        CoreEvents::planFinished($plan['playthrough_id'], $plan['plan_id'], $plan['character_id'], 'cancelled', 'cancelled', (string) $plan['origin']);
+        CoreEvents::planFinished(['status' => 'cancelled', 'reason' => 'cancelled'] + $plan);
 
         return ['plan_id' => $plan['plan_id'], 'released' => $released];
     }
@@ -150,10 +151,15 @@ final class NpcPlans
     private function find(mixed $planId, mixed $npc): array
     {
         if (is_string($planId) && $planId !== '') {
-            return $this->store->find(strtolower(trim($planId))) ?? throw new InvalidArgumentException('No plan has that plan_id.');
+            $plan = $this->store->find(strtolower(trim($planId))) ?? throw new InvalidArgumentException('No plan has that plan_id.');
+            if (($plan['kind'] ?? 'plan') === NpcPlanStore::SCRIPT) {
+                throw new InvalidArgumentException('That id is an NPC script; use npc_script_status or npc_script_cancel.');
+            }
+
+            return $plan;
         }
         $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('No playthrough is active.');
-        [$characterId, $name] = $this->npc($npc);
+        [$characterId, $name] = self::npc($npc);
 
         return $this->store->findLatest($playthrough, $characterId) ?? throw new InvalidArgumentException("{$name} has no plan in this playthrough.");
     }
@@ -163,7 +169,7 @@ final class NpcPlans
      *
      * @return array{0: int, 1: string}
      */
-    private function npc(mixed $npc): array
+    public static function npc(mixed $npc): array
     {
         if (is_int($npc) || (is_string($npc) && ctype_digit($npc))) {
             $found = Npc::findByCharacterId((int) $npc);

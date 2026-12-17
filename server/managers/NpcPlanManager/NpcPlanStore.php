@@ -1,12 +1,16 @@
 <?php
 
 /**
- * Reads and writes NPC plans (core_npc_plan).
+ * Reads and writes NPC plans and NPC scripts (core_npc_plan).
  *
  * A plan is one row: its NPC, status, cursor (the step running now), the steps with their progress, the load
  * session it last ran in, the game time it was made, and "release", the game task a step still holds and that
  * must be let go. An active plan per NPC and playthrough is unique; creating a second one is refused unless the
  * caller asks to replace it.
+ *
+ * A script (kind 'script') has no single NPC: it keeps its program, threads, variables and checkpoints, the NPCs it
+ * claims (actors) and the instructions it ran. Its "release" is set when it ends ({kind: script_end}) so the worker
+ * lets its game tasks go and tidies up after it. See NpcScriptInterpreter.
  */
 declare(strict_types=1);
 
@@ -20,6 +24,9 @@ final class NpcPlanStore
 {
     public const ACTIVE = 'active';
     public const FINAL_STATES = ['completed', 'failed', 'cancelled', 'rewound'];
+    public const SCRIPT = 'script';
+    // Active scripts one playthrough may run at once.
+    public const MAX_ACTIVE_SCRIPTS = 5;
 
     /** Uses the application connection. */
     public function __construct(private readonly Connection $connection)
@@ -87,7 +94,7 @@ final class NpcPlanStore
     public function findLatest(string $playthroughId, int $characterId): ?array
     {
         $row = $this->connection->fetchAssociative(
-            "SELECT * FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? ORDER BY status = 'active' DESC, created_at DESC LIMIT 1",
+            "SELECT * FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? AND kind = 'plan' ORDER BY status = 'active' DESC, created_at DESC LIMIT 1",
             [$playthroughId, $characterId]
         );
 
@@ -155,6 +162,97 @@ final class NpcPlanStore
     }
 
     /**
+     * Stores a new active script and returns its id. A script named like an active one of the playthrough replaces it
+     * when $replace (the old one ends cancelled, and the worker lets its game tasks go), otherwise it is refused, as is
+     * a sixth active script.
+     *
+     * @param array<string, mixed> $program
+     * @param list<int> $actors
+     * @throws InvalidArgumentException When the name is taken or too many scripts run.
+     */
+    public function createScript(string $playthroughId, ?string $name, array $program, array $threads, array $vars, array $checkpoints, array $actors,
+        int $gamets, string $origin, bool $replace): string
+    {
+        return $this->connection->transactional(function () use ($playthroughId, $name, $program, $threads, $vars, $checkpoints, $actors, $gamets, $origin, $replace): string {
+            // The playthrough row is locked so two scripts started at once cannot both pass the count.
+            $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthroughId]);
+            if ($name !== null) {
+                $same = $this->connection->fetchOne(
+                    "SELECT plan_id FROM core_npc_plan WHERE playthrough_id = ? AND kind = 'script' AND status = 'active' AND name = ?",
+                    [$playthroughId, $name]
+                );
+                if ($same !== false && !$replace) {
+                    throw new InvalidArgumentException("A script named \"{$name}\" is already running ({$same}). Cancel it, or run with replace true.");
+                }
+                if ($same !== false) {
+                    $this->finishScript((string) $same, 'cancelled', 'replaced');
+                }
+            }
+            $active = (int) $this->connection->fetchOne(
+                "SELECT count(*) FROM core_npc_plan WHERE playthrough_id = ? AND kind = 'script' AND status = 'active'", [$playthroughId]
+            );
+            if ($active >= self::MAX_ACTIVE_SCRIPTS) {
+                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE_SCRIPTS . ' scripts are running. Cancel one first (npc_script_status lists them).');
+            }
+            $scriptId = self::uuid();
+            $this->connection->executeStatement(
+                'INSERT INTO core_npc_plan (plan_id, playthrough_id, character_id, kind, name, status, cursor, steps, program, threads, vars, '
+                . "checkpoints, actors, created_gamets, origin) VALUES (?, ?, NULL, 'script', ?, 'active', 0, '[]', ?, ?, ?, ?, ?::bigint[], ?, ?)",
+                [$scriptId, $playthroughId, $name, self::json($program), self::json($threads), self::json((object) $vars), self::json($checkpoints),
+                    '{' . implode(',', array_map('intval', $actors)) . '}', $gamets, $origin]
+            );
+
+            return $scriptId;
+        });
+    }
+
+    /**
+     * Writes a script's progress. Only a row at the same revision is written, so a cancel made meanwhile is never
+     * overwritten. False when it moved.
+     *
+     * @param array<string, mixed> $script
+     */
+    public function saveScript(array $script): bool
+    {
+        return $this->connection->executeStatement(
+            'UPDATE core_npc_plan SET status = ?, threads = ?, vars = ?, checkpoints = ?, executed = ?, session_id = ?, created_gamets = ?, '
+            . 'reason = ?, release = ?, revision = revision + 1, updated_at = now() WHERE plan_id = ? AND revision = ?',
+            [
+                $script['status'], self::json($script['threads']), self::json((object) $script['vars']), self::json($script['checkpoints']),
+                $script['executed'], $script['session_id'], $script['created_gamets'], $script['reason'],
+                $script['release'] === null ? null : self::json($script['release']), $script['plan_id'], $script['revision'],
+            ]
+        ) === 1;
+    }
+
+    /**
+     * Ends an active script with a final status and reason and marks it for the worker's tidy-up (script_end), which
+     * lets its game tasks go in the load it last ran in. False when it was not active.
+     */
+    public function finishScript(string $scriptId, string $status, ?string $reason): bool
+    {
+        return $this->connection->executeStatement(
+            "UPDATE core_npc_plan SET status = ?, reason = ?, release = CASE WHEN session_id IS NULL THEN NULL "
+            . "ELSE jsonb_build_object('kind', 'script_end', 'session_id', session_id) END, revision = revision + 1, updated_at = now() "
+            . "WHERE plan_id = ? AND kind = 'script' AND status = 'active'",
+            [$status, $reason, $scriptId]
+        ) === 1;
+    }
+
+    /**
+     * The scripts of a playthrough, active ones first, then the newest, up to $limit.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function scripts(string $playthroughId, int $limit): array
+    {
+        return array_map(self::decode(...), $this->connection->fetchAllAssociative(
+            "SELECT * FROM core_npc_plan WHERE playthrough_id = ? AND kind = 'script' ORDER BY status = 'active' DESC, created_at DESC LIMIT {$limit}",
+            [$playthroughId]
+        ));
+    }
+
+    /**
      * Decodes the JSON columns of one row.
      *
      * @param array<string, mixed> $row
@@ -165,11 +263,24 @@ final class NpcPlanStore
         $row['steps'] = json_decode((string) $row['steps'], true, 512, JSON_THROW_ON_ERROR);
         $row['release'] = $row['release'] === null ? null : json_decode((string) $row['release'], true, 512, JSON_THROW_ON_ERROR);
         $row['cursor'] = (int) $row['cursor'];
-        $row['character_id'] = (int) $row['character_id'];
+        $row['character_id'] = $row['character_id'] === null ? null : (int) $row['character_id'];
+        if (($row['kind'] ?? 'plan') === self::SCRIPT) {
+            foreach (['program', 'threads', 'vars', 'checkpoints'] as $column) {
+                $row[$column] = json_decode((string) $row[$column], true, 512, JSON_THROW_ON_ERROR);
+            }
+            $row['actors'] = array_map('intval', array_filter(explode(',', trim((string) $row['actors'], '{}')), 'strlen'));
+            $row['executed'] = (int) $row['executed'];
+        }
         $row['created_gamets'] = (int) $row['created_gamets'];
         $row['revision'] = (int) $row['revision'];
 
         return $row;
+    }
+
+    /** JSON for a jsonb column; objects stay objects. */
+    private static function json(mixed $value): string
+    {
+        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
     }
 
     /** A random version 4 UUID. */

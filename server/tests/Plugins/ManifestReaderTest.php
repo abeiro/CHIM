@@ -6,6 +6,7 @@ namespace Chim\Tests\Plugins;
 
 use Chim\Managers\PluginManager\InvalidManifestException;
 use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Managers\PluginManager\PluginPromptFragments;
 use PHPUnit\Framework\TestCase;
 
 final class ManifestReaderTest extends TestCase
@@ -100,6 +101,49 @@ final class ManifestReaderTest extends TestCase
         } finally {
             unlink($directory . '/plugin.json');
             rmdir($directory . '/src');
+            rmdir($directory);
+            rmdir(dirname($directory));
+        }
+    }
+
+    public function testPromptFragmentsAreReadAndCheckedWithTheirRules(): void
+    {
+        // API 2.1: a content-only plugin ships Markdown prompt sections with content action rules as their "when".
+        $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/shrine-blessings';
+        mkdir($directory . '/assets', 0777, true);
+        file_put_contents($directory . '/plugin.json', json_encode(['id' => 'shrine-blessings', 'name' => 'Shrine blessings',
+            'version' => '1.0.0', 'api' => '^2.1', 'content' => ['prompt_fragments' => 'assets/fragments.json']]));
+        file_put_contents($directory . '/assets/shrine.md', "{{npc}} knows the shrines of {{location}}.\n");
+        $fragments = ['fragments' => [['id' => 'shrine_lore', 'anchor' => 'world', 'file' => 'assets/shrine.md',
+            'when' => ['hours_from' => 6, 'hours_to' => 20, 'allow_locations' => ['Temple']]]]];
+
+        try {
+            file_put_contents($directory . '/assets/fragments.json', json_encode($fragments));
+            $manifest = (new ManifestReader())->read($directory);
+            self::assertSame('assets/fragments.json', $manifest->content['prompt_fragments']);
+            $problems = [];
+            self::assertSame([['id' => 'shrine_lore', 'anchor' => 'world', 'text' => '{{npc}} knows the shrines of {{location}}.',
+                'when' => ['allow_locations' => ['Temple'], 'hours_from' => 6, 'hours_to' => 20]]],
+                PluginPromptFragments::read($directory, 'assets/fragments.json', 'x', 'shrine-blessings', $problems));
+            self::assertSame('plugin_shrine_blessings__shrine_lore', PluginPromptFragments::templateId('shrine-blessings', 'shrine_lore'));
+
+            file_put_contents($directory . '/assets/shrine.md', 'For {{guild}}.');
+            $fragments['fragments'][0]['anchor'] = 'history';
+            $fragments['fragments'][0]['when'] = ['cooldown_seconds' => 5];
+            file_put_contents($directory . '/assets/fragments.json', json_encode($fragments));
+            try {
+                (new ManifestReader())->read($directory);
+                self::fail('The manifest should have been refused.');
+            } catch (InvalidManifestException $exception) {
+                $problems = implode("\n", $exception->problems);
+                self::assertStringContainsString('fragment 1: anchor must be one of world', $problems);
+                self::assertStringContainsString('fragment 1: unknown placeholder {{guild}}', $problems);
+                self::assertStringContainsString('fragment 1: when: policy field cooldown_seconds is not editable', $problems);
+            }
+        } finally {
+            array_map('unlink', glob($directory . '/assets/*'));
+            unlink($directory . '/plugin.json');
+            rmdir($directory . '/assets');
             rmdir($directory);
             rmdir(dirname($directory));
         }

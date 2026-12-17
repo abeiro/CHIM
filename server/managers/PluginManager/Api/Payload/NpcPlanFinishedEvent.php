@@ -1,11 +1,12 @@
 <?php
 
 /**
- * Sent with npc.plan.finished (deferred, API 2.1): an NPC plan ended.
+ * Sent with npc.plan.finished (deferred, API 2.1): an NPC plan or NPC script ended.
  *
- * status is completed, failed, cancelled or rewound (a load from before the plan was made). reason is the short
- * code the plan stopped with, such as "replaced", "cancelled" or "timeout", when there is one. origin is who made
- * the plan, for example the assistant.
+ * kind is "plan" (one NPC's steps) or "script" (a saved or assistant script, which has no single NPC, so
+ * characterId is null). status is completed, failed, cancelled or rewound (a load from before the plan was made).
+ * reason is the short code it stopped with, such as "replaced", "cancelled" or "timeout", when there is one.
+ * origin is who made it, for example the assistant.
  */
 declare(strict_types=1);
 
@@ -16,10 +17,17 @@ use InvalidArgumentException;
 
 final class NpcPlanFinishedEvent implements DeferredEvent
 {
+    public const PLAN = 'plan';
+    public const SCRIPT = 'script';
+
+    /**
+     * @param int|null $characterId The plan's NPC; null for a script.
+     */
     public function __construct(
         public readonly string $playthroughId,
         public readonly string $planId,
-        public readonly int $characterId,
+        public readonly string $kind,
+        public readonly ?int $characterId,
         public readonly string $status,
         public readonly ?string $reason,
         public readonly string $origin,
@@ -36,6 +44,7 @@ final class NpcPlanFinishedEvent implements DeferredEvent
         return [
             'playthrough_id' => $this->playthroughId,
             'plan_id' => $this->planId,
+            'kind' => $this->kind,
             'character_id' => $this->characterId,
             'status' => $this->status,
             'reason' => $this->reason,
@@ -54,7 +63,8 @@ final class NpcPlanFinishedEvent implements DeferredEvent
         return new static(
             DeferredData::string($data, 'playthrough_id'),
             DeferredData::string($data, 'plan_id'),
-            DeferredData::int($data, 'character_id'),
+            DeferredData::string($data, 'kind'),
+            DeferredData::nullableInt($data, 'character_id'),
             DeferredData::string($data, 'status'),
             DeferredData::nullableString($data, 'reason'),
             DeferredData::string($data, 'origin'),

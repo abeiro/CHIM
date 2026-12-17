@@ -11,6 +11,7 @@ Each job has one supported way. Start here.
 | Job | The one way |
 |---|---|
 | Add prompt text | `$registrar->promptSection('name', fn (ContextSectionsPayload $turn): array => [...lines], after: 'world')` |
+| Fixed prompt text, no PHP | Manifest `content.prompt_fragments` ([layout.md](layout.md#prompt-fragments)) |
 | Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
@@ -26,7 +27,7 @@ Each job has one supported way. Start here.
 | Data for every playthrough | `$context->globalStore()` |
 | Data that follows saves | `$context->saveStore()`; per NPC `$context->npcData()` |
 | Big or relational data | Own tables from `migrations/*.sql`, `$context->database()`; rewind on `save.loaded` |
-| Events from the game | Manifest `event_types`; Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
+| Events from the game | Manifest `event_types` (a `text_template` writes the prompt line); Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
 | A page | Manifest `page`, served from `web/` |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |
@@ -105,7 +106,7 @@ final class MyModPlugin implements PluginInterface {
 | `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory or copied entries. Texts are cut to 1,000 characters. (2.1) |
 | `diary.published` | deferred | `DiaryPublishedEvent` | A diary entry was written: `requested`, `wait` or the `player`'s own (2.1) |
 | `relationship.settled` | deferred | `RelationshipSettledEvent` | The game applied a learned change to how an NPC sees someone, with `before`, `after`, the pair, its `source` and the save's checkpoint tokens (2.1) |
-| `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan ended: `completed`, `failed`, `cancelled` or `rewound`, with its `reason` (2.1) |
+| `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan or script ended (`kind` `plan` or `script`): `completed`, `failed`, `cancelled` or `rewound`, with its `reason` (2.1) |
 | `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. Private narrator speech never reaches it. (2.1) |
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. (2.1) |
 | `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. (2.1) |
@@ -123,6 +124,8 @@ No hook turns line streaming off. To fix the reply's emotion or listener, use
 | `ContextSectionsPayload` method | Effect for this turn |
 |---|---|
 | `withPluginSection($name, $lines, $after)` | What `promptSection()` does |
+| `withSection($name, $value)` | Replace one core section, such as `world` or `memories`. `plugins` is refused; use `withPluginSection()` |
+| `withoutSection($name)` | Remove one core section, so the prompt leaves it out. Core still offers its own actions; use `withoutActions()` to hide them |
 | `withNearbyActorCustomState($position, $fact)` | A short fact about one nearby actor |
 | `withoutActions($names)` | Hide core or plugin actions |
 | `withEmotions($words)` | Add emotion words the model may pick |

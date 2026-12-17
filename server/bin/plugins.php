@@ -30,9 +30,9 @@
  * folder without touching chim: it checks the manifest, runs "php -l" on
  * every PHP file (any syntax error fails it), and prints the file list and
  * folder hash the game will send when it syncs that folder. "pack" and
- * "link" also warn (API 1.10), without failing, about hooks the manifest
- * declares that the entry class never registers, hooks it registers that
- * the manifest leaves out, and hooks that turn off line streaming. "list"
+ * "link" also warn, without failing, about hooks the manifest declares
+ * that the entry class never registers, and hooks it registers that the
+ * manifest leaves out. "list"
  * also shows where each plugin came from (mod, bundled, dev) and why it
  * is in its state.
  *

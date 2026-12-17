@@ -116,7 +116,7 @@ final class DeferredEventsTest extends TestCase
             new DiaryPublishedEvent(self::PLAYTHROUGH, DiaryPublishedEvent::PLAYER, 2, null, 600, 'Dear diary.'),
             new RelationshipSettledEvent(self::PLAYTHROUGH, 'token', null, 7, 'player', null, 'plugin',
                 ['affinity' => 0, 'type' => 'neutral'], ['affinity' => 10, 'type' => 'grateful']),
-            new NpcPlanFinishedEvent(self::PLAYTHROUGH, 'plan-1', 7, 'failed', 'timeout', 'assistant'),
+            new NpcPlanFinishedEvent(self::PLAYTHROUGH, 'plan-1', NpcPlanFinishedEvent::SCRIPT, null, 'failed', 'timeout', 'assistant'),
         ];
         foreach ($events as $event) {
             $stored = json_decode(json_encode($event->toArray(), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);

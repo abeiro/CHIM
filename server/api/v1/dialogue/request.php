@@ -208,6 +208,7 @@ use Chim\Managers\PluginManager\ActorOverrides;
 use Chim\Managers\PluginManager\ActorStates;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginPromptFragments;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\ListenerManager\InlineNarration;
@@ -10122,6 +10123,15 @@ function buildPromptMessages(
     }
     $sections = $context->sections;
     $sections['actions'] = $offeredRows;
+    // Plugin prompt fragments (content.prompt_fragments, API 2.1) whose rules this line passes, after any filter ran.
+    $fragmentSections = PluginPromptFragments::sections($npcId, $turnContext, [
+        'npc' => is_string($routing['listener_name'] ?? null) ? $routing['listener_name'] : '',
+        'player' => PlayerName::forDisplay(),
+        'location' => is_string($turnContext['location'] ?? null) ? $turnContext['location'] : '',
+    ], array_column(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : [], 'name'));
+    if ($fragmentSections !== []) {
+        $sections['plugins'] = [...(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : []), ...$fragmentSections];
+    }
     $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);
 
     // Two-step mode: the first call sees one line per action; the second call gets the full definitions.

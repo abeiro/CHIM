@@ -58,7 +58,8 @@ Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, B
 - `actors` and `roles` have the same length, at most 16. Each role should be one your event type
   declares. NPCs near the player are added as witnesses with role `present`.
 - `payloadJson` is a JSON object of at most 16 KiB with a `text` (the line the prompt shows) and the
-  fields your event type declares. The server refuses anything else.
+  fields your event type declares. The server refuses anything else. `text` may be left out when the
+  event type has a `text_template` (plugin API 2.1).
 - `True` means queued. The server half hears it in `game.event.received` and `game.event.recorded`.
 
 **`RequestTurn`** asks `speaker` to take one turn about one of your event types. Your server half
@@ -290,7 +291,7 @@ unless stated.
 | `CHIM_MemoryAdded` | NPC memories were stored (level 3, `game_events` `memory`) | `strArg` = `{"source", "gamets", "memories": [{"id", "character_id", "type", "text"}]}`, at most 5 memories; `numArg` = how many were stored; `sender` = the first memory's NPC |
 | `CHIM_DiaryWritten` | A diary entry was written (level 3, `diary`) | `strArg` = `{"source", "entry_id", "character_id", "gamets", "text"}`; `source` is `requested`, `wait` or `player`; `sender` = the writing NPC, `None` for the player |
 | `CHIM_RelationshipSettled` | The game applied a learned relationship change (level 3, `relationship`) | `strArg` = `{"target_kind", "target_character_id", "source", "before": {"affinity", "type"}, "after": {...}}`; `numArg` = the affinity change; `sender` = the NPC whose view changed |
-| `CHIM_PlanFinished` | An NPC plan ended (level 3, `plan`) | `strArg` = `{"plan_id", "status", "reason", "origin"}`; `numArg` = 1 completed, 0 otherwise; `sender` = the NPC |
+| `CHIM_PlanFinished` | An NPC plan or NPC script ended (level 3, `plan`) | `strArg` = `{"plan_id", "kind", "status", "reason", "origin"}`; `kind` is `plan` or `script`; `numArg` = 1 completed, 0 otherwise; `sender` = the plan's NPC, `None` for a script |
 | `CHIM_SpeechStarted`, `CHIM_SpeechStopped` | An NPC AI line starts or stops playing | `Event OnX(Form npc)` |
 
 The level 3 events are sent once per happening, only while an enabled plugin lists them in

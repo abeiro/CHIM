@@ -172,17 +172,21 @@ final class CoreEvents
     }
 
     /**
-     * Publishes npc.plan.finished and CHIM_PlanFinished for one plan that ended.
+     * Publishes npc.plan.finished and CHIM_PlanFinished for one NPC plan or script that ended.
+     *
+     * @param array{playthrough_id: string, plan_id: string, kind?: string, character_id: int|null, status: string, reason?: string|null, origin: string} $plan
+     *     The stored row, with its final status and reason.
      */
-    public static function planFinished(string $playthroughId, string $planId, int $characterId, string $status, ?string $reason, string $origin): void
+    public static function planFinished(array $plan): void
     {
         if (!self::heard(Hooks::NPC_PLAN_FINISHED, 'plan')) {
             return;
         }
-        $event = new NpcPlanFinishedEvent($playthroughId, $planId, $characterId, $status, $reason, $origin);
-        self::publish(Hooks::NPC_PLAN_FINISHED, $event, 'plan', $playthroughId, [
-            'plan_id' => $planId, 'status' => $status, 'reason' => $reason, 'origin' => $origin,
-        ], $characterId, $status === 'completed' ? 1.0 : 0.0);
+        $event = new NpcPlanFinishedEvent((string) $plan['playthrough_id'], (string) $plan['plan_id'], (string) ($plan['kind'] ?? NpcPlanFinishedEvent::PLAN),
+            $plan['character_id'] === null ? null : (int) $plan['character_id'], (string) $plan['status'], $plan['reason'] ?? null, (string) $plan['origin']);
+        self::publish(Hooks::NPC_PLAN_FINISHED, $event, 'plan', $event->playthroughId, [
+            'plan_id' => $event->planId, 'kind' => $event->kind, 'status' => $event->status, 'reason' => $event->reason, 'origin' => $event->origin,
+        ], $event->characterId, $event->status === 'completed' ? 1.0 : 0.0);
     }
 
     /**
