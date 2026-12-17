@@ -58,8 +58,8 @@ window.ChimSettingsConnectors = (() => {
     const ROUTES = {
         [CHAT_FALLBACK]:route('llm','Chat fallback',[],'Not selected: profile fallbacks only'),
         [DIRECTOR]:route('llm','Director',[],'Not selected: Director Mode needs its own model'),
-        [SMALL]:route('llm','Small default',[],'Not selected: tasks keep their current fallback'),
-        [LARGE]:route('llm','Large default',[],'Not selected: tasks keep their current fallback'),
+        [SMALL]:route('llm','Small tasks model',[],'Not selected'),
+        [LARGE]:route('llm','Large tasks model',[],'Not selected'),
         [RESPEECH]:route('llm','Player respeech',[SMALL],'Not selected'),
         [AUTO_CHAT]:route('llm','Auto Chat',[SMALL],'Not selected'),
         [MIDDLE]:route('llm','Recollections',[LARGE],'Off (built-in default)'),
@@ -68,18 +68,18 @@ window.ChimSettingsConnectors = (() => {
         [BGL]:route('llm','Background Life',[LARGE],'Off (built-in default)'),
         [QUEST_CREATION]:route('llm','Quest creation',[LARGE],'Not selected: Generate Draft is unavailable'),
         // `jev`: only JEV connectors are listed (settings.js supplies them per route).
-        [DECISIONS]:route('llm','Dialogue actions',[],'Off',{jev:true}),
-        [ACTION_FALLBACK]:route('llm','Two-step actions chat fallback',[],'Not selected: no chat fallback'),
+        [DECISIONS]:route('llm','Decision model',[],'Off: quick choices without their own model are off',{jev:true}),
+        [ACTION_FALLBACK]:route('llm','Actions backup',[],'Not selected: no backup for actions'),
         [SCENE]:route('llm','Scene classification',[DECISIONS],'Not selected: no scene cue',{jev:true}),
-        [TARGET]:route('llm','Voice targeting',[DECISIONS],'Not selected: local targeting only',{jev:true}),
+        [TARGET]:route('llm','Voice targeting',[DECISIONS],'Not selected: the nearest NPC you face',{jev:true}),
         [LORE]:route('llm','Lore topic routing',[DECISIONS],'Not selected: built-in matching only',{jev:true}),
-        [RELATIONSHIP]:route('llm','Relationship evaluation',[],'Not selected'),
+        [RELATIONSHIP]:route('llm','Relationship updates',[],'Not selected'),
         [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS],'Off',{jev:true}),
-        [TURN]:route('llm','Conversation listener',[DECISIONS],'Not selected',{jev:true}),
+        [TURN]:route('llm','Who answers',[DECISIONS],'Not selected',{jev:true}),
         [DIARY]:route('llm','Diaries',[LARGE],'Not selected'),
-        [MUSIC]:route('music','Music',[],'Off (built-in default)'),
+        [MUSIC]:route('music','Bard music service',[],'Off: no songs'),
         [STT]:route('stt','Speech input',[],'Off (built-in default)'),
-        [NPC_TTS]:route('tts','NPC voice',[],'Not selected',{profile:true}),
+        [NPC_TTS]:route('tts','NPC voice',[],'Not selected: NPCs without a profile voice are silent',{profile:true}),
         [VISION]:route('itt','NPC vision',[],'Not selected: vision disabled',{profile:true}),
     };
     const domId = (key) => String(key).replace(/[^a-z0-9]+/gi,'-');
@@ -169,23 +169,31 @@ window.ChimSettingsConnectors = (() => {
             + legacyAnchor('Director-Mode') + take(DIRECTOR);
 
         // LLM › Background: each workload default is followed by its own Overrides. Nothing here is a shared catch-all.
-        const overrides = (sectionId, context, body, note = '') => more(sectionId,'Overrides',body,context,note);
-        const small = anchor('cx-h-small') + (has(SMALL) ? take(SMALL) : notOffered(SMALL,'Small default'))
-            + overrides('small-overrides','Small default',take(RESPEECH) + take(AUTO_CHAT));
-        const large = anchor('cx-h-large') + (has(LARGE) ? take(LARGE) : notOffered(LARGE,'Large default'))
-            + overrides('large-overrides','Large default',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL) + placed(DIARY)
+        // Each default model is followed by the jobs that may use a different one, collapsed.
+        const overrides = (sectionId, context, body, note = '') => more(sectionId,'Use a different model for…',body,context,note);
+        const small = anchor('cx-h-small') + (has(SMALL) ? take(SMALL) : notOffered(SMALL,'Small tasks model'))
+            + overrides('small-overrides','Small tasks model',take(RESPEECH) + take(AUTO_CHAT));
+        const large = anchor('cx-h-large') + (has(LARGE) ? take(LARGE) : notOffered(LARGE,'Large tasks model'))
+            + overrides('large-overrides','Large tasks model',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL) + placed(DIARY)
                 + legacyAnchor('Quest-creation') + take(QUEST_CREATION)
+                + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP)
                 + (memoryRows || '').replace('<div class="provider-head provider-title">','$&' + iconHtml('event-summaries')));
         // Global JEV-only. Scene classification and Quest Engine use Dialogue actions when empty; the others do not.
-        const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take(ACTION_FALLBACK) + take('llm.action_fallback_always')
-            + overrides('decision-overrides','Dialogue actions',take('decisions.enabled') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
+        // The decision model's on/off switch stays in view; the actions backup, testing switch and per-job models are advanced.
+        const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take('decisions.enabled') + take(ACTION_FALLBACK)
+            + overrides('decision-overrides','Decision model',take('llm.action_fallback_always') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
                 + legacyAnchor('Scene-classification') + take('scene.classifier.enabled') + take(SCENE)
                 + legacyAnchor('Voice-targeting') + take(TARGET) + placed(TURN) + placed(LORE)
-                + legacyAnchor('Quest-Engine') + take(QUEST_ENGINE)
-                + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP));
+                + legacyAnchor('Quest-Engine') + take(QUEST_ENGINE));
         // Old #cx-h-fallback links land at the end of Background; the legacy fallback rows are gone.
         const fallbacks = anchor('cx-h-fallback');
-        const llm = section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
+        const guide = '<section class="content-section cx-list cx-guide" aria-labelledby="cx-h-guide"><h2 class="settings-group-title" id="cx-h-guide">What each model does</h2><ul class="cx-guide-list">'
+            + '<li><b>Chat model</b>: what NPCs say to you. The model of the Standard chat mode, or the chat mode you pick.</li>'
+            + '<li><b>Small tasks model</b>: quick text jobs, such as rewording your lines and Auto Chat.</li>'
+            + '<li><b>Large tasks model</b>: background writing: memories, biographies, diaries, Background Life and quests.</li>'
+            + '<li><b>Decision model</b>: a small, fast model for instant choices: NPC actions, who answers, scene mood. Choices without their own model are off when it is empty.</li>'
+            + '<li><b>Backups</b>: used only when the main model fails or is missing.</li></ul></section>';
+        const llm = guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
             + section('cx-h-background','Background',small + large + decisions + fallbacks,legacyAnchor('Task-connectors'));
 
         // Other connectors: speech input, NPC voice and NPC vision in one section; the old section anchors stay.

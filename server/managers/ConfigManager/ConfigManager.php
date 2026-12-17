@@ -1093,7 +1093,7 @@ final class ConfigManager
         ],
         self::PLAYER_INPUT_ASTERISKS => [
             'type' => 'choice', 'choices' => ['unchanged', 'keep_words', 'skip_actions'],
-            'choice_labels' => ['Keep current playback', 'Off · speak marked words', 'On · skip marked actions'],
+            'choice_labels' => ['Read as typed', 'Say the words, drop the asterisks', 'Skip *actions*'],
             'default' => 'unchanged', 'scopes' => self::GLOBAL_ONLY,
             'description' => "Off removes asterisk marks from the player's synthesized voice and keeps the words. On also skips words between paired marks. Subtitles and recorded dialogue keep their text.",
         ],
@@ -1148,7 +1148,7 @@ final class ConfigManager
             'description' => 'Blank keeps the original singer. Enter auto for the saved ElevenLabs dialogue voice or an authorised ElevenLabs voice ID. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
         ],
         'bard.performer' => [
-            'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Use game role', 'Allow', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
+            'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Follow Only bards sing', 'Always', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
             'description' => 'Override bard eligibility for this NPC or profile. Select a music connector in Global Settings first.',
         ],
         'bard.restrict' => [
@@ -1307,7 +1307,7 @@ final class ConfigManager
             'description' => 'Percent volume while your conversation is speaking or your microphone is open.',
         ],
         'conversations.next_speaker' => [
-            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['Jev', 'System'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['AI decides (may end early)', 'Fixed turn order'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Jev can select a listener or end the exchange. System chooses a turn order once per conversation.',
         ],
         'conversations.group_size' => [
@@ -4124,7 +4124,7 @@ final class ConfigManager
                 'skyrim_datetime' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'],
                 'float' => ['type' => 'number', 'minimum' => $range[0], 'maximum' => $range[1]],
                 'conversation_mode' => self::conversationModeSchema(),
-                'history_mode' => ['type' => 'string', 'enum' => self::HISTORY_MODES],
+                'history_mode' => ['type' => 'string', 'enum' => self::HISTORY_MODES, 'enumNames' => ['Line by line', 'Compact story']],
                 'voice_filter' => [
                     'type' => 'string',
                     'enum' => array_column(VoiceFilterCatalog::options(), 'id'),

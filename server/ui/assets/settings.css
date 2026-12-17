@@ -978,3 +978,9 @@ body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto;
 
 /* Reset to default shows only when the row differs from its default; the space stays so rows do not shift. */
 [data-settings-page="globals"] .setting-row button.setting-action[data-reset]:disabled { visibility: hidden; }
+
+/* Models: the short "What each model does" guide above the model sections. */
+.chim-settings .cx-guide-list { margin: 0; padding: 0 0 0 18px; display: grid; gap: 3px; color: #cfc9bd; font-size: 13px; }
+.chim-settings .cx-guide-list b { color: #e8e2d6; }
+/* A Models "Use a different model for…" list holding only hidden advanced rows hides with them, as a card does. */
+[data-settings-page="globals"] [data-settings-editor]:not(.show-advanced) details.cx-more:has(.setting-row):not(:has(.setting-row:not(.is-advanced))):not(:has(.cx-row:not(.setting-row))) { display: none; }
