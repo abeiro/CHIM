@@ -266,6 +266,16 @@
     text-shadow: 0 0 10px rgba(242, 124, 17, 0.55);
 }
 .chim-top-assistant .da-bubble svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(242, 124, 17, 0.6)); }
+/* The navbar themes restyle text inside the bar (13px Futura); the name keeps the title face and size. */
+.chim-top-assistant .da-nav-label {
+    font-family: MagicCards, serif !important;
+    font-size: 22px !important;
+    font-weight: 400 !important;
+    letter-spacing: 1.6px;
+    word-spacing: 5px;
+    line-height: 1;
+    color: inherit !important;
+}
 .chim-top-assistant .da-bubble:hover,
 .chim-top-assistant .da-bubble[aria-expanded="true"] { color: #ffc28b !important; background: none !important; text-shadow: 0 0 14px rgba(242, 124, 17, 0.8); }
 .chim-top-assistant .da-bubble[aria-expanded="true"] { box-shadow: inset 0 -3px 0 var(--chim-accent, #f27c11); }
@@ -274,7 +284,8 @@
 .chim-top-assistant .da-bubble.is-off svg { filter: none; }
 .chim-assistant.in-nav .da-panel { top: 72px; bottom: auto; left: var(--da-left, 16px); right: auto; height: min(580px, calc(100vh - 88px)); }
 @media (max-width: 1200px) {
-    .chim-top-assistant .da-bubble { padding: 0 10px !important; font-size: 19px; }
+    .chim-top-assistant .da-bubble { padding: 0 10px !important; }
+    .chim-top-assistant .da-nav-label { font-size: 19px !important; }
 }
 @media (max-width: 560px) {
     /* Phones: the icon alone, so the logo and Pages still fit. */
