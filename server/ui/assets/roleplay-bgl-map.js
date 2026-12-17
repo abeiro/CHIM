@@ -39,6 +39,8 @@
     const STATE_COLOURS = {travel: '#f27c11', stay: '#50aaff', own: '#c9ccd1'};
     // Scheduled trips (setTrips), apart from Background Life's own travel.
     const TRIP_COLOUR = '#b48cff';
+    // A destination ring's radius: outside a city icon (11 plus its 13.5 outer ring), so the icon stays visible inside it.
+    const TRIP_RING = 17;
     const HOLD_TINTS = ['#5b7397', '#5f8270', '#7f8a99', '#93a6bd', '#93714f', '#a6924f', '#875f78', '#4f8455', '#a86d3a', '#6f6a9a', '#7a8f4a', '#9a5f5f'];
     // Terrain tiles from the player's own game (bgl/map terrain, served by bgl/map-tile): level L covers L x L cells of
     // 4096 units in 256 pixels, named after its south-west cell. A level is used while its pixels are at most 1.5 times
@@ -377,11 +379,9 @@
             }
             ctx.restore();
         };
-        // Draws each scheduled trip on this map: the way still ahead (dashed while under way, dotted before it starts),
-        // then a ring at its destination, filled while the NPC is there. Returns the rings as click targets, which go in
-        // after the places' so a ring wins over the place icon under it.
-        const drawTrips = () => {
-            const targets = [];
+        // Draws each scheduled trip's way still ahead on this map: dashed while under way, dotted before it starts.
+        // Drawn under the places; the destination rings (drawTripRings) go over them.
+        const drawTripLines = () => {
             ctx.save();
             ctx.strokeStyle = TRIP_COLOUR; ctx.fillStyle = TRIP_COLOUR;
             for (const t of trips) {
@@ -402,13 +402,24 @@
                     path.forEach(([x, y], i) => { const [sx, sy] = toScreen(x, y); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
                     ctx.stroke();
                 }
-                const [sx, sy] = toScreen(t.to.x, t.to.y), r = PIN + 3;
-                ctx.setLineDash([]); ctx.globalAlpha = 1;
+            }
+            ctx.restore();
+        };
+        // Draws a ring round each trip's destination, over the place icon there (filled while the NPC is there), and
+        // returns the rings as click targets. A ring takes a click only on its band, so the place inside still opens.
+        const drawTripRings = () => {
+            const targets = [];
+            ctx.save();
+            ctx.strokeStyle = TRIP_COLOUR; ctx.fillStyle = TRIP_COLOUR;
+            for (const t of trips) {
+                if (!t.to || !Number.isFinite(t.to.x) || !Number.isFinite(t.to.y)) continue;
+                const chosen = Boolean(selected && selected.kind === 'trip' && selected.id === t.id);
+                const [sx, sy] = toScreen(t.to.x, t.to.y), r = TRIP_RING;
                 ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2);
+                if (t.phase === 'activity') { ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1; }
                 ctx.lineWidth = chosen ? 3.5 : 2.5; ctx.stroke();
-                if (t.phase === 'activity') { ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1; }
                 if (chosen) { ctx.beginPath(); ctx.arc(sx, sy, r + 5, 0, Math.PI * 2); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); ctx.strokeStyle = TRIP_COLOUR; }
-                targets.push({kind: 'trip', trip: t, x: sx, y: sy, r: r + 4});
+                targets.push({kind: 'trip', trip: t, x: sx, y: sy, r: r + 5, inner: r - 3});
             }
             ctx.restore();
             return targets;
@@ -713,7 +724,7 @@
             }
             const z = zoomLevel(), town = townId !== null ? byId.get(townId) : null;
             if (town) drawTown(town);
-            const tripHits = drawTrips();
+            drawTripLines();
             drawRoutes(visibleNpcs().filter(n => Number.isFinite(n.x) && Number.isFinite(n.y)));
             // NPC pins and their names come before the places, so a place name gives way to an NPC's.
             const pinHits = hits.length;
@@ -751,6 +762,7 @@
                     placeLabel(holdName(h).toUpperCase(), sx, sy, {font: font(z < 1.6 ? 11 : 13, 600), align: 'center', colour: 'rgba(221, 181, 116, 0.8)'});
                 }
             }
+            const tripHits = drawTripRings();
             // The pins on top of any place icon, and clicks reach them first (hits are tested from the end).
             drawPins(pinItems, false);
             hits.push(...tripHits, ...pins);
@@ -903,7 +915,14 @@
             draw();
         };
         const local = event => { const rect = canvas.getBoundingClientRect(); return [event.clientX - rect.left, event.clientY - rect.top]; };
-        const hitAt = (x, y) => { for (let i = hits.length - 1; i >= 0; i--) if (Math.hypot(hits[i].x - x, hits[i].y - y) <= hits[i].r) return hits[i]; return null; };
+        // The topmost target under the point; a target with an inner radius (a trip ring) is hit only on its band.
+        const hitAt = (x, y) => {
+            for (let i = hits.length - 1; i >= 0; i--) {
+                const d = Math.hypot(hits[i].x - x, hits[i].y - y);
+                if (d <= hits[i].r && d >= (hits[i].inner || 0)) return hits[i];
+            }
+            return null;
+        };
         const hover = (x, y) => {
             const hit = hitAt(x, y);
             canvas.style.cursor = hit ? 'pointer' : '';

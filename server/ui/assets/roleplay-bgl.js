@@ -195,11 +195,11 @@
 
     // ---------------------------------------------------------------- Scheduled trips (GET /bgl/trips)
     const tripOf = id => state.trips.find(trip => trip.character_id === id);
-    // A stop's name, or 'an undiscovered place' while the map hides it, so a trip never names a place the player has not found.
-    const stopName = (id, name) => Number.isInteger(id) && !state.map.shownPlace(id) ? 'an undiscovered place' : (name || 'an unknown place');
+    // A stop's name, or 'an undiscovered place' when the server left it out (the player has not found it, on any map).
+    const stopName = (discovered, name) => !discovered ? 'an undiscovered place' : (name || 'an unknown place');
     // What the NPC is doing on this trip, in words, e.g. "on the way to Riverwood, arrives 2:00 PM".
     const tripText = trip => {
-        const to = stopName(trip.to_location_id, trip.to);
+        const to = stopName(trip.to_discovered, trip.to);
         if (trip.phase === 'travel') return `on the way to ${to}, arrives ${trip.arrives.time}`;
         if (trip.phase === 'activity') return `${trip.kind === 'stay' ? 'staying at' : 'visiting'} ${to} until ${trip.ends.time}`;
         return `leaves for ${to} at ${trip.starts.time}`;
@@ -228,14 +228,17 @@
     };
     const tripPanel = trip => {
         const npc = npcOf(trip.character_id);
-        const route = trip.here ? 'Same town, no route needed' : trip.from_location_id === null ? 'No stop before it'
-            : Array.isArray(trip.route) ? 'Shown on the map (navmesh route)' : 'Not worked out yet: the map shows a straight line';
+        let route = 'Not worked out yet: the map shows a straight line';
+        if (trip.here) route = 'Same town, no route needed';
+        else if (trip.from_location_id === null) route = 'No stop before it';
+        else if (!trip.to_discovered || !trip.from_discovered) route = 'Hidden: it touches an undiscovered place';
+        else if (Array.isArray(trip.route)) route = 'Shown on the map (navmesh route)';
         return `<button type="button" class="bgl-link bgl-back-link" data-back>← Roster</button>
             <h2>${escape(trip.name)}</h2><span class="bgl-chip bgl-trip">${escape(trip.title)}</span>
             <dl class="bgl-facts">
                 <dt>Now</dt><dd>${escape(tripText(trip))}${trip.status ? `<br><small class="bgl-muted">${escape(trip.status)}</small>` : ''}</dd>
-                <dt>From</dt><dd>${trip.from_location_id === null ? 'No stop before it' : escape(stopName(trip.from_location_id, trip.from))}</dd>
-                <dt>To</dt><dd>${escape(stopName(trip.to_location_id, trip.to))} (${trip.kind === 'stay' ? 'stay' : 'visit'})</dd>
+                <dt>From</dt><dd>${trip.from_location_id === null ? 'No stop before it' : escape(stopName(trip.from_discovered, trip.from))}</dd>
+                <dt>To</dt><dd>${escape(stopName(trip.to_discovered, trip.to))} (${trip.kind === 'stay' ? 'stay' : 'visit'})</dd>
                 <dt>Leaves</dt><dd>${when(trip.starts)}</dd>
                 <dt>Arrives</dt><dd>${when(trip.arrives)}</dd>
                 <dt>Ends</dt><dd>${when(trip.ends)}</dd>

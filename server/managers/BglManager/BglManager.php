@@ -506,28 +506,50 @@ final class BglManager
                 'map_icon' => $icons[$id] ?? null,
             ];
         }
-        $visited = $this->config->get(ConfigManager::BGL_MAP_REVEAL_ALL) === true ? [] : array_fill_keys(Location::visitedIds($playthroughId), true);
-        if ($visited === []) {
+        $found = $this->discovered($playthroughId, array_column($places, 'id'));
+        if ($found === null) {
             return $places;
         }
-        // A place counts as visited when the player has been to it or to any place it lies in (a house in Whiterun).
-        $parents = array_column($rows, 'parent_location_id', 'location_id');
-        $seen = static function (?int $id) use ($parents, $visited): bool {
-            for ($depth = 0; $depth < 16 && $id !== null; $depth++) {
-                if (isset($visited[$id])) {
-                    return true;
-                }
-                $id = $parents[$id] ?? null;
-            }
-
-            return false;
-        };
         foreach ($places as &$place) {
-            $place['discovered'] = $place['hold'] === $place['id'] || $seen($place['id']);
+            $place['discovered'] = $place['hold'] === $place['id'] || $found[$place['id']];
         }
         unset($place);
 
         return $places;
+    }
+
+    /**
+     * Says which of the places the player has discovered: been to it, or to any place it lies in (a house in Whiterun).
+     *
+     * Returns null when every place counts as discovered: bgl.map_reveal_all
+     * is on, or the game has reported no visit for the playthrough yet.
+     *
+     * @param list<int> $locationIds
+     * @return array<int, bool>|null
+     */
+    public function discovered(string $playthroughId, array $locationIds): ?array
+    {
+        $visited = $this->config->get(ConfigManager::BGL_MAP_REVEAL_ALL) === true ? [] : array_fill_keys(Location::visitedIds($playthroughId), true);
+        if ($visited === []) {
+            return null;
+        }
+        $rows = array_filter(Location::allLocations(), static fn (array $row): bool => !$row['hidden']
+            && ($row['kind'] !== Location::KIND_PLAYER || $row['playthrough_id'] === $playthroughId));
+        $parents = array_column($rows, 'parent_location_id', 'location_id');
+        $found = [];
+        foreach ($locationIds as $locationId) {
+            $id = $locationId;
+            $found[$locationId] = false;
+            for ($depth = 0; $depth < 16 && $id !== null; $depth++) {
+                if (isset($visited[$id])) {
+                    $found[$locationId] = true;
+                    break;
+                }
+                $id = $parents[$id] ?? null;
+            }
+        }
+
+        return $found;
     }
 
     /**

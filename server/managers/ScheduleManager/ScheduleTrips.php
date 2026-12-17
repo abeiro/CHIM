@@ -11,6 +11,9 @@
  * from the schedule (ScheduleTravel::previousStop(), which is where the NPC
  * should have been, not a recorded position) and the route line from the
  * route cache only. Nothing here asks the game or runs a route search.
+ * A stop the player has not discovered (as the map judges it, on any map) is
+ * listed without its name, and its trip without a route line, so the list
+ * never gives away a place the map hides.
  */
 declare(strict_types=1);
 
@@ -19,6 +22,7 @@ namespace Chim\Managers\ScheduleManager;
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
 use Chim\Lib\SoftFailure;
 use Chim\Managers\BglManager\BglDrive;
+use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\BglManager\BglRoutes;
 use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
@@ -33,6 +37,7 @@ final class ScheduleTrips
         private readonly Connection $connection,
         private readonly BglDrive $drive = new BglDrive(),
         private readonly BglRoutes $routes = new BglRoutes(),
+        private readonly ?BglManager $bgl = null,
     ) {
     }
 
@@ -43,8 +48,9 @@ final class ScheduleTrips
      * (visit|stay), phase (upcoming|travel|activity), status (what the
      * schedule runner last saw, or null), to_location_id, to,
      * from_location_id and from (null when there is no stop before it),
-     * here (both stops in one town), starts, arrives and ends ({date, time,
-     * gamets}) and route ([[x, y], ...] from the cache, or null).
+     * to_discovered and from_discovered (false: the name is null and there
+     * is no route), here (both stops in one town), starts, arrives and ends
+     * ({date, time, gamets}) and route ([[x, y], ...] from the cache, or null).
      *
      * @return array{as_of: array{date: string, time: string, gamets: int}|null, trips: list<array<string, mixed>>}
      */
@@ -101,6 +107,7 @@ final class ScheduleTrips
                 $trips[] = $this->trip($characterId, $best, array_column($entries, 'item'));
             }
         }
+        $trips = $this->hideUndiscovered($playthroughId, $trips);
         usort($trips, static fn (array $a, array $b): int => [$a['phase'] === ScheduleClock::PHASE_UPCOMING, $a['starts']['gamets']]
             <=> [$b['phase'] === ScheduleClock::PHASE_UPCOMING, $b['starts']['gamets']]);
 
@@ -139,6 +146,34 @@ final class ScheduleTrips
         }
 
         return $trip;
+    }
+
+    /**
+     * Blanks the names and route lines of stops the player has not discovered, with the map's own rule.
+     *
+     * @param list<array<string, mixed>> $trips
+     * @return list<array<string, mixed>>
+     */
+    private function hideUndiscovered(string $playthroughId, array $trips): array
+    {
+        $ids = array_values(array_unique(array_filter(array_merge(array_column($trips, 'to_location_id'), array_column($trips, 'from_location_id')), 'is_int')));
+        $found = $ids === [] ? null : ($this->bgl ?? BglManager::createDefault())->discovered($playthroughId, $ids);
+        foreach ($trips as &$trip) {
+            $trip['to_discovered'] = $found === null || $found[$trip['to_location_id']];
+            $trip['from_discovered'] = $found === null || $trip['from_location_id'] === null || $found[$trip['from_location_id']];
+            if (!$trip['to_discovered']) {
+                $trip['to'] = null;
+            }
+            if (!$trip['from_discovered']) {
+                $trip['from'] = null;
+            }
+            if (!$trip['to_discovered'] || !$trip['from_discovered']) {
+                $trip['route'] = null;
+            }
+        }
+        unset($trip);
+
+        return $trips;
     }
 
     /**
