@@ -414,7 +414,10 @@ window.ChimSettings = (() => {
         }
     };
     // Tab keys stay as they were so saved links, bookmarks and other pages' links keep working; only the labels changed.
-    const categories = {'global-connectors':'Models','voice':'Voice','prompt-rechat':'Conversations','context-knowledge':'Context','ai-memory':'Memory','world':'World','lore':'Lore'};
+    // Voice, Memory and Lore were merged into Conversations, Context & Memory and World & Lore; ui/public/index.php
+    // redirects their old links and `placement` below still names them, mapped by mergedCategories.
+    const categories = {'global-connectors':'Models','prompt-rechat':'Conversations','context-knowledge':'Context & Memory','world':'World & Lore'};
+    const mergedCategories = {'voice':'prompt-rechat','ai-memory':'context-knowledge','lore':'world'};
     // The Global page also has Common first: the starred settings, which profiles do not have.
     const globalCategories = {'common':'Common',...categories};
     // Where each setting is shown: [Settings tab, group card]. Which model does a job lives in Models; whether a feature runs,
@@ -763,16 +766,42 @@ window.ChimSettings = (() => {
         'bard.cooldown':['voice','Bards'],
         'bard.daily_limit':['voice','Bards'],
     };
+    for (const spot of Object.values(placement)) spot[0] = mergedCategories[spot[0]] ?? spot[0];
     const placementOrder = Object.keys(placement);
-    // Card order inside each section; Chat models and Task connectors lead Connectors with their own layout.
+    // The sections of a merged category, in order, each with the cards it shows. A section opens with its own heading and
+    // its cards follow as subheadings; a card in no section follows them on its own. The Jump to bar lists the sections.
+    const groupSections = {
+        'prompt-rechat':[
+            ['NPC conversations',['NPC conversations','Rechat']],
+            ['How NPCs reply',['How NPCs reply','Inline narration','Actions','Dialogue']],
+            ['Unprompted speech',['Unprompted speech','Books']],
+            ['NPC voice',['NPC voice','Pronunciation','Silent NPC lines']],
+            ['Your voice',['Speech input','Open mic',"Your character's voice"]],
+            ['Music and bards',['Music','Bards']],
+        ],
+        'context-knowledge':[
+            ['Prompt sections',['Prompt sections','Reply instructions']],
+            ['History',['Conversation history','Events NPCs learn about','Recorded events']],
+            ['The scene',['Items','Places','NPC perception']],
+            ['Memory',['Memory','Memory in replies','MiniMe']],
+            ['Lore in replies',['Lore in replies']],
+            ['Characters over time',['Relationships','Dynamic profiles','First biographies','NPC diaries','Save loading']],
+        ],
+        'world':[
+            ['Background Life',['Background Life','Background Life NPC defaults','Background Life trade']],
+            ['Letters and plans',['Letters','NPC plans']],
+            ['Quests',['CHIM Quests']],
+            ['Interact',['Interact power']],
+            ['Vision',['Background vision','Soulgaze gallery','Portrait appearance']],
+            ['Oghma lore',['Oghma lore']],
+            ['What NPCs learn',['Learning sources','Who knows whom','Witnessed facts','Learning from Background Life']],
+            ['Rumors',['Rumors','Rumor sizes','Rumor scoring']],
+        ],
+    };
+    // Card order inside each category; Chat models and Task connectors lead Connectors with their own layout.
     const groupOrder = {
         'global-connectors':['Chat models','Task connectors','Decisions','Relationship evaluation','Quest creation','Vision'],
-        'voice':['NPC voice','Pronunciation','Speech input','Open mic','Your character\'s voice','Silent NPC lines','Music','Bards'],
-        'prompt-rechat':['NPC conversations','How NPCs reply','Inline narration','Unprompted speech','Books','Actions'],
-        'context-knowledge':['Prompt sections','Events NPCs learn about','Conversation history','Items','Places','NPC perception','Memory in replies','Lore in replies','Reply instructions'],
-        'ai-memory':['Memory','MiniMe','Relationships','Dynamic profiles','First biographies','NPC diaries','Save loading'],
-        'world':['Background Life','Background Life NPC defaults','Background Life trade','Letters','NPC plans','CHIM Quests','Interact power','Background vision','Soulgaze gallery'],
-        'lore':['Oghma lore','Learning sources','Who knows whom','Witnessed facts','Learning from Background Life','Rumors','Rumor sizes','Rumor scoring'],
+        ...Object.fromEntries(Object.entries(groupSections).map(([tab,sections]) => [tab,sections.flatMap(([,groups]) => groups)])),
     };
     // Visible card headings that differ from the group name; the name keeps data-group and the card's fragment.
     const groupTitles = {'Inline narration':'Stage directions','Rechat':'Rechat follow-ups','Prompt sections':'Prompt sections','NPC diaries':'NPC diaries','CHIM Quests':'Quests','Chat models':'Chat models','Task connectors':'Task connectors','Decisions':'Decisions'};
@@ -1773,7 +1802,7 @@ window.ChimSettings = (() => {
         if (['llm','stt','music','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
         if (entry.group === 'player') return 'player';
         if (['bgl','quest'].includes(entry.group) || entry.key.startsWith('vision.background.')) return 'world';
-        if (['memory','biography','minime'].includes(entry.group)) return 'ai-memory';
+        if (['memory','biography','minime'].includes(entry.group)) return 'context-knowledge';
         if (['context','oghma','location','vision'].includes(entry.group)) return 'context-knowledge';
         return 'prompt-rechat';
     };
@@ -2242,12 +2271,17 @@ window.ChimSettings = (() => {
             // Global Connectors; profile cards are override_editor.php .prof-ovr-category boxes.
             const profile = prefix.startsWith('profile-');
             const cardClass = profile ? 'settings-group prof-ovr-category' : 'settings-group content-section' + (tab === 'global-connectors' ? ' connector-section' : '');
-            return groups.map((group) => {
+            const sections = profile ? [] : groupSections[tab] ?? [];
+            const sectionOf = (group) => sections.find(([,members]) => members.includes(group))?.[0];
+            const cards = groups.map((group) => {
                 // Preserve the original Quests fragment when the group is renamed.
                 const anchor = group === 'CHIM Quests' ? 'Quests' : group;
                 const id = 'group-' + prefix + '-' + String(anchor).replace(/[^a-z0-9]+/gi,'-');
                 const heading = escape(groupTitles[group] ?? group);
+                // Inside a section the card's name is a subheading, hidden when it only repeats the section's name.
+                const section = sectionOf(group);
                 const title = profile ? `<h3 class="settings-group-title prof-ovr-category-title" id="${id}">${heading}</h3>`
+                    : section ? `<h3 class="settings-group-title${section === (groupTitles[group] ?? group) ? ' is-repeat' : ''}" id="${id}">${heading}</h3>`
                     : `<h2 class="settings-group-title" id="${id}">${heading}</h2>`;
                 const note = !profile && group === 'NPC diaries' ? diaryGroupNote()
                     : groupNotes[group] ? `<p class="settings-note">${escape(groupNotes[group])}</p>` : '';
@@ -2264,8 +2298,16 @@ window.ChimSettings = (() => {
                         + `<h3 class="settings-subgroup-title" id="${id}-options" tabindex="-1">Context options</h3>${others.map(render).join('')}`
                     : groupEntries.map(render).join(''));
                 const body = `<div class="${profile ? 'prof-ovr-category-settings' : 'provider-grid'}">${note}${profileHint}${rows}</div>`;
-                return `<section class="${cardClass}${compactGroups.has(group) ? ' is-compact' : ''}" data-group="${escape(group)}" aria-labelledby="${id}">${title}${body}</section>`;
+                return `<section class="${cardClass}${compactGroups.has(group) ? ' is-compact' : ''}${section ? ' in-section' : ''}" data-group="${escape(group)}" aria-labelledby="${id}">${title}${body}</section>`;
+            });
+            if (!sections.length) return cards.join('');
+            const html = new Map(groups.map((group,index) => [group,cards[index]]));
+            const wrapped = sections.map(([name,members]) => {
+                const inner = members.filter((group) => html.has(group)).map((group) => html.get(group)).join('');
+                const id = 'section-' + prefix + '-' + name.replace(/[^a-z0-9]+/gi,'-');
+                return inner ? `<div class="settings-section" data-section="${escape(name)}" role="group" aria-labelledby="${id}"><h2 class="settings-section-title" id="${id}" tabindex="-1">${escape(name)}</h2>${inner}</div>` : '';
             }).join('');
+            return wrapped + groups.filter((group) => !sectionOf(group)).map((group) => html.get(group)).join('');
         };
         // Find a setting by name, key or description across every category of this page. Choosing a result only
         // navigates: `go` opens its category in place and moves focus there. Nothing is edited or saved from here.
@@ -2376,6 +2418,7 @@ window.ChimSettings = (() => {
         const setAdvanced = (on) => {
             container.classList.toggle('show-advanced',on);
             document.querySelector('[data-show-advanced]')?.setAttribute('aria-pressed',String(on));
+            paintJump();
             try { window.localStorage.setItem(ADVANCED_KEY,on ? '1' : '0'); } catch { /* The choice then lasts for this page only. */ }
         };
         const revealRow = (row, target) => {
@@ -3036,6 +3079,36 @@ window.ChimSettings = (() => {
         const sectionLinks = [...document.querySelectorAll('.chim-top-nav [data-settings-section], .chim-navigation [data-settings-section], .chim-settings-nav [data-settings-section]')]
             .filter((link) => Object.hasOwn(globalCategories,link.dataset.settingsSection));
         let activeTab = null;
+        // The Global page's Jump to bar: one chip per section of the shown category (per card where it has no sections).
+        // It sticks to the top while the page scrolls, marks the section on screen and keeps Top in reach.
+        let jumpSpy = null;
+        const smooth = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+        const paintJump = () => {
+            const bar = container.querySelector('[data-settings-jump]');
+            const panel = bar && [...container.querySelectorAll('.settings-panel[data-category]')].find((item) => item.dataset.category === activeTab);
+            if (!bar || !panel) return;
+            const targets = [...panel.children].filter((child) => child.matches('.settings-section, section.settings-group') && child.getClientRects().length);
+            jumpSpy?.disconnect();
+            bar.hidden = targets.length < 2;
+            bar.innerHTML = '<span class="settings-jump-label">Jump to</span>' + targets.map((target, index) => {
+                const name = target.querySelector('.settings-section-title, .settings-group-title')?.textContent.trim() ?? '';
+                return `<button type="button" class="settings-jump-chip" data-jump="${index}"${index ? '' : ' aria-current="true"'}>${escape(name)}</button>`;
+            }).join('') + '<button type="button" class="settings-jump-top" data-jump-top>↑ Top</button>';
+            const chips = [...bar.querySelectorAll('[data-jump]')];
+            for (const chip of chips) chip.addEventListener('click', () => {
+                const target = targets[Number(chip.dataset.jump)];
+                target.scrollIntoView({behavior:smooth(),block:'start'});
+                target.querySelector('[tabindex="-1"]')?.focus({preventScroll:true});
+            });
+            bar.querySelector('[data-jump-top]').addEventListener('click', () => (container.closest('.chim-settings') ?? container).scrollIntoView({behavior:smooth(),block:'start'}));
+            jumpSpy = new IntersectionObserver((seen) => {
+                const shown = seen.find((item) => item.isIntersecting);
+                if (!shown) return;
+                const index = targets.indexOf(shown.target);
+                chips.forEach((chip, position) => chip.toggleAttribute('aria-current', position === index));
+            }, {rootMargin:'-90px 0px -65% 0px'});
+            targets.forEach((target) => jumpSpy.observe(target));
+        };
         const categoryTabs = (available, label = 'Profile setting categories') => `
             <div class="pf-tabs" role="tablist" aria-label="${escape(label)}">
                 ${available.map(([key,label]) => `<button type="button" class="pf-tab" role="tab" id="tab-${key}" aria-controls="panel-${key}" data-tab="${key}">${label}</button>`).join('')}
@@ -3061,6 +3134,7 @@ window.ChimSettings = (() => {
             window.history.replaceState(null,'',url);
             const categorySelector = page === 'globals' ? '[data-category]' : '[role="tabpanel"][data-category]';
             for (const row of container.querySelectorAll(categorySelector)) row.hidden = row.dataset.category !== tab;
+            if (page === 'globals') paintJump();
         };
         // Kept NPC exceptions on the Global page. Each applicable value the protected record still stores
         // is shown under the Global row it overrides for NPCs whose own
@@ -3313,6 +3387,7 @@ window.ChimSettings = (() => {
                 ? '<p role="alert" class="settings-compat-note" data-kept-unread>Kept NPC exceptions could not be read, so they are not shown. Reload Settings to check.</p>'
                 : keptProblem === 'invalid' ? '<p role="alert" class="settings-compat-note" data-kept-unread>The server reported an invalid protected settings record, so kept NPC exceptions are not shown.</p>' : '';
             container.innerHTML = `
+                <nav class="settings-jump" data-settings-jump aria-label="Sections of this category" hidden></nav>
                 <div class="settings-panels">
                     ${Object.entries(globalCategories).map(([key,label]) => `
                         <div class="settings-panel" id="panel-${key}" data-category="${key}" role="region" aria-label="${escape(label)}">
@@ -3612,6 +3687,8 @@ window.ChimSettings = (() => {
             const initialTab = [...requestedTabs,query.get('settings_tab')].find((tab) => available.some(([key]) => key === tab));
             activate(initialTab ?? available[0][0]);
             if (page !== 'globals') return;
+            const panelWatch = new MutationObserver(paintJump);
+            container.querySelectorAll('.settings-panel[data-category]').forEach((panel) => panelWatch.observe(panel,{childList:true}));
             // A row link also shows its row: on load, and when the shell's search links to another row of this page.
             const revealLinked = () => {
                 let control = null;

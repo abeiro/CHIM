@@ -196,7 +196,9 @@
         const total = (sections || []).reduce((sum, section) => sum + section.tokens, 0);
         for (const card of target.querySelectorAll('section[data-group]')) {
             const tags = card.dataset.group === 'Prompt sections' ? null : CARD_TAGS[card.dataset.group];
-            const heading = card.querySelector(':scope > .settings-group-title');
+            // A card whose name repeats its section's is named by the section heading (settings.js groupSections).
+            const own = card.querySelector(':scope > .settings-group-title');
+            const heading = own?.classList.contains('is-repeat') ? card.closest('.settings-section')?.querySelector('.settings-section-title') : own;
             if (!heading || card.hasAttribute('data-context-preview') || (tags === undefined)) continue;
             let chip = heading.querySelector('.context-preview-chip');
             if (!sections) { chip?.remove(); continue; }
