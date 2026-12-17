@@ -1,11 +1,11 @@
-/* The top bar of both page shells (components/top-nav.twig: logo, group menus, assistant button) and the one-line row of the
+/* The top bar of both page shells (components/top-nav.twig: assistant title, logo, group menus) and the one-line row of the
    current menu's pages under it (components/chim-nav.twig). The wrapper (.chim-navbar-wrapper: fixed, starfield) and
    its 64px height (--hub-navbar-offset) stay the shells'. Both shells load this file after their navbar styles, so the
    donor's global nav, link and .chim-navbar rules are restated here. Menu titles use the CHIM title face (MagicCards,
    as the old brand menu did); everything inside the menus and the row uses the body face. */
 @font-face { font-family: MagicCards; src: url('MagicCardsNormal.ttf') format('truetype'); font-display: swap; }
-/* The logo and the menus sit together in the middle of the bar, as the logo alone did before; the assistant button
-   keeps the right end (absolutely placed in distro-assistant.css, so it does not pull the group off centre). */
+/* The assistant's title, the logo and the menus sit together in the middle of the bar (the title's look is in
+   distro-assistant.css). */
 .chim-navbar-wrapper .chim-top-nav {
     position: relative;
     display: flex;
@@ -138,7 +138,7 @@ summary.chim-top-link::after { content: '▾'; color: var(--chim-text-muted, #aa
     .chim-top-title .chim-top-label { font-size: 17px; letter-spacing: 1px; }
 }
 @media (max-width: 1000px) {
-    /* Logo left, Pages and the assistant button right. */
+    /* Assistant title and logo left, Pages right. */
     .chim-navbar-wrapper .chim-top-nav { justify-content: flex-start; }
     .chim-top-menus { display: none; }
     .chim-top-all { display: flex; margin-left: auto; }

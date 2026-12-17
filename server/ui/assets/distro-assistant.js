@@ -106,7 +106,11 @@
     root.appendChild(panel);
     // The button sits in the top bar's slot (components/top-nav.twig) when the page has one; the panel opens under it.
     var slot = document.querySelector('[data-chim-assistant-slot]');
+    // In the bar the button is the assistant's own title: its icon and name in the title face.
+    var navLabel = null;
     if (slot) {
+        navLabel = el('span', 'da-nav-label', 'Assistant');
+        bubble.appendChild(navLabel);
         slot.appendChild(bubble);
         root.classList.add('in-nav');
     } else {
@@ -160,6 +164,7 @@
             title.textContent = status.name || 'Assistant';
             bubble.setAttribute('aria-label', 'Open ' + (status.name || 'the distro assistant'));
             bubble.title = status.name || 'Assistant';
+            if (navLabel) { navLabel.textContent = status.name || 'Assistant'; }
             bubble.classList.toggle('is-off', !status.enabled);
             setChip(status.state);
             return status;
@@ -188,6 +193,11 @@
         panel.hidden = !open;
         root.classList.toggle('is-open', open);
         bubble.setAttribute('aria-expanded', open ? 'true' : 'false');
+        // In the bar the panel drops under the title button, kept on screen.
+        if (open && slot) {
+            var left = Math.max(16, Math.min(bubble.getBoundingClientRect().left, window.innerWidth - panel.offsetWidth - 16));
+            root.style.setProperty('--da-left', left + 'px');
+        }
         if (open) {
             if (state.status && !state.status.enabled) {
                 showView('settings');

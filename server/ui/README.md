@@ -26,8 +26,8 @@ UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
 **World**: Characters and Places & Lore; **Settings**: Settings (Models, Voice, Conversation, Knowledge, Memory, World, Lore), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
-in the CHIM title face with an icon, and the assistant button at the right end,
-which opens the assistant's chat panel under the bar. **Distro Home**, a link out
+in the CHIM title face with an icon, and left of the logo the assistant's own
+title (its icon and name, larger and glowing), which opens its chat panel under it. **Distro Home**, a link out
 to the DwemerDistro dashboard on port 8081 of the same host, is on the Home page
 only. Each menu lists its pages
 with their icons, its sections side by side; one opens at a time and Escape or an
