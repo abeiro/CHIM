@@ -964,8 +964,8 @@ body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto;
 @media (min-width: 1200px) {
     [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
     [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid > :not(.setting-row),
-    [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid > .setting-row:is(.is-wide, .is-section-list, :has([data-rule-table], textarea)) { grid-column: 1 / -1; }
-    [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) .setting-row.provider-card[data-key]:not(.is-wide):not(.is-section-list):not(:has([data-rule-table], textarea)) {
+    [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid > .setting-row:is(.is-wide, .is-section-list, :has([data-rule-table], textarea, .sc-slider)) { grid-column: 1 / -1; }
+    [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) .setting-row.provider-card[data-key]:not(.is-wide):not(.is-section-list):not(:has([data-rule-table], textarea, .sc-slider)) {
         grid-template-columns: minmax(130px, 2fr) minmax(0, 3fr);
         grid-template-areas: "title control" "help help";
         align-content: start;
