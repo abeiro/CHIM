@@ -61,6 +61,10 @@ Every node takes `on_fail`: `abort` (default; the script ends failed and names t
 `program[2].then[0]: bad_args: ...`) or `skip` (go on). `npc_script_status` shows each thread, where it is, what it
 waits on, the variables and the log.
 
+An `approach` or `give` fails at once with `target_other_cell` when the NPC and the target are on two sides of a
+load door (one inside a house or inn, the other outside or elsewhere). No walk crosses a door: put a `travel` step to
+the target's place before it, for example `travel {actor: "Olava the Feeble", place: "The Bannered Mare"}`.
+
 ## Limits
 
 200 nodes, blocks 6 deep, 6 parallel branches, 64 instructions per worker run, 5000 instructions in all, 8 Papyrus
