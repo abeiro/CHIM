@@ -72,7 +72,7 @@ final class ScheduleWorker
                 return 'destination_task_pending';
             }
             if ($this->connection->fetchOne(
-                "SELECT 1 FROM core_npc_plan WHERE playthrough_id = ? AND status = 'active' AND (character_id = ? OR ? = ANY(actors))",
+                "SELECT 1 FROM core_npc_plan WHERE playthrough_id = ? AND status = 'active' AND (character_id = ? OR actors @> ARRAY[?]::bigint[])",
                 [$scope['playthrough_id'], $characterId, $characterId]
             ) !== false) {
                 return 'npc_plan_active';
