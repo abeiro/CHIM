@@ -182,6 +182,10 @@ namespace chim {
             std::string argBodyJson, std::string argToken);
         static bool ask(RE::StaticFunctionTag*, std::string argPluginId, std::string argAskName, std::string argArgsJson, std::string argToken);
 
+        // A JSON argument of CallRoute or Ask written in Papyrus, as JSON text with SendContextEvent's case rules; "" stays
+        // "" (none).
+        static std::string papyrusJsonText(const std::string& argJson);
+
         std::mutex              mutex;
         std::optional<Question> question;
         std::uint64_t           nextDialogToken = 1;

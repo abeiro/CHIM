@@ -164,6 +164,8 @@ namespace chim {
         friend class ConfigManagerView;
         // The title screen uses the same validated connection settings as the in-game editor.
         friend class MasterMenuView;
+        // CHIM_API.CallRoute and Ask read their JSON with parsePapyrusJson, as SendContextEvent does.
+        friend class PluginApi;
 
         // Accepts one callback from the most recent capture, only while its load is ready.
         static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);

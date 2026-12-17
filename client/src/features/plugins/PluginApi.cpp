@@ -112,16 +112,6 @@ namespace chim {
             return dumped;
         }
 
-        // A JSON argument of CallRoute or Ask written in Papyrus, as JSON text with SendContextEvent's case rules; "" stays
-        // "" (none), and text that is not JSON is passed on so the shared checks refuse and log it.
-        std::string papyrusJsonText(const std::string& argJson) {
-            if (argJson.empty()) {
-                return argJson;
-            }
-            const auto parsed = Papyrus::parsePapyrusJson(argJson);
-            return parsed.is_discarded() ? argJson : parsed.dump();
-        }
-
         // True when argVersion is at least argMinimum, part by part.
         bool versionAtLeast(const std::string& argVersion, const std::string& argMinimum) {
             auto have = versionParts(argVersion);
@@ -663,6 +653,15 @@ namespace chim {
         // Only a JSON boolean; "true" or 1 read as the default.
         const auto value = argsValue(argArgsJson, argName, true);
         return value && value->is_boolean() ? value->get<bool>() : argDefault;
+    }
+
+    std::string PluginApi::papyrusJsonText(const std::string& argJson) {
+        // Text that is not JSON is passed on unchanged, so the shared checks refuse and log it.
+        if (argJson.empty()) {
+            return argJson;
+        }
+        const auto parsed = Papyrus::parsePapyrusJson(argJson);
+        return parsed.is_discarded() ? argJson : parsed.dump();
     }
 
     bool PluginApi::callRoute(RE::StaticFunctionTag*, std::string argPluginId, std::string argMethod, std::string argPath, std::string argQueryJson,
