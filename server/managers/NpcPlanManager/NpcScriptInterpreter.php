@@ -31,6 +31,7 @@ use Chim\Lib\Logger;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\ScheduleManager\ScheduleWorker;
 use Doctrine\DBAL\Connection;
 use DomainException;
@@ -122,6 +123,8 @@ final class NpcScriptInterpreter
             }
             $script['revision']++;
             if ($script['status'] !== NpcPlanStore::ACTIVE) {
+                CoreEvents::planFinished($script);
+
                 return $this->tidyUp($script, $scope);
             }
 

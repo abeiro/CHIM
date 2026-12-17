@@ -45,7 +45,10 @@ final class ManifestReader
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
+        'game_events',
     ];
+    // API 2.1: core happenings a plugin asks chim to announce to the game as mod events (CoreEvents::GAME_EVENTS).
+    public const GAME_EVENTS = ['memory', 'diary', 'relationship', 'plan'];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
     // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
@@ -186,6 +189,10 @@ final class ManifestReader
             && (!is_string($data['load_script']) || preg_match(self::SCRIPT_PATTERN, $data['load_script']) !== 1)) {
             $problems[] = '"load_script" must be a Papyrus script name: a letter or _, then up to 63 letters, digits or _.';
         }
+        $gameEvents = $this->stringList($data, 'game_events', $problems);
+        foreach (array_diff($gameEvents, self::GAME_EVENTS) as $unknown) {
+            $problems[] = "\"game_events\" lists \"{$unknown}\"; use " . implode(', ', self::GAME_EVENTS) . '.';
+        }
         if (!array_key_exists('entry', $data) && ($hooks !== [] || $actions !== [] || $workerNames !== [])) {
             $problems[] = '"entry" is required for a plugin with "hooks", "actions" or "workers".';
         }
@@ -227,7 +234,8 @@ final class ManifestReader
             $image,
             $suggests,
             $persistentWorkers,
-            $gameApiLevel
+            $gameApiLevel,
+            array_values(array_unique($gameEvents))
         );
     }
 

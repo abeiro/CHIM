@@ -51,6 +51,8 @@ final class ManifestReaderTest extends TestCase
             self::assertStringContainsString('"page" needs a "url" inside the plugin\'s web/ folder', $problems);
             self::assertStringContainsString('"page" must give "frame" as shell or none', $problems);
             self::assertStringContainsString('"requires.game_api_level" must be a whole number', $problems);
+            self::assertStringContainsString('"game_events" lists "weather"', $problems);
+            self::assertStringNotContainsString('lists "memory"', $problems);
         }
     }
 

@@ -31,6 +31,8 @@ use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RequestedDiary;
 use Chim\Lib\PlayerName;
+use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
@@ -612,6 +614,10 @@ final class WaitDiaries
                 static fn (): bool => self::consentStillHolds($wait, $plan, true) && RequestedDiary::publishWaitDiary($id, $text)
             );
             $written = $published['outcome'] === Playthrough::ACCEPTED && $published['result'];
+            if ($written) {
+                CoreEvents::diaryWritten($wait['playthrough_id'], DiaryPublishedEvent::WAIT,
+                    ['id' => $id, 'gamets' => (int) $wait['gamets'], 'text' => $text], $characterId);
+            }
 
             return $written ? 'written' : 'stale_load';
         } catch (DomainException $failure) {

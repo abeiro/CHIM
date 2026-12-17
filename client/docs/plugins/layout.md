@@ -137,6 +137,7 @@ General rules:
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
 | `load_script` | no | [Below](#load_script). |
+| `game_events` | no | [Below](#game_events). |
 | `content` | no | [Below](#content). |
 
 Version ranges work like Composer: `^2.0`, `~2.1`, `>=2.0 <3`, `2.0.0`, `*`, and alternatives joined
@@ -296,6 +297,27 @@ Once per game load or new game, while the plugin is enabled, the game calls the 
 `Function OnChimGameLoaded()` with no arguments ([game-api.md](game-api.md#load-hook-level-1)). It
 needs game API level 1, so set `"requires": {"game_api_level": 1}` too. Ship the script's `.pex` in
 your mod's `Scripts/` folder.
+
+### game_events
+
+chim's own happenings your game half wants to hear about, as mod events (plugin API 2.1):
+
+```json
+"game_events": ["memory", "diary", "relationship", "plan"]
+```
+
+| Name | Mod event | When |
+|---|---|---|
+| `memory` | `CHIM_MemoryAdded` | NPC memories were stored |
+| `diary` | `CHIM_DiaryWritten` | A diary entry was written |
+| `relationship` | `CHIM_RelationshipSettled` | The game applied a learned relationship change |
+| `plan` | `CHIM_PlanFinished` | An NPC plan or NPC script ended |
+
+While at least one enabled plugin lists a name, chim sends its event to the game once per happening,
+for every Papyrus script that registered for it. No PHP is needed, so a game-only plugin can use it.
+The arguments are in [game-api.md](game-api.md#mod-events); it needs game API level 3, so set
+`"requires": {"game_api_level": 3}` too. Server halves hear the same happenings through hooks
+([server-api.md](server-api.md#hooks)).
 
 ### content
 

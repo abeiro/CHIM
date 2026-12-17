@@ -369,6 +369,39 @@ final class MemoryDAO
     }
 
     /**
+     * Returns the stored memories of some batches of one source, oldest first, for the memory.recorded hook (API 2.1).
+     *
+     * The marker row of a window without dialogue is left out. Texts are cut to $maxCharacters.
+     *
+     * @param list<string> $sourceKeys
+     * @return list<array{id: int, owner_character_id: int|null, character_ids: list<int>, type: string, text: string, gamets: int, source_key: string}>
+     */
+    public static function findStoredBatches(string $playthroughId, string $sourceType, array $sourceKeys, int $maxCharacters, int $limit): array
+    {
+        if ($sourceKeys === []) {
+            return [];
+        }
+        $rows = self::getInstance()->connection()->fetchAllAssociative(
+            'SELECT id, owner_character_id, character_ids, memory_type, LEFT(text, :characters) AS text, gamets, source_key FROM core_memory '
+            . 'WHERE playthrough_id = :playthrough AND source_type = :source AND source_key IN (:keys) AND status <> :skipped '
+            . 'ORDER BY id LIMIT ' . max(1, $limit),
+            ['characters' => $maxCharacters, 'playthrough' => $playthroughId, 'source' => $sourceType, 'keys' => $sourceKeys,
+                'skipped' => self::STATUS_SKIPPED],
+            ['keys' => ArrayParameterType::STRING]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'owner_character_id' => $row['owner_character_id'] === null ? null : (int) $row['owner_character_id'],
+            'character_ids' => array_values(array_map('intval', json_decode((string) $row['character_ids'], true) ?: [])),
+            'type' => (string) $row['memory_type'],
+            'text' => (string) $row['text'],
+            'gamets' => (int) $row['gamets'],
+            'source_key' => (string) $row['source_key'],
+        ], $rows);
+    }
+
+    /**
      * Returns the episodes of the last summarized context window, in order.
      *
      * @return array<int, string>

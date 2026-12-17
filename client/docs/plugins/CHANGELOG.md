@@ -32,6 +32,13 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
 - `core()->memories()->remove($memoryId)` deletes a memory your plugin added and returns false for any
   other memory.
 - Capabilities `content_narrators`, `rechat_content_actions` and `memory_remove`.
+- Hooks for chim's own happenings: deferred `memory.recorded`, `diary.published`,
+  `relationship.settled` and `npc.plan.finished`; filters `speech.transcript` (fix or drop a
+  transcript), `dialogue.reply.checked` (read the validated reply, change only your own extra answer
+  fields) and `tts.voice` (pick the reply voice). Capabilities `core_happenings` and `game_events`.
+- Manifest field `game_events`: the game sends `CHIM_MemoryAdded`, `CHIM_DiaryWritten`,
+  `CHIM_RelationshipSettled` and `CHIM_PlanFinished` while an enabled plugin lists them (game API
+  level 3). C++ listeners of those plugins get them as `MOD_EVENT` pushes.
 
 ## 2.0.0
 
