@@ -23,6 +23,7 @@
 #include "features/bgl/BglNearbyRpc.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "features/schedule/NpcPlanRpc.h"
+#include "features/script/ScriptRpc.h"
 #include "features/schedule/ScheduleTask.h"
 #include "features/rpc/BglPositionRpc.h"
 #include "features/rpc/GameStateRpc.h"
@@ -101,6 +102,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::ScheduleTask::installRpc();
     // NPC plan steps the schedule slot cannot carry (follow_player, approach, give).
     chim::NpcPlanRpc::installRpc();
+    // NPC script calls: generic Papyrus calls, console lines, watches and signature lookups (script.*).
+    chim::ScriptRpc::installRpc();
     // Pushes from plugin server halves (plugin.notify, plugin.turn, plugin.action, plugin.say and the other plugin.* methods).
     chim::PluginRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,

@@ -46,6 +46,9 @@ const MAX_HTTP_BODY_BYTES = 1048576;
 const MAX_FRAME_BYTES = 1048576;
 // Methods the game client implements; anything else is refused before it reaches the game.
 const RPC_METHODS = ['character.menu', 'character.items', 'character.spawn', 'ping', 'actor.inventory.get', 'bgl.position.get', 'bgl.roster.sync', 'bgl.encounter.observe', 'bgl.encounter.apply', 'bgl.encounter.loot', 'bgl.letter.queue', 'bgl.letter.status', 'bgl.letter.collect', 'bgl.drive', 'bgl.drive.for_dialogue', 'bgl.release', 'bgl.release.for_dialogue', 'bgl.drive.list', 'bgl.arrive', 'bgl.merchant.get', 'bgl.merchant.list', 'bgl.actor.find', 'bgl.item.find', 'bgl.transfer', 'bgl.nearby.get', 'bgl.npc.register', 'book.lookup', 'dialogue.factions.get', 'dialogue.nearby_items.get', 'dialogue.journal.get', 'ai_quest.progress.get', 'ai_quest.progress.advance', 'ai_quest.assets.sync', 'ai_quest.assets.retain', 'quests.active.get', 'player.summary.get', 'actor.info.get', 'schedule.clock.get', 'schedule.routines.get', 'schedule.task.apply', 'schedule.task.status', 'schedule.task.release', 'schedule.task.arrive', 'npc_plan.step.apply', 'npc_plan.step.status', 'npc_plan.step.release', 'game.state',
+    // NPC script calls (managers/NpcPlanManager/NpcScriptInterpreter.php).
+    'script.call.apply', 'script.call.status', 'script.call.release', 'script.console', 'script.describe', 'script.watch.start',
+    'script.watch.status', 'script.watch.release', 'script.refs.check',
     // Plugin API 1.6 pushes (managers/PluginManager/GameBridge.php); each only queues work in game and answers at once.
     'plugin.notify', 'plugin.turn', 'plugin.action', 'plugin.mod_event', 'plugin.override', 'plugin.say', 'plugin.interrupt', 'plugin.letter', 'plugin.director'];
 const DIALOGUE_OBSERVATION_METHODS = ['dialogue.factions.get', 'dialogue.nearby_items.get', 'dialogue.journal.get'];
@@ -75,9 +78,19 @@ const QUEST_PROGRESS_METHODS = [
     'npc_plan.step.apply' => ['playthrough_id', 'session_id', 'operation_token'],
     'npc_plan.step.status' => ['playthrough_id', 'session_id', 'operation_token'],
     'npc_plan.step.release' => ['playthrough_id', 'session_id', 'operation_token'],
+    // NPC script calls (managers/NpcPlanManager/NpcScriptInterpreter.php): the load and the call or watch id.
+    'script.call.apply' => ['playthrough_id', 'session_id', 'call_id'],
+    'script.call.status' => ['playthrough_id', 'session_id', 'call_id'],
+    'script.call.release' => ['playthrough_id', 'session_id', 'call_id'],
+    'script.console' => ['playthrough_id', 'session_id', 'call_id'],
+    'script.describe' => ['playthrough_id', 'session_id'],
+    'script.watch.start' => ['playthrough_id', 'session_id', 'watch_id'],
+    'script.watch.status' => ['playthrough_id', 'session_id', 'watch_id'],
+    'script.watch.release' => ['playthrough_id', 'session_id', 'watch_id'],
+    'script.refs.check' => ['playthrough_id', 'session_id'],
 ];
 // Scoped reads answered only while the socket they went to is still the newest connected game.
-const NEWEST_GAME_ONLY_METHODS = ['character.menu', 'character.items', 'character.spawn', 'quests.active.get', 'ai_quest.assets.sync', 'ai_quest.assets.retain', 'player.summary.get', 'actor.info.get', 'bgl.encounter.observe', 'bgl.encounter.apply', 'bgl.encounter.loot', 'bgl.letter.queue', 'bgl.letter.status', 'bgl.letter.collect', 'npc_plan.step.apply', 'npc_plan.step.status', 'npc_plan.step.release'];
+const NEWEST_GAME_ONLY_METHODS = ['character.menu', 'character.items', 'character.spawn', 'quests.active.get', 'ai_quest.assets.sync', 'ai_quest.assets.retain', 'player.summary.get', 'actor.info.get', 'bgl.encounter.observe', 'bgl.encounter.apply', 'bgl.encounter.loot', 'bgl.letter.queue', 'bgl.letter.status', 'bgl.letter.collect', 'npc_plan.step.apply', 'npc_plan.step.status', 'npc_plan.step.release', 'script.call.apply', 'script.call.status', 'script.call.release', 'script.console', 'script.describe', 'script.watch.start', 'script.watch.status', 'script.watch.release', 'script.refs.check'];
 // Schedule calls use the same newest handshaken game. The clock issues that socket's witness on success.
 // A task is forwarded only when the caller repeats that witness, and the witness stays out of the game's params.
 // A successful answer must come from that same socket, still the newest, and repeat these fields exactly.

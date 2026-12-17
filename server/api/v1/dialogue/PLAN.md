@@ -3078,7 +3078,7 @@ fresh `chain_id`, `gamets`, `gametm`, `speaker_rid`, `speaker_character_id`)
 plus `event` (`plugin.<plugin id>.<name>`) and an optional `details` object
 of at most 2 KiB; bodies are capped at 4 KiB and kept private like other
 comments. The enabled plugins write the prompt in the
-`dialogue.plugin_comment` filter (see CHIM_4 docs/plugins/, "Plugin
+`dialogue.plugin_comment` filter (see CHIM_4 client/docs/plugins/, "Plugin
 comments"); chim has no wording of its own for it. Without a prompt, for
 another load or a repeated chain, for an NPC without a model, or while the
 unprompted-speech gap and budget or live player, narrator or book work stand
