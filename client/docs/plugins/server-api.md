@@ -11,6 +11,7 @@ Each job has one supported way. Start here.
 | Job | The one way |
 |---|---|
 | Add prompt text | `$registrar->promptSection('name', fn (ContextSectionsPayload $turn): array => [...lines], after: 'world')` |
+| Fixed prompt text, no PHP | Manifest `content.prompt_fragments` ([layout.md](layout.md#prompt-fragments)) |
 | Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
@@ -26,7 +27,7 @@ Each job has one supported way. Start here.
 | Data for every playthrough | `$context->globalStore()` |
 | Data that follows saves | `$context->saveStore()`; per NPC `$context->npcData()` |
 | Big or relational data | Own tables from `migrations/*.sql`, `$context->database()`; rewind on `save.loaded` |
-| Events from the game | Manifest `event_types`; Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
+| Events from the game | Manifest `event_types` (a `text_template` writes the prompt line); Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
 | A page | Manifest `page`, served from `web/` |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |

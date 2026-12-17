@@ -8,10 +8,15 @@
  * Worker text also comes from checked-in files. Placeholders stay literal: no NPC, player,
  * history or other game data is filled in. Two templates accept a server-wide addition
  * (see PromptTemplateOverrides); the shipped text itself is never changed.
+ *
+ * The prompt fragments of enabled plugins (PluginPromptFragments, API 2.1) are listed under Plugins with IDs that
+ * start with "plugin_"; their text comes from the plugin's own files and they leave the list with the plugin.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\PromptManager;
+
+use Chim\Managers\PluginManager\PluginPromptFragments;
 
 final class PromptTemplateCatalog
 {
@@ -342,6 +347,7 @@ final class PromptTemplateCatalog
         'diaries' => 'Diaries',
         'background_life' => 'Background Life',
         'review' => 'Reply Review',
+        'plugins' => 'Plugins',
     ];
 
     // Names for the three places a template can appear, used to group the list.
@@ -380,6 +386,11 @@ final class PromptTemplateCatalog
                 $templates[] = $entry;
             }
         }
+        foreach (PluginPromptFragments::all() as $pluginId => $plugin) {
+            foreach ($plugin['fragments'] as $fragment) {
+                $templates[] = self::fragmentEntry(['plugin_id' => (string) $pluginId, 'plugin_name' => $plugin['name']] + $fragment);
+            }
+        }
 
         return ['parts' => self::PARTS, 'features' => self::FEATURES, 'templates' => $templates];
     }
@@ -396,20 +407,27 @@ final class PromptTemplateCatalog
             return $this->entry($id, $files[$id]);
         }
 
-        return isset(self::RELATED[$id]) ? $this->relatedEntry($id, self::RELATED[$id]) : null;
+        if (isset(self::RELATED[$id])) {
+            return $this->relatedEntry($id, self::RELATED[$id]);
+        }
+        $fragment = PluginPromptFragments::find($id);
+
+        return $fragment === null ? null : self::fragmentEntry($fragment);
     }
 
     /** Identifies entries that save wording in the common store. */
     public static function isEditable(string $id): bool
     {
         return isset(self::TEMPLATES[$id]) || isset(self::ADDITIONAL_TEMPLATES[$id])
-            || array_key_exists($id, PromptWording::DEFAULTS) || isset(PromptWording::WORKER_FILES[$id]);
+            || array_key_exists($id, PromptWording::DEFAULTS) || isset(PromptWording::WORKER_FILES[$id])
+            || PluginPromptFragments::find($id) !== null;
     }
 
     /** Checks the allowlist before accepting an ID from the route. */
     public static function isListed(string $id): bool
     {
-        return isset(self::TEMPLATES[$id]) || isset(self::ADDITIONAL_TEMPLATES[$id]) || isset(self::RELATED[$id]);
+        return isset(self::TEMPLATES[$id]) || isset(self::ADDITIONAL_TEMPLATES[$id]) || isset(self::RELATED[$id])
+            || PluginPromptFragments::find($id) !== null;
     }
 
     /** Uses the owning feature's default for revision validation. */
@@ -509,6 +527,37 @@ final class PromptTemplateCatalog
             'characters' => $source === null ? 0 : mb_strlen($source, 'UTF-8'),
         ] + array_intersect_key($meta, ['owner_url' => true, 'owner_label' => true,
             'setting_key' => true, 'setting_blank' => true, 'setting_variables' => true]);
+    }
+
+    /**
+     * Describes one plugin prompt fragment: the plugin's text, editable with every fragment value as a placeholder.
+     *
+     * @param array{plugin_id: string, plugin_name: string, id: string, anchor: string, text: string} $fragment
+     * @return array<string, mixed>
+     */
+    private static function fragmentEntry(array $fragment): array
+    {
+        $id = PluginPromptFragments::templateId($fragment['plugin_id'], $fragment['id']);
+
+        return [
+            'id' => $id,
+            'label' => $fragment['plugin_name'] . ': ' . str_replace('_', ' ', $fragment['id']),
+            'feature' => 'plugins',
+            'part' => 'system',
+            'part_label' => self::PARTS['system'],
+            'use' => 'Added by the plugin ' . $fragment['plugin_name'] . ' after the ' . $fragment['anchor']
+                . ' section of dialogue prompts when its conditions match. At most '
+                . number_format(PluginPromptFragments::MAX_TURN_CHARACTERS) . ' characters of one plugin\'s text go into a prompt.',
+            'editable' => true,
+            'wording_mode' => 'replace',
+            'available' => true,
+            'protected_format' => '',
+            'source' => $fragment['text'],
+            'placeholders' => PluginPromptFragments::PLACEHOLDERS,
+            'digest' => hash('sha256', $fragment['text']),
+            'characters' => mb_strlen($fragment['text'], 'UTF-8'),
+            'plugin_id' => $fragment['plugin_id'],
+        ];
     }
 
     /**
