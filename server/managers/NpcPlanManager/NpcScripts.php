@@ -18,7 +18,6 @@ use Chim\Lib\Logger;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
-use Chim\Managers\PluginManager\Api\Core\CoreService;
 use Chim\Workers\NpcPlan\NpcPlanWorker;
 use Chim\Workers\Supervisor\WorkerWake;
 use Doctrine\DBAL\Connection;
@@ -73,10 +72,11 @@ final class NpcScripts
                 $claimed[$characterId] = $canonical;
             }
         }
-        $gamets = (int) ((new CoreService(NpcPlanRunner::PLUGIN_ID))->playthrough()['gamets'] ?? 0);
-        $state = NpcScriptInterpreter::initialState($cleanup, $gamets);
+        // The game clock is read on the script's first run (NpcScriptInterpreter::advance), so its start time and first
+        // checkpoint use the same clock the rewind compares against.
+        $state = NpcScriptInterpreter::initialState($cleanup, 0);
         $scriptId = $this->store->createScript($session['playthrough_id'], $name, $checked['program'], $state['threads'],
-            $state['vars'], array_keys($claimed), $gamets, $origin, $replace);
+            $state['vars'], array_keys($claimed), 0, $origin, $replace);
         $this->connection->executeStatement('UPDATE core_npc_plan SET checkpoints = ? WHERE plan_id = ?',
             [json_encode([$state['checkpoint']], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), $scriptId]);
         (new WorkerWake())->signal(NpcPlanWorker::NAME);

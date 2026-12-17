@@ -87,7 +87,10 @@ final class NpcScriptInterpreter
                 return $this->tidyUp($script, $scope);
             }
             if ($script['session_id'] === null) {
+                // The first run: the script starts at this clock reading, and so does its first checkpoint.
                 $script['session_id'] = $scope['session_id'];
+                $script['created_gamets'] = $scope['gamets'];
+                $script['checkpoints'][0]['gamets'] = $scope['gamets'];
             } elseif ($script['session_id'] !== $scope['session_id']) {
                 $this->rewind($script, $scope);
             }
@@ -837,6 +840,7 @@ final class NpcScriptInterpreter
         if ($script['release']['session_id'] === $scope['session_id']) {
             foreach ($script['threads'] as &$thread) {
                 $this->releaseOperation($thread, $scope);
+                $thread['state'] = $thread['state'] === 'running' ? 'cancelled' : $thread['state'];
             }
             unset($thread);
             $controls = $script['vars']['$controls'] ?? [];
