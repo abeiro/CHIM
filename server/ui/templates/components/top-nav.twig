@@ -1,8 +1,8 @@
 {#
   The top bar of both page shells (herika-shell.twig, shell.twig): the logo (CHIM Home), the menus of nav.menus in
   ui/nav.php in bar order (Playthrough, World, Settings, Control Panel; titles in the CHIM title face with their icons,
-  a menu of several sections shows them side by side), and Distro Home, a link out to the DwemerDistro dashboard (distro_home_url, set in
-  ui/public/index.php). Each menu is a <details> that lists its pages with their icons; top-nav.js keeps one open at a
+  a menu of several sections shows them side by side), and at the right end the assistant button (an empty slot that
+  distro-assistant.js fills; it stays hidden on pages without the assistant). Each menu is a <details> that lists its pages with their icons; top-nav.js keeps one open at a
   time and closes it on Escape or an outside click. Below 1000px the menus fold into one "Pages" menu of every group.
   The router names the page's tab (nav_current) and its menu (nav_menu); both are marked. The wrapper is the shell's.
   Roleplay tabs carry the selected playthrough (scope_query), as in the row below. Global Settings categories carry
@@ -35,7 +35,7 @@
 {% endfor %}
         </div>
     </details>
-    <a class="chim-top-link chim-top-out" href="{{ distro_home_url|e }}">Distro Home<span aria-hidden="true"> ↗</span></a>
+    <div class="chim-top-assistant" data-chim-assistant-slot hidden></div>
 </nav>
 
 {% macro menu(menu, nav_current, nav_menu, base, scope, panel_class) %}

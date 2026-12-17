@@ -104,7 +104,20 @@
     panel.appendChild(inputRow);
     panel.appendChild(foot);
     root.appendChild(panel);
-    root.appendChild(bubble);
+    // The button sits in the top bar's slot (components/top-nav.twig) when the page has one; the panel opens under it.
+    var slot = document.querySelector('[data-chim-assistant-slot]');
+    if (slot) {
+        slot.appendChild(bubble);
+        root.classList.add('in-nav');
+    } else {
+        root.appendChild(bubble);
+    }
+
+    // Shows or hides the whole widget: the root and, when the button is in the top bar, its slot.
+    function setShown(shown) {
+        root.hidden = !shown;
+        if (slot) { slot.hidden = !shown; }
+    }
 
     // ---- HTTP --------------------------------------------------------------------------------------------
 
@@ -143,7 +156,7 @@
     function loadStatus() {
         return request('GET', '/status').then(function (status) {
             state.status = status;
-            root.hidden = false;
+            setShown(true);
             title.textContent = status.name || 'Assistant';
             bubble.setAttribute('aria-label', 'Open ' + (status.name || 'the distro assistant'));
             bubble.title = status.name || 'Assistant';
@@ -152,10 +165,10 @@
             return status;
         }).catch(function (error) {
             if (error.status === 403) {
-                root.hidden = true;
+                setShown(false);
                 return null;
             }
-            root.hidden = false;
+            setShown(true);
             setChip('offline');
             return null;
         });

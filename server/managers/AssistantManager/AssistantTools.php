@@ -120,7 +120,7 @@ final class AssistantTools
                 'description' => 'CHANGE: runs Skyrim console commands, any command at all, in order as your answer is shown, exactly as if typed in the'
                     . ' game console with nothing selected. Name the reference explicitly (player.additem, player.placeatme). Calls add up to '
                     . self::MAX_CONSOLE_COMMANDS . ' commands per answer. Form IDs: look items up first; for items of the loaded game,'
-                    . ' core_item_description has (plugin, baseid, name) and core_game_files'
+                    . ' core_item_description and core_item_description_custom have (plugin, baseid, name) and core_game_files'
                     . ' has (canonical_name, is_light, formid_prefix), so the console ID is formid_prefix || right(baseid, 6), or'
                     . ' formid_prefix || right(baseid, 3) when is_light (sql_read, join on plugin = canonical_name, formid_prefix not empty);'
                     . ' core_npc_actor has known NPCs (plugin, refid, base_plugin, base_formid) in the same local form (an empty plugin'
