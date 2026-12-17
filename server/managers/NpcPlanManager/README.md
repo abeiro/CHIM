@@ -35,8 +35,8 @@ Available on the web and in game (`AssistantTools`):
 | `wait` | `minutes` (1-2880) | The game clock passed the end. The NPC goes about its own day. |
 | `say` | `text` (1-300), `mode` `line` or `improvise` | `line`: `plugin.say` was taken and the words had time to be spoken. `improvise`: a short turn (up to 40 words) about the text was spoken. |
 | `follow_player` | none | The CHIM Follow order applied (`CompanionOrders::queuePlanFollow`, up to 4096 units from the player) and held for 12 seconds. It is the player's own Follow: it stays after the plan and saves keep it. An order ended within those 12 seconds fails the step with `follow_not_held` (see below). |
-| `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. |
-| `give` | `actor_name`, and `item` + `count` or `note {title, body}` | The NPC walked to within 350 units, then the recipient holds the item or the named note. |
+| `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. An actor other than the player more than 1024 units from the NPC is refused (`target_too_far`): put a `travel` step to their place first. |
+| `give` | `actor_name`, and `item` + `count` or `note {title, body}` | The NPC walked to within 350 units, then the recipient holds the item or the named note. Same 1024-unit limit as `approach`. |
 
 `approach` and `give` do not replace an order the player (or a reply) gave the NPC: while it holds Wait, Sit,
 Sleep, Follow Actor, or Follow when the walk is not to the player, the step is refused or fails with
@@ -77,8 +77,9 @@ refusal ends the whole plan whatever `on_fail` says.
   for the newest game only, and the answer must repeat the load and token).
 - An `approach` or `give` walk uses a plan-owned CHIM order package: Follow toward the player, Follow Actor toward
   an actor within 1024 units. The package stands a seated NPC up with its animation and walks it over. On the rig,
-  `KeepOffsetFromActor` and `PathToReference` did not move an NPC held by its own package. A target farther away,
-  or a walk whose order could not be queued or was not in effect 6 seconds after it was first queued, is walked by
+  `KeepOffsetFromActor` and `PathToReference` did not move an NPC held by its own package. An actor farther
+  away is refused at apply with `target_too_far` (a 2000-3500 unit `PlanApproach` walk never arrived on the rig).
+  A walk whose order could not be queued or was not in effect 6 seconds after it was first queued, is walked by
   the `PlanApproach` script after a seated NPC was stood up by a plan-owned Follow order; that helper is asked for
   again only after the previous one returned.
 - A plan-owned order is ended by the game itself on arrival, on failure and on `npc_plan.step.release` (done,
