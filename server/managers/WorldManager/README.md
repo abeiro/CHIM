@@ -141,6 +141,6 @@ php bin/item-descriptions.php import --bundled
 php bin/item-descriptions.php status
 ```
 
-Keys the catalog does not cover can get a description from the game's own item text or a picture of the item (VisionManager README, "Item descriptions"); those rows sit in the same table under their own `catalog_version`, and an import that covers the key replaces them. A nonblank custom description wins for the same key. Removing it with `ItemDescriptionCustom::remove($plugin, $baseid)` exposes the factory text. Repeat factory imports preserve custom rows. There is no automatic import of legacy edits.
+Keys the catalog does not cover can get a description from the game's own item text or a picture of the item (VisionManager README, "Item descriptions"); those rows are written to `core_item_description_custom` with `origin` `game` or `picture`, never to the catalog table, and an import that describes the key removes them. A nonblank custom description wins for the same key. Removing it with `ItemDescriptionCustom::remove($plugin, $baseid)` exposes the factory text. Repeat factory imports preserve custom rows. There is no automatic import of legacy edits.
 
 The [bundled catalog](../../resources/item-descriptions/) preserves the original text and donor license. Its manifest records the donor commit and checksums. The companion audit file keeps the two ambiguous item rows and the separate spell and faction rows. The crosshair lookup uses only the exact-key item catalog.

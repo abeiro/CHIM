@@ -226,10 +226,11 @@ the short text is stored.
 
 `ItemVision` gives an item without a description one, once, so NPCs can talk
 about any item, modded ones included: what it looks like, from a picture,
-followed by what the game says it does. The text goes into the item
-description store's supplied layer (`core_item_description`), so every reader
-of item descriptions shows it: the crosshair item, nearby loose items,
-equipped and inventory items.
+followed by what the game says it does. The text goes into the custom item
+description table (`core_item_description_custom`) with `origin` `game` or
+`picture`, never into the catalog table (`core_item_description`), which holds
+only what the server ships. Every reader of item descriptions shows it: the
+crosshair item, nearby loose items, equipped and inventory items.
 
 - **Triggers.** The game asks about an item the player keeps under the
   crosshair for about a second, and, slowly in the background, about the items
@@ -248,11 +249,14 @@ equipped and inventory items.
   game sends `base_rid` and `base_plugin`; the key is decoded with the active
   load order exactly as for the crosshair item (`CrosshairDescription::baseKey`).
   A form made while the game runs (FF) has no key.
-- **Only gaps are filled.** An author's text wins, then the catalog. An item
-  with either is never claimed, pictured or written. A catalog import that
-  covers the key replaces CHIM's row; an author's override hides it.
+- **Only gaps are filled.** An item with an author's row (`origin` `manual` or
+  `import`, even one without a description) or catalog text is never claimed,
+  pictured or written. Only generation replaces a generated row; an author's
+  row is final. Saving a generated row on the Descriptions page makes it
+  `manual`, and a catalog import that describes the key removes CHIM's row so
+  the catalog's text shows.
 - **Game text first.** When the game has its own description of the item it is
-  stored at once as it is (`catalog_version` `chim-game-text`), with no
+  stored at once as it is (`origin` `game`), with no
   provider call, at most 120 items per real hour, so NPCs know what the item
   does right away.
 - **Picture.** When the game can draw the item (`picture: true`) and a default
@@ -264,9 +268,9 @@ equipped and inventory items.
   `item-pictures` worker describes queued pictures one at a time: the model is
   told to describe only the item's look in the catalog's short style, or answer
   `UNSEEN`. The look is written in front of the game's text, if any
-  (`chim-picture`), only while the row still holds the text it had when the
-  picture arrived.
-- **Rows of game text only.** A `chim-game-text` row is CHIM's own, not an
+  (`origin` `picture`), only while the row still holds the text it had when
+  the picture arrived.
+- **Rows of game text only.** A `game` row is CHIM's own, not an
   author's or the catalog's, so it is claimed once for a picture like an item
   without text. The claim keeps the text, so readers show it meanwhile; a
   picture that gives no text leaves it as it was.
@@ -300,8 +304,13 @@ logged. The worker logs `item=<plugin>|<baseid> queued picture outcome=` with
 Claim rows without text are invisible to prompts, to Create Character's
 described items and to the Descriptions page. The Descriptions page labels
 CHIM's rows with text as Generated (from a picture, or from game text), so
-they never read as the shipped catalog; an author's override replaces them as
-usual.
+they never read as the shipped catalog; saving one there makes it the
+author's. Item exports, imports and Reset cover only authored rows.
+
+Migration `Version20270131090000` moved the rows earlier versions kept in the
+catalog table (`catalog_version` `chim-game-text`, `chim-picture`) into the
+custom table, keeping their times so unfinished claims still work; a key with
+an author's row kept that row.
 
 ## Soulgaze gallery
 
