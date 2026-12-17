@@ -94,7 +94,7 @@ game: `plugin.notify`, `plugin.comment`, `plugin.turn`, `plugin.action`, `plugin
 `playthrough_id`, `session_id`, `plugin_id` and `request_id`; the game
 drops a push for a load it no longer plays and answers `{"accepted": true}`
 at once, before doing the work. The fields of each method are in
-CHIM_4 `docs/plugins/` ("Talking to the game") and the PR that added them.
+CHIM_4 [`client/docs/plugins/`](../../../client/docs/plugins/README.md) ("Talking to the game") and the PR that added them.
 
 ## Background Life encounters and courier
 

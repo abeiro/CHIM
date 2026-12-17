@@ -507,7 +507,7 @@ player addresses, independent of `nearby_actors` and its keys, see
 [Dialogue API, "Addressed NPC equipment"](../../api/v1/dialogue/PLAN.md#addressed-npc-equipment)),
 and `nearby_actors.custom_state` (a short public fact a plugin attached to
 one admitted nearby actor; `nearby_actors` leaves those facts out as well, see
-Plugins, "Nearby actor custom state" (CHIM_4 `docs/plugins/`)).
+Plugins, "Nearby actor custom state" (CHIM_4 [`client/docs/plugins/`](../../../client/docs/plugins/README.md))).
 `character.equipment` still controls only the NPC's existing stored equipment
 and inventory text, independently of `dialogue_target.equipment`: leaving out
 either one never leaves out the other. The three description keys only remove description text: names,

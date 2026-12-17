@@ -30,9 +30,10 @@ final class ManifestReader
     private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
     private const MAX_ID_LENGTH = 64;
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
-    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog" and
-    // "releases" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id.
-    private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases'];
+    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
+    // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
+    // "drafts" is also the plugin store folder that holds assistant drafts (API 2.1).
+    private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases', 'drafts'];
     // Game files (.esm, .esp, .esl) and SKSE plugins in "requires", which only the game checks.
     private const MAX_REQUIRED_GAME_FILES = 32;
     private const MAX_REQUIRED_SKSE = 16;
@@ -48,8 +49,8 @@ final class ManifestReader
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
     // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
-    // "narrators" since 2.1.0.
-    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'narrators'];
+    // "prompt_fragments" since 2.1.0, "narrators" since 2.2.0.
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -82,7 +83,7 @@ final class ManifestReader
     public const DEFAULT_PAGE_ICON = '🧩';
 
     // What one entry of "event_types" may hold, and what one of its payload fields may hold.
-    private const EVENT_TYPE_FIELDS = ['description', 'fields', 'roles', 'visible_to_npcs', 'lifetime_hours'];
+    private const EVENT_TYPE_FIELDS = ['description', 'fields', 'roles', 'visible_to_npcs', 'lifetime_hours', 'text_template'];
     private const EVENT_FIELD_FIELDS = ['type', 'required', 'description', 'options'];
     private const EVENT_NAME_PATTERN = '/^[a-z][a-z0-9_]{0,31}$/';
     private const EVENT_ROLE_PATTERN = '/^[a-z][a-z_]{0,31}$/';
@@ -258,8 +259,10 @@ final class ManifestReader
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
      * "bios" (API 1.8.1) names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
      * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
-     * checked here by PluginWorldRules::read() against the plugin's $id. "narrators" (API 2.1) names
-     * {"narrators": [...]}, at most 8 private narrators, each checked here by PluginNarrators::read().
+     * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" (API 2.1) names
+     * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
+     * "narrators" (API 2.2) names {"narrators": [...]}, at most 8 private narrators, each checked here by
+     * PluginNarrators::read().
      *
      * @param list<string> $problems
      * @return array<string, string> Kind => path relative to the plugin folder.
@@ -316,6 +319,14 @@ final class ManifestReader
                 PluginWorldRules::read($file, $where, $id, $problems);
                 if (count($problems) === $before) {
                     $checked['world_rules'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'prompt_fragments') {
+                $before = count($problems);
+                PluginPromptFragments::read($directory, $path, $where, $id, $problems);
+                if (count($problems) === $before) {
+                    $checked['prompt_fragments'] = $path;
                 }
                 continue;
             }
@@ -839,7 +850,7 @@ final class ManifestReader
      *
      * @param array<string, array<string, mixed>> $settings The checked settings; the derived switches are added here.
      * @param list<string> $problems
-     * @return array<string, array{description: string, fields: array<string, array<string, mixed>>, roles: list<string>, visible_to_npcs: bool, lifetime_hours: int|float|null}>
+     * @return array<string, array{description: string, fields: array<string, array<string, mixed>>, roles: list<string>, visible_to_npcs: bool, lifetime_hours: int|float|null, text_template: string|null}>
      */
     private function eventTypes(mixed $eventTypes, array &$settings, array &$problems): array
     {
@@ -897,6 +908,11 @@ final class ManifestReader
                 $problems[] = "{$where} has a setting \"{$switch}\", its switch for prompts, that is not a boolean.";
             }
             $fields = $this->eventFields($declaration['fields'] ?? [], $where, $problems);
+            // API 2.1: the Markdown line the server writes when the game sends no "text".
+            $template = $declaration['text_template'] ?? null;
+            if ($template !== null && is_array($roles)) {
+                EventTypeDefinition::checkTextTemplate($template, array_keys($fields), $roles, $where, $problems);
+            }
             if (count($problems) === $before) {
                 $result[$name] = [
                     'description' => $description,
@@ -904,6 +920,7 @@ final class ManifestReader
                     'roles' => $roles,
                     'visible_to_npcs' => $declaration['visible_to_npcs'] ?? true,
                     'lifetime_hours' => $lifetime,
+                    'text_template' => $template,
                 ];
             }
         }

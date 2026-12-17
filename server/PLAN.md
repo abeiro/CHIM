@@ -93,7 +93,7 @@ Each worker is run once by `bin/worker.php`, does a bounded amount of work, and 
 
 ### Plugins
 
-Server plugins add behaviour through hooks with typed values, without core code knowing them. Each lives in `plugins/<id>/` with an `plugin.json`; the host in `managers/PluginManager` loads only the enabled ones that declared the hook being run, isolates their failures, and switches off one that keeps failing. See CHIM_4 `docs/plugins/` and [`managers/PluginManager/PLAN.md`](./managers/PluginManager/PLAN.md).
+Server plugins add behaviour through hooks with typed values, without core code knowing them. Each lives in `plugins/<id>/` with an `plugin.json`; the host in `managers/PluginManager` loads only the enabled ones that declared the hook being run, isolates their failures, and switches off one that keeps failing. See CHIM_4 [`client/docs/plugins/`](../client/docs/plugins/README.md) and [`managers/PluginManager/PLAN.md`](./managers/PluginManager/PLAN.md).
 
 ## 5. Request and Response Flow
 

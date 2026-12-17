@@ -6,8 +6,8 @@
  *
  * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
  * change tools (set_setting, sql_write, chim_api, service_operation, game_action, console, npc_plan_create, npc_plan_cancel,
- * npc_script_run, npc_script_cancel) run at once, with no approval, and
- * write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
+ * npc_script_run, npc_script_cancel, npc_script_save, npc_script_delete, npc_trigger_add, npc_trigger_remove) run at once, with no
+ * approval, and write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
  * included; only the distro and server logs are still redacted. chim_api calls any CHIM 4 web API route as a page
  * would, and chim_source reads the server's own code so the model can find what a page sends. Writing files, shell
  * and DDL stay out of reach.
@@ -29,7 +29,9 @@ use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\NpcPlanManager\NpcPlans;
 use Chim\Managers\NpcPlanManager\NpcPlanValidator;
+use Chim\Managers\NpcPlanManager\NpcScriptLibrary;
 use Chim\Managers\NpcPlanManager\NpcScripts;
+use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Doctrine\DBAL\Exception as DbalException;
 use InvalidArgumentException;
 use RuntimeException;
@@ -39,7 +41,8 @@ final class AssistantTools
 {
     /** Tools that change something; only a turn that ran one may say it made a change. */
     public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'chim_api', 'service_operation', 'game_action', 'console', 'npc_plan_create',
-        'npc_plan_cancel', 'npc_script_run', 'npc_script_cancel'];
+        'npc_plan_cancel', 'npc_script_run', 'npc_script_cancel', 'npc_script_save', 'npc_script_delete', 'npc_trigger_add',
+        'npc_trigger_remove'];
     /** The most console commands one answer may run. */
     public const MAX_CONSOLE_COMMANDS = 20;
     /** The most characters one console command may have. */
@@ -140,6 +143,8 @@ final class AssistantTools
                     . ' loops, waiting for a condition and NPCs acting in parallel (brawls, summoned NPCs, dances, timed scenes). Read npc_script_help first.',
                 'args' => [
                     'program' => 'list of script nodes (see npc_script_help)',
+                    'use' => 'or the name of a saved script to run',
+                    'args' => 'with use: parameter name => value',
                     'name' => 'optional short name to find it again',
                     'actors' => 'optional list of more NPC names whose daily schedule waits while it runs',
                     'cleanup' => 'optional true: references it placed are disabled and deleted when it ends',
@@ -148,7 +153,28 @@ final class AssistantTools
             ],
             'npc_script_status' => ['description' => 'How an NPC script is going: status, each thread\'s place and wait, variables and log. With no args, lists the scripts.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
             'npc_script_cancel' => ['description' => 'CHANGE: stops an NPC script at once and lets its NPCs go.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
-            'npc_script_help' => ['description' => 'The NPC script language: nodes, values, conditions and limits (topic language), common Papyrus signatures (papyrus) and full scripts (examples).', 'args' => ['topic' => 'language (default), papyrus or examples']],
+            'npc_script_help' => ['description' => 'The NPC script language: nodes, values, conditions and limits (topic language), common Papyrus signatures (papyrus), full scripts (examples), saved scripts (saved) and triggers (triggers).', 'args' => ['topic' => 'language (default), papyrus, examples, saved or triggers']],
+            'npc_script_save' => [
+                'description' => 'CHANGE: saves a named NPC script with parameters to run again in any save. Read npc_script_help topic saved first.',
+                'args' => [
+                    'name' => 'its name', 'description' => 'what it does',
+                    'params' => 'list of {name, type, default, description?}; type string, int, float, bool, actor, form or place',
+                    'program' => 'list of script nodes; {param: "name"} stands for an argument', 'replace' => 'optional true to overwrite one of that name',
+                ],
+            ],
+            'npc_script_list' => ['description' => 'The saved NPC scripts with their parameters.', 'args' => []],
+            'npc_script_show' => ['description' => 'One saved NPC script: parameters and program.', 'args' => ['name' => 'its name']],
+            'npc_script_delete' => ['description' => 'CHANGE: deletes a saved NPC script and every trigger that runs it.', 'args' => ['name' => 'its name']],
+            'npc_trigger_add' => [
+                'description' => 'CHANGE: runs a saved NPC script when something happens in this save. Read npc_script_help topic triggers first.',
+                'args' => [
+                    'event' => 'enter, time, combat_start, combat_end, sees or dialogue', 'filter' => 'the event\'s filter, such as {place} or {hour}',
+                    'script' => 'saved script name', 'args' => 'parameter name => value', 'once' => 'optional true: fires one time only',
+                    'cooldown_minutes' => 'optional game minutes between firings',
+                ],
+            ],
+            'npc_trigger_list' => ['description' => 'This save\'s script triggers with what each last did.', 'args' => []],
+            'npc_trigger_remove' => ['description' => 'CHANGE: removes a script trigger.', 'args' => ['trigger_id' => 'id from npc_trigger_list']],
             'papyrus_describe' => ['description' => 'Live Papyrus signatures from the running game: one function, or every function a script declares (mods included).', 'args' => ['script' => 'Papyrus script name such as Actor', 'function' => 'optional function name']],
         ];
         if ($context['surface'] === 'game' && ($context['game_actions'] ?? false) === true) {
@@ -261,6 +287,12 @@ final class AssistantTools
             'program' => ['type' => 'array', 'minItems' => 1, 'items' => ['type' => 'object', 'required' => ['type'], 'properties' => ['type' => ['type' => 'string']]]],
             'actors' => ['type' => 'array', 'items' => ['type' => 'string']], 'cleanup' => ['type' => 'boolean'],
             'body' => ['type' => 'object'], 'start' => ['type' => 'integer'],
+            // npc_script_save and npc_trigger_add: checked by NpcScriptLibrary and NpcScriptTriggers.
+            'params' => ['type' => 'array', 'items' => ['type' => 'object', 'required' => ['name', 'type', 'default'], 'properties' => [
+                'name' => ['type' => 'string'], 'type' => ['type' => 'string', 'enum' => NpcScriptLibrary::TYPES], 'default' => ['description' => 'a value of the parameter type'], 'description' => ['type' => 'string'],
+            ]]],
+            'event' => ['type' => 'string', 'enum' => NpcScriptTriggers::EVENTS], 'filter' => ['type' => 'object'], 'once' => ['type' => 'boolean'],
+            'cooldown_minutes' => ['type' => 'integer'],
             // A setting's value has the setting's own type, or null.
             'value' => [],
         ];
@@ -319,6 +351,13 @@ final class AssistantTools
             'npc_script_status' => self::npcScriptStatus($args),
             'npc_script_cancel' => self::npcScriptCancel($args, $context['surface']),
             'npc_script_help' => ['summary' => 'NPC script help', 'text' => NpcScripts::help($args['topic'] ?? null)],
+            'npc_script_save' => self::npcScriptSave($args, $context['surface']),
+            'npc_script_list' => ['summary' => 'Saved NPC scripts', 'text' => self::forModel(['scripts' => NpcScriptLibrary::create()->list()])],
+            'npc_script_show' => ['summary' => 'Saved NPC script', 'text' => self::forModel(array_diff_key(NpcScriptLibrary::create()->show($args['name'] ?? null), ['def_id' => true]))],
+            'npc_script_delete' => self::npcScriptDelete($args, $context['surface']),
+            'npc_trigger_add' => self::npcTriggerAdd($args, $context['surface']),
+            'npc_trigger_list' => ['summary' => 'NPC script triggers', 'text' => self::forModel(['triggers' => NpcScriptTriggers::create()->list()])],
+            'npc_trigger_remove' => self::npcTriggerRemove($args, $context['surface']),
             'papyrus_describe' => self::papyrusDescribe($args),
             default => throw new InvalidArgumentException('Unknown tool.'),
         };
@@ -966,7 +1005,17 @@ final class AssistantTools
                 throw new InvalidArgumentException("{$flag} must be true or false.");
             }
         }
-        $script = NpcScripts::create()->run($args['program'] ?? null, $args['actors'] ?? null, $args['name'] ?? null, $args['replace'] ?? false,
+        $program = $args['program'] ?? null;
+        $name = $args['name'] ?? null;
+        if (isset($args['use'])) {
+            if ($program !== null) {
+                throw new InvalidArgumentException('Give program or use, not both.');
+            }
+            $saved = NpcScriptLibrary::create()->program($args['use'], $args['args'] ?? null);
+            $program = $saved['program'];
+            $name ??= $saved['name'];
+        }
+        $script = NpcScripts::create()->run($program, $args['actors'] ?? null, $name, $args['replace'] ?? false,
             $args['cleanup'] ?? false, "assistant:{$surface}");
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script', 'target' => ($script['name'] ?? $script['script_id']) . ": {$script['nodes']} nodes", 'outcome' => 'created']);
 
@@ -1000,6 +1049,67 @@ final class AssistantTools
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script', 'target' => $result['script_id'], 'outcome' => 'cancelled']);
 
         return ['summary' => 'Cancelled NPC script', 'text' => self::forModel($result)];
+    }
+
+    /**
+     * Saves a named NPC script with parameters and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcScriptSave(array $args, string $surface): array
+    {
+        if (!is_bool($args['replace'] ?? false)) {
+            throw new InvalidArgumentException('replace must be true or false.');
+        }
+        $saved = NpcScriptLibrary::create()->save($args['name'] ?? null, $args['description'] ?? null, $args['params'] ?? null, $args['program'] ?? null,
+            $args['replace'] ?? false);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script_saved', 'target' => $saved['name'], 'outcome' => $saved['replaced'] ? 'replaced' : 'created']);
+
+        return ['summary' => "Saved NPC script {$saved['name']}", 'text' => self::forModel($saved + ['note' => 'Run it with npc_script_run use and args, or start it from npc_trigger_add.'])];
+    }
+
+    /**
+     * Deletes a saved NPC script with its triggers and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcScriptDelete(array $args, string $surface): array
+    {
+        $result = NpcScriptLibrary::create()->delete($args['name'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script_saved', 'target' => $result['name'], 'outcome' => 'deleted']);
+
+        return ['summary' => "Deleted NPC script {$result['name']}", 'text' => self::forModel($result)];
+    }
+
+    /**
+     * Adds a script trigger to the active playthrough and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcTriggerAdd(array $args, string $surface): array
+    {
+        $trigger = NpcScriptTriggers::create()->add($args['event'] ?? null, $args['filter'] ?? null, $args['script'] ?? null, $args['args'] ?? null,
+            $args['once'] ?? null, $args['cooldown_minutes'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => "{$trigger['script']} {$trigger['when']}", 'outcome' => 'created']);
+
+        return ['summary' => "Trigger: {$trigger['script']} {$trigger['when']}", 'text' => self::forModel($trigger)];
+    }
+
+    /**
+     * Removes a script trigger and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcTriggerRemove(array $args, string $surface): array
+    {
+        $result = NpcScriptTriggers::create()->remove($args['trigger_id'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => $result['trigger_id'], 'outcome' => 'removed']);
+
+        return ['summary' => 'Removed script trigger', 'text' => self::forModel($result)];
     }
 
     /**

@@ -96,12 +96,39 @@ Give the plugin folder itself (named after the id). `link` installs it at once (
 
 For Papyrus, recompile and reload the save as usual.
 
+## Build a plugin with the assistant
+
+The CHIM 4 assistant can build a content-only plugin for you. Ask it something like "make a plugin
+where guards remark on stolen goods". It writes a draft, checks it, switches it on and gives you a
+download link.
+
+A draft ships only [content](layout.md#content): lore, NPC biographies, world rules and data-only
+actions. It never holds PHP. Data-only actions still need your own Papyrus script
+([actions.md](actions.md)).
+
+The assistant uses these routes through `chim_api`. You can call them yourself too:
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/plugins/drafts` | Lists the drafts |
+| `POST /api/v1/plugins/drafts` | Creates one from `{"id", "name", "description"}` |
+| `GET /api/v1/plugins/drafts/<id>` | Describes one, with every problem |
+| `PUT /api/v1/plugins/drafts/<id>/files` | Writes `{"path", "content"}`: `plugin.json` or a `.json`/`.md` file under `assets/` |
+| `GET /api/v1/plugins/drafts/<id>/check` | `{"ok", "problems"}`, checked like any installed plugin |
+| `POST /api/v1/plugins/drafts/<id>/enable`, `/disable` | Runs it in place, or switches it off |
+| `GET /api/v1/plugins/drafts/<id>/export` | Downloads a mod-manager zip with `CHIM\Plugins\<id>\…` at its root |
+| `DELETE /api/v1/plugins/drafts/<id>` | Uninstalls it (data kept) and deletes the draft |
+
+While enabled, Server Plugins shows the draft as **Assistant draft**. A file written to an enabled
+draft that checks out is used at once. Sync and scan leave it alone, so install the exported zip in
+your mod manager and delete the draft to switch to the mod's copy.
+
 ## `build.ps1`
 
 ```text
 .\build.ps1 -ModFolder "<MO2 folder>\mods\My Mod"
     [-Compile -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe"
-              -ImportDirs "<CHIM_4>\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"]
+              -ImportDirs "<CHIM_4>\client\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"]
     [-Zip my-mod-1.0.0.zip] [-Distro DwemerAI4Skyrim3] [-Chim /opt/chim]
 ```
 

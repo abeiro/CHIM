@@ -160,7 +160,9 @@ final class PluginRegistry
                 'world_rules' => self::readWorldRules($manifest),
                 // The data-only actions of "content.actions", checked and read once here as well.
                 'content_actions' => self::readContentActions($manifest),
-                // API 2.1: the private narrators of "content.narrators", read once here as well.
+                // API 2.1: the Markdown prompt sections of "content.prompt_fragments", their text read once here as well.
+                'prompt_fragments' => self::readPromptFragments($manifest),
+                // API 2.2: the private narrators of "content.narrators", read once here as well.
                 'narrators' => self::readNarrators($manifest),
             ];
         }
@@ -251,6 +253,41 @@ final class PluginRegistry
         $problems = [];
 
         return ContentActionFile::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['actions'], '"content.actions"', $manifest->id, $problems);
+    }
+
+    /**
+     * Reads the plugin's "content.prompt_fragments" file and its Markdown files, already checked when its manifest was
+     * read; none without one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function readPromptFragments(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['prompt_fragments'])) {
+            return [];
+        }
+        $problems = [];
+
+        return PluginPromptFragments::read($manifest->directory, $manifest->content['prompt_fragments'], '"content.prompt_fragments"', $manifest->id, $problems);
+    }
+
+    /**
+     * Returns the prompt fragments of every enabled plugin, by plugin id, in load order, with the plugin's name.
+     *
+     * A registry compiled before API 2.1 has none.
+     *
+     * @return array<string, array{name: string, fragments: list<array<string, mixed>>}>
+     */
+    public function promptFragments(): array
+    {
+        $fragments = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (($plugin['prompt_fragments'] ?? []) !== []) {
+                $fragments[(string) $id] = ['name' => (string) $plugin['name'], 'fragments' => $plugin['prompt_fragments']];
+            }
+        }
+
+        return $fragments;
     }
 
     /**

@@ -110,6 +110,7 @@ final class PlaythroughDeleteDAO
         'core_npc_schedule_execution',
         'core_npc_schedule_occurrence',
         'core_npc_schedule_save_mark',
+        'core_npc_script_trigger',
         'core_npc_task',
         'core_npc_task_destination_run',
         'core_npc_task_progress',

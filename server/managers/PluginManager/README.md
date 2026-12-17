@@ -1,8 +1,9 @@
 # PluginManager
 
 Loads, runs and manages server plugins (the successor of the old `ext/`
-plugins). Authors should read CHIM_4 `docs/plugins/`;
-this page describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
+plugins). Authors should read CHIM_4
+[`client/docs/plugins/`](../../../client/docs/plugins/README.md); this page
+describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
 
 ## Pieces
 
@@ -14,6 +15,7 @@ this page describes how the host works. The phases are in [`PLAN.md`](./PLAN.md)
 | `PluginManager` | Lifecycle: `scan()`, `enable()`, `disable()`, `upgrade()`, `uninstall()`, `changeSettings()`, `describe()`, failure counting (`record()`), `rebuildRegistry()`, and for sync `installCopy()`, `markAbsent()` and `resume()`. Used by `bin/plugins.php` and `/api/v1/plugins`. |
 | `PluginRegistry` | The compiled `cache/plugins.php`: enabled plugins in load order with their hooks, autoload folders and settings, a `generation` the worker supervisor watches, and every known plugin's version, wire state and source for health. |
 | `PluginSync`, `PluginSyncException` | Installing from the game mod: the sync answer, the file list and chunked file uploads into the plugin store, and the install request (`api/v1/plugins-sync.php`). |
+| `PluginDrafts` | API 2.1: content-only drafts the assistant builds through `/api/v1/plugins/drafts` in the store's `drafts/` folder: create, write `plugin.json` and `assets/*.json|*.md`, check with `ManifestReader`, link in place as source `studio`, export a mod zip, delete. |
 | `PluginStatus` | Maps a row to the state, code and reason the game reads. |
 | `PluginHost` | Called by core code: `filter($hook, $value)`, `notify($hook, $event)` and `defer($hook, $event)`; `deliver()` for the `plugin-events` worker; `worker()` for plugin workers. |
 | `PluginEventQueue`, `DatabaseEventQueue` | Where `defer()` stores deferred events: `core_plugin_events`, through the `PluginEvent` system entity. |
@@ -30,6 +32,9 @@ Its `source` says where the active copy came from: `bundled` for a folder in
 chim's `plugins/`, `mod` for a copy the game uploaded, which lives in the
 plugin store (`/var/lib/chim/plugins/<id>/<folder hash>/`, or
 `CHIM_PLUGIN_STORE`) and is named by `store_path` and `folder_hash`.
+`dev` is a folder linked with `bin/plugins.php link`, and `studio` an
+assistant draft in the store's `drafts/<id>/` (`PluginDrafts`); both run in
+place, and sync and scan leave them alone.
 `scan()` never touches `mod` rows; sync does. `user_disabled` keeps the
 user's "off" across syncs, `state_reason` holds the reason code the game
 shows, and `last_seen_at` the last sync that listed the plugin.
@@ -70,11 +75,8 @@ shows, and `last_seen_at` the last sync that listed the plugin.
    registry; the running process stops calling it immediately.
 
 Routes under `/api/v1/plugin/<id>/` go to `PluginHost::handleRoute()`,
-which loads that plugin only. `api/index.php` runs `app.boot` and
-`api.request` before choosing a route, then includes `api/routes.php`, and
-buffers the output for `api.response` only when a plugin uses it and the
-route does not answer the DLL early. API scripts read their body through
-`Chim\Lib\RequestBody` so a changed body reaches them.
+which loads that plugin only. API scripts read their body through
+`Chim\Lib\RequestBody`, with the size limit `api/index.php` sets for the route.
 
 Deferred events cannot be notified directly. `defer()` stores one row per
 enabled plugin that declared the hook, without loading any plugin, and
@@ -85,9 +87,8 @@ longer enabled are dropped. `WorkerRegistry` lists plugin workers as
 `<id>:<name>` from the compiled registry, and loads the plugin only when
 one is created. The worker supervisor rereads that list whenever the
 registry's generation changes. Actions are filters on `dialogue.context.sections` (adding to
-the `actions` section). A legacy provider is told through `chosen()`. A
-versioned one is told through `execute()` after its declared arguments check
-out; `invokeOfferedAction()` is the only call. A name that fails during
+the `actions` section). A provider is told through `execute()` after its
+declared arguments check out; `invokeOfferedAction()` is the only call. A name that fails during
 registration is dropped, and a failed `register()` drops every name that
 plugin reserved.
 

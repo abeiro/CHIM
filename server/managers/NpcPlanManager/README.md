@@ -14,6 +14,7 @@ follow them.
 | `../../workers/NpcPlan/NpcPlanWorker.php` | The `npc-plan` worker: one clock reading, then up to 10 plans or scripts per run. |
 | `client/src/features/schedule/NpcPlanRpc.{h,cpp}` | The game side of `follow_player`, `approach` and `give`. |
 | `NpcScriptValidator.php`, `NpcScriptInterpreter.php`, `NpcScripts.php`, `script-help.md` | NPC scripts; see [NPC scripts](#npc-scripts). |
+| `NpcScriptLibrary.php`, `NpcScriptTriggers.php` | Saved scripts and triggers; see [Saved scripts](#saved-scripts) and [Triggers](#triggers). |
 | `client/src/features/script/ScriptRpc.{h,cpp}` | The game side of NPC scripts (`script.*`). |
 
 ## Assistant tools
@@ -131,7 +132,8 @@ which the assistant reads through `npc_script_help`.
 - `npc_script_status {script_id | name}`: status, each thread's place and wait, the variables and the script's log;
   with nothing, the playthrough's scripts.
 - `npc_script_cancel {script_id | name}`.
-- `npc_script_help {topic}`: `language`, `papyrus` (about 25 common signatures) or `examples`.
+- `npc_script_help {topic}`: `language`, `papyrus` (about 25 common signatures), `examples`, `saved` or `triggers`.
+- Saved scripts and triggers: see below.
 - `papyrus_describe {script, function?}`: live signatures from the running game, mods' scripts included.
 
 `npc_plan_*` are unchanged.
@@ -194,9 +196,65 @@ newest game only and checks that the answer repeats the load and the call or wat
 channel `NpcScript` (`npc_script_created`, `npc_script_call`, `npc_script_condition`, `npc_script_step_*`,
 `npc_script_node_failed`, `npc_script_rewound`, `npc_script_ended`, `npc_script_tidied`).
 
-### Not built (phase 2)
+### Saved scripts
 
-Triggers (a script that starts on a game event) and saved scripts the player can run again.
+A saved script is a named program with typed parameters that runs again, with other arguments, in any playthrough
+(`NpcScriptLibrary.php`, table `core_npc_script_def`). Saved scripts are global, not per playthrough: they hold no world
+state, only the program, and the point is to reuse them across saves. Each run checks the program again against the
+playthrough it runs in.
+
+- `npc_script_save {name, description, params, program, replace?}`: `params` lists up to 10 `{name, type, default,
+  description?}`; `type` is `string`, `int`, `float`, `bool`, `actor`, `form` or `place`. Saving needs a loaded game: the
+  whole program is checked by `NpcScriptValidator` with the defaults put in. A name (1-40 characters, unique without
+  case) is overwritten only with `replace`. Up to 200 saved scripts.
+- `{"param": "x"}` stands for an argument anywhere in the program. An `actor` or `form` argument goes in as its text under
+  the keys `actor`, `target`, `actor_name`, `form` and `place`, and as `{actor: name}` or `{form: text}` elsewhere, so
+  one parameter serves as a step's actor and as a Papyrus argument. Other types go in as they are.
+- `npc_script_run {use, args}` runs it in place of an inline `program`; missing arguments take their default, unknown or
+  mistyped ones are refused. The script is named after the saved one unless `name` is given.
+- `npc_script_list`, `npc_script_show {name}`, `npc_script_delete {name}` (deletes its triggers in every playthrough too).
+
+### Triggers
+
+A trigger runs a saved script with its arguments when something happens in one playthrough (`NpcScriptTriggers.php`,
+table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger_add {event,
+filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger_list`, `npc_trigger_remove {trigger_id}`. Adding one checks
+the filter, and the saved script with these arguments, at once. Up to 20 active triggers per playthrough, of which at most 6 `combat_start`, `combat_end` or `sees` triggers: each holds one of the game's 16 condition watches, which scripts share.
+
+| Event | Filter | Seen from |
+|---|---|---|
+| `enter` | `{place}`, a catalogue place | A `location` context event of this playthrough at that `location_id`, or with that name. |
+| `dialogue` | `{text}` | A `dialogue` context event the player speaks (`characters_present` holds `{player: true, role: speaker}`) whose text contains it, any case. |
+| `time` | `{hour, minute?}` | The worker's clock reading (`ScheduleBroker::clock`): the time of day passed since the last reading. The first reading and a clock that went back (a load) only remember the time. |
+| `combat_start`, `combat_end` | none | A `script.watch` in the game on the player's `Actor.IsInCombat`. |
+| `sees` | `{npc}`, one placed NPC | A `script.watch` in the game on that NPC's `Actor.HasLOS(player)`. |
+
+- Event sources: the game already sends location changes and the player's lines (`core_context_event`), and the worker
+  already reads the clock, so those three need nothing new. The context events report combat per NPC near the player,
+  not the player's own fight state, and nothing reports line of sight, so `combat_*` and `sees` use the phase 1
+  `script.watch.*` calls (checked every second, an hour per watch, renewed) only while such a trigger is active. No new
+  game protocol.
+- `enter` and `dialogue` keep a cursor on `core_context_event.id`, starting at the newest event when the trigger is added.
+  Each worker run reads the events after it (an index range on the primary key).
+- A watch trigger first waits for the opposite state (arm), then for the firing state (fire), so a fight already going
+  when the trigger is added, or an NPC already looking, is not an event. After a load it arms again. A watch that failed
+  (an NPC not loaded) is sent again after 30 seconds; one the game had no slot for (`busy`), after 2.
+- Firing calls `NpcScripts::run` with the bound program: a normal `kind = 'script'` row named `<saved name> t<first 8 of the
+  trigger id>`, origin `trigger:<id>`, run by the interpreter as any other. A firing is skipped and logged
+  (`npc_trigger_skipped`), never queued, when 5 scripts are active, when this trigger's previous script still runs (same
+  name), within `cooldown_minutes` of game time after its last firing, or when the program refuses the arguments. The
+  trigger keeps the reason in `last_result`. `once` makes it `spent` after the first firing that started a script.
+- The worker keeps running every 2 seconds while a trigger is active and a game is loaded (its pending count includes
+  the active triggers). Each run costs one query per event trigger and one `script.watch.status` per watch trigger.
+- Log lines: `npc_trigger_added`, `npc_trigger_fired`, `npc_trigger_skipped`, `npc_trigger_removed`,
+  `npc_trigger_watch_failed` (debug); `npc_script_saved`, `npc_script_deleted`.
+- Limits: a `once` trigger stays spent after loading an earlier save. `enter` may fire when a load puts the player in
+  the place, if the game reports the location then. A trigger fires at most once per worker run.
+
+Why new tables: `core_npc_plan` rows are runs with progress, one playthrough each, and every query on it (pending work,
+the one-active-plan index, schedule claims) treats a row as something running. A saved script is a global definition
+with no progress, and a trigger is a per-playthrough listener with its own cursor or watch; keeping either there would
+put non-running rows in all of those queries.
 
 ## Not built
 

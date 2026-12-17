@@ -5,7 +5,7 @@
  * the plugin's own Papyrus script.
  *
  * The file is {"actions": [{...}]}; the keys of one action are listed in KEYS and documented for modders in
- * docs/plugins/actions.md. Each wire name is <plugin id with "-" as "_">_<id>. A file with any problem is refused
+ * CHIM_4 client/docs/plugins/actions.md. Each wire name is <plugin id with "-" as "_">_<id>. A file with any problem is refused
  * whole, so the manifest check reports every problem and the registry never holds half a file. The plugin's values
  * are the defaults; they follow the installed plugin version, and the user's edits live in core_action_custom.
  */
@@ -65,7 +65,7 @@ final class ContentActionFile
      * Each action holds id (the wire name), label, summary, description, return_message, category, available_to,
      * script, params (argument => instruction), confirmation (none or ask), rules, enabled, settings (name =>
      * the editable field ActionMetadata shows and checks), replaces (built-in wire names it hides while offered) and
-     * on_rechat (API 2.1: also offered on Rechat follow-ups; false by default).
+     * on_rechat (API 2.2: also offered on Rechat follow-ups; false by default).
      *
      * @param list<string> $problems
      * @return list<array<string, mixed>>

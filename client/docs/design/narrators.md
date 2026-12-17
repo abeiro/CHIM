@@ -104,7 +104,7 @@ When the server reports `narrator_retire`, **Retire** appears beside **Select na
 
 ## Plugin narrators
 
-A server plugin can ship private narrators in its `content.narrators` file (plugin API 2.1, see
+A server plugin can ship private narrators in its `content.narrators` file (plugin API 2.2, see
 `docs/plugins/layout.md`). The narrator sync of the next load adds each one to that playthrough's
 offline narrators with the plugin as owner and applies it to the load's checkpoint, exactly as a
 narrator created on the Narrators page with no checkpoint target. The game sees an ordinary narrator:
