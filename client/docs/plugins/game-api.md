@@ -57,7 +57,8 @@ Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, B
 - `actors` and `roles` have the same length, at most 16. Each role should be one your event type
   declares. NPCs near the player are added as witnesses with role `present`.
 - `payloadJson` is a JSON object of at most 16 KiB with a `text` (the line the prompt shows) and the
-  fields your event type declares. The server refuses anything else.
+  fields your event type declares. The server refuses anything else. `text` may be left out when the
+  event type has a `text_template` (plugin API 2.1).
 - `True` means queued. The server half hears it in `game.event.received` and `game.event.recorded`.
 
 **`RequestTurn`** asks `speaker` to take one turn about one of your event types. Your server half

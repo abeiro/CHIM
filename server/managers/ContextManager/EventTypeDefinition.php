@@ -35,6 +35,9 @@ final class EventTypeDefinition
     public const MAX_LIFETIME_HOURS = TimeSkipEventNormalizer::MAX_HOURS;
     // The field every plugin event carries: the line the prompt shows.
     public const TEXT_FIELD = 'text';
+    // API 2.1: the longest "text_template" of a plugin type, in characters, and the name every template may use.
+    public const MAX_TEMPLATE_LENGTH = 500;
+    public const TEMPLATE_PLAYER = 'player';
 
     /**
      * Keeps an already checked description; EventTypeRegistry and fromPlugin() create them.
@@ -45,6 +48,7 @@ final class EventTypeDefinition
      * @param float|null $lifetimeHours Game hours after which an event of the type is no longer offered to prompts.
      * @param string|null $pluginId The plugin that declared the type; null for a core type.
      * @param bool $included For a plugin type, whether its switch is on; a core switch is resolved per NPC by ConfigManager.
+     * @param string|null $textTemplate For a plugin type, the Markdown line the server writes when an event brings no text.
      */
     public function __construct(
         public readonly string $name,
@@ -57,6 +61,7 @@ final class EventTypeDefinition
         public readonly ?float $lifetimeHours = null,
         public readonly ?string $pluginId = null,
         public readonly bool $included = true,
+        public readonly ?string $textTemplate = null,
     ) {
     }
 
@@ -65,17 +70,20 @@ final class EventTypeDefinition
      *
      * The declaration was checked by ManifestReader when the plugin was
      * enabled, so it is only read here. Every plugin event carries the
-     * narrative text, which is added as the first field.
+     * narrative text, which is added as the first field. It is optional
+     * when the type has a text_template, which the server fills in instead.
      *
      * @param array<string, mixed> $declaration One entry of the manifest's "event_types".
      */
     public static function fromPlugin(string $pluginId, string $name, array $declaration, bool $included): self
     {
+        $template = is_string($declaration['text_template'] ?? null) ? $declaration['text_template'] : null;
         $fields = [[
             'name' => self::TEXT_FIELD,
             'type' => 'string',
-            'required' => true,
-            'description' => 'The line the prompt shows for the event.',
+            'required' => $template === null,
+            'description' => $template === null ? 'The line the prompt shows for the event.'
+                : 'The line the prompt shows for the event; when left out, the server writes it from the text template.',
         ]];
         foreach ($declaration['fields'] ?? [] as $fieldName => $field) {
             $entry = [
@@ -101,8 +109,63 @@ final class EventTypeDefinition
             self::includeSettingName($name),
             $lifetime === null ? null : (float) $lifetime,
             $pluginId,
-            $included
+            $included,
+            $template
         );
+    }
+
+    /**
+     * Checks a plugin type's "text_template": Markdown of at most MAX_TEMPLATE_LENGTH characters whose {{name}}
+     * placeholders are its declared fields, its declared roles (the name of that character) or {{player}}.
+     *
+     * @param list<string> $fieldNames
+     * @param list<mixed> $roles
+     * @param list<string> $problems
+     */
+    public static function checkTextTemplate(mixed $template, array $fieldNames, array $roles, string $where, array &$problems): void
+    {
+        if (!is_string($template) || trim($template) === '' || mb_strlen($template) > self::MAX_TEMPLATE_LENGTH
+            || preg_match('/[^\P{Cc}\t\n]/u', $template) === 1) {
+            $problems[] = "{$where} needs \"text_template\" as a text of 1 to " . self::MAX_TEMPLATE_LENGTH . ' characters.';
+            return;
+        }
+        $roles = array_filter($roles, 'is_string');
+        foreach (array_intersect($fieldNames, [...$roles, self::TEMPLATE_PLAYER]) as $clash) {
+            $problems[] = "{$where} has a field \"{$clash}\" that has the name of a role or of {{player}}; rename it to use a text_template.";
+        }
+        $allowed = [...$fieldNames, ...$roles, self::TEMPLATE_PLAYER];
+        preg_match_all('/\{\{([^{}]*)\}\}/', $template, $matches);
+        foreach (array_unique(array_diff($matches[1], $allowed)) as $unknown) {
+            $problems[] = "{$where} has \"text_template\" with an unknown placeholder {{{$unknown}}}; use "
+                . implode(', ', array_map(static fn (string $name): string => '{{' . $name . '}}', $allowed)) . '.';
+        }
+    }
+
+    /**
+     * Writes the event's line from the type's text template, or returns null when the type has none.
+     *
+     * Each field placeholder takes the payload value (true or false for a boolean, nothing when an optional field is
+     * missing); $names gives the player's name and the name of the character with each role, when known.
+     *
+     * @param array<string, mixed> $payload A checked payload.
+     * @param array<string, string|null> $names Placeholder => name, for {{player}} and the roles.
+     */
+    public function textFromTemplate(array $payload, array $names): ?string
+    {
+        if ($this->textTemplate === null) {
+            return null;
+        }
+        $values = [];
+        foreach ($this->fields as $field) {
+            $value = $payload[$field['name']] ?? '';
+            $values['{{' . $field['name'] . '}}'] = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
+        }
+        foreach ($names as $name => $value) {
+            $values['{{' . $name . '}}'] ??= $value ?? '';
+        }
+        $text = trim(strtr($this->textTemplate, $values));
+
+        return $text === '' ? null : mb_substr($text, 0, self::MAX_TEXT_LENGTH);
     }
 
     /**
@@ -182,6 +245,7 @@ final class EventTypeDefinition
             'include_switch' => $this->includeSwitch,
             'included' => $this->pluginId === null ? null : $this->included,
             'lifetime_hours' => $this->lifetimeHours,
+            'text_template' => $this->textTemplate,
         ];
     }
 
