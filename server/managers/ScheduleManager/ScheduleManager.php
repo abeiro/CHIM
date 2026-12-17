@@ -27,6 +27,7 @@ final class ScheduleManager {
         $rows = SkyrimRoutines::rows($snapshot);
         $choices = [];
         $lines = [];
+        $travel = null;
         $today = $gamets === null ? null : WorldManager::calendarDay($gamets);
         if ($today !== null) {
             $lines[] = 'Today ' . WorldManager::dateForDay($today) . ' (' . ScheduleRule::WEEK[$today % 7] . '), tomorrow '
@@ -63,15 +64,18 @@ final class ScheduleManager {
                         . WorldManager::dateForDay($window['day']) . ')';
                 }
             }
+            // The walk from the previous stop, so the speaker can explain a plan that does not fit.
+            $route = $item['enabled'] && count($items) > 1
+                ? ($travel ??= new ScheduleTravel())->fromPrevious($item, $items, $item['schedule_id']) : null;
             $minute = $item['arrive_minute'];
             $purpose = $generated ? '' : $item['name'] . ' — ';
             $end = $minute + $item['duration_minutes'];
-            $lines[] = sprintf('CHIM %s %s %s%s at %s, starts %02d:%02d (%d:%02d %s), ends %02d:%02d%s (%d min%s, allow %d min travel)%s', $key,
+            $lines[] = sprintf('CHIM %s %s %s%s at %s, starts %02d:%02d (%d:%02d %s), ends %02d:%02d%s (%d min%s, allow %d min travel%s)%s', $key,
                 $item['enabled'] ? $frequency : 'CANCELLED (inactive) ' . $frequency, $purpose, $item['kind'], $place,
                 intdiv($minute, 60), $minute % 60, intdiv($minute, 60) % 12 ?: 12, $minute % 60,
                 $minute < 720 ? 'AM' : 'PM', intdiv($end % 1440, 60), $end % 60, $end >= 1440 ? ' next day' : '',
                 $item['duration_minutes'], $item['kind'] === 'visit' ? ' arrival window' : '',
-                $item['travel_minutes'], $editable ? '' : ' locked');
+                $item['travel_minutes'], $route === null ? '' : '; ' . rtrim(ScheduleTravel::describe($route), '.'), $editable ? '' : ' locked');
         }
         if ($items) {
             array_unshift($lines, 'These are your actual commitments. The times and status below supersede earlier dialogue, thoughts, '
@@ -182,6 +186,17 @@ final class ScheduleManager {
         if ($fields['enabled'] && isset($offer['gamets']) && str_starts_with($fields['recurrence'] ?? '', 'once:')
             && ScheduleClock::occurrenceAt($fields, $offer['gamets'], WorldManager::startOffset()) === null) {
             return null;
+        }
+        // NPC-authored travel follows the walk from the previous stop. A trip that cannot fit is not agreed to.
+        // Without a known route the stored travel time stays; it is never stored from the route on its own.
+        if ($fields['enabled'] && $action !== 'cancel_schedule') {
+            $route = (new ScheduleTravel())->fromPrevious($fields, $offer['items'], $old['schedule_id'] ?? null);
+            if ($route !== null && $route['minutes'] !== null) {
+                if (!$route['fits']) {
+                    return null;
+                }
+                $fields['travel_minutes'] = $route['minutes'];
+            }
         }
         foreach ($offer['items'] as $other) {
             if ($fields['enabled'] && $other['enabled'] && $other['schedule_id'] !== ($old['schedule_id'] ?? null)
