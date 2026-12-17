@@ -5,14 +5,14 @@
   Management makes and restores playthrough copies (control-playthrough-copies.twig, playthrough-copies.js) and answers
   rollbacks kept as other timelines (control-timelines.twig, timelines.js), and deletes an inactive save after a
   backup (control-save-delete.twig, save-delete.js). Database lists the database backups kept on
-  this server and makes a new one on request (control-database.twig, database-backups.js). Automations lists NPC
-  scripts, plans, triggers and saved scripts of the active playthrough (automations.js, /api/v1/automations).
+  this server and makes a new one on request (control-database.twig, database-backups.js). Automations moved to
+  Configuration (automations.twig); ui/public/index.php redirects its old tab link.
   Rendered in the pilot shell (herika-shell.twig): its .herika-embed#main-content is the scrolling frame, so this page adds
   no <main> of its own. .control-page keeps tabindex="-1" as the focus fallback when a dialog's opener is gone.
 #}
 {% extends 'herika-shell.twig' %}
 {% block title %}{{ control_tabs[control_tab].label|default('Control Panel') }} · CHIM{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/control.css">{% if control_tab == 'oghmaaudit' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/oghma-audit.css">{% endif %}{% if control_tab == 'oghmadynamic' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/oghma-dynamic.css">{% endif %}{% if control_tab == 'audit' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/cost-breakdown.css">{% endif %}{% if control_tab == 'srvlogs' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/server-logs.css">{% endif %}{% if control_tab == 'automations' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/automations.css">{% endif %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/control.css">{% if control_tab == 'oghmaaudit' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/oghma-audit.css">{% endif %}{% if control_tab == 'oghmadynamic' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/oghma-dynamic.css">{% endif %}{% if control_tab == 'audit' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/cost-breakdown.css">{% endif %}{% if control_tab == 'srvlogs' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/server-logs.css">{% endif %}{% endblock %}
 {# Navigation is the shell's: the Control Panel menu of the top bar and its row (nav.control in ui/nav.php). #}
 {% block content %}
 {% import 'components/ui.twig' as ui %}
@@ -25,7 +25,6 @@
     rellogs: 'How NPC relationships changed, step by step, and why',
     audit: 'LLM spending per day or week, by request purpose',
     responses: 'AI responses waiting to reach the game, and what happened to each',
-    automations: 'NPC scripts and plans running now, their triggers and the saved scripts, with stop and on/off',
     storage: 'Copy and restore playthroughs, manage kept timelines and delete old saves',
     cache: 'Generated speech stored on this server, by cache key',
     database: 'Back up, restore and maintain the CHIM database',
@@ -37,8 +36,6 @@
 <div id="control-content"><p role="status">Loading requests…</p></div>
 {% elseif control_tab == 'responses' %}
 <div id="control-content"><p role="status">Loading responses…</p></div>
-{% elseif control_tab == 'automations' %}
-<div id="control-content"><p role="status">Loading automations…</p><noscript><p class="error">Automations needs JavaScript.</p></noscript></div>
 {% elseif control_tab == 'srvlogs' %}
 <div id="control-content"><p role="status">Loading server logs…</p></div>
 {% elseif control_tab == 'rellogs' %}
@@ -73,7 +70,6 @@
 {% block scripts %}
 {% if control_tab == 'requests' %}<script src="{{ ui_base_path|e }}/assets/request-logs.js"></script>{% endif %}
 {% if control_tab == 'responses' %}<script src="{{ ui_base_path|e }}/assets/response-queue.js"></script>{% endif %}
-{% if control_tab == 'automations' %}<script src="{{ ui_base_path|e }}/assets/automations.js"></script>{% endif %}
 {% if control_tab == 'srvlogs' %}<script src="{{ ui_base_path|e }}/assets/server-logs.js"></script>{% endif %}
 {% if control_tab == 'rellogs' %}<script src="{{ ui_base_path|e }}/assets/relationship-logs.js"></script>{% endif %}
 {% if control_tab == 'audit' %}<script src="{{ ui_base_path|e }}/assets/cost-breakdown.js"></script>{% endif %}

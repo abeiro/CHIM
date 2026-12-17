@@ -210,12 +210,18 @@
         const place = Number.isInteger(id) && state.map.shownPlace(id) ? state.map.place(id) : null;
         return place && place.placed ? {x: place.x, y: place.y} : null;
     };
+    // Where the trip's NPC is on this map: its roster pin, else its seen position (trip.at) drawn as a small trip pin.
+    const tripAt = (trip, npc) => {
+        if (npc && onThisMap(npc)) return {x: npc.map.x, y: npc.map.y};
+        if (trip.at && trip.at.map_id === state.mapId) return {x: trip.at.x, y: trip.at.y, pin: true};
+        return null;
+    };
     const tripsForMap = () => state.trips.map(trip => {
         const npc = npcOf(trip.character_id);
         return {
             id: trip.character_id, name: trip.name, label: tripText(trip), phase: trip.phase, toId: trip.to_location_id,
             from: stopPoint(trip.from_location_id), to: stopPoint(trip.to_location_id), route: trip.route,
-            at: npc && onThisMap(npc) ? {x: npc.map.x, y: npc.map.y} : null,
+            at: tripAt(trip, npc),
         };
     });
     const asOf = () => state.tripsAsOf ? `As of ${escape(state.tripsAsOf.time)}, ${escape(state.tripsAsOf.date)}: the newest game time the server has seen.` : '';
@@ -244,6 +250,7 @@
                 <dt>Arrives</dt><dd>${when(trip.arrives)}</dd>
                 <dt>Ends</dt><dd>${when(trip.ends)}</dd>
                 <dt>Route</dt><dd>${route}</dd>
+                ${trip.at ? `<dt>Seen</dt><dd>${when(trip.at)}</dd>` : ''}
             </dl>
             <p class="bgl-muted">The stop before is where the schedule had the NPC, not a seen position. ${asOf()}</p>
             ${npc ? `<p><button type="button" class="bgl-link" data-npc="${npc.character_id}">${escape(npc.name)} on the roster →</button></p>` : ''}`;

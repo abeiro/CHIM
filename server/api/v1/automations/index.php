@@ -1,12 +1,13 @@
 <?php
 
 /**
- * The Automations page (Control Panel): every NPC plan and script running now, every trigger and every saved script
- * of the active playthrough, with stop, switch and delete. Thin routes over the NPC plan managers.
+ * The Automations page (Configuration → Settings): every NPC plan and script running now, every trigger and every
+ * saved script of the active playthrough, with stop, switch and delete. Thin routes over the NPC plan managers.
  *
  *   GET  /api/v1/automations
  *        {"type": "automations", "playthrough_id": string|null, "running": [...], "triggers": [...], "scripts": [...]}
- *        running: active plans and scripts (kind, id, name, npcs, current step, started_at, origin, owner);
+ *        running: active plans and scripts (kind, id, name, npcs, current step, started_at, origin, owner); a script
+ *        also has now: the node each running thread is at ({node, waiting_on}), so the page can say it in words;
  *        triggers: NpcScriptTriggers::overview() with owner, script_owner and last_fired {date, time};
  *        scripts: NpcScriptLibrary::list(). Everything is empty before the first save or load.
  *   GET  /api/v1/automations/script?name=...
@@ -18,7 +19,7 @@
  *   POST /api/v1/automations/script/delete {"name": string}                         NpcScriptLibrary::delete()
  *
  * Every POST needs a page of this server (SameOriginRequest, X-Chim-Request: automations). Like the edit API the
- * other Control Panel pages read, nothing needs a login, so the page works from any machine that reaches the server.
+ * other configuration pages read, nothing needs a login, so the page works from any machine that reaches the server.
  *
  *   200  answer
  *   400  {"error"} malformed request, or the manager's refusal (already ended, a cap, a plugin's script)
@@ -89,7 +90,8 @@ function automationsRunning(string $playthroughId, array $triggers): array
             $report = $scripts->report($row['plan_id'], null);
             $item += ['name' => $row['name'], 'npcs' => array_map($name, $row['actors']), 'steps' => null,
                 'current' => implode('; ', array_map(static fn (array $thread): string => trim(($thread['at'] ?? $thread['state'])
-                    . (isset($thread['waiting_on']) ? " (waiting on {$thread['waiting_on']})" : '')), $report['threads']))];
+                    . (isset($thread['waiting_on']) ? " (waiting on {$thread['waiting_on']})" : '')), $report['threads'])),
+                'now' => automationsNow($row['program'], $row['threads'], $report['threads'])];
         } else {
             $summaries = NpcPlanValidator::describe($row['steps']);
             $item += ['name' => null, 'npcs' => [$name($row['character_id'])], 'steps' => count($row['steps']),
@@ -99,6 +101,36 @@ function automationsRunning(string $playthroughId, array $triggers): array
     }
 
     return $running;
+}
+
+/**
+ * The node each unfinished thread of a running script is at, read from its program by the thread's innermost frame,
+ * with what it waits on from the report. Threads past their last node are left out.
+ *
+ * @param list<mixed> $program
+ * @param list<array<string, mixed>> $threads
+ * @param list<array<string, mixed>> $reported
+ * @return list<array{node: array<string, mixed>, waiting_on: ?string}>
+ */
+function automationsNow(array $program, array $threads, array $reported): array
+{
+    $waiting = array_column($reported, 'waiting_on', 'thread');
+    $now = [];
+    foreach ($threads as $thread) {
+        $frame = $thread['frames'] === [] ? null : $thread['frames'][count($thread['frames']) - 1];
+        if ($frame === null || in_array($thread['state'], ['done', 'failed', 'cancelled'], true)) {
+            continue;
+        }
+        $node = $program;
+        foreach ([...$frame['list'], $frame['i']] as $key) {
+            $node = is_array($node) && array_key_exists($key, $node) ? $node[$key] : null;
+        }
+        if (is_array($node) && isset($node['type'])) {
+            $now[] = ['node' => $node, 'waiting_on' => $waiting[$thread['id']] ?? null];
+        }
+    }
+
+    return $now;
 }
 
 /**

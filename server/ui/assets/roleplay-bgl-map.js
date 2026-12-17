@@ -17,7 +17,7 @@
    the NPC is not on this map, and route the [[x, y], ...] line of a travel's navmesh route (or null): the part still
    ahead of the NPC is drawn as a dashed line behind its pin. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place'|'trip', ...} or null.
    setTrips(list) (optional; Home never calls it) draws scheduled trips in purple: {id, name, label, phase: 'upcoming'|'travel'|'activity',
-   toId (the destination's location id), from {x, y}|null, to {x, y}, at {x, y}|null (the NPC's pin, when it has one here), route [[x, y], ...]|null}. A trip under way is a
+   toId (the destination's location id), from {x, y}|null, to {x, y}, at {x, y, pin?}|null (the NPC's pin, when it has one here; pin: true draws a small purple dot there, for a seen position of an NPC off the roster), route [[x, y], ...]|null}. A trip under way is a
    dashed line along its cached route (else straight from its last stop), a coming one a faint dotted line, and the destination a ring
    (filled while the NPC is there). focusTrip(id) centres its destination. */
 (() => {
@@ -414,6 +414,13 @@
             ctx.save();
             ctx.strokeStyle = TRIP_COLOUR; ctx.fillStyle = TRIP_COLOUR;
             for (const t of trips) {
+                // A seen position of an NPC with no roster pin here: a small dot that also selects the trip.
+                if (t.at && t.at.pin && Number.isFinite(t.at.x) && Number.isFinite(t.at.y)) {
+                    const [px, py] = toScreen(t.at.x, t.at.y);
+                    ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill();
+                    ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.strokeStyle = TRIP_COLOUR;
+                    targets.push({kind: 'trip', trip: t, x: px, y: py, r: 7});
+                }
                 if (!t.to || !Number.isFinite(t.to.x) || !Number.isFinite(t.to.y)) continue;
                 const chosen = Boolean(selected && selected.kind === 'trip' && selected.id === t.id);
                 const [sx, sy] = toScreen(t.to.x, t.to.y), r = TRIP_RING;

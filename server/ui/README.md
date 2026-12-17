@@ -24,7 +24,7 @@ The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
 (CHIM Home), three menus from `nav.menus` in `ui/nav.php` (**Roleplay**: Playthrough (Home,
 Player, Events and the other pages of one playthrough), then Characters and Places & Lore;
-**Settings**: Settings (Common, Models, Conversations, Context & Memory, World & Lore, Profiles), Tools (Prompts Manager, Server Plugins),
+**Settings**: Settings (Common, Models, Conversations, Context & Memory, World & Lore, Profiles), Tools (Prompts Manager, Server Plugins, Automations),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
 in the CHIM title face with an icon, and left of the logo the assistant's own
