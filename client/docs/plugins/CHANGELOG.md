@@ -5,7 +5,7 @@ From 2.0.0 the version changes once per planned release, never per change.
 
 ## 2.1.0
 
-Prompt text without PHP. Plugins made for 2.0 keep working unchanged.
+More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
 
 ### Added
 
@@ -17,6 +17,11 @@ Prompt text without PHP. Plugins made for 2.0 keep working unchanged.
   characters of one plugin's fragments go into one prompt. Each fragment is listed under Plugins in
   the Prompts Manager, where the user can change or reset its wording.
 - Capabilities `event_text_templates` and `prompt_fragments`.
+- Plugin drafts the CHIM 4 assistant builds: `/api/v1/plugins/drafts` routes to create a content-only
+  draft, write `plugin.json` and `assets/*.json|*.md`, check it, enable or disable it in place (source
+  `studio`, shown as **Assistant draft**), export it as a mod-manager zip and delete it
+  ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)). Capability `plugin_drafts`.
+- `drafts` is a reserved plugin id.
 
 ## 2.0.0
 

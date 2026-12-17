@@ -24,6 +24,17 @@
  * - POST  /plugins/{id}/upgrade        runs a waiting upgrade; it stays disabled.
  * - POST  /plugins/{id}/uninstall      removes a disabled one; body {"delete_data": true} also deletes its data.
  *
+ * Content-only plugin drafts the assistant builds (API 2.1, PluginDrafts):
+ * - GET    /plugins/drafts                lists the drafts.
+ * - POST   /plugins/drafts                creates one from {"id", "name", "description"}.
+ * - GET    /plugins/drafts/{id}           describes one, with "problems" (every manifest and content problem).
+ * - PUT    /plugins/drafts/{id}/files     writes {"path", "content"}: plugin.json or a .json/.md file under assets/.
+ * - GET    /plugins/drafts/{id}/check     {"ok", "problems"}, read with ManifestReader like an installed plugin.
+ * - POST   /plugins/drafts/{id}/enable    runs it in place (source "studio"), switched on.
+ * - POST   /plugins/drafts/{id}/disable   switches it off.
+ * - GET    /plugins/drafts/{id}/export    a mod-manager ZIP (CHIM/Plugins/<id>/... at its root) as a download.
+ * - DELETE /plugins/drafts/{id}           uninstalls it (data kept) and deletes the draft.
+ *
  * Every answer describes the plugin as it is afterwards, except scan
  * (one outcome per plugin) and uninstall ({"uninstalled": id}). Like the
  * rest of this local API, there is no authentication.
@@ -34,11 +45,14 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
+use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginManager;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 const PLUGINS_MAX_BODY_BYTES = 65536;
+// A draft file is at most 2 MiB; its JSON body escapes some characters, so the body may be larger.
+const PLUGINS_DRAFT_MAX_BODY_BYTES = 4194304;
 const PLUGINS_ACTIONS = ['enable', 'disable', 'upgrade', 'uninstall'];
 // Plugin browser lists by ?topic= value => GitHub topic; each has its own cache file, plugin-catalog-<key>.json.
 const PLUGINS_CATALOG_TOPICS = ['chim4' => 'chim4-plugin', 'chim' => 'chim-plugin'];
@@ -82,6 +96,8 @@ try {
             }
             sendJsonResponse(200, ['releases' => (object) pluginsLatestReleases($repos)]);
         }
+    } elseif ($pluginId === 'drafts') {
+        handlePluginDrafts(new PluginDrafts($manager), $pluginMethod, array_slice($pluginPath, 1));
     } elseif ($pluginAction === 'image' && count($pluginPath) === 2) {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
             sendPluginImage($manager, $pluginId);
@@ -146,7 +162,7 @@ function allowsPluginsMethod(string $method, array $allowed): bool
  * @throws InvalidArgumentException When the body is missing, too large or not an object.
  * @throws JsonException When the body is not JSON.
  */
-function readPluginsBody(bool $required): array
+function readPluginsBody(bool $required, int $maxBytes = PLUGINS_MAX_BODY_BYTES): array
 {
     $body = RequestBody::read();
     if ($body === false || trim($body) === '') {
@@ -155,8 +171,8 @@ function readPluginsBody(bool $required): array
         }
         return [];
     }
-    if (strlen($body) > PLUGINS_MAX_BODY_BYTES) {
-        throw new InvalidArgumentException('The request body is larger than ' . PLUGINS_MAX_BODY_BYTES . ' bytes.');
+    if (strlen($body) > $maxBytes) {
+        throw new InvalidArgumentException('The request body is larger than ' . $maxBytes . ' bytes.');
     }
     $values = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
     if (!is_array($values) || !str_starts_with(ltrim($body), '{')) {
@@ -164,6 +180,73 @@ function readPluginsBody(bool $required): array
     }
 
     return $values;
+}
+
+/**
+ * Answers a /plugins/drafts route; $path holds the segments after /drafts.
+ *
+ * @param list<string> $path
+ */
+function handlePluginDrafts(PluginDrafts $drafts, string $method, array $path): void
+{
+    $id = $path[0] ?? null;
+    $action = $path[1] ?? null;
+    if ($id === null) {
+        if (allowsPluginsMethod($method, ['GET', 'POST'])) {
+            if ($method === 'GET') {
+                sendJsonResponse(200, ['drafts' => $drafts->all()]);
+                return;
+            }
+            $body = readPluginsBody(true);
+            $description = $body['description'] ?? '';
+            if (!is_string($body['id'] ?? null) || !is_string($body['name'] ?? null) || !is_string($description)) {
+                throw new InvalidArgumentException('Send {"id": "guard-remarks", "name": "Guard Remarks", "description": "..."} as text.');
+            }
+            sendJsonResponse(201, ['draft' => $drafts->create($body['id'], $body['name'], $description)]);
+        }
+    } elseif ($action === null && count($path) === 1) {
+        if (allowsPluginsMethod($method, ['GET', 'DELETE'])) {
+            if ($method === 'DELETE') {
+                $drafts->delete($id);
+                sendJsonResponse(200, ['deleted' => $id]);
+                return;
+            }
+            sendJsonResponse(200, ['draft' => $drafts->describe($id), 'problems' => $drafts->problems($id)]);
+        }
+    } elseif ($action === 'files' && count($path) === 2) {
+        if (allowsPluginsMethod($method, ['PUT'])) {
+            $body = readPluginsBody(true, PLUGINS_DRAFT_MAX_BODY_BYTES);
+            if (!is_string($body['path'] ?? null) || !is_string($body['content'] ?? null)) {
+                throw new InvalidArgumentException('Send {"path": "assets/lore.json", "content": "<the whole file as text>"}.');
+            }
+            sendJsonResponse(200, $drafts->put($id, $body['path'], $body['content']));
+        }
+    } elseif ($action === 'check' && count($path) === 2) {
+        if (allowsPluginsMethod($method, ['GET'])) {
+            $problems = $drafts->problems($id);
+            sendJsonResponse(200, ['ok' => $problems === [], 'problems' => $problems]);
+        }
+    } elseif (in_array($action, ['enable', 'disable'], true) && count($path) === 2) {
+        if (allowsPluginsMethod($method, ['POST'])) {
+            sendJsonResponse(200, ['draft' => $action === 'enable' ? $drafts->enable($id) : $drafts->disable($id)]);
+        }
+    } elseif ($action === 'export' && count($path) === 2) {
+        if (allowsPluginsMethod($method, ['GET'])) {
+            $file = $drafts->export($id);
+            try {
+                http_response_code(200);
+                header('Content-Type: application/zip');
+                header('Content-Disposition: attachment; filename="' . $id . '.zip"');
+                header('Content-Length: ' . (string) filesize($file));
+                header('Cache-Control: no-store');
+                readfile($file);
+            } finally {
+                @unlink($file);
+            }
+        }
+    } else {
+        sendJsonResponse(404, ['error' => 'Route not found']);
+    }
 }
 
 /**
