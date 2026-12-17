@@ -846,6 +846,7 @@ final class PlaythroughDAO
             'DELETE FROM core_save_point WHERE playthrough_id = :playthrough AND gamets >= :gamets',
             $scope
         );
+        $this->lockScheduleCharacters($playthroughId, $gamets);
         $this->discardEventsAfter($playthroughId, $gamets);
         ComeCloserIssuedDAO::rewind($playthroughId, $gamets);
         NpcGreetingDAO::rewind($playthroughId, $gamets);
@@ -946,6 +947,7 @@ final class PlaythroughDAO
             'DELETE FROM core_save_point WHERE playthrough_id = :playthrough AND gamets > :gamets',
             ['playthrough' => $playthroughId, 'gamets' => $gamets]
         );
+        $this->lockScheduleCharacters($playthroughId, $gamets);
         $eventsDiscarded = $this->discardEventsAfter($playthroughId, $gamets);
         $this->discardRequestedDiariesAfterSave($playthroughId, $gamets);
         $connection->executeStatement(
@@ -1501,6 +1503,31 @@ final class PlaythroughDAO
         );
     }
 
+    /**
+     * Takes, lowest ID first, the schedule lock of every character whose schedule rows this save or load will touch.
+     *
+     * Runs before the first statement that writes core_npc_schedule (the meeting outcome reset in discardEventsAfter),
+     * so the transaction holds every character lock before any schedule row lock, like every meetup writer. The set is
+     * the one rewindScheduleOutcomes() locks (non-author rows and the snapshot's routines) plus the characters whose
+     * meeting was decided after the point; its own lock calls then re-enter locks already held.
+     */
+    private function lockScheduleCharacters(string $playthroughId, int $gamets): void
+    {
+        $db = $this->connection();
+        $characters = array_map('intval', $db->fetchFirstColumn(
+            "SELECT DISTINCT character_id FROM core_npc_schedule WHERE playthrough_id = :playthrough "
+            . "AND (origin <> 'author' OR meeting_outcome_at > :gamets) "
+            . "UNION SELECT DISTINCT (r->>'character_id')::bigint FROM core_npc_schedule_save_mark m "
+            . 'CROSS JOIN LATERAL jsonb_array_elements(m.routines) r WHERE m.playthrough_id = :playthrough AND m.gamets = :gamets',
+            ['playthrough' => $playthroughId, 'gamets' => $gamets]
+        ));
+        sort($characters);
+        $dao = new NpcScheduleDAO($db);
+        foreach ($characters as $character) {
+            $dao->lockCharacter($character);
+        }
+    }
+
     /** Restores only the identified save's closed outcomes and invalidates all open tokens for that playthrough. */
     private function rewindScheduleOutcomes(string $playthroughId, int $gamets): void
     {
@@ -1519,13 +1546,30 @@ final class PlaythroughDAO
         ) as $row) {
             $decided[(int) $row['schedule_id']] = $row;
         }
-        // A later player edit wins over a saved NPC routine, including time conflicts.
-        $db->executeStatement("DELETE FROM core_npc_schedule WHERE playthrough_id = :playthrough AND origin <> 'author'",
-            ['playthrough' => $playthroughId]);
         $routines = $db->fetchOne('SELECT routines FROM core_npc_schedule_save_mark WHERE playthrough_id = ? AND gamets = ?',
             [$playthroughId, $gamets]);
         $dao = new NpcScheduleDAO($db);
-        foreach (json_decode($routines ?: '[]', true, 32, JSON_THROW_ON_ERROR) as $routine) {
+        $routines = json_decode($routines ?: '[]', true, 32, JSON_THROW_ON_ERROR);
+        // Every character lock before any row lock, lowest ID first like every meetup writer: the NPCs whose rows the
+        // DELETE below removes and those the snapshot restores. A writer holding a character's lock has then finished
+        // its row locks before the load touches that character's rows, so a load never waits on one in a cycle; the
+        // per-routine calls below re-enter locks this transaction already holds.
+        $characters = array_map('intval', $db->fetchFirstColumn(
+            "SELECT DISTINCT character_id FROM core_npc_schedule WHERE playthrough_id = ? AND origin <> 'author'",
+            [$playthroughId]
+        ));
+        foreach ($routines as $routine) {
+            $characters[] = (int) $routine['character_id'];
+        }
+        $characters = array_values(array_unique($characters));
+        sort($characters);
+        foreach ($characters as $character) {
+            $dao->lockCharacter($character);
+        }
+        // A later player edit wins over a saved NPC routine, including time conflicts.
+        $db->executeStatement("DELETE FROM core_npc_schedule WHERE playthrough_id = :playthrough AND origin <> 'author'",
+            ['playthrough' => $playthroughId]);
+        foreach ($routines as $routine) {
             $routine['recurrence'] ??= 'daily';
             $kept = $decided[(int) $routine['schedule_id']] ?? null;
             if ($kept !== null && ($routine['meeting_outcome'] ?? null) === null) {
@@ -1557,6 +1601,15 @@ final class PlaythroughDAO
             $db->executeStatement('INSERT INTO core_npc_schedule SELECT * FROM jsonb_populate_record(NULL::core_npc_schedule, ?::jsonb)',
                 [json_encode($routine, JSON_THROW_ON_ERROR)]);
         }
+        // A restored meetup half whose other half was not restored (skipped, or switched off for an overlap) or is off
+        // would set off alone and count a no-show: it is switched off too. Its rows' locks are held from above.
+        $db->executeStatement(
+            "UPDATE core_npc_schedule s SET enabled = FALSE, revision = s.revision + 1
+              WHERE s.playthrough_id = :playthrough AND s.origin <> 'author' AND s.enabled AND s.meet_link IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM core_npc_schedule p WHERE p.playthrough_id = s.playthrough_id
+                    AND p.character_id = s.meet_partner_id AND p.meet_link = s.meet_link AND p.enabled)",
+            ['playthrough' => $playthroughId]
+        );
         $db->executeStatement('DELETE FROM core_npc_schedule_occurrence WHERE playthrough_id = :playthrough', ['playthrough' => $playthroughId]);
         $db->executeStatement(
             'INSERT INTO core_npc_schedule_occurrence SELECT outcome.* FROM core_npc_schedule_save_mark m '

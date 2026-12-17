@@ -227,6 +227,9 @@ final class PostgresTestSchema
         // Adds the player meeting columns and their checks to core_npc_schedule, and the meeting evidence to
         // core_npc_schedule_occurrence; no new table.
         'Version20270217130000' => [],
+        // Adds the linked meetup columns (meet_partner_id, meet_link), their check and index to core_npc_schedule, and
+        // reach_refused_at to core_npc_schedule_occurrence; no new table.
+        'Version20270217140000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

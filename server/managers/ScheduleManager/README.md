@@ -8,8 +8,8 @@ switches to Stay and releases assignments at the deadline even if the server dis
 Code:
 
 - `ScheduleClock.php`: when occurrences happen, from the game clock only.
-- `ScheduleOutcome.php`: what became of a meeting with the player, see
-  [Meetings with the player](#meetings-with-the-player).
+- `ScheduleOutcome.php`: what became of a meeting with the player or a meetup between NPCs, see
+  [Meetings with the player](#meetings-with-the-player) and [Meetups between NPCs](#meetups-between-npcs).
 - `ScheduleEditor.php` and `api/v1/editing/npc-schedules.php`: the editor
   API, see [Editor API](#editor-api).
 - `core/entities/system/NpcSchedule.php`: what other code calls to read,
@@ -53,7 +53,8 @@ time and stays until the planned end, like any Stay: the game ends it at `ends_a
 There is no extra cap: travel plus waiting is at most 1440 minutes, as for every schedule.
 
 - **Rules.** `NpcScheduleDAO` refuses a meeting that is not a Stay with a `once:` rule (`meeting_rules`).
-  Writers may only set `meeting` to `null` or `'player'`; `'npc'` is reserved for meetups between NPCs.
+  Writers may only set `meeting` to `null` or `'player'`; only `writeLinked()` starts a meetup between NPCs
+  (`'npc'`), and a write may send `'npc'` back only for a row that already is one.
   A write without the `meeting` key keeps the row's meeting, as an omitted recurrence keeps the rule, so
   a toggle from an older editor never turns a meeting into a plain Stay.
 - **Dialogue and Background Life.** `create_schedule` takes `new|meet|PLACE|HH:MM|MINUTES|PURPOSE|once:...`
@@ -421,6 +422,59 @@ Loading an older save restores the closed outcomes from that retained save
 and invalidates open dispatches. Each NPC keeps at most 48 closed occurrences
 per playthrough. Older ones are deleted on its next claim.
 
+## Meetups between NPCs
+
+Two NPCs agree to meet at a place, once (migration `Version20270217140000`). Each gets a one-time Stay with
+`meeting = 'npc'`, the other NPC as `meet_partner_id` and one shared `meet_link` UUID. Both rows have the same
+place, arrival, duration and `once:` date; each keeps its own travel time and name ("Meet {other}"). Each runs as
+an ordinary Stay that the game ends at `ends_at`. No client change.
+
+- **Writing.** `NpcScheduleDAO::writeLinked()` writes both rows in one transaction, with both NPCs locked lowest
+  ID first, through every check of `write()` (count, destination, once-expiry, overlap). The first refusal writes
+  nothing and is returned with the `character_id` it belongs to. A new meetup must be enabled. Nothing else sets
+  `meeting = 'npc'`, the partner or the link; a write that omits them keeps them.
+- **Turn off only.** A change of a meetup row other than switching it off is refused as `linked`. Switching one
+  half off switches the other off too, in the same transaction, so no NPC waits for a partner who cancelled. The
+  partner is read before the transaction and both NPCs are locked lowest ID first (`lockForChange()`, also used by
+  `ScheduleManager::apply()`), then checked again under the locks; a mismatch is `stale_revision`. The partner row
+  takes the switch-off's origin too, so both halves stay author-owned (a load keeps them) or both are restored from
+  the same save mark. A load or save locks every NPC whose schedule rows it touches, lowest ID first, before its first schedule write, and switches off a restored half whose
+  other half was not restored or is off.
+- **Reuse.** A decided or switched-off meetup row, whose partner row is not enabled and undecided, may be rewritten
+  without `meeting = 'npc'` (the editor's Edit, or dialogue's `update_schedule`): it becomes an ordinary schedule,
+  its partner and link cleared, so the slot is freed.
+- **Who arranges one.** Background Life: a conversation answer may carry
+  `"meet": {place, time: "HH:MM", minutes, day: "today"|"tomorrow"}` (an optional line of the
+  `background_life_conversation` template, the same model call). With a partner CHIM knows,
+  `schedules.background` on both NPCs, and `bgl.auto_actions` on and `bgl.control` `drive` for the roster NPC (as
+  for a routine review), each side is checked as its own `create_schedule` proposal (route fit,
+  overlap, Skyrim routines), a Decisions question (`schedule.meetup`, keep or accept, decision model only) gates
+  it, and `writeLinked()` writes both with origin `background` under the run's capture. The partner need not be on
+  the roster. The NPC editor: a new entry of kind "Meet another NPC" sends `meet_partner_id` and is written with
+  origin `author` (the editor writes like every editor change, without an NPC permission). Player dialogue cannot
+  arrange a meetup, and dialogue or Background Life may only cancel one, or reuse it once it is decided or off (`propose()` refuses every other change).
+- **Background Life drive.** From `BglDrive::MEETUP_LEAD_GAMETS` (one game hour) before a meetup sets off until it
+  ends, `supervise()` lets a driven NPC go (release reason `meetup`) and `propose()` refuses new drives
+  (`meetup_due`), since the game refuses a schedule while another CHIM activity holds the NPC.
+- **Outcome.** `ScheduleOutcome::closeDue()` decides each half once both windows have ended and no execution row
+  owns either. Each NPC's presence comes from its occurrence of that revision and day, as for a meeting with the
+  player: from the earliest of `arrived_at` and `seen_at`, not before arrival, until the end, or until `left_at`
+  when the Stay was never completed. They met only when both were there at the same time. Each NPC gets its own outcome and memory: `met` ("I met {partner} at {place} as
+  we agreed."), `no_show` ("I waited for {partner} at {place} from … to …, but they never came.") or `npc_missed`
+  ("I did not make it to {place} to meet {partner}."). A missing or disabled partner row (half a pair restored by
+  a load) counts as a partner who did not come. When a run ends after the game refused to move a distant NPC there
+  (`target_loaded`, the player is near the place), the occurrence keeps `reach_refused_at`. Such an absent NPC
+  remembers "I could not reach {place} in time to meet {partner}.", and its partner's `no_show` reads "…, but they
+  could not get here in time." with no gossip. A partner who was at the place, but not at the same time (it came
+  late, or the game ended its Stay first), is no one's fault: that `no_show` reads "…, but we missed each other."
+  with no gossip.
+- **Gossip.** After a `no_show` is stored, an `npc.action` with action `stood_up` (the waiting NPC as actor) is
+  recorded outside the transaction, unless the partner's absence came from such a refusal or the two missed each
+  other; the rumor scanner counts it as notable. It is stamped at the game time the outcome is decided, not the
+  window end, so it never lands in a day the scanner has already scanned. No relationship or affinity changes.
+- **Shown.** The timetable prompt ("meet {partner}", cancel only, or update to reuse once over), the editor (chip
+  "Meeting · {partner}", Turn off while on, Edit to reuse once decided or off; Enabled stays on for a new one) and the Background Life trip (`meeting: {with: 'npc', partner_id, partner, outcome}`).
+
 ## Editor API
 
 Local editor routes under `/api/v1/edit/npc-schedules/{playthrough_id}/{character_id}`.
@@ -432,7 +486,7 @@ cannot round them.
 | Method | Path | Body | Answer |
 | --- | --- | --- | --- |
 | GET | `…/{character_id}` | | 200 `{playthrough_id, character_id, items, max}` |
-| POST | `…/{character_id}` | seven fields plus optional `recurrence` | 201 `{item, changed: true}` |
+| POST | `…/{character_id}` | seven fields plus optional `recurrence`, `meeting`, or `meet_partner_id` (decimal text) for a meetup with that NPC | 201 `{item, changed: true}` |
 | GET | `…/{schedule_id}` | | 200 `{item}` |
 | PUT | `…/{schedule_id}` | seven fields, optional `recurrence`, `expected_revision`, `rebind_key` (null or a key) | 200 `{item, changed}` |
 | GET | `…/occurrences` | | 200 `{playthrough_id, character_id, items}`: the 50 newest reservations |
@@ -443,8 +497,8 @@ Checks run before any database work, in this order: `LocalAccess` (403
 `invalid_origin`). Then query options (none are accepted) and the body (a
 flat JSON object of at most 4096 bytes) are checked (400). A value the DAO
 refuses is 400. `not_found` is 404. Every other refusal is 409 with the
-reason as `error`, plus `item`, `destination` or `conflict_schedule_id` when
-the DAO returns them. Answers are `no-store`. A 500 logs only
+reason as `error`, plus `item`, `destination`, `conflict_schedule_id` or (for a
+meetup) the refused NPC's `character_id` when the DAO returns them. Answers are `no-store`. A 500 logs only
 `npc_schedule_edit_failed` with the exception class. No route claims, defers
 or marks an arrival.
 

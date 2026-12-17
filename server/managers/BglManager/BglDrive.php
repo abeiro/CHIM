@@ -63,6 +63,8 @@ use Chim\Core\Entities\System\BglMerchant;
 use Chim\Core\Entities\System\BglPosition;
 use Chim\Core\Entities\System\BglTask;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcActor;
@@ -131,6 +133,9 @@ final class BglDrive
     public const PENDING_MAX_HOURS = 6;
     // Game refusals that only mean "not yet": a slot quest that is still starting.
     public const RETRY_CODES = ['quest_starting'];
+    // Game time before a meetup with another NPC sets off from which drive lets that NPC go and starts nothing new, so the
+    // game can hand it to its schedule (it refuses a schedule while another CHIM activity holds the NPC).
+    public const MEETUP_LEAD_GAMETS = BglPositionResolver::GAMETS_PER_HOUR;
     private const GAME_TIMEOUT_MS = 5000;
     private const PROOF_ABSENT = 'absent';
     private const PROOF_REJECTED = 'rejected';
@@ -418,6 +423,9 @@ final class BglDrive
         $control = $this->config->explain(ConfigManager::BGL_CONTROL, $characterId);
         if ($control['value'] !== 'drive') {
             $row['rejection_reason'] = 'not_driven';
+        } elseif (isset($this->meetupsNear($playthroughId, $gamets)[$characterId])) {
+            // The NPC is due at a meetup with another NPC: its schedule takes it there, not a drive.
+            $row['rejection_reason'] = 'meetup_due';
         } elseif ($action['name'] === self::FIND) {
             // What CHIM recorded first; else where the game said the person is just before this run was stored (locate()).
             $seen = $this->seenAt($playthroughId, (string) ($action['npc'] ?? ''), $characterId)
@@ -919,6 +927,7 @@ final class BglDrive
         $byId = array_column($roster, null, 'character_id');
         $states = $this->states($playthroughId);
         $positions = BglPosition::findLatest($playthroughId, array_keys($states));
+        $meetups = $states === [] ? [] : $this->meetupsNear($playthroughId, $now);
         foreach ($states as $characterId => $state) {
             $npc = $byId[$characterId] ?? null;
             if ($state['action'] === self::RELEASE) {
@@ -930,6 +939,16 @@ final class BglDrive
                 } else {
                     $this->retireStaleDialogueTrip($state, Playthrough::captureWorkerControl());
                 }
+                continue;
+            }
+            // A drive never holds an NPC across its meetup with another NPC: it is let go before the schedule sets off.
+            if (isset($meetups[$characterId])) {
+                $actors = $npc['actors'] ?? array_map(
+                    static fn (NpcActor $actor): array => ['plugin' => $actor->getPlugin(), 'refid' => $actor->getRefId()],
+                    NpcActor::findByCharacterId($characterId)
+                );
+                $this->releaseRow($playthroughId, $characterId, $actors, $now, 'meetup', ['place' => $state['args']['place'] ?? null], $state);
+                $done['released']++;
                 continue;
             }
             if ($state['status'] === BglHistory::PROPOSED) {
@@ -1452,6 +1471,7 @@ final class BglDrive
                 'home' => "{$name} got back home to " . ($place ?? 'home'),
                 'stuck' => "{$name} gave up the way to " . ($place ?? 'somewhere'),
                 'not_started' => "{$name} never set out for " . ($place ?? 'somewhere'),
+                'meetup' => "{$name} left to keep an agreed meetup",
                 default => "{$name} went back to the usual day",
             },
         };
@@ -1517,6 +1537,16 @@ final class BglDrive
                 'args' => $args, 'reason' => $reason, 'status' => BglHistory::EXECUTED, 'rejection_reason' => null,
             ]);
         });
+    }
+
+    /**
+     * Returns the NPCs whose meetup with another NPC sets off within MEETUP_LEAD_GAMETS or is under way, by character ID.
+     *
+     * @return array<int, true>
+     */
+    private function meetupsNear(string $playthroughId, int $now): array
+    {
+        return (new NpcScheduleDAO(Database::getEntityManager()->getConnection()))->meetupsNear($playthroughId, $now, self::MEETUP_LEAD_GAMETS);
     }
 
     /**

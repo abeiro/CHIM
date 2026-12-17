@@ -327,7 +327,9 @@ final class ScheduleWorker
                 } elseif (!empty($run['reach_refused']) && $now >= $o['ends_at']) {
                     $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_UNREACHABLE);
                 }
-                $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now, $run['stay_seen'] ?? null);
+                // A refused off-screen arrival is kept too, so a meetup closed later does not blame this NPC.
+                $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now, $run['stay_seen'] ?? null,
+                    null, empty($run['reach_refused']) ? null : $now);
                 return 'operation_lost';
             }
             $current = (new NpcScheduleDAO($this->connection))->markerCandidates($playthrough, $id, $o['schedule_id'], $o['revision']);
@@ -406,7 +408,7 @@ final class ScheduleWorker
             }
             // Kept on the occurrence, so closeDue() can still decide from it when this hint came too early to.
             $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now,
-                $run['stay_seen'] ?? null, $follower ? $now : null);
+                $run['stay_seen'] ?? null, $follower ? $now : null, empty($run['reach_refused']) ? null : $now);
             return 'native_ended';
         }
         $next = $run;

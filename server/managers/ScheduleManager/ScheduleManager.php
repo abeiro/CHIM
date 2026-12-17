@@ -23,9 +23,17 @@ final class ScheduleManager {
     // What the timetable says after a meeting with the player was decided.
     private const MEETING_OUTCOME_TEXT = ['met' => ' (the player came)', 'no_show' => ' (the player never came)',
         'npc_missed' => ' (you did not get there)'];
+    // The same after a meetup with another NPC was decided.
+    private const MEETUP_OUTCOME_TEXT = ['met' => ' (you met)', 'no_show' => ' (they never came)',
+        'npc_missed' => ' (you did not get there)'];
 
-    /** Freeze the speaker's revisions and short, turn-local choices. Never accept a database ID from the model. */
-    public static function offer(string $play, int $npc, ConfigManager $config, ?array $snapshot = null, ?int $gamets = null): array {
+    /**
+     * Freeze the speaker's revisions and short, turn-local choices. Never accept a database ID from the model.
+     * $origin ('dialogue' or 'background') is who would apply a change: a live meetup whose partner does not let it
+     * switch the partner's half off is shown locked.
+     */
+    public static function offer(string $play, int $npc, ConfigManager $config, ?array $snapshot = null, ?int $gamets = null,
+        string $origin = 'dialogue'): array {
         $db = Database::getEntityManager()->getConnection();
         $items = (new NpcScheduleDAO($db))->listForCharacter($play, $npc);
         $allowed = $config->isOn(ConfigManager::SCHEDULE_AUTHOR, $npc);
@@ -45,16 +53,33 @@ final class ScheduleManager {
              AND (playthrough_id IS NULL OR playthrough_id = ?)',
             [array_column($items, 'destination_location_id'), $play], [\Doctrine\DBAL\ArrayParameterType::INTEGER]
         ) : [];
+        $partners = array_values(array_filter(array_column($items, 'meet_partner_id'), 'is_int'));
+        $partnerNames = $partners ? $db->fetchAllKeyValue('SELECT character_id, canonical_name FROM core_npc WHERE character_id IN (?)',
+            [$partners], [\Doctrine\DBAL\ArrayParameterType::INTEGER]) : [];
         foreach ($items as $i => $item) {
             $key = 'R' . ($i + 1);
             $editable = $allowed || $item['origin'] !== 'author';
             $place = $places[$item['destination_location_id']] ?? 'unavailable';
             $meeting = ($item['meeting'] ?? null) === NpcScheduleDAO::MEETING_PLAYER;
-            $generated = $item['name'] === ($meeting ? self::meetingName($place) : ucfirst($item['kind']) . ' at ' . $place);
+            // A meetup with another NPC: only cancelling it is offered, and that cancels it for both. Once decided or
+            // off it may be updated into an ordinary schedule, freeing its slot (NpcScheduleDAO checks the other half).
+            $meetup = ($item['meet_partner_id'] ?? null) !== null;
+            $spent = $meetup && (($item['meeting_outcome'] ?? null) !== null || !$item['enabled']);
+            if ($editable && $meetup && !$spent && !self::partnerAllows($play, $item, $origin, $config)) {
+                $editable = false;
+            }
+            $partner = $meetup ? ($partnerNames[$item['meet_partner_id']] ?? 'someone') : null;
+            $generated = $item['name'] === match (true) {
+                $meeting => self::meetingName($place),
+                $meetup => mb_substr('Meet ' . $partner, 0, NpcScheduleDAO::NAME_MAX_LENGTH),
+                default => ucfirst($item['kind']) . ' at ' . $place,
+            };
             if ($editable) {
                 $choices[$key] = $item + ['generated_name' => $generated];
-                $gates['update_schedule'] = true;
-                $gates[$item['enabled'] ? 'cancel_schedule' : 'resume_schedule'] = true;
+                $gates['update_schedule'] = $gates['update_schedule'] || !$meetup || $spent;
+                if ($item['enabled'] || !$meetup) {
+                    $gates[$item['enabled'] ? 'cancel_schedule' : 'resume_schedule'] = true;
+                }
             }
             $frequency = ScheduleRule::describe($item['recurrence']);
             if ($gamets !== null && $item['recurrence'] !== 'daily') {
@@ -78,12 +103,21 @@ final class ScheduleManager {
             $end = $minute + $item['duration_minutes'];
             $lines[] = sprintf('CHIM %s %s %s%s at %s, starts %02d:%02d (%d:%02d %s), ends %02d:%02d%s (%d min%s, allow %d min travel%s)%s%s', $key,
                 $item['enabled'] ? $frequency : 'CANCELLED (inactive) ' . $frequency, $purpose,
-                $meeting ? 'meet ' . PlayerName::forDisplay() : $item['kind'], $place,
+                match (true) {
+                    $meeting => 'meet ' . PlayerName::forDisplay(),
+                    $meetup => 'meet ' . $partner,
+                    default => $item['kind'],
+                }, $place,
                 intdiv($minute, 60), $minute % 60, intdiv($minute, 60) % 12 ?: 12, $minute % 60,
                 $minute < 720 ? 'AM' : 'PM', intdiv($end % 1440, 60), $end % 60, $end >= 1440 ? ' next day' : '',
                 $item['duration_minutes'], $item['kind'] === 'visit' ? ' arrival window' : '',
-                $item['travel_minutes'], $route === null ? '' : '; ' . rtrim(ScheduleTravel::describe($route), '.'), $editable ? '' : ' locked',
-                $meeting ? (self::MEETING_OUTCOME_TEXT[$item['meeting_outcome'] ?? ''] ?? '') : '');
+                $item['travel_minutes'], $route === null ? '' : '; ' . rtrim(ScheduleTravel::describe($route), '.'),
+                $editable ? ($meetup ? ' agreed with ' . $partner . ($spent ? ', over (update_schedule reuses it)' : ', cancel only') : '') : ' locked',
+                match (true) {
+                    $meeting => self::MEETING_OUTCOME_TEXT[$item['meeting_outcome'] ?? ''] ?? '',
+                    $meetup => self::MEETUP_OUTCOME_TEXT[$item['meeting_outcome'] ?? ''] ?? '',
+                    default => '',
+                });
         }
         if ($items) {
             array_unshift($lines, 'These are your actual commitments. The times and status below supersede earlier dialogue, thoughts, '
@@ -103,6 +137,26 @@ final class ScheduleManager {
         }
         $lines[] = $availability;
         return ['gamets' => $gamets, 'choices' => $choices, 'gates' => $gates, 'lines' => $lines, 'items' => $items, 'skyrim' => $rows];
+    }
+
+    /**
+     * Tells whether a meetup's partner lets $origin switch its enabled half off along with this one: its switch for
+     * $origin, and its switch for player-made schedules when its half is one. No enabled half leaves nothing to switch.
+     *
+     * @param array<string, mixed> $schedule A meetup row as NpcScheduleDAO returns it.
+     */
+    private static function partnerAllows(string $play, array $schedule, string $origin, ConfigManager $config): bool {
+        $partner = (int) $schedule['meet_partner_id'];
+        $half = Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT origin FROM core_npc_schedule WHERE playthrough_id = ? AND character_id = ? AND meet_link = ? AND enabled LIMIT 1',
+            [$play, $partner, $schedule['meet_link']]
+        );
+        if ($half === false) {
+            return true;
+        }
+        $switch = $origin === 'background' ? ConfigManager::SCHEDULE_BACKGROUND : ConfigManager::SCHEDULE_DIALOGUE;
+        $permissions = $config->valuesForCharacterNow($partner, ConfigManager::SCHEDULE_AUTHOR, $switch);
+        return $permissions[$switch] && ($half !== 'author' || $permissions[ConfigManager::SCHEDULE_AUTHOR]);
     }
 
     /** The name a meeting with the player gets when the speaker gives no purpose; offer() recognises it as generated. */
@@ -134,6 +188,13 @@ final class ScheduleManager {
         $old = $offer['choices'][$key] ?? null;
         $create = $action === 'create_schedule';
         if ($create ? $key !== 'NEW' : !$old) {
+            return null;
+        }
+        // A meetup with another NPC is agreed by both: it is only ever cancelled here, which cancels it for both (NpcScheduleDAO),
+        // or, once decided or off, updated into an ordinary schedule.
+        $reuse = ($old['meet_link'] ?? null) !== null && $action === 'update_schedule'
+            && (($old['meeting_outcome'] ?? null) !== null || !$old['enabled']);
+        if (($old['meet_link'] ?? null) !== null && $action !== 'cancel_schedule' && !$reuse) {
             return null;
         }
         $fields = $old ? array_intersect_key($old, array_flip(['name','kind','destination_location_id','arrive_minute',
@@ -187,6 +248,8 @@ final class ScheduleManager {
             ];
             if ($meeting) {
                 $fields['meeting'] = NpcScheduleDAO::MEETING_PLAYER;
+            } elseif ($reuse) {
+                $fields['meeting'] = null;
             }
         } else {
             $enable = $action === 'resume_schedule';
@@ -245,13 +308,16 @@ final class ScheduleManager {
             'destination_key' => $destination['key'] ?? null, 'fields' => $fields];
     }
 
-    /** Both entry points hold a current playthrough fence before taking the character lock. */
+    /**
+     * Both entry points hold a current playthrough fence before taking the character lock. Cancelling a meetup with
+     * another NPC also takes the partner's lock, lowest ID first, and switches the partner's half off too.
+     */
     public static function apply(string $play, int $npc, array $proposal, string $origin, ConfigManager $config): void {
         $dao = new NpcScheduleDAO(Database::getEntityManager()->getConnection());
         if (!in_array($origin, ['dialogue', 'background'], true)) {
             return;
         }
-        $dao->lockCharacter($npc);
+        $dao->lockForChange($play, $npc, $proposal['id']);
         $permissions = $config->valuesForCharacterNow($npc, ConfigManager::SCHEDULE_AUTHOR, ConfigManager::SCHEDULE_DIALOGUE,
             ConfigManager::SCHEDULE_BACKGROUND);
         if (!$permissions[$origin === 'dialogue' ? ConfigManager::SCHEDULE_DIALOGUE : ConfigManager::SCHEDULE_BACKGROUND]) {
@@ -261,6 +327,11 @@ final class ScheduleManager {
         if ($id !== null) {
             $current = $dao->read($play, $npc, $id)['schedule'] ?? null;
             if (!$current || ($current['origin'] === 'author' && !$permissions[ConfigManager::SCHEDULE_AUTHOR])) {
+                return;
+            }
+            // Switching a meetup off switches the partner's half off too (NpcScheduleDAO): the partner must allow it.
+            if ($current['enabled'] && !$proposal['fields']['enabled'] && ($current['meet_link'] ?? null) !== null
+                && !self::partnerAllows($play, $current, $origin, $config)) {
                 return;
             }
         }
