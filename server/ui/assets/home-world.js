@@ -199,9 +199,9 @@
     // portraits are captures too, so the newest few are read and the first that is not a portrait is shown. ----
     const showSoulgaze = async scope => {
         const data = await get(apiBase + '/gallery?' + query({limit: 12, offset: 0, playthrough: scope, media: 'image', source: 'captures'}));
-        // Captures include the automatic portraits, so their own total is taken off.
-        const portraits = await get(apiBase + '/gallery?' + query({limit: 1, offset: 0, playthrough: scope, media: 'image', source: 'portrait'}));
-        counted('soulgaze', Math.max(0, Number(data.total) - Number(portraits.total)));
+        // The tile counts every picture in the Soulgaze library (captures, portraits and the rest), not only captures.
+        const library = await get(apiBase + '/gallery?' + query({limit: 1, offset: 0, playthrough: scope, media: 'image'}));
+        counted('soulgaze', library.total);
         const item = (Array.isArray(data.items) ? data.items : []).find(entry => entry.source !== 'portrait') ?? null;
         if (!item?.image_id) return;
         const title = item.subject_name || item.location_name || 'Soulgaze';
@@ -239,7 +239,7 @@
         ['npcs', 'CHIM NPCs', '/configuration?tab=npc#entity/npc'],
         ['lines', 'Lines spoken', '/?section=roleplay&tab=events'],
         ['player', 'Your words', '/?section=roleplay&tab=events'],
-        ['memories', 'Memories kept', '/?section=roleplay&tab=memory'],
+        ['memories', 'Memories', '/?section=roleplay&tab=memory'],
         ['diary', 'Diary pages', '/configuration?tab=player'],
         ['books', 'Books read', '/?section=roleplay&tab=events'],
         ['deaths', 'Deaths seen', '/?section=roleplay&tab=events'],
