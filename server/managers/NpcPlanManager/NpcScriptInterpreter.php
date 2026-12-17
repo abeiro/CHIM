@@ -59,6 +59,9 @@ final class NpcScriptInterpreter
     private const SPAWN_FUNCTIONS = ['placeatme', 'placeactoratme'];
 
     private float $runStarted = 0.0;
+    // A papyrus or console node ran in this run and may have moved the game clock (a set hour, a wait), so this run's
+    // clock reading is no longer safe to time a plan step from; such steps start on the next run.
+    private bool $clockMoved = false;
 
     /** The game calls, the store and the plan runner whose steps scripts reuse. */
     public function __construct(
@@ -81,6 +84,7 @@ final class NpcScriptInterpreter
             return 'busy';
         }
         $this->runStarted = microtime(true);
+        $this->clockMoved = false;
         try {
             $script = $this->store->find($scriptId);
             if ($script === null || $script['playthrough_id'] !== $scope['playthrough_id']) {
@@ -277,6 +281,12 @@ final class NpcScriptInterpreter
 
                 return true;
             default:
+                if ($this->clockMoved) {
+                    // Not started, so it does not count against the script's instruction limit.
+                    $script['executed']--;
+
+                    return false;
+                }
                 $step = $node['step'];
                 $actor = null;
                 if (isset($node['actor']['var'])) {
@@ -484,6 +494,7 @@ final class NpcScriptInterpreter
             return true;
         }
         $value = $result['result'] ?? null;
+        $this->clockMoved = true;
         $this->noteCall($script, $node, $op['request'], $value);
         if ($node['into'] !== null) {
             $script['vars'][$node['into']] = $value;
@@ -596,7 +607,7 @@ final class NpcScriptInterpreter
         $node = self::nodeAt($script['program'], self::nodePathOf($thread));
         $step = &$op['step'];
         if ($step['state'] === 'pending') {
-            if (($step['not_before_gamets'] ?? 0) > $scope['gamets']) {
+            if (($step['not_before_gamets'] ?? 0) > $scope['gamets'] || $this->clockMoved) {
                 return false;
             }
             NpcPlanRunner::startStep($step, "script:" . substr($script['plan_id'], 0, 8) . ":{$thread['id']}:" . $script['executed'], $scope['gamets']);
@@ -757,6 +768,7 @@ final class NpcScriptInterpreter
             throw $error;
         }
         $script['threads'][$index]['op'] = null;
+        $this->clockMoved = true;
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_console script={$script['plan_id']} node={$node['path']} command=" . mb_substr($node['command'], 0, 120));
         $this->nextNode($script, $index, $scope);
     }

@@ -118,25 +118,40 @@ Methods take `self`; global functions do not. Every argument is required.
 - `Actor.EquipItem(Form akItem, Bool abPreventRemoval, Bool abSilent)`.
 - `Actor.SetAlert(Bool abAlerted)`, `Actor.SetDontMove(Bool abDontMove)`, `Actor.SetRestrained(Bool abRestrained)`.
 
-Two NPCs of the same faction may refuse to fight; `SetRelationshipRank` to -4 first. Guards may join a brawl.
+Two NPCs of the same faction may refuse to fight. `StartCombat` both ways is usually enough; `SetRelationshipRank`
+to -4 makes them real enemies who fight to the death (seen in game), so only use it for a real fight. For a brawl,
+make both fighters essential first (`ActorBase.SetEssential`) and set it back afterwards, and check `IsBleedingOut`
+or `IsDead`. Skyrim restores health when combat ends, so read health before `StopCombat`. Guards may join a brawl.
 
 # examples
 
-A brawl that stops when one fighter is nearly beaten:
+A brawl that nobody dies in, stopped when one fighter is nearly beaten, and won by whoever has more health left:
 
 ```json
 [
+  {"type": "papyrus", "script": "Actor", "function": "GetActorBase", "self": {"actor": "Sinmir"}, "into": "sinmir_base"},
+  {"type": "papyrus", "script": "Actor", "function": "GetActorBase", "self": {"actor": "Hulda"}, "into": "hulda_base"},
+  {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "sinmir_base"}, "args": [true]},
+  {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "hulda_base"}, "args": [true]},
   {"type": "parallel", "branches": [
     [{"type": "approach", "actor": "Sinmir", "target": "Hulda"}],
     [{"type": "approach", "actor": "Hulda", "target": "Sinmir"}]]},
   {"type": "papyrus", "script": "Actor", "function": "StartCombat", "self": {"actor": "Sinmir"}, "args": [{"actor": "Hulda"}]},
   {"type": "papyrus", "script": "Actor", "function": "StartCombat", "self": {"actor": "Hulda"}, "args": [{"actor": "Sinmir"}]},
   {"type": "wait_until", "timeout_s": 120, "cond": {"any": [
+    {"left": {"call": {"script": "Actor", "function": "GetActorValuePercentage", "self": {"actor": "Sinmir"}, "args": ["Health"]}}, "op": "<", "right": 0.3},
+    {"left": {"call": {"script": "Actor", "function": "GetActorValuePercentage", "self": {"actor": "Hulda"}, "args": ["Health"]}}, "op": "<", "right": 0.3},
     {"left": {"call": {"script": "Actor", "function": "IsBleedingOut", "self": {"actor": "Sinmir"}}}},
-    {"left": {"call": {"script": "Actor", "function": "GetActorValuePercentage", "self": {"actor": "Hulda"}, "args": ["Health"]}}, "op": "<", "right": 0.3}]}},
+    {"left": {"call": {"script": "Actor", "function": "IsBleedingOut", "self": {"actor": "Hulda"}}}}]}},
+  {"type": "papyrus", "script": "Actor", "function": "GetActorValuePercentage", "self": {"actor": "Sinmir"}, "args": ["Health"], "into": "sinmir_hp"},
+  {"type": "papyrus", "script": "Actor", "function": "GetActorValuePercentage", "self": {"actor": "Hulda"}, "args": ["Health"], "into": "hulda_hp"},
   {"type": "papyrus", "script": "Actor", "function": "StopCombat", "self": {"actor": "Sinmir"}},
   {"type": "papyrus", "script": "Actor", "function": "StopCombat", "self": {"actor": "Hulda"}},
-  {"type": "say", "actor": "Hulda", "text": "Enough! Drinks are on the loser."}
+  {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "sinmir_base"}, "args": [false]},
+  {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "hulda_base"}, "args": [false]},
+  {"type": "if", "cond": {"left": {"var": "hulda_hp"}, "op": ">", "right": {"var": "sinmir_hp"}},
+   "then": [{"type": "say", "actor": "Hulda", "text": "Enough! Drinks are on the loser."}],
+   "else": [{"type": "say", "actor": "Sinmir", "text": "Ha! Pour me another, Hulda."}]}
 ]
 ```
 
