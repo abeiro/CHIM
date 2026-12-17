@@ -170,10 +170,10 @@ final class NpcPlanStore
      * @param list<int> $actors
      * @throws InvalidArgumentException When the name is taken or too many scripts run.
      */
-    public function createScript(string $playthroughId, ?string $name, array $program, array $threads, array $vars, array $actors, int $gamets,
-        string $origin, bool $replace): string
+    public function createScript(string $playthroughId, ?string $name, array $program, array $threads, array $vars, array $checkpoints, array $actors,
+        int $gamets, string $origin, bool $replace): string
     {
-        return $this->connection->transactional(function () use ($playthroughId, $name, $program, $threads, $vars, $actors, $gamets, $origin, $replace): string {
+        return $this->connection->transactional(function () use ($playthroughId, $name, $program, $threads, $vars, $checkpoints, $actors, $gamets, $origin, $replace): string {
             // The playthrough row is locked so two scripts started at once cannot both pass the count.
             $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthroughId]);
             if ($name !== null) {
@@ -197,8 +197,8 @@ final class NpcPlanStore
             $scriptId = self::uuid();
             $this->connection->executeStatement(
                 'INSERT INTO core_npc_plan (plan_id, playthrough_id, character_id, kind, name, status, cursor, steps, program, threads, vars, '
-                . "checkpoints, actors, created_gamets, origin) VALUES (?, ?, NULL, 'script', ?, 'active', 0, '[]', ?, ?, ?, '[]', ?::bigint[], ?, ?)",
-                [$scriptId, $playthroughId, $name, self::json($program), self::json($threads), self::json((object) $vars),
+                . "checkpoints, actors, created_gamets, origin) VALUES (?, ?, NULL, 'script', ?, 'active', 0, '[]', ?, ?, ?, ?, ?::bigint[], ?, ?)",
+                [$scriptId, $playthroughId, $name, self::json($program), self::json($threads), self::json((object) $vars), self::json($checkpoints),
                     '{' . implode(',', array_map('intval', $actors)) . '}', $gamets, $origin]
             );
 

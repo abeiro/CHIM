@@ -76,9 +76,7 @@ final class NpcScripts
         // checkpoint use the same clock the rewind compares against.
         $state = NpcScriptInterpreter::initialState($cleanup, 0);
         $scriptId = $this->store->createScript($session['playthrough_id'], $name, $checked['program'], $state['threads'],
-            $state['vars'], array_keys($claimed), 0, $origin, $replace);
-        $this->connection->executeStatement('UPDATE core_npc_plan SET checkpoints = ? WHERE plan_id = ?',
-            [json_encode([$state['checkpoint']], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), $scriptId]);
+            $state['vars'], [$state['checkpoint']], array_keys($claimed), 0, $origin, $replace);
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_created script={$scriptId} name=" . ($name ?? '-') . ' npcs=' . implode(',', array_keys($claimed))
             . " origin={$origin}");
