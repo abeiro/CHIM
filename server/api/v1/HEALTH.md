@@ -104,9 +104,9 @@ most the plugin's protocol.
 
 `server.capabilities.distro_assistant` is `true` on a server with the distro assistant routes
 (`assistant/game`, `assistant/audio`, `assistant/cancel`, `assistant/transcribe`; see
-`managers/AssistantManager/README.md`). `server.assistant` is `{enabled, in_game, name}`, read from
-`cache/assistant-public.json` so the health route still opens no database; the plugin shows that name and
-never a fixed one.
+`managers/AssistantManager/README.md`). `server.assistant` is `{enabled, in_game, name}`. The assistant has no
+settings, so it is always `{"enabled": true, "in_game": true, "name": "Assistant"}` and the health route still
+opens no database; the plugin shows that name and never a fixed one.
 
 `server.capabilities.assistant_game_actions` is `true` on a server whose `assistant/game` route takes
 `game_actions: true` and may then answer with `action`: one narrator action result (give an item, give

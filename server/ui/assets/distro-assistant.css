@@ -36,7 +36,6 @@
 }
 .da-bubble:hover { background: var(--chim-accent-soft, rgba(242, 124, 17, 0.13)); }
 .da-bubble:focus-visible { outline: 2px solid var(--chim-accent-bright, #ff9738); outline-offset: 3px; }
-.da-bubble.is-off { border-color: var(--chim-border, #404040); color: var(--chim-text-muted, #aaa69e); opacity: 0.75; }
 .da-bubble svg { width: 22px; height: 22px; }
 .da-panel {
     position: fixed;
@@ -101,7 +100,7 @@
     color: var(--chim-text-muted, #aaa69e);
     cursor: pointer;
 }
-.da-icon:hover, .da-icon[aria-pressed="true"] { border-color: var(--chim-border, #404040); color: var(--chim-text, #f5f1e8); }
+.da-icon:hover { border-color: var(--chim-border, #404040); color: var(--chim-text, #f5f1e8); }
 .da-icon:focus-visible, .da-btn:focus-visible { outline: 2px solid var(--chim-accent-bright, #ff9738); outline-offset: 1px; }
 .da-icon svg { width: 16px; height: 16px; }
 
@@ -166,7 +165,6 @@
 @keyframes da-blink { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .da-typing span { animation: none; } }
 
-.da-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .da-btn {
     height: 30px;
     padding: 0 12px;
@@ -202,23 +200,6 @@
 .da-input textarea:focus { outline: none; border-color: var(--chim-accent, #f27c11); }
 .da-input .da-btn { height: 36px; }
 .da-foot { padding: 0 12px 8px; color: var(--chim-text-muted, #aaa69e); font-size: 0.7rem; }
-
-.da-settings { flex: 1 1 auto; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
-.da-settings label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--chim-text-muted, #aaa69e); }
-.da-settings label.da-check { flex-direction: row; align-items: center; gap: 8px; color: var(--chim-text, #f5f1e8); }
-.da-settings input[type="text"], .da-settings select {
-    height: 30px;
-    padding: 0 8px;
-    border: 1px solid var(--chim-border, #404040);
-    border-radius: var(--chim-radius-sm, 6px);
-    background: var(--chim-surface-3, #1d1d1d);
-    color: var(--chim-text, #f5f1e8);
-    font: inherit;
-    font-size: 0.86rem;
-}
-.da-settings .da-note { color: var(--chim-text-muted, #aaa69e); font-size: 0.74rem; }
-.da-settings .da-reach { padding: 8px 10px; border: 1px solid var(--chim-border-soft, #343434); border-radius: var(--chim-radius-sm, 6px); font-size: 0.78rem; }
-.da-settings .da-reach b { color: var(--chim-text, #f5f1e8); font-weight: 600; }
 
 @media (max-width: 760px) {
     .da-panel {
@@ -280,8 +261,6 @@
 .chim-top-assistant .da-bubble[aria-expanded="true"] { color: #ffc28b !important; background: none !important; text-shadow: 0 0 14px rgba(242, 124, 17, 0.8); }
 .chim-top-assistant .da-bubble[aria-expanded="true"] { box-shadow: inset 0 -3px 0 var(--chim-accent, #f27c11); }
 .chim-top-assistant .da-bubble:focus-visible { outline: 2px solid var(--chim-accent-bright, #ff9738); outline-offset: -2px; }
-.chim-top-assistant .da-bubble.is-off { color: var(--chim-text-muted, #aaa69e) !important; text-shadow: none; }
-.chim-top-assistant .da-bubble.is-off svg { filter: none; }
 .chim-assistant.in-nav .da-panel { top: 72px; bottom: auto; left: var(--da-left, 16px); right: auto; height: min(580px, calc(100vh - 88px)); }
 @media (max-width: 1200px) {
     .chim-top-assistant .da-bubble { padding: 0 10px !important; }
@@ -297,22 +276,17 @@
     .chim-assistant.in-nav .da-panel { top: 64px; bottom: 0; left: 0; right: 0; height: auto; border-radius: 0; }
 }
 
-/* Page stylesheets (herika bootstrap) paint bare inputs white; the widget keeps its own dark fields. */
-.chim-assistant input[type="text"],
-.chim-assistant select,
+/* Page stylesheets (herika bootstrap) paint bare inputs white; the widget keeps its own dark field. */
 .chim-assistant textarea {
     background-color: var(--chim-surface-3, #1d1d1d) !important;
     color: var(--chim-text, #f5f1e8) !important;
     border-color: var(--chim-border, #404040) !important;
     box-shadow: none !important;
 }
-.chim-assistant input[type="text"]:focus,
-.chim-assistant select:focus,
 .chim-assistant textarea:focus {
     border-color: var(--chim-accent, #f27c11) !important;
     outline: none;
 }
-.chim-assistant input[type="checkbox"] { accent-color: var(--chim-accent, #f27c11); }
 
 /* Page stylesheets also restyle bare buttons (green submit, square mobile buttons); the widget keeps its own. */
 .chim-assistant .da-bubble {
@@ -325,7 +299,6 @@
     color: var(--chim-accent, #f27c11) !important;
 }
 .chim-assistant .da-bubble:hover { background: var(--chim-accent-soft, rgba(242, 124, 17, 0.13)) !important; }
-.chim-assistant .da-bubble.is-off { border-color: var(--chim-border, #404040) !important; color: var(--chim-text-muted, #aaa69e) !important; }
 .chim-assistant .da-btn {
     background: var(--chim-surface-2, #2b2b2b) !important;
     border: 1px solid var(--chim-border, #404040) !important;
