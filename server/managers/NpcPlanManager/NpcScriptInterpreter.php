@@ -804,7 +804,7 @@ final class NpcScriptInterpreter
         $refs = [];
         foreach ($script['vars'] as $name => $value) {
             if (!str_starts_with((string) $name, '$') && self::isForm($value) && $value['plugin'] === '') {
-                $refs[$name] = ['plugin' => '', 'id' => $value['id']] + self::baseOf($script, $value);
+                $refs[$name] = ['plugin' => '', 'id' => $value['id']] + (self::isForm($value['base'] ?? null) ? ['base' => $value['base']] : self::baseOf($script, $value));
             }
         }
         if ($refs === []) {

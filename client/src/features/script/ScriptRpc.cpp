@@ -192,16 +192,25 @@ namespace chim {
             return full ? RE::TESForm::LookupByID(full) : nullptr;
         }
 
-        // A form as JSON: its plugin and local id (runtime forms: plugin "" and the full id), and its name.
-        nlohmann::json formJson(RE::TESForm& argForm) {
+        // A form's plugin and local id (runtime forms: plugin "" and the full id), as formOf reads them.
+        nlohmann::json formIdJson(const RE::TESForm& argForm) {
             const auto formId = argForm.GetFormID();
             const bool runtime = ReferenceResolver::isRuntimeForm(formId);
-            nlohmann::json value = {{"plugin", runtime ? std::string() : ReferenceResolver::owningPlugin(formId)},
+            return {{"plugin", runtime ? std::string() : ReferenceResolver::owningPlugin(formId)},
                 {"id", ReferenceResolver::toRid(runtime ? formId : ReferenceResolver::localFormId(formId))}};
+        }
+
+        // A form as JSON: formIdJson and its name; a reference also gives its base, so script.refs.check can tell a
+        // runtime id that a load gave to another form.
+        nlohmann::json formJson(RE::TESForm& argForm) {
+            auto value = formIdJson(argForm);
             auto* reference = argForm.AsReference();
             const auto name = reference ? Text::from(reference->GetDisplayFullName()) : Text::from(argForm.GetName());
             if (!name.empty()) {
                 value["name"] = Text::limit(name, 80);
+            }
+            if (const auto* base = reference ? reference->GetBaseObject() : nullptr) {
+                value["base"] = formIdJson(*base);
             }
             return value;
         }
@@ -259,21 +268,21 @@ namespace chim {
             const auto formClass = classOfForm(argForm);
             const auto classNative = nativeTypeOf(&argClass);
             if (!policy || !formClass || !classNative) {
-                return std::string("a ") + (formClass ? formClass->GetName() : "form Papyrus cannot use") + " cannot be passed as " + argClass.GetName();
+                return std::string("is of type ") + (formClass ? formClass->GetName() : "none Papyrus can use") + ", which cannot be passed as " + argClass.GetName();
             }
             RE::VMTypeID classId = 0;
             const bool isNative = vm->GetTypeIDForScriptObject(RE::BSFixedString(argClass.GetName()), classId);
             if (isNative) {
                 if (!extends(formClass.get(), &argClass)) {
-                    return std::string("it is a ") + formClass->GetName() + ", not a " + argClass.GetName();
+                    return std::string("is of type ") + formClass->GetName() + ", not " + argClass.GetName();
                 }
                 RE::BSScript::PackHandle(&argOut, &argForm, classId);
-                return argOut.IsNoneObject() ? std::string("the game could not bind it as ") + argClass.GetName() : std::string();
+                return argOut.IsNoneObject() ? std::string("could not be bound as ") + argClass.GetName() + " by the game" : std::string();
             }
             ObjectPtr object;
             const auto handle = policy->GetHandleForObject(static_cast<RE::VMTypeID>(argForm.GetFormType()), &argForm);
             if (!vm->FindBoundObject(handle, argClass.GetName(), object) || !object) {
-                return std::string("it has no ") + argClass.GetName() + " script attached";
+                return std::string("has no ") + argClass.GetName() + " script attached";
             }
             argOut.SetObject(object);
             return {};
@@ -468,7 +477,7 @@ namespace chim {
                 Variable self(TypeInfo(type->GetRawType()));
                 if (auto error = packForm(*form, *type, self); !error.empty()) {
                     call.code = "bad_self";
-                    call.message = "self cannot run " + *script + "." + *function + ": " + error + ".";
+                    call.message = "self " + error + " (needed for " + *script + "." + *function + ").";
                     return call;
                 }
                 call.self = self.GetObject();
@@ -1035,9 +1044,10 @@ namespace chim {
                 state = "missing";
             } else if (form->IsDeleted() || (reference && reference->IsMarkedForDeletion())) {
                 state = "deleted";
-            } else if (entry.contains("base") && reference) {
+            } else if (entry.contains("base")) {
+                // The id was a reference of that base; after a load it may name another form, even of another type.
                 auto* base = formOf(entry.at("base"));
-                if (!base || reference->GetBaseObject() != base) {
+                if (!reference || !base || reference->GetBaseObject() != base) {
                     state = "replaced";
                 }
             }

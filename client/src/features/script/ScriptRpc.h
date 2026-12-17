@@ -119,7 +119,8 @@ namespace chim {
         // params: playthrough_id, session_id, watch_id. Stops and forgets the watch.
         static RpcOutcome releaseWatch(const nlohmann::json& argParams);
 
-        // params: playthrough_id, session_id, refs (forms). Answers each one's state: ok, missing, deleted or disabled.
+        // params: playthrough_id, session_id, refs (forms, each with the base it was placed from when known). Answers each
+        // one's state: ok, missing, deleted, disabled, or replaced (no longer a reference of that base).
         static RpcOutcome checkRefs(const nlohmann::json& argParams);
 
         // Game thread: records a returned call's value.
