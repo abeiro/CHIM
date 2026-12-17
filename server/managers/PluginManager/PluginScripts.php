@@ -5,10 +5,10 @@
  * files (plugin API 2.1).
  *
  * "content.scripts" is {"scripts": [{"name", "description", "params", "program"}, ...]} in the format of the
- * assistant's npc_script_save (NpcScriptLibrary). Each script is stored in the library as "<plugin id>.<name>", owned
+ * assistant's npc_script save (NpcScriptLibrary). Each script is stored in the library as "<plugin id>.<name>", owned
  * by the plugin, so it never meets a name the player or the assistant chose. "content.triggers" is
  * {"triggers": [{"script", "event", "filter", "args", "cooldown_minutes", "once"}, ...]} in the format of
- * npc_trigger_add (NpcScriptTriggers), naming scripts of the same plugin by their own name, also in a script_finished
+ * npc_trigger add (NpcScriptTriggers), naming scripts of the same plugin by their own name, also in a script_finished
  * filter.
  *
  * Reading the manifest checks both files with the script and trigger checks themselves; NPC, place and plugin event
@@ -17,7 +17,7 @@
  * sync() runs whenever the registry is rebuilt (an enable, a disable, an install) and when a save loads. It makes the
  * library match the enabled plugins, hides the scripts and triggers of a disabled plugin (they come back as they were
  * when it is enabled again), deletes those a plugin no longer ships, and adds each missing trigger to the playthrough
- * with the full checks of npc_trigger_add. A trigger that cannot be added (a cap, an NPC or place this playthrough does
+ * with the full checks of npc_trigger add. A trigger that cannot be added (a cap, an NPC or place this playthrough does
  * not know) is skipped and logged and tried again at the next sync; it never fails the load. A trigger the player
  * switched off stays off until the plugin ships it changed. Uninstalling with delete-data deletes every script of the
  * plugin and, with them, its triggers in every playthrough (forget()).
@@ -306,7 +306,7 @@ final class PluginScripts
     }
 
     /**
-     * Adds every trigger of the enabled plugins that $playthrough does not hold yet, with npc_trigger_add's checks.
+     * Adds every trigger of the enabled plugins that $playthrough does not hold yet, with npc_trigger add's checks.
      *
      * @param array<string, array{scripts: list<array<string, mixed>>, triggers: list<array<string, mixed>>}> $shipped
      */

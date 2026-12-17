@@ -192,7 +192,7 @@ final class NpcPlanStore
                 "SELECT count(*) FROM core_npc_plan WHERE playthrough_id = ? AND kind = 'script' AND status = 'active'", [$playthroughId]
             );
             if ($active >= self::MAX_ACTIVE_SCRIPTS) {
-                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE_SCRIPTS . ' scripts are running. Cancel one first (npc_script_status lists them).');
+                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE_SCRIPTS . ' scripts are running. Cancel one first (npc_script status lists them).');
             }
             $scriptId = self::uuid();
             $this->connection->executeStatement(

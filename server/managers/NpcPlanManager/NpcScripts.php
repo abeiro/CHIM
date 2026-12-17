@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Runs, reports and cancels NPC scripts for the assistant tools (npc_script_run, npc_script_status, npc_script_cancel),
- * and answers npc_script_help and papyrus_describe.
+ * Runs, reports and cancels NPC scripts for the assistant tools (npc_script run, npc_script status, npc_script cancel),
+ * and answers npc_script help and papyrus_describe.
  *
  * A script runs in the active load. Running one checks the whole program first (NpcScriptValidator), stores it and
  * wakes the npc-plan worker, which carries it out (NpcScriptInterpreter). Every refusal is an InvalidArgumentException
@@ -208,7 +208,7 @@ final class NpcScripts
                 return $script;
             }
         }
-        throw new InvalidArgumentException('No script of this playthrough has that name; give script_id, or call npc_script_status with nothing to list them.');
+        throw new InvalidArgumentException('No script of this playthrough has that name; give script_id, or call npc_script status with nothing to list them.');
     }
 
     /** "program[2].then[0]" for a frame's list and index. */

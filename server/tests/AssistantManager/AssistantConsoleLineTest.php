@@ -2,12 +2,13 @@
 
 /**
  * Tests the one-line check on the in-game assistant's console commands, and that only a Cheat Mode direct line
- * counts as one. Cheat Mode itself is never offered a console command.
+ * counts as one. Cheat Mode itself is never offered a console command. Also checks the tool manifest fits DwemerDistro Core.
  */
 declare(strict_types=1);
 
 namespace Chim\Tests\AssistantManager;
 
+use Chim\Managers\AssistantManager\AssistantRelay;
 use Chim\Managers\AssistantManager\AssistantTools;
 use Chim\Managers\ContextManager\PlayerLineDelivery;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -52,5 +53,11 @@ final class AssistantConsoleLineTest extends TestCase
         $this->assertFalse(PlayerLineDelivery::isCheatLine(array_replace_recursive($line, ['type' => 'dialogue.rechat'])));
         unset($line['dialogue']['compliance']);
         $this->assertFalse(PlayerLineDelivery::isCheatLine($line));
+    }
+
+    public function testToolManifestFitsCoreLimits(): void
+    {
+        $this->assertLessThanOrEqual(AssistantTools::MAX_CORE_TOOLS, count(AssistantTools::schemas()));
+        $this->assertNull(AssistantRelay::toolsProblem());
     }
 }
