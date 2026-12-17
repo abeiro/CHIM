@@ -1,0 +1,33 @@
+/* Automations (Control Panel): view switch, compact tables on the shared .table-container, stacked rows on narrow frames. */
+.control-page .auto-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+.control-page .auto-count { color:#aaa; font-weight:400; }
+.control-page .auto-status { color:#aaa; font-size:.9em; }
+.control-page .auto-results .table-container { margin-top:14px; }
+.control-page .table-container table.auto-table { min-width:0; font-size:12px; }
+.control-page .auto-table td { padding:8px 10px; }
+.control-page .auto-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.control-page .auto-kind { display:inline-block; margin-left:4px; padding:0 6px; border:1px solid #4a4a4a; border-radius:4px; color:#bbb; font-size:10px; text-transform:uppercase; }
+.control-page .auto-owner { color:#d0d0d0; }
+.control-page .auto-owner-plugin { color:#d5a56f; font-family:Consolas,"Courier New",monospace; }
+.control-page .auto-dim { color:#999; }
+.control-page .log-error-wrap { white-space:pre-wrap; }
+.auto-running th:nth-child(1) { width:16%; } .auto-running th:nth-child(2) { width:18%; } .auto-running th:nth-child(3) { width:34%; }
+.auto-running th:nth-child(4) { width:12%; } .auto-running th:nth-child(5) { width:11%; } .auto-running th:nth-child(6) { width:9%; }
+.auto-triggers th:nth-child(1) { width:9%; } .auto-triggers th:nth-child(2) { width:15%; } .auto-triggers th:nth-child(3) { width:13%; }
+.auto-triggers th:nth-child(4) { width:10%; } .auto-triggers th:nth-child(5) { width:10%; } .auto-triggers th:nth-child(6) { width:17%; }
+.auto-triggers th:nth-child(7) { width:8%; } .auto-triggers th:nth-child(8) { width:7%; } .auto-triggers th:nth-child(9) { width:11%; }
+.auto-scripts th:nth-child(1) { width:18%; } .auto-scripts th:nth-child(2) { width:34%; } .auto-scripts th:nth-child(3) { width:22%; }
+.auto-scripts th:nth-child(4) { width:10%; } .auto-scripts th:nth-child(5) { width:16%; }
+
+/* Narrow frames: each row becomes a small card with its labels, so nothing scrolls sideways. */
+@container (max-width: 900px) {
+    .control-page .table-container table.auto-table, .control-page .auto-table :is(tbody, tr, td) { display:block; width:100%; }
+    .control-page .auto-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+    .control-page .auto-table tr { padding:8px 0; border-bottom:1px solid rgba(74,74,74,.6); }
+    .control-page .auto-table td { display:grid; grid-template-columns:7.5rem minmax(0, 1fr); gap:8px; padding:3px 4px; border:0; }
+    .control-page .auto-table td::before { content:attr(data-label); color:#aaa; font-size:11px; }
+    .control-page .auto-table td > div { min-width:0; overflow-wrap:anywhere; }
+    .control-page .auto-table td[data-label=""] { grid-template-columns:1fr; padding-top:6px; }
+    .control-page .auto-table td[data-label=""]::before { display:none; }
+    .control-page .auto-results .table-container { max-height:none; padding:6px 10px; }
+}

@@ -435,6 +435,21 @@ Answer yes only if the player has done the shrine a service.
   - `event` is `enter` (`{"place"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
     `combat_start`, `combat_end` or `sees` (`{"npc"}`). `args`, `cooldown_minutes` (game minutes, 0 to
     10080) and `once` are optional.
+  - `event` can also be one of these (capability `trigger_events`):
+    - `event`, `{"type", "where", "actor"}`: a context event of that type is recorded. `type` is a core
+      type such as `location`, or a plugin type `plugin.<id>.<name>` (yours or another plugin's).
+      `where` (optional) maps up to 5 declared payload fields to the value each must equal; text
+      compares in any case. `actor` (optional) is an NPC that must be among the event's characters.
+      A core type or field that does not exist refuses the manifest. Another plugin's type and fields
+      are checked when the trigger is added to a playthrough; one that is not enabled is skipped then.
+    - `memory` (`{"npc"}`), `diary` (`{"npc", "source"}`, `npc` may be `"player"`, `source` is
+      `player`, `requested` or `wait`), `relationship` (`{"npc", "direction"}`, `up` or `down`) and
+      `script_finished` (`{"script", "status"}`). Every filter field is optional. In
+      `script_finished`, `script` names another script of your own file; a trigger that watches its
+      own script refuses the manifest.
+  - An argument may put in a value of the event: `"{{npc}}"` passes it with its type, and text around a
+    placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in the assistant's
+    `npc_script_help` topic `triggers`.
   - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. It
     counts toward the limits of every playthrough (20 active triggers, 6 of them combat or sees). A
     trigger that does not fit, or names an NPC or place that playthrough does not know, is skipped and

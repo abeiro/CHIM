@@ -10,13 +10,23 @@
  * - dialogue {text}: a line the player said or typed (a dialogue event the player speaks) containing the text;
  * - time {hour, minute?}: the game clock passed that time of day, read once per worker run;
  * - combat_start, combat_end: the player's Actor.IsInCombat changes, checked in game by a condition watch;
- * - sees {npc}: Actor.HasLOS(player) of that NPC turns true, checked in game the same way.
- * The two event kinds keep a cursor on core_context_event ids. A watch checks every second; it first waits for the
+ * - sees {npc}: Actor.HasLOS(player) of that NPC turns true, checked in game the same way;
+ * - event {type, where?, actor?}: a context event of that type (a core type or a plugin's plugin.<id>.<name>, as
+ *   EventTypeRegistry lists them), with each where field of its payload equal to the value and, with actor, that
+ *   character among its characters;
+ * - memory {npc?}, diary {npc?, source?}, relationship {npc?, direction?}, script_finished {script?, status?}: core
+ *   happenings CoreEvents publishes (a memory stored, a diary entry written, a relationship change the game applied,
+ *   a script that ended). While a trigger of the kind is active, a marker file under cache/npc-triggers says so
+ *   (countActive keeps it), and CoreEvents queues each happening in core_npc_trigger_happening (happened()); with no
+ *   such trigger it costs a file check and no query. The pass deletes queued rows older than an hour.
+ * enter, dialogue and event keep a cursor on core_context_event ids, the happenings one on core_npc_trigger_happening. A watch checks every second; it first waits for the
  * condition not to hold, so a fight already running when the trigger is added does not count as a start. After a load
  * the watch starts again from that arming step.
  *
  * Firing starts the script through NpcScripts::run as a normal script row, named after the saved script and the
- * trigger. A firing the caps refuse (5 active scripts, or the same trigger's script still running), a cooldown that has
+ * trigger. An argument may hold {{field}} placeholders filled from the event's values (the third item filter()
+ * returns); one that is a single placeholder takes the value with its type. A script_finished trigger never watches
+ * its own script, and without a script filter it does not hear its own script end. A firing the caps refuse (5 active scripts, or the same trigger's script still running), a cooldown that has
  * not passed, or arguments the program no longer accepts is skipped and logged (npc_trigger_skipped) and kept as the
  * trigger's last_result; nothing is queued. A trigger with once becomes spent after its first firing that started.
  *
@@ -30,20 +40,27 @@ declare(strict_types=1);
 namespace Chim\Managers\NpcPlanManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\NpcPlan\NpcPlanWorker;
 use Chim\Workers\Supervisor\WorkerWake;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
+use Throwable;
 
 final class NpcScriptTriggers
 {
-    public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue'];
+    public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue', 'event', 'memory', 'diary', 'relationship', 'script_finished'];
+    // Core happenings CoreEvents queues for the pass while a trigger of their kind is active.
+    public const HAPPENINGS = ['memory', 'diary', 'relationship', 'script_finished'];
     // Active triggers one playthrough may have.
     public const MAX_ACTIVE = 20;
     // Active combat_start, combat_end and sees triggers one playthrough may have. Each holds one of the game's 16
@@ -58,6 +75,13 @@ final class NpcScriptTriggers
     // How long a watch that failed (an NPC not loaded, a refused call) waits before it is sent again, in seconds.
     private const WATCH_RETRY_SECONDS = 30;
     private const TIMEOUT_MS = 2000;
+    // Queued happenings the pass reads at once, how long they are kept, and the longest text one keeps.
+    private const HAPPENING_BATCH = 50;
+    private const HAPPENING_KEEP_SECONDS = 3600;
+    private const HAPPENING_TEXT = 500;
+    // One empty file per happening with an active trigger (countActive keeps them).
+    private const MARKERS = __DIR__ . '/../../cache/npc-triggers';
+    private const PLACEHOLDER = '/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/';
 
     /** Uses the application connection; the game client is needed by the worker pass and to let a watch go. */
     public function __construct(private readonly Connection $connection, private readonly ?GameRpcClient $game = null)
@@ -110,12 +134,16 @@ final class NpcScriptTriggers
         }
         $library = new NpcScriptLibrary($this->connection);
         $saved = $library->show($script);
-        $bound = $library->program($saved['name'], $args);
+        [$checked, $when, $fields] = self::filter($event, $filter, $this->connection, $playthrough, $saved['name']);
+        $bound = $library->program($saved['name'], self::checkedArgs($saved['params'], $args, $fields));
         (new NpcScriptValidator($this->connection, $playthrough))->normalize($bound['program']);
-        [$checked, $when] = self::filter($event, $filter, $this->connection, $playthrough);
-        $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
-        // floor: events before the trigger existed never fire it, even inside the cursor margin.
-        $state = in_array($event, ['enter', 'dialogue'], true) ? ['cursor' => $newest, 'floor' => $newest, 'seen' => []] : [];
+        $state = [];
+        if (in_array($event, ['enter', 'dialogue', 'event', ...self::HAPPENINGS], true)) {
+            $table = in_array($event, self::HAPPENINGS, true) ? 'core_npc_trigger_happening' : 'core_context_event';
+            $newest = (int) $this->connection->fetchOne("SELECT COALESCE(max(id), 0) FROM {$table}");
+            // floor: events before the trigger existed never fire it, even inside the cursor margin.
+            $state = ['cursor' => $newest, 'floor' => $newest, 'seen' => []];
+        }
         $triggerId = $this->connection->transactional(function () use ($playthrough, $saved, $event, $checked, $args, $once, $cooldown, $state, $plugin): string {
             // Locks the playthrough row, so the trigger counts below hold until the insert.
             $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
@@ -136,6 +164,9 @@ final class NpcScriptTriggers
                     self::json((object) $state), $plugin['id'] ?? null, $plugin['key'] ?? null]
             );
         });
+        if (in_array($event, self::HAPPENINGS, true)) {
+            self::mark([$event => 1]);
+        }
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_added trigger={$triggerId} event={$event} script={$saved['name']}" . ($plugin === null ? '' : " plugin={$plugin['id']}"));
 
@@ -192,12 +223,79 @@ final class NpcScriptTriggers
         return ['trigger_id' => $id, 'removed' => true] + ($switchedOff ? ['switched_off' => true] : []);
     }
 
-    /** Active triggers of a playthrough; the worker keeps running while there are any. */
+    /**
+     * Active triggers of a playthrough; the worker keeps running while there are any. It also brings the happening
+     * markers (listening()) in line with them.
+     */
     public function countActive(string $playthroughId): int
     {
-        return (int) $this->connection->fetchOne(
-            "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden", [$playthroughId]
+        $counts = $this->connection->fetchAllKeyValue(
+            "SELECT event, count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden GROUP BY event",
+            [$playthroughId]
         );
+        self::mark($counts + array_fill_keys(self::HAPPENINGS, 0));
+
+        return (int) array_sum($counts);
+    }
+
+    /** Tells, without the database, whether a trigger of this core happening is active, so CoreEvents can skip queueing it. */
+    public static function listening(string $happening): bool
+    {
+        return in_array($happening, self::HAPPENINGS, true) && is_file(self::MARKERS . "/{$happening}");
+    }
+
+    /**
+     * Queues core happenings of one kind for the trigger pass and wakes the worker. CoreEvents calls it after the
+     * happening is committed, only while listening(); it never runs a script and never fails the caller.
+     *
+     * @param list<array<string, mixed>> $payloads
+     */
+    public static function happened(string $playthroughId, string $happening, array $payloads): void
+    {
+        if ($payloads === []) {
+            return;
+        }
+        try {
+            $params = [];
+            foreach ($payloads as $payload) {
+                if (is_string($payload['text'] ?? null)) {
+                    $payload['text'] = mb_substr($payload['text'], 0, self::HAPPENING_TEXT);
+                }
+                array_push($params, $playthroughId, $happening, self::json((object) $payload));
+            }
+            Database::getEntityManager()->getConnection()->executeStatement(
+                'INSERT INTO core_npc_trigger_happening (playthrough_id, event, payload) VALUES ' . implode(', ', array_fill(0, count($payloads), '(?, ?, ?)')),
+                $params
+            );
+            (new WorkerWake())->signal(NpcPlanWorker::NAME);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'NpcScript', "Could not queue the {$happening} happening for triggers: " . $exception->getMessage());
+        }
+    }
+
+    /**
+     * Creates or removes the marker of each happening in $counts (happening => active triggers). A marker left behind
+     * only queues happenings nobody reads until the worker's next run; one missing waits for that run.
+     *
+     * @param array<string, int|string> $counts
+     */
+    private static function mark(array $counts): void
+    {
+        foreach (self::HAPPENINGS as $happening) {
+            if (!array_key_exists($happening, $counts)) {
+                continue;
+            }
+            $path = self::MARKERS . "/{$happening}";
+            $wanted = (int) $counts[$happening] > 0;
+            if ($wanted === is_file($path)) {
+                continue;
+            }
+            if (!$wanted) {
+                @unlink($path);
+            } elseif (is_dir(self::MARKERS) || @mkdir(self::MARKERS, 0775, true) || is_dir(self::MARKERS)) {
+                @touch($path);
+            }
+        }
     }
 
     /**
@@ -215,21 +313,30 @@ final class NpcScriptTriggers
             . "WHERE t.playthrough_id = ? AND t.status = 'active' AND NOT t.plugin_hidden ORDER BY t.created_at LIMIT " . self::MAX_ACTIVE,
             [$scope['playthrough_id']]
         );
+        $happenings = null;
         foreach ($rows as $row) {
             $row['filter'] = json_decode((string) $row['filter'], true, 32, JSON_THROW_ON_ERROR);
             $row['state'] = json_decode((string) $row['state'], true, 32, JSON_THROW_ON_ERROR);
             $before = $row;
+            if ($happenings === null && in_array($row['event'], self::HAPPENINGS, true)) {
+                // Once per pass with a happening trigger: old queued rows go, and the newest id bounds every read.
+                $this->connection->executeStatement('DELETE FROM core_npc_trigger_happening WHERE created_at < now() - make_interval(secs => ?)',
+                    [self::HAPPENING_KEEP_SECONDS]);
+                $happenings = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_npc_trigger_happening');
+            }
             try {
-                $what = match ($row['event']) {
-                    'enter', 'dialogue' => $this->scanEvents($row),
+                $found = match ($row['event']) {
+                    'enter', 'dialogue', 'event' => $this->scanEvents($row),
+                    'memory', 'diary', 'relationship', 'script_finished' => $this->scanHappenings($row, (int) $happenings),
                     'time' => $this->clockPassed($row, $scope),
                     default => $this->watched($row, $scope),
                 };
             } catch (GameRpcException) {
                 // The game did not answer about a watch; the next run asks again.
-                $what = null;
+                $found = null;
             }
-            if ($what !== null && $this->fire($row, $scope, $what)) {
+            [$what, $values] = is_array($found) ? $found : [$found, []];
+            if ($what !== null && $this->fire($row, $scope, $what, $values)) {
                 $started++;
             }
             if ($row !== $before) {
@@ -249,13 +356,16 @@ final class NpcScriptTriggers
     }
 
     /**
-     * The event's filter, checked and resolved, and a sentence saying when it fires. Without a connection a place or
-     * NPC is checked only as a name (a plugin's "content.triggers", checked when its manifest is read).
+     * The event's filter, checked and resolved, a sentence saying when it fires, and the names its {{field}}
+     * placeholders may use (null: not known yet, any name passes). Without a connection a place, NPC, script or plugin
+     * event type is checked only as a name (a plugin's "content.triggers", checked when its manifest is read); the
+     * full check runs when the trigger is added to a playthrough. $script is the trigger's own saved script, which a
+     * script_finished trigger may not watch.
      *
      * @param array<string, mixed> $filter
-     * @return array{0: array<string, mixed>, 1: string}
+     * @return array{0: array<string, mixed>, 1: string, 2: list<string>|null}
      */
-    public static function filter(string $event, array $filter, ?Connection $connection, string $playthrough): array
+    public static function filter(string $event, array $filter, ?Connection $connection, string $playthrough, ?string $script = null): array
     {
         $player = ['form' => NpcScriptValidator::PLAYER, 'label' => 'player'];
         switch ($event) {
@@ -266,14 +376,14 @@ final class NpcScriptTriggers
                     throw new InvalidArgumentException(preg_replace('/^Step 1:/', 'filter:', $error->getMessage()) ?? $error->getMessage());
                 }
 
-                return [['place' => $place['name'], 'location_id' => $place['location_id']], "when the player enters {$place['name']}"];
+                return [['place' => $place['name'], 'location_id' => $place['location_id']], "when the player enters {$place['name']}", ['place']];
             case 'dialogue':
                 $text = $filter['text'] ?? null;
                 if (!is_string($text) || trim($text) === '' || mb_strlen($text) > 200) {
                     throw new InvalidArgumentException('filter.text must be the words to find in the player\'s line (1 to 200 characters).');
                 }
 
-                return [['text' => trim($text)], 'when the player says something containing "' . trim($text) . '"'];
+                return [['text' => trim($text)], 'when the player says something containing "' . trim($text) . '"', ['text']];
             case 'time':
                 $hour = $filter['hour'] ?? null;
                 $minute = $filter['minute'] ?? 0;
@@ -281,7 +391,7 @@ final class NpcScriptTriggers
                     throw new InvalidArgumentException('filter must be {hour: 0-23, minute?: 0-59} of game time.');
                 }
 
-                return [['hour' => $hour, 'minute' => $minute], sprintf('every day when the game clock passes %02d:%02d', $hour, $minute)];
+                return [['hour' => $hour, 'minute' => $minute], sprintf('every day when the game clock passes %02d:%02d', $hour, $minute), []];
             case 'sees':
                 $node = ['type' => 'papyrus', 'script' => 'Actor', 'function' => 'HasLOS', 'self' => ['actor' => $filter['npc'] ?? null], 'args' => [['ref' => 'player']]];
                 try {
@@ -290,52 +400,419 @@ final class NpcScriptTriggers
                     throw new InvalidArgumentException(preg_replace('/^program\[0\]\.self\.actor:/', 'filter.npc:', $error->getMessage()) ?? $error->getMessage());
                 }
 
-                return [['npc' => $self['label'], 'condition' => self::call('HasLOS', $self['form'], [$player['form']])], "when {$self['label']} sees the player"];
+                return [['npc' => $self['label'], 'condition' => self::call('HasLOS', $self['form'], [$player['form']])], "when {$self['label']} sees the player", []];
+            case 'event':
+                return self::eventFilter($filter, $connection);
+            case 'memory':
+                self::onlyKeys($filter, ['npc']);
+                $checked = isset($filter['npc']) ? self::npcOf($filter['npc'], $connection) : [];
+
+                return [$checked, 'when ' . ($checked['npc'] ?? 'an NPC') . ' stores a new memory', ['npc', 'type', 'text', 'source']];
+            case 'diary':
+                self::onlyKeys($filter, ['npc', 'source']);
+                $playerDiary = is_string($filter['npc'] ?? null) && strcasecmp(trim($filter['npc']), 'player') === 0;
+                $checked = !isset($filter['npc']) ? [] : ($playerDiary ? ['npc' => 'player', 'character_id' => 0] : self::npcOf($filter['npc'], $connection));
+                $sources = [DiaryPublishedEvent::PLAYER, DiaryPublishedEvent::REQUESTED, DiaryPublishedEvent::WAIT];
+                if (isset($filter['source'])) {
+                    if (!in_array($filter['source'], $sources, true)) {
+                        throw new InvalidArgumentException('filter.source must be one of ' . implode(', ', $sources) . '.');
+                    }
+                    $checked['source'] = $filter['source'];
+                }
+                $who = match (true) {
+                    !isset($checked['npc']) => 'a diary entry is written',
+                    $playerDiary => 'the player\'s diary gets an entry',
+                    default => "{$checked['npc']} writes a diary entry",
+                };
+
+                return [$checked, "when {$who}" . (isset($checked['source']) ? " ({$checked['source']})" : ''), ['npc', 'source', 'text']];
+            case 'relationship':
+                self::onlyKeys($filter, ['npc', 'direction']);
+                $checked = isset($filter['npc']) ? self::npcOf($filter['npc'], $connection) : [];
+                if (isset($filter['direction'])) {
+                    if (!in_array($filter['direction'], ['up', 'down'], true)) {
+                        throw new InvalidArgumentException('filter.direction must be up (affinity rose) or down (it fell).');
+                    }
+                    $checked['direction'] = $filter['direction'];
+                }
+                $how = match ($checked['direction'] ?? null) {
+                    'up' => 'improves', 'down' => 'worsens', default => 'changes',
+                };
+
+                return [$checked, 'when ' . ($checked['npc'] ?? 'an NPC') . "'s relationship {$how}", ['npc', 'target', 'direction', 'before', 'after', 'change', 'type']];
+            case 'script_finished':
+                self::onlyKeys($filter, ['script', 'status']);
+                $checked = [];
+                if (isset($filter['script'])) {
+                    $checked['script'] = $connection === null ? self::scriptName($filter['script']) : (new NpcScriptLibrary($connection))->show($filter['script'])['name'];
+                    if ($script !== null && strcasecmp($checked['script'], $script) === 0) {
+                        throw new InvalidArgumentException('filter.script: a script_finished trigger cannot watch its own script; it would start itself again and again.');
+                    }
+                }
+                if (isset($filter['status'])) {
+                    if (!in_array($filter['status'], NpcPlanStore::FINAL_STATES, true)) {
+                        throw new InvalidArgumentException('filter.status must be one of ' . implode(', ', NpcPlanStore::FINAL_STATES) . '.');
+                    }
+                    $checked['status'] = $filter['status'];
+                }
+                $ends = match ($checked['status'] ?? null) {
+                    null => 'ends', 'completed' => 'completes', default => "ends {$checked['status']}",
+                };
+
+                return [$checked, 'when ' . (isset($checked['script']) ? "the script {$checked['script']}" : 'a script') . " {$ends}", ['script', 'status', 'reason']];
             default:
                 $condition = self::call('IsInCombat', $player['form'], []);
 
-                return [['condition' => $condition], $event === 'combat_start' ? 'when the player gets into a fight' : 'when the player\'s fight ends'];
+                return [['condition' => $condition], $event === 'combat_start' ? 'when the player gets into a fight' : 'when the player\'s fight ends', []];
         }
     }
 
     /**
-     * enter and dialogue: the first matching event not matched before, read from CURSOR_MARGIN ids behind the cursor
-     * (never before the trigger existed). The cursor moves to it, or to the newest event read.
+     * event: the type must be one EventTypeRegistry knows, each where field one its payload declares with a value of
+     * the field's type, and the actor an NPC. Without a connection only core types are known, and a plugin type
+     * passes on its name alone.
+     *
+     * @param array<string, mixed> $filter
+     * @return array{0: array<string, mixed>, 1: string, 2: list<string>|null}
+     */
+    private static function eventFilter(array $filter, ?Connection $connection): array
+    {
+        self::onlyKeys($filter, ['type', 'where', 'actor']);
+        $registry = $connection === null ? new EventTypeRegistry(ContextManager::defaultNormalizers()) : EventTypeRegistry::createDefault();
+        $type = is_string($filter['type'] ?? null) ? trim($filter['type']) : '';
+        $definition = $registry->find($type);
+        if ($definition === null && ($connection !== null || !EventTypeRegistry::isPluginTypeName($type))) {
+            throw new InvalidArgumentException('filter.type must name a context event type: ' . implode(', ', array_keys($registry->all()))
+                . ($connection === null ? ', or a plugin type plugin.<id>.<name>' : '') . '.');
+        }
+        $where = $filter['where'] ?? [];
+        if (!is_array($where) || ($where !== [] && array_is_list($where)) || count($where) > 5) {
+            throw new InvalidArgumentException('filter.where must be an object of up to 5 payload field => value.');
+        }
+        $fields = $definition === null ? null : array_column(array_filter($definition->fields, static fn (array $field): bool => $field['type'] !== 'list'), null, 'name');
+        foreach ($where as $name => $value) {
+            $field = $fields === null ? ['type' => 'any'] : ($fields[$name] ?? null);
+            if ($field === null || preg_match('/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/', (string) $name) !== 1) {
+                throw new InvalidArgumentException("filter.where.{$name}: " . ($fields === null ? 'not a field name.'
+                    : "{$type} has no such field; its fields are " . implode(', ', array_keys($fields)) . '.'));
+            }
+            $ok = match ($field['type']) {
+                'integer' => is_int($value),
+                'number' => is_int($value) || is_float($value),
+                'boolean' => is_bool($value),
+                'enum' => in_array($value, $field['options'] ?? [], true),
+                'any' => is_scalar($value),
+                default => is_string($value) && mb_strlen($value) <= 200,
+            };
+            if (!$ok) {
+                throw new InvalidArgumentException("filter.where.{$name} must be " . match ($field['type']) {
+                    'integer' => 'a whole number', 'number' => 'a number', 'boolean' => 'true or false', 'any' => 'text, a number or true or false',
+                    'enum' => 'one of ' . implode(', ', $field['options'] ?? []), default => 'text of up to 200 characters',
+                } . '.');
+            }
+        }
+        $checked = ['type' => $type] + ($where === [] ? [] : ['where' => $where]);
+        $when = "when a {$type} event happens";
+        if ($where !== []) {
+            $when .= ' with ' . implode(' and ', array_map(static fn (string|int $name): string => "{$name} = " . json_encode($where[$name], JSON_UNESCAPED_UNICODE), array_keys($where)));
+        }
+        if (isset($filter['actor'])) {
+            $actor = self::npcOf($filter['actor'], $connection);
+            $checked['actor'] = $actor['npc'];
+            if (isset($actor['character_id'])) {
+                $checked['character_id'] = $actor['character_id'];
+            }
+            $when .= " involving {$actor['npc']}";
+        }
+
+        return [$checked, $when, $fields === null ? null : ['type', ...array_keys($fields)]];
+    }
+
+    /**
+     * Refuses filter keys an event does not take, naming the ones it does.
+     *
+     * @param array<string, mixed> $filter
+     * @param list<string> $keys
+     */
+    private static function onlyKeys(array $filter, array $keys): void
+    {
+        $unknown = array_diff(array_keys($filter), $keys);
+        if ($unknown !== []) {
+            throw new InvalidArgumentException('filter has unknown fields: ' . implode(', ', $unknown) . '; this event takes ' . implode(', ', $keys) . '.');
+        }
+    }
+
+    /**
+     * An NPC a filter names: its canonical name and character id, or only the name without a connection.
+     *
+     * @return array{npc: string, character_id?: int}
+     */
+    private static function npcOf(mixed $name, ?Connection $connection): array
+    {
+        if (!is_int($name) && (!is_string($name) || trim($name) === '' || mb_strlen($name) > 120)) {
+            throw new InvalidArgumentException('filter: the NPC must be named (or given by character id).');
+        }
+        if ($connection === null) {
+            return ['npc' => trim((string) $name)];
+        }
+        try {
+            [$characterId, $canonical] = NpcPlans::npc($name);
+        } catch (InvalidArgumentException $error) {
+            throw new InvalidArgumentException("filter: {$error->getMessage()}");
+        }
+
+        return ['npc' => $canonical, 'character_id' => $characterId];
+    }
+
+    /** A saved script's name as a filter gives it, checked for form only. */
+    private static function scriptName(mixed $name): string
+    {
+        if (!is_string($name) || trim($name) === '' || mb_strlen($name) > 80) {
+            throw new InvalidArgumentException('filter.script must name a saved script.');
+        }
+
+        return trim($name);
+    }
+
+    /**
+     * The arguments to check a trigger's program with when it is added: an argument holding {{field}} placeholders is
+     * left out, so the parameter's default stands in, once each placeholder is one of $fields (null: any).
+     *
+     * @param list<array{name: string}> $params
+     * @param list<string>|null $fields
+     */
+    public static function checkedArgs(array $params, mixed $args, ?array $fields): mixed
+    {
+        if (!is_array($args)) {
+            return $args;
+        }
+        $known = array_column($params, 'name');
+        foreach ($args as $name => $value) {
+            if (!is_string($value) || preg_match_all(self::PLACEHOLDER, $value, $matches) === 0) {
+                continue;
+            }
+            foreach ($matches[1] as $field) {
+                if ($fields !== null && !in_array($field, $fields, true)) {
+                    throw new InvalidArgumentException("args.{$name}: {{{$field}}} is not a value of this event; it gives "
+                        . ($fields === [] ? 'none' : implode(', ', array_map(static fn (string $item): string => "{{{$item}}}", $fields))) . '.');
+                }
+            }
+            if (in_array(strtolower((string) $name), $known, true)) {
+                unset($args[$name]);
+            }
+        }
+
+        return $args;
+    }
+
+    /**
+     * A trigger's arguments with each {{field}} put in from the event's values; an argument that is one placeholder
+     * takes the value as it is, and is left out (its default) when the event has no value for it.
+     *
+     * @param array<string, mixed> $args
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    private static function filledArgs(array $args, array $values): array
+    {
+        foreach ($args as $name => $value) {
+            if (!is_string($value)) {
+                continue;
+            }
+            if (preg_match(self::PLACEHOLDER, $value, $match) === 1 && $match[0] === trim($value)) {
+                if (($values[$match[1]] ?? null) === null) {
+                    unset($args[$name]);
+                } else {
+                    $args[$name] = $values[$match[1]];
+                }
+                continue;
+            }
+            $args[$name] = preg_replace_callback(self::PLACEHOLDER, static fn (array $found): string => match (true) {
+                is_bool($values[$found[1]] ?? null) => $values[$found[1]] ? 'true' : 'false',
+                is_scalar($values[$found[1]] ?? null) => (string) $values[$found[1]],
+                default => '',
+            }, $value);
+        }
+
+        return $args;
+    }
+
+    /**
+     * enter, dialogue and event: the first matching event not matched before, read from CURSOR_MARGIN ids behind the
+     * cursor (never before the trigger existed). The cursor moves to it, or to the newest event read.
      *
      * @param array<string, mixed> $row
+     * @return array{0: string, 1: array<string, mixed>}|null
      */
-    private function scanEvents(array &$row): ?string
+    private function scanEvents(array &$row): ?array
     {
         $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
-        $cursor = (int) ($row['state']['cursor'] ?? $newest);
-        $floor = (int) ($row['state']['floor'] ?? $cursor);
-        $seen = array_map('intval', $row['state']['seen'] ?? []);
-        $from = max($floor, $cursor - self::CURSOR_MARGIN);
-        $skip = '{' . implode(',', $seen) . '}';
+        [$from, $skip] = self::range($row, $newest);
         if ($row['event'] === 'enter') {
             $match = $this->connection->fetchAssociative(
                 "SELECT id, payload->>'name' AS what FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? "
                 . "AND event_type = 'location' AND (location_id = ? OR lower(payload->>'name') = lower(?)) ORDER BY id LIMIT 1",
                 [$from, $newest, $skip, $row['playthrough_id'], $row['filter']['location_id'], $row['filter']['place']]
             );
-        } else {
+        } elseif ($row['event'] === 'dialogue') {
             $match = $this->connection->fetchAssociative(
                 "SELECT id, payload->>'text' AS what FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? "
                 . "AND event_type = 'dialogue' AND characters_present @> '[{\"player\": true, \"role\": \"speaker\"}]'::jsonb AND payload->>'text' ILIKE ? "
                 . 'ORDER BY id LIMIT 1',
                 [$from, $newest, $skip, $row['playthrough_id'], '%' . addcslashes($row['filter']['text'], '%_\\') . '%']
             );
+        } else {
+            // event: text values compare without case, others as JSON (so 3 and 3.0 are equal).
+            $sql = 'SELECT id, payload FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? AND event_type = ?';
+            $params = [$from, $newest, $skip, $row['playthrough_id'], $row['filter']['type']];
+            foreach ($row['filter']['where'] ?? [] as $field => $value) {
+                $sql .= is_string($value) ? ' AND lower(payload->>CAST(? AS text)) = lower(?)' : ' AND payload->CAST(? AS text) = CAST(? AS jsonb)';
+                array_push($params, (string) $field, is_string($value) ? $value : self::json($value));
+            }
+            if (isset($row['filter']['character_id'])) {
+                $sql .= ' AND characters_present @> CAST(? AS jsonb)';
+                $params[] = self::json([['character_id' => (int) $row['filter']['character_id']]]);
+            }
+            $match = $this->connection->fetchAssociative($sql . ' ORDER BY id LIMIT 1', $params);
         }
         if ($match === false) {
-            $row['state']['cursor'] = max($cursor, $newest);
+            $row['state']['cursor'] = max((int) $row['state']['cursor'], $newest);
 
             return null;
         }
-        $row['state']['cursor'] = max($cursor, (int) $match['id']);
-        // Only ids inside the margin can be read again, so the newest few matches are enough to remember.
-        $row['state']['seen'] = array_slice([...array_filter($seen, fn (int $id): bool => $id > $row['state']['cursor'] - self::CURSOR_MARGIN), (int) $match['id']], -20);
+        self::matched($row, (int) $match['id']);
+        if ($row['event'] === 'enter') {
+            $place = $match['what'] ?? $row['filter']['place'];
 
-        return $row['event'] === 'enter' ? 'entered ' . ($match['what'] ?? $row['filter']['place']) : 'the player said "' . mb_substr((string) $match['what'], 0, 80) . '"';
+            return ["entered {$place}", ['place' => $place]];
+        }
+        if ($row['event'] === 'dialogue') {
+            return ['the player said "' . mb_substr((string) $match['what'], 0, 80) . '"', ['text' => (string) $match['what']]];
+        }
+        $payload = json_decode((string) $match['payload'], true) ?: [];
+        $values = ['type' => $row['filter']['type']] + array_filter($payload, 'is_scalar');
+
+        return ["a {$row['filter']['type']} event" . (is_string($payload['text'] ?? null) ? ': ' . mb_substr($payload['text'], 0, 80) : ''), $values];
+    }
+
+    /**
+     * memory, diary, relationship and script_finished: the first queued happening of the kind that matches the
+     * filter and was not matched before, read like scanEvents() from at most HAPPENING_BATCH rows up to $newest.
+     *
+     * @param array<string, mixed> $row
+     * @return array{0: string, 1: array<string, mixed>}|null
+     */
+    private function scanHappenings(array &$row, int $newest): ?array
+    {
+        [$from, $skip] = self::range($row, $newest);
+        $queued = $this->connection->fetchAllAssociative(
+            'SELECT id, payload FROM core_npc_trigger_happening WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? AND event = ? '
+            . 'ORDER BY id LIMIT ' . self::HAPPENING_BATCH,
+            [$from, $newest, $skip, $row['playthrough_id'], $row['event']]
+        );
+        $filter = $row['filter'];
+        foreach ($queued as $happening) {
+            $payload = json_decode((string) $happening['payload'], true) ?: [];
+            $characterId = $payload['character_id'] ?? null;
+            $matches = match ($row['event']) {
+                'memory' => !isset($filter['character_id']) || $characterId === $filter['character_id']
+                    || in_array($filter['character_id'], $payload['character_ids'] ?? [], true),
+                'diary' => (!isset($filter['character_id']) || ($characterId ?? 0) === $filter['character_id'])
+                    && (!isset($filter['source']) || ($payload['source'] ?? null) === $filter['source']),
+                'relationship' => (!isset($filter['character_id']) || $characterId === $filter['character_id'])
+                    && (!isset($filter['direction']) || ($payload['direction'] ?? null) === $filter['direction']),
+                // Without a script filter, its own script's end never fires it again.
+                default => (isset($filter['script']) ? self::ranAs($filter['script'], (string) ($payload['script'] ?? '')) : !self::ranAs($row['name'], (string) ($payload['script'] ?? '')))
+                    && (!isset($filter['status']) || ($payload['status'] ?? null) === $filter['status']),
+            };
+            if ($matches) {
+                self::matched($row, (int) $happening['id']);
+
+                return $this->happeningValues($row['event'], $payload);
+            }
+        }
+        // A full batch leaves the rest for the next pass; otherwise everything up to $newest was read.
+        $last = count($queued) === self::HAPPENING_BATCH ? (int) $queued[self::HAPPENING_BATCH - 1]['id'] : $newest;
+        $row['state']['cursor'] = max((int) $row['state']['cursor'], $last);
+
+        return null;
+    }
+
+    /**
+     * What a matched happening says and the values its placeholders take; character ids become names here, off the
+     * publishing path.
+     *
+     * @param array<string, mixed> $payload
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    private function happeningValues(string $event, array $payload): array
+    {
+        $name = static fn (mixed $id): ?string => is_int($id) ? Npc::findByCharacterId($id)?->getCanonicalName() : null;
+        $text = is_string($payload['text'] ?? null) ? ': ' . mb_substr($payload['text'], 0, 80) : '';
+        switch ($event) {
+            case 'memory':
+                $npc = $name($payload['character_id'] ?? null);
+
+                return [($npc ?? 'an NPC') . " stored a memory{$text}", ['npc' => $npc, 'type' => $payload['type'] ?? null, 'text' => $payload['text'] ?? null,
+                    'source' => $payload['source'] ?? null]];
+            case 'diary':
+                $npc = ($payload['character_id'] ?? null) === null ? 'player' : $name($payload['character_id']);
+
+                return [($npc === 'player' ? 'the player\'s diary' : ($npc ?? 'an NPC')) . " got an entry{$text}", ['npc' => $npc, 'source' => $payload['source'] ?? null,
+                    'text' => $payload['text'] ?? null]];
+            case 'relationship':
+                $npc = $name($payload['character_id'] ?? null);
+                $target = ($payload['target_kind'] ?? null) === 'player' ? 'player' : $name($payload['target_character_id'] ?? null);
+                $change = (int) ($payload['after'] ?? 0) - (int) ($payload['before'] ?? 0);
+
+                return [($npc ?? 'an NPC') . '\'s view of ' . ($target ?? 'someone') . sprintf(' changed (%+d)', $change), ['npc' => $npc, 'target' => $target,
+                    'direction' => $payload['direction'] ?? null, 'before' => $payload['before'] ?? null, 'after' => $payload['after'] ?? null, 'change' => $change,
+                    'type' => $payload['type'] ?? null]];
+            default:
+                return ['the script ' . ($payload['script'] ?? '?') . ' ended ' . ($payload['status'] ?? ''), ['script' => $payload['script'] ?? null,
+                    'status' => $payload['status'] ?? null, 'reason' => $payload['reason'] ?? null]];
+        }
+    }
+
+    /**
+     * Whether a running script's name is a run of the saved script: its run name (NpcScriptLibrary::program), or the
+     * name a trigger gives it (the first 40 characters and " t" with the trigger's 8-character label).
+     */
+    private static function ranAs(string $saved, string $run): bool
+    {
+        $base = str_replace('.', ' ', $saved);
+
+        return $run !== '' && (mb_strtolower($run) === mb_strtolower($base)
+            || preg_match('/\A' . preg_quote(mb_substr($base, 0, 40), '/') . ' t[0-9a-f]{8}\z/iu', $run) === 1);
+    }
+
+    /**
+     * Where a cursor read starts (CURSOR_MARGIN ids back, never before the trigger existed) and the ids it already
+     * matched, as a PostgreSQL array. A row without a cursor starts at $newest.
+     *
+     * @param array<string, mixed> $row
+     * @return array{0: int, 1: string}
+     */
+    private static function range(array &$row, int $newest): array
+    {
+        $row['state']['cursor'] = (int) ($row['state']['cursor'] ?? $newest);
+        $floor = (int) ($row['state']['floor'] ?? $row['state']['cursor']);
+
+        return [max($floor, $row['state']['cursor'] - self::CURSOR_MARGIN), '{' . implode(',', array_map('intval', $row['state']['seen'] ?? [])) . '}'];
+    }
+
+    /**
+     * Moves the cursor to a matched id and remembers it.
+     *
+     * @param array<string, mixed> $row
+     */
+    private static function matched(array &$row, int $id): void
+    {
+        $row['state']['cursor'] = max((int) $row['state']['cursor'], $id);
+        $cursor = $row['state']['cursor'];
+        // Only ids inside the margin can be read again, so the newest few matches are enough to remember.
+        $row['state']['seen'] = array_slice([...array_filter(array_map('intval', $row['state']['seen'] ?? []),
+            static fn (int $seen): bool => $seen > $cursor - self::CURSOR_MARGIN), $id], -20);
     }
 
     /**
@@ -431,8 +908,9 @@ final class NpcScriptTriggers
      * start now (the caps, its last run still going, arguments the program no longer takes): then the firing is skipped.
      *
      * @param array<string, mixed> $row
+     * @param array<string, mixed> $values The event's values for {{field}} placeholders in the arguments.
      */
-    private function fire(array &$row, array $scope, string $what): bool
+    private function fire(array &$row, array $scope, string $what, array $values = []): bool
     {
         $label = substr($row['trigger_id'], 0, 8);
         $last = $row['last_fired_gamets'] === null ? null : (int) $row['last_fired_gamets'];
@@ -441,7 +919,7 @@ final class NpcScriptTriggers
             return $this->skipped($row, $what, 'cooldown');
         }
         try {
-            $bound = (new NpcScriptLibrary($this->connection))->program($row['name'], json_decode((string) $row['args'], true));
+            $bound = (new NpcScriptLibrary($this->connection))->program($row['name'], self::filledArgs(json_decode((string) $row['args'], true) ?: [], $values));
             $script = (new NpcScripts($this->connection))->run($bound['program'], null, mb_substr($bound['name'], 0, 40) . " t{$label}", false, false, "trigger:{$label}");
         } catch (InvalidArgumentException $error) {
             return $this->skipped($row, $what, $error->getMessage());
@@ -488,6 +966,84 @@ final class NpcScriptTriggers
         } catch (GameRpcException) {
             // Gone with the load, or let go when it times out.
         }
+    }
+
+    /**
+     * Every trigger of a playthrough for the Automations page, active ones first: the list() fields plus the owner's
+     * entry key, the game time it last fired and when it was made. A disabled plugin's are left out.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function overview(string $playthroughId): array
+    {
+        return array_map(static fn (array $row): array => [
+            'trigger_id' => $row['trigger_id'], 'event' => $row['event'], 'filter' => array_diff_key(json_decode((string) $row['filter'], true) ?? [], ['condition' => true]),
+            'script' => $row['name'], 'args' => json_decode((string) $row['args'], true), 'once' => (bool) $row['once'],
+            'cooldown_minutes' => (int) $row['cooldown_minutes'], 'status' => $row['status'], 'fired' => (int) $row['fired'],
+            'last_fired_gamets' => $row['last_fired_gamets'] === null ? null : (int) $row['last_fired_gamets'], 'last_result' => $row['last_result'],
+            'plugin' => $row['plugin_id'], 'plugin_key' => $row['plugin_key'], 'created_at' => $row['created_at'],
+        ], $this->connection->fetchAllAssociative(
+            'SELECT t.*, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) WHERE t.playthrough_id = ? AND NOT t.plugin_hidden '
+            . "ORDER BY t.status = 'active' DESC, t.created_at LIMIT 200",
+            [$playthroughId]
+        ));
+    }
+
+    /**
+     * Switches a trigger of the active playthrough off or on (the Automations page). Off keeps the row, of the
+     * assistant or a plugin, and lets its watch go. On starts it again from now within add()'s caps: an event cursor
+     * moves to the newest event and any other state is dropped, so nothing that happened while it was off fires it.
+     *
+     * @return array{trigger_id: string, status: string}
+     */
+    public function switchTo(mixed $triggerId, bool $on): array
+    {
+        $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('No playthrough is active.');
+        if (!is_string($triggerId) || preg_match('/\A[0-9a-f-]{36}\z/i', trim($triggerId)) !== 1) {
+            throw new InvalidArgumentException('trigger_id must be an id from npc_trigger_list.');
+        }
+        $id = strtolower(trim($triggerId));
+        if (!$on) {
+            $state = $this->connection->fetchOne("UPDATE core_npc_script_trigger SET status = 'off', last_result = 'switched off by the player', updated_at = now() "
+                . "WHERE trigger_id = ? AND playthrough_id = ? AND status <> 'off' AND NOT plugin_hidden RETURNING state", [$id, $playthrough]);
+            if ($state !== false) {
+                $this->releaseWatch(json_decode((string) $state, true) + ['playthrough_id' => $playthrough]);
+            }
+        } else {
+            $this->connection->transactional(function () use ($id, $playthrough): void {
+                $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
+                $row = $this->connection->fetchAssociative("SELECT event, state FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? AND status <> 'active' "
+                    . 'AND NOT plugin_hidden', [$id, $playthrough]);
+                if ($row === false) {
+                    return;
+                }
+                if ($this->countActive($playthrough) >= self::MAX_ACTIVE) {
+                    throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE . ' triggers are active. Switch one off first.');
+                }
+                if (in_array($row['event'], self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
+                    "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND event IN ('combat_start', 'combat_end', 'sees')",
+                    [$playthrough]
+                ) >= self::MAX_WATCHED) {
+                    throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . ' combat or sees triggers are active; each keeps a game watch busy. Switch one off first.');
+                }
+                $table = in_array($row['event'], self::HAPPENINGS, true) ? 'core_npc_trigger_happening' : 'core_context_event';
+                $newest = (int) $this->connection->fetchOne("SELECT COALESCE(max(id), 0) FROM {$table}");
+                if (in_array($row['event'], self::HAPPENINGS, true)) {
+                    self::mark([$row['event'] => 1]);
+                }
+                $state = isset(json_decode((string) $row['state'], true)['cursor']) ? ['cursor' => $newest, 'floor' => $newest, 'seen' => []] : [];
+                $this->connection->executeStatement("UPDATE core_npc_script_trigger SET status = 'active', state = ?, last_result = 'switched on by the player', "
+                    . 'updated_at = now() WHERE trigger_id = ?', [self::json((object) $state), $id]);
+            });
+            (new WorkerWake())->signal(NpcPlanWorker::NAME);
+        }
+        $status = $this->connection->fetchOne('SELECT status FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? AND NOT plugin_hidden', [$id, $playthrough]);
+        if ($status === false) {
+            throw new InvalidArgumentException('This playthrough has no trigger with that id.');
+        }
+        Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_switched trigger={$id} status={$status}");
+
+        return ['trigger_id' => $id, 'status' => (string) $status];
     }
 
     /**

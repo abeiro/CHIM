@@ -125,7 +125,8 @@ final class AssistantTools
                     . ' Step types: travel {place}; stay {place, minutes} (walks there, then lingers); wait {minutes} (the NPC goes about its day);'
                     . ' say {text, mode} (mode "line" speaks text exactly; mode "improvise" lets the NPC voice its own line about text);'
                     . ' approach {actor_name} (walks up to an actor near the NPC, or "player"; an actor other than the player must be within about'
-                    . ' 1000 units, so put a travel step to their place first); give {actor_name, note {title, body}} hands over a written note,'
+                    . ' 1000 units, so put a travel step to their place first; an NPC inside a building cannot walk to an actor outside it or in another'
+                    . ' building, so put a travel step to the place of the target first too); give {actor_name, note {title, body}} hands over a written note,'
                     . ' or give {actor_name, item, count} an item the NPC carries (it walks up to the recipient first); follow_player (the NPC then follows the player).'
                     . ' A place is a name from the location catalogue, such as "The Bannered Mare" or "Dragonsreach"; an unclear name is refused with the matches.'
                     . ' Minutes are game minutes, 1-' . NpcPlanValidator::MAX_MINUTES . '. Optional on every step: on_fail skip, abort or retry; retries 0-' . NpcPlanValidator::MAX_RETRIES
@@ -168,8 +169,9 @@ final class AssistantTools
             'npc_trigger_add' => [
                 'description' => 'CHANGE: runs a saved NPC script when something happens in this save. Read npc_script_help topic triggers first.',
                 'args' => [
-                    'event' => 'enter, time, combat_start, combat_end, sees or dialogue', 'filter' => 'the event\'s filter, such as {place} or {hour}',
-                    'script' => 'saved script name', 'args' => 'parameter name => value', 'once' => 'optional true: fires one time only',
+                    'event' => 'enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary, relationship or script_finished',
+                    'filter' => 'the event\'s filter, such as {place}, {hour} or {type, where}',
+                    'script' => 'saved script name', 'args' => 'parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'optional true: fires one time only',
                     'cooldown_minutes' => 'optional game minutes between firings',
                 ],
             ],

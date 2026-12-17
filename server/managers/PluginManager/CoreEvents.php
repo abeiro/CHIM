@@ -8,6 +8,10 @@
  * listed its name in the manifest's "game_events", one plugin.core_event push: the game sends a fixed mod event
  * (GAME_EVENTS) to Papyrus once, with a JSON object of at most 4 KiB as strArg and the NPC as sender. Callers
  * publish only after the happening is committed. Nothing here ever fails the caller.
+ *
+ * The same happenings feed NPC script triggers (memory, diary, relationship, script_finished): while a trigger of the
+ * kind is active (NpcScriptTriggers::listening(), a file check), each is queued for the npc-plan worker's trigger pass,
+ * which starts the scripts. With no such trigger and no plugin listening, nothing is read or written.
  */
 declare(strict_types=1);
 
@@ -17,6 +21,7 @@ use Chim\Core\DbManager\Dao\MemoryDAO;
 use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Lib\Logger;
+use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Chim\Managers\PluginManager\Api\DeferredEvent;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
@@ -103,7 +108,9 @@ final class CoreEvents
      */
     public static function memoriesStored(string $playthroughId, string $source, array $sourceKeys): void
     {
-        if (!self::heard(Hooks::MEMORY_RECORDED, 'memory')) {
+        $heard = self::heard(Hooks::MEMORY_RECORDED, 'memory');
+        $triggered = NpcScriptTriggers::listening('memory');
+        if (!$heard && !$triggered) {
             return;
         }
         try {
@@ -116,6 +123,15 @@ final class CoreEvents
             return;
         }
         $memories = array_map(static fn (array $row): array => array_diff_key($row, ['gamets' => true, 'source_key' => true]), $rows);
+        if ($triggered) {
+            NpcScriptTriggers::happened($playthroughId, 'memory', array_map(static fn (array $memory): array => [
+                'character_id' => $memory['owner_character_id'] ?? ($memory['character_ids'][0] ?? null), 'character_ids' => $memory['character_ids'],
+                'type' => $memory['type'], 'text' => $memory['text'], 'source' => $source,
+            ], $memories));
+        }
+        if (!$heard) {
+            return;
+        }
         $event = new MemoryRecordedEvent($playthroughId, $source, implode(',', $sourceKeys), max(array_column($rows, 'gamets')), $memories);
         $owner = $memories[0]['owner_character_id'] ?? ($memories[0]['character_ids'][0] ?? null);
         self::publish(Hooks::MEMORY_RECORDED, $event, 'memory', $playthroughId, [
@@ -135,6 +151,9 @@ final class CoreEvents
      */
     public static function diaryWritten(string $playthroughId, string $source, array $entry, ?int $characterId): void
     {
+        if (NpcScriptTriggers::listening('diary')) {
+            NpcScriptTriggers::happened($playthroughId, 'diary', [['character_id' => $characterId, 'source' => $source, 'text' => (string) $entry['text']]]);
+        }
         if (!self::heard(Hooks::DIARY_PUBLISHED, 'diary')) {
             return;
         }
@@ -152,13 +171,27 @@ final class CoreEvents
      */
     public static function relationshipsSettled(string $playthroughId, string $token, ?string $parentToken): void
     {
-        if (!self::heard(Hooks::RELATIONSHIP_SETTLED, 'relationship')) {
+        $heard = self::heard(Hooks::RELATIONSHIP_SETTLED, 'relationship');
+        $triggered = NpcScriptTriggers::listening('relationship');
+        if (!$heard && !$triggered) {
             return;
         }
         try {
             $changes = (new RelationshipCheckpointDAO(Database::getEntityManager()->getConnection()))->changesOf($token);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'Plugins', 'Could not read the settled relationship changes: ' . $exception->getMessage());
+            return;
+        }
+        if ($triggered) {
+            NpcScriptTriggers::happened($playthroughId, 'relationship', array_map(static fn (array $change): array => [
+                'character_id' => $change['source_character_id'], 'target_kind' => $change['target_kind'], 'target_character_id' => $change['target_character_id'],
+                'before' => $change['before']['affinity'], 'after' => $change['after']['affinity'], 'type' => $change['after']['type'],
+                'direction' => match ($change['after']['affinity'] <=> $change['before']['affinity']) {
+                    1 => 'up', -1 => 'down', default => null,
+                },
+            ], $changes));
+        }
+        if (!$heard) {
             return;
         }
         foreach ($changes as $change) {
@@ -174,11 +207,16 @@ final class CoreEvents
     /**
      * Publishes npc.plan.finished and CHIM_PlanFinished for one NPC plan or script that ended.
      *
-     * @param array{playthrough_id: string, plan_id: string, kind?: string, character_id: int|null, status: string, reason?: string|null, origin: string} $plan
+     * @param array{playthrough_id: string, plan_id: string, kind?: string, name?: string|null, character_id: int|null, status: string, reason?: string|null, origin: string} $plan
      *     The stored row, with its final status and reason.
      */
     public static function planFinished(array $plan): void
     {
+        if (($plan['kind'] ?? null) === NpcPlanFinishedEvent::SCRIPT && NpcScriptTriggers::listening('script_finished')) {
+            NpcScriptTriggers::happened((string) $plan['playthrough_id'], 'script_finished', [[
+                'script_id' => (string) $plan['plan_id'], 'script' => (string) ($plan['name'] ?? ''), 'status' => (string) $plan['status'], 'reason' => $plan['reason'] ?? null,
+            ]]);
+        }
         if (!self::heard(Hooks::NPC_PLAN_FINISHED, 'plan')) {
             return;
         }

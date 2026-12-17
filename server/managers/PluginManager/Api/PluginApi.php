@@ -47,6 +47,7 @@ final class PluginApi
         'content_narrators',
         'content_scripts',
         'script_powers',
+        'trigger_events',
         'memories',
         'memory_remove',
         'event_tags',

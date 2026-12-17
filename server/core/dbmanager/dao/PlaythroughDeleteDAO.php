@@ -115,6 +115,7 @@ final class PlaythroughDeleteDAO
         'core_npc_task_destination_run',
         'core_npc_task_progress',
         'core_npc_task_save_mark',
+        'core_npc_trigger_happening',
         'core_oghma_gameplay_contact',
         'core_oghma_gameplay_state',
         'core_oghma_rumor_scan',
