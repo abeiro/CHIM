@@ -34,8 +34,9 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   `say {actor, text, mode}` (mode `line` or `improvise`), `approach {actor, target}` (an actor near the NPC, or
   "player"), `give {actor, target, item, count}` or `give {actor, target, note {title, body}}`, `follow_player {actor}`.
   They take `on_fail` (`skip`, `abort` or `retry`), `retries` and `timeout_minutes` as in `npc_plan_create`.
-  `approach` and `follow_player` also take `{"actor": {"var": "guard"}}`: an NPC the script placed, or any actor a
-  variable holds. Give a placed NPC a few seconds (`wait {seconds: 5}`) first, so CHIM has picked it up.
+  `approach` and `follow_player` also take `{"actor": {"var": "guard"}}` for an NPC the script placed. Give it a few
+  seconds (`wait {seconds: 5}`) first, so CHIM has picked it up. For a named NPC, use its name, so the script
+  claims it and its daily schedule waits.
 
 ## Blocks
 

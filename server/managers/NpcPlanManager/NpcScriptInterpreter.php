@@ -48,6 +48,8 @@ final class NpcScriptInterpreter
     private const MAX_CHECKPOINTS = 20;
     private const MAX_LOG = 30;
     private const TIMEOUT_MS = 2000;
+    // Seconds an if or until condition waits for a free game watch slot before its node fails.
+    private const BUSY_WATCH_LIMIT_S = 30;
     // How long one run keeps asking about a call or condition it just sent, so quick calls finish in the same run.
     private const QUICK_POLL_MS = 400;
     private const POLL_STEP_US = 50000;
@@ -362,6 +364,7 @@ final class NpcScriptInterpreter
         $watchId = 'script:' . substr($script['plan_id'], 0, 8) . ':w' . (++$script['vars']['$calls']);
         $script['threads'][$index]['op'] = [
             'kind' => 'watch', 'watch_id' => $watchId, 'purpose' => $purpose, 'node' => $node['path'], 'sent' => false,
+            'started' => microtime(true),
             'request' => [
                 'watch_id' => $watchId,
                 'condition' => $condition,
@@ -451,8 +454,10 @@ final class NpcScriptInterpreter
                 $result = $this->game->call('script.call.status', $ids, self::TIMEOUT_MS);
             }
         } catch (GameCallFailedException $error) {
-            if ($error->errorCode === 'busy' && !$script['threads'][$index]['op']['sent']) {
-                // The game runs as many calls as it takes; this one stays unsent and is sent again on a later run.
+            if ($error->errorCode === 'busy' && !$script['threads'][$index]['op']['sent']
+                && microtime(true) - $op['started'] <= $node['timeout_s']) {
+                // The game runs as many calls as it takes; this one stays unsent and is sent again on a later run,
+                // until the node's own time is up.
                 return false;
             }
             $script['threads'][$index]['op'] = null;
@@ -512,9 +517,11 @@ final class NpcScriptInterpreter
                 $result = $this->game->call('script.watch.status', $ids, self::TIMEOUT_MS);
             }
         } catch (GameCallFailedException $error) {
-            if ($error->errorCode === 'busy' && !$script['threads'][$index]['op']['sent']) {
+            $limit = $op['purpose'] === 'wait_until' ? $node['timeout_s'] : self::BUSY_WATCH_LIMIT_S;
+            if ($error->errorCode === 'busy' && !$script['threads'][$index]['op']['sent']
+                && microtime(true) - ($op['started'] ?? microtime(true)) <= $limit) {
                 // The game watches as many conditions as it takes; this one is neither met nor failed, and is sent
-                // again on a later run.
+                // again on a later run, until its time is up.
                 return false;
             }
             $script['threads'][$index]['op'] = null;
@@ -741,6 +748,13 @@ final class NpcScriptInterpreter
             $this->nodeFailed($script, $index, $node, $scope, "{$error->errorCode}: " . self::gameMessage($error));
 
             return;
+        } catch (GameRpcException $error) {
+            // A line the broker never passed on to the game is sent again on the next run; one that may have
+            // reached the game stays marked, so it is not run twice.
+            if ($error->notForwarded) {
+                $script['threads'][$index]['op'] = null;
+            }
+            throw $error;
         }
         $script['threads'][$index]['op'] = null;
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_console script={$script['plan_id']} node={$node['path']} command=" . mb_substr($node['command'], 0, 120));
@@ -933,10 +947,11 @@ final class NpcScriptInterpreter
                     $states = $this->game->call('script.refs.check', [
                         'playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id'], 'refs' => $refs,
                     ], self::TIMEOUT_MS)['refs'] ?? [];
-                } catch (GameRpcException $error) {
+                } catch (GameCallFailedException $error) {
                     $states = [];
                     Logger::log(Logger::INFO, 'NpcScript', "npc_script_tidy_refused script={$script['plan_id']} method=script.refs.check error=" . mb_substr($error->getMessage(), 0, 200));
                 }
+                // Any other lost reply leaves release set, so the next run tidies again; every step above is safe to repeat.
                 foreach ($refs as $position => $ref) {
                     $state = $states[$position]['state'] ?? 'unchecked';
                     if ($state !== 'ok' && $state !== 'disabled') {
