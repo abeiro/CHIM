@@ -1,8 +1,8 @@
 /*
   Distro assistant bubble and panel (components/distro-assistant.twig, distro-assistant.js).
 
-  The button sits at the right end of the top bar (.chim-top-assistant, top-nav.twig) and the panel opens under it; on a
-  page without the bar both stay in the bottom-right corner. Outside the page frame: it changes no gutter, header or
+  In the top bar the button is the assistant's own title, left of the logo (.chim-top-assistant, top-nav.twig), and
+  the panel opens under it; on a page without the bar both stay in the bottom-right corner. Outside the page frame: it changes no gutter, header or
   page spacing. Flat
   chim look from tokens.css: surface-1 panel, border, 10px radius, accent-outlined primary buttons, 30px controls,
   the title font for the name. Phones (<= 760px) get a bottom sheet. Pages with a bottom bar may set --da-offset.
@@ -234,30 +234,56 @@
     .chim-assistant.is-open .da-bubble { display: none; }
 }
 
-/* In the top bar: a round button centred in the 64px bar, the panel dropped under the bar's right end. */
-.chim-top-assistant { position: absolute; top: 0; right: 18px; display: flex; align-items: center; height: 64px; }
+/* In the top bar: the assistant's own title left of the logo, like a menu title but larger and glowing, set apart by a
+   divider. The panel drops under it (--da-left is set on open). */
+.chim-top-assistant { display: flex; flex: 0 0 auto; align-items: center; height: 64px; }
 .chim-top-assistant[hidden] { display: none; }
+.chim-top-assistant::after {
+    content: '';
+    width: 1px;
+    height: 36px;
+    margin-left: 6px;
+    background: linear-gradient(transparent, rgba(242, 124, 17, 0.6), transparent);
+}
 .chim-top-assistant .da-bubble {
     position: static;
-    width: 38px !important;
-    height: 38px !important;
-    padding: 0 !important;
-    border: 1px solid var(--chim-accent, #f27c11) !important;
-    border-radius: 999px !important;
-    background: var(--chim-surface-2, #2b2b2b) !important;
-    color: var(--chim-accent, #f27c11) !important;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: auto !important;
+    height: 64px !important;
+    padding: 0 14px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
     box-shadow: none;
+    color: var(--chim-accent-bright, #ff9738) !important;
+    font-family: MagicCards, serif !important;
+    font-size: 22px;
+    letter-spacing: 1.6px;
+    line-height: 1;
+    white-space: nowrap;
+    text-shadow: 0 0 10px rgba(242, 124, 17, 0.55);
 }
+.chim-top-assistant .da-bubble svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(242, 124, 17, 0.6)); }
 .chim-top-assistant .da-bubble:hover,
-.chim-top-assistant .da-bubble[aria-expanded="true"] { background: var(--chim-accent-soft, rgba(242, 124, 17, 0.13)) !important; }
-.chim-top-assistant .da-bubble.is-off { border-color: var(--chim-border, #404040) !important; color: var(--chim-text-muted, #aaa69e) !important; }
-.chim-top-assistant .da-bubble svg { width: 19px; height: 19px; }
-.chim-assistant.in-nav .da-panel { top: 72px; bottom: auto; height: min(580px, calc(100vh - 88px)); }
-@media (max-width: 1000px) {
-    .chim-top-assistant { position: static; margin-left: 6px; }
+.chim-top-assistant .da-bubble[aria-expanded="true"] { color: #ffc28b !important; background: none !important; text-shadow: 0 0 14px rgba(242, 124, 17, 0.8); }
+.chim-top-assistant .da-bubble[aria-expanded="true"] { box-shadow: inset 0 -3px 0 var(--chim-accent, #f27c11); }
+.chim-top-assistant .da-bubble:focus-visible { outline: 2px solid var(--chim-accent-bright, #ff9738); outline-offset: -2px; }
+.chim-top-assistant .da-bubble.is-off { color: var(--chim-text-muted, #aaa69e) !important; text-shadow: none; }
+.chim-top-assistant .da-bubble.is-off svg { filter: none; }
+.chim-assistant.in-nav .da-panel { top: 72px; bottom: auto; left: var(--da-left, 16px); right: auto; height: min(580px, calc(100vh - 88px)); }
+@media (max-width: 1200px) {
+    .chim-top-assistant .da-bubble { padding: 0 10px !important; font-size: 19px; }
+}
+@media (max-width: 560px) {
+    /* Phones: the icon alone, so the logo and Pages still fit. */
+    .chim-top-assistant .da-nav-label { display: none; }
+    .chim-top-assistant .da-bubble { padding: 0 8px !important; }
+    .chim-top-assistant::after { display: none; }
 }
 @media (max-width: 760px) {
-    .chim-assistant.in-nav .da-panel { top: 64px; bottom: 0; height: auto; border-radius: 0; }
+    .chim-assistant.in-nav .da-panel { top: 64px; bottom: 0; left: 0; right: 0; height: auto; border-radius: 0; }
 }
 
 /* Page stylesheets (herika bootstrap) paint bare inputs white; the widget keeps its own dark fields. */
