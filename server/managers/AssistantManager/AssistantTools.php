@@ -558,8 +558,13 @@ final class AssistantTools
         $method = strtoupper(is_string($args['method'] ?? null) ? $args['method'] : '');
         $path = is_string($args['path'] ?? null) ? ltrim(trim($args['path']), '/') : '';
         $path = preg_replace('~^(?:.*?/)?api/v1/~', '', $path) ?? $path;
-        if (!in_array($method, self::API_METHODS, true) || $path === '' || preg_match('~^[A-Za-z0-9._/-]+(?:\?[^\s#]*)?$~', $path) !== 1 || str_contains($path, '..')) {
-            throw new InvalidArgumentException('chim_api needs method (GET, POST, PUT, PATCH or DELETE) and path, the route after /api/v1/, such as edit/narrators.');
+        // The refusal repeats what was sent, so the model can see and fix its mistake.
+        $sent = mb_substr(json_encode(['method' => $args['method'] ?? null, 'path' => $args['path'] ?? null], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '', 0, 160, 'UTF-8');
+        if (!in_array($method, self::API_METHODS, true)) {
+            throw new InvalidArgumentException("chim_api needs method GET, POST, PUT, PATCH or DELETE; got {$sent}.");
+        }
+        if ($path === '' || preg_match('~^[A-Za-z0-9._/%:@,=+\~-]+(?:\?[^\s#]*)?$~', $path) !== 1 || str_contains($path, '..')) {
+            throw new InvalidArgumentException("chim_api path must be a real route after /api/v1/ with ids filled in (no {placeholders} or spaces), such as edit/npc/7; got {$sent}.");
         }
         if (str_starts_with($path, 'assistant')) {
             throw new InvalidArgumentException('The assistant routes cannot be called from inside an assistant turn; use set_setting for assistant.* settings.');
@@ -645,11 +650,20 @@ final class AssistantTools
         $path = $args['path'] ?? null;
         if (is_string($path) && trim($path) !== '') {
             $relative = ltrim(str_replace('\\', '/', trim($path)), '/');
+            $relative = preg_replace('~^(?:.*?/)?server/~', '', $relative) ?? $relative;
             $file = realpath($root . '/' . $relative);
             $top = explode('/', $relative)[0];
-            if ($file === false || !is_file($file) || !str_starts_with($file, $root . DIRECTORY_SEPARATOR)
-                || !in_array($top, self::SOURCE_DIRS, true) || !in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::SOURCE_EXTENSIONS, true)) {
-                throw new InvalidArgumentException('path must be a code file under ' . implode(', ', self::SOURCE_DIRS) . ' (search finds one).');
+            $shown = mb_substr($relative, 0, 120, 'UTF-8');
+            // The server folder's own notes (AGENT.md, README.md) are readable too.
+            $rootDoc = !str_contains($relative, '/') && strtolower(pathinfo($relative, PATHINFO_EXTENSION)) === 'md';
+            if (!$rootDoc && !in_array($top, self::SOURCE_DIRS, true)) {
+                throw new InvalidArgumentException("{$shown} is outside the readable folders (" . implode(', ', self::SOURCE_DIRS) . '); config, logs, cache and data stay closed.');
+            }
+            if ($file === false || !is_file($file) || !str_starts_with($file, $root . DIRECTORY_SEPARATOR)) {
+                throw new InvalidArgumentException("{$shown} is not a file (paths are relative to the server folder, such as ui/assets/narration.js); use search to find it.");
+            }
+            if (!in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::SOURCE_EXTENSIONS, true)) {
+                throw new InvalidArgumentException("{$shown} is not a code or text file.");
             }
             $lines = file($file, FILE_IGNORE_NEW_LINES) ?: [];
             $start = max(1, is_int($args['start'] ?? null) ? $args['start'] : 1);
