@@ -4,7 +4,7 @@
  * setting rows that settings.js renders and wires, so drafts, the saved-value guards, Reset, the finder and Save All
  * behave as on every other row; only their help text is folded away here. This view has no presets, import or export.
  *
- * Chat shows the active chat mode, Rotate chat models, then the Chat modes editor, then Director Mode and its own
+ * Chat shows the active chat mode, then the Chat modes editor (each mode ticked In rotation or not), then Director Mode and its own
  * connector. Chat modes are user-defined records (the chat-mode edit entity, at most 8, Global only): each names its
  * LLM connector (empty uses Standard's), icon, colour and whether Rotate may pick it. Unlike the setting rows, they save
  * as they change and are not part of Save All; the Active chat mode choices follow them in place.
@@ -163,12 +163,9 @@ window.ChimSettingsConnectors = (() => {
         const group = (type, body, kind = 'cx-group') => `<div class="${kind}" id="cx-panel-${type}" data-connector-type="${type}">${body}</div>`;
 
         // LLM › Chat: the active chat mode, the Chat modes editor (filled by wire), then Director Mode with its own connector.
-        // Rotate chat models follows the mode row; on a server that places it elsewhere, a note under the mode row names it.
-        const rotateRow = take('dialogue.connector.rotate');
-        const rotateNote = !rotateRow && has('dialogue.connector.rotate') ? `<p class="cx-note" data-cx-rotate-note>Rotate uses one configured chat model for each exchange where `
-            + `<a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#setting-global-dialogue-connector-rotate">Rotate chat models</a> is on, and Standard elsewhere.</p>` : '';
+        // Rotate picks among the chat modes ticked In rotation; there is no separate Global switch.
         // A reply whose chat model fails, or is silent past the deadline, tries the profile's fallback, else this one.
-        const chat = take('llm.conversation_mode') + rotateRow + rotateNote + '<div class="cx-modes" data-cx-modes></div>' + take(CHAT_FALLBACK) + take(FIRST_TEXT)
+        const chat = take('llm.conversation_mode') + '<div class="cx-modes" data-cx-modes></div>' + take(CHAT_FALLBACK) + take(FIRST_TEXT)
             + legacyAnchor('Director-Mode') + take(DIRECTOR);
 
         // LLM › Background: each workload default is followed by its own Overrides. Nothing here is a shared catch-all.
@@ -563,7 +560,7 @@ window.ChimSettingsConnectors = (() => {
                 + `<select data-mode-field="icon" aria-label="Icon for ${label}">${iconOptions}</select>`
                 + `<input type="color" class="cx-mode-color" data-mode-field="color" value="${color || '#808080'}" aria-label="Colour for ${label}"${color ? '' : ' data-mode-unset'}>`
                 + (color ? `<button type="button" class="setting-action" data-mode-clear-color aria-label="Clear the colour of ${label}">No colour</button>` : '')
-                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> Rotate</label>`
+                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> In rotation</label>`
                 + `<span class="setting-actions"><button type="button" class="setting-action" data-mode-move="-1" aria-label="Move ${label} up"${index === 0 ? ' disabled' : ''}>↑</button>`
                 + `<button type="button" class="setting-action" data-mode-move="1" aria-label="Move ${label} down"${index === modes.length - 1 ? ' disabled' : ''}>↓</button>`
                 + (mode.is_standard ? '' : `<button type="button" class="setting-action" data-mode-delete aria-label="Delete ${label}">Delete</button>`)
@@ -585,7 +582,7 @@ window.ChimSettingsConnectors = (() => {
                         : `<button type="button" class="setting-action" data-mode-add${full ? ' disabled' : ''}>Add mode</button>`}<span class="cx-note">Up to ${MODE_LIMIT} chat modes.</span></div>`;
             }
             modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat modes</h3>'
-                + '<span class="cx-note">Chat modes save as you change them.</span></div>' + body
+                + '<span class="cx-note">Chat modes save as you change them. With Chat mode on Rotate, each exchange picks one mode ticked In rotation at random.</span></div>' + body
                 + `<p class="cx-note${modeProblem ? ' cx-mode-error' : ''}" data-mode-status role="status">${escape(modeMessage)}</p>`;
             for (const control of modesBox.querySelectorAll('input, select, button')) control.disabled ||= modeWrites > 0;
             if (adding && modeWrites === 0) modesBox.querySelector('[data-mode-new]')?.focus();

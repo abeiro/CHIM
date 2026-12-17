@@ -960,9 +960,10 @@ final class ConfigManager
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
         ],
+        // On by default, so Rotate follows the chat modes ticked In rotation; a profile or NPC can opt out (Random LLM).
         self::DIALOGUE_CONNECTOR_ROTATE => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Choose one chat mode in rotation for each eligible exchange in Rotate mode.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'In Rotate mode, gives this NPC one chat mode ticked In rotation, at random, for each exchange. Off keeps it on Standard.',
         ],
         self::LLM_DEFAULT => [
             'unit' => 'connector',
