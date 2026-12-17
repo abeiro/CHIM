@@ -962,7 +962,7 @@ body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto;
 /* Two-row setting cards, two to a line on wide screens: name and control, then the description. Wide editors
    (lists, tables, text, the Prompt sections grid) and notes keep the full width. Connector cards keep their own layout. */
 @media (min-width: 1200px) {
-    [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+    [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: stretch; }
     [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid > :not(.setting-row),
     [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) > .provider-grid > .setting-row:is(.is-wide, .is-section-list, :has([data-rule-table], textarea, .sc-slider)) { grid-column: 1 / -1; }
     [data-settings-page="globals"] .settings-panel:not([data-category="global-connectors"]) .settings-group:not(.is-compact) .setting-row.provider-card[data-key]:not(.is-wide):not(.is-section-list):not(:has([data-rule-table], textarea, .sc-slider)) {
@@ -984,3 +984,7 @@ body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto;
 .chim-settings .cx-guide-list b { color: #e8e2d6; }
 /* A Models "Use a different model for…" list holding only hidden advanced rows hides with them, as a card does. */
 [data-settings-page="globals"] [data-settings-editor]:not(.show-advanced) details.cx-more:has(.setting-row):not(:has(.setting-row:not(.is-advanced))):not(:has(.cx-row:not(.setting-row))) { display: none; }
+
+/* A wide editor (text, lists) takes the whole control column, with its actions after it. */
+[data-settings-page="globals"] .settings-group:not(.is-compact) .setting-row.provider-card.is-wide > .setting-control > .setting-value { flex: 1 1 auto; min-width: 0; }
+[data-settings-page="globals"] .settings-group:not(.is-compact) .setting-row.provider-card.is-wide > .setting-control textarea { width: 100%; }

@@ -1232,6 +1232,7 @@ window.ChimSettings = (() => {
             ['world.location','Location','The named location.'],
             ['world.place','Place','Where the player stands relative to a place.'],
             ['world.location_look','Location look','The stored look of the place.'],
+            ['world.location_about','Location description','The description written for the place on the Locations page.'],
             ['world.interior','Interior','Whether the scene is indoors.'],
             ['world.hold','Hold','The hold.'],
             ['world.weather','Weather','The weather.'],
