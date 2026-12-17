@@ -168,6 +168,8 @@ final class PluginRegistry
                 'narrators' => self::readNarrators($manifest),
                 // API 2.1: the saved NPC scripts and triggers of "content.scripts" and "content.triggers", read once here as well.
                 'npc_scripts' => self::readNpcScripts($manifest),
+                // API 2.1: the questions of "content.asks" with their prompt text, checked and read once here as well.
+                'asks' => self::readAsks($manifest),
             ];
         }
 
@@ -257,6 +259,22 @@ final class PluginRegistry
         $problems = [];
 
         return ContentActionFile::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['actions'], '"content.actions"', $manifest->id, $problems);
+    }
+
+    /**
+     * Reads the plugin's "content.asks" file, already checked when its manifest was read; none without one.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function readAsks(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['asks'])) {
+            return [];
+        }
+        $problems = [];
+
+        return PluginAsks::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['asks'], '"content.asks"', $manifest->directory,
+            $manifest->settings, $problems);
     }
 
     /**

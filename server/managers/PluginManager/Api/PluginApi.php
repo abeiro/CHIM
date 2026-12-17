@@ -18,7 +18,7 @@ final class PluginApi
     // 2.1.0 adds event type text templates, content.prompt_fragments and content-only plugin drafts the assistant
     // builds (/api/v1/plugins/drafts), content.narrators, content actions on Rechat, memories()->remove(), hooks
     // for core's own happenings, the manifest's "game_events" and content.scripts with content.triggers (saved NPC
-    // scripts and the triggers that start them).
+    // scripts and the triggers that start them), content.asks and the Papyrus CallRoute and Ask (game API level 4).
     public const VERSION = '2.1.0';
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
@@ -71,6 +71,7 @@ final class PluginApi
         'overrides',
         'actor_state',
         'game_route_bridge',
+        'content_asks',
         // Events.
         'event_types',
         'event_text_templates',

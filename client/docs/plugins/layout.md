@@ -325,7 +325,7 @@ Data files under `assets/` that chim uses while the plugin is enabled. No PHP ne
 
 ```json
 "content": {"lore": "assets/lore.json", "bios": "assets/bios.json", "world_rules": "assets/world_rules.json",
-            "prompt_fragments": "assets/prompt_fragments.json"}
+            "prompt_fragments": "assets/prompt_fragments.json", "asks": "assets/asks.json"}
 ```
 
 Each is a `.json` file under `assets/`, at most 2 MiB.
@@ -343,6 +343,34 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
 - **`actions`:** NPC actions run by your own Papyrus script, without PHP, `{"actions": [{"id",
   "description", "script", ...}]}`, at most 64, each with optional player-editable `settings`. See
   [actions.md](actions.md).
+- **`asks`** (plugin API 2.1): questions your game script asks a model with `CHIM_API.Ask`
+  ([game-api.md](game-api.md#plugin-routes-and-asks)), `{"asks": [...]}`, at most 32. Each ask has:
+  - `name`: 1 to 32 lowercase letters, digits or `_`, starting with a letter.
+  - `kind`: `talk` (a chat model writes a short text) or `decide` (CHIM's decision model picks one option).
+  - `prompt`: a Markdown file under `assets/`, at most 8 KiB. `{{name}}` placeholders are filled from
+    the args the game sends; an ask whose args leave a placeholder empty answers 400 `missing_arg`.
+    A decide prompt must be at most 2,000 characters once filled.
+  - `talk` only: `connector` (optional), the name of one of your `llm_connector` settings; without it,
+    the Global dialogue connector answers. `max_words` (1 to 200, default 60) caps the answer.
+  - `decide` only: `options`, `"yes_no"` (the default) or a list of 2 to 12 different one-line choices
+    of at most 60 characters; `fallback` (optional), the option used when no decision model gives a
+    usable answer, `"no"` for `yes_no` and the first choice otherwise.
+  - Each plugin may ask 12 times a minute. A broken ask refuses the whole manifest.
+
+```json
+{"asks": [
+  {"name": "worthy", "kind": "decide", "prompt": "assets/asks/worthy.md", "options": "yes_no"},
+  {"name": "blessing", "kind": "talk", "prompt": "assets/asks/blessing.md", "connector": "blessing_model", "max_words": 40}
+]}
+```
+
+`assets/asks/worthy.md`:
+
+```markdown
+The priest {{priest}} judges whether the player deserves the shrine's blessing.
+Answer yes only if the player has done the shrine a service.
+```
+
 - **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
   `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
   of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`

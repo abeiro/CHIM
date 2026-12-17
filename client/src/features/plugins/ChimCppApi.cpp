@@ -6,6 +6,7 @@
 
 #include "core/LoadEpoch.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/interact/InteractActions.h"
 #include "features/plugins/PluginApi.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -16,6 +17,9 @@
 #include <cstring>
 #include <functional>
 #include <regex>
+#include <stop_token>
+#include <system_error>
+#include <thread>
 
 namespace chim {
     namespace {
@@ -66,6 +70,18 @@ namespace chim {
         table.hostilesNearPlayer = &ChimCppApi::hostilesNearPlayer;
         table.isInputCaptured = &ChimCppApi::isInputCaptured;
         table.callRoute = &ChimCppApi::callRoute;
+        table.findNearbyActor = &ChimCppApi::findNearbyActor;
+        table.clearActorStateForAll = &ChimCppApi::clearActorStateForAll;
+        table.registerInteractAction = &ChimCppApi::registerInteractAction;
+        table.unregisterInteractAction = &ChimCppApi::unregisterInteractAction;
+        table.isInteractActionPending = &ChimCppApi::isInteractActionPending;
+        table.completeInteractAction = &ChimCppApi::completeInteractAction;
+        table.argString = &ChimCppApi::argString;
+        table.settingString = &ChimCppApi::settingString;
+        table.settingInt = &ChimCppApi::settingInt;
+        table.settingFloat = &ChimCppApi::settingFloat;
+        table.settingBool = &ChimCppApi::settingBool;
+        table.ask = &ChimCppApi::ask;
     }
 
     void ChimCppApi::announce() {
@@ -279,35 +295,69 @@ namespace chim {
 
     bool ChimCppApi::callRoute(const char* argPluginId, const char* argMethod, const char* argPath, const char* argQueryJson,
         const char* argBodyJson, ChimApi::RouteCallback argCallback, void* argContext) {
+        RouteDone done;
+        if (argCallback) {
+            done = [argCallback, argContext](int argHttpStatus, int argRouteStatus, const std::string& argBodyJson) {
+                argCallback(argHttpStatus, argRouteStatus, argBodyJson.c_str(), argContext);
+            };
+        }
+        return get().sendRoute(textOf(argPluginId), textOf(argMethod), textOf(argPath), textOf(argQueryJson), textOf(argBodyJson), std::move(done),
+            "callRoute");
+    }
+
+    bool ChimCppApi::reserveRoute() {
+        if (routeCalls.fetch_add(1) >= MAX_ROUTE_CALLS) {
+            routeCalls.fetch_sub(1);
+            return false;
+        }
+        return true;
+    }
+
+    void ChimCppApi::answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone) {
+        // The server answers {status, body} with HTTP 200 once the route or ask ran; anything else is its own error.
+        get().routeCalls.fetch_sub(1);
+        int         httpStatus = argResponse.withdrawn ? 0 : argResponse.status;
+        int         routeStatus = 0;
+        std::string json = "null";
+        if (httpStatus == 200 && argResponse.body.is_object() && argResponse.body.value("status", nlohmann::json()).is_number_integer()) {
+            routeStatus = argResponse.body["status"].get<int>();
+            json = argResponse.body.value("body", nlohmann::json()).dump();
+        } else if (httpStatus != 0 && !argResponse.body.is_null()) {
+            json = argResponse.body.dump();
+        }
+        spdlog::info("chim_cpp_api_route_answered call={} plugin={} http_status={} route_status={}", argCaller, argPluginId, httpStatus, routeStatus);
+        if (argDone) {
+            GameTask::add(SKSE::GetTaskInterface(), [argDone, httpStatus, routeStatus, json]() { argDone(httpStatus, routeStatus, json); });
+        }
+    }
+
+    bool ChimCppApi::sendRoute(const std::string& argPluginId, const std::string& argMethod, const std::string& argPath, const std::string& argQueryJson,
+        const std::string& argBodyJson, RouteDone argDone, const char* argCaller) {
         // The server checks the same rules again; these refuse a call that could never succeed before it is sent.
         static const std::regex PLUGIN_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
-        const auto id = textOf(argPluginId);
-        const auto method = textOf(argMethod);
-        const auto path = textOf(argPath);
-        const auto queryText = textOf(argQueryJson);
-        const auto bodyText = textOf(argBodyJson);
-        const auto refuse = [&id](const char* argReason) {
-            spdlog::warn("chim_cpp_api_refused call=callRoute reason={} plugin={}", argReason, id.substr(0, 64));
+        const auto& id = argPluginId;
+        const auto refuse = [&id, argCaller](const char* argReason) {
+            spdlog::warn("chim_cpp_api_refused call={} reason={} plugin={}", argCaller, argReason, id.substr(0, 64));
             return false;
         };
         if (id.size() > 64 || !std::regex_match(id, PLUGIN_ID)) {
             return refuse("plugin_id");
         }
-        if (method != "GET" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE") {
+        if (argMethod != "GET" && argMethod != "POST" && argMethod != "PUT" && argMethod != "PATCH" && argMethod != "DELETE") {
             return refuse("method");
         }
-        if (path.size() > MAX_ROUTE_PATH_BYTES || path.find('?') != std::string::npos) {
+        if (argPath.size() > MAX_ROUTE_PATH_BYTES || argPath.find('?') != std::string::npos) {
             return refuse("path");
         }
-        if (queryText.size() + bodyText.size() + path.size() > MAX_ROUTE_BYTES) {
+        if (argQueryJson.size() + argBodyJson.size() + argPath.size() > MAX_ROUTE_BYTES) {
             return refuse("too_large");
         }
-        auto query = queryText.empty() ? nlohmann::json::object() : nlohmann::json::parse(queryText, nullptr, false);
+        auto query = argQueryJson.empty() ? nlohmann::json::object() : nlohmann::json::parse(argQueryJson, nullptr, false);
         if (query.is_discarded() || !query.is_object() ||
             std::any_of(query.begin(), query.end(), [](const nlohmann::json& argValue) { return !argValue.is_string(); })) {
             return refuse("query");
         }
-        auto body = bodyText.empty() ? nlohmann::json() : nlohmann::json::parse(bodyText, nullptr, false);
+        auto body = argBodyJson.empty() ? nlohmann::json() : nlohmann::json::parse(argBodyJson, nullptr, false);
         if (body.is_discarded()) {
             return refuse("body");
         }
@@ -316,43 +366,145 @@ namespace chim {
         if (!session) {
             return refuse("not_in_game");
         }
-        auto& self = get();
-        if (self.routeCalls.fetch_add(1) >= MAX_ROUTE_CALLS) {
-            self.routeCalls.fetch_sub(1);
+        if (!reserveRoute()) {
             return refuse("busy");
         }
         nlohmann::json request = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"plugin_id", id},
-            {"method", method}, {"path", path}};
+            {"method", argMethod}, {"path", argPath}};
         if (!query.empty()) {
             request["query"] = std::move(query);
         }
-        if (!bodyText.empty()) {
+        if (!argBodyJson.empty()) {
             request["body"] = std::move(body);
         }
-        // Answered on the API worker; the plugin hears it on the game thread, like the other C++ callbacks.
-        const auto answered = [argCallback, argContext, id](const ApiResponse& argResponse) {
-            get().routeCalls.fetch_sub(1);
-            int         httpStatus = argResponse.withdrawn ? 0 : argResponse.status;
-            int         routeStatus = 0;
-            std::string json = "null";
-            if (httpStatus == 200 && argResponse.body.is_object() && argResponse.body.value("status", nlohmann::json()).is_number_integer()) {
-                routeStatus = argResponse.body["status"].get<int>();
-                json = argResponse.body.value("body", nlohmann::json()).dump();
-            } else if (httpStatus != 0 && !argResponse.body.is_null()) {
-                json = argResponse.body.dump();
-            }
-            spdlog::info("chim_cpp_api_route_answered plugin={} http_status={} route_status={}", id, httpStatus, routeStatus);
-            if (argCallback) {
-                GameTask::add(SKSE::GetTaskInterface(), [argCallback, argContext, httpStatus, routeStatus, json]() {
-                    argCallback(httpStatus, routeStatus, json.c_str(), argContext);
-                });
-            }
+        // Answered on the API worker; the caller hears it on the game thread, like the other C++ callbacks.
+        const auto answered = [argCaller, id, done = std::move(argDone)](const ApiResponse& argResponse) {
+            answerRoute(argCaller, id, argResponse, done);
         };
         if (!ApiClient::get().post(ROUTE_PATH, std::move(request), answered, epoch)) {
-            self.routeCalls.fetch_sub(1);
+            routeCalls.fetch_sub(1);
             return refuse("not_queued");
         }
-        spdlog::info("chim_cpp_api_route_called plugin={} method={} path_bytes={}", id, method, path.size());
+        spdlog::info("chim_cpp_api_route_called call={} plugin={} method={} path_bytes={}", argCaller, id, argMethod, argPath.size());
         return true;
+    }
+
+    bool ChimCppApi::sendAsk(const std::string& argPluginId, const std::string& argAskName, const std::string& argArgsJson, RouteDone argDone,
+        const char* argCaller) {
+        // Same checks as the server; the model call may take long, so the request never waits in the ordered queue.
+        static const std::regex PLUGIN_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
+        static const std::regex ASK_NAME(R"(^[a-z][a-z0-9_]{0,31}$)");
+        const auto& id = argPluginId;
+        const auto refuse = [&id, argCaller](const char* argReason) {
+            spdlog::warn("chim_cpp_api_refused call={} reason={} plugin={}", argCaller, argReason, id.substr(0, 64));
+            return false;
+        };
+        if (id.size() > 64 || !std::regex_match(id, PLUGIN_ID)) {
+            return refuse("plugin_id");
+        }
+        if (!std::regex_match(argAskName, ASK_NAME)) {
+            return refuse("ask");
+        }
+        if (argArgsJson.size() > MAX_ASK_ARGS_BYTES) {
+            return refuse("too_large");
+        }
+        auto args = argArgsJson.empty() ? nlohmann::json::object() : nlohmann::json::parse(argArgsJson, nullptr, false);
+        if (args.is_discarded() || !args.is_object()) {
+            return refuse("args");
+        }
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session) {
+            return refuse("not_in_game");
+        }
+        if (!reserveRoute()) {
+            return refuse("busy");
+        }
+        nlohmann::json request = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"plugin_id", id},
+            {"ask", argAskName}, {"args", std::move(args)}};
+        auto text = request.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        try {
+            std::thread([text = std::move(text), session = *session, id, done = std::move(argDone), argCaller]() {
+                ApiResponse response;
+                try {
+                    response = ApiClient::get().postPluginAsk(text, std::stop_token());
+                } catch (const std::exception& argError) {
+                    spdlog::warn("chim_cpp_api_ask_failed plugin={} what={}", id, argError.what());
+                }
+                // An answer for a load that ended is dropped, as the ordered queue drops a withdrawn request.
+                if (!LoadEpoch::matches(session)) {
+                    response = ApiResponse{};
+                    response.withdrawn = true;
+                }
+                answerRoute(argCaller, id, response, done);
+            }).detach();
+        } catch (const std::system_error& argError) {
+            routeCalls.fetch_sub(1);
+            spdlog::warn("chim_cpp_api_refused call={} reason=not_queued plugin={} code={}", argCaller, id, argError.code().value());
+            return false;
+        }
+        spdlog::info("chim_cpp_api_ask_called call={} plugin={} ask={} args_bytes={}", argCaller, id, argAskName, argArgsJson.size());
+        return true;
+    }
+
+    RE::Actor* ChimCppApi::findNearbyActor(const char* argName, float argRadius) {
+        return PluginApi::nearbyActorNamed(textOf(argName), argRadius);
+    }
+
+    bool ChimCppApi::clearActorStateForAll(const char* argKey) {
+        return PluginApi::clearActorStateForAll(nullptr, textOf(argKey));
+    }
+
+    std::int32_t ChimCppApi::registerInteractAction(RE::TESForm* argHandler, const char* argActionId, const char* argDescription, std::int32_t argTargetFlags,
+        std::int32_t argItemRequirement, float argMinValue, float argMaxValue, bool argWholeNumber) {
+        // The registry reads forms, so like the Papyrus native it runs on the game thread only; 0 elsewhere.
+        if (!ActorCondition::onMainThread()) {
+            return 0;
+        }
+        return InteractActions::registerActionNative(nullptr, argHandler, textOf(argActionId), textOf(argDescription), argTargetFlags, argItemRequirement,
+            argMinValue, argMaxValue, argWholeNumber);
+    }
+
+    bool ChimCppApi::unregisterInteractAction(RE::TESForm* argHandler, const char* argActionId) {
+        return ActorCondition::onMainThread() && InteractActions::unregisterActionNative(nullptr, argHandler, textOf(argActionId));
+    }
+
+    bool ChimCppApi::isInteractActionPending(RE::TESForm* argHandler, const char* argRequestId, std::int32_t argStep) {
+        return ActorCondition::onMainThread() && InteractActions::actionPendingNative(nullptr, argHandler, textOf(argRequestId), argStep);
+    }
+
+    bool ChimCppApi::completeInteractAction(RE::TESForm* argHandler, const char* argRequestId, std::int32_t argStep, const char* argStatus,
+        const char* argDetail) {
+        return ActorCondition::onMainThread() &&
+               InteractActions::completeActionNative(nullptr, argHandler, textOf(argRequestId), argStep, textOf(argStatus), textOf(argDetail));
+    }
+
+    std::size_t ChimCppApi::argString(const char* argArgsJson, const char* argName, char* argBuffer, std::size_t argBufferSize) {
+        return copyOut(PluginApi::getArgString(nullptr, textOf(argArgsJson), textOf(argName)), argBuffer, argBufferSize);
+    }
+
+    std::size_t ChimCppApi::settingString(const char* argArgsJson, const char* argName, const char* argDefault, char* argBuffer, std::size_t argBufferSize) {
+        return copyOut(PluginApi::getSettingString(nullptr, textOf(argArgsJson), textOf(argName), textOf(argDefault)), argBuffer, argBufferSize);
+    }
+
+    std::int32_t ChimCppApi::settingInt(const char* argArgsJson, const char* argName, std::int32_t argDefault) {
+        return PluginApi::getSettingInt(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    float ChimCppApi::settingFloat(const char* argArgsJson, const char* argName, float argDefault) {
+        return PluginApi::getSettingFloat(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    bool ChimCppApi::settingBool(const char* argArgsJson, const char* argName, bool argDefault) {
+        return PluginApi::getSettingBool(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    bool ChimCppApi::ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext) {
+        RouteDone done;
+        if (argCallback) {
+            done = [argCallback, argContext](int argHttpStatus, int argRouteStatus, const std::string& argBodyJson) {
+                argCallback(argHttpStatus, argRouteStatus, argBodyJson.c_str(), argContext);
+            };
+        }
+        return get().sendAsk(textOf(argPluginId), textOf(argAskName), textOf(argArgsJson), std::move(done), "ask");
     }
 }

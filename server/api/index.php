@@ -228,7 +228,7 @@ if ($route === 'plugins/sync' || $route === 'plugins/sync/problem' || str_starts
 }
 // The game's reports of plugin actions, overrides and actor state (API 1.6), comment results and the routes an
 // plugin's own plugin calls through CHIM (API 1.12) run before any plugin filter too, so none can fake one.
-if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/actor-state', 'plugins/turn-result', 'plugins/route'], true)) {
+if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/actor-state', 'plugins/turn-result', 'plugins/route', 'plugins/ask'], true)) {
     require __DIR__ . '/v1/plugins-game.php';
     return;
 }

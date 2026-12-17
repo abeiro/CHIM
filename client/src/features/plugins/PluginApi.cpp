@@ -6,6 +6,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "features/plugins/ChimCppApi.h"
 #include "features/plugins/PluginActions.h"
 #include "features/plugins/PluginSync.h"
 #include "features/plugins/NpcOverrides.h"
@@ -14,6 +15,7 @@
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/Papyrus.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/ChatView.h"
@@ -25,6 +27,7 @@
 #include "ui/UtilitiesView.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <limits>
@@ -93,6 +96,22 @@ namespace chim {
             return std::nullopt;
         }
 
+        // argEvent as JSON text of at most MAX_ANSWER_EVENT_BYTES: the string argEvent[argField] is cut at a UTF-8 character
+        // until it fits, and "truncated" is then true.
+        std::string answerEventText(nlohmann::json argEvent, const char* argField) {
+            auto text = argEvent[argField].get<std::string>();
+            auto dumped = argEvent.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            while (dumped.size() > PluginApi::MAX_ANSWER_EVENT_BYTES && !text.empty()) {
+                // Escapes may make the JSON longer than the text, so the cut repeats until it fits.
+                const auto over = dumped.size() - PluginApi::MAX_ANSWER_EVENT_BYTES;
+                text = Text::limit(text, text.size() > over ? text.size() - over : 0);
+                argEvent[argField] = text;
+                argEvent["truncated"] = true;
+                dumped = argEvent.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            }
+            return dumped;
+        }
+
         // True when argVersion is at least argMinimum, part by part.
         bool versionAtLeast(const std::string& argVersion, const std::string& argMinimum) {
             auto have = versionParts(argVersion);
@@ -135,6 +154,8 @@ namespace chim {
         argVm->RegisterFunction("GetSettingInt", SCRIPT_NAME, getSettingInt, true);
         argVm->RegisterFunction("GetSettingFloat", SCRIPT_NAME, getSettingFloat, true);
         argVm->RegisterFunction("GetSettingBool", SCRIPT_NAME, getSettingBool, true);
+        argVm->RegisterFunction("CallRoute", SCRIPT_NAME, callRoute, true);
+        argVm->RegisterFunction("Ask", SCRIPT_NAME, ask, true);
         spdlog::info("chim_api_registered script={} version={} level={}", SCRIPT_NAME, API_VERSION, API_LEVEL);
     }
 
@@ -632,5 +653,55 @@ namespace chim {
         // Only a JSON boolean; "true" or 1 read as the default.
         const auto value = argsValue(argArgsJson, argName, true);
         return value && value->is_boolean() ? value->get<bool>() : argDefault;
+    }
+
+    std::string PluginApi::papyrusJsonText(const std::string& argJson) {
+        // Text that is not JSON is passed on unchanged, so the shared checks refuse and log it.
+        if (argJson.empty()) {
+            return argJson;
+        }
+        const auto parsed = Papyrus::parsePapyrusJson(argJson);
+        return parsed.is_discarded() ? argJson : parsed.dump();
+    }
+
+    bool PluginApi::callRoute(RE::StaticFunctionTag*, std::string argPluginId, std::string argMethod, std::string argPath, std::string argQueryJson,
+        std::string argBodyJson, std::string argToken) {
+        // Papyrus may hand back any string in another case, so the id and path are lowered and the method raised; the
+        // shared checks of ChimCppApi::sendRoute do the rest. The answer is the mod event, with the body as JSON text.
+        if (argToken.size() > MAX_ANSWER_TOKEN_BYTES) {
+            spdlog::warn("chim_api_route_refused reason=token bytes={}", argToken.size());
+            return false;
+        }
+        auto id = Text::folded(argPluginId);
+        std::ranges::transform(argMethod, argMethod.begin(), [](unsigned char argChar) { return static_cast<char>(std::toupper(argChar)); });
+        std::ranges::transform(argPath, argPath.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+        auto done = [token = argToken, id](int argHttpStatus, int argRouteStatus, const std::string& argBodyJson) {
+            const nlohmann::json event = {{"token", token}, {"plugin_id", id}, {"http_status", argHttpStatus}, {"route_status", argRouteStatus},
+                {"body", argBodyJson}};
+            sendModEvent(ROUTE_ANSWERED_EVENT, answerEventText(event, "body"), static_cast<float>(argRouteStatus));
+        };
+        return ChimCppApi::get().sendRoute(id, argMethod, argPath, papyrusJsonText(argQueryJson), papyrusJsonText(argBodyJson), std::move(done),
+            "CallRoute");
+    }
+
+    bool PluginApi::ask(RE::StaticFunctionTag*, std::string argPluginId, std::string argAskName, std::string argArgsJson, std::string argToken) {
+        // The answer's fields are flat strings, so GetArgString reads each of them from the event's strArg.
+        if (argToken.size() > MAX_ANSWER_TOKEN_BYTES) {
+            spdlog::warn("chim_api_ask_refused reason=token bytes={}", argToken.size());
+            return false;
+        }
+        auto id = Text::folded(argPluginId);
+        auto askName = Text::folded(argAskName);
+        auto done = [token = argToken, id, askName](int argHttpStatus, int argStatus, const std::string& argBodyJson) {
+            const auto body = nlohmann::json::parse(argBodyJson, nullptr, false);
+            const auto field = [&body](const char* argName) {
+                const auto value = body.is_object() ? body.value(argName, nlohmann::json()) : nlohmann::json();
+                return value.is_string() ? value.get<std::string>() : std::string();
+            };
+            const nlohmann::json event = {{"token", token}, {"plugin_id", id}, {"ask", askName}, {"http_status", argHttpStatus}, {"status", argStatus},
+                {"kind", field("kind")}, {"choice", field("choice")}, {"source", field("source")}, {"error", field("error")}, {"text", field("text")}};
+            sendModEvent(ASK_ANSWERED_EVENT, answerEventText(event, "text"), static_cast<float>(argStatus));
+        };
+        return ChimCppApi::get().sendAsk(id, askName, papyrusJsonText(argArgsJson), std::move(done), "Ask");
     }
 }

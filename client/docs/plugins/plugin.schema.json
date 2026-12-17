@@ -213,7 +213,7 @@
       }
     },
     "content": {
-      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies, World Oghma rules, content actions, prompt fragments, private narrators, and saved NPC scripts with the triggers that start them.",
+      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies, World Oghma rules, content actions, prompt fragments, private narrators, saved NPC scripts with the triggers that start them, and model asks (API 2.1).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -224,7 +224,8 @@
         "prompt_fragments": {"$ref": "#/$defs/contentFile"},
         "narrators": {"$ref": "#/$defs/contentFile"},
         "scripts": {"$ref": "#/$defs/contentFile"},
-        "triggers": {"$ref": "#/$defs/contentFile"}
+        "triggers": {"$ref": "#/$defs/contentFile"},
+        "asks": {"$ref": "#/$defs/contentFile"}
       }
     }
   },

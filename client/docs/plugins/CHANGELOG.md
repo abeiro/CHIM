@@ -46,6 +46,15 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
   are added to each playthrough when the plugin is enabled or a save loads, and count toward the trigger
   caps. The player can see and remove them; disabling the plugin hides them until it is enabled again.
   See [layout.md](layout.md). Capability `content_scripts`.
+- `content.asks`: questions a plugin ships without PHP, each a Markdown prompt with `{{name}}`
+  placeholders. A `talk` ask is answered by a chat connector (an `llm_connector` setting, or the
+  Global dialogue connector); a `decide` ask by CHIM's decision model, with a fallback. 12 asks a
+  minute per plugin. Capability `content_asks`.
+- Papyrus `CHIM_API.CallRoute` (answer: mod event `CHIM_RouteAnswered`) and `CHIM_API.Ask` (answer:
+  `CHIM_AskAnswered`), game API level 4. They share the C++ `callRoute` code and its 16-call limit.
+- C++ `ChimApiV2` fields (level 4): `findNearbyActor`, `clearActorStateForAll`, the Interact action
+  functions, the argument and setting readers, and `ask`.
+- Game route `POST /api/v1/plugins/ask`.
 
 ## 2.0.0
 

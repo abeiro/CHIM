@@ -4,9 +4,9 @@
 // (SendContextEvent, RequestTurn, SetMouthBusy, IsMouthBusy) and InteractActions (the Interact chooser's actions).
 //
 // Mod events sent here: CHIM_Ready, CHIM_PluginsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
-// CHIM_Plugin_<snake>_<name>, CHIM_MenuOpened and CHIM_MenuClosed. SpeakerManager sends CHIM_LineSpoken and
-// CHIM_LineEmotion, PluginSync CHIM_PluginRemoved, PluginTurns CHIM_PluginTurnResult and PluginRpc CHIM_MemoryAdded,
-// CHIM_DiaryWritten, CHIM_RelationshipSettled and CHIM_PlanFinished, through sendModEvent.
+// CHIM_Plugin_<snake>_<name>, CHIM_MenuOpened, CHIM_MenuClosed, CHIM_RouteAnswered and CHIM_AskAnswered. SpeakerManager
+// sends CHIM_LineSpoken and CHIM_LineEmotion, PluginSync CHIM_PluginRemoved, PluginTurns CHIM_PluginTurnResult and
+// PluginRpc CHIM_MemoryAdded, CHIM_DiaryWritten, CHIM_RelationshipSettled and CHIM_PlanFinished, through sendModEvent.
 // CHIM_SpeechStarted and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
 // The C++ interface for other SKSE plugins (ChimCppApi) calls the same natives.
 
@@ -30,9 +30,9 @@ namespace chim {
         static constexpr auto SCRIPT_NAME = "CHIM_API";
         // Game API version and the additive level within it (game-api.md). Version 2 started at level 0; level 1 added
         // FindNearbyActor, action targets, actor state kept until cleared, the load hook and the argument readers; level 2
-        // added ClearActorStateForAll; level 3 added the core happening mod events below.
+        // added ClearActorStateForAll; level 3 added the core happening mod events below; level 4 added CallRoute and Ask.
         static constexpr std::int32_t API_VERSION = 2;
-        static constexpr std::int32_t API_LEVEL = 3;
+        static constexpr std::int32_t API_LEVEL = 4;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
@@ -52,6 +52,11 @@ namespace chim {
         static constexpr auto DIARY_WRITTEN_EVENT = "CHIM_DiaryWritten";
         static constexpr auto RELATIONSHIP_SETTLED_EVENT = "CHIM_RelationshipSettled";
         static constexpr auto PLAN_FINISHED_EVENT = "CHIM_PlanFinished";
+        // The answers of CHIM_API.CallRoute and CHIM_API.Ask (level 4), and the most bytes their strArg JSON holds.
+        static constexpr auto ROUTE_ANSWERED_EVENT = "CHIM_RouteAnswered";
+        static constexpr auto ASK_ANSWERED_EVENT = "CHIM_AskAnswered";
+        static constexpr std::size_t MAX_ANSWER_EVENT_BYTES = 4096;
+        static constexpr std::size_t MAX_ANSWER_TOKEN_BYTES = 128;
         // Largest radius GetHostilesNearPlayer accepts, in game units.
         static constexpr float MAX_HOSTILE_RADIUS = 8192.0f;
         // Largest radius FindNearbyActor accepts, in game units, and the longest name it looks for, in bytes.
@@ -179,6 +184,13 @@ namespace chim {
         static std::int32_t getSettingInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault);
         static float getSettingFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault);
         static bool getSettingBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault);
+        static bool callRoute(RE::StaticFunctionTag*, std::string argPluginId, std::string argMethod, std::string argPath, std::string argQueryJson,
+            std::string argBodyJson, std::string argToken);
+        static bool ask(RE::StaticFunctionTag*, std::string argPluginId, std::string argAskName, std::string argArgsJson, std::string argToken);
+
+        // A JSON argument of CallRoute or Ask written in Papyrus, as JSON text with SendContextEvent's case rules; "" stays
+        // "" (none).
+        static std::string papyrusJsonText(const std::string& argJson);
 
         std::mutex              mutex;
         std::optional<Question> question;

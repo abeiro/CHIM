@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -162,6 +164,8 @@ namespace chim {
         friend class ConfigManagerView;
         // The title screen uses the same validated connection settings as the in-game editor.
         friend class MasterMenuView;
+        // CHIM_API.CallRoute and Ask read their JSON with parsePapyrusJson, as SendContextEvent does.
+        friend class PluginApi;
 
         // Accepts one callback from the most recent capture, only while its load is ready.
         static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);
@@ -391,6 +395,10 @@ namespace chim {
         // The checks and game task of every requested plugin turn (Papyrus and C++). argOptions goes with the turn; true
         // means a result will be reported.
         static bool queuePluginTurn(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, PluginTurnOptions argOptions);
+
+        // JSON text written in Papyrus, parsed as SendContextEvent parses its payload: literals and object keys lowered,
+        // string values kept. Discarded when it is not JSON.
+        static nlohmann::json parsePapyrusJson(const std::string& argJson);
 
         // CHIM_API.SetMouthBusy(npc, busy): another mod says npc's mouth is in use
         // (or free again), so its AI lines wait for it (MouthBusy), and the server is told (NpcOverrides::reportActor),

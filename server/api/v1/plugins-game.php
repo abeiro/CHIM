@@ -19,6 +19,10 @@
  *                                    played (failed). Ends the turn once; the owner hears plugin.turn.completed.
  * - POST /plugins/route           a call of a plugin's own SKSE plugin to that plugin's route
  *                                    (ChimApiV1::callRoute, API 1.12), answered with the route's status and body.
+ *                                    Since API 2.1 CHIM_API.CallRoute sends it from Papyrus too.
+ * - POST /plugins/ask             one "content.asks" question of a plugin (CHIM_API.Ask, API 2.1): {plugin_id, ask,
+ *                                    args}, answered like a route call with PluginAsks::answer()'s status and body.
+ *                                    It waits for the model, so the game sends it outside its ordered queue.
  *
  * index.php sends these here before any plugin filter runs, so no plugin can change or fake a result.
  * Both name the load they belong to; anything for another load answers 409 {"error": "stale_session"}.
@@ -30,6 +34,7 @@ use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\PluginManager\ActorOverrides;
 use Chim\Managers\PluginManager\ActorStates;
+use Chim\Managers\PluginManager\PluginAsks;
 use Chim\Core\DbManager\Dao\PluginGameDAO;
 use Chim\Managers\PluginManager\Api\Payload\ActionCompletedPayload;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
@@ -39,7 +44,7 @@ use Chim\Managers\PluginManager\GameBridge;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-// The largest body a report accepts, and a forwarded route call (API 1.12).
+// The largest body a report accepts, and a forwarded route call (API 1.12). An ask's args are at most 2 KiB (API 2.1).
 const PLUGIN_GAME_MAX_BYTES = 4096;
 const PLUGIN_ROUTE_MAX_BYTES = 65536;
 // The methods a forwarded route call may use, and the longest path after /api/v1/plugin/<id>/.
@@ -220,6 +225,26 @@ try {
             return;
         }
         sendJsonResponse(200, ['type' => 'plugins.route', 'status' => $answer->status, 'body' => $answer->body]);
+        return;
+    }
+
+    if ($route === 'plugins/ask') {
+        $pluginId = $report['plugin_id'] ?? null;
+        $ask = $report['ask'] ?? null;
+        $args = $report['args'] ?? [];
+        if (!is_string($pluginId) || preg_match('/\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/', $pluginId) !== 1
+            || !is_string($ask) || preg_match('/\A[a-z][a-z0-9_]{0,31}\z/', $ask) !== 1 || !is_array($args)
+            || ($args !== [] && array_is_list($args)) || count($args) > PluginAsks::MAX_ARGS
+            || strlen(json_encode($args, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) > PluginAsks::MAX_ARGS_BYTES) {
+            sendJsonResponse(400, ['error' => 'bad_request']);
+            return;
+        }
+        $answer = PluginHost::shared()->answerAsk($pluginId, $ask, $args);
+        if ($answer === null) {
+            sendJsonResponse(404, ['error' => 'not_found']);
+            return;
+        }
+        sendJsonResponse(200, ['type' => 'plugins.ask', 'status' => $answer->status, 'body' => $answer->body]);
         return;
     }
 

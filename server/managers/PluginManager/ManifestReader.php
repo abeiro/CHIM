@@ -52,8 +52,8 @@ final class ManifestReader
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
     // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
-    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0, "scripts" and "triggers" since 2.1.0.
-    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators', 'scripts', 'triggers'];
+    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0, "scripts" and "triggers" since 2.1.0, "asks" since 2.1.0.
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators', 'scripts', 'triggers', 'asks'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -182,7 +182,7 @@ final class ManifestReader
         $page = $this->page($data['page'] ?? null, $directory, $web, $problems);
         $actions = $this->actions($data['actions'] ?? [], $problems);
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
-        $content = $this->content($data['content'] ?? [], $directory, $id, $problems);
+        $content = $this->content($data['content'] ?? [], $directory, $id, $settings, $problems);
         $image = $this->image($data['image'] ?? null, $directory, $problems);
         // The game calls <load_script>.OnChimGameLoaded() once per game load (game API level 1); chim only checks the name.
         if (array_key_exists('load_script', $data)
@@ -274,11 +274,14 @@ final class ManifestReader
      * "scripts" (API 2.1) names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" (API 2.1) names
      * {"triggers": [...]}, at most 20 triggers that start them; both are checked here by PluginScripts, the triggers
      * against the plugin's own scripts.
+     * "asks" (API 2.1) names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
+     * PluginAsks::read() against the declared $settings.
      *
+     * @param array<string, array<string, mixed>> $settings
      * @param list<string> $problems
      * @return array<string, string> Kind => path relative to the plugin folder.
      */
-    private function content(mixed $content, string $directory, string $id, array &$problems): array
+    private function content(mixed $content, string $directory, string $id, array $settings, array &$problems): array
     {
         if (!is_array($content) || ($content !== [] && array_is_list($content))) {
             $problems[] = '"content" must map content kinds to files.';
@@ -316,6 +319,14 @@ final class ManifestReader
                 ContentActionFile::read($file, $where, $id, $problems);
                 if (count($problems) === $before) {
                     $checked['actions'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'asks') {
+                $before = count($problems);
+                PluginAsks::read($file, $where, $directory, $settings, $problems);
+                if (count($problems) === $before) {
+                    $checked['asks'] = $path;
                 }
                 continue;
             }
