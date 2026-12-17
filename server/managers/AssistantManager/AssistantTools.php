@@ -254,7 +254,7 @@ final class AssistantTools
             'actors' => ['type' => 'array', 'items' => ['type' => 'string']], 'cleanup' => ['type' => 'boolean'],
             // npc_script_save and npc_trigger_add: checked by NpcScriptLibrary and NpcScriptTriggers.
             'params' => ['type' => 'array', 'items' => ['type' => 'object', 'required' => ['name', 'type', 'default'], 'properties' => [
-                'name' => ['type' => 'string'], 'type' => ['type' => 'string', 'enum' => NpcScriptLibrary::TYPES], 'default' => [], 'description' => ['type' => 'string'],
+                'name' => ['type' => 'string'], 'type' => ['type' => 'string', 'enum' => NpcScriptLibrary::TYPES], 'default' => ['description' => 'a value of the parameter type'], 'description' => ['type' => 'string'],
             ]]],
             'event' => ['type' => 'string', 'enum' => NpcScriptTriggers::EVENTS], 'filter' => ['type' => 'object'], 'once' => ['type' => 'boolean'],
             'cooldown_minutes' => ['type' => 'integer'],

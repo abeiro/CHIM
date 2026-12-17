@@ -20,6 +20,7 @@ namespace Chim\Managers\NpcPlanManager;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
+use Chim\Managers\GameRpc\GameRpcClient;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
 
@@ -134,14 +135,20 @@ final class NpcScriptLibrary
     public function delete(mixed $name): array
     {
         $script = $this->show($name);
-
-        return $this->connection->transactional(function () use ($script): array {
-            $triggers = $this->connection->executeStatement('DELETE FROM core_npc_script_trigger WHERE def_id = ?', [$script['def_id']]);
+        $removed = $this->connection->transactional(function () use ($script): array {
+            $removed = $this->connection->fetchAllAssociative('DELETE FROM core_npc_script_trigger WHERE def_id = ? RETURNING playthrough_id, state', [$script['def_id']]);
             $this->connection->executeStatement('DELETE FROM core_npc_script_def WHERE def_id = ?', [$script['def_id']]);
-            Logger::log(Logger::INFO, 'NpcScript', "npc_script_deleted name={$script['name']} triggers={$triggers}");
 
-            return ['name' => $script['name'], 'deleted' => true, 'triggers_removed' => (int) $triggers];
+            return $removed;
         });
+        // The removed triggers' condition watches are let go in the game, as npc_trigger_remove does.
+        $triggers = new NpcScriptTriggers($this->connection, GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php'));
+        foreach ($removed as $trigger) {
+            $triggers->releaseWatch(json_decode((string) $trigger['state'], true) + ['playthrough_id' => (string) $trigger['playthrough_id']]);
+        }
+        Logger::log(Logger::INFO, 'NpcScript', "npc_script_deleted name={$script['name']} triggers=" . count($removed));
+
+        return ['name' => $script['name'], 'deleted' => true, 'triggers_removed' => count($removed)];
     }
 
     /**

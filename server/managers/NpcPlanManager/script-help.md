@@ -224,7 +224,7 @@ A trigger runs a saved script, with its arguments, when something happens in thi
   cooldown, or when the arguments no longer fit the program. `npc_trigger_list` shows each trigger's last result.
 - `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
   already going when the trigger is added is not a start. After a load they arm again.
-- `enter` and `dialogue` only see events after the trigger was added. Up to 20 active triggers per save.
+- `enter` and `dialogue` only see events after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.
 
 ```json
 {"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}

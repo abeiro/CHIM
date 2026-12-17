@@ -41,6 +41,13 @@ final class NpcScriptTriggers
     public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue'];
     // Active triggers one playthrough may have.
     public const MAX_ACTIVE = 20;
+    // Active combat_start, combat_end and sees triggers one playthrough may have. Each holds one of the game's 16
+    // condition watches, which scripts share, so triggers must leave most of them free.
+    public const MAX_WATCHED = 6;
+    private const WATCH_EVENTS = ['combat_start', 'combat_end', 'sees'];
+    // Context event ids are taken at insert but seen at commit; the cursor stays this many ids back and remembers the
+    // ids it already matched, so a row that commits late is still read.
+    private const CURSOR_MARGIN = 50;
     private const WATCH_POLL_MS = 1000;
     private const WATCH_SECONDS = 3600;
     // How long a watch that failed (an NPC not loaded, a refused call) waits before it is sent again, in seconds.
@@ -89,11 +96,20 @@ final class NpcScriptTriggers
         $bound = $library->program($saved['name'], $args);
         (new NpcScriptValidator($this->connection, $playthrough))->normalize($bound['program']);
         [$checked, $when] = $this->filter($event, $filter, $playthrough);
-        $state = in_array($event, ['enter', 'dialogue'], true) ? ['cursor' => (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event')] : [];
+        $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
+        // floor: events before the trigger existed never fire it, even inside the cursor margin.
+        $state = in_array($event, ['enter', 'dialogue'], true) ? ['cursor' => $newest, 'floor' => $newest, 'seen' => []] : [];
         $triggerId = $this->connection->transactional(function () use ($playthrough, $saved, $event, $checked, $args, $once, $cooldown, $state): string {
+            // Locks the playthrough row, so the trigger counts below hold until the insert.
             $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
             if ($this->countActive($playthrough) >= self::MAX_ACTIVE) {
                 throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE . ' triggers are active. Remove one first (npc_trigger_list lists them).');
+            }
+            if (in_array($event, self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
+                "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND event IN ('combat_start', 'combat_end', 'sees')",
+                [$playthrough]
+            ) >= self::MAX_WATCHED) {
+                throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . ' combat or sees triggers are active; each keeps a game watch busy. Remove one first.');
             }
 
             return (string) $this->connection->fetchOne(
@@ -192,11 +208,15 @@ final class NpcScriptTriggers
                 $started++;
             }
             if ($row !== $before) {
-                $this->connection->executeStatement(
+                $updated = $this->connection->executeStatement(
                     'UPDATE core_npc_script_trigger SET state = ?, status = ?, fired = ?, last_fired_gamets = ?, last_result = ?, updated_at = now() '
                     . 'WHERE trigger_id = ?',
                     [self::json((object) $row['state']), $row['status'], $row['fired'], $row['last_fired_gamets'], $row['last_result'], $row['trigger_id']]
                 );
+                if ((int) $updated === 0) {
+                    // Removed during this pass: a watch started meanwhile has no row left to be let go from.
+                    $this->releaseWatch($row['state'] + ['playthrough_id' => $scope['playthrough_id']]);
+                }
             }
         }
 
@@ -253,7 +273,8 @@ final class NpcScriptTriggers
     }
 
     /**
-     * enter and dialogue: the first matching event after the cursor, which moves to it, or to the newest event read.
+     * enter and dialogue: the first matching event not matched before, read from CURSOR_MARGIN ids behind the cursor
+     * (never before the trigger existed). The cursor moves to it, or to the newest event read.
      *
      * @param array<string, mixed> $row
      */
@@ -261,35 +282,39 @@ final class NpcScriptTriggers
     {
         $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
         $cursor = (int) ($row['state']['cursor'] ?? $newest);
-        if ($newest <= $cursor) {
-            $row['state']['cursor'] = $newest;
-
-            return null;
-        }
+        $floor = (int) ($row['state']['floor'] ?? $cursor);
+        $seen = array_map('intval', $row['state']['seen'] ?? []);
+        $from = max($floor, $cursor - self::CURSOR_MARGIN);
+        $skip = '{' . implode(',', $seen) . '}';
         if ($row['event'] === 'enter') {
             $match = $this->connection->fetchAssociative(
-                "SELECT id, payload->>'name' AS what FROM core_context_event WHERE id > ? AND id <= ? AND playthrough_id = ? AND event_type = 'location' "
-                . "AND (location_id = ? OR lower(payload->>'name') = lower(?)) ORDER BY id LIMIT 1",
-                [$cursor, $newest, $row['playthrough_id'], $row['filter']['location_id'], $row['filter']['place']]
+                "SELECT id, payload->>'name' AS what FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? "
+                . "AND event_type = 'location' AND (location_id = ? OR lower(payload->>'name') = lower(?)) ORDER BY id LIMIT 1",
+                [$from, $newest, $skip, $row['playthrough_id'], $row['filter']['location_id'], $row['filter']['place']]
             );
         } else {
             $match = $this->connection->fetchAssociative(
-                "SELECT id, payload->>'text' AS what FROM core_context_event WHERE id > ? AND id <= ? AND playthrough_id = ? AND event_type = 'dialogue' "
-                . "AND characters_present @> '[{\"player\": true, \"role\": \"speaker\"}]'::jsonb AND payload->>'text' ILIKE ? ORDER BY id LIMIT 1",
-                [$cursor, $newest, $row['playthrough_id'], '%' . addcslashes($row['filter']['text'], '%_\\') . '%']
+                "SELECT id, payload->>'text' AS what FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? "
+                . "AND event_type = 'dialogue' AND characters_present @> '[{\"player\": true, \"role\": \"speaker\"}]'::jsonb AND payload->>'text' ILIKE ? "
+                . 'ORDER BY id LIMIT 1',
+                [$from, $newest, $skip, $row['playthrough_id'], '%' . addcslashes($row['filter']['text'], '%_\\') . '%']
             );
         }
-        $row['state']['cursor'] = $match === false ? $newest : (int) $match['id'];
         if ($match === false) {
+            $row['state']['cursor'] = max($cursor, $newest);
+
             return null;
         }
+        $row['state']['cursor'] = max($cursor, (int) $match['id']);
+        // Only ids inside the margin can be read again, so the newest few matches are enough to remember.
+        $row['state']['seen'] = array_slice([...array_filter($seen, fn (int $id): bool => $id > $row['state']['cursor'] - self::CURSOR_MARGIN), (int) $match['id']], -20);
 
         return $row['event'] === 'enter' ? 'entered ' . ($match['what'] ?? $row['filter']['place']) : 'the player said "' . mb_substr((string) $match['what'], 0, 80) . '"';
     }
 
     /**
-     * time: true when the game clock passed the time of day since the last reading. The first reading, and a clock
-     * that went back (a load), only remember the time.
+     * time: true when the game clock passed the time of day since the last reading in the same load. The first
+     * reading, a new load (session) and a clock that went back only remember the time.
      *
      * @param array<string, mixed> $row
      */
@@ -297,8 +322,9 @@ final class NpcScriptTriggers
     {
         $perDay = 1440;
         $now = $scope['gamets'] * $perDay / WorldManager::GAMETS_PER_DAY;
-        $last = $row['state']['minutes'] ?? null;
+        $last = ($row['state']['session_id'] ?? null) === $scope['session_id'] ? ($row['state']['minutes'] ?? null) : null;
         $row['state']['minutes'] = $now;
+        $row['state']['session_id'] = $scope['session_id'];
         if ($last === null || $now <= $last) {
             return null;
         }
@@ -421,10 +447,11 @@ final class NpcScriptTriggers
 
     /**
      * Lets a trigger's condition watch go, when it has one; a game that does not answer drops it with its load.
+     * NpcScriptLibrary::delete uses it for the triggers a deleted script takes with it.
      *
      * @param array<string, mixed> $state The trigger's state, with playthrough_id.
      */
-    private function releaseWatch(array $state): void
+    public function releaseWatch(array $state): void
     {
         if (!isset($state['watch_id'], $state['session_id'], $state['playthrough_id']) || $this->game === null) {
             return;

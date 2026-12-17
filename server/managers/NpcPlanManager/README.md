@@ -218,7 +218,7 @@ playthrough it runs in.
 A trigger runs a saved script with its arguments when something happens in one playthrough (`NpcScriptTriggers.php`,
 table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger_add {event,
 filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger_list`, `npc_trigger_remove {trigger_id}`. Adding one checks
-the filter, and the saved script with these arguments, at once. Up to 20 active triggers per playthrough.
+the filter, and the saved script with these arguments, at once. Up to 20 active triggers per playthrough, of which at most 6 `combat_start`, `combat_end` or `sees` triggers: each holds one of the game's 16 condition watches, which scripts share.
 
 | Event | Filter | Seen from |
 |---|---|---|
