@@ -101,7 +101,7 @@ final class AssistantTools
                     . ' read a page\'s data with GET, then save, create, delete, test, generate or import with the method and body the page uses.'
                     . ' Find the route, method, body and marker with chim_source first, and read the current state with GET before changing it.',
                 'args' => [
-                    'method' => 'GET, POST, PUT, PATCH or DELETE',
+                    'method' => 'GET, POST, PUT, PATCH or DELETE (GET when left out without a body)',
                     'path' => 'route after /api/v1/, with any query string, such as edit/narrators?playthrough=<id>',
                     'body' => 'optional JSON object, exactly as the page sends it',
                     'marker' => 'the X-Chim-Request value the page sends for this route, when it sends one',
@@ -203,9 +203,10 @@ final class AssistantTools
 
             return ['ok' => false, 'text' => 'The tool could not be read right now.', 'collected' => $collected];
         }
-        // A GET through chim_api only reads.
+        // A GET through chim_api only reads (a method left out without a body is a GET).
+        $apiMethod = strtoupper(trim((string) ($args['method'] ?? '')));
         $change = in_array($tool, self::CHANGE_TOOLS, true)
-            && !($tool === 'chim_api' && strtoupper((string) ($args['method'] ?? '')) === 'GET');
+            && !($tool === 'chim_api' && ($apiMethod === 'GET' || ($apiMethod === '' && !isset($args['body']))));
         $collected['changed'] = $collected['changed'] || $change;
         if (isset($result['game_action'])) {
             $collected['game_action'] = $result['game_action'];
@@ -555,11 +556,20 @@ final class AssistantTools
      */
     private static function api(array $args, string $surface): array
     {
-        $method = strtoupper(is_string($args['method'] ?? null) ? $args['method'] : '');
+        $method = strtoupper(is_string($args['method'] ?? null) ? trim($args['method']) : '');
+        // Models often leave the method out of a plain read; without a body that is a GET.
+        if ($method === '' && !isset($args['body'])) {
+            $method = 'GET';
+        }
         $path = is_string($args['path'] ?? null) ? ltrim(trim($args['path']), '/') : '';
         $path = preg_replace('~^(?:.*?/)?api/v1/~', '', $path) ?? $path;
-        if (!in_array($method, self::API_METHODS, true) || $path === '' || preg_match('~^[A-Za-z0-9._/-]+(?:\?[^\s#]*)?$~', $path) !== 1 || str_contains($path, '..')) {
-            throw new InvalidArgumentException('chim_api needs method (GET, POST, PUT, PATCH or DELETE) and path, the route after /api/v1/, such as edit/narrators.');
+        // The refusal repeats what was sent, so the model can see and fix its mistake.
+        $sent = mb_substr(json_encode(['method' => $args['method'] ?? null, 'path' => $args['path'] ?? null], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '', 0, 160, 'UTF-8');
+        if (!in_array($method, self::API_METHODS, true)) {
+            throw new InvalidArgumentException("chim_api needs method GET, POST, PUT, PATCH or DELETE; got {$sent}.");
+        }
+        if ($path === '' || preg_match('~^[A-Za-z0-9._/%:@,=+\~-]+(?:\?[^\s#]*)?$~', $path) !== 1 || str_contains($path, '..')) {
+            throw new InvalidArgumentException("chim_api path must be a real route after /api/v1/ with ids filled in (no {placeholders} or spaces), such as edit/npc/7; got {$sent}.");
         }
         if (str_starts_with($path, 'assistant')) {
             throw new InvalidArgumentException('The assistant routes cannot be called from inside an assistant turn; use set_setting for assistant.* settings.');
@@ -645,11 +655,20 @@ final class AssistantTools
         $path = $args['path'] ?? null;
         if (is_string($path) && trim($path) !== '') {
             $relative = ltrim(str_replace('\\', '/', trim($path)), '/');
+            $relative = preg_replace('~^(?:.*?/)?server/~', '', $relative) ?? $relative;
             $file = realpath($root . '/' . $relative);
             $top = explode('/', $relative)[0];
-            if ($file === false || !is_file($file) || !str_starts_with($file, $root . DIRECTORY_SEPARATOR)
-                || !in_array($top, self::SOURCE_DIRS, true) || !in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::SOURCE_EXTENSIONS, true)) {
-                throw new InvalidArgumentException('path must be a code file under ' . implode(', ', self::SOURCE_DIRS) . ' (search finds one).');
+            $shown = mb_substr($relative, 0, 120, 'UTF-8');
+            // The server folder's own notes (AGENT.md, README.md) are readable too.
+            $rootDoc = !str_contains($relative, '/') && strtolower(pathinfo($relative, PATHINFO_EXTENSION)) === 'md';
+            if (!$rootDoc && !in_array($top, self::SOURCE_DIRS, true)) {
+                throw new InvalidArgumentException("{$shown} is outside the readable folders (" . implode(', ', self::SOURCE_DIRS) . '); config, logs, cache and data stay closed.');
+            }
+            if ($file === false || !is_file($file) || !str_starts_with($file, $root . DIRECTORY_SEPARATOR)) {
+                throw new InvalidArgumentException("{$shown} is not a file (paths are relative to the server folder, such as ui/assets/narration.js); use search to find it.");
+            }
+            if (!in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::SOURCE_EXTENSIONS, true)) {
+                throw new InvalidArgumentException("{$shown} is not a code or text file.");
             }
             $lines = file($file, FILE_IGNORE_NEW_LINES) ?: [];
             $start = max(1, is_int($args['start'] ?? null) ? $args['start'] : 1);
