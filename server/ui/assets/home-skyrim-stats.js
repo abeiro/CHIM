@@ -143,9 +143,7 @@
         showAll.hidden = quiet === 0;
         showAll.textContent = grid.classList.contains('is-all') ? 'Show fewer' : `Show all (${quiet} more)`;
         grid.hidden = grid.children.length === 0;
-        const missing = KEYS.length - record.values.size;
         const parts = [];
-        if (record.date && missing) parts.push(missing + ' of ' + KEYS.length + (missing === 1 ? ' stats was' : ' stats were') + ' not recorded in this snapshot and ' + (missing === 1 ? 'is' : 'are') + ' not shown as zero.');
         if (record.other) parts.push(record.other + (record.other === 1 ? ' other reported counter is' : ' other reported counters are') + ' not listed here.');
         note.textContent = parts.join(' '); note.hidden = parts.length === 0;
         shown = true;

@@ -92,7 +92,7 @@
             }
             if (!Number.isSafeInteger(sum) || sum > value.counted_words || (value.distinct_words <= 100 && sum !== value.counted_words)) throw new Error('Word totals are inconsistent.');
             snapshot = value;
-            root.querySelector('[data-sample]').textContent = 'Playthrough '+selected+' · '+value.sampled_lines+' newest recorded dialogue lines (maximum 10,000) · '+value.counted_words+' counted words · showing '+value.items.length+' of '+value.distinct_words+' distinct words. All delivery states; English word filters from the original dashboard.';
+            root.querySelector('[data-sample]').textContent = '';
             const body = root.querySelector('tbody'); body.replaceChildren();
             for (const item of value.items) {
                 const row = document.createElement('tr'), word = document.createElement('td'), frequency = document.createElement('td');
