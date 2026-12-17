@@ -1294,61 +1294,87 @@
 .npc-voice-preview #voice-preview-heading { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 
 /* Oghma map tab (npc-oghma-map.js): a spider web of the articles one NPC can read, with a details and list column
-   beside it. Each group kind has a colour (--k); orange is kept for what the NPC learned in play. */
+   beside it. The web sits over Apocrypha, made from Skyrim's own textures (oghma-map/SOURCES.md): the sky and book stacks
+   blurred and dark, the Oghma Infinium almost invisible in the middle, and black ink oozing in from the edges. Each group
+   kind has a colour (--k); orange is kept for what the NPC learned in play, Apocrypha green for the web itself. */
+.oghma-map { --om-ink:#070a06; --om-panel:rgba(16, 20, 13, .9); --om-border:#323a29; --om-line:rgba(162, 204, 66, .22); --om-green:#a2cc42; --om-text:#ebe7da; }
 .oghma-map .kind-hold { --k:#6f9bd1; }
 .oghma-map .kind-faction { --k:#a58bd6; }
 .oghma-map .kind-name { --k:#4fb3a9; }
 .oghma-map .kind-tag { --k:#8fae6b; }
 .oghma-map .kind-knowall { --k:#d07a9a; }
-.oghma-map .kind-common { --k:#7a828e; }
+.oghma-map .kind-common { --k:#8a929e; }
 .oghma-map .kind-play { --k:#f27c11; }
-.oghma-map-notices { margin:0 0 10px; padding:8px 10px 8px 26px; border:1px solid #5a4a2c; border-radius:6px; background:#2b2519; color:#e8d8b8; font-size:.84rem; }
-.oghma-map-notices li + li { margin-top:4px; }
+.oghma-map-notices { margin:0 0 8px; padding:6px 10px 6px 24px; border:1px solid #4e4128; border-left:3px solid #f2bd7f; border-radius:6px; background:#221d14; color:#e8d8b8; font-size:.8rem; line-height:1.4; }
+.oghma-map-notices li + li { margin-top:2px; }
 .oghma-map.npc-tab-section { margin-top:0; padding:0; border:0; background:none; }
-.oghma-map-tools { display:flex; flex-wrap:nowrap; align-items:center; gap:8px 16px; }
-.oghma-map-search { flex:0 1 260px; }
-.oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; font-size:.85rem; font-weight:400; color:#ddd; white-space:nowrap; cursor:pointer; }
-.oghma-map-summary { flex:1 1 12rem; min-width:0; margin:0; color:#999; font-size:.82rem; text-align:right; }
-.oghma-map-legend { position:absolute; left:12px; bottom:10px; display:inline-flex; flex-wrap:wrap; gap:4px 14px; font-size:.76rem; color:#999; pointer-events:none; }
-.oghma-map-key { display:inline-flex; align-items:center; gap:4px; }
-.oghma-map-key-gain { fill:#f27c11; stroke:#ffd9b0; stroke-width:1.5; }
-.oghma-map-key-halo { fill:none; stroke:#ff9738; stroke-width:1.5; opacity:.8; }
-.oghma-map-key-advanced { fill:#55606e; stroke:#f5f5f5; stroke-width:1.5; }
-.oghma-map-key-hub { fill:#2a3a4f; stroke:#6f9bd1; stroke-width:1.5; }
-.oghma-map-key-ring { fill:none; stroke:#f27c11; stroke-width:2; }
-.oghma-map-status { margin:4px 0 0; color:#b9b9b9; font-size:.84rem; }
+/* One toolbar: search, the two filters as chips, then the summary and Refresh at the right; it wraps in that order. */
+.oghma-map-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
+.oghma-map .oghma-map-search { flex:1 1 200px; min-width:0; max-width:300px; height:32px; margin:0; padding:4px 10px; border:1px solid var(--om-border); border-radius:6px; background:#12160f; color:var(--om-text); font-size:.85rem; }
+.oghma-map .oghma-map-search:focus-visible { border-color:var(--om-green); outline:2px solid rgba(162, 204, 66, .45); outline-offset:1px; }
+.oghma-map-filters { display:flex; flex-wrap:wrap; gap:6px; }
+.oghma-map .oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; height:32px; margin:0; padding:0 11px; border:1px solid var(--om-border); border-radius:16px; background:#151912; color:#d4d6cc; font-size:.8rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:border-color .15s, background .15s; }
+.oghma-map .oghma-map-toggle:hover { border-color:#56643f; }
+.oghma-map .oghma-map-toggle:has(input:checked) { border-color:var(--om-green); background:rgba(162, 204, 66, .13); color:#e4f2bd; }
+.oghma-map .oghma-map-toggle:has(input:focus-visible) { outline:2px solid var(--om-green); outline-offset:2px; }
+.oghma-map .oghma-map-toggle input { width:14px; height:14px; margin:0; accent-color:#8fb83a; }
+.oghma-map-meta { display:flex; align-items:center; gap:10px; min-width:0; margin-left:auto; }
+.oghma-map-summary { min-width:0; margin:0; overflow:hidden; color:#a3a597; font-size:.8rem; white-space:nowrap; text-overflow:ellipsis; cursor:help; }
+.oghma-map-meta > button { flex:none; }
+.oghma-map-status { margin:6px 0 0; color:#b9b9b9; font-size:.84rem; }
 .oghma-map-status:empty { display:none; }
-.oghma-map-body { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 340px); gap:12px; margin-top:8px; }
-.oghma-map-stage { position:relative; min-width:0; }
-.oghma-map-trail { position:absolute; top:8px; left:8px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; font-size:.9rem; }
-.oghma-map-trail span.oghma-map-step { padding:0 6px; color:#eee; font-weight:700; }
-.oghma-map-sep { color:#666; }
-.oghma-map-web { display:block; width:100%; height:clamp(520px, calc(100vh - 260px), 760px); border:1px solid #333; border-radius:8px; background:#1b1b1b; }
-.oghma-map-ring { fill:none; stroke:#2c2c2c; }
+.oghma-map-body { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 330px); gap:12px; margin-top:10px; }
+/* The stage frames the backdrop, the web on it and the trail, legend and notes over it. */
+.oghma-map-stage { position:relative; min-width:0; overflow:hidden; border:1px solid var(--om-border); border-radius:10px; background:var(--om-ink); isolation:isolate; }
+.oghma-map-backdrop { position:absolute; inset:0; z-index:0; overflow:hidden; pointer-events:none; }
+.oghma-map-backdrop > div { position:absolute; }
+.oghma-map-plate { inset:-24px; background:url("oghma-map/apocrypha-plate.webp") center 58% / cover no-repeat; filter:blur(8px) brightness(.62) saturate(.9); }
+.oghma-map-tome { left:50%; top:50%; width:min(62%, 560px); aspect-ratio:1; background:url("oghma-map/oghma-infinium.webp") center / contain no-repeat; filter:blur(16px) sepia(.3); opacity:.11; transform:translate(-50%, -50%) rotate(-4deg); }
+/* The ink: Apocrypha's black ink hangs from the top and pools at the bottom, over the vignette, creeping slowly in and out.
+   Only transform moves, so the compositor animates it; it stops in a hidden tab and stays still for reduced motion. */
+.oghma-map-ooze { z-index:1; left:-8%; width:116%; height:30%; background:url("oghma-map/apocrypha-ink.webp") 0 0 / auto 100% repeat-x; opacity:.85; will-change:transform; animation:oghma-map-ooze 26s ease-in-out infinite alternate; }
+.oghma-map-ooze.is-top { top:0; transform-origin:50% 0; }
+.oghma-map-ooze.is-bottom { bottom:0; height:24%; background-position:-420px 0; transform-origin:50% 100%; scale:-1 -1; animation-duration:31s; animation-delay:-9s; }
+@keyframes oghma-map-ooze {
+    0% { transform:translate3d(0, -34%, 0) scaleY(.8); }
+    55% { transform:translate3d(-3%, -6%, 0) scaleY(1.06); }
+    100% { transform:translate3d(-5%, -16%, 0) scaleY(.94); }
+}
+.oghma-map.is-paused .oghma-map-ooze { animation-play-state:paused; }
+/* A soft vignette fades the edges into the card. */
+.oghma-map-backdrop::after { content:""; position:absolute; inset:0; background:radial-gradient(ellipse 72% 68% at 50% 50%, transparent 40%, rgba(7, 10, 6, .55) 72%, rgba(7, 10, 6, .92) 100%); }
+.oghma-map-trail, .oghma-map-legend, .oghma-map-more, .oghma-map-void { z-index:2; }
+.oghma-map-trail { position:absolute; top:10px; left:10px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; max-width:calc(100% - 20px); padding:3px 8px; border:1px solid rgba(162, 204, 66, .16); border-radius:16px; background:rgba(9, 12, 7, .72); font-size:.86rem; }
+.oghma-map-trail span.oghma-map-step { padding:0 4px; color:var(--om-text); font-weight:700; }
+.oghma-map-sep { color:#6b7560; }
+.oghma-map-web { position:relative; z-index:1; display:block; width:100%; height:clamp(520px, calc(100vh - 250px), 760px); background:none; }
+.oghma-map-ring { fill:none; stroke:rgba(162, 204, 66, .14); stroke-dasharray:2 7; }
 .oghma-map-node { cursor:pointer; outline:none; transition:opacity .15s; }
-.oghma-map-spoke { stroke:#333; stroke-width:1; pointer-events:none; transition:stroke .15s, opacity .15s; }
-.oghma-map-node.is-gain .oghma-map-spoke { stroke:rgba(242, 124, 17, .5); }
+.oghma-map-spoke { stroke:var(--om-line); stroke-width:1; pointer-events:none; transition:stroke .15s, opacity .15s; }
+.oghma-map-node.is-gain .oghma-map-spoke { stroke:rgba(242, 124, 17, .55); }
 .oghma-map-web.is-dense .oghma-map-node:not(.is-gain) .oghma-map-spoke { opacity:0; }
-.oghma-map-dot { fill:color-mix(in srgb, var(--k) 55%, #1b1b1b); stroke:#1b1b1b; stroke-width:1; transform-box:fill-box; transform-origin:center; transition:transform .15s; }
-.oghma-map-node.is-hub .oghma-map-dot { fill:color-mix(in srgb, var(--k) 35%, #1b1b1b); stroke:var(--k); stroke-width:2; }
+.oghma-map-dot { fill:color-mix(in srgb, var(--k) 60%, #0b0f08); stroke:#0b0f08; stroke-width:1; transform-box:fill-box; transform-origin:center; transition:transform .15s; }
+.oghma-map-node.is-hub .oghma-map-dot { fill:color-mix(in srgb, var(--k) 32%, #0b0f08); stroke:var(--k); stroke-width:2; }
 .oghma-map-node.is-article.is-gain .oghma-map-dot { fill:#f27c11; stroke:#ffd9b0; stroke-width:1.5; }
 .oghma-map-node.is-article.is-recent .oghma-map-dot { fill:#ff9738; }
 .oghma-map-node.is-advanced .oghma-map-dot { stroke:#f5f5f5; stroke-width:1.5; }
 .oghma-map-gain-ring { fill:none; stroke:#f27c11; stroke-width:2.5; pointer-events:none; }
 .oghma-map-halo { fill:none; stroke:#ff9738; stroke-width:2; pointer-events:none; transform-box:fill-box; transform-origin:center; animation:oghma-map-pulse 2.4s ease-out infinite; }
 .oghma-map-count { fill:#fff; font-size:13px; font-weight:700; pointer-events:none; }
-.oghma-map-label { fill:#c8c8c8; font-size:12px; pointer-events:none; opacity:0; paint-order:stroke; stroke:#1b1b1b; stroke-width:3px; transition:opacity .15s; }
+/* Labels carry a dark halo so they read over the backdrop. */
+.oghma-map-label { fill:#d3d6c8; font-size:12px; pointer-events:none; opacity:0; paint-order:stroke; stroke:rgba(5, 7, 4, .92); stroke-width:4px; stroke-linejoin:round; transition:opacity .15s; }
 .oghma-map-node.is-labelled .oghma-map-label, .oghma-map-node.is-selected .oghma-map-label { opacity:1; }
-.oghma-map-node.is-hub .oghma-map-label { fill:#eee; font-size:14px; font-weight:700; }
+.oghma-map-node.is-hub .oghma-map-label { fill:var(--om-text); font-size:14px; font-weight:700; }
 .oghma-map-node.is-article.is-gain .oghma-map-label { fill:#ffb866; font-weight:700; }
-/* Hover, focus or a hovered list row: the node grows, its spoke takes its colour and the rest of the web dims. */
-.oghma-map-node:is(:hover, :focus-visible, .is-hot) .oghma-map-dot { transform:scale(1.3); }
+/* Hover, focus or a hovered list row: the node grows and glows, its spoke takes its colour and the rest of the web dims. */
+.oghma-map-node:is(:hover, :focus-visible, .is-hot) .oghma-map-dot { transform:scale(1.3); filter:drop-shadow(0 0 6px var(--k)); }
 .oghma-map-node.is-hub:is(:hover, :focus-visible, .is-hot) .oghma-map-dot { transform:scale(1.12); }
 .oghma-map-node:is(:hover, :focus-visible, .is-hot) .oghma-map-spoke { stroke:var(--k); stroke-width:2; opacity:1; }
 .oghma-map-node:is(:hover, :focus-visible, .is-hot) .oghma-map-label { opacity:1; fill:#fff; }
 .oghma-map-web:has(.oghma-map-node:is(:hover, .is-hot)) .oghma-map-node:not(:hover, .is-hot) { opacity:.35; }
-.oghma-map-node.is-selected .oghma-map-dot { stroke:#fff; stroke-width:3; }
-.oghma-map-centre-dot { fill:url(#oghma-map-core); stroke:var(--chim-accent, #f27c11); stroke-width:2.5; filter:drop-shadow(0 0 12px rgba(242, 124, 17, .45)); transition:stroke-width .15s; }
+.oghma-map-node.is-selected .oghma-map-dot { stroke:#e4f2bd; stroke-width:3; filter:drop-shadow(0 0 7px rgba(162, 204, 66, .8)); }
+.oghma-map-node.is-selected .oghma-map-label { fill:#e4f2bd; font-weight:700; }
+.oghma-map-centre-dot { fill:url(#oghma-map-core); stroke:var(--chim-accent, #f27c11); stroke-width:2.5; filter:drop-shadow(0 0 12px rgba(242, 124, 17, .45)) drop-shadow(0 0 26px rgba(162, 204, 66, .22)); transition:stroke-width .15s; }
 .oghma-map-centre[role="button"] { cursor:pointer; outline:none; }
 .oghma-map-centre[role="button"]:is(:hover, :focus-visible) .oghma-map-centre-dot { stroke-width:4; }
 .oghma-map-centre-label { fill:#f5f1e8; font-size:13px; font-weight:700; pointer-events:none; }
@@ -1359,33 +1385,62 @@
 @keyframes oghma-map-in { from { transform:scale(.15); opacity:0; } }
 @keyframes oghma-map-pop { from { transform:scale(.85); } }
 @keyframes oghma-map-pulse { from { transform:scale(1); opacity:.9; } to { transform:scale(1.9); opacity:0; } }
-.oghma-map-more { position:absolute; right:12px; bottom:10px; margin:0; color:#999; font-size:.78rem; }
-.oghma-map-side { display:flex; flex-direction:column; gap:8px; min-width:0; height:clamp(520px, calc(100vh - 260px), 760px); }
-.oghma-map-details { flex:none; max-height:45%; padding:10px 12px; border:1px solid #333; border-radius:8px; background:#1f1f1f; overflow:auto; }
+/* The legend and the "more in the list" note sit on dark glass at the foot of the web. */
+.oghma-map-legend { position:absolute; left:10px; bottom:10px; display:inline-flex; flex-wrap:wrap; gap:4px 12px; max-width:calc(100% - 20px); padding:4px 10px; border:1px solid rgba(162, 204, 66, .14); border-radius:8px; background:rgba(9, 12, 7, .72); color:#b9bcae; font-size:.74rem; pointer-events:none; }
+.oghma-map-key { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.oghma-map-key-gain { fill:#f27c11; stroke:#ffd9b0; stroke-width:1.5; }
+.oghma-map-key-halo { fill:none; stroke:#ff9738; stroke-width:1.5; opacity:.8; }
+.oghma-map-key-advanced { fill:#55606e; stroke:#f5f5f5; stroke-width:1.5; }
+.oghma-map-key-hub { fill:#1d2b3a; stroke:#6f9bd1; stroke-width:1.5; }
+.oghma-map-key-ring { fill:none; stroke:#f27c11; stroke-width:2; }
+.oghma-map-more { position:absolute; right:10px; bottom:10px; margin:0; padding:4px 10px; border-radius:8px; background:rgba(9, 12, 7, .72); color:#b9bcae; font-size:.76rem; }
+.oghma-map-more[hidden], .oghma-map-void[hidden] { display:none; }
+/* Empty state: nothing at this level with these filters or this search. */
+.oghma-map-void { position:absolute; left:50%; top:calc(50% + 74px); margin:0; padding:6px 14px; transform:translateX(-50%); border:1px dashed rgba(162, 204, 66, .35); border-radius:16px; background:rgba(9, 12, 7, .78); color:#cfd6bd; font-size:.84rem; white-space:nowrap; pointer-events:none; }
+.oghma-map-side { display:flex; flex-direction:column; gap:8px; min-width:0; height:clamp(520px, calc(100vh - 250px), 760px); }
+.oghma-map-details { flex:none; max-height:45%; padding:10px 12px; border:1px solid var(--om-border); border-radius:10px; background:var(--om-panel); overflow:auto; }
 .oghma-map-details h4 { margin:0 0 4px; color:var(--k, #f2bd7f); font-size:1rem; }
 .oghma-map-details p { margin:0; font-size:.84rem; }
-.oghma-map-facts { color:#999; margin-bottom:8px !important; }
+.oghma-map-facts { color:#9a9d90; margin-bottom:8px !important; }
 .oghma-map-facts.is-gain { color:#ffb866; }
 .oghma-map-content { white-space:pre-wrap; color:#ddd; line-height:1.45; }
-.oghma-map-loading { color:#999; }
-.oghma-map-list-title { margin:2px 0 0; color:#ccc; font-size:.85rem; }
+.oghma-map-loading { color:#9a9d90; }
+.oghma-map-list-title { margin:2px 0 0; color:#c9ccbd; font-size:.82rem; font-weight:700; }
 .oghma-map-list-title:empty { display:none; }
-.oghma-map-list { position:relative; flex:1 1 auto; min-height:0; margin:0; padding:0; list-style:none; overflow:auto; border:1px solid #333; border-radius:8px; background:#1f1f1f; }
-.oghma-map-row { border-bottom:1px solid #2a2a2a; transition:background .12s; }
+.oghma-map-list { position:relative; flex:1 1 auto; min-height:0; margin:0; padding:0; list-style:none; overflow:auto; border:1px solid var(--om-border); border-radius:10px; background:var(--om-panel); }
+.oghma-map-row { border-bottom:1px solid rgba(162, 204, 66, .08); transition:background .12s; }
 .oghma-map-row-button { display:flex; justify-content:space-between; gap:8px; width:100%; text-align:left; }
-.oghma-map-row.is-hot { background:#2a2a2a; }
-.oghma-map-row.is-selected { background:#2f2f2f; box-shadow:inset 3px 0 0 #f5f5f5; }
+.oghma-map-row.is-hot { background:rgba(162, 204, 66, .08); }
+.oghma-map-row.is-selected { background:rgba(162, 204, 66, .12); box-shadow:inset 3px 0 0 var(--om-green); }
 .oghma-map-row.is-hub .oghma-map-row-name::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--k); vertical-align:1px; }
 .oghma-map-row.is-gain { background:rgba(242, 124, 17, .07); box-shadow:inset 3px 0 0 #f27c11; }
 .oghma-map-row.is-gain .oghma-map-row-name { color:#ffb866; }
 .oghma-map-row.is-recent .oghma-map-row-name { color:#ff9738; }
 .oghma-map-row-name { min-width:0; overflow-wrap:anywhere; font-weight:500; }
-.oghma-map-row-meta { flex:none; color:#888; font-size:.78rem; font-weight:400; }
-.oghma-map-empty { padding:10px; color:#999; font-size:.84rem; }
+.oghma-map-row-meta { flex:none; color:#8d9083; font-size:.78rem; font-weight:400; }
+.oghma-map-empty { margin:8px; padding:10px; border:1px dashed rgba(162, 204, 66, .3); border-radius:8px; color:#aeb3a0; font-size:.84rem; text-align:center; }
+/* Narrow screens: the list goes under the web, which keeps the canvas's shape. */
+@media (max-width: 900px) {
+    .oghma-map-body { grid-template-columns:minmax(0, 1fr); }
+    .oghma-map-web { height:auto; aspect-ratio:1000 / 680; min-height:300px; }
+    .oghma-map-side { height:auto; }
+    .oghma-map-details { max-height:240px; }
+    .oghma-map-list { max-height:360px; }
+    .oghma-map-meta { flex:1 1 100%; margin-left:0; }
+    .oghma-map-summary { flex:1 1 auto; }
+    .oghma-map .oghma-map-search { max-width:none; }
+}
+@media (max-width: 600px) {
+    .oghma-map-legend { position:relative; left:auto; bottom:auto; display:flex; max-width:none; border-width:1px 0 0; border-radius:0; }
+    .oghma-map-more { position:relative; right:auto; bottom:auto; border-radius:0; }
+    .oghma-map-ooze { height:22%; }
+}
 @media (prefers-reduced-motion: reduce) {
-    .oghma-map-web *, .oghma-map-row { animation:none !important; transition:none !important; }
+    .oghma-map-web *, .oghma-map-row, .oghma-map-ooze { animation:none !important; transition:none !important; }
+    .oghma-map-ooze { transform:translate3d(0, -18%, 0); }
 }
 @media (forced-colors: active) {
+    .oghma-map-backdrop { display:none; }
     .oghma-map-dot, .oghma-map-centre-dot { stroke:CanvasText; }
     .oghma-map-node.is-gain .oghma-map-dot { fill:Highlight; }
 }

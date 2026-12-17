@@ -98,6 +98,12 @@
         svg('rect', {width: W, height: H, fill: 'url(#oghma-map-glow)'}));
         const stage = svg('g');
         web.append(stage);
+        // Apocrypha behind the web, from Skyrim's own textures (assets/oghma-map/SOURCES.md): the sky and book stacks,
+        // the Oghma Infinium faint in the middle and black ink creeping in from the top and bottom edges.
+        const backdrop = el('div', {class: 'oghma-map-backdrop', 'aria-hidden': 'true'},
+            el('div', {class: 'oghma-map-plate'}), el('div', {class: 'oghma-map-tome'}),
+            el('div', {class: 'oghma-map-ooze is-top'}), el('div', {class: 'oghma-map-ooze is-bottom'}));
+        const empty = el('p', {class: 'oghma-map-void', hidden: true});
         const more = el('p', {class: 'oghma-map-more', hidden: true});
         const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article details'});
         const listTitle = el('h4', {class: 'oghma-map-list-title'});
@@ -117,12 +123,13 @@
                 notices,
                 el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active playthrough, grouped by why.'},
                     search,
-                    el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned in play only'),
-                    el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced only'),
-                    summary, refresh),
+                    el('span', {class: 'oghma-map-filters'},
+                        el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned in play only'),
+                        el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced only')),
+                    el('span', {class: 'oghma-map-meta'}, summary, refresh)),
                 status,
                 el('div', {class: 'oghma-map-body'},
-                    el('div', {class: 'oghma-map-stage'}, web, trail, legend, more),
+                    el('div', {class: 'oghma-map-stage'}, backdrop, web, trail, empty, legend, more),
                     el('aside', {class: 'oghma-map-side'}, details, listTitle, list))));
 
         let data = null, commonLoaded = false, generation = 0, articleGeneration = 0;
@@ -238,8 +245,9 @@
             }
             const all = tally(items);
             const common = groupOf('common');
-            summary.textContent = `${number(data.total)} articles · ${number(all.gain)} learned in play, ${number(all.recent)} in the last ${data.recent_days} game days`
-                + (common && !commonLoaded ? ` · ${number(common.count)} common knowledge` : '');
+            summary.textContent = `${number(data.total)} articles · ${number(all.gain)} learned in play`;
+            summary.title = `${number(all.recent)} learned in the last ${data.recent_days} game days`
+                + (common && !commonLoaded ? `; ${number(common.count)} are common knowledge` : '');
             const levelKey = search.value.trim() ? 'search' : path.join('/');
             web.classList.toggle('is-entering', levelKey !== lastLevel);
             lastLevel = levelKey;
@@ -326,6 +334,8 @@
             } else layout = ringPoints(shown.length, ITEM_SPACING, RING_START);
             const placed = hubs ? shown.slice(0, layout.points.length) : spread(shown.slice(0, layout.points.length), layout.first);
             more.hidden = placed.length === nodes.length;
+            empty.hidden = nodes.length > 0;
+            empty.textContent = nothingShown();
             more.textContent = `${number(nodes.length - placed.length)} more are in the list. Search to narrow the web.`;
             web.classList.toggle('is-dense', !hubs && placed.length > LABEL_ALL);
             const levelTotal = Math.max(1, placed.reduce((sum, node) => sum + (node.count ?? 0), 0));
@@ -381,6 +391,9 @@
             return node;
         };
 
+        // What the web and the list say when a level shows nothing.
+        const nothingShown = () => search.value.trim() ? 'No article matches.' : 'Nothing to show with these filters.';
+
         // The same nodes as a list beside the web, for reading and for keyboard and screen reader use.
         const drawList = (centreLabel, nodes) => {
             listTitle.textContent = nodes.length ? `${centreLabel} · ${number(nodes.length)}` : '';
@@ -398,7 +411,7 @@
                 row.addEventListener('mouseleave', () => hot(node.key, false, false));
                 return row;
             }));
-            if (!nodes.length) list.append(el('li', {class: 'oghma-map-empty', text: search.value.trim() ? 'No article matches.' : 'Nothing to show with these filters.'}));
+            if (!nodes.length) list.append(el('li', {class: 'oghma-map-empty', text: nothingShown()}));
         };
 
         // Lights a node in the web and its row in the list together; from the web, the row is scrolled into the list's view.
@@ -454,6 +467,11 @@
         let started = false;
         return {show: () => { if (!started) { started = true; load(false); } }};
     }
+
+    // The backdrop's ink stops moving while the browser tab is hidden.
+    document.addEventListener('visibilitychange', () => {
+        for (const map of document.querySelectorAll('.oghma-map')) map.classList.toggle('is-paused', document.hidden);
+    });
 
     window.ChimNpcOghmaMap = {mount};
 })();
