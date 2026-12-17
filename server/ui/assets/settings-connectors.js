@@ -230,7 +230,7 @@ window.ChimSettingsConnectors = (() => {
         const record = (key, id) => listOf(key).find((item) => Number(item.id) === Number(id)) || null;
         const missing = (key, id) => known[ROUTES[key].type] && !record(key,id);
         const nameOf = (key, id) => { const item = record(key,id); return item ? connectorName(item,ROUTES[key].type)
-            : missing(key,id) ? (isJev(key) ? 'Choose a JEV connector' : 'Missing connector') : 'Saved connector (list unavailable)'; };
+            : missing(key,id) ? (isJev(key) ? 'Choose a decision connector' : 'Missing connector') : 'Saved connector (list unavailable)'; };
         // A route's one Global row (rendered once by settings.js, in Connectors or in its owner category).
         const formOf = (key) => [...container.querySelectorAll('form[data-scope="global"][data-key]')].find((form) => form.dataset.key === key && !form.closest('[data-relocated]')) || null;
         const labelOf = (key) => ROUTES[key]?.short || settingLabel(key);
@@ -443,13 +443,13 @@ window.ChimSettingsConnectors = (() => {
             specials.push({kind:'unset',name:'Not set',sub:unsetMeaning(key),current:['unset','default'].includes(mine.state),saved:false});
             specials.filter((item) => !terms.length || matches(item.name + ' ' + item.sub + ' none off inherit empty reset')).forEach((item) => { html += option(item,''); });
             // A value with no record stays visible so it is never silently replaced.
-            if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isJev(key) ? 'Choose a JEV connector' : 'Missing connector',cid:mine.id,
-                sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isJev(key) ? 'Not a JEV connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
+            if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isJev(key) ? 'Choose a decision connector' : 'Missing connector',cid:mine.id,
+                sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isJev(key) ? 'Not a decision connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
                 current:true,disabled:true,saved:saved === mine.id},'Current value');
             const records = listOf(key).filter((item) => matches([connectorName(item,spec.type),item.label,item.model,item.driver].filter(Boolean).join(' ')));
             records.forEach((item, index) => {
                 html += option({kind:'record',name:connectorName(item,spec.type),cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter(Boolean).join(' · '),
-                    current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isJev(key) ? 'JEV connectors' : `${TYPES[spec.type].name} connectors`) : '');
+                    current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isJev(key) ? 'Decision connectors' : `${TYPES[spec.type].name} connectors`) : '');
             });
             list.innerHTML = html || '<li class="cx-picker-empty" role="presentation">No match. Clear the search.</li>';
             const usable = options.filter((item) => !item.disabled);

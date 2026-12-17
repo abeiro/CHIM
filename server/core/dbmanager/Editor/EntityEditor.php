@@ -2021,7 +2021,7 @@ final class EntityEditor
                     'invalid' => $present && !$valid,
                 ], decision: true);
                 if (!$present) {
-                    $routes[$key]['readiness'] = ['status' => 'unset', 'message' => 'NPC actions are paused. Choose a JEV connector.', 'provider_tested' => false];
+                    $routes[$key]['readiness'] = ['status' => 'unset', 'message' => 'NPC actions are paused. Choose a decision connector.', 'provider_tested' => false];
                 }
                 continue;
             }

@@ -2246,7 +2246,7 @@ window.ChimSettings = (() => {
         let llmCatalog = [];
         const strayLabel = (text) => {
             const item = llmCatalog.find((choice) => String(Number(choice?.id)) === text);
-            return item ? `${connectorTitle(item)} · not JEV` : 'Missing connector';
+            return item ? `${connectorTitle(item)} · not a decision model` : 'Missing connector';
         };
         // A decision picker: the empty choice (Off, or the route it inherits), Quest Engine's explicit Off, and JEV
         // connectors only. A stored ID the list lacks stays selected as it is, so nothing is replaced or saved.
@@ -2267,8 +2267,8 @@ window.ChimSettings = (() => {
             const choices = rowChoices.get(control.id) || [];
             const text = control.value;
             const stray = text !== '' && text !== '0' && !choices.some((item) => String(Number(item.id)) === text);
-            note.textContent = stray ? 'Choose a JEV connector.'
-                : form.dataset.key === DECISIONS_KEY && !choices.length ? 'No JEV connector yet. Add one under LLM connectors.' : '';
+            note.textContent = stray ? 'Choose a decision connector.'
+                : form.dataset.key === DECISIONS_KEY && !choices.length ? 'No decision connector yet. Add one under LLM connectors.' : '';
             note.hidden = !note.textContent;
             if (stray) control.setAttribute('aria-invalid','true'); else control.removeAttribute('aria-invalid');
         };

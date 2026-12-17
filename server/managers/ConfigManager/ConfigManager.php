@@ -953,7 +953,7 @@ final class ConfigManager
         self::LLM_DECISIONS => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for typed choices. Empty is off. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for typed choices. Empty is off. A saved chat connector is left as stored and is not asked.',
         ],
         self::DIALOGUE_FALLBACK_CONNECTOR_ID => [
             'unit' => 'connector',
@@ -968,16 +968,16 @@ final class ConfigManager
         self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chat connector two-step action resolution asks when the Jev Decisions connector is not set, fails, times out or gives an unusable answer. Empty means no fallback. A Jev connector is not asked here.',
+            'description' => 'Chat connector two-step action resolution asks when the Decision connector is not set, fails, times out or gives an unusable answer. Empty means no fallback. A decision connector is not asked here.',
         ],
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Jev Decisions connector. Needs a chat fallback connector; without one the Jev choice is used as usual.',
+            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Needs a chat fallback connector; without one the decision model is used as usual.',
         ],
         self::SPEECH_TARGET_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for ambiguous push-to-talk. Empty uses Decisions. Off (0) uses local targeting. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for ambiguous push-to-talk. Empty uses Decisions. Off (0) uses local targeting. A saved chat connector is left as stored and is not asked.',
         ],
         self::DECISIONS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -996,7 +996,7 @@ final class ConfigManager
         self::SCENE_CLASSIFIER_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
         ],
         self::LLM_DIRECTOR => [
             'unit' => 'connector',
@@ -1278,7 +1278,7 @@ final class ConfigManager
         ],
         'conversations.next_speaker' => [
             'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['AI decides (may end early)', 'Fixed turn order'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev can select a listener or end the exchange. System chooses a turn order once per conversation.',
+            'description' => 'The decision model can select a listener or end the exchange. System chooses a turn order once per conversation.',
         ],
         'conversations.group_size' => [
             'unit' => 'count',
@@ -1336,7 +1336,7 @@ final class ConfigManager
         self::TURN_CONNECTOR => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev connector for selecting a listener. Leave empty to use the Decisions connector.',
+            'description' => 'Decision connector for selecting a listener. Leave empty to use the Decisions connector.',
         ],
         self::RECHAT_STRICT_REPLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -1394,7 +1394,7 @@ final class ConfigManager
         self::EVENT_COMMENTS_RULES => [
             'type' => 'event_comment_rules', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
             'description' => 'The chance (percent) and cooldown (seconds) of each game event comment. When the chance hits, the decision '
-                . 'model (Jev) picks who says it, or nobody. An event left out uses its built-in values.',
+                . 'model picks who says it, or nobody. An event left out uses its built-in values.',
         ],
         self::EVENT_COMMENTS_NPC_COOLDOWN_SECONDS => [
             'unit' => 'seconds',
@@ -1456,7 +1456,7 @@ final class ConfigManager
         self::OGHMA_ROUTING_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses Decisions. Off (0) uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses Decisions. Off (0) uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
         ],
         self::OGHMA_FORCE_LOCATION => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
@@ -2222,7 +2222,7 @@ final class ConfigManager
         self::QUEST_ENGINE_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for the Quest Engine. Empty uses the Decisions connector. Off (0) asks no model. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Decision connector for the Quest Engine. Empty uses the Decisions connector. Off (0) asks no model. A saved chat connector is left as stored and is not asked.',
         ],
         self::QUEST_DIALOGUE_INTENT_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -4912,7 +4912,7 @@ final class ConfigManager
                 $connector = LlmConnector::findById($value);
                 throw new InvalidArgumentException($connector === null
                     ? 'The selected connector does not exist.'
-                    : 'Choose a Jev decision connector.');
+                    : 'Choose a decision connector.');
             }
         }
         if ($key === 'bard.singing_voice' && (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $value))) {
