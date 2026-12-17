@@ -10,8 +10,8 @@
  * one of the same key; a blank one, or none, shows the supplied text.
  *
  * For a key no catalog covers, CHIM supplies the text itself: the game's own
- * item text, or what the vision model saw in a picture of the item
- * (ItemVision). Those rows sit in the supplied layer under their own
+ * item text, and later what the vision model saw in a picture of the item,
+ * written in front of it (ItemVision). Those rows sit in the supplied layer under their own
  * catalog_version, so an author's text still wins and a catalog import that
  * covers the key replaces them.
  */

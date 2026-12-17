@@ -23,6 +23,7 @@ use Chim\Workers\NpcSchedule\NpcScheduleWorker;
 use Chim\Workers\PluginEvents\PluginEventsWorker;
 use Chim\Workers\GameplayOghma\GameplayOghmaWorker;
 use Chim\Workers\IndividualMemory\IndividualMemoryWorker;
+use Chim\Workers\ItemPictures\ItemPicturesWorker;
 use Chim\Workers\MemoryContext\MemoryContextWorker;
 use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
 use Chim\Workers\MemorySources\MemorySourcesWorker;
@@ -50,6 +51,7 @@ final class WorkerRegistry
         PluginEventsWorker::NAME => PluginEventsWorker::class,
         GameplayOghmaWorker::NAME => GameplayOghmaWorker::class,
         IndividualMemoryWorker::NAME => IndividualMemoryWorker::class,
+        ItemPicturesWorker::NAME => ItemPicturesWorker::class,
         MemoryContextWorker::NAME => MemoryContextWorker::class,
         MemoryEmbeddingWorker::NAME => MemoryEmbeddingWorker::class,
         MemorySourcesWorker::NAME => MemorySourcesWorker::class,
