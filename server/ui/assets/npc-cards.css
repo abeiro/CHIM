@@ -1405,17 +1405,10 @@
 .npc-tab-section-head.npc-sec-head h3 { margin:0; color:#ddb574; font-size:14.5px; font-weight:700; }
 .npc-sec-body { min-width:0; }
 .npc-sec-subhead { display:flex; align-items:center; gap:8px; margin:10px 0 2px; padding-top:10px; border-top:1px solid #343434; color:#aaa69e; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-.npc-sec-subhead .npc-scope { letter-spacing:0; text-transform:none; }
 @media (max-width: 760px) {
     .npc-sec-cols { grid-template-columns:minmax(0, 1fr); }
     .npc-save-state { display:none; }
 }
-/* Scope pills: when this section's changes are stored. */
-.npc-scope { display:inline-flex; align-items:center; height:20px; padding:0 8px; border:1px solid #4a4a4a; border-radius:999px; color:#aaa69e; font-size:11px; font-weight:600; line-height:1; white-space:nowrap; cursor:help; }
-.npc-scope-now { color:#d5a849; border-color:rgba(213, 168, 73, .42); }
-.npc-scope-game { color:#ee9a5e; border-color:rgba(242, 124, 17, .42); }
-.npc-scope-read { color:#8f9aa6; border-color:#3f4650; }
-.npc-scope:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 /* The ⓘ: the note it shows stays in place, visually hidden, as the control's description. */
 :is(.npc-editor-form, [data-npc-editor-extra]) button.npc-tip.npc-tip, button.npc-tip { display:inline-flex !important; flex:none; align-items:center; justify-content:center; width:16px !important; min-width:0 !important; height:16px !important; min-height:0 !important; margin:0 !important; padding:0 !important; border:1px solid #5e5e5e !important; border-radius:50% !important; background:none !important; box-shadow:none !important; color:#a9a49b !important; font:italic 700 10px/14px Georgia, serif !important; letter-spacing:0 !important; text-transform:none !important; cursor:help; }
 :is(.npc-editor-form, [data-npc-editor-extra]) button.npc-tip.npc-tip:is(:hover, :focus-visible), button.npc-tip:hover, button.npc-tip:focus-visible { border-color:#f27c11 !important; color:#ff9738 !important; }

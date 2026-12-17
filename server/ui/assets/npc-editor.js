@@ -3,14 +3,6 @@
     'use strict';
     // Donor tab order and icons, with Info last; the icon is decorative, so each tab is still named by its title alone.
     const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
-    // When each section's changes are stored: a pill beside every section title (npc-editor.js card layout). General,
-    // Roleplay and Info are the record form, which Save stores; the rest saves with its own buttons or acts at once.
-    const scopePills = {
-        save:['Saved with Save','Stored when you press Save at the top.'],
-        now:['Saves at once','Applies as soon as you change it. Save at the top does not store it.'],
-        game:['Acts in game','Acts in the loaded game straight away. Nothing waits for Save.'],
-        read:['Read-only','Shown for reference. Changes in play, not here.'],
-    };
     const general = new Set(['canonical_name','profile_id','lock_profile','npc_favorite','base','oghma_knowledge_tags','voiceid','voicefilter','dynamic_profile','individual_memory_enabled','prompt_head']);
     // HerikaServer's per-NPC Background Life Goals: one ordinary NPC field, read only by Background Life decisions,
     // so it sits in the Background Life tab and never joins the Roleplay Goals field.
@@ -6482,7 +6474,7 @@
                 tipBox.style.left = Math.max(8,Math.min(box.left+box.width/2-width/2,window.innerWidth-width-8))+'px';
                 tipBox.style.top = (box.bottom+8+height > window.innerHeight ? Math.max(8,box.top-8-height) : box.bottom+8)+'px';
             };
-            const tipAt = event => event.target.closest?.('.npc-tip, .npc-scope');
+            const tipAt = event => event.target.closest?.('.npc-tip');
             page.addEventListener('pointerover',event => {
                 const owner = tipAt(event);
                 if (owner) { if (owner !== tipOwner) showTip(owner); }
@@ -6510,17 +6502,15 @@
                 const ids = notes.map(note => note.id).join(' ');
                 return make('button',{type:'button',class:'npc-tip','aria-label':'About '+name,'aria-describedby':ids,'data-tip-from':ids},'i');
             };
-            const pill = kind => mode === 'view' || !scopePills[kind] ? null
-                : make('span',{class:'npc-scope npc-scope-'+kind,tabindex:'0',role:'note','data-tip':scopePills[kind][1],'aria-label':scopePills[kind].join('. ')},scopePills[kind][0]);
             // A new titled card; its body takes the routed rows.
             const card = (title,kind,...notes) => {
                 const id = nextId('title');
                 const heading = make('h3',{id,text:title});
-                const head = make('div',{class:'npc-tab-section-head npc-sec-head'},make('div',{class:'npc-sec-name'},heading,tipButton(title,...notes),pill(kind)));
+                const head = make('div',{class:'npc-tab-section-head npc-sec-head'},make('div',{class:'npc-sec-name'},heading,tipButton(title,...notes)));
                 const body = make('div',{class:'npc-sec-body'});
                 return {section:make('section',{class:'npc-tab-section npc-sec','aria-labelledby':id},head,body),body,head};
             };
-            // An existing section becomes a card: its title gets the pill, and its one-line description (with any further
+            // An existing section becomes a card: its one-line description (with any further
             // notes) moves behind an ⓘ.
             const adopt = (section,kind,{head = '.npc-tab-section-head',notes = []} = {}) => {
                 if (!section || section.classList.contains('npc-sec')) return section;
@@ -6533,7 +6523,7 @@
                 const name = heading.parentElement === top ? (() => { const wrap = make('div'); heading.before(wrap); wrap.append(heading); return wrap; })() : heading.parentElement;
                 name.classList.add('npc-sec-name');
                 const about = heading.nextElementSibling?.tagName === 'P' ? heading.nextElementSibling : null;
-                heading.after(...[tipButton(heading.textContent.trim(),about,...notes),pill(kind)].filter(Boolean));
+                heading.after(...[tipButton(heading.textContent.trim(),about,...notes)].filter(Boolean));
                 return section;
             };
             // A field label as one row: its name (with an ⓘ for the note) beside the control. The ⓘ sits inside the label,
@@ -6605,7 +6595,7 @@
                 if (actorStatus) actorRow.querySelector('.npc-row-name').append(tipButton('In-game actor',actorStatus));
                 // The three diary consents of the loaded game, under their own pill.
                 const scopeNote = panel.querySelector('[data-npc-diary-scope-note]');
-                const playthrough = make('div',{class:'npc-sec-subhead'},make('span',{text:'This playthrough'}),tipButton('This playthrough',scopeNote),pill('now'));
+                const playthrough = make('div',{class:'npc-sec-subhead'},make('span',{text:'This playthrough'}),tipButton('This playthrough',scopeNote));
                 const layout = make('div',{class:'npc-sec-layout'},columns([identity,voice,oghma],[memory,diary]),other.section);
                 const fold = advanced('Prompt head · Shared guidance · Context selections · Bard & singing · Profile options',columns([prompt,bard],[context,options]));
                 panel.append(layout,fold);
@@ -6885,7 +6875,7 @@
                         const hint = section.querySelector(':scope > .npc-plans-hint');
                         if (!title) continue;
                         const name = make('div',{class:'npc-sec-name'});
-                        title.before(name); name.append(title,...[tipButton(title.textContent.trim(),hint),pill('now')].filter(Boolean));
+                        title.before(name); name.append(title,...[tipButton(title.textContent.trim(),hint)].filter(Boolean));
                     }
                 };
                 if (group) {
@@ -6905,7 +6895,7 @@
                     if (title) {
                         title.classList.remove('visually-hidden');
                         const head = make('div',{class:'npc-tab-section-head npc-sec-head'},make('div',{class:'npc-sec-name'}));
-                        title.before(head); head.firstChild.append(title,...[pill('read')].filter(Boolean));
+                        title.before(head); head.firstChild.append(title);
                     }
                 };
                 if (group) {
