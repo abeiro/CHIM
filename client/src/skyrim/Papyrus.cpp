@@ -1637,6 +1637,11 @@ namespace chim {
         return true;
     }
 
+    nlohmann::json Papyrus::parsePapyrusJson(const std::string& argJson) {
+        auto parsed = nlohmann::json::parse(papyrusJson(argJson), nullptr, false);
+        return parsed.is_discarded() ? parsed : lowercaseKeys(std::move(parsed));
+    }
+
     bool Papyrus::requestTurn(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson, bool argInCombat) {
         // The turn's result goes to the mod event and, when the game ends it itself, to the server.
         PluginTurnOptions options;

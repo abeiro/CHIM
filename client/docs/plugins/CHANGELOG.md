@@ -3,6 +3,22 @@
 The plugin API version is chim's `PluginApi::VERSION`, which `plugin.json` `"api"` ranges match.
 From 2.0.0 the version changes once per planned release, never per change.
 
+## 2.1.0
+
+Game API 2, level 3. Additive: plugins made for 2.0 keep working.
+
+### Added
+
+- `content.asks`: questions a plugin ships without PHP, each a Markdown prompt with `{{name}}`
+  placeholders. A `talk` ask is answered by a chat connector (an `llm_connector` setting, or the
+  Global dialogue connector); a `decide` ask by CHIM's decision model, with a fallback. 12 asks a
+  minute per plugin.
+- Papyrus `CHIM_API.CallRoute` (answer: mod event `CHIM_RouteAnswered`) and `CHIM_API.Ask` (answer:
+  `CHIM_AskAnswered`). They share the C++ `callRoute` code and its 16-call limit.
+- C++ `ChimApiV2` fields: `findNearbyActor`, `clearActorStateForAll`, the Interact action functions,
+  the argument and setting readers, and `ask`.
+- Game route `POST /api/v1/plugins/ask`.
+
 ## 2.0.0
 
 The first release of plugin API 2, with game API 2 level 0. It replaces plugin API 1.x ("extensions",

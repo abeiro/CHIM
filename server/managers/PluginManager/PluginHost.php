@@ -589,6 +589,19 @@ final class PluginHost
     }
 
     /**
+     * Runs one "content.asks" question of an enabled plugin for the game (API 2.1), or returns null when the plugin is not
+     * enabled. Asks need no PHP, so the plugin is not registered for them; the answer is PluginAsks::answer()'s.
+     *
+     * @param array<string, mixed> $args
+     */
+    public function answerAsk(string $id, string $name, array $args): ?ApiResponse
+    {
+        $plugin = $this->registry->plugin($id);
+
+        return $plugin === null ? null : PluginAsks::answer($id, $plugin, $name, $args);
+    }
+
+    /**
      * Returns an enabled plugin's context for one of its PHP web pages (API 1.9), or null when it is not available.
      *
      * The plugin registers first, as it does before a route, so its classes autoload and its services exist. An

@@ -2,7 +2,8 @@
 // At kPostPostLoad chim.dll sends one SKSE message from sender "CHIM": type ChimApi::MESSAGE_INTERFACE with a pointer to
 // the ChimApiV2 table of CHIM_API.h, a byte copy of docs/plugins/CHIM_API.h. Each table entry checks and copies its
 // arguments and calls the same code as the matching CHIM_API native. This class also keeps the push listeners that hear
-// a plugin's mod events and its actions run in game.
+// a plugin's mod events and its actions run in game. CHIM_API.CallRoute and CHIM_API.Ask send through sendRoute and
+// sendAsk here too, so Papyrus and C++ share one implementation and one limit.
 
 #pragma once
 
@@ -11,11 +12,14 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
 
 namespace chim {
+    struct ApiResponse;
+
     // The one C++ interface table of chim.dll and its push listeners. Public methods are safe from any thread unless noted.
     class ChimCppApi {
     public:
@@ -27,6 +31,12 @@ namespace chim {
         static constexpr std::size_t MAX_ROUTE_BYTES = 64 * 1024;
         static constexpr std::size_t MAX_ROUTE_PATH_BYTES = 512;
         static constexpr auto ROUTE_PATH = "/api/v1/plugins/route";
+        // The longest args JSON of one ask (game API level 3); the server takes at most 2 KiB.
+        static constexpr std::size_t MAX_ASK_ARGS_BYTES = 2048;
+
+        // Hears a route call's or ask's answer once, on the game thread: the HTTP status, the route's status and its
+        // body as JSON text, as RouteCallback documents them.
+        using RouteDone = std::function<void(int argHttpStatus, int argRouteStatus, const std::string& argBodyJson)>;
 
         // Returns the shared instance. It lives for the whole process, so the table pointer handed out stays valid.
         static ChimCppApi& get();
@@ -39,6 +49,17 @@ namespace chim {
 
         // Game thread: calls every listener of argPluginId with one push. A listener that throws is logged and kept.
         void deliver(const std::string& argPluginId, ChimApi::PushKind argKind, const std::string& argName, const std::string& argJson);
+
+        // Any thread: checks and sends one route call of argPluginId (callRoute's rules). argCaller names the caller in
+        // log lines. False when refused, without argDone; otherwise argDone (may be empty) hears the answer once.
+        bool sendRoute(const std::string& argPluginId, const std::string& argMethod, const std::string& argPath, const std::string& argQueryJson,
+            const std::string& argBodyJson, RouteDone argDone, const char* argCaller);
+
+        // Any thread: checks and sends one "content.asks" question of argPluginId with argArgsJson (a JSON object, or ""
+        // for none) outside the ordered queue, on its own thread, since the server waits for a model. It counts against
+        // the same MAX_ROUTE_CALLS. False when refused, without argDone; otherwise argDone (may be empty) hears the answer.
+        bool sendAsk(const std::string& argPluginId, const std::string& argAskName, const std::string& argArgsJson, RouteDone argDone,
+            const char* argCaller);
 
     private:
         // One registered listener.
@@ -82,6 +103,26 @@ namespace chim {
         static bool isInputCaptured();
         static bool callRoute(const char* argPluginId, const char* argMethod, const char* argPath, const char* argQueryJson,
             const char* argBodyJson, ChimApi::RouteCallback argCallback, void* argContext);
+        static RE::Actor* findNearbyActor(const char* argName, float argRadius);
+        static bool clearActorStateForAll(const char* argKey);
+        static std::int32_t registerInteractAction(RE::TESForm* argHandler, const char* argActionId, const char* argDescription, std::int32_t argTargetFlags,
+            std::int32_t argItemRequirement, float argMinValue, float argMaxValue, bool argWholeNumber);
+        static bool unregisterInteractAction(RE::TESForm* argHandler, const char* argActionId);
+        static bool isInteractActionPending(RE::TESForm* argHandler, const char* argRequestId, std::int32_t argStep);
+        static bool completeInteractAction(RE::TESForm* argHandler, const char* argRequestId, std::int32_t argStep, const char* argStatus,
+            const char* argDetail);
+        static std::size_t argString(const char* argArgsJson, const char* argName, char* argBuffer, std::size_t argBufferSize);
+        static std::size_t settingString(const char* argArgsJson, const char* argName, const char* argDefault, char* argBuffer, std::size_t argBufferSize);
+        static std::int32_t settingInt(const char* argArgsJson, const char* argName, std::int32_t argDefault);
+        static float settingFloat(const char* argArgsJson, const char* argName, float argDefault);
+        static bool settingBool(const char* argArgsJson, const char* argName, bool argDefault);
+        static bool ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext);
+
+        // Takes one place among the route calls and asks waiting for the server; false when MAX_ROUTE_CALLS wait already.
+        bool reserveRoute();
+
+        // API worker or ask thread: gives the route place back, logs the answer and hands it to argDone on the game thread.
+        static void answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone);
 
         ChimApi::ChimApiV2         table{};
         bool                       announced = false;
@@ -91,7 +132,7 @@ namespace chim {
         std::uint64_t              nextHandle = 1;
         // Context events and turns queued for the game thread and not run yet.
         std::atomic<std::size_t>   queuedCalls{0};
-        // Route calls sent and not answered yet.
+        // Route calls and asks sent and not answered yet.
         std::atomic<std::size_t>   routeCalls{0};
     };
 }

@@ -382,8 +382,13 @@ are sent as they are.
 Routes use chim's local API, which has no authentication.
 
 Your own SKSE DLL calls its routes through CHIM's connection with `callRoute`
-([game-api.md](game-api.md#c-api)). Then `fromGame()` is true and `$route->game` holds the load's
-`playthrough_id` and `session_id`.
+([game-api.md](game-api.md#c-api)), and since plugin API 2.1 your Papyrus scripts with
+`CHIM_API.CallRoute` ([game-api.md](game-api.md#plugin-routes-and-asks)). Then `fromGame()` is true and
+`$route->game` holds the load's `playthrough_id` and `session_id`.
+
+A question that only needs a model's answer needs no route: declare it in `content.asks`
+([layout.md](layout.md#content)) and call `CHIM_API.Ask`. chim runs it with `llm()->chat()` (talk) or
+the decision model (decide), without loading any PHP of the plugin.
 
 ## Workers
 

@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -391,6 +393,10 @@ namespace chim {
         // The checks and game task of every requested plugin turn (Papyrus and C++). argOptions goes with the turn; true
         // means a result will be reported.
         static bool queuePluginTurn(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, PluginTurnOptions argOptions);
+
+        // JSON text written in Papyrus, parsed as SendContextEvent parses its payload: literals and object keys lowered,
+        // string values kept. Discarded when it is not JSON.
+        static nlohmann::json parsePapyrusJson(const std::string& argJson);
 
         // CHIM_API.SetMouthBusy(npc, busy): another mod says npc's mouth is in use
         // (or free again), so its AI lines wait for it (MouthBusy), and the server is told (NpcOverrides::reportActor),

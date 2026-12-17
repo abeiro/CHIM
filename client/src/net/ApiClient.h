@@ -177,6 +177,12 @@ namespace chim {
         ApiResponse postInteractPlan(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int INTERACT_PLAN_TIMEOUT_SECONDS = 60;
 
+        // Sends one plugin ask (POST /api/v1/plugins/ask, CHIM_API.Ask) outside the ordered queue, because the server
+        // waits for a model (a chat call is bounded at 120 s there). Blocks up to PLUGIN_ASK_TIMEOUT_SECONDS; call it
+        // from a worker thread. argStop cancels it as for postWav().
+        ApiResponse postPluginAsk(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int PLUGIN_ASK_TIMEOUT_SECONDS = 130;
+
         // Sends one chunk of a plugin file (PUT, application/octet-stream) outside the ordered queue, so
         // dialogue never waits behind an upload. Blocks up to PLUGIN_CHUNK_TIMEOUT_SECONDS; call it from a
         // worker thread. argStop cancels it as for postWav().

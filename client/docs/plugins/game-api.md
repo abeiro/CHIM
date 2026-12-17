@@ -1,6 +1,6 @@
 # Game API
 
-`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 2. A game half never
+`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 3. A game half never
 opens its own HTTP connection to the server; `chim.dll` does that.
 
 - **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
@@ -23,7 +23,7 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 | Function | Returns |
 |---|---|
 | `GetApiVersion()` | 2, or 0 when `chim.dll` is not loaded. Changes only when the API breaks. |
-| `GetApiLevel()` | 2 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
+| `GetApiLevel()` | 3 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
 
 ### Levels
 
@@ -32,9 +32,10 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 | 0 | The first release of game API 2. |
 | 1 | `FindNearbyActor`; `akTarget` of `OnChimAction` resolved from the action's `target` argument; `SetActorState` with `ttlSeconds` 0 (kept until cleared) and `ClearActorState` that always removes; the load hook `OnChimGameLoaded` from the manifest's `load_script`; `GetArgString`, `GetSettingString`, `GetSettingInt`, `GetSettingFloat` and `GetSettingBool`; the dev test input (`[Dev] TestInputFolder`). |
 | 2 | `ClearActorStateForAll`. |
+| 3 | `CallRoute` and `Ask` ([Plugin routes and asks](#plugin-routes-and-asks)); the C++ table gains `findNearbyActor`, `clearActorStateForAll`, the Interact action functions, the argument readers and `ask`. |
 
 A plugin that uses anything from level 1 sets `"requires": {"game_api_level": 1}`, or checks
-`GetApiLevel() >= 1` first. The same goes for level 2 with `2`.
+`GetApiLevel() >= 1` first. The same goes for levels 2 and 3.
 
 ## Value rules
 
@@ -267,6 +268,60 @@ Bool Function IsInputCaptured() Global Native
   matches.
 - `IsInputCaptured`: `True` while a CHIM window has the keyboard. A hotkey mod should not act then.
 
+## Plugin routes and asks
+
+Level 3. A Papyrus-only mod can reach its server half, or a model, without its own PHP.
+
+```papyrus
+Bool Function CallRoute(String pluginId, String method, String path, String queryJson, String bodyJson, String token) Global Native
+Bool Function Ask(String pluginId, String askName, String argsJson, String token) Global Native
+```
+
+Neither waits. `True` means the call was sent, and exactly one answer event follows with your
+`token`. `False` means it was refused (bad arguments, no game loaded, or 16 calls and asks already
+waiting); the reason is in the log.
+
+- **`CallRoute`** calls a route your server half registered (`path` is what follows
+  `/api/v1/plugin/<id>/`), like the C++ `callRoute`. The path is lowercased, because Papyrus may change
+  a string's case; send case-sensitive values in `bodyJson`. `queryJson` is a JSON object of strings or
+  `""`; `bodyJson` is any JSON value or `""`. JSON written in Papyrus has its literals and keys lowered,
+  as for `SendContextEvent`.
+  The answer is **`CHIM_RouteAnswered`**: `strArg` is `{"token", "plugin_id", "http_status",
+  "route_status", "body"}` and `numArg` the route's status. `body` is the route's answer as JSON text;
+  read it with `GetArgString(strArg, "body")`, then read its fields with `GetArgString` again. A body
+  that would make `strArg` larger than 4 KiB is cut and `"truncated": true` is added.
+  `http_status` 200 means the route ran; 404 the plugin is not enabled or has no such route; 0 no
+  answer came (no connection, or a new load began).
+- **`Ask`** asks one question your plugin declares in [`content.asks`](layout.md#content). `argsJson`
+  is a JSON object of at most 2 KiB whose values fill the prompt's `{{name}}` placeholders. A `talk`
+  ask answers a model's text; a `decide` ask answers one of its options, chosen by CHIM's decision
+  model, or its fallback when no decision model answers (`source` then says `fallback`).
+  The answer is **`CHIM_AskAnswered`**: `strArg` is `{"token", "plugin_id", "ask", "http_status",
+  "status", "kind", "choice", "source", "error", "text"}`, every field but the two statuses a string,
+  and `numArg` the status: 200 answered, 400 bad or missing args, 404 unknown ask or plugin not enabled,
+  429 over the plugin's 12 asks a minute, 503 the model failed (talk only), 0 no answer came. A long
+  `text` is cut to keep `strArg` within 4 KiB, with `"truncated": true`.
+
+```papyrus
+Event OnInit()
+    RegisterForModEvent("CHIM_AskAnswered", "OnAskAnswered")
+EndEvent
+
+Function BlessPlayer(Actor priest)
+    String args = "{\"priest\": \"" + priest.GetDisplayName() + "\"}"
+    CHIM_API.Ask("shrine-blessings", "worthy", args, "bless-1")
+EndFunction
+
+Event OnAskAnswered(String eventName, String strArg, Float numArg, Form sender)
+    If CHIM_API.GetArgString(strArg, "token") != "bless-1"
+        Return
+    EndIf
+    If numArg == 200 && CHIM_API.GetArgString(strArg, "choice") == "yes"
+        Debug.Notification("The shrine accepts you.")
+    EndIf
+EndEvent
+```
+
 ## Mod events
 
 Register with `RegisterForModEvent`. Registrations do not survive a load; register again in
@@ -279,6 +334,7 @@ unless stated.
 | `CHIM_PluginsReady` | After each sync, and after status changes the server pushes | `numArg` = enabled plugins |
 | `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal) | `strArg` = plugin id. Use it to clean up, such as removing your spells. |
 | `CHIM_PluginTurnResult` | A `RequestTurn` ended | [Above](#events-and-turns) |
+| `CHIM_RouteAnswered`, `CHIM_AskAnswered` | A `CallRoute` or `Ask` was answered (level 3) | [Above](#plugin-routes-and-asks) |
 | `CHIM_Plugin_<snake id>_<name>` | Your server half called `game()->sendModEvent()` | `strArg` = JSON object, `numArg` = number |
 | `CHIM_Confirmed` | The player answered `Confirm` | [Above](#player-confirmation) |
 | `CHIM_InteractActionsReady` | Once per load, when Interact actions may register | `numArg` = 2 |
@@ -347,6 +403,11 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 - `callRoute(pluginId, method, path, queryJson, bodyJson, callback, context)` calls your server
   half's route (`path` is what follows `/api/v1/plugin/<id>/`), at most 64 KiB and 16 calls waiting.
   The callback gets the HTTP status, the route's status and its JSON body.
+- Level 3 adds `findNearbyActor`, `clearActorStateForAll`, `registerInteractAction`,
+  `unregisterInteractAction`, `isInteractActionPending`, `completeInteractAction`, `argString`,
+  `settingString`, `settingInt`, `settingFloat`, `settingBool` and `ask`. `ask(pluginId, askName,
+  argsJson, callback, context)` answers through the same `RouteCallback` as `callRoute`. Read these
+  fields only when `size` covers them.
 - Threads: functions may be called from any thread unless the header says "game thread only".
   Callbacks run on the game thread; keep them short and do not throw. Strings passed to callbacks are
   valid only during the call.
@@ -381,7 +442,8 @@ CHIM and chim developers. Actors are `{"plugin": "<game file>", "refid": "<local
 | `POST /api/v1/plugins/turn-result` | A turn the game ended itself: `skipped` or `failed` with a reason |
 | `POST /api/v1/plugins/action-result` | `CompleteRequest`, a cancelled confirmation or an expired action, once per request |
 | `POST /api/v1/plugins/override`, `POST /api/v1/plugins/actor-state` | `BeginOverride`/`EndOverride`/`SetMouthBusy`; `SetActorState`/`ClearActorState` (`ttl_seconds` 0 with a `text` keeps the fact for the playthrough; an empty `text` removes it) |
-| `POST /api/v1/plugins/route` | `callRoute` |
+| `POST /api/v1/plugins/route` | `callRoute`, `CallRoute` |
+| `POST /api/v1/plugins/ask` | `ask`, `Ask`: `{plugin_id, ask, args}`, answered `{status, body}` like a route. Sent outside the ordered queue, since the server waits for the model. |
 
 **Status push:** a `plugins.status` notification on the game socket, with each changed plugin's
 `{state, code, version, source, reason, message}` and, when they changed, its settings without

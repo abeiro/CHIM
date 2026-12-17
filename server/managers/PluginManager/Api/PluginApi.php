@@ -14,8 +14,9 @@ namespace Chim\Managers\PluginManager\Api;
 
 final class PluginApi
 {
-    // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting.
-    public const VERSION = '2.0.0';
+    // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting. 2.1.0 adds "content.asks"
+    // and the game's Papyrus route calls (game API level 3).
+    public const VERSION = '2.1.0';
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
     public const CAPABILITIES = [
@@ -62,6 +63,7 @@ final class PluginApi
         'overrides',
         'actor_state',
         'game_route_bridge',
+        'content_asks',
         // Events.
         'event_types',
         'derived_event_switches',

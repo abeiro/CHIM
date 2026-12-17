@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Drivers\Stt\OpenMicRateLimit;
 use Chim\Managers\PluginManager\InvalidManifestException;
 use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Managers\PluginManager\PluginAsks;
 use PHPUnit\Framework\TestCase;
 
 final class ManifestReaderTest extends TestCase
@@ -98,6 +100,53 @@ final class ManifestReaderTest extends TestCase
         } finally {
             unlink($directory . '/plugin.json');
             rmdir($directory . '/src');
+            rmdir($directory);
+            rmdir(dirname($directory));
+        }
+    }
+
+    public function testAsksAreCheckedAndAnsweredWithoutAModelForBadCalls(): void
+    {
+        // Plugin API 2.1: content.asks needs no PHP; a broken ask refuses the manifest, and bad calls never reach a model.
+        $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/asker';
+        mkdir($directory . '/assets', 0777, true);
+        file_put_contents($directory . '/assets/worthy.md', "Is {{priest}} pleased?\n");
+        $manifest = ['id' => 'asker', 'name' => 'Asker', 'version' => '1.0.0', 'api' => '^2.1',
+            'settings' => ['model' => ['type' => 'llm_connector', 'default' => 0, 'label' => 'Model']],
+            'content' => ['asks' => 'assets/asks.json']];
+        file_put_contents($directory . '/plugin.json', json_encode($manifest));
+        $asks = ['asks' => [
+            ['name' => 'worthy', 'kind' => 'decide', 'prompt' => 'assets/worthy.md'],
+            ['name' => 'bless', 'kind' => 'talk', 'prompt' => 'assets/worthy.md', 'connector' => 'model', 'max_words' => 20],
+        ]];
+        file_put_contents($directory . '/assets/asks.json', json_encode($asks));
+
+        try {
+            $read = (new ManifestReader())->read($directory);
+            self::assertSame('assets/asks.json', $read->content['asks']);
+            $problems = [];
+            $checked = PluginAsks::read($directory . '/assets/asks.json', 'asks', $directory, $read->settings, $problems);
+            self::assertSame(['yes', 'no'], $checked['worthy']['options']);
+            self::assertSame('no', $checked['worthy']['fallback']);
+
+            $plugin = ['settings' => ['model' => 0], 'asks' => $checked];
+            $limit = new OpenMicRateLimit($directory . '/rate.json');
+            self::assertSame(404, PluginAsks::answer('asker', $plugin, 'missing', [], $limit)->status);
+            self::assertSame(['error' => 'missing_arg'], PluginAsks::answer('asker', $plugin, 'worthy', [], $limit)->body);
+            self::assertSame(['error' => 'bad_args'], PluginAsks::answer('asker', $plugin, 'worthy', ['priest' => ['x']], $limit)->body);
+
+            $asks['asks'][] = ['name' => 'worthy', 'kind' => 'talk', 'prompt' => 'assets/none.md', 'connector' => 'suffix'];
+            file_put_contents($directory . '/assets/asks.json', json_encode($asks));
+            try {
+                (new ManifestReader())->read($directory);
+                self::fail('A broken ask must refuse the manifest.');
+            } catch (InvalidManifestException $exception) {
+                self::assertStringContainsString('name worthy is listed twice', $exception->getMessage());
+            }
+        } finally {
+            array_map('unlink', glob($directory . '/assets/*') ?: []);
+            array_map('unlink', glob($directory . '/*.json') ?: []);
+            rmdir($directory . '/assets');
             rmdir($directory);
             rmdir(dirname($directory));
         }
