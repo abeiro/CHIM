@@ -1246,8 +1246,6 @@
     .npc-info-spells tbody .npc-info-spell-type::before { content:attr(data-label) ": "; color:#f27c11; font-weight:600; }
     .npc-info-spells tbody .npc-info-spell-id { grid-column:2; grid-row:1; }
 }
-[data-npc-editor-panel] .npc-info-live-refresh { margin:0 !important; padding:3px 10px !important; font-size:.8rem !important; }
-[data-npc-editor-panel] .npc-info-live-refresh[aria-disabled="true"] { opacity:.6 !important; cursor:progress !important; }
 @media (max-width: 850px) {
     .npc-info-pairs { grid-template-columns:minmax(0, 1fr); }
 }

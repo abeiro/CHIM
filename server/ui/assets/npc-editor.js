@@ -6036,7 +6036,7 @@
             // Only for a saved NPC on a page given the local active load (the page-local playthrough and load session that
             // Auto Diary Wait reads, WAIT_DIARY_CONTEXT): opening any of the three folds asks once, POST /npc-info with
             // X-Chim-Request npc-info and exactly {playthrough_id, session_id, character_id}. All three share that one answer;
-            // Read again in any of them asks once more for all. Only a 200 echoing the same playthrough, session and NPC with
+            // Only a 200 echoing the same playthrough, session and NPC with
             // stats {level?, scale?, health?, magicka?, stamina?} (conditions {current, maximum}) and skills [{name, base?,
             // current?}] counts. spells is optional: {complete, items [{name, plugin, base_id, casting, delivery}]}, and null
             // or absent means the game sent no spell list (an older game build), told apart from an empty or partial one.
@@ -6048,14 +6048,12 @@
                 const LIVE_WAIT_MS = 15000, LIVE_SKILLS_MAX = 32, LIVE_NAME_MAX = 64, LIVE_SPELLS_MAX = 128, LIVE_SPELL_NAME_MAX = 160;
                 const live = {};
                 for (const [key,label] of [['skills','Skills'],['stats','Character stats'],['spells','Spells']]) {
-                    const again = make('button',{type:'button',class:'secondary npc-info-live-refresh','data-npc-info-live-refresh':key,
-                        'aria-label':'Read '+label.toLowerCase()+' from the game again',text:'Read again',hidden:true});
                     const status = make('p',{class:'npc-info-live-status',role:'status','aria-live':'polite','data-npc-info-live-status':key});
                     const content = make('div',{class:'npc-info-live-body','data-npc-info-live-body':key});
                     const section = make('section',{class:'npc-info-live','data-npc-info-live':key,'data-state':liveOk ? 'idle' : 'off','aria-label':label+' in the game now'},
-                        make('div',{class:'npc-info-live-head'},make('span',{class:'npc-info-live-title',text:'In the game now'}),again),status,content);
+                        make('div',{class:'npc-info-live-head'},make('span',{class:'npc-info-live-title',text:'In the game now'})),status,content);
                     folds[key].details.append(section);
-                    live[key] = {section,status,content,again};
+                    live[key] = {section,status,content};
                 }
                 const each = action => { for (const part of Object.values(live)) action(part); };
                 if (!liveOk) {
@@ -6172,8 +6170,6 @@
                     const paint = (state,text) => each(part => {
                         part.section.dataset.state = state;
                         part.status.textContent = text;
-                        part.again.hidden = state === 'idle';
-                        if (state === 'loading') part.again.setAttribute('aria-disabled','true'); else part.again.removeAttribute('aria-disabled');
                     });
                     const refusal = status => status === 409 ? 'The loaded game changed since this page opened. Reload the page to read the new one.'
                         : status === 404 || status === 422 ? 'The game could not read this NPC now, for example because it is not loaded near the player.'
@@ -6209,7 +6205,6 @@
                         draw(); paint('unavailable',reading ? why+' The reading shown is from '+readAt+'.' : why);
                     };
                     each(part => {
-                        part.again.addEventListener('click',() => { if (!part.again.hasAttribute('aria-disabled')) load(); });
                         part.section.closest('details').addEventListener('toggle',event => {
                             if (event.currentTarget.open && generation === 0) load();
                         });
