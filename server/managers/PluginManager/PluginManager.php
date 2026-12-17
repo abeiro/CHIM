@@ -964,6 +964,8 @@ final class PluginManager implements PluginFailures
             'settings' => (object) $settings,
             'events' => $events[$id] ?? ['waiting' => 0, 'failed' => 0],
             'event_types' => array_keys($manifest?->eventTypes ?? []),
+            // The content kinds it ships ("lore", "bios", "world_rules", "actions"); Server Plugins lists them.
+            'content' => array_keys($manifest?->content ?? []),
             // The one page, which Open shows; its path is its URL in the web folder.
             'page' => $manifest?->page === null ? null : $manifest->page + ['path' => "plugin/{$id}/web/{$manifest->page['url']}"],
             'tables' => PluginData::prefixedTables(PluginApi::tablePrefix($id)),

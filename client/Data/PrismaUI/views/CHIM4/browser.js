@@ -11,13 +11,14 @@
     let opening = '0';
     let retired = true;
     let frame = null;
-    window.chim4BrowserVersion = 3;
-    // The only server pages this shell frames, by query under the server's /ui/ path, with their
-    // frame titles. The plugin builds the URL from the same fixed list; anything else is refused.
+    window.chim4BrowserVersion = 4;
+    // The only server pages this shell frames, by path and query under the server's /ui/ path, with
+    // their frame titles. The plugin builds the URL from the same fixed list; anything else is refused.
     const PAGES = {
         '': 'CHIM server home',
         '?section=roleplay&tab=backgroundlife': 'CHIM Background Life',
-        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history'
+        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history',
+        'configuration?tab=serverplugins': 'CHIM Server Plugins'
     };
 
     // Compare native decimal counters without rounding a 64-bit value through a JS number.
@@ -51,14 +52,17 @@
         close.focus();
         let url;
         try { url = new URL(state.url); } catch (_) { status.textContent = 'Server address is unavailable.'; return; }
+        // The part after the last /ui/ (path and query) names the page.
+        const at = url.pathname.lastIndexOf('/ui/');
+        const page = at < 0 ? null : url.pathname.slice(at + 4) + url.search;
         if (url.protocol !== 'http:' || url.username || url.password || url.hash ||
-            !url.pathname.endsWith('/ui/') || !Object.prototype.hasOwnProperty.call(PAGES, url.search)) {
+            page === null || !Object.prototype.hasOwnProperty.call(PAGES, page)) {
             status.textContent = 'Server address is unavailable.';
             return;
         }
         const current = opening;
         frame = document.createElement('iframe');
-        frame.title = PAGES[url.search];
+        frame.title = PAGES[page];
         frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {

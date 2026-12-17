@@ -169,6 +169,50 @@ ChimUi.page('plugins', ctx => {
         if (failed || waiting) html += '<small>' + (failed ? escape(failed) + ' failed event' + (failed === 1 ? '' : 's') : '') + (failed && waiting ? ' · ' : '') + (waiting ? escape(waiting) + ' waiting' : '') + '</small>';
         return html ? '<div class="plugin-notes">' + html + '</div>' : '';
     };
+    // "What it can do": plain labels built from the manifest lists the API returns. Informational only.
+    const abilities = item => {
+        const hooks = new Set(Array.isArray(item.hooks) ? item.hooks : []);
+        const content = new Set(Array.isArray(item.content) ? item.content : []);
+        const has = (...names) => names.some(name => hooks.has(name));
+        const shipped = [['lore','lore'],['bios','bios'],['world_rules','world rules']].filter(([kind]) => content.has(kind)).map(([,label]) => label);
+        return [
+            has('dialogue.request.received','dialogue.context.sections','dialogue.prompt.messages') && 'Changes prompts',
+            has('dialogue.response.schema') && 'Adds answer fields',
+            has('plugin.turn.requested','dialogue.unprompted.decide') && 'Makes NPCs speak',
+            has('tts.text') && 'Changes spoken text',
+            (item.provides?.actions?.length || content.has('actions')) && 'Adds actions',
+            (item.event_types?.length || item.provides?.context_event_types?.length) && 'Adds game events',
+            item.page && 'Adds a page',
+            item.provides?.workers?.length && 'Runs background workers',
+            item.tables?.length && 'Keeps its own tables',
+            shipped.length && 'Ships ' + shipped.join(', ')
+        ].filter(Boolean);
+    };
+    const abilitiesLine = item => {
+        const labels = abilities(item);
+        return labels.length ? '<div class="plugin-abilities"><span>What it can do:</span> ' + escape(labels.join(' · ')) + '</div>' : '';
+    };
+    // Plugins whose Settings section is open, so a re-read of the list opens them again.
+    const openSettings = new Set();
+    // A collapsed Settings section; plugin-settings.js fills it the first time it opens.
+    const settingsSection = item => item.settings && Object.keys(item.settings).length
+        ? '<details class="plugin-settings" data-settings-for="' + escape(item.id) + '"' + (openSettings.has(item.id) ? ' open' : '') + '><summary>Settings</summary>'
+            + '<div data-chim-settings-inline data-api-base="' + escape(ctx.url.root('/plugin/' + encodeURIComponent(item.id) + '/')) + '" aria-label="' + escape(item.name || item.id) + ' settings"></div></details>'
+        : '';
+    // Mounts the shared settings form once per render of a section, when it is open.
+    const mountSettings = section => {
+        const form = section.querySelector('[data-chim-settings-inline]');
+        if (!section.open || !form || form.dataset.mounted || !window.ChimPluginSettings) return;
+        form.dataset.mounted = '1';
+        window.ChimPluginSettings.mount(form);
+    };
+    list.addEventListener('toggle',event => {
+        const section = event.target;
+        if (!section.matches?.('details[data-settings-for]')) return;
+        if (section.open) openSettings.add(section.dataset.settingsFor);
+        else openSettings.delete(section.dataset.settingsFor);
+        mountSettings(section);
+    },true);
     // Donor Plugin Menu and Delete Plugin: Open (the plugin's own page), Download, Enable/Disable and Uninstall, so
     // Disable sits next to Uninstall. Updates come from the game mod sync, so none are offered here.
     const actions = item => {
@@ -269,11 +313,12 @@ ChimUi.page('plugins', ctx => {
             // A plugin the game found but could not install gets a card of its own, so its problem is visible.
             const notInstalled = [...problems.values()].filter(problem => !plugins.has(problem.id));
             const cards = data.plugins.map(item => card(item.image ? ctx.url.root('/plugins/' + encodeURIComponent(item.id) + '/image') : '',item.name || item.id,
-                    installedMeta(item),item.description || '',notes(item),actions(item),item.id))
+                    installedMeta(item),item.description || '',abilitiesLine(item) + notes(item) + settingsSection(item),actions(item),item.id))
                 .concat(notInstalled.map(problem => card('',problem.id,'Not installed' + (problem.version ? ' · ' + escape(problem.version) : ''),'',
                     '<div class="plugin-notes">' + problemNote(problem) + '</div>','')));
             list.innerHTML = cards.length ? grid('Installed server plugins',cards.join(''))
                 :'<p class="plugin-discovery-status">No plugins are installed yet. Launch Skyrim with a plugin\'s mod enabled and it installs automatically.</p>';
+            for (const section of list.querySelectorAll('details[data-settings-for][open]')) mountSettings(section);
             renderCatalog();
             syncControls();
             return {ok:true};

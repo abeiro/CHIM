@@ -8,6 +8,8 @@
  *                                       Utilities window opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
  *                                       home page opens in the player's web browser
+ *   {"action": "serverPlugins", "opening"}  the Server Plugins button: the menu closes and the
+ *                                       server's Server Plugins page opens in the in-game browser
  *   {"action": "customLocation", "opening"}  the Custom Location button: the menu closes and the
  *                                       Utilities window opens on its Custom location card alone
  *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
@@ -621,6 +623,8 @@
 
     // Server Home is a server page, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
+    // Server Plugins opens the server's plugins page in the in-game server browser.
+    document.getElementById('server-plugins-button').addEventListener('click', function () { handOver('serverPlugins'); });
     // Diaries and Background Life are CHIM's own pages, each handed over once per opening like the panels above.
     document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
     document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
