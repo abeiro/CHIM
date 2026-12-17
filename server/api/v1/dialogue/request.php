@@ -4073,6 +4073,11 @@ function sendAcceptedResponse(array $answer = ['type' => 'dialogue.accepted', 's
     header('Content-Length: ' . $size);
     ob_end_flush();
     flush();
+    // Under PHP-FPM, flush() alone keeps the 202 until the script ends, so a slow turn such as a bard song
+    // outlasts the game's 10 s read timeout. Lines still reach the game over the socket.
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    }
 }
 
 /**
@@ -5938,7 +5943,7 @@ function processDialogue(
         $hasNpcAudio = false;
         $pendingOrder = null;
         $orderAudio = null;
-        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
+        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null, bool $bardIntro = false) use (
             $groupOffer, &$hasNpcAudio, &$actionFeedback, &$pendingOrder, &$orderAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
@@ -6191,6 +6196,10 @@ function processDialogue(
             if ($songAudio === null && $presentation === null) {
                 // Keep the source text for playback receipts. Narration parts have their own subtitles.
                 $payload['result']['speech']['subtitle'] = DeliveryCues::display($spokenLine);
+            }
+            if ($bardIntro) {
+                // The performer's introduction belongs to the performance, which replaces the bard's vanilla scene.
+                $payload['result']['bard_performance'] = true;
             }
             if ($songAudio !== null) {
                 $payload['result']['bard_song'] = true;
@@ -7644,7 +7653,7 @@ function processDialogue(
                     continue;
                 }
                 $next = $index > 0 && $index + 1 !== $songIndex && isset($segments[$index + 1]) && $voicesAhead ? ['line' => $segments[$index + 1], 'data' => $replyData] : null;
-                $deliverLine($segment, $index, count($segments), $replyData, false, $next);
+                $deliverLine($segment, $index, count($segments), $replyData, false, $next, bardIntro: $songIndex !== null && $index < $songIndex);
             }
         }
         if (($replyData['action'] ?? null) === ReturnBackHomeAction::ACTION && $offersReturnBackHome && !$journalGrounded
