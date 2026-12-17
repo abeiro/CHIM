@@ -243,15 +243,30 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 | `combat_end` | `{}` | the player's fight ends |
 | `sees` | `{npc}` | that NPC gets a line of sight to the player |
 | `dialogue` | `{text}` | the player says or types a line containing the text (any case) |
+| `event` | `{type, where?, actor?}` | a context event of that type is recorded (a core type such as `location`, or a plugin's `plugin.<id>.<name>`); each `where` field of its payload equals the value (text in any case); `actor` must be among its characters |
+| `memory` | `{npc?}` | an NPC stores a new memory |
+| `diary` | `{npc?, source?}` | a diary entry is written; `npc: "player"` is the player's diary; `source` is `player`, `requested` or `wait` |
+| `relationship` | `{npc?, direction?}` | the game applies a change to how the NPC sees someone; `direction` `up` or `down` (affinity rose or fell) |
+| `script_finished` | `{script?, status?}` | a run of that saved script ends; `status` `completed`, `failed`, `cancelled` or `rewound` |
 
+- An argument can take a value of the event: `"{{field}}"` puts it in with its type, text around it is kept
+  (`"Hello {{npc}}"`). Values: `enter` place; `dialogue` text; `event` type and the payload's fields; `memory` npc,
+  type, text, source; `diary` npc, source, text; `relationship` npc, target, direction, before, after, change, type;
+  `script_finished` script, status, reason. An unknown field or `where` field is refused and the valid ones listed.
+- A `script_finished` trigger cannot watch its own script; without `script` it ignores its own script's end. Two
+  triggers that start each other still loop until a cooldown or the 5-script cap stops them, so give such a chain a
+  cooldown.
 - `once: true` fires one time; `cooldown_minutes` (game minutes) spaces firings out.
 - Each firing starts a normal script named `<saved name> t<trigger id start>`; follow it with `npc_script_status`.
 - A firing is skipped, never queued, when 5 scripts already run, when this trigger's last script still runs, in its
   cooldown, or when the arguments no longer fit the program. `npc_trigger_list` shows each trigger's last result.
 - `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
   already going when the trigger is added is not a start. After a load they arm again.
-- `enter` and `dialogue` only see events after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.
+- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.
 
 ```json
 {"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}
+{"event": "event", "filter": {"type": "plugin.shrines.prayed", "where": {"shrine": "Mara"}}, "script": "blessing", "cooldown_minutes": 60}
+{"event": "relationship", "filter": {"npc": "Lydia", "direction": "up"}, "script": "greeter", "args": {"who": "{{npc}}", "text": "I trust you more now."}}
+{"event": "script_finished", "filter": {"script": "patrol", "status": "completed"}, "script": "report back"}
 ```

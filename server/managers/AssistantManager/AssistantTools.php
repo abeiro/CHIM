@@ -169,8 +169,9 @@ final class AssistantTools
             'npc_trigger_add' => [
                 'description' => 'CHANGE: runs a saved NPC script when something happens in this save. Read npc_script_help topic triggers first.',
                 'args' => [
-                    'event' => 'enter, time, combat_start, combat_end, sees or dialogue', 'filter' => 'the event\'s filter, such as {place} or {hour}',
-                    'script' => 'saved script name', 'args' => 'parameter name => value', 'once' => 'optional true: fires one time only',
+                    'event' => 'enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary, relationship or script_finished',
+                    'filter' => 'the event\'s filter, such as {place}, {hour} or {type, where}',
+                    'script' => 'saved script name', 'args' => 'parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'optional true: fires one time only',
                     'cooldown_minutes' => 'optional game minutes between firings',
                 ],
             ],

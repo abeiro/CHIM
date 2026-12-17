@@ -71,6 +71,7 @@
 
 # Wake signals between the web server and the worker supervisor are runtime files.
 /cache/worker-wake/
+/cache/npc-triggers/
 
 # Soulgaze gallery pictures and videos (core_soulgaze_image) are the player's own and never leave this machine.
 /cache/soulgaze-gallery/

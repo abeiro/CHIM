@@ -8,10 +8,11 @@
  * assistant's npc_script_save (NpcScriptLibrary). Each script is stored in the library as "<plugin id>.<name>", owned
  * by the plugin, so it never meets a name the player or the assistant chose. "content.triggers" is
  * {"triggers": [{"script", "event", "filter", "args", "cooldown_minutes", "once"}, ...]} in the format of
- * npc_trigger_add (NpcScriptTriggers), naming scripts of the same plugin by their own name.
+ * npc_trigger_add (NpcScriptTriggers), naming scripts of the same plugin by their own name, also in a script_finished
+ * filter.
  *
- * Reading the manifest checks both files with the script and trigger checks themselves; NPC and place names are
- * checked only as names there, because they belong to a playthrough. A broken entry refuses the whole manifest.
+ * Reading the manifest checks both files with the script and trigger checks themselves; NPC, place and plugin event
+ * type names are checked only as names there, because they belong to a playthrough or another plugin. A broken entry refuses the whole manifest.
  *
  * sync() runs whenever the registry is rebuilt (an enable, a disable, an install) and when a save loads. It makes the
  * library match the enabled plugins, hides the scripts and triggers of a disabled plugin (they come back as they were
@@ -151,9 +152,19 @@ final class PluginScripts
                 $problems[] = "{$at}.cooldown_minutes must be a whole number of game minutes from 0 to 10080.";
                 continue;
             }
+            if ($event === 'script_finished' && isset($filter['script'])) {
+                // A plugin's chain names another script of the same plugin, by its own name.
+                $watched = is_string($filter['script']) ? ($byName[mb_strtolower(trim($filter['script']))] ?? null) : null;
+                if ($watched === null) {
+                    $problems[] = "{$at}.filter.script must name a script of this plugin's \"content.scripts\": " . implode(', ', array_column($scripts, 'name')) . '.';
+                    continue;
+                }
+                $filter['script'] = $watched['name'];
+            }
             try {
-                NpcScriptTriggers::filter($event, $filter, null, '');
-                (new NpcScriptValidator(null, ''))->normalize(NpcScriptLibrary::withArguments($script['params'], $script['program'], $args));
+                [, , $fields] = NpcScriptTriggers::filter($event, $filter, null, '', $script['name']);
+                (new NpcScriptValidator(null, ''))->normalize(NpcScriptLibrary::withArguments($script['params'], $script['program'],
+                    NpcScriptTriggers::checkedArgs($script['params'], $args, $fields)));
             } catch (InvalidArgumentException $error) {
                 $problems[] = "{$at}: {$error->getMessage()}";
                 continue;
@@ -311,8 +322,12 @@ final class PluginScripts
                 if (isset($held[$pluginId . "\0" . $trigger['key']])) {
                     continue;
                 }
+                $filter = $trigger['filter'];
+                if ($trigger['event'] === 'script_finished' && isset($filter['script'])) {
+                    $filter['script'] = self::scriptName((string) $pluginId, $filter['script']);
+                }
                 try {
-                    $triggers->addTo($playthrough, $trigger['event'], $trigger['filter'], self::scriptName((string) $pluginId, $trigger['script']), $trigger['args'],
+                    $triggers->addTo($playthrough, $trigger['event'], $filter, self::scriptName((string) $pluginId, $trigger['script']), $trigger['args'],
                         $trigger['once'], $trigger['cooldown_minutes'], ['id' => (string) $pluginId, 'key' => $trigger['key']]);
                 } catch (UniqueConstraintViolationException) {
                     // Added meanwhile by another sync.

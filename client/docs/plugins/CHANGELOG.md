@@ -46,6 +46,11 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
   are added to each playthrough when the plugin is enabled or a save loads, and count toward the trigger
   caps. The player can see and remove them; disabling the plugin hides them until it is enabled again.
   See [layout.md](layout.md). Capability `content_scripts`.
+- More trigger events, for `content.triggers` and the assistant's `npc_trigger_add` alike: `event`
+  (`{"type", "where", "actor"}`) fires on any context event type, core or `plugin.<id>.<name>`, with
+  payload field filters; `memory`, `diary`, `relationship` and `script_finished` fire on chim's own
+  happenings, so one script can start another when it ends. An argument can take a value of the
+  event with a `"{{field}}"` placeholder. Capability `trigger_events`.
 - `content.asks`: questions a plugin ships without PHP, each a Markdown prompt with `{{name}}`
   placeholders. A `talk` ask is answered by a chat connector (an `llm_connector` setting, or the
   Global dialogue connector); a `decide` ask by CHIM's decision model, with a fallback. 12 asks a
