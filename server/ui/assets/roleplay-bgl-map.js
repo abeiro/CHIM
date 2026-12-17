@@ -17,7 +17,7 @@
    the NPC is not on this map, and route the [[x, y], ...] line of a travel's navmesh route (or null): the part still
    ahead of the NPC is drawn as a dashed line behind its pin. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place'|'trip', ...} or null.
    setTrips(list) (optional; Home never calls it) draws scheduled trips in purple: {id, name, label, phase: 'upcoming'|'travel'|'activity',
-   from {x, y}|null, to {x, y}, at {x, y}|null (the NPC's pin, when it has one here), route [[x, y], ...]|null}. A trip under way is a
+   toId (the destination's location id), from {x, y}|null, to {x, y}, at {x, y}|null (the NPC's pin, when it has one here), route [[x, y], ...]|null}. A trip under way is a
    dashed line along its cached route (else straight from its last stop), a coming one a faint dotted line, and the destination a ring
    (filled while the NPC is there). focusTrip(id) centres its destination. */
 (() => {
@@ -234,6 +234,8 @@
         // The hold the player opened, named in the breadcrumb while the camera stays over it.
         let openedHold = null, openedTown = null;
         let npcs = [], trips = [], filter = 'all', selected = null, frame = 0;
+        // The places a trip ring is drawn round; their names move out past the ring.
+        let ringed = new Set();
         const hits = [];
         const activeView = () => view;
         const zoomLevel = () => view.s / fitScale;
@@ -751,7 +753,8 @@
                 drawIcon(ctx, sx, sy, size, p.kind, selected && selected.kind === 'place' && selected.id === p.id, p.map_icon);
                 taken.push(iconBox);
                 if (city || (townLike && z >= ZOOM.townNames) || z >= marks.placeNames) {
-                    placeLabel(p.name, sx + size + 5, sy, {font: font(city ? 13 : 11, city ? 600 : 500), colour: city || townLike ? '#f1c86d' : '#e2d8bf'});
+                    // A trip's destination ring is wider than the icon, so the name starts past the ring.
+                    placeLabel(p.name, sx + (ringed.has(p.id) ? TRIP_RING + 6 : size + 5), sy, {font: font(city ? 13 : 11, city ? 600 : 500), colour: city || townLike ? '#f1c86d' : '#e2d8bf'});
                 }
                 hits.push({kind: 'place', place: p, x: sx, y: sy, r: size + 3});
             }
@@ -791,7 +794,7 @@
                 hits.push({kind: 'building', place: b, x: sx, y: sy, r: 12});
             }
             drawn.sort((a, b) => b.isSelected - a.isSelected);
-            for (const {b, sx, sy, isSelected} of drawn) placeLabel(b.name, sx, sy + 20, {font: font(11, isSelected ? 700 : 500), align: 'center', colour: isSelected ? '#fff' : '#e8e4da'});
+            for (const {b, sx, sy, isSelected} of drawn) placeLabel(b.name, sx, sy + (ringed.has(b.id) ? TRIP_RING + 12 : 20), {font: font(11, isSelected ? 700 : 500), align: 'center', colour: isSelected ? '#fff' : '#e8e4da'});
         };
         const draw = () => {
             cancelAnimationFrame(frame);
@@ -1013,6 +1016,7 @@
             setNpcs(list) { npcs = Array.isArray(list) ? list : []; draw(); },
             setTrips(list) {
                 trips = Array.isArray(list) ? list : [];
+                ringed = new Set(trips.filter(t => t.to).map(t => t.toId));
                 legend.innerHTML = LEGEND + (trips.length ? '<span><span class="bgl-dot bgl-trip"></span>Scheduled trip</span>' : '');
                 draw();
             },
