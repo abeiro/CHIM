@@ -1,5 +1,8 @@
 """Build the CHIM installer with separate settings and theme choices."""
 
+import argparse
+import json
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -16,6 +19,30 @@ THEMES = {
     "Glass": ("Untarnished UI", "Four columns of icons over labels on a translucent charcoal panel."),
     "Gilded": ("Edge UI", "Three columns with diamond icons and fine gold rules."),
 }
+
+
+def check_release(core: Path, skqe_w: Path, data: Path) -> None:
+    """Refuse a package whose CHIM.esp or scripts skqe-w finds broken.
+
+    The plugin may have no error or warning. Script and other asset findings of tier 3
+    (serious) or 4 (critical) refuse it; tier 2 findings are listed and allowed.
+    """
+    plugin = subprocess.run([str(skqe_w), "check", str(core / "CHIM.esp"), "--data", str(data), "--validation", "warning",
+                             "--json"], capture_output=True, text=True, encoding="utf-8")
+    report = json.loads(plugin.stdout)
+    if plugin.returncode or report["findings"] or report["skipped"]:
+        raise SystemExit(f"skqe-w check refused CHIM.esp:\n{plugin.stdout}{plugin.stderr}")
+    print(f"skqe-w check: CHIM.esp, {report['records']} records, no findings")
+
+    assets = subprocess.run([str(skqe_w), "check-assets", str(core), "--data", str(data), "--tier", "2-4", "--strict",
+                             "--json"], capture_output=True, text=True, encoding="utf-8")
+    report = json.loads(assets.stdout)
+    serious = [finding for finding in report["findings"] if finding["tier"] >= 3]
+    for finding in report["findings"]:
+        print(f"skqe-w check-assets: tier {finding['tier']} {finding['id']} {finding['file']}: {finding['detail']}")
+    if assets.returncode or serious or report["errors"]:
+        raise SystemExit(f"skqe-w check-assets refused the package:\n{assets.stdout}{assets.stderr}")
+    print(f"skqe-w check-assets: {report['checked']['loose_files']} files, nothing serious")
 
 
 def package(core: Path, archive: Path, version: str) -> None:
@@ -99,4 +126,15 @@ def package(core: Path, archive: Path, version: str) -> None:
 
 
 if __name__ == "__main__":
-    package(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("core", type=Path)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("version")
+    parser.add_argument("--skqe-w", type=Path, help="skqe-w.exe; when given, the package is checked before it is written")
+    parser.add_argument("--data", type=Path, help="the Skyrim Data folder with CHIM.esp's masters, for --skqe-w")
+    args = parser.parse_args()
+    if args.skqe_w:
+        if not args.data:
+            sys.exit("--skqe-w needs --data")
+        check_release(args.core, args.skqe_w, args.data)
+    package(args.core, args.archive, args.version)
