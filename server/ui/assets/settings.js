@@ -1805,7 +1805,7 @@ window.ChimSettings = (() => {
     // rules, the open mic microphone and calibration the game sets, test-only modes and storage caps.
     const unlistedSettings = new Set(['ui.favorite_settings','dialogue.connector.rotate','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','assistant.enabled','assistant.in_game','assistant.name','assistant.connector_id','assistant.tts_connector_id','assistant.voice','assistant.brain','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','vision.background.interval_seconds']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
-    // Settings most players never change; Global shows them after Show advanced.
+    // Settings most players never change; Global shows them after the More settings button of their section.
     const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item']);
     for (const key of [
         'conversations.group_size',
@@ -2083,6 +2083,8 @@ window.ChimSettings = (() => {
             if (!button) return;
             const count = drafts.filter((draft) => draft.changed()).length;
             button.textContent = count ? `Save All (${count})` : 'Save All';
+            // An unsaved change in a closed More settings stays in view: its section opens.
+            for (const row of container.querySelectorAll('[data-more-unit]:not(.is-more-open) .setting-row.is-advanced.is-dirty')) openMore(row.closest('[data-more-unit]'),true);
             // Tells the Context tab's prompt preview that a draft changed or was saved.
             container.dispatchEvent(new CustomEvent('chim-settings-drafts'));
             for (const box of container.querySelectorAll('[data-jev-overrides]')) {
@@ -2442,16 +2444,40 @@ window.ChimSettings = (() => {
         // Brings a found row into view, opens a closed card around it, marks it briefly and focuses its control.
         // The mark is removed after a short time, also when reduced motion shows it without animation.
         let foundRow = null, foundTimer = 0;
-        const ADVANCED_KEY = 'chimSettingsShowAdvanced';
-        const setAdvanced = (on) => {
-            container.classList.toggle('show-advanced',on);
-            document.querySelector('[data-show-advanced]')?.setAttribute('aria-pressed',String(on));
+        // Advanced rows wait behind a More settings button at the end of their section (or card, where a category has no
+        // sections), so each part of a Global category opens on its own. Common lists starred rows and has no button.
+        const openMore = (unit, open) => {
+            unit.classList.toggle('is-more-open',open);
+            const button = unit.querySelector(':scope > [data-more-toggle]');
+            if (button) {
+                button.setAttribute('aria-expanded',String(open));
+                button.textContent = open ? 'Fewer settings' : `More settings (${button.dataset.count})`;
+            }
             paintJump();
-            try { window.localStorage.setItem(ADVANCED_KEY,on ? '1' : '0'); } catch { /* The choice then lasts for this page only. */ }
+        };
+        const paintMore = () => {
+            const stops = '.settings-section, section.settings-group, section.cx-list:not(.cx-guide)';
+            for (const panel of container.querySelectorAll('.settings-panel[data-category]')) {
+                if (panel.dataset.category === 'common') continue;
+                for (const unit of panel.querySelectorAll(stops)) {
+                    const count = unit.querySelectorAll('.setting-row.is-advanced').length;
+                    if (unit.parentElement.closest(stops) || !count) continue;
+                    unit.dataset.moreUnit = '';
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'settings-more';
+                    button.dataset.moreToggle = '';
+                    button.dataset.count = String(count);
+                    button.addEventListener('click',() => openMore(unit,!unit.classList.contains('is-more-open')));
+                    unit.append(button);
+                    openMore(unit,false);
+                }
+            }
         };
         const revealRow = (row, target) => {
-            // A found or linked advanced row is shown with the other advanced rows.
-            if (row.classList.contains('is-advanced') && !container.classList.contains('show-advanced')) setAdvanced(true);
+            // A found or linked advanced row opens the More settings of its section.
+            const moreUnit = row.classList.contains('is-advanced') ? row.closest('[data-more-unit]') : null;
+            if (moreUnit && !moreUnit.classList.contains('is-more-open')) openMore(moreUnit,true);
             const card = row.closest('details');
             if (card && !card.open) card.open = true;
             row.scrollIntoView({block:'center'});
@@ -3412,7 +3438,6 @@ window.ChimSettings = (() => {
                 if (rest.length) connectorsHtml += groupCards(withPairs(rest),(entry) => row(entry,'global-connectors'),'global-global-connectors','global-connectors');
             }
             toolbar.innerHTML = '<span class="settings-status" data-save-status role="status"></span>'
-                + '<button type="button" class="btn-secondary settings-advanced-toggle" data-show-advanced aria-pressed="false">Show advanced</button>'
                 + '<button type="button" class="btn-save-green" data-save-all>Save All</button>';
             // Before the settings migration an NPC without a profile still reads the legacy fallback profile first.
             const legacyId = routing?.legacy_fallback_profile_id ?? null;
@@ -3687,13 +3712,6 @@ window.ChimSettings = (() => {
         // Keep category keyboard navigation identical in both scopes.
         const bindCategoryTabs = (available) => {
             toolbar.querySelector('[data-save-all]')?.addEventListener('click',saveAll);
-            const advancedButton = toolbar.querySelector('[data-show-advanced]');
-            if (advancedButton) {
-                let remembered = false;
-                try { remembered = window.localStorage.getItem(ADVANCED_KEY) === '1'; } catch { remembered = false; }
-                setAdvanced(remembered);
-                advancedButton.addEventListener('click',() => setAdvanced(!container.classList.contains('show-advanced')));
-            }
             // Plain clicks switch global categories in place, keeping drafts in every category; modifier clicks stay native.
             if (page === 'globals') for (const link of sectionLinks) link.addEventListener('click', (event) => {
                 if (disposed || event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -3722,6 +3740,7 @@ window.ChimSettings = (() => {
             const linkedTab = container.contains(linked) && !linked.closest('[data-relocated]') ? linked.closest('.settings-panel[data-category]')?.dataset.category : null;
             const requestedTabs = page === 'globals' ? [questLink ? 'world' : null,linkedTab] : [query.get('profile_tab')];
             const initialTab = [...requestedTabs,query.get('settings_tab')].find((tab) => available.some(([key]) => key === tab));
+            if (page === 'globals') paintMore();
             activate(initialTab ?? available[0][0]);
             if (page !== 'globals') return;
             panelWatch?.disconnect();

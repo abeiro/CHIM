@@ -198,8 +198,8 @@ links work): **Models** (`global-connectors`), **Voice** (`voice`),
 holds where each setting goes (`placement`), its plain label (`labels`) and its
 plain description (`descriptionText`); the server keeps its fuller description
 for the API and the assistant. Settings most players never change are marked
-advanced (`advancedSettings`) and stay hidden on Global until **Show advanced**
-(remembered in this browser); a Search or row link to one shows them. Short
+advanced (`advancedSettings`) and stay hidden on Global behind the **More settings** button of their
+section; a Search or row link to one opens that section. Short
 related rows (event checklists, rumor tables) share a compact card
 (`compactGroups`). Settings edited elsewhere or not by players (the assistant
 bubble's, NPC-only Background Life rules, the open mic microphone and
@@ -706,7 +706,7 @@ Global rows with the same keys, defaults, Reset and revision-checked
 `PATCH /config/{key}`; Off and false are saved values. A value the protected
 NPC Defaults record still keeps for one of them is shown under its row, with
 Use Global and Copy to Global. **Clean up NPC emotes** is Global only and
-on by default. Turn on **Show advanced** under **Conversations** to see it in
+on by default. Open **More settings** in **How NPCs reply** under **Conversations** to see it in
 **Stage directions**. The card links the shared Inline narration instructions and, when the
 prompt catalog lists them, the Narrator voice and NPC voice prompts in Prompts
 Manager, and says which one the chosen mode uses; Prompts Manager links back
