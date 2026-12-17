@@ -127,15 +127,15 @@ your mod manager and delete the draft to switch to the mod's copy.
 
 ### NPC scripts and triggers
 
-Build and test an NPC script with the assistant first: it saves the script (`npc_script_save`) and
-adds its triggers (`npc_trigger_add`) in your save. Then ask "turn my tavern brawl and its trigger
+Build and test an NPC script with the assistant first: it saves the script (`npc_script save`) and
+adds its triggers (`npc_trigger add`) in your save. Then ask "turn my tavern brawl and its trigger
 into a plugin". The assistant creates a draft and calls `from-library`:
 
 - The scripts go to `assets/scripts.json` and the triggers to `assets/triggers.json`, in the
   [`content.scripts` and `content.triggers`](layout.md#content) formats. `plugin.json` names both.
 - A trigger's script, and the script a `script_finished` trigger watches, come along too. With
   `"include_dependencies": false` the copy is refused instead and names the missing script.
-- A trigger keeps only what `npc_trigger_add` takes: each save looks its NPCs and places up again.
+- A trigger keeps only what `npc_trigger add` takes: each save looks its NPCs and places up again.
 - Names stay the same. Once enabled, a script runs as `<plugin id>.<name>`.
 - Copying again replaces a script of the same name and skips a trigger the draft already holds.
 - Only the assistant's own scripts and triggers can go in, not another plugin's.

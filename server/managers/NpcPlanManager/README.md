@@ -19,14 +19,15 @@ follow them.
 
 ## Assistant tools
 
-Available on the web and in game (`AssistantTools`):
+Available on the web and in game (`AssistantTools`). `npc_plan`, `npc_script` and `npc_trigger` are one tool each
+with an `action` argument: `npc_plan create {npc, ...}` below means `npc_plan` with `action: "create"` and those arguments.
 
-- `npc_plan_create {npc, steps[], replace?}`: stores the plan and wakes the worker. Answers the plan id and one
+- `npc_plan create {npc, steps[], replace?}`: stores the plan and wakes the worker. Answers the plan id and one
   sentence per step. Refused when no game load is active, the NPC is unknown or ambiguous, is not exactly one
   placed actor, already has an active plan (unless `replace`), or a step is not valid. A player follower is
   refused by the game at the first moving step (`player_teammate`), which ends the plan.
-- `npc_plan_status {plan_id | npc}`: the plan's status and each step's state, attempt and reason.
-- `npc_plan_cancel {plan_id | npc}`: ends the plan and lets its current game task go (now when the game answers,
+- `npc_plan status {plan_id | npc}`: the plan's status and each step's state, attempt and reason.
+- `npc_plan cancel {plan_id | npc}`: ends the plan and lets its current game task go (now when the game answers,
   otherwise on the worker's next run).
 
 ## Steps
@@ -127,16 +128,16 @@ An NPC script is an open program the assistant writes: any Papyrus function, con
 with variables, if/else, loops, waiting for a condition and several NPCs acting in parallel. For example: two NPCs walk
 up to each other, start a brawl and stop when one is nearly beaten; a summoned guard walks to the player, speaks and
 vanishes; an NPC dances until the player walks up. The language, its limits and examples are in `script-help.md`,
-which the assistant reads through `npc_script_help`.
+which the assistant reads through `npc_script help`.
 
 ### Assistant tools
 
-- `npc_script_run {program, name?, actors?, cleanup?, replace?}`: checks the whole program, stores it and wakes the
+- `npc_script run {program, name?, actors?, cleanup?, replace?}`: checks the whole program, stores it and wakes the
   worker. Refusals name the node by its path (`program[2].then[0].args[1]: ...`).
-- `npc_script_status {script_id | name}`: status, each thread's place and wait, the variables and the script's log;
+- `npc_script status {script_id | name}`: status, each thread's place and wait, the variables and the script's log;
   with nothing, the playthrough's scripts.
-- `npc_script_cancel {script_id | name}`.
-- `npc_script_help {topic}`: `language`, `powers`, `papyrus` (about 25 common signatures), `examples`, `saved`, `triggers` or `share`.
+- `npc_script cancel {script_id | name}`.
+- `npc_script help {topic}`: `language`, `powers`, `papyrus` (about 25 common signatures), `examples`, `saved`, `triggers` or `share`.
 - Saved scripts and triggers: see below.
 - `papyrus_describe {script, function?}`: live signatures from the running game, mods' scripts included.
 
@@ -215,22 +216,22 @@ A saved script is a named program with typed parameters that runs again, with ot
 state, only the program, and the point is to reuse them across saves. Each run checks the program again against the
 playthrough it runs in.
 
-- `npc_script_save {name, description, params, program, replace?}`: `params` lists up to 10 `{name, type, default,
+- `npc_script save {name, description, params, program, replace?}`: `params` lists up to 10 `{name, type, default,
   description?}`; `type` is `string`, `int`, `float`, `bool`, `actor`, `form` or `place`. Saving needs a loaded game: the
   whole program is checked by `NpcScriptValidator` with the defaults put in. A name (1-40 characters, unique without
   case) is overwritten only with `replace`. Up to 200 saved scripts.
 - `{"param": "x"}` stands for an argument anywhere in the program. An `actor` or `form` argument goes in as its text under
   the keys `actor`, `target`, `actor_name`, `form` and `place`, and as `{actor: name}` or `{form: text}` elsewhere, so
   one parameter serves as a step's actor and as a Papyrus argument. Other types go in as they are.
-- `npc_script_run {use, args}` runs it in place of an inline `program`; missing arguments take their default, unknown or
+- `npc_script run {use, args}` runs it in place of an inline `program`; missing arguments take their default, unknown or
   mistyped ones are refused. The script is named after the saved one unless `name` is given.
-- `npc_script_list`, `npc_script_show {name}`, `npc_script_delete {name}` (deletes its triggers in every playthrough too).
+- `npc_script list`, `npc_script show {name}`, `npc_script delete {name}` (deletes its triggers in every playthrough too).
 
 ### Triggers
 
 A trigger runs a saved script with its arguments when something happens in one playthrough (`NpcScriptTriggers.php`,
-table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger_add {event,
-filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger_list`, `npc_trigger_remove {trigger_id}`. Adding one checks
+table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger add {event,
+filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger list`, `npc_trigger remove {trigger_id}`. Adding one checks
 the filter, and the saved script with these arguments, at once. Up to 20 active triggers per playthrough, of which at most 6 `combat_start`, `combat_end` or `sees` triggers: each holds one of the game's 16 condition watches, which scripts share.
 
 | Event | Filter | Seen from |
@@ -288,7 +289,7 @@ as names there (`NpcScriptValidator` and `NpcPlanValidator` take a null connecti
 trigger is added and each time a script runs.
 
 - Scripts are stored as `<plugin id>.<name>` with `plugin_id` set. The assistant lists and runs them, but
-  `npc_script_save` refuses names with a dot and `npc_script_delete` refuses a plugin's script. They do not count toward
+  `npc_script save` refuses names with a dot and `npc_script delete` refuses a plugin's script. They do not count toward
   the 200 saved scripts.
 - Triggers carry `plugin_id` and `plugin_key` (which file entry they came from). `PluginScripts::sync()` runs on every
   registry rebuild (enable, disable, install) and after a load: it adds each missing trigger to the active playthrough
@@ -296,7 +297,7 @@ trigger is added and each time a script runs.
   (`plugin_trigger_skipped`) and tried again next time.
 - A disabled plugin's scripts and triggers get `plugin_hidden`: left out of the lists, the worker pass and the caps, and
   restored as they were on enable. A plugin that no longer ships one deletes it. Uninstall with delete-data deletes them.
-- `npc_trigger_list` shows `plugin`. `npc_trigger_remove` on a plugin trigger sets status `off` instead of deleting it,
+- `npc_trigger list` shows `plugin`. `npc_trigger remove` on a plugin trigger sets status `off` instead of deleting it,
   so the next sync does not add it back.
 - The assistant turns its own saved scripts and triggers into a plugin draft with `POST
   /api/v1/plugins/drafts/<id>/from-library` (`PluginDrafts::fromLibrary()`): scripts as stored, triggers by id from the
@@ -322,7 +323,7 @@ player what the assistant and plugins set up in the active playthrough, in plain
 - **Triggers**: every trigger (`NpcScriptTriggers::overview`) as a sentence ("When you enter The Bannered Mare → Tavern
   toast runs (Hulda)"). `automations.js` words every event type; an unknown one shows its name and filter values. The
   on/off switch uses `NpcScriptTriggers::switchTo`: off keeps the row, of the assistant or a plugin; on starts it again
-  from now within the caps. Remove (assistant triggers only, after a confirmation) is `npc_trigger_remove`.
+  from now within the caps. Remove (assistant triggers only, after a confirmation) is `npc_trigger remove`.
 - **Saved scripts**: `NpcScriptLibrary::list` as cards. View steps shows the program as sentences, with the raw JSON
   on request. Delete is offered for the assistant's own, after a confirmation.
 

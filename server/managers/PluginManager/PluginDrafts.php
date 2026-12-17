@@ -173,7 +173,7 @@ final class PluginDrafts
         $scripts ??= [];
         $triggers ??= [];
         if (!is_array($scripts) || !array_is_list($scripts) || !is_array($triggers) || !array_is_list($triggers) || $scripts === [] && $triggers === []) {
-            throw new InvalidArgumentException('Send {"scripts": [saved script names], "triggers": [trigger ids]} with at least one of them (npc_script_list and npc_trigger_list list them).');
+            throw new InvalidArgumentException('Send {"scripts": [saved script names], "triggers": [trigger ids]} with at least one of them (npc_script list and npc_trigger list list them).');
         }
         Database::boot();
         $connection = Database::getEntityManager()->getConnection();
@@ -203,13 +203,13 @@ final class PluginDrafts
                     [strtolower(trim($triggerId)), $playthrough]
                 ) : false;
                 if ($row === false) {
-                    throw new InvalidArgumentException('triggers: ' . json_encode($triggerId) . ' is not a trigger of this playthrough; npc_trigger_list lists them.');
+                    throw new InvalidArgumentException('triggers: ' . json_encode($triggerId) . ' is not a trigger of this playthrough; npc_trigger list lists them.');
                 }
                 if ($row['plugin_id'] !== null) {
                     throw new InvalidArgumentException("Trigger {$triggerId} comes with the plugin {$row['plugin_id']}; only the assistant's own triggers can go into a draft.");
                 }
                 // The stored filter holds what adding resolved (a place's id, an NPC's character id, a game condition);
-                // the plugin ships only what npc_trigger_add takes, and each playthrough resolves it again.
+                // the plugin ships only what npc_trigger add takes, and each playthrough resolves it again.
                 $filter = array_diff_key(json_decode((string) $row['filter'], true) ?: [], array_flip(['condition', 'location_id', 'character_id']));
                 $needed = [(string) $row['name']];
                 if ($row['event'] === 'script_finished' && isset($filter['script'])) {
@@ -268,7 +268,7 @@ final class PluginDrafts
     /**
      * Saves the scripts of the draft's "content.scripts" file (all, or those named) as the assistant's own saved
      * scripts, under the same names, so it can change them and copy them back with fromLibrary(). Triggers stay in the
-     * draft; npc_trigger_add adds the assistant's own.
+     * draft; npc_trigger add adds the assistant's own.
      *
      * @return array{saved: list<array{name: string, params: list<string>, replaced: bool}>}
      * @throws InvalidArgumentException When the draft has no scripts file, a name is unknown, or a save refuses (a name taken without replace).

@@ -155,7 +155,7 @@
             bubble.setAttribute('aria-label', 'Open ' + (status.name || 'the distro assistant'));
             bubble.title = status.name || 'Assistant';
             if (navLabel) { navLabel.textContent = status.name || 'Assistant'; }
-            setChip(status.state);
+            setChip(status.state, status.reason);
             return status;
         }).catch(function (error) {
             if (error.status === 403) {
@@ -168,11 +168,11 @@
         });
     }
 
-    function setChip(key) {
+    function setChip(key, reason) {
         var info = CHIPS[key] || CHIPS.offline;
         chip.textContent = info[0];
         chip.className = 'da-chip ' + info[1];
-        chip.title = info[2];
+        chip.title = reason ? reason + ' ' + info[2] : info[2];
     }
 
     // ---- open/close --------------------------------------------------------------------------------------

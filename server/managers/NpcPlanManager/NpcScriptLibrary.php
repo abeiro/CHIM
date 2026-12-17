@@ -2,7 +2,7 @@
 
 /**
  * Saved NPC scripts: a named program with typed parameters that the assistant can run again, with other arguments, in
- * any playthrough (npc_script_save, npc_script_list, npc_script_show, npc_script_delete, npc_script_run with use).
+ * any playthrough (npc_script save, npc_script list, npc_script show, npc_script delete, npc_script run with use).
  *
  * The program is kept as the assistant wrote it. {param: "name"} stands for an argument anywhere in it. Parameters
  * have a type (string, int, float, bool, actor, form, place) and a default. An actor or form parameter goes in as its
@@ -73,7 +73,7 @@ final class NpcScriptLibrary
             );
         } else {
             if ((int) $this->connection->fetchOne('SELECT count(*) FROM core_npc_script_def WHERE plugin_id IS NULL') >= self::MAX_DEFS) {
-                throw new InvalidArgumentException('Already ' . self::MAX_DEFS . ' saved scripts. Delete one first (npc_script_list lists them).');
+                throw new InvalidArgumentException('Already ' . self::MAX_DEFS . ' saved scripts. Delete one first (npc_script list lists them).');
             }
             $this->connection->executeStatement(
                 'INSERT INTO core_npc_script_def (def_id, name, description, params, program) VALUES (gen_random_uuid(), ?, ?, ?, ?)',
@@ -142,7 +142,7 @@ final class NpcScriptLibrary
             . 'WHERE lower(name) = lower(?) AND NOT plugin_hidden',
             [self::name($name)]);
         if ($row === false) {
-            throw new InvalidArgumentException('No saved script has that name; npc_script_list lists them.');
+            throw new InvalidArgumentException('No saved script has that name; npc_script list lists them.');
         }
 
         return [
@@ -164,7 +164,7 @@ final class NpcScriptLibrary
     {
         $script = $this->show($name);
         if ($script['plugin'] !== null) {
-            throw new InvalidArgumentException("{$script['name']} comes with the plugin {$script['plugin']}. Disable the plugin to take it away, or remove its triggers with npc_trigger_remove.");
+            throw new InvalidArgumentException("{$script['name']} comes with the plugin {$script['plugin']}. Disable the plugin to take it away, or remove its triggers with npc_trigger remove.");
         }
         $removed = $this->connection->transactional(function () use ($script): array {
             $removed = $this->connection->fetchAllAssociative('DELETE FROM core_npc_script_trigger WHERE def_id = ? RETURNING playthrough_id, state', [$script['def_id']]);
@@ -172,7 +172,7 @@ final class NpcScriptLibrary
 
             return $removed;
         });
-        // The removed triggers' condition watches are let go in the game, as npc_trigger_remove does.
+        // The removed triggers' condition watches are let go in the game, as npc_trigger remove does.
         $triggers = new NpcScriptTriggers($this->connection, GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php'));
         foreach ($removed as $trigger) {
             $triggers->releaseWatch(json_decode((string) $trigger['state'], true) + ['playthrough_id' => (string) $trigger['playthrough_id']]);
@@ -184,7 +184,7 @@ final class NpcScriptLibrary
 
     /**
      * A saved script's program with $args put in for its parameters (defaults for those left out), ready for
-     * npc_script_run, and the script's name as a run's name: a plugin script's "<plugin id>." becomes "<plugin id> ",
+     * npc_script run, and the script's name as a run's name: a plugin script's "<plugin id>." becomes "<plugin id> ",
      * because a running script's name takes no dot.
      *
      * @return array{name: string, program: list<mixed>}
