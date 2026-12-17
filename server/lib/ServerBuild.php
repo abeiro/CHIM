@@ -334,7 +334,7 @@ final class ServerBuild
                     'assistant_progress' => true,
                     // An action added after F39 is advertised from its ActionDefinitions entry. Keys above win.
                 ] + ActionDefinitions::capabilities(),
-                // The assistant's switches and display name, from a small cache file so health opens no database.
+                // The assistant's fixed switches and display name; health opens no database.
                 'assistant' => AssistantSettings::publicPart(),
             ],
         ];

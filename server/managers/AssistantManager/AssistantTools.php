@@ -84,7 +84,7 @@ final class AssistantTools
             'service_status' => ['description' => 'Live state of one service (process, ports).', 'args' => ['service' => 'service id from service_list']],
             'distro_logs' => ['description' => 'Recent lines of a server, apache or postgres log, optionally filtered.', 'args' => ['source' => 'server id, apache or postgres', 'lines' => '1-200, default 60', 'query' => 'optional plain text filter']],
             'operation_targets' => ['description' => 'Services and components service_operation can restart, start or stop.', 'args' => []],
-            'chim_settings' => ['description' => 'Every CHIM 4 setting with its key, type and current value, plus the assistant settings.', 'args' => ['query' => 'optional text the key must contain, such as "tts" or "llm.background"; also adds descriptions']],
+            'chim_settings' => ['description' => 'Every CHIM 4 setting with its key, type and current value.', 'args' => ['query' => 'optional text the key must contain, such as "tts" or "llm.background"; also adds descriptions']],
             'chim_connectors' => ['description' => 'Saved connectors of one kind with id, label, driver, model, endpoint and API badge id (the keys are in core_api_badge).', 'args' => ['kind' => 'llm, tts or stt']],
             'chim_server' => ['description' => 'CHIM 4 server version and protocol.', 'args' => []],
             'server_logs' => ['description' => 'CHIM 4 server log tools: overview, read_log {log, lines, query}, trace_id {id}, recent_llm_requests, llm_request {id}.', 'args' => ['tool' => 'one of overview, read_log, trace_id, recent_llm_requests, llm_request', 'args' => 'object of that tool\'s arguments']],
@@ -164,8 +164,8 @@ final class AssistantTools
     /**
      * Runs one tool call of a turn within the per-answer limits and records its step in the transcript.
      *
-     * One answer collects at most one game action and MAX_CONSOLE_COMMANDS console commands. Shared by the local
-     * loop (AssistantService) and DwemerDistro's tool callbacks (AssistantRelay), which keep $collected per turn.
+     * One answer collects at most one game action and MAX_CONSOLE_COMMANDS console commands. DwemerDistro's tool
+     * callbacks (AssistantRelay) keep $collected per turn.
      *
      * @param array<mixed> $args
      * @param array{surface: string, game_actions?: bool, console?: bool} $context
@@ -392,7 +392,6 @@ final class AssistantTools
 
         return ['summary' => 'CHIM 4 settings' . ($query === '' ? '' : " matching {$query}"), 'text' => self::forModel([
             'settings' => $rows,
-            'assistant' => AssistantSettings::all() + ['effective_connector' => AssistantSettings::connector()],
             'note' => 'Connector values are connector ids (chim_connectors). Narrow with query when the list is clipped.',
         ])];
     }
@@ -536,9 +535,6 @@ final class AssistantTools
         $previous = $config->get($key);
         // A null value removes the stored value so the default applies again.
         $stored = $config->set($key, $args['value'], null, $args['value'] !== null);
-        if (str_starts_with($key, 'assistant.')) {
-            AssistantSettings::publish(AssistantSettings::all());
-        }
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'set_setting', 'target' => $key, 'outcome' => 'saved']);
 
         return ['summary' => "Set {$key}", 'text' => self::forModel(['key' => $key, 'previous' => $previous, 'stored' => $stored, 'effective' => $config->get($key)])];
@@ -572,7 +568,7 @@ final class AssistantTools
             throw new InvalidArgumentException("chim_api path must be a real route after /api/v1/ with ids filled in (no {placeholders} or spaces), such as edit/npc/7; got {$sent}.");
         }
         if (str_starts_with($path, 'assistant')) {
-            throw new InvalidArgumentException('The assistant routes cannot be called from inside an assistant turn; use set_setting for assistant.* settings.');
+            throw new InvalidArgumentException('The assistant routes cannot be called from inside an assistant turn.');
         }
         $body = $args['body'] ?? null;
         if ($body !== null && !is_array($body)) {
@@ -1008,7 +1004,7 @@ final class AssistantTools
 {$map}
 Server status and migrations: /chim/?status
 DwemerDistro launcher (Windows): starts, stops and updates the distro and its services; LOGS > Generate Distro Debugging Logs for support.
-The assistant button at the right end of the top bar opens this chat; it has its own settings (name, model, in-game voice).
+The assistant button at the right end of the top bar opens this chat.
 
 How to do anything a page can do:
 1. Find the page above. Its tab key (tab=narration) names its template (ui/templates/<name>.twig) and script (ui/assets/<name>.js); chim_source search finds both.

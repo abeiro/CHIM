@@ -1,17 +1,16 @@
 <?php
 
 /**
- * Serves the distro assistant web widget: /api/v1/assistant/{status,settings,conversations,turns,audit}.
+ * Serves the distro assistant web widget: /api/v1/assistant/{status,conversations,turns,audit}.
  *
  * Answered before the plugin host is built, so no plugin sees questions or answers.
  * Every method is open to any browser that reaches the server (LocalAccess);
  * every POST also needs SameOriginRequest with X-Chim-Request: assistant and a JSON body of at most
  * MAX_BODY bytes, all checked before the database opens. A turn answers 202 at once; the DwemerDistro assistant
- * (AssistantRelay, through the assistant worker) or the local loop (after the response) finishes it, changes
- * included (they run without approval); the widget polls. Errors are fixed codes; bodies are never logged.
+ * (AssistantRelay, through the assistant worker) finishes it, changes included (they run without approval); the
+ * widget polls. The assistant has no settings. Errors are fixed codes; bodies are never logged.
  *
- *   GET  status                               enabled, name, brain, model, distro reach
- *   POST settings {fields}                    save assistant settings (enabled, in_game, name, connector_id, tts_connector_id, voice, brain)
+ *   GET  status                               name, state (ready, read_only, limited or no_distro)
  *   GET  conversations | POST conversations   list | create a web conversation
  *   GET  conversations/{id}?after=N           messages after N and the open turn
  *   POST conversations/{id}/messages {text, page?}   start a turn (202 {turn_id})
@@ -23,8 +22,6 @@ declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\AssistantStore;
-use Chim\Core\Entities\System\LlmConnector;
-use Chim\Core\Entities\System\TtsConnector;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
@@ -83,13 +80,12 @@ function handleAssistantWeb(string $method, string $route): void
         $resource = $parts[0] ?? '';
         $id = $parts[1] ?? null;
         $action = $parts[2] ?? null;
-        if (count($parts) > 3 || ($id !== null && $resource !== 'settings' && preg_match(ASSISTANT_UUID, $id) !== 1)) {
+        if (count($parts) > 3 || ($id !== null && preg_match(ASSISTANT_UUID, $id) !== 1)) {
             sendJsonResponse(404, ['error' => 'not_found']);
             return;
         }
         match (true) {
             $resource === 'status' && $method === 'GET' && $id === null => assistantStatus(),
-            $resource === 'settings' && $method === 'POST' && $id === null => assistantSaveSettings($body),
             $resource === 'conversations' && $id === null && $method === 'GET' => sendJsonResponse(200, ['conversations' => AssistantStore::conversations('web')]),
             $resource === 'conversations' && $id === null && $method === 'POST' => sendJsonResponse(201, ['conversation' => AssistantStore::startConversation('web', null)]),
             $resource === 'conversations' && $action === null && $method === 'GET' => assistantConversation($id),
@@ -111,58 +107,22 @@ function handleAssistantWeb(string $method, string $route): void
 }
 
 /**
- * Answers the widget status: switches, model and distro reach.
+ * Answers the widget status: the fixed name and whether the DwemerDistro assistant and distro tools are reachable.
  */
 function assistantStatus(): void
 {
-    $settings = AssistantSettings::all();
-    $connector = AssistantSettings::connector();
     $operations = CoreOperations::available();
     $capabilities = $operations ? CoreOperations::capabilities() : null;
-    // The DwemerDistro assistant needs a Core that takes CHIM 4's tools (its capabilities list them).
-    $brain = $settings['brain'] === 'distro' ? (is_array($capabilities['tools'] ?? null) ? 'ready' : 'unavailable') : 'local';
     sendJsonResponse(200, [
-        'enabled' => $settings['enabled'],
-        'name' => $settings['name'],
-        'settings' => $settings,
-        'connector' => $connector,
-        'brain' => [
-            'state' => $brain,
-            'engine' => is_string($capabilities['engine'] ?? null) ? $capabilities['engine'] : null,
-            'callback' => ($capabilities['tools']['callback'] ?? false) === true,
-        ],
-        'distro' => [
-            'cli' => DistroCli::available(),
-            'operations' => $operations,
-            'reason' => $operations ? null : CoreOperations::unavailableReason(),
-        ],
-        'choices' => [
-            'llm' => array_map(static fn (LlmConnector $c): array => ['id' => $c->getId(), 'label' => (string) ($c->getLabel() ?? ('#' . $c->getId()))], LlmConnector::listAll()),
-            'tts' => array_map(static fn (TtsConnector $c): array => ['id' => $c->getId(), 'label' => (string) ($c->getLabel() ?? ('#' . $c->getId()))], TtsConnector::listAll()),
-        ],
+        'name' => AssistantSettings::DEFAULT_NAME,
         'state' => match (true) {
-            !$settings['enabled'] => 'disabled',
-            $brain === 'unavailable' => 'no_distro',
-            $brain === 'local' && $connector === null => 'no_model',
+            // The DwemerDistro assistant needs a Core that takes CHIM 4's tools (its capabilities list them).
+            !is_array($capabilities['tools'] ?? null) => 'no_distro',
             !DistroCli::available() => 'limited',
             !$operations => 'read_only',
             default => 'ready',
         },
     ]);
-}
-
-/**
- * Saves assistant settings from the panel.
- *
- * @param array<mixed> $body
- */
-function assistantSaveSettings(array $body): void
-{
-    $allowed = ['enabled', 'in_game', 'name', 'connector_id', 'tts_connector_id', 'voice', 'brain'];
-    if ($body === [] || array_diff(array_keys($body), $allowed) !== []) {
-        throw new InvalidArgumentException('invalid');
-    }
-    sendJsonResponse(200, ['settings' => AssistantSettings::save($body)]);
 }
 
 /**
@@ -202,7 +162,7 @@ function assistantOpenTurn(string $conversationId): ?array
 }
 
 /**
- * Starts a turn and answers 202 before the model runs.
+ * Starts a turn for the DwemerDistro assistant and answers 202.
  *
  * @param array<mixed> $body
  */
@@ -222,39 +182,9 @@ function assistantSend(string $conversationId, array $body): void
         throw new InvalidArgumentException('invalid');
     }
     $turnId = AssistantRunner::accept($conversationId, 'web', $body['text'], 'web');
-    if (AssistantRelay::enabled()) {
-        // The DwemerDistro assistant answers; the assistant worker submits the turn and stores the answer.
-        AssistantRelay::queue($turnId, AssistantRunner::cleanText($body['text']), ['surface' => 'web', 'page' => $page]);
-        sendJsonResponse(202, ['turn_id' => $turnId]);
-        return;
-    }
-    assistantRespondEarly(202, ['turn_id' => $turnId]);
-    // execute() never throws; the answer is already sent either way.
-    AssistantRunner::execute($turnId, ['surface' => 'web', 'page' => $page]);
-}
-
-/**
- * Sends the JSON answer and closes the connection, so slow work continues after it.
- *
- * @param array<string, mixed> $payload
- */
-function assistantRespondEarly(int $status, array $payload): void
-{
-    $json = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-    if (ob_get_level() > 0) {
-        ob_end_clean();
-    }
-    header('Connection: close');
-    header('Content-Length: ' . strlen($json));
-    header('Content-Type: application/json; charset=utf-8');
-    http_response_code($status);
-    ignore_user_abort(true);
-    echo $json;
-    if (function_exists('fastcgi_finish_request')) {
-        fastcgi_finish_request();
-    } else {
-        flush();
-    }
+    // The DwemerDistro assistant answers; the assistant worker submits the turn and stores the answer.
+    AssistantRelay::queue($turnId, AssistantRunner::cleanText($body['text']), ['surface' => 'web', 'page' => $page]);
+    sendJsonResponse(202, ['turn_id' => $turnId]);
 }
 
 handleAssistantWeb($method, $route);

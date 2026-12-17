@@ -35,15 +35,8 @@ final class AssistantRelay
     private static bool $registered = false;
 
     /**
-     * Returns whether the DwemerDistro assistant answers (setting assistant.brain), not the local model loop.
-     */
-    public static function enabled(): bool
-    {
-        return AssistantSettings::all()['brain'] === 'distro';
-    }
-
-    /**
-     * Marks an accepted turn for the DwemerDistro assistant and wakes the worker that submits it.
+     * Marks an accepted turn for the DwemerDistro assistant and wakes the worker that submits it. Every web and game
+     * turn goes this way.
      *
      * @param array{surface: string, page?: ?string, game_actions?: bool, console?: bool, progress?: bool} $context
      */
@@ -175,7 +168,7 @@ final class AssistantRelay
         AssistantStore::changeTurnData((string) $turn['id'], static fn (array $current): array => ['waiting_sent' => true] + $current);
         $messages = MessageHandler::createDefault();
         $message = $messages->enqueue($messages->createRequest('assistant:' . $turn['playthrough_id']), 'assistant', new DateTimeImmutable('+120 seconds'));
-        $messages->complete($message->id, ['operation_id' => $turn['operation_id'], 'outcome' => 'waiting', 'name' => AssistantSettings::all()['name']]);
+        $messages->complete($message->id, ['operation_id' => $turn['operation_id'], 'outcome' => 'waiting', 'name' => AssistantSettings::DEFAULT_NAME]);
     }
 
     /**
@@ -216,7 +209,7 @@ final class AssistantRelay
         $collected = $current['data']['collected'] ?? self::EMPTY_COLLECTED;
         $payload = [
             'operation_id' => $turn['operation_id'], 'outcome' => $completed ? 'ready' : ($state === 'cancelled' ? 'cancelled' : 'failed'),
-            'name' => AssistantSettings::all()['name'], 'text' => $result['text'], 'spoken' => $result['spoken'], 'audio_token' => null,
+            'name' => AssistantSettings::DEFAULT_NAME, 'text' => $result['text'], 'spoken' => $result['spoken'], 'audio_token' => null,
             'action' => $completed ? ($collected['game_action'] ?? null) : null, 'console' => $completed ? ($collected['console'] ?? []) : [],
         ];
         if ($state !== 'cancelled' && $result['spoken'] !== '') {
