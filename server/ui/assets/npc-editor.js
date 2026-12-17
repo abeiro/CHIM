@@ -3,23 +3,14 @@
     'use strict';
     // Donor tab order and icons, with Info last; the icon is decorative, so each tab is still named by its title alone.
     const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
-    // One line at the top of each tab whose contents do not wait for the header Save: they save with their own buttons
-    // or act at once. General, Roleplay and Info are the record form, which Save stores.
-    const tabSaveNotes = {
-        relationships:'Relationships and Recollections save with their own buttons here. Save at the top stores General, Roleplay and Info.',
-        actions:'These act in the loaded game straight away. Nothing here waits for Save.',
-        'background-life':'Background Life Goals is stored by Save at the top. The switches and actions below apply at once.',
-        plans:'Schedules and tasks save with their own buttons. Save at the top does not store them.',
-        history:'Inject Event writes straight away. Save at the top does not store it.',
+    // When each section's changes are stored: a pill beside every section title (npc-editor.js card layout). General,
+    // Roleplay and Info are the record form, which Save stores; the rest saves with its own buttons or acts at once.
+    const scopePills = {
+        save:['Saved with Save','Stored when you press Save at the top.'],
+        now:['Saves at once','Applies as soon as you change it. Save at the top does not store it.'],
+        game:['Acts in game','Acts in the loaded game straight away. Nothing waits for Save.'],
+        read:['Read-only','Shown for reference. Changes in play, not here.'],
     };
-    // General's headed groups: each heading goes before (or at the top of) the first field of its group, so options
-    // other features insert before Prompt Head or after Dynamic Profile stay inside their group.
-    const generalGroups = [
-        {field:'canonical_name',title:'Identity',inside:false},
-        {field:'oghma_knowledge_tags',title:'Oghma and voice',inside:false},
-        {field:'dynamic_profile',title:'Memory and behaviour',inside:true},
-        {field:'prompt_head',title:'Prompt',inside:true},
-    ];
     const general = new Set(['canonical_name','profile_id','lock_profile','npc_favorite','base','oghma_knowledge_tags','voiceid','voicefilter','dynamic_profile','individual_memory_enabled','prompt_head']);
     // HerikaServer's per-NPC Background Life Goals: one ordinary NPC field, read only by Background Life decisions,
     // so it sits in the Background Life tab and never joins the Roleplay Goals field.
@@ -35,10 +26,6 @@
         'emote_moods','tags','metadata','extended_data','plugins_data','character_id','created_gamets','gamets_last_updated'];
     // Server-set record facts shown side by side at the end of Info.
     const recordFacts = ['character_id','created_gamets','gamets_last_updated'];
-    // General runs in two columns on wide screens; these rows take the full width (long text or a multi-part control).
-    // Like the donor, Profile sits beside Lock This NPC (with Favorite under it).
-    const generalWide = new Set(['canonical_name','dynamic_profile','individual_memory_enabled','prompt_head']);
-    const generalStacked = new Set(['lock_profile','npc_favorite']);
     // Integer 0/1 flags shown as switches; the original number box stays the submitted control.
     // Dynamic Profile is not a switch: it is the three-way Inherit / Yes / No choice drawn below.
     const flagFields = ['lock_profile','npc_favorite'];
@@ -265,7 +252,12 @@
             if (!saved) return;
             const eyebrow = document.createElement('span'); eyebrow.className = 'npc-editor-eyebrow'; eyebrow.textContent = mode === 'view' ? 'View NPC' : 'Edit NPC';
             const gap = document.createElement('span'); gap.className = 'visually-hidden'; gap.textContent = ': ';
-            const name = document.createElement('span'); name.className = 'npc-editor-name'; name.textContent = literal(saved.canonical_name);
+            // The title font has no space glyph, so each word is its own span and the stylesheet spaces them.
+            const name = document.createElement('span'); name.className = 'npc-editor-name';
+            literal(saved.canonical_name).split(/(\s+)/).filter(Boolean).forEach(part => {
+                if (/^\s+$/.test(part)) { name.append(' '); return; }
+                const word = document.createElement('span'); word.textContent = part; name.append(word);
+            });
             heading.replaceChildren(eyebrow,gap,name);
         };
         showTitle();
@@ -311,10 +303,6 @@
             panel.id = 'npc-editor-panel-'+key; panel.dataset.npcEditorPanel = key; panel.setAttribute('role','tabpanel'); panel.setAttribute('aria-labelledby',button.id);
             // The selected tab already shows the category, so its heading is for assistive technology only.
             const heading = document.createElement('h2'); heading.className = 'visually-hidden'; heading.textContent = title; panel.append(heading);
-            if (tabSaveNotes[key] && mode !== 'view') {
-                const note = document.createElement('p'); note.className = 'npc-tab-save-note'; note.dataset.npcTabSaveNote = key;
-                note.textContent = tabSaveNotes[key]; panel.append(note);
-            }
             form.insertBefore(panel,footer); panels.set(key,panel);
         }
         // Save, Cancel and Delete sit beside the title. The buttons stay form-owned (form attribute), so
@@ -348,33 +336,17 @@
             for (const hint of label.querySelectorAll(':scope > span.muted')) if (hint.textContent.trim() === '(leave empty to clear)') hint.remove();
             if (group === 'general') {
                 // Notes, pickers and previews added beside a General field later land in its cell, so each stays with its field.
-                const cell = document.createElement('div'); cell.className = 'npc-field-cell'+(generalWide.has(key) ? ' npc-field-wide' : '');
+                const cell = document.createElement('div'); cell.className = 'npc-field-cell';
                 cell.dataset.npcField = key; cell.append(label);
-                // Lock and Favorite share one grid cell, so the two short switches stack beside Profile.
-                if (generalStacked.has(key)) {
-                    let stack = panels.get(group).querySelector(':scope > .npc-field-stack');
-                    if (!stack) { stack = document.createElement('div'); stack.className = 'npc-field-stack'; panels.get(group).append(stack); }
-                    stack.append(cell);
-                } else panels.get(group).append(cell);
+                panels.get(group).append(cell);
             } else panels.get(group).append(label);
             if (labelIcons[key] && label.firstChild?.nodeType === 3) {
                 const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = labelIcons[key];
                 label.prepend(glyph);
             }
         }
-        if (panels.get('general').querySelector('.npc-field-cell')) panels.get('general').classList.add('npc-general-grid');
-        // General's group headings, full width in its grid (generalGroups says where each goes).
-        for (const {field,title,inside} of generalGroups) {
-            const cell = panels.get('general').querySelector(':scope > [data-npc-field="'+field+'"]');
-            if (!cell) continue;
-            const groupHeading = document.createElement('h3'); groupHeading.className = 'npc-general-group'; groupHeading.textContent = title;
-            if (inside) cell.prepend(groupHeading);
-            else {
-                const wrap = document.createElement('div'); wrap.className = 'npc-field-cell npc-field-wide npc-general-group-cell';
-                wrap.append(groupHeading); cell.before(wrap);
-            }
-        }
-        // Info ends with the server-set record facts in one row; each read-only number is one line tall.
+        // Info's server-set record facts, grouped where the stored data is placed after them; each read-only number is one line
+        // tall. The card layout shows them as Record chips and moves the fields to Advanced › Record times.
         const factLabels = recordFacts.map(key => controls.get(key)?.control).filter(control => control && controls.get(control.name).group === 'info').map(control => {
             if (control.tagName === 'TEXTAREA') { control.rows = 1; control.classList.add('npc-name-input'); }
             return control.closest('label');
@@ -762,7 +734,7 @@
             for (const [key,name] of [['bard.performer','Bard capability'],['bard.singing_voice','ElevenLabs singing voice']]) {
                 const singer = key === 'bard.singing_voice';
                 const cell = document.createElement('div');
-                cell.className = 'npc-field-cell';
+                cell.className = 'npc-field-cell'; cell.dataset.npcBard = key;
                 const label = document.createElement('label');
                 const field = document.createElement(singer ? 'input' : 'select');
                 if (singer) {
@@ -6327,6 +6299,8 @@
         // Paging, the page status and the raw Profile ID box fold into "More profile options", which opens for a
         // failed read and when a Profile ID problem is revealed. The picker and ID box behave as before.
         const profileCell = panels.get('general').querySelector('[data-npc-field="profile_id"]');
+        // Set by the card layout below: lays out the arranged picker (Profile row, its options in Advanced).
+        let profileArranged = null;
         const arrangeProfile = details => {
             const choice = details.querySelector(':scope > label'), idLabel = controls.get('profile_id')?.control.closest('label');
             if (!choice || !idLabel || details.dataset.npcArranged) return;
@@ -6348,7 +6322,12 @@
             if (select) select.setAttribute('aria-describedby',[select.getAttribute('aria-describedby'),hint.id].filter(Boolean).join(' '));
             choice.after(hint,...(note ? [note] : []),more);
             const status = more.querySelector('[role="status"]');
-            if (status) new MutationObserver(() => { if (/retry/i.test(status.textContent)) more.open = true; }).observe(status,{childList:true,characterData:true,subtree:true});
+            // A failed read opens the fold and the Advanced block around it.
+            if (status) new MutationObserver(() => {
+                if (!/retry/i.test(status.textContent)) return;
+                for (let fold = more; fold && fold !== form; fold = fold.parentElement) if (fold.tagName === 'DETAILS') fold.open = true;
+            }).observe(status,{childList:true,characterData:true,subtree:true});
+            profileArranged?.(details,more);
         };
         if (profileCell && mode !== 'view') {
             const pickerIn = () => profileCell.querySelector('details[data-npc-assigned-profiles]');
@@ -6384,6 +6363,8 @@
             return name+(connector.status === 'connector_unusable' ? ' · not usable' : '')+' · '+source;
         };
         let last = {changed:[],phase:'ready'};
+        // Set by the card layout below: the header's save state.
+        let paintSaveState = null;
         const refresh = (changed = last.changed,phase = last.phase) => {
             if (!form.isConnected) return;
             last = {changed:[...changed],phase};
@@ -6436,6 +6417,7 @@
                 bglHeld() ? 'Save is held until '+bglHeld()+' is answered.' : ''].filter(Boolean).join(' ');
             summary.dataset.phase = phase;
             summary.classList.toggle('has-draft',names.length > 0);
+            paintSaveState?.(phase);
         };
         form.addEventListener('chim-npc-memory-change',() => refresh());
         form.addEventListener('chim-npc-setting-change',() => refresh());
@@ -6475,6 +6457,474 @@
                     if (more.open && !more.contains(event.target)) more.open = false;
                 };
                 document.addEventListener('pointerdown',outside);
+            }
+        }
+        // Card layout: each tab groups its existing controls into titled section cards in two columns (one below 760px;
+        // Schedules full width). A pill beside each title says when its changes are stored, read-only facts read as chips,
+        // explanations sit behind an ⓘ (same wording, on hover, focus or tap) and rarer rows wait in a closed Advanced
+        // block at the bottom. Nodes are moved, never rebuilt, so every listener, form owner, write and dirty check stays
+        // as it was; reveal() still opens any fold or Advanced block around a field. Rows a feature adds later (the
+        // settings read places optional toggles at the panel root) are routed to their card the same way.
+        {
+            let uid = 0;
+            const nextId = prefix => 'npc-sec-'+prefix+'-'+(++uid);
+            // One floating box for every ⓘ and pill; it lives in the page so it shows inside the modal dialog too.
+            const tipBox = make('div',{class:'npc-tip-box',role:'tooltip',id:nextId('tip'),hidden:true});
+            page.append(tipBox);
+            let tipOwner = null;
+            const tipText = owner => owner.dataset.tip || (owner.dataset.tipFrom || '').split(' ').map(id => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ');
+            const hideTip = () => { tipOwner = null; tipBox.hidden = true; };
+            const showTip = owner => {
+                const text = tipText(owner);
+                if (!text) { hideTip(); return; }
+                tipOwner = owner; tipBox.textContent = text; tipBox.hidden = false;
+                const box = owner.getBoundingClientRect(), width = tipBox.offsetWidth, height = tipBox.offsetHeight;
+                tipBox.style.left = Math.max(8,Math.min(box.left+box.width/2-width/2,window.innerWidth-width-8))+'px';
+                tipBox.style.top = (box.bottom+8+height > window.innerHeight ? Math.max(8,box.top-8-height) : box.bottom+8)+'px';
+            };
+            const tipAt = event => event.target.closest?.('.npc-tip, .npc-scope');
+            page.addEventListener('pointerover',event => {
+                const owner = tipAt(event);
+                if (owner) { if (owner !== tipOwner) showTip(owner); }
+                else if (tipOwner && tipOwner !== document.activeElement) hideTip();
+            });
+            page.addEventListener('focusin',event => { const owner = tipAt(event); if (owner) showTip(owner); else if (tipOwner) hideTip(); });
+            page.addEventListener('focusout',event => { if (event.target === tipOwner) hideTip(); });
+            page.addEventListener('click',event => {
+                const owner = event.target.closest?.('.npc-tip');
+                if (!owner) return;
+                event.preventDefault();
+                if (owner === tipOwner) hideTip(); else showTip(owner);
+            });
+            page.addEventListener('keydown',event => { if (event.key === 'Escape' && tipOwner) { event.preventDefault(); event.stopPropagation(); hideTip(); } });
+            const onScroll = () => {
+                if (!page.isConnected) { page.ownerDocument.removeEventListener('scroll',onScroll,true); return; }
+                if (tipOwner) hideTip();
+            };
+            page.ownerDocument.addEventListener('scroll',onScroll,true);
+            // An ⓘ that shows the text of the given notes; the notes stay in place (visually hidden) as each control's description.
+            const tipButton = (name,...notes) => {
+                notes = notes.filter(Boolean);
+                if (!notes.length) return null;
+                for (const note of notes) { if (!note.id) note.id = nextId('note'); note.classList.add('npc-tip-text'); }
+                const ids = notes.map(note => note.id).join(' ');
+                return make('button',{type:'button',class:'npc-tip','aria-label':'About '+name,'aria-describedby':ids,'data-tip-from':ids},'i');
+            };
+            const pill = kind => mode === 'view' || !scopePills[kind] ? null
+                : make('span',{class:'npc-scope npc-scope-'+kind,tabindex:'0',role:'note','data-tip':scopePills[kind][1],'aria-label':scopePills[kind].join('. ')},scopePills[kind][0]);
+            // A new titled card; its body takes the routed rows.
+            const card = (title,kind,...notes) => {
+                const id = nextId('title');
+                const heading = make('h3',{id,text:title});
+                const head = make('div',{class:'npc-tab-section-head npc-sec-head'},make('div',{class:'npc-sec-name'},heading,tipButton(title,...notes),pill(kind)));
+                const body = make('div',{class:'npc-sec-body'});
+                return {section:make('section',{class:'npc-tab-section npc-sec','aria-labelledby':id},head,body),body,head};
+            };
+            // An existing section becomes a card: its title gets the pill, and its one-line description (with any further
+            // notes) moves behind an ⓘ.
+            const adopt = (section,kind,{head = '.npc-tab-section-head',notes = []} = {}) => {
+                if (!section || section.classList.contains('npc-sec')) return section;
+                section.classList.add('npc-tab-section','npc-sec');
+                let top = section.querySelector(':scope > '+head);
+                const heading = (top || section).querySelector('h3');
+                if (!heading) return section;
+                if (!top) { top = make('div',{class:'npc-tab-section-head'}); heading.before(top); top.append(make('div',{},heading)); }
+                top.classList.add('npc-sec-head');
+                const name = heading.parentElement === top ? (() => { const wrap = make('div'); heading.before(wrap); wrap.append(heading); return wrap; })() : heading.parentElement;
+                name.classList.add('npc-sec-name');
+                const about = heading.nextElementSibling?.tagName === 'P' ? heading.nextElementSibling : null;
+                heading.after(...[tipButton(heading.textContent.trim(),about,...notes),pill(kind)].filter(Boolean));
+                return section;
+            };
+            // A field label as one row: its name (with an ⓘ for the note) beside the control. The ⓘ sits inside the label,
+            // so the control is named by the label's text alone.
+            const row = (label,note = null) => {
+                if (!label || label.querySelector(':scope > .npc-row-name')) return;
+                const nodes = [...label.childNodes];
+                const first = nodes.findIndex(node => node.nodeType === 1 && (node.matches('input, select, textarea, button, details') || node.querySelector('input, select, textarea')));
+                const lead = first < 0 ? nodes : nodes.slice(0,first);
+                if (!lead.some(node => node.textContent.trim())) return;
+                const text = make('span',{class:'npc-row-text',id:nextId('label')});
+                const name = make('span',{class:'npc-row-name'},text);
+                label.insertBefore(name,lead[0]); text.append(...lead);
+                label.classList.add('npc-row');
+                const control = label.control;
+                if (note && control && !control.hasAttribute('aria-labelledby')) {
+                    control.setAttribute('aria-labelledby',text.id);
+                    name.append(tipButton(text.textContent.trim(),note));
+                }
+            };
+            // A titled row that is not a label (Inherit | On | Off choices, diary consents): an ⓘ after its title.
+            const titled = (title,...notes) => {
+                if (!title || title.parentElement?.classList.contains('npc-row-name')) return;
+                const name = make('span',{class:'npc-row-name'});
+                title.before(name); name.append(title,...[tipButton(title.textContent.trim(),...notes)].filter(Boolean));
+            };
+            const fieldNote = key => document.getElementById('npc-field-note-'+key);
+            // Two columns of cards, then (only when it holds something) the Advanced block.
+            const columns = (...cols) => make('div',{class:'npc-sec-cols'},...cols.map(cards => make('div',{class:'npc-sec-col'},...cards.map(item => item.section || item))));
+            const advanced = (list,...content) => {
+                const fold = make('details',{class:'npc-advanced','data-npc-advanced':''},
+                    make('summary',{},make('span',{class:'npc-advanced-title',text:'Advanced'}),make('span',{class:'npc-advanced-list',text:list})),
+                    make('div',{class:'npc-advanced-body'},...content));
+                return fold;
+            };
+            // Ordered placement: a routed node goes before the first node routed to the same box with a later rank.
+            const ranks = new WeakMap();
+            const put = (node,box,rank) => {
+                ranks.set(node,rank);
+                box.insertBefore(node,[...box.children].find(child => (ranks.get(child) ?? -1) > rank) ?? null);
+            };
+            // Routes a panel's direct children (now and later) to their boxes; unknown ones go to an Other card at the end.
+            const route = (panel,routes,keep,other) => {
+                const take = node => {
+                    if (node.nodeType !== 1 || node.parentNode !== panel || keep.has(node) || node.tagName === 'H2') return;
+                    const index = routes.findIndex(([selector]) => node.matches(selector));
+                    if (index < 0) { other.section.hidden = false; other.body.append(node); return; }
+                    routes[index][2]?.(node);
+                    put(node,routes[index][1],index);
+                };
+                for (const node of [...panel.children]) take(node);
+                new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) take(node); }).observe(panel,{childList:true});
+            };
+            const field = name => '[data-npc-field="'+name+'"], label:has(> [name="'+name+'"]), #npc-field-note-'+name+', #npc-draft-note-'+name;
+            const fieldRow = name => node => row(node.matches('label') ? node : node.querySelector(':scope > label'),fieldNote(name));
+            const otherCard = () => { const other = card('Other','save'); other.section.hidden = true; return other; };
+
+            // General.
+            {
+                const panel = panels.get('general');
+                const identity = card('Identity','save'), voice = card('Voice','save'), oghma = card('Oghma knowledge','save');
+                const memory = card('Memory & behaviour','save'), diary = card('Auto diary','save');
+                const prompt = card('Prompt','save'), bard = card('Bard & singing','save'), context = card('Context selections','save'), options = card('Profile options','save');
+                const other = otherCard();
+                // Gender, Race and Ref ID as chips in one row; the note says where they come from.
+                const actorChips = make('div',{class:'npc-actor-chips'});
+                const actorRow = make('div',{class:'npc-field-cell npc-actor-row'},make('div',{class:'npc-row npc-actor-line'},make('span',{class:'npc-row-name'},make('span',{class:'npc-row-text',text:'In-game actor'})),actorChips));
+                const actorStatus = panel.querySelector('[data-npc-actor-status]');
+                if (actorStatus) actorRow.querySelector('.npc-row-name').append(tipButton('In-game actor',actorStatus));
+                // The three diary consents of the loaded game, under their own pill.
+                const scopeNote = panel.querySelector('[data-npc-diary-scope-note]');
+                const playthrough = make('div',{class:'npc-sec-subhead'},make('span',{text:'This playthrough'}),tipButton('This playthrough',scopeNote),pill('now'));
+                const layout = make('div',{class:'npc-sec-layout'},columns([identity,voice,oghma],[memory,diary]),other.section);
+                const fold = advanced('Prompt head · Shared guidance · Context selections · Bard & singing · Profile options',columns([prompt,bard],[context,options]));
+                panel.append(layout,fold);
+                const routes = [
+                    [field('canonical_name'),identity.body,fieldRow('canonical_name')],
+                    [field('profile_id'),identity.body,fieldRow('profile_id')],
+                    ['[data-npc-profile-llms]',identity.body,cell => titled(cell.querySelector('.npc-llm-title'))],
+                    [field('base'),identity.body,fieldRow('base')],
+                    [field('lock_profile'),identity.body,fieldRow('lock_profile')],
+                    [field('npc_favorite'),identity.body],
+                    ['.npc-actor-cell',actorChips],
+                    ['[data-npc-actor-note]',actorRow],
+                    [field('voiceid'),voice.body,fieldRow('voiceid')],
+                    [field('voicefilter'),voice.body,fieldRow('voicefilter')],
+                    ['[data-npc-voice-preview]',voice.body],
+                    ['.npc-catalog-tags',oghma.body],
+                    [field('oghma_knowledge_tags'),oghma.body,fieldRow('oghma_knowledge_tags')],
+                    ['[data-npc-memory-toggle]',memory.body],
+                    ['[data-npc-compact-history]',memory.body],
+                    [field('individual_memory_enabled'),memory.body,fieldRow('individual_memory_enabled')],
+                    ['[data-npc-auto-greeting]',memory.body],
+                    ['[data-npc-private-thoughts]',memory.body],
+                    [field('dynamic_profile'),memory.body,fieldRow('dynamic_profile')],
+                    ['[data-npc-auto-diary-setting]',diary.body],
+                    ['[data-npc-auto-diary-row]',diary.body],
+                    ['[data-npc-diary-wait-stack]',diary.body],
+                    ['[data-npc-diary-scope-note]',diary.body],
+                    [field('prompt_head'),prompt.body],
+                    ['[data-npc-prompt-head-note]',prompt.body],
+                    ['[data-npc-roleplay-guidance]',prompt.body],
+                    ['[data-npc-context-selections]',context.body],
+                    ['[data-npc-bard]',bard.body,cell => row(cell.querySelector(':scope > label'))],
+                ];
+                // Gender and Race chips, then the actor row, sit after Lock; the "This playthrough" heading before the consents.
+                put(actorRow,identity.body,routes.findIndex(([selector]) => selector === '[data-npc-actor-note]')-.5);
+                put(playthrough,diary.body,routes.findIndex(([selector]) => selector === '[data-npc-auto-diary-row]')-.5);
+                route(panel,routes,new Set([layout,fold]),other);
+                // Inherit | On | Off rows: an ⓘ after the title shows the row's hint.
+                const titledRows = () => {
+                    for (const cell of panel.querySelectorAll('.npc-memory-cell, .npc-diary-cell')) {
+                        const title = cell.querySelector('.npc-memory-title, .npc-diary-title');
+                        const hint = cell.querySelector(':scope > .npc-memory-row > span.visually-hidden[id$="-hint"], :scope > .npc-diary-note');
+                        if (!cell.matches('[data-npc-roleplay-guidance]')) titled(title,hint);
+                    }
+                };
+                titledRows();
+                for (const body of [memory.body,diary.body]) new MutationObserver(titledRows).observe(body,{childList:true});
+                // Oghma map link beside Preview Oghma knowledge.
+                const knowledgePreview = panel.querySelector('[data-npc-knowledge-preview]');
+                if (knowledgePreview && buttons.has('oghma-map') && extras.has('oghma-map')) {
+                    const open = make('button',{type:'button',class:'npc-link-button','data-npc-open-oghma-map':'',text:'Open Oghma map'});
+                    open.addEventListener('click',() => activate('oghma-map',true));
+                    knowledgePreview.after(open);
+                }
+                // Dynamic Profile: Inherit | Yes | No as one segmented choice over the select Save sends.
+                const dynamic = controls.get('dynamic_profile')?.control;
+                if (dynamic?.tagName === 'SELECT' && mode !== 'view') {
+                    const group = make('div',{class:'npc-memory-choice npc-segmented',role:'group','aria-label':'Dynamic Profile'});
+                    const choices = [...dynamic.options].map(option => {
+                        const choice = make('button',{type:'button',class:'npc-segment','data-value':option.value,'aria-pressed':'false'},option.value === '' ? 'Inherit' : option.textContent);
+                        choice.addEventListener('click',() => {
+                            if (dynamic.disabled || dynamic.value === option.value) return;
+                            dynamic.value = option.value;
+                            dynamic.dispatchEvent(new Event('input',{bubbles:true}));
+                            dynamic.dispatchEvent(new Event('change',{bubbles:true}));
+                        });
+                        return choice;
+                    });
+                    group.append(...choices);
+                    dynamic.classList.add('npc-flag-raw'); dynamic.tabIndex = -1;
+                    dynamic.after(group);
+                    const sync = () => {
+                        for (const choice of choices) { choice.setAttribute('aria-pressed',String(choice.dataset.value === dynamic.value)); choice.disabled = dynamic.disabled; }
+                    };
+                    dynamic.addEventListener('change',sync); dynamic.addEventListener('input',sync);
+                    proxySyncs.push(sync); headerProxies.set('dynamic_profile',choices[0]);
+                    sync();
+                }
+                // The assigned-profile picker arrives after this editor mounts: its select becomes the Profile row and its
+                // paging and Profile ID box move to Advanced › Profile options.
+                profileArranged = (picker,more) => {
+                    const choice = picker.querySelector(':scope > label.npc-profile-choice');
+                    row(choice,document.getElementById('npc-field-note-profile'));
+                    more.open = true; more.classList.add('npc-profile-more');
+                    options.body.append(more);
+                };
+                const pickerNow = panel.querySelector('[data-npc-assigned-profiles][data-npc-arranged]');
+                if (pickerNow) profileArranged(pickerNow,pickerNow.querySelector('[data-npc-profile-more]') ?? panel.querySelector('[data-npc-profile-more]'));
+            }
+
+            // Roleplay.
+            {
+                const panel = panels.get('roleplay');
+                const library = make('div',{class:'npc-sec-full'});
+                const character = card('Character','save'), story = card('Story','save'), look = card('Appearance','save'), goals = card('Goals','save');
+                const generated = make('div',{class:'npc-sec-slot'}), json = card('Goals JSON','save');
+                const other = otherCard();
+                const fold = advanced('Goals JSON · Original goals',json.section);
+                const layout = make('div',{class:'npc-sec-layout'},library,columns([character,look,goals],[story,generated]),other.section);
+                panel.append(layout,fold);
+                const routes = [
+                    ['[data-npc-bio-library]',library,section => adopt(section,'save')],
+                    ...['core','personality','speechstyle'].map(name => [field(name),character.body,fieldRow(name)]),
+                    ...['npc_static_bio','occupation','custom'].map(name => [field(name),story.body,fieldRow(name)]),
+                    ...['appearance','public_summary','public_appearance'].map(name => [field(name),look.body,fieldRow(name)]),
+                    [field('goals'),goals.body],
+                    ['[data-npc-goals]',goals.body],
+                    ['[data-npc-dynamic-profile]',generated,section => {
+                        const title = section.querySelector(':scope > h3');
+                        if (title) { const head = make('div',{class:'npc-tab-section-head'}); title.before(head); head.append(make('div',{},title)); }
+                        adopt(section,'now');
+                    }],
+                ];
+                route(panel,routes,new Set([layout,fold]),other);
+                // The goals editor (npc-goals.js) wraps the Goals field after this editor mounts: its intro moves behind the
+                // card's ⓘ and its two JSON folds move to Advanced, each still holding its own control.
+                const arrangeGoals = () => {
+                    const section = goals.body.querySelector('[data-npc-goals]');
+                    if (!section || section.dataset.npcArranged) return;
+                    section.dataset.npcArranged = '1';
+                    section.querySelector(':scope > h3')?.classList.add('visually-hidden');
+                    const intro = section.querySelector(':scope > h3 + p');
+                    if (intro) goals.head.querySelector('h3').after(tipButton('Goals',intro));
+                    const jsonFold = section.querySelector(':scope > [data-goals-json]');
+                    const recovery = jsonFold?.nextElementSibling?.tagName === 'DETAILS' ? jsonFold.nextElementSibling : null;
+                    json.body.append(...[jsonFold,recovery].filter(Boolean));
+                };
+                arrangeGoals();
+                new MutationObserver(arrangeGoals).observe(goals.body,{childList:true});
+            }
+
+            // Actions: one card; the unavailable reason stays visible.
+            {
+                const panel = panels.get('actions');
+                const actions = card('Game actions','game'), other = otherCard();
+                const layout = make('div',{class:'npc-sec-layout'},columns([actions],[]),other.section);
+                panel.append(layout);
+                route(panel,[['#npc-actions-gap',actions.body],['.npc-action-list',actions.body]],new Set([layout]),other);
+            }
+
+            // Background Life: Status, Goals and Rules, then Actions, Write a letter and Recent activity; the encounter rules
+            // (offered only when the server defines them) wait in Advanced.
+            {
+                const panel = panels.get('background-life');
+                const goalsCard = card('Background Life goals','save'), other = otherCard();
+                const encounters = card('Combat and loot rules','now');
+                const left = make('div',{class:'npc-sec-col'}), right = make('div',{class:'npc-sec-col'});
+                const layout = make('div',{class:'npc-sec-layout'},make('div',{class:'npc-sec-cols'},left,right),other.section);
+                const fold = advanced('Combat participation · Initiate combat · Lethal outcomes · Loot encounters',encounters.section);
+                panel.append(layout,fold);
+                const root = panel.querySelector(':scope > [data-npc-bgl]');
+                const sections = root ? [...root.querySelectorAll(':scope > section')] : [];
+                const byTitle = id => sections.find(section => section.querySelector('#'+id));
+                const note = id => document.getElementById(id);
+                const status = adopt(byTitle('npc-bgl-current-title'),'now',{notes:[note('npc-bgl-enrollment-note')]});
+                const rules = adopt(byTitle('npc-bgl-rules-title'),'now');
+                const actions = adopt(byTitle('npc-bgl-actions-title'),'game',{notes:['npc-bgl-run-note','npc-bgl-letter-note','npc-bgl-location-note','npc-bgl-thought-note'].map(note)});
+                const letter = adopt(byTitle('npc-bgl-write-title'),'game',{notes:[note('npc-bgl-write-note')]});
+                const recent = adopt(byTitle('npc-bgl-activity-title'),'read');
+                left.append(...[status,goalsCard.section,rules].filter(Boolean));
+                right.append(...[actions,letter,recent].filter(Boolean));
+                if (root) root.hidden = true;
+                if (rules) {
+                    // Each rule's description behind an ⓘ after its name; its state, reason and status lines stay visible.
+                    for (const item of rules.querySelectorAll('.npc-bgl-item')) {
+                        const title = item.querySelector(':scope > dt');
+                        const sub = item.querySelector(':scope > dd.npc-bgl-rule-sub');
+                        const describe = item.querySelector('p.npc-bgl-rule-note');
+                        const key = sub?.id.replace(/^npc-bgl-|-sub$/g,'');
+                        if (title) title.append(...[tipButton(title.textContent.trim(),sub,describe,note('npc-bgl-'+key+'-note'))].filter(Boolean));
+                    }
+                    const home = rules.querySelector('[data-bgl-home]');
+                    home?.querySelector('#npc-bgl-home-label > strong')?.after(...[tipButton('Home Place',note('npc-bgl-home-note'))].filter(Boolean));
+                    const encounterList = make('dl',{class:'npc-bgl-summary npc-bgl-rules'},...rules.querySelectorAll('.npc-bgl-encounter-item'));
+                    encounters.body.append(encounterList,...[note('npc-bgl-encounter-note'),...rules.querySelectorAll('[data-bgl-encounter-reason], [data-bgl-encounter-status]')].filter(Boolean));
+                    if (!encounterList.children.length) fold.hidden = true;
+                }
+                route(panel,[[field('background_life_goals'),goalsCard.body,fieldRow('background_life_goals')],['.npc-tab-note',left]],new Set([layout,fold,root].filter(Boolean)),other);
+            }
+
+            // History: Inject event beside Recent events.
+            {
+                const panel = panels.get('history');
+                const other = otherCard();
+                const left = make('div',{class:'npc-sec-col'}), right = make('div',{class:'npc-sec-col'});
+                const layout = make('div',{class:'npc-sec-layout'},make('div',{class:'npc-sec-cols'},left,right),other.section);
+                panel.append(layout);
+                route(panel,[
+                    ['[data-npc-history-inject]',left,section => adopt(section,'now')],
+                    ['.npc-tab-section',right,section => adopt(section,'read')],
+                ],new Set([layout]),other);
+                const choose = right.querySelector('.npc-history-choose');
+                if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
+            }
+
+            // Info: Saved values, Record and Emote moods, beside the character's stored state; the raw data and editable
+            // record times in Advanced.
+            {
+                const panel = panels.get('info');
+                const record = card('Record','read'), moods = card('Emote moods','save'), state = card('Character state','read');
+                const savedSlot = make('div',{class:'npc-sec-slot'});
+                const stored = card('Stored data','save'), times = card('Record times','save');
+                const other = otherCard();
+                const layout = make('div',{class:'npc-sec-layout'},columns([savedSlot,record,moods],[state]),other.section);
+                const fold = advanced('Metadata · Extended data · Plugin-owned data · Record times',columns([stored],[times]));
+                panel.append(layout,fold);
+                // The raw data leave their own fold for Advanced; its unsaved marker moves to the Advanced title.
+                const rawFold = panel.querySelector(':scope > [data-npc-metadata-fold]');
+                if (rawFold) {
+                    if (rawFoldMarker) fold.querySelector('.npc-advanced-title').append(rawFoldMarker);
+                    stored.body.append(...rawFold.querySelector('.npc-metadata-collapse-body').children);
+                    rawFold.remove();
+                }
+                const factsBox = panel.querySelector(':scope > .npc-info-facts');
+                const chips = make('dl',{class:'npc-chips'});
+                record.body.append(chips);
+                const chipOf = (name,title) => {
+                    const control = form.elements.namedItem(name);
+                    if (!control || control instanceof RadioNodeList) return null;
+                    const value = make('dd');
+                    const show = () => { value.textContent = control.value === '' ? 'Unset' : control.value; };
+                    show(); control.addEventListener('input',show);
+                    chips.append(make('div',{class:'npc-chip'},make('dt',{text:title}),value));
+                    return control.closest('label');
+                };
+                const recordLabels = [chipOf('character_id','Character ID'),chipOf('created_gamets','Created game time'),chipOf('gamets_last_updated','Last updated game time'),chipOf('portrait_image_id','Portrait ID')];
+                if (!chips.children.length) record.section.hidden = true;
+                times.body.append(...recordLabels.filter(Boolean));
+                factsBox?.remove();
+                route(panel,[
+                    ['.npc-saved-values',savedSlot,section => { section.classList.add('npc-saved-card'); adopt(section,'read'); }],
+                    [field('emote_moods'),moods.body,fieldRow('emote_moods')],
+                    ['[data-npc-info-stored]',state.body],
+                    [field('tags'),stored.body],
+                ],new Set([layout,fold]),other);
+                if (!state.body.children.length) state.section.hidden = true;
+            }
+
+            // Relationships: drawn into its container after this editor mounts. Toward the player and Other NPCs beside
+            // Recollections and Recent changes; the playthrough picker opens as a small panel under its line.
+            {
+                const group = extras.get('relationships');
+                const memory = group?.querySelector(':scope > [data-npc-mtm]');
+                const arrange = () => {
+                    const rel = group?.querySelector('.npc-rel-panel');
+                    if (!rel || rel.dataset.npcArranged) return Boolean(rel);
+                    rel.dataset.npcArranged = '1';
+                    rel.querySelector(':scope > .npc-rel-title')?.classList.add('visually-hidden');
+                    const choose = rel.querySelector('[data-playthrough-choices]');
+                    if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
+                    const player = adopt(rel.querySelector(':scope > [data-player-attitude]'),'read',{head:'.npc-rel-player-head'});
+                    const others = card('Other NPCs','now');
+                    const otherParts = [':scope > .npc-rel-lock-row',':scope > .npc-rel-lock-note',':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
+                        ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-build-note"]',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
+                    others.body.append(...otherParts.map(selector => rel.querySelector(selector)).filter(Boolean));
+                    const history = adopt(rel.querySelector(':scope > [data-rel-history]'),'read',{head:'.npc-rel-history-head'});
+                    const recollections = adopt(memory,mode === 'edit' ? 'now' : 'read');
+                    const cols = columns([player,others.section].filter(Boolean),[recollections,history].filter(Boolean));
+                    (rel.querySelector(':scope > .npc-rel-scope') ?? rel.firstElementChild).after(cols);
+                    return true;
+                };
+                if (group && !arrange()) {
+                    const watch = new MutationObserver(() => { if (arrange()) watch.disconnect(); });
+                    watch.observe(group,{childList:true,subtree:true});
+                }
+            }
+
+            // Schedules: full width; each section drawn per save gets its pill and its hint behind an ⓘ.
+            {
+                const group = extras.get('plans');
+                const arrange = () => {
+                    const choices = group?.querySelector('.npc-plans-choices');
+                    if (choices && !choices.querySelector(':scope > .npc-drop-body')) choices.append(make('div',{class:'npc-drop-body'},...[...choices.children].filter(child => child.tagName !== 'SUMMARY')));
+                    for (const section of group?.querySelectorAll('.npc-plans-section:not(.npc-sec)') ?? []) {
+                        section.classList.add('npc-tab-section','npc-sec');
+                        const title = section.querySelector(':scope > .npc-plans-head > h3');
+                        const hint = section.querySelector(':scope > .npc-plans-hint');
+                        if (!title) continue;
+                        const name = make('div',{class:'npc-sec-name'});
+                        title.before(name); name.append(title,...[tipButton(title.textContent.trim(),hint),pill('now')].filter(Boolean));
+                    }
+                };
+                if (group) {
+                    arrange();
+                    new MutationObserver(arrange).observe(group,{childList:true,subtree:true});
+                }
+            }
+
+            // Oghma map: one read-only card; its own title shows.
+            {
+                const group = extras.get('oghma-map');
+                const arrange = () => {
+                    const map = group?.querySelector('section.oghma-map:not(.npc-sec)');
+                    if (!map) return;
+                    map.classList.add('npc-tab-section','npc-sec');
+                    const title = map.querySelector(':scope > h3');
+                    if (title) {
+                        title.classList.remove('visually-hidden');
+                        const head = make('div',{class:'npc-tab-section-head npc-sec-head'},make('div',{class:'npc-sec-name'}));
+                        title.before(head); head.firstChild.append(title,...[pill('read')].filter(Boolean));
+                    }
+                };
+                if (group) {
+                    arrange();
+                    new MutationObserver(arrange).observe(group,{childList:true});
+                }
+            }
+
+            // The header's save state: no unsaved changes, or how many tabs hold them.
+            if (pageHeading && mode !== 'view') {
+                const state = make('span',{class:'npc-save-state','data-npc-save-state':''});
+                pageHeading.querySelector('.npc-editor-actions')?.before(state);
+                paintSaveState = phase => {
+                    const tabsDirty = [...buttons.values()].filter(button => !button.querySelector('.npc-tab-dirty').hidden).length;
+                    state.textContent = phase === 'saving' ? 'Saving…' : phase === 'unknown' ? 'Save outcome unknown'
+                        : tabsDirty ? 'Unsaved changes · '+tabsDirty+(tabsDirty === 1 ? ' tab' : ' tabs') : 'No unsaved changes';
+                    state.classList.toggle('is-dirty',tabsDirty > 0 || phase === 'unknown');
+                };
+                paintSaveState(last.phase);
             }
         }
         return {

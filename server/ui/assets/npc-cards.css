@@ -294,22 +294,6 @@
 .npc-flag-dynamic { border-color:rgba(101, 212, 110, .55); }
 .npc-flag-favorite { border-color:rgba(255, 215, 0, .55); }
 .npc-card .npc-fields { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
-/* General: two columns on wide screens; long text and multi-part rows take the full width. */
-.npc-general-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:24px; align-items:start; }
-.npc-general-grid > :not(.npc-field-cell, .npc-field-stack), .npc-general-grid > .npc-field-wide { grid-column:1 / -1; }
-/* Donor pair on wide screens: Middle Term Memory | Individual Memory Bank, only when both halves are present; a lone one
-   keeps its full-width row. The 760px rule below returns them to one column. Dynamic Profile no longer pairs with Voice
-   Filter: it opens the "Memory and behaviour" group, so it takes its own full-width row under that heading. */
-@media (min-width: 761px) {
-    .npc-general-grid > [data-npc-memory-toggle]:has(+ [data-npc-field="individual_memory_enabled"]) { grid-column:1; }
-    .npc-general-grid > [data-npc-memory-toggle] + [data-npc-field="individual_memory_enabled"] { grid-column:2; }
-}
-/* General's group headings (npc-editor.js generalGroups): a small orange label over a divider, full width. */
-.npc-general-group { margin:18px 0 4px; padding-bottom:4px; border-bottom:1px solid #3a3a3a; color:#f27c11; font-size:.72rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-.npc-general-group-cell:first-of-type .npc-general-group { margin-top:2px; }
-/* The one-line note at the top of a tab whose contents save on their own (npc-editor.js tabSaveNotes). */
-.npc-tab-save-note { margin:0 0 10px; padding:6px 10px; border-left:3px solid rgba(242, 124, 17, .5); border-radius:0 6px 6px 0; background:rgba(242, 124, 17, .05); color:#cfcfcf; font-size:12.5px; }
-.npc-field-stack { min-width:0; }
 /* Compact disclosures for rarely needed controls: a quiet one-line summary, content indented under it. */
 .npc-more { min-width:0; margin:.5rem 0; }
 .npc-more > summary { width:max-content; max-width:100%; padding:3px 0; color:#c9c9c9; font-size:13px; font-weight:600; cursor:pointer; }
@@ -384,7 +368,6 @@
 .npc-plans-hint { margin:4px 0 0; font-size:12px; }
 .npc-plans-locations { min-width:0; }
 @media (max-width: 760px) {
-    .npc-general-grid { grid-template-columns:1fr; }
     .npc-plans-times { grid-template-columns:1fr; }
 }
 /* Edit NPC > Relationships: the HerikaServer relationship editor (ext/relationship_system/relationship_editor.php as embedded
@@ -779,9 +762,8 @@
 [data-npc-editor-panel] .npc-diary-cell.npc-diary-sub { margin-left:1.1rem; padding-left:12px; border-left:2px solid #4a4a4a; min-width:0; box-sizing:border-box; }
 .npc-diary-sub .npc-diary-row { margin-top:.35rem; }
 .npc-diary-sub .npc-diary-title { font-size:.95rem; }
-/* Scoped diary rows (nearby consent on): Auto Diary in the left column, Auto Diary Wait with Nearby waits under it in the
-   right; one shared note below both. The General grid drops to one column at 760px. */
-.npc-general-grid > .npc-diary-stack { grid-column:auto; min-width:0; }
+/* Scoped diary rows (nearby consent on): Auto Diary, then Auto Diary Wait with Nearby waits under it, in the Auto diary
+   card under "This playthrough"; their shared note sits behind that heading's ⓘ. */
 [data-npc-editor-panel] .npc-diary-compact > .npc-diary-note { margin:0 0 .2rem; }
 [data-npc-editor-panel] .npc-diary-compact > .npc-diary-state:empty { display:none; }
 [data-npc-editor-panel] .npc-diary-compact.npc-diary-sub { margin-top:.2rem; }
@@ -1402,4 +1384,164 @@
 @media (forced-colors: active) {
     .oghma-map-dot, .oghma-map-centre-dot { stroke:CanvasText; }
     .oghma-map-node.is-gain .oghma-map-dot { fill:Highlight; }
+}
+/* NPC editor card layout (npc-editor.js): titled section cards in two columns (one below 760px), a pill beside each title
+   saying when its changes are stored, explanations behind an ⓘ, label-left rows, read-only facts as chips and a closed
+   Advanced block at the bottom of each tab. The theme boxes labels and buttons with !important, so those values are firm. */
+.npc-sec-layout { display:grid; grid-template-columns:minmax(0, 1fr); gap:14px; min-width:0; margin:.6rem 0 0; }
+.npc-sec-cols { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; align-items:start; min-width:0; }
+.npc-sec-col, .npc-sec-slot, .npc-sec-full { display:flex; flex-direction:column; gap:14px; min-width:0; }
+.npc-sec { --npc-labw:150px; }
+.npc-tab-section.npc-sec, .npc-tab-section.npc-sec + .npc-tab-section.npc-sec { margin:0; padding:13px 16px 12px; border:1px solid #343434; border-radius:10px; background:#272727; }
+.npc-sec[hidden], .npc-advanced[hidden] { display:none !important; }
+/* A card whose rows are all hidden (optional toggles the server does not offer) is not drawn. */
+.npc-sec:has(> .npc-sec-body):not(:has(> .npc-sec-body > :not([hidden]))) { display:none; }
+.npc-tab-section-head.npc-sec-head { justify-content:flex-start; margin-bottom:8px; min-height:24px; }
+.npc-sec-head.npc-sec-head > :not(.npc-sec-name) { margin-left:auto !important; }
+[data-npc-editor-extra] .npc-plans-sections { display:flex; flex-direction:column; gap:14px; }
+.npc-plans-section.npc-sec .npc-plans-head { gap:8px 12px; margin:0 0 8px; }
+.npc-plans .npc-plans-section.npc-sec .npc-plans-head h3 { color:#ddb574; font-size:14.5px; font-weight:700; }
+.npc-sec-name { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; min-width:0; }
+.npc-tab-section-head.npc-sec-head h3 { margin:0; color:#ddb574; font-size:14.5px; font-weight:700; }
+.npc-sec-body { min-width:0; }
+.npc-sec-subhead { display:flex; align-items:center; gap:8px; margin:10px 0 2px; padding-top:10px; border-top:1px solid #343434; color:#aaa69e; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.npc-sec-subhead .npc-scope { letter-spacing:0; text-transform:none; }
+@media (max-width: 760px) {
+    .npc-sec-cols { grid-template-columns:minmax(0, 1fr); }
+    .npc-save-state { display:none; }
+}
+/* Scope pills: when this section's changes are stored. */
+.npc-scope { display:inline-flex; align-items:center; height:20px; padding:0 8px; border:1px solid #4a4a4a; border-radius:999px; color:#aaa69e; font-size:11px; font-weight:600; line-height:1; white-space:nowrap; cursor:help; }
+.npc-scope-now { color:#d5a849; border-color:rgba(213, 168, 73, .42); }
+.npc-scope-game { color:#ee9a5e; border-color:rgba(242, 124, 17, .42); }
+.npc-scope-read { color:#8f9aa6; border-color:#3f4650; }
+.npc-scope:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
+/* The ⓘ: the note it shows stays in place, visually hidden, as the control's description. */
+:is(.npc-editor-form, [data-npc-editor-extra]) button.npc-tip.npc-tip, button.npc-tip { display:inline-flex !important; flex:none; align-items:center; justify-content:center; width:16px !important; min-width:0 !important; height:16px !important; min-height:0 !important; margin:0 !important; padding:0 !important; border:1px solid #5e5e5e !important; border-radius:50% !important; background:none !important; box-shadow:none !important; color:#a9a49b !important; font:italic 700 10px/14px Georgia, serif !important; letter-spacing:0 !important; text-transform:none !important; cursor:help; }
+:is(.npc-editor-form, [data-npc-editor-extra]) button.npc-tip.npc-tip:is(:hover, :focus-visible), button.npc-tip:hover, button.npc-tip:focus-visible { border-color:#f27c11 !important; color:#ff9738 !important; }
+button.npc-tip:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
+.npc-tip-text { position:absolute !important; width:1px !important; height:1px !important; margin:0 !important; padding:0 !important; overflow:hidden !important; clip:rect(0 0 0 0) !important; clip-path:inset(50%) !important; border:0 !important; white-space:nowrap !important; }
+/* The actor line is a state when no single actor is registered or the read failed: then it shows. */
+.npc-actor-note:is([data-kind="none"], [data-kind="several"], [data-kind="error"]) > .npc-tip-text { position:static !important; width:auto !important; height:auto !important; margin:4px 0 6px !important; overflow:visible !important; clip:auto !important; clip-path:none !important; white-space:normal !important; }
+.npc-tip-box { position:fixed; z-index:1000; max-width:300px; padding:8px 10px; border:1px solid #4a4a4a; border-radius:8px; background:#111; color:#f5f1e8; font-size:12.5px; font-weight:400; line-height:1.4; text-transform:none; letter-spacing:0; box-shadow:0 8px 22px rgba(0, 0, 0, .55); pointer-events:none; overflow-wrap:anywhere; }
+.npc-tip-box[hidden] { display:none; }
+/* Rows: the name (and its ⓘ) on the left, the control on the right; long text stacks under its name. */
+.npc-sec .npc-field-cell > label { margin-top:0; }
+.npc-sec label.npc-row { display:grid !important; grid-template-columns:var(--npc-labw) minmax(0, 1fr); gap:4px 14px; align-items:center; width:auto !important; margin:0 !important; padding:5px 0; }
+.npc-sec label.npc-row > :not(.npc-row-name) { grid-column:2; min-width:0; margin:0 !important; }
+.npc-sec label.npc-row:has(> textarea:not(.npc-name-input)) { grid-template-columns:minmax(0, 1fr); }
+.npc-sec label.npc-row:has(> textarea:not(.npc-name-input)) > :not(.npc-row-name) { grid-column:1; }
+.npc-row-name { display:flex; align-items:center; gap:6px; min-width:0; color:#ddd8cf; font-size:13px; font-weight:600; line-height:1.3; }
+.npc-row-text { min-width:0; overflow-wrap:anywhere; }
+.npc-sec label.npc-row textarea:not(.npc-name-input) { field-sizing:content; min-height:4.5em; max-height:420px; }
+/* Visible lines under a row (unsaved values, the voice filter's effect, statuses) line up with the control. */
+.npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note,
+.npc-sec .npc-diary-cell > :is(.npc-diary-state, .npc-diary-status, .npc-diary-confirm) { margin:2px 0 6px calc(var(--npc-labw) + 14px) !important; font-size:12px; }
+.npc-sec .npc-field-cell > [data-npc-knowledge-preview] { margin:4px 8px 4px calc(var(--npc-labw) + 14px); }
+.npc-sec [data-npc-dynamic-choice].npc-flag-raw { display:none !important; }
+.npc-sec [data-npc-dynamic-disclosure] { margin:2px 0 4px calc(var(--npc-labw) + 14px); }
+/* The decorative glyphs before some names are left out of the cards, so the names fit their column. */
+.npc-sec .npc-label-icon { display:none; }
+/* Switches: Lock this NPC and Individual Memory Bank keep their checkbox, drawn as a switch with its word beside it. */
+.npc-sec input.npc-flag-switch[type="checkbox"] { appearance:none !important; position:relative; flex:none; grid-row:1; justify-self:start; width:36px !important; height:20px !important; margin:0 !important; padding:0 !important; border:1px solid #5a5a5a !important; border-radius:999px !important; background:#454545 !important; cursor:pointer; }
+.npc-sec input.npc-flag-switch[type="checkbox"]::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#bdb8ae; transition:left .15s; }
+.npc-sec input.npc-flag-switch[type="checkbox"]:checked { border-color:#42a36d !important; background:#176529 !important; }
+.npc-sec input.npc-flag-switch[type="checkbox"]:checked::after { left:18px; background:#fff; }
+.npc-sec input.npc-flag-switch[type="checkbox"]:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
+.npc-sec input.npc-flag-switch[type="checkbox"]:disabled { opacity:.5; cursor:not-allowed; }
+.npc-sec label.npc-row:has(> input.npc-flag-switch)::after { content:"Off"; grid-column:2; grid-row:1; margin-left:46px; color:#aaa69e; font-size:12.5px; font-weight:600; pointer-events:none; }
+.npc-sec label.npc-row:has(> input.npc-flag-switch:checked)::after { content:"On"; color:#f5f1e8; }
+@media (prefers-reduced-motion: reduce) { .npc-sec input.npc-flag-switch[type="checkbox"]::after { transition:none; } }
+/* Inherit | On | Off rows (and Dynamic Profile's Inherit | Yes | No): name, segmented choice, then the effective result. */
+.npc-sec .npc-memory-row { display:grid; grid-template-columns:var(--npc-labw) auto minmax(0, 1fr); gap:4px 14px; align-items:center; margin:0; padding:5px 0; }
+.npc-sec .npc-memory-row > .npc-memory-status { grid-column:3; font-size:12px; }
+.npc-sec .npc-memory-title { font-size:13px; }
+.npc-sec .npc-memory-choice > label.npc-memory-option, button.npc-segment { padding:3px 11px !important; font-size:12px !important; }
+.npc-sec .npc-memory-choice > label.npc-memory-option:has(> input:checked) { background:rgba(242, 124, 17, .13); color:#ff9738 !important; box-shadow:inset 0 0 0 1px #f27c11; }
+.npc-segmented { justify-self:start; width:max-content; }
+button.npc-segment { width:auto !important; min-width:0 !important; min-height:0 !important; margin:0 !important; border:0 !important; border-radius:0 !important; background:none !important; box-shadow:none !important; color:#e9efff !important; font-weight:400 !important; line-height:1.4 !important; cursor:pointer; }
+button.npc-segment + button.npc-segment { border-left:1px solid #4a4a4a !important; }
+button.npc-segment[aria-pressed="true"] { background:rgba(242, 124, 17, .13) !important; box-shadow:inset 0 0 0 1px #f27c11 !important; color:#ff9738 !important; font-weight:700 !important; }
+button.npc-segment:focus-visible { box-shadow:inset 0 0 0 2px #e9efff, inset 0 0 0 4px #1b1b1b !important; outline:none; }
+button.npc-segment:disabled { opacity:.6; cursor:not-allowed; }
+.npc-sec .npc-guidance-row { display:flex; }
+/* Diary consents: name, state toggle and Check again on one line; state and outcome lines under it. */
+.npc-sec .npc-diary-row { display:grid; grid-template-columns:var(--npc-labw) auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; margin:0; padding:5px 0; }
+.npc-sec .npc-diary-title { font-size:13px; }
+.npc-sec .npc-diary-cell.npc-diary-sub { --npc-labw:132px; }
+/* Read-only facts as chips: the actor, Profile LLMs, Record, Saved values, Toward the player. */
+.npc-actor-line, .npc-sec .npc-llm-row { display:grid; grid-template-columns:var(--npc-labw) minmax(0, 1fr); gap:4px 14px; align-items:center; margin:0; padding:5px 0; border:0; border-radius:0; }
+.npc-sec .npc-llm-title { color:#ddd8cf; font-size:13px; font-weight:600; white-space:normal; }
+.npc-sec .npc-llm-item + .npc-llm-item::before { content:none; }
+.npc-sec .npc-llm-item { padding:4px 9px !important; }
+.npc-actor-chips, .npc-chips, .npc-sec .npc-saved, .npc-sec .npc-rel-player-state, .npc-sec .npc-llm-list { display:flex !important; flex-wrap:wrap; gap:6px; min-width:0; margin:0; padding:0; list-style:none; }
+.npc-sec .npc-rel-player-state[hidden] { display:none !important; }
+.npc-actor-chips > .npc-actor-cell { min-width:0; }
+.npc-actor-chips .npc-actor-fact, .npc-chip, .npc-sec .npc-saved > div, .npc-sec .npc-rel-player-state > div, .npc-sec .npc-llm-item { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 7px; min-width:0; margin:0; padding:4px 9px; border:1px solid #343434; border-radius:6px; background:#1f1f1f; }
+.npc-actor-chips .npc-actor-fact > dt, .npc-chip > dt, .npc-sec .npc-saved dt, .npc-sec .npc-rel-player-state dt { margin:0; color:#aaa69e; font-size:10.5px; font-weight:400; letter-spacing:.06em; text-transform:uppercase; }
+.npc-sec .npc-saved dt::after { content:none; }
+.npc-actor-chips .npc-actor-fact > dd, .npc-chip > dd, .npc-sec .npc-saved dd, .npc-sec .npc-rel-player-state dd { min-height:0; margin:0; padding:0; border:0; background:none; color:#f5f1e8; font-size:13px; overflow-wrap:anywhere; }
+.npc-sec .npc-llm-row > .npc-llm-status { grid-column:2; margin:0; font-size:12px; }
+.npc-sec .npc-llm-item { font-size:12px; }
+.npc-sec .npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:5px 0; color:#ddd8cf; font-size:13px; font-weight:600; }
+/* Oghma knowledge: the Oghma map link beside Preview. */
+button.npc-link-button { width:auto !important; min-width:0 !important; min-height:0 !important; margin:0 !important; padding:2px 0 !important; border:0 !important; background:none !important; box-shadow:none !important; color:#ff9738 !important; font-size:12.5px !important; font-weight:600 !important; cursor:pointer; }
+button.npc-link-button:hover { text-decoration:underline; }
+button.npc-link-button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
+/* Advanced: one closed block at the bottom of a tab; its summary names what is inside. */
+.npc-advanced { min-width:0; margin:14px 0 0; border:1px dashed #4a4a4a; border-radius:10px; }
+.npc-advanced > summary { display:flex; align-items:center; gap:12px; padding:11px 14px; list-style:none; cursor:pointer; }
+.npc-advanced > summary::-webkit-details-marker { display:none; }
+.npc-advanced > summary::before { content:"\25B8"; color:#aaa69e; transition:transform .15s; }
+.npc-advanced[open] > summary::before { transform:rotate(90deg); }
+.npc-advanced > summary:focus-visible { outline:2px solid #f27c11; outline-offset:2px; border-radius:10px; }
+.npc-advanced-title { flex:none; color:#f5f1e8; font-size:13px; font-weight:700; }
+.npc-advanced-list { min-width:0; overflow:hidden; color:#aaa69e; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.npc-advanced-body { padding:2px 14px 14px; }
+.npc-advanced .npc-tab-section.npc-sec { background:#242424; }
+@media (prefers-reduced-motion: reduce) { .npc-advanced > summary::before { transition:none; } }
+/* Pickers (Change playthrough, Switch save) open as a small panel under their line, in the flow, so an open picker never hides a card. */
+:is([data-playthrough-choices], .npc-plans-choices, .npc-history-choose) { position:relative; }
+:is([data-playthrough-choices], .npc-plans-choices, .npc-history-choose)[open] > .npc-drop-body { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; width:min(540px, 100%); margin:6px 0 4px; padding:12px; border:1px solid #4a4a4a; border-radius:8px; background:#1f1f1f; box-shadow:0 10px 26px rgba(0, 0, 0, .5); }
+/* Oghma map: its toolbar wraps inside the card on narrow screens. */
+@media (max-width: 520px) { .npc-sec .oghma-map-tools { flex-wrap:wrap; } }
+/* Actions: one row per action, its button then its purpose. */
+.npc-sec .npc-action-note { margin:0 0 6px; }
+.npc-sec .npc-action-list { gap:0; }
+.npc-sec .npc-action-card { grid-template-columns:auto minmax(0, 1fr); gap:12px; padding:6px 0; border:0; background:none; }
+.npc-sec .npc-action-card > div { order:2; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
+.npc-sec .npc-action-card h3 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* Background Life: status facts as chips with the latest activity as a quote; rules as label-left rows. */
+.npc-sec .npc-bgl-summary:not(.npc-bgl-rules) { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 0; }
+.npc-sec .npc-bgl-summary:not(.npc-bgl-rules) > .npc-bgl-item { display:flex; align-items:baseline; gap:7px; margin:0; padding:4px 9px; border:1px solid #343434; border-radius:6px; background:#1f1f1f; }
+.npc-sec .npc-bgl-summary:not(.npc-bgl-rules) > .npc-bgl-item > dt { color:#aaa69e; font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; }
+.npc-sec .npc-bgl-summary:not(.npc-bgl-rules) > .npc-bgl-item > dd { margin:0; font-size:13px; }
+.npc-sec .npc-bgl-summary:not(.npc-bgl-rules) > .npc-bgl-item:has(> [data-bgl="activity"]) { flex-direction:column; flex-basis:100%; gap:3px; padding:9px 12px; border:0; border-left:3px solid #a95109; border-radius:0 8px 8px 0; }
+.npc-sec .npc-bgl-rules { display:flex; flex-direction:column; gap:0; margin:0; }
+.npc-sec .npc-bgl-rules > .npc-bgl-item { display:grid; grid-template-columns:var(--npc-labw) minmax(0, 1fr); gap:2px 14px; align-items:center; margin:0; padding:5px 0; border:0; border-radius:0; background:none; }
+.npc-sec .npc-bgl-rules > .npc-bgl-item > dt { grid-row:1 / span 4; display:flex; align-items:center; gap:6px; margin:0; color:#ddd8cf; font-size:13px; font-weight:600; letter-spacing:0; text-transform:none; }
+.npc-sec .npc-bgl-rules > .npc-bgl-item > dd { grid-column:2; min-width:0; margin:0; }
+.npc-sec .npc-bgl-home { display:grid; grid-template-columns:var(--npc-labw) minmax(0, 1fr); gap:2px 14px; align-items:center; padding:5px 0; }
+.npc-sec .npc-bgl-home > :not(.npc-bgl-home-label) { grid-column:2; }
+.npc-sec .npc-bgl-home-label { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0; }
+/* Background Life rule switches: the dot becomes the switch track. */
+.npc-sec .npc-bgl-item button.npc-bgl-rule-toggle { min-height:0 !important; padding:0 !important; border:0 !important; background:none !important; }
+.npc-sec .npc-bgl-item.is-on button.npc-bgl-rule-toggle { background:none !important; }
+.npc-sec .npc-bgl-rule-dot { position:relative; width:36px; height:20px; border:1px solid #5a5a5a; border-radius:999px; background:#454545; box-shadow:none; }
+.npc-sec .npc-bgl-rule-dot::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#bdb8ae; transition:left .15s; }
+.npc-sec .npc-bgl-item.is-on .npc-bgl-rule-dot { border-color:#42a36d; background:#176529; box-shadow:none; }
+.npc-sec .npc-bgl-item.is-on .npc-bgl-rule-dot::after { left:18px; background:#fff; }
+@media (prefers-reduced-motion: reduce) { .npc-sec .npc-bgl-rule-dot::after { transition:none; } }
+/* Header: the save state beside Close and Save; the name keeps its spaces in the title font. */
+.npc-editor-name { display:flex; flex-wrap:wrap; column-gap:.3em; }
+.npc-save-state { color:#aaa69e; font-size:12px; white-space:nowrap; }
+.npc-save-state.is-dirty { color:#d5a849; }
+/* Narrow: every row stacks its name over its control. */
+@media (max-width: 520px) {
+    .npc-sec label.npc-row, .npc-sec :is(.npc-memory-row, .npc-diary-row, .npc-llm-row, .npc-actor-line, .npc-bgl-rules > .npc-bgl-item, .npc-bgl-home) { grid-template-columns:minmax(0, 1fr) !important; }
+    .npc-sec :is(label.npc-row > :not(.npc-row-name), .npc-memory-row > .npc-memory-status, .npc-llm-row > .npc-llm-status, .npc-bgl-rules > .npc-bgl-item > dd, .npc-bgl-home > *) { grid-column:1; }
+    .npc-sec .npc-bgl-rules > .npc-bgl-item > dt { grid-row:auto; }
+    .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > :is(.npc-actor-note, [data-npc-knowledge-preview]),
+    .npc-sec .npc-diary-cell > :is(.npc-diary-state, .npc-diary-status, .npc-diary-confirm) { margin-left:0 !important; }
+    .npc-sec label.npc-row:has(> input.npc-flag-switch)::after, .npc-sec label.npc-row > input.npc-flag-switch[type="checkbox"] { grid-row:2; }
 }
