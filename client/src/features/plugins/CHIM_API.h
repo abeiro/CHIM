@@ -1,4 +1,4 @@
-// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 2, level 0.
+// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 2, level 2.
 // chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API".
 #pragma once
 

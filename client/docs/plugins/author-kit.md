@@ -128,7 +128,7 @@ your mod manager and delete the draft to switch to the mod's copy.
 ```text
 .\build.ps1 -ModFolder "<MO2 folder>\mods\My Mod"
     [-Compile -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe"
-              -ImportDirs "<CHIM_4>\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"]
+              -ImportDirs "<CHIM_4>\client\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"]
     [-Zip my-mod-1.0.0.zip] [-Distro DwemerAI4Skyrim3] [-Chim /opt/chim]
 ```
 

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Serves the routes chim.dll uses to install plugins from the game mod (sync protocol 1, CHIM_4 docs/plugins/sync.md).
+ * Serves the routes chim.dll uses to install plugins from the game mod (sync protocol 1, CHIM_4 client/docs/plugins/sync.md).
  *
  * - POST /plugins/sync                                   lists the game's plugin folders; answers states and "need".
  * - PUT  /plugins/upload/{id}/{hash}?path=…&offset=N     the file list (path=checksums.sha256), then file chunks.
