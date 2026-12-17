@@ -80,7 +80,7 @@
     });
 
     // Global only: Test Global Connectors joins the compact toolbar before Save All. Nothing is read until it is
-    // pressed; the dialog then lists saved readiness and contacts a provider only on Run.
+    // pressed; the dialog then tests every saved global route and marks each one.
     function addConnectorTest() {
         if (unloaded || disposeConnectorTest || container.dataset.settingsPage !== 'globals' || !window.ChimGlobalConnectorTest) return;
         const toolbar = container.querySelector('[data-settings-toolbar]');
