@@ -60,6 +60,7 @@ use Chim\Lib\PlayerName;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
+use Chim\Managers\CharacterManager\NpcGameState;
 use Chim\Managers\CharacterManager\ActorPowerObservation;
 use Chim\Managers\CharacterManager\ActorVoiceState;
 use Chim\Managers\CharacterManager\FactionObservation;
@@ -1233,6 +1234,15 @@ try {
     $originalEventId = $observation === null && !$silentTurn
         ? recordPlayerLine($session['playthrough_id'], $input, $request->requestId, $speakerRid, $listenerRid)
         : null;
+    // The addressed NPC keeps what the game read about it for this line (inventory, equipment, condition, skills, spells).
+    $listenerCharacterId = $admission['listener'] === null ? null : characterId($admission['listener']);
+    if ($listenerCharacterId !== null && $admission['listener']->rid === listenerRid($input)) {
+        try {
+            NpcGameState::record($listenerCharacterId, $input['gamets'], $inventory, $condition, $skillObservation, $spellObservation);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::WARN, 'DialogueApi', "The game data of NPC {$listenerCharacterId} was not stored: {$exception->getMessage()}");
+        }
+    }
     // Captured before the reply is generated; the quest is evaluated only after the reply, so it never delays it.
     $questProgression = prepareQuestProgression($questOrigin, $originalEventId, $request->requestId, $listenerRid, $admission['listener']);
     processDialogue(
