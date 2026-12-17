@@ -5,7 +5,7 @@
  *
  * A draft is a plugin folder in the plugin store's "drafts" folder (<store>/drafts/<id>/). Only plugin.json and
  * JSON or Markdown files under assets/ can be written, so a draft never holds PHP: it ships "content" (lore, bios,
- * world rules, data-only actions) and nothing else. check() reads it with ManifestReader, so every content kind and
+ * world rules, data-only actions, NPC scripts and triggers) and nothing else. check() reads it with ManifestReader, so every content kind and
  * rule the reader knows applies here too. enable() runs it in place, like a dev link, with source "studio"; export()
  * packs it as a mod-manager ZIP with CHIM/Plugins/<id>/ at its root, like build.ps1 -Zip.
  */

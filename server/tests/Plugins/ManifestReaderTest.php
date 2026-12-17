@@ -149,6 +149,46 @@ final class ManifestReaderTest extends TestCase
         }
     }
 
+    public function testScriptsAndTriggersAreCheckedWithTheScriptRules(): void
+    {
+        // API 2.1: saved NPC scripts and their triggers, checked with the script checks; names stay unresolved here.
+        $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/shrine-blessings';
+        mkdir($directory . '/assets', 0777, true);
+        file_put_contents($directory . '/plugin.json', json_encode(['id' => 'shrine-blessings', 'name' => 'Shrine blessings',
+            'version' => '1.0.0', 'api' => '^2.1', 'content' => ['triggers' => 'assets/triggers.json', 'scripts' => 'assets/scripts.json']]));
+        $scripts = ['scripts' => [['name' => 'bless', 'description' => 'A priest blesses the player.',
+            'params' => [['name' => 'who', 'type' => 'actor', 'default' => 'Danica Pure-Spring']],
+            'program' => [['type' => 'say', 'actor' => ['param' => 'who'], 'text' => 'Kynareth guide you.']]]]];
+        $triggers = ['triggers' => [['script' => 'bless', 'event' => 'enter', 'filter' => ['place' => 'Temple of Kynareth'], 'once' => true]]];
+
+        try {
+            file_put_contents($directory . '/assets/scripts.json', json_encode($scripts));
+            file_put_contents($directory . '/assets/triggers.json', json_encode($triggers));
+            $manifest = (new ManifestReader())->read($directory);
+            self::assertSame(['scripts' => 'assets/scripts.json', 'triggers' => 'assets/triggers.json'], $manifest->content);
+
+            $scripts['scripts'][0]['program'][0]['text'] = '';
+            $triggers['triggers'][] = ['script' => 'curse', 'event' => 'time', 'filter' => ['hour' => 25]];
+            file_put_contents($directory . '/assets/scripts.json', json_encode($scripts));
+            file_put_contents($directory . '/assets/triggers.json', json_encode($triggers));
+            try {
+                (new ManifestReader())->read($directory);
+                self::fail('The manifest should have been refused.');
+            } catch (InvalidManifestException $exception) {
+                $problems = implode("\n", $exception->problems);
+                self::assertStringContainsString('"content.scripts" scripts[0]: With the defaults: program[0]: text must be 1 to', $problems);
+                self::assertStringContainsString('"content.triggers" triggers[0].script must name a script of this plugin', $problems);
+                self::assertStringContainsString('"content.triggers" triggers[1].script must name a script', $problems);
+            }
+        } finally {
+            array_map('unlink', glob($directory . '/assets/*'));
+            unlink($directory . '/plugin.json');
+            rmdir($directory . '/assets');
+            rmdir($directory);
+            rmdir(dirname($directory));
+        }
+    }
+
     public function testMissingManifestIsReported(): void
     {
         $this->expectException(InvalidManifestException::class);

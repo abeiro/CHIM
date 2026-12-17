@@ -733,7 +733,8 @@ final class PluginManager implements PluginFailures
      * files when the folder is there), drops every table left whose name
      * starts with its prefix (plugin_<id>_, tables only), and removes its stores,
      * queued events, per-NPC settings and NPC data, saved NPC states included,
-     * and retires the narrators it shipped (PluginNarrators::forget()).
+     * retires the narrators it shipped (PluginNarrators::forget()) and deletes
+     * its saved NPC scripts and their triggers (PluginScripts::forget()).
      * Without $deleteData all of that stays, and scanning the folder again
      * installs the plugin anew on top of it. The folder itself is never
      * deleted: remove it, or the next scan finds it again.
@@ -759,6 +760,7 @@ final class PluginManager implements PluginFailures
             $this->migrator->dropPrefixedTables($id);
             PluginData::purge($id);
             PluginNarrators::forget($id);
+            PluginScripts::forget($id);
         }
         Plugin::remove($id);
         $this->rebuildRegistry();
@@ -879,9 +881,11 @@ final class PluginManager implements PluginFailures
             $known[$row->getId()] = ['version' => $status['version'], 'state' => $status['state'], 'source' => $status['source']];
         }
 
-        PluginRegistry::build(self::loadOrder($manifests), $settings, $this->pluginsDirectory, $known, $devFolders)
-            ->writeTo($this->registryFile);
+        $registry = PluginRegistry::build(self::loadOrder($manifests), $settings, $this->pluginsDirectory, $known, $devFolders);
+        $registry->writeTo($this->registryFile);
         $this->syncLore($manifests);
+        // API 2.1: saved NPC scripts and triggers of "content.scripts" and "content.triggers" join, hide or come back.
+        PluginScripts::sync($registry->npcScripts());
     }
 
     /**

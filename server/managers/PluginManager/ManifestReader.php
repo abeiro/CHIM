@@ -52,8 +52,8 @@ final class ManifestReader
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
     // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
-    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0.
-    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators'];
+    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0, "scripts" and "triggers" since 2.1.0.
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators', 'scripts', 'triggers'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -271,6 +271,9 @@ final class ManifestReader
      * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
      * "narrators" (API 2.1) names {"narrators": [...]}, at most 8 private narrators, each checked here by
      * PluginNarrators::read().
+     * "scripts" (API 2.1) names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" (API 2.1) names
+     * {"triggers": [...]}, at most 20 triggers that start them; both are checked here by PluginScripts, the triggers
+     * against the plugin's own scripts.
      *
      * @param list<string> $problems
      * @return array<string, string> Kind => path relative to the plugin folder.
@@ -282,6 +285,8 @@ final class ManifestReader
             return [];
         }
         $checked = [];
+        $scripts = [];
+        $triggers = null;
         foreach ($content as $kind => $path) {
             $where = "\"content.{$kind}\"";
             if (!in_array($kind, self::CONTENT_KINDS, true)) {
@@ -322,6 +327,19 @@ final class ManifestReader
                 }
                 continue;
             }
+            if ($kind === 'scripts') {
+                $before = count($problems);
+                $scripts = PluginScripts::readScripts($file, $where, $problems);
+                if (count($problems) === $before) {
+                    $checked['scripts'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'triggers') {
+                // Checked after the loop, against this plugin's scripts.
+                $triggers = [$file, $where, $path];
+                continue;
+            }
             if ($kind === 'world_rules') {
                 $before = count($problems);
                 PluginWorldRules::read($file, $where, $id, $problems);
@@ -345,6 +363,13 @@ final class ManifestReader
                 continue;
             }
             $checked[(string) $kind] = $path;
+        }
+        if ($triggers !== null) {
+            $before = count($problems);
+            PluginScripts::readTriggers($triggers[0], $triggers[1], $scripts, $problems);
+            if (count($problems) === $before) {
+                $checked['triggers'] = $triggers[2];
+            }
         }
 
         return $checked;

@@ -220,6 +220,8 @@ final class PostgresTestSchema
         'Version20270210120000' => [],
         // Widens the plugin push kind check to core_event (plugin API 2.1); no new table.
         'Version20270216090000' => [],
+        // Adds the plugin owner to saved NPC scripts and their triggers; no new table.
+        'Version20270216150000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

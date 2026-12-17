@@ -39,6 +39,13 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
 - Manifest field `game_events`: the game sends `CHIM_MemoryAdded`, `CHIM_DiaryWritten`,
   `CHIM_RelationshipSettled` and `CHIM_PlanFinished` while an enabled plugin lists them (game API
   level 3). C++ listeners of those plugins get them as `MOD_EVENT` pushes.
+- `content.scripts` and `content.triggers`: ship up to 50 saved NPC scripts, `{"scripts": [{"name",
+  "description", "params", "program"}]}`, and up to 20 triggers that start them, `{"triggers":
+  [{"script", "event", "filter", "args", "cooldown_minutes", "once"}]}`, in the assistant's
+  `npc_script_save` and `npc_trigger_add` formats. Scripts are saved as `<plugin id>.<name>`. Triggers
+  are added to each playthrough when the plugin is enabled or a save loads, and count toward the trigger
+  caps. The player can see and remove them; disabling the plugin hides them until it is enabled again.
+  See [layout.md](layout.md). Capability `content_scripts`.
 
 ## 2.0.0
 
