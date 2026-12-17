@@ -57,7 +57,7 @@ try {
         sendJsonResponse(200, ['type' => ItemVision::TYPE, 'outcome' => 'skipped', 'reason' => 'unknown_item', 'retry_after_seconds' => 86400]);
         return;
     }
-    $answer = (new ItemVision())->check($key, trim($item['base_plugin']), $name, $gameText, $picture);
+    $answer = (new ItemVision())->check($key, $name, $gameText, $picture);
     if ($answer['outcome'] === 'stored' || $answer['outcome'] === 'wanted') {
         Logger::log(Logger::INFO, 'ItemVision', sprintf('item=%s|%s outcome=%s', $key['plugin'], $key['baseid'], $answer['outcome']));
     }
