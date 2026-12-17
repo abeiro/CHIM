@@ -410,6 +410,14 @@ if ($route === 'context/history/delete') {
     return;
 }
 
+// The Context settings page previews an NPC's prompt with its unsaved drafts. The
+// leaf is answered here so no plugin sees the drafts or the prompt; it writes nothing.
+if ($route === 'context/prompt-preview') {
+    require __DIR__ . '/v1/context/prompt-preview.php';
+    handleContextPromptPreview($method);
+    return;
+}
+
 // The game's Background Life dashboard enrols its targeted NPC and sets that
 // NPC's rules. Answered here like journal stats: no plugin sees or changes
 // the request, and only the active playthrough's current load may write.

@@ -2662,6 +2662,64 @@ final class ConfigManager
     private ?array $npcDefaults = null;
 
     /**
+     * Unsaved Global values a prompt preview reads in place of the stored ones, by key; set only inside withPreviewGlobals().
+     *
+     * @var array<string, array{present: bool, value: mixed}>|null
+     */
+    private static ?array $previewGlobals = null;
+
+    /**
+     * Runs $read with unsaved Global values in place of the stored ones, for a prompt preview that writes nothing.
+     *
+     * Each key must be a published setting with a Global scope and each present value must pass the setting's
+     * validation, or nothing runs. An absent value reads as the default, as after Reset. The values apply only to
+     * this process and only until $read returns.
+     *
+     * @param array<string, array{present: bool, value?: mixed}> $values
+     * @throws InvalidArgumentException When a key or a value is not accepted.
+     */
+    public static function withPreviewGlobals(array $values, callable $read): mixed
+    {
+        $config = new self();
+        $checked = [];
+        foreach ($values as $key => $entry) {
+            $key = self::normalizeKey((string) $key);
+            if (!self::isPublished($key) || !self::hasGlobalScope($key) || !is_array($entry) || !is_bool($entry['present'] ?? null)) {
+                throw new InvalidArgumentException('A previewed setting is not accepted.');
+            }
+            $checked[$key] = $entry['present']
+                ? ['present' => true, 'value' => $config->validateValue($key, $entry['value'] ?? null)]
+                : ['present' => false, 'value' => null];
+        }
+        self::$previewGlobals = $checked;
+        try {
+            return $read();
+        } finally {
+            self::$previewGlobals = null;
+        }
+    }
+
+    /**
+     * Puts the previewed Global values over stored ones read by key; an absent one removes the stored value.
+     *
+     * @param array<string, mixed> $stored
+     * @param list<string> $keys
+     * @return array<string, mixed>
+     */
+    private static function withPreviewValues(array $stored, array $keys): array
+    {
+        foreach (array_intersect_key(self::$previewGlobals ?? [], array_flip($keys)) as $key => $preview) {
+            if ($preview['present']) {
+                $stored[$key] = $preview['value'];
+            } else {
+                unset($stored[$key]);
+            }
+        }
+
+        return $stored;
+    }
+
+    /**
      * Tells whether the player's TTS voice speaks the player's lines.
      */
     public static function getPlayerTts(): bool
@@ -2961,6 +3019,9 @@ final class ConfigManager
     public function get(string $key): mixed
     {
         $key = self::normalizeKey($key);
+        if (isset(self::$previewGlobals[$key])) {
+            return $this->acceptedGlobalValue($key, self::$previewGlobals[$key]['value'], self::$previewGlobals[$key]['present']);
+        }
         $setting = self::hasGlobalScope($key) ? ConfigSetting::findByKey($key) : null;
 
         return $this->acceptedGlobalValue($key, $setting?->getValue(), $setting !== null);
@@ -2999,7 +3060,7 @@ final class ConfigManager
     public function getMany(string ...$keys): array
     {
         $keys = array_map(self::normalizeKey(...), $keys);
-        $stored = ConfigSetting::readValues($keys);
+        $stored = self::withPreviewValues(ConfigSetting::readValues($keys), $keys);
 
         return array_combine($keys, array_map(
             fn (string $key): mixed => $this->acceptedGlobalValue(
@@ -3025,7 +3086,7 @@ final class ConfigManager
     public function getLocked(string ...$keys): array
     {
         $keys = array_map(self::normalizeKey(...), $keys);
-        $stored = ConfigSetting::findLockedValues($keys);
+        $stored = self::withPreviewValues(ConfigSetting::findLockedValues($keys), $keys);
 
         return array_map(fn (string $key): mixed => $this->acceptedGlobalValue(
             $key,
@@ -3391,6 +3452,9 @@ final class ConfigManager
         foreach ($globalKeys as $index => $key) {
             $globals[$key] = $row["global_{$index}"] ?? null;
         }
+        foreach (array_intersect_key(self::$previewGlobals ?? [], $globals) as $key => $preview) {
+            $globals[$key] = $preview['present'] ? json_encode($preview['value'], JSON_THROW_ON_ERROR) : null;
+        }
         foreach ($keys as $key) {
             if (!self::isPublished($key)) {
                 continue;
@@ -3530,6 +3594,13 @@ final class ConfigManager
             }
 
             return $inherited;
+        }
+        if (isset(self::$previewGlobals[$key])) {
+            $preview = self::$previewGlobals[$key];
+
+            return ['key' => $key, 'value' => $preview['present'] ? $preview['value'] : self::SETTINGS[$key]['default'],
+                'source' => $preview['present'] ? self::SCOPE_GLOBAL : self::SOURCE_DEFAULT, 'profile_id' => $profileId]
+                + ($ignored === [] ? [] : ['ignored' => $ignored]);
         }
         $setting = self::hasGlobalScope($key) ? ConfigSetting::findByKey($key) : null;
 

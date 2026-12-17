@@ -1810,7 +1810,7 @@
             note.textContent = 'This NPC\'s prompt text starts its character section. Blank does not inherit a profile/global prompt head. Use Shared roleplay guidance below to customize the inherited text.';
             const uiBase = page.closest('.shell')?.dataset.uiBase;
             if (typeof uiBase === 'string') {
-                const link = document.createElement('a'); link.href = uiBase+'/configuration?tab=globals&settings_tab=prompt-rechat'; link.textContent = 'Open shared roleplay guidance settings'; note.append(' ',link);
+                const link = document.createElement('a'); link.href = uiBase+'/configuration?tab=globals&settings_tab=context-knowledge#setting-global-dialogue-roleplay-guidance'; link.textContent = 'Open shared roleplay guidance settings'; note.append(' ',link);
             }
             promptHead.control.closest('label').after(note);
         }
