@@ -5,9 +5,11 @@
  * and the changes it makes directly.
  *
  * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
- * change tools (set_setting, sql_write, service_operation, game_action, console, npc_plan_create, npc_plan_cancel) run at once, with no approval, and
+ * change tools (set_setting, sql_write, chim_api, service_operation, game_action, console, npc_plan_create, npc_plan_cancel) run at once, with no approval, and
  * write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
- * included; only the distro and server logs are still redacted. Files, shell and DDL stay out of reach.
+ * included; only the distro and server logs are still redacted. chim_api calls any CHIM 4 web API route as a page
+ * would, and chim_source reads the server's own code so the model can find what a page sends. Writing files, shell
+ * and DDL stay out of reach.
  */
 declare(strict_types=1);
 
@@ -34,7 +36,7 @@ use Throwable;
 final class AssistantTools
 {
     /** Tools that change something; only a turn that ran one may say it made a change. */
-    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console', 'npc_plan_create', 'npc_plan_cancel'];
+    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'chim_api', 'service_operation', 'game_action', 'console', 'npc_plan_create', 'npc_plan_cancel'];
     /** The most console commands one answer may run. */
     public const MAX_CONSOLE_COMMANDS = 20;
     /** The most characters one console command may have. */
@@ -48,6 +50,15 @@ final class AssistantTools
     private const MAX_QUERY_ROWS = 100;
     private const MAX_TEXT_CHARS = 12000;
     private const QUERY_TIMEOUT_SECONDS = 20;
+    private const API_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    private const API_TIMEOUT_SECONDS = 60;
+    // Where chim_api reaches this server when the request it runs in does not say (both assistant routes are HTTP).
+    private const API_FALLBACK_BASE = 'http://127.0.0.1:18090/chim/api/v1';
+    // chim_source reads only the server's code: never its config (secrets), dependencies, logs, cache or data.
+    private const SOURCE_DIRS = ['api', 'bin', 'core', 'drivers', 'lib', 'managers', 'plugins', 'resources', 'tools', 'ui', 'workers'];
+    private const SOURCE_EXTENSIONS = ['php', 'twig', 'js', 'css', 'md', 'sql', 'json', 'txt'];
+    private const SOURCE_MAX_MATCHES = 60;
+    private const SOURCE_READ_LINES = 200;
     // A service operation inside a turn waits at most this long for Core's outcome.
     private const OPERATION_WAIT_SECONDS = 90;
     // The model's names of the game actions, mapped to the narrator actions the plugin runs.
@@ -77,9 +88,27 @@ final class AssistantTools
             'chim_connectors' => ['description' => 'Saved connectors of one kind with id, label, driver, model, endpoint and API badge id (the keys are in core_api_badge).', 'args' => ['kind' => 'llm, tts or stt']],
             'chim_server' => ['description' => 'CHIM 4 server version and protocol.', 'args' => []],
             'server_logs' => ['description' => 'CHIM 4 server log tools: overview, read_log {log, lines, query}, trace_id {id}, recent_llm_requests, llm_request {id}.', 'args' => ['tool' => 'one of overview, read_log, trace_id, recent_llm_requests, llm_request', 'args' => 'object of that tool\'s arguments']],
-            'chim_pages' => ['description' => 'Where things are in the CHIM 4 web UI, to point the user at the right page.', 'args' => []],
+            'chim_pages' => ['description' => 'Where things are in the CHIM 4 web UI and how to act on any page.', 'args' => []],
+            'chim_source' => [
+                'description' => 'Reads the CHIM 4 server\'s own code (api, ui, managers, core and the other code folders; never config, logs or data).'
+                    . ' search finds a text in every file, such as a route ("edit/narrators"), a page script ("narrators-roster"), "X-Chim-Request" or a default value;'
+                    . ' path reads ' . self::SOURCE_READ_LINES . ' lines of one file from line start. Use it to learn what a page shows and sends: its API route, method,'
+                    . ' JSON body and X-Chim-Request marker (ui/assets/<page>.js, api/routes.php, api/v1/...), and where a value is stored or defaulted.',
+                'args' => ['search' => 'text to find (case-insensitive)', 'path' => 'or a file path relative to the server folder, such as ui/assets/narrators-roster.js', 'start' => 'optional first line for path, default 1'],
+            ],
+            'chim_api' => [
+                'description' => 'CHANGE (except GET): calls any CHIM 4 web API route exactly as a CHIM web page does, so you can do anything the pages can:'
+                    . ' read a page\'s data with GET, then save, create, delete, test, generate or import with the method and body the page uses.'
+                    . ' Find the route, method, body and marker with chim_source first, and read the current state with GET before changing it.',
+                'args' => [
+                    'method' => 'GET, POST, PUT, PATCH or DELETE',
+                    'path' => 'route after /api/v1/, with any query string, such as edit/narrators?playthrough=<id>',
+                    'body' => 'optional JSON object, exactly as the page sends it',
+                    'marker' => 'the X-Chim-Request value the page sends for this route, when it sends one',
+                ],
+            ],
             'db_schema' => ['description' => 'The CHIM 4 database: every table with its column count, or the columns of one table.', 'args' => ['table' => 'optional table name, to list its columns (name, type, nullable, default)']],
-            'sql_read' => ['description' => 'Runs one read-only query (SELECT) on the CHIM 4 PostgreSQL database and returns up to ' . self::MAX_QUERY_ROWS . ' rows.', 'args' => ['sql' => 'one SELECT statement']],
+            'sql_read' => ['description' => 'Runs one read-only query (SELECT) on the CHIM 4 PostgreSQL database and returns up to ' . self::MAX_QUERY_ROWS . ' rows. Check column names with db_schema first.', 'args' => ['sql' => 'one SELECT statement']],
             'set_setting' => ['description' => 'CHANGE: sets any CHIM 4 setting, at once.', 'args' => ['key' => 'setting key from chim_settings', 'value' => 'new value of the setting\'s type; null removes the stored value']],
             'sql_write' => ['description' => 'CHANGE: runs one INSERT, UPDATE or DELETE on the CHIM 4 database, at once, and returns the affected row count. Never CREATE, ALTER, DROP or TRUNCATE.', 'args' => ['sql' => 'one INSERT, UPDATE or DELETE statement']],
             'service_operation' => ['description' => 'CHANGE: restarts, starts or stops a distro service or component through DwemerDistro, at once (use operation_targets first).', 'args' => ['target' => 'target id from operation_targets', 'verb' => 'restart, start or stop']],
@@ -174,7 +203,9 @@ final class AssistantTools
 
             return ['ok' => false, 'text' => 'The tool could not be read right now.', 'collected' => $collected];
         }
-        $change = in_array($tool, self::CHANGE_TOOLS, true);
+        // A GET through chim_api only reads.
+        $change = in_array($tool, self::CHANGE_TOOLS, true)
+            && !($tool === 'chim_api' && strtoupper((string) ($args['method'] ?? '')) === 'GET');
         $collected['changed'] = $collected['changed'] || $change;
         if (isset($result['game_action'])) {
             $collected['game_action'] = $result['game_action'];
@@ -206,6 +237,7 @@ final class AssistantTools
                 'on_fail' => ['type' => 'string', 'enum' => ['skip', 'abort', 'retry']], 'retries' => ['type' => 'integer'], 'timeout_minutes' => ['type' => 'integer'],
             ]]],
             'replace' => ['type' => 'boolean'],
+            'body' => ['type' => 'object'], 'start' => ['type' => 'integer'],
             // A setting's value has the setting's own type, or null.
             'value' => [],
         ];
@@ -248,6 +280,8 @@ final class AssistantTools
             'chim_server' => ['summary' => 'CHIM 4 server version', 'text' => json_encode(ServerBuild::healthFields()['server'] ?? [], JSON_UNESCAPED_SLASHES) ?: '{}'],
             'server_logs' => self::serverLogs($args),
             'chim_pages' => ['summary' => 'Page map', 'text' => self::pages()],
+            'chim_source' => self::source($args),
+            'chim_api' => self::api($args, $context['surface']),
             'db_schema' => self::schema($args['table'] ?? null),
             'sql_read' => self::sqlRead($args['sql'] ?? null),
             'set_setting' => self::setSetting($args, $context['surface']),
@@ -507,6 +541,156 @@ final class AssistantTools
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'set_setting', 'target' => $key, 'outcome' => 'saved']);
 
         return ['summary' => "Set {$key}", 'text' => self::forModel(['key' => $key, 'previous' => $previous, 'stored' => $stored, 'effective' => $config->get($key)])];
+    }
+
+    /**
+     * Calls one CHIM 4 web API route on this server, as a page of it would, and audits every call but a GET.
+     *
+     * A server-internal hop: it goes to this server's own loopback address with the page's Origin and marker, so the
+     * route's own checks (SameOriginRequest) and save logic run unchanged. Assistant routes are refused, so a turn
+     * cannot start or wait on another turn.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function api(array $args, string $surface): array
+    {
+        $method = strtoupper(is_string($args['method'] ?? null) ? $args['method'] : '');
+        $path = is_string($args['path'] ?? null) ? ltrim(trim($args['path']), '/') : '';
+        $path = preg_replace('~^(?:.*?/)?api/v1/~', '', $path) ?? $path;
+        if (!in_array($method, self::API_METHODS, true) || $path === '' || preg_match('~^[A-Za-z0-9._/-]+(?:\?[^\s#]*)?$~', $path) !== 1 || str_contains($path, '..')) {
+            throw new InvalidArgumentException('chim_api needs method (GET, POST, PUT, PATCH or DELETE) and path, the route after /api/v1/, such as edit/narrators.');
+        }
+        if (str_starts_with($path, 'assistant')) {
+            throw new InvalidArgumentException('The assistant routes cannot be called from inside an assistant turn; use set_setting for assistant.* settings.');
+        }
+        $body = $args['body'] ?? null;
+        if ($body !== null && !is_array($body)) {
+            throw new InvalidArgumentException('body must be a JSON object.');
+        }
+        $marker = $args['marker'] ?? null;
+        if ($marker !== null && $marker !== '' && (!is_string($marker) || preg_match('/^[A-Za-z0-9._-]{1,64}$/', $marker) !== 1)) {
+            throw new InvalidArgumentException('marker must be the X-Chim-Request value the page sends, such as voice-preview.');
+        }
+        $base = self::apiBase();
+        $origin = (string) preg_replace('~^(https?://[^/]+).*$~', '$1', $base);
+        $headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . $origin, 'Referer: ' . $origin . '/'];
+        if (is_string($marker) && $marker !== '') {
+            $headers[] = 'X-Chim-Request: ' . $marker;
+        }
+        $handle = curl_init($base . '/' . $path);
+        curl_setopt_array($handle, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => self::API_TIMEOUT_SECONDS,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_FOLLOWLOCATION => false,
+        ]);
+        if ($method !== 'GET' || $body !== null) {
+            curl_setopt($handle, CURLOPT_POSTFIELDS, json_encode($body ?? new \stdClass(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}');
+        }
+        $response = curl_exec($handle);
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        $error = curl_error($handle);
+        curl_close($handle);
+        $route = $method . ' ' . strtok($path, '?');
+        if (!is_string($response)) {
+            if ($method !== 'GET') {
+                AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'chim_api', 'target' => $route, 'outcome' => 'unreachable']);
+            }
+
+            return ['summary' => "{$route} (no answer)", 'text' => 'The CHIM server did not answer: ' . mb_substr($error, 0, 200, 'UTF-8')];
+        }
+        if ($method !== 'GET') {
+            AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'chim_api', 'target' => $route, 'outcome' => (string) $status]);
+        }
+        $decoded = json_decode($response, true);
+        $note = match (true) {
+            $status === 403 => 'Forbidden: the route most likely needs the page\'s X-Chim-Request marker. Find it with chim_source (search the route or "X-Chim-Request" in the page script).',
+            $status === 404 || $status === 405 => 'No such route or method. Check api/routes.php and the page script with chim_source.',
+            $status >= 400 => 'The route refused the request; read its error and fix the body.',
+            default => null,
+        };
+
+        return ['summary' => "{$route}: {$status}", 'text' => self::forModel(['status' => $status, 'response' => is_array($decoded) ? $decoded : mb_substr($response, 0, 2000, 'UTF-8'), 'note' => $note])];
+    }
+
+    /**
+     * Returns this server's API base (scheme, loopback host, port and install folder) from the request the turn runs in.
+     */
+    private static function apiBase(): string
+    {
+        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+        $port = (int) ($_SERVER['SERVER_PORT'] ?? 0);
+        $at = strpos($uri, '/api/v1');
+        if ($port < 1 || $at === false) {
+            return self::API_FALLBACK_BASE;
+        }
+        $https = strtolower((string) ($_SERVER['HTTPS'] ?? ''));
+        $scheme = $https !== '' && $https !== 'off' ? 'https' : 'http';
+
+        return $scheme . '://127.0.0.1:' . $port . substr($uri, 0, $at) . '/api/v1';
+    }
+
+    /**
+     * Searches the server's code for a text, or reads lines of one file; config, logs, cache and data stay out.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function source(array $args): array
+    {
+        $root = dirname(__DIR__, 2);
+        $path = $args['path'] ?? null;
+        if (is_string($path) && trim($path) !== '') {
+            $relative = ltrim(str_replace('\\', '/', trim($path)), '/');
+            $file = realpath($root . '/' . $relative);
+            $top = explode('/', $relative)[0];
+            if ($file === false || !is_file($file) || !str_starts_with($file, $root . DIRECTORY_SEPARATOR)
+                || !in_array($top, self::SOURCE_DIRS, true) || !in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::SOURCE_EXTENSIONS, true)) {
+                throw new InvalidArgumentException('path must be a code file under ' . implode(', ', self::SOURCE_DIRS) . ' (search finds one).');
+            }
+            $lines = file($file, FILE_IGNORE_NEW_LINES) ?: [];
+            $start = max(1, is_int($args['start'] ?? null) ? $args['start'] : 1);
+            $slice = array_slice($lines, $start - 1, self::SOURCE_READ_LINES, true);
+            $numbered = implode("\n", array_map(static fn (int $i, string $line): string => ($i + 1) . ': ' . $line, array_keys($slice), $slice));
+            $end = $start + count($slice) - 1;
+
+            return ['summary' => "Read {$relative} ({$start}-{$end})", 'text' => mb_substr($relative . ' lines ' . $start . '-' . $end . ' of ' . count($lines) . "\n" . $numbered, 0, self::MAX_TEXT_CHARS, 'UTF-8')];
+        }
+        $search = $args['search'] ?? null;
+        if (!is_string($search) || mb_strlen(trim($search), 'UTF-8') < 3 || mb_strlen($search, 'UTF-8') > 200) {
+            throw new InvalidArgumentException('chim_source needs search (3-200 characters) or path.');
+        }
+        $needle = mb_strtolower(trim($search), 'UTF-8');
+        $matches = [];
+        $more = false;
+        foreach (self::SOURCE_DIRS as $dir) {
+            if (!is_dir($root . '/' . $dir)) {
+                continue;
+            }
+            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/' . $dir, \FilesystemIterator::SKIP_DOTS));
+            foreach ($files as $info) {
+                if (!$info->isFile() || !in_array(strtolower($info->getExtension()), self::SOURCE_EXTENSIONS, true) || $info->getSize() > 2000000) {
+                    continue;
+                }
+                $relative = substr(str_replace('\\', '/', $info->getPathname()), strlen($root) + 1);
+                foreach (file($info->getPathname(), FILE_IGNORE_NEW_LINES) ?: [] as $index => $line) {
+                    if (!str_contains(mb_strtolower($line, 'UTF-8'), $needle)) {
+                        continue;
+                    }
+                    if (count($matches) >= self::SOURCE_MAX_MATCHES) {
+                        $more = true;
+                        break 3;
+                    }
+                    $matches[] = $relative . ':' . ($index + 1) . ': ' . mb_substr(trim($line), 0, 220, 'UTF-8');
+                }
+            }
+        }
+        $text = $matches === [] ? 'No match.' : implode("\n", $matches) . ($more ? "\n…more matches; search for something narrower." : '');
+
+        return ['summary' => 'Searched the code for ' . mb_substr(trim($search), 0, 60, 'UTF-8') . ': ' . count($matches) . ($more ? '+' : '') . ' hits', 'text' => mb_substr($text, 0, self::MAX_TEXT_CHARS, 'UTF-8')];
     }
 
     /**
@@ -784,18 +968,37 @@ final class AssistantTools
     }
 
     /**
-     * Returns the CHIM 4 web UI page map.
+     * Returns the CHIM 4 web UI page map, read from the top bar's menus (ui/nav.php), and how to act on any page.
      */
     private static function pages(): string
     {
+        $lines = [];
+        $navigation = require dirname(__DIR__, 2) . '/ui/nav.php';
+        foreach ($navigation['menus'] ?? [] as $menu) {
+            foreach ($menu['sections'] ?? [] as $section) {
+                $items = array_map(
+                    static fn (array $item): string => $item['label'] . (isset($item['gap']) ? ' (not available yet)' : ' (/chim/ui' . ($item['href'] ?? '') . ')'),
+                    $section['items'] ?? []
+                );
+                $lines[] = $menu['label'] . ' › ' . $section['label'] . ': ' . implode(', ', $items);
+            }
+        }
+        $map = implode("\n", $lines);
+
         return <<<TEXT
-Configuration: LLM Connectors, TTS Connectors, STT Connectors, ITT Connectors, API Keys, Settings (Models: which model each task uses; Dialogue; Memory; Context; World), Prompts Manager, Profiles, Narrators, Player.
-Roleplay: NPCs, Narration, Quests, Oghma, Background Life, Events, Memories.
-Control Panel: Server Logs, Request Logs, Response Queue, Cost Breakdown, Playthrough Management, Database.
-TTS Studio: voices and local TTS services.
+{$map}
 Server status and migrations: /chim/?status
 DwemerDistro launcher (Windows): starts, stops and updates the distro and its services; LOGS > Generate Distro Debugging Logs for support.
-The assistant panel (bubble at the bottom right of every page) has its own settings: name, model, in-game voice.
+The assistant button at the right end of the top bar opens this chat; it has its own settings (name, model, in-game voice).
+
+How to do anything a page can do:
+1. Find the page above. Its tab key (tab=narration) names its template (ui/templates/<name>.twig) and script (ui/assets/<name>.js); chim_source search finds both.
+2. Read the page's script with chim_source to see its API calls: the route after /api/v1/, the method, the JSON body and the X-Chim-Request marker.
+3. chim_api GET the page's data to see the current state, including defaults that are shown but not stored yet.
+4. chim_api the same call the page makes when the user saves, deletes, tests or generates. This runs the page's own checks and side effects, which a raw sql_write would skip.
+Many things are records, not settings: narrators (name, persona, voice), NPC profiles and biographies, connectors, prompts, locations, items, factions, diaries and memories. Change those through their page's API.
+A value that only exists as a built-in default (for example the narrator named "The Narrator" before anyone saves it) has no database row or setting; save it through its page's API, which creates the record.
+Use sql_write only for rows no page edits, after db_schema and sql_read.
 TEXT;
     }
 }
