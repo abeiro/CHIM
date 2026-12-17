@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Managers\PluginManager\PluginDrafts;
@@ -183,6 +184,56 @@ final class PluginSyncTest extends TestCase
         $drafts->delete('ledger');
         self::assertNull(Plugin::find('ledger'));
         self::assertSame([], $drafts->all());
+    }
+
+    public function testTheAssistantsScriptsAndTriggersBecomeADraftWithTheScriptsTheyNeed(): void
+    {
+        $db = Database::getEntityManager()->getConnection();
+        $playthrough = '5c0a2e8e-0000-4000-8000-000000000001';
+        $db->executeStatement('INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (?, true, NOW(), NOW())', [$playthrough]);
+        $program = (string) json_encode([['type' => 'wait', 'seconds' => 1]]);
+        $defs = [];
+        foreach (['tavern brawl', 'brawl aftermath'] as $name) {
+            $defs[$name] = (string) $db->fetchOne("INSERT INTO core_npc_script_def (def_id, name, description, program) VALUES (gen_random_uuid(), ?, '', ?) RETURNING def_id",
+                [$name, $program]);
+        }
+        $trigger = static fn (string $script, string $event, array $filter): string => (string) $db->fetchOne(
+            'INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter) VALUES (gen_random_uuid(), ?, ?, ?, ?) RETURNING trigger_id',
+            [$playthrough, $defs[$script], $event, json_encode((object) $filter)]
+        );
+        $chain = $trigger('brawl aftermath', 'script_finished', ['script' => 'tavern brawl', 'status' => 'completed']);
+        $start = $trigger('tavern brawl', 'event', ['type' => 'location']);
+        $drafts = new PluginDrafts($this->manager);
+        $drafts->create('brawl', 'Brawl', 'A tavern brawl and its aftermath.');
+
+        try {
+            $drafts->fromLibrary('brawl', [], [$chain], false);
+            self::fail('A trigger whose scripts are left out is refused without include_dependencies.');
+        } catch (\InvalidArgumentException $error) {
+            self::assertStringContainsString('include_dependencies', $error->getMessage());
+        }
+        $copied = $drafts->fromLibrary('brawl', [], [$chain, $start]);
+        self::assertSame([], $copied['problems']);
+        self::assertSame(['brawl aftermath', 'tavern brawl'], $copied['added_dependencies']);
+        // A second copy adds no trigger twice.
+        self::assertSame([], $drafts->fromLibrary('brawl', ['tavern brawl'], [$start])['problems']);
+        $folder = $this->workDirectory . '/store/drafts/brawl';
+        self::assertCount(2, json_decode((string) file_get_contents($folder . '/assets/triggers.json'), true)['triggers']);
+
+        self::assertSame('enabled', $drafts->enable('brawl')['state']);
+        self::assertEqualsCanonicalizing(['brawl.brawl aftermath', 'brawl.tavern brawl'],
+            $db->fetchFirstColumn("SELECT name FROM core_npc_script_def WHERE plugin_id = 'brawl'"));
+        self::assertEqualsCanonicalizing(['script_finished', 'event'],
+            $db->fetchFirstColumn("SELECT event FROM core_npc_script_trigger WHERE plugin_id = 'brawl' AND playthrough_id = ?", [$playthrough]));
+        $zip = new \ZipArchive();
+        $file = $drafts->export('brawl');
+        self::assertTrue($zip->open($file));
+        self::assertNotFalse($zip->locateName('CHIM/Plugins/brawl/assets/scripts.json'));
+        self::assertNotFalse($zip->locateName('CHIM/Plugins/brawl/assets/triggers.json'));
+        $zip->close();
+        unlink($file);
+        // And back: the draft's script overwrites the assistant's own copy only with replace.
+        self::assertTrue($drafts->toLibrary('brawl', ['tavern brawl'], true)['saved'][0]['replaced']);
     }
 
     /**

@@ -353,3 +353,23 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 {"event": "relationship", "filter": {"npc": "Lydia", "direction": "up"}, "script": "greeter", "args": {"who": "{{npc}}", "text": "I trust you more now."}}
 {"event": "script_finished", "filter": {"script": "patrol", "status": "completed"}, "script": "report back"}
 ```
+
+# share
+
+Saved scripts and triggers can become a plugin draft that anyone can install.
+
+1. Build and test first: `npc_script_save` each script, `npc_trigger_add` its triggers, and watch them run in the game.
+2. Make a draft with chim_api: `POST plugins/drafts {"id": "tavern-brawl", "name": "Tavern Brawl", "description": "..."}`.
+3. Copy them in: `POST plugins/drafts/<id>/from-library {"scripts": ["tavern brawl"], "triggers": ["<trigger id>"]}`
+   (ids from `npc_trigger_list`). The scripts go to `assets/scripts.json`, the triggers to `assets/triggers.json`, and
+   plugin.json names both. A trigger's script, and the script a `script_finished` trigger watches, come along by
+   themselves; send `"include_dependencies": false` to be told instead. Only your own scripts and triggers can go in.
+   Copying again replaces a script of the same name and skips a trigger the draft already holds.
+4. The answer lists `problems`; fix them (`PUT plugins/drafts/<id>/files`) until there are none.
+5. `POST plugins/drafts/<id>/enable`, then give the user the download link: the CHIM web address with
+   `/api/v1/plugins/drafts/<id>/export` after the install folder.
+
+Inside the plugin a script keeps its name; once enabled it runs as `<plugin id>.<name>` (`npc_script_run {"use":
+"tavern-brawl.tavern brawl"}`) and its triggers are added to each save. Your own copies stay too: remove your triggers
+with `npc_trigger_remove` if both would fire. To change a draft's scripts, `POST plugins/drafts/<id>/to-library
+{"scripts"?: [names], "replace"?: false}` saves them as your own, then edit and copy them back with from-library.

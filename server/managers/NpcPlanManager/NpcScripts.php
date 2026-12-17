@@ -27,7 +27,7 @@ use InvalidArgumentException;
 final class NpcScripts
 {
     private const HELP_FILE = __DIR__ . '/script-help.md';
-    private const HELP_TOPICS = ['language', 'powers', 'papyrus', 'examples', 'saved', 'triggers'];
+    private const HELP_TOPICS = ['language', 'powers', 'papyrus', 'examples', 'saved', 'triggers', 'share'];
 
     private NpcPlanStore $store;
 

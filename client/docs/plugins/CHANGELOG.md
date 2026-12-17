@@ -64,6 +64,11 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
   model picks an option into a variable), `ask` (a short model answer), `remember` (a memory for an NPC),
   `event` (records `npc.action`, `player.action` or a plugin event type), `narrate` (a narrator line) and
   `state` (an actor state fact). Per script: 4 model calls, 8 memories, 8 events. Capability `script_powers`.
+- Draft routes `POST /api/v1/plugins/drafts/<id>/from-library` (copies the assistant's saved NPC
+  scripts and triggers into the draft's `content.scripts` and `content.triggers`, with the scripts
+  they need) and `/to-library` (saves a draft's scripts as the assistant's own), so "make my tavern
+  brawl a plugin" is one assistant step
+  ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
 
 ## 2.0.0
 
