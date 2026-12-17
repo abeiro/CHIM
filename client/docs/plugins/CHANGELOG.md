@@ -5,8 +5,18 @@ From 2.0.0 the version changes once per planned release, never per change.
 
 ## 2.1.0
 
+More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
+
 ### Added
 
+- `event_types.<name>.text_template`: Markdown the server writes as the event's `text` when the game
+  sends none. It may use the declared fields, the declared roles and `{{player}}`; any other
+  placeholder refuses the manifest. `text` stays required for a type without a template.
+- `content.prompt_fragments`: up to 8 Markdown files shown as prompt sections after a core section,
+  each with optional `when` rules (the content action rules, without the cooldown). At most 1,200
+  characters of one plugin's fragments go into one prompt. Each fragment is listed under Plugins in
+  the Prompts Manager, where the user can change or reset its wording.
+- Capabilities `event_text_templates` and `prompt_fragments`.
 - Plugin drafts the CHIM 4 assistant builds: `/api/v1/plugins/drafts` routes to create a content-only
   draft, write `plugin.json` and `assets/*.json|*.md`, check it, enable or disable it in place (source
   `studio`, shown as **Assistant draft**), export it as a mod-manager zip and delete it
