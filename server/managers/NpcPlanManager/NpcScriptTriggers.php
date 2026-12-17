@@ -2,7 +2,7 @@
 
 /**
  * Triggers: a saved NPC script (NpcScriptLibrary) that starts, with its arguments, when something happens in one
- * playthrough (npc_trigger_add, npc_trigger_list, npc_trigger_remove), and the npc-plan worker's pass that watches for
+ * playthrough (npc_trigger add, npc_trigger list, npc_trigger remove), and the npc-plan worker's pass that watches for
  * it (check).
  *
  * Events and where they are seen:
@@ -148,7 +148,7 @@ final class NpcScriptTriggers
             // Locks the playthrough row, so the trigger counts below hold until the insert.
             $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
             if ($this->countActive($playthrough) >= self::MAX_ACTIVE) {
-                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE . ' triggers are active. Remove one first (npc_trigger_list lists them).');
+                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE . ' triggers are active. Remove one first (npc_trigger list lists them).');
             }
             if (in_array($event, self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
                 "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND event IN ('combat_start', 'combat_end', 'sees')",
@@ -204,7 +204,7 @@ final class NpcScriptTriggers
     {
         $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('No playthrough is active.');
         if (!is_string($triggerId) || preg_match('/\A[0-9a-f-]{36}\z/i', trim($triggerId)) !== 1) {
-            throw new InvalidArgumentException('trigger_id must be an id from npc_trigger_list.');
+            throw new InvalidArgumentException('trigger_id must be an id from npc_trigger list.');
         }
         $id = strtolower(trim($triggerId));
         $state = $this->connection->fetchOne("UPDATE core_npc_script_trigger SET status = 'off', last_result = 'switched off by the player', updated_at = now() "
@@ -1000,7 +1000,7 @@ final class NpcScriptTriggers
     {
         $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('No playthrough is active.');
         if (!is_string($triggerId) || preg_match('/\A[0-9a-f-]{36}\z/i', trim($triggerId)) !== 1) {
-            throw new InvalidArgumentException('trigger_id must be an id from npc_trigger_list.');
+            throw new InvalidArgumentException('trigger_id must be an id from npc_trigger list.');
         }
         $id = strtolower(trim($triggerId));
         if (!$on) {

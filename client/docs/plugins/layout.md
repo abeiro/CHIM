@@ -419,7 +419,7 @@ Answer yes only if the player has done the shrine a service.
 ```
 
 - **`scripts`:** saved NPC scripts (plugin API 2.1), `{"scripts": [{"name", "description", "params",
-  "program"}]}`, at most 50. Each has the format the CHIM 4 assistant's `npc_script_save` takes: the
+  "program"}]}`, at most 50. Each has the format the CHIM 4 assistant's `npc_script save` takes: the
   program is a list of script nodes and `{"param": "name"}` stands for an argument. See
   `server/managers/NpcPlanManager/script-help.md` for the nodes. Its `powers` topic covers `decide`, `ask`,
   `remember`, `event`, `narrate` and `state` (capability `script_powers`).
@@ -427,10 +427,10 @@ Answer yes only if the player has done the shrine a service.
     CHIM saves it as `<plugin id>.<name>`, so it never meets a name the player or the assistant chose.
   - Each parameter needs a `default`. The program is checked with the defaults when the manifest is
     read; NPC and place names are checked again, against the game, each time the script runs.
-  - The assistant lists and runs them like its own (`npc_script_list`, `npc_script_run` with `use`),
+  - The assistant lists and runs them like its own (`npc_script list`, `npc_script run` with `use`),
     but cannot change or delete them. Disabling the plugin hides them until it is enabled again.
 - **`triggers`:** what starts your scripts (plugin API 2.1), `{"triggers": [{"script", "event",
-  "filter", "args", "cooldown_minutes", "once"}]}`, at most 20, in the format of `npc_trigger_add`.
+  "filter", "args", "cooldown_minutes", "once"}]}`, at most 20, in the format of `npc_trigger add`.
   - `script` names a script of your own `scripts` file by its name, without the plugin id.
   - `event` is `enter` (`{"place"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
     `combat_start`, `combat_end` or `sees` (`{"npc"}`). `args`, `cooldown_minutes` (game minutes, 0 to
@@ -449,12 +449,12 @@ Answer yes only if the player has done the shrine a service.
       own script refuses the manifest.
   - An argument may put in a value of the event: `"{{npc}}"` passes it with its type, and text around a
     placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in the assistant's
-    `npc_script_help` topic `triggers`.
+    `npc_script help` topic `triggers`.
   - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. It
     counts toward the limits of every playthrough (20 active triggers, 6 of them combat or sees). A
     trigger that does not fit, or names an NPC or place that playthrough does not know, is skipped and
     logged, and tried again at the next load.
-  - The assistant's `npc_trigger_list` shows each one with your plugin's id. Removing one switches it
+  - The assistant's `npc_trigger list` shows each one with your plugin's id. Removing one switches it
     off in that playthrough for good; your script stays. Disabling the plugin hides your triggers;
     enabling it brings them back as they were. A trigger you change in the file counts as a new one.
   - Uninstalling with **Delete data** deletes your scripts and their triggers in every playthrough.

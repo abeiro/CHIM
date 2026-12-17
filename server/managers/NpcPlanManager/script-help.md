@@ -1,6 +1,8 @@
 # language
 
-An NPC script is a list of nodes the game runs while the player plays. Send it as `program` to `npc_script_run`.
+An NPC script is a list of nodes the game runs while the player plays. Send it as `program` to `npc_script run`.
+`npc_script run {...}` here means the `npc_script` tool with `action: "run"` and those arguments; `npc_trigger` and
+`npc_plan` work the same way.
 Every node is an object with a `type`. Nodes run in order; blocks hold lists of nodes.
 
 ## Values
@@ -33,7 +35,7 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
 - NPC plan steps, each with `actor` (the NPC who does it): `travel {actor, place}`, `stay {actor, place, minutes}`,
   `say {actor, text, mode}` (mode `line` or `improvise`), `approach {actor, target}` (an actor near the NPC, or
   "player"), `give {actor, target, item, count}` or `give {actor, target, note {title, body}}`, `follow_player {actor}`.
-  They take `on_fail` (`skip`, `abort` or `retry`), `retries` and `timeout_minutes` as in `npc_plan_create`.
+  They take `on_fail` (`skip`, `abort` or `retry`), `retries` and `timeout_minutes` as in `npc_plan create`.
   `approach` and `follow_player` also take `{"actor": {"var": "guard"}}` for an NPC the script placed. Give it a few
   seconds (`wait {seconds: 5}`) first, so CHIM has picked it up. For a named NPC, use its name, so the script
   claims it and its daily schedule waits.
@@ -59,7 +61,7 @@ ignoring case; forms compare by plugin and id.
 ## Failures
 
 Every node takes `on_fail`: `abort` (default; the script ends failed and names the node, as in
-`program[2].then[0]: bad_args: ...`) or `skip` (go on). `npc_script_status` shows each thread, where it is, what it
+`program[2].then[0]: bad_args: ...`) or `skip` (go on). `npc_script status` shows each thread, where it is, what it
 waits on, the variables and the log.
 
 An `approach` or `give` fails at once with `target_other_cell` when the NPC and the target are on two sides of a
@@ -289,7 +291,7 @@ By the hour of the day:
 
 A saved script is a program with a name and parameters that runs again, with other arguments, in any save.
 
-- `npc_script_save {name, description, params, program, replace?}`. `params` is a list of
+- `npc_script save {name, description, params, program, replace?}`. `params` is a list of
   `{name, type, default, description?}`; `type` is `string`, `int`, `float`, `bool`, `actor` (an NPC's name), `form`
   (`"Plugin.esp:0xID"`) or `place` (a place name). Every parameter needs a `default`: saving checks the whole program
   with the defaults, and a run that leaves a parameter out uses it. Up to 10 parameters.
@@ -297,9 +299,9 @@ A saved script is a program with a name and parameters that runs again, with oth
   the name or form text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` or
   `{form: text}` everywhere else, so the same parameter works as a step's actor and as a Papyrus argument. Text is
   replaced whole; there is no `{x}` inside a sentence.
-- `npc_script_run {use: name, args: {param: value}}` runs it (with `name`, `actors`, `cleanup`, `replace` as usual; the
+- `npc_script run {use: name, args: {param: value}}` runs it (with `name`, `actors`, `cleanup`, `replace` as usual; the
   script is named after the saved one unless `name` is given). Each run checks the program again with its arguments.
-- `npc_script_list`, `npc_script_show {name}`, `npc_script_delete {name}` (also removes the triggers that run it, in
+- `npc_script list`, `npc_script show {name}`, `npc_script delete {name}` (also removes the triggers that run it, in
   every save).
 
 ```json
@@ -311,12 +313,12 @@ A saved script is a program with a name and parameters that runs again, with oth
  ]}
 ```
 
-Run it: `npc_script_run {"use": "greeter", "args": {"who": "Ysolda", "text": "Fresh bread today!"}}`.
+Run it: `npc_script run {"use": "greeter", "args": {"who": "Ysolda", "text": "Fresh bread today!"}}`.
 
 # triggers
 
 A trigger runs a saved script, with its arguments, when something happens in this save.
-`npc_trigger_add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger_list`; `npc_trigger_remove {trigger_id}`.
+`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list`; `npc_trigger remove {trigger_id}`.
 
 | event | filter | fires when |
 |---|---|---|
@@ -340,9 +342,9 @@ A trigger runs a saved script, with its arguments, when something happens in thi
   triggers that start each other still loop until a cooldown or the 5-script cap stops them, so give such a chain a
   cooldown.
 - `once: true` fires one time; `cooldown_minutes` (game minutes) spaces firings out.
-- Each firing starts a normal script named `<saved name> t<trigger id start>`; follow it with `npc_script_status`.
+- Each firing starts a normal script named `<saved name> t<trigger id start>`; follow it with `npc_script status`.
 - A firing is skipped, never queued, when 5 scripts already run, when this trigger's last script still runs, in its
-  cooldown, or when the arguments no longer fit the program. `npc_trigger_list` shows each trigger's last result.
+  cooldown, or when the arguments no longer fit the program. `npc_trigger list` shows each trigger's last result.
 - `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
   already going when the trigger is added is not a start. After a load they arm again.
 - `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.
@@ -358,10 +360,10 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 
 Saved scripts and triggers can become a plugin draft that anyone can install.
 
-1. Build and test first: `npc_script_save` each script, `npc_trigger_add` its triggers, and watch them run in the game.
+1. Build and test first: `npc_script save` each script, `npc_trigger add` its triggers, and watch them run in the game.
 2. Make a draft with chim_api: `POST plugins/drafts {"id": "tavern-brawl", "name": "Tavern Brawl", "description": "..."}`.
 3. Copy them in: `POST plugins/drafts/<id>/from-library {"scripts": ["tavern brawl"], "triggers": ["<trigger id>"]}`
-   (ids from `npc_trigger_list`). The scripts go to `assets/scripts.json`, the triggers to `assets/triggers.json`, and
+   (ids from `npc_trigger list`). The scripts go to `assets/scripts.json`, the triggers to `assets/triggers.json`, and
    plugin.json names both. A trigger's script, and the script a `script_finished` trigger watches, come along by
    themselves; send `"include_dependencies": false` to be told instead. Only your own scripts and triggers can go in.
    Copying again replaces a script of the same name and skips a trigger the draft already holds.
@@ -369,7 +371,7 @@ Saved scripts and triggers can become a plugin draft that anyone can install.
 5. `POST plugins/drafts/<id>/enable`, then give the user the download link: the CHIM web address with
    `/api/v1/plugins/drafts/<id>/export` after the install folder.
 
-Inside the plugin a script keeps its name; once enabled it runs as `<plugin id>.<name>` (`npc_script_run {"use":
+Inside the plugin a script keeps its name; once enabled it runs as `<plugin id>.<name>` (`npc_script run {"use":
 "tavern-brawl.tavern brawl"}`) and its triggers are added to each save. Your own copies stay too: remove your triggers
-with `npc_trigger_remove` if both would fire. To change a draft's scripts, `POST plugins/drafts/<id>/to-library
+with `npc_trigger remove` if both would fire. To change a draft's scripts, `POST plugins/drafts/<id>/to-library
 {"scripts"?: [names], "replace"?: false}` saves them as your own, then edit and copy them back with from-library.

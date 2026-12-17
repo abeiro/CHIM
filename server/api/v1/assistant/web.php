@@ -10,7 +10,7 @@
  * (AssistantRelay, through the assistant worker) finishes it, changes included (they run without approval); the
  * widget polls. The assistant has no settings. Errors are fixed codes; bodies are never logged.
  *
- *   GET  status                               name, state (ready, read_only, limited or no_distro)
+ *   GET  status                               name, state (ready, read_only, limited or no_distro), reason
  *   GET  conversations | POST conversations   list | create a web conversation
  *   GET  conversations/{id}?after=N           messages after N and the open turn
  *   POST conversations/{id}/messages {text, page?}   start a turn (202 {turn_id})
@@ -113,11 +113,14 @@ function assistantStatus(): void
 {
     $operations = CoreOperations::available();
     $capabilities = $operations ? CoreOperations::capabilities() : null;
+    // CHIM 4's own tools may outgrow Core's limits; Core would then refuse them and every turn fail.
+    $toolsProblem = AssistantRelay::toolsProblem();
     sendJsonResponse(200, [
         'name' => AssistantSettings::DEFAULT_NAME,
+        'reason' => $toolsProblem,
         'state' => match (true) {
             // The DwemerDistro assistant needs a Core that takes CHIM 4's tools (its capabilities list them).
-            !is_array($capabilities['tools'] ?? null) => 'no_distro',
+            $toolsProblem !== null, !is_array($capabilities['tools'] ?? null) => 'no_distro',
             !DistroCli::available() => 'limited',
             !$operations => 'read_only',
             default => 'ready',
