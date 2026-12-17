@@ -7,8 +7,11 @@ namespace Chim\Tests\Plugins;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
+use Chim\Managers\PluginManager\Api\Payload\ReplyCheckedPayload;
 use Chim\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
+use Chim\Managers\PluginManager\Api\Payload\SpeechTranscriptPayload;
 use Chim\Managers\PluginManager\Api\Payload\TtsTextPayload;
+use Chim\Managers\PluginManager\Api\Payload\TtsVoicePayload;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -56,6 +59,17 @@ final class PayloadTest extends TestCase
         $this->assertRefused(static fn () => (new DialogueReplyPayload('r', ['message' => 'Hi']))->withMessage(' '));
         $this->assertRefused(static fn () => (new PromptMessagesPayload('r', []))->withMessages([['role' => 'tool', 'content' => 'x']]));
         $this->assertRefused(static fn () => (new TtsTextPayload('Hi', 'v', null, 'pockettts'))->withText(''));
+        $this->assertRefused(static fn () => (new SpeechTranscriptPayload('Hi', false, false))->withText(' '));
+        $this->assertRefused(static fn () => (new TtsVoicePayload(7, 'v'))->withVoiceId(''));
+    }
+
+    public function testCheckedReplyChangesOnlyPluginFields(): void
+    {
+        $payload = new ReplyCheckedPayload('r', 7, ['message' => 'Hi', 'mood' => 9], ['mood']);
+
+        self::assertSame(['message' => 'Hi', 'mood' => 5], $payload->withField('mood', 5)->reply);
+        self::assertSame(['message' => 'Hi'], $payload->withField('mood', null)->reply);
+        $this->assertRefused(static fn () => $payload->withField('message', 'Bye'));
     }
 
     /**

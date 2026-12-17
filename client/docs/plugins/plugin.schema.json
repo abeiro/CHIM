@@ -130,7 +130,14 @@
           "save.loaded",
           "playthrough.started",
           "playthrough.copied",
-          "playthrough.deleted"
+          "playthrough.deleted",
+          "memory.recorded",
+          "diary.published",
+          "relationship.settled",
+          "npc.plan.finished",
+          "speech.transcript",
+          "dialogue.reply.checked",
+          "tts.voice"
         ]
       }
     },
@@ -173,6 +180,12 @@
       "description": "A Papyrus script of the plugin's game half. Once per game load, while the plugin is enabled, the game calls its global Function OnChimGameLoaded() with no arguments. Needs game API level 1.",
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+    },
+    "game_events": {
+      "description": "chim's own happenings sent to the game as mod events while the plugin is enabled (plugin API 2.1, game API level 3): memory (CHIM_MemoryAdded), diary (CHIM_DiaryWritten), relationship (CHIM_RelationshipSettled), plan (CHIM_PlanFinished).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"enum": ["memory", "diary", "relationship", "plan"]}
     },
     "page": {
       "description": "The plugin's one page, opened from Server Plugins and served from its web/ folder.",

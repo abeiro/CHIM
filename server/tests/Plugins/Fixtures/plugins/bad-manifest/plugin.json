@@ -31,6 +31,10 @@
   "requires": {
     "game_api_level": -1
   },
+  "game_events": [
+    "memory",
+    "weather"
+  ],
   "page": {
     "title": "",
     "url": "../outside",

@@ -198,8 +198,10 @@ use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueRequestPayload;
 use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
+use Chim\Managers\PluginManager\Api\Payload\ReplyCheckedPayload;
 use Chim\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\TtsVoicePayload;
 use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\ActorOverrides;
@@ -4402,6 +4404,8 @@ function processDialogue(
                 ARRAY_FILTER_USE_KEY
             )
             : [];
+        // Only these fields may change in dialogue.reply.checked; core adds its own to $extraFields below.
+        $pluginReplyFields = array_map('strval', array_keys($extraFields));
         if (in_array($input['rechat_mode'] ?? $input['rechat_child_mode'] ?? null, ['conversational', 'group'], true)) {
             $extraFields['rechat_target'] = 'Optional exact name of the nearby NPC invited to speak next. Leave empty to defer to the listener.';
         }
@@ -5797,7 +5801,7 @@ function processDialogue(
         }
         // Every request is recorded in the LLM request log, observations, books and ephemeral features included.
         $recorder = null;
-        $voice = $qualifiedVoice ? NpcVoiceFallback::choose($savedVoice, null, $listener?->details, true)
+        $voice = $qualifiedVoice ? pluginVoiceChoice(NpcVoiceFallback::choose($savedVoice, null, $listener?->details, true), $listener)
             : npcVoiceChoice($input, $listener, $request->requestId);
         // The NPC's saved filter; book reading always keeps it.
         $voiceFilterId = npcVoiceFilterId($listener, $request->requestId);
@@ -6773,6 +6777,12 @@ function processDialogue(
         // What the model chose: in two-step mode, the first call's reply with the second call's resolved action.
         // The forced fields replace the model's, as they did on the streamed lines.
         $modelData = $forcedReplyFields + $response->data;
+        if ($pluginReplyFields !== [] && $plugins->isUsed(Hooks::DIALOGUE_REPLY_CHECKED)) {
+            // Plugins read the validated reply and may change only their own extra fields; lines already sent stay sent.
+            $checked = $plugins->filter(Hooks::DIALOGUE_REPLY_CHECKED, new ReplyCheckedPayload($request->requestId, $npcId, $modelData, $pluginReplyFields));
+            $modelData = array_diff_key($modelData, array_flip($pluginReplyFields))
+                + array_intersect_key($checked->reply, array_flip($pluginReplyFields));
+        }
         if ($groupProposals !== null) {
             // A group reply never doubles as a separate order for the speaking NPC.
             $modelData['action'] = '';
@@ -12591,7 +12601,29 @@ function npcVoiceChoice(array $input, ?ReferenceResolution $listener, string $re
     $stored = $listener === null ? null : storedVoiceId($listener, $requestId);
     $actorDetails = $listener !== null && characterId($listener) !== null ? $listener->details : null;
 
-    return NpcVoiceFallback::choose($stored, $input['options']['voice_id'] ?? null, $actorDetails, true);
+    return pluginVoiceChoice(NpcVoiceFallback::choose($stored, $input['options']['voice_id'] ?? null, $actorDetails, true), $listener);
+}
+
+/**
+ * Lets server plugins pick the reply voice (the tts.voice hook) before any line is voiced or cached.
+ *
+ * A chosen voice replaces the whole fallback chain for this reply.
+ *
+ * @param array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}} $voice
+ * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}}
+ */
+function pluginVoiceChoice(array $voice, ?ReferenceResolution $listener): array
+{
+    $plugins = PluginHost::shared();
+    if (!$plugins->isUsed(Hooks::TTS_VOICE)) {
+        return $voice;
+    }
+    $payload = $plugins->filter(Hooks::TTS_VOICE, new TtsVoicePayload(
+        $listener === null ? null : characterId($listener),
+        $voice['voice_id'] !== '' ? $voice['voice_id'] : ($voice['fallback_voice_id'] ?? '')
+    ));
+
+    return $payload->changed ? ['voice_id' => $payload->voiceId, 'fallback_voice_id' => null] : $voice;
 }
 
 /**

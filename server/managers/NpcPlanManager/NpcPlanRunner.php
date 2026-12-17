@@ -30,6 +30,7 @@ use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\PluginManager\Api\GameNotConnectedException;
 use Chim\Managers\PluginManager\Api\GameService;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\ScheduleManager\ScheduleWorker;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
@@ -108,7 +109,12 @@ final class NpcPlanRunner
             } elseif ($plan['session_id'] !== $scope['session_id']) {
                 $this->rewind($plan, $scope);
                 if ($plan['status'] !== NpcPlanStore::ACTIVE) {
-                    return $this->store->save($plan) ? $plan['status'] : 'plan_changed';
+                    if (!$this->store->save($plan)) {
+                        return 'plan_changed';
+                    }
+                    CoreEvents::planFinished($plan['playthrough_id'], $planId, $plan['character_id'], $plan['status'], $plan['reason'] ?? null, (string) $plan['origin']);
+
+                    return $plan['status'];
                 }
             }
             $result = 'running';
@@ -124,6 +130,7 @@ final class NpcPlanRunner
             }
             if ($plan['status'] !== NpcPlanStore::ACTIVE) {
                 Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_ended plan={$planId} status={$plan['status']} reason=" . ($plan['reason'] ?? '-'));
+                CoreEvents::planFinished($plan['playthrough_id'], $planId, $plan['character_id'], $plan['status'], $plan['reason'] ?? null, (string) $plan['origin']);
             }
 
             return $result;

@@ -212,6 +212,8 @@ final class PostgresTestSchema
         'Version20270123090000' => [],
         // NPC plans: the assistant's multi-step NPC errands.
         'Version20261216040000' => ['core_npc_plan'],
+        // Widens the plugin push kind check to core_event (plugin API 2.1); no new table.
+        'Version20270216090000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

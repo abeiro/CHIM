@@ -8,9 +8,13 @@ use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
+use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
 use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
 use Chim\Managers\PluginManager\DeliveryOutcome;
 use Chim\Managers\PluginManager\PluginFailures;
@@ -107,6 +111,12 @@ final class DeferredEventsTest extends TestCase
             new PlaythroughStartedEvent(self::PLAYTHROUGH, 42),
             new GameEventRecordedEvent(9, self::PLAYTHROUGH, 'dialogue', 10, [['character_id' => 7, 'role' => 'speaker']], 3, ['text' => 'Hi']),
             new DialogueReplyCompletedEvent('req-1', null, null, 7, 'Well met.', ['message' => 'Well met.', 'action' => ''], 500),
+            new MemoryRecordedEvent(self::PLAYTHROUGH, 'context', '3-9', 500,
+                [['id' => 4, 'owner_character_id' => 7, 'character_ids' => [7, 8], 'type' => 'experience', 'text' => 'Met the Dragonborn.']]),
+            new DiaryPublishedEvent(self::PLAYTHROUGH, DiaryPublishedEvent::PLAYER, 2, null, 600, 'Dear diary.'),
+            new RelationshipSettledEvent(self::PLAYTHROUGH, 'token', null, 7, 'player', null, 'plugin',
+                ['affinity' => 0, 'type' => 'neutral'], ['affinity' => 10, 'type' => 'grateful']),
+            new NpcPlanFinishedEvent(self::PLAYTHROUGH, 'plan-1', 7, 'failed', 'timeout', 'assistant'),
         ];
         foreach ($events as $event) {
             $stored = json_decode(json_encode($event->toArray(), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);

@@ -85,6 +85,30 @@ final readonly class RelationshipCheckpointDAO
         );
     }
 
+    /**
+     * Returns the changes recorded with one checkpoint, for the relationship.settled hook (API 2.1).
+     *
+     * @return list<array{source_character_id: int, target_kind: string, target_character_id: int|null, source: string,
+     *     before: array{affinity: int, type: string}, after: array{affinity: int, type: string}}>
+     */
+    public function changesOf(string $token): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT source_character_id, target_kind, target_character_id, source, before_affinity, after_affinity, before_type, after_type '
+            . 'FROM core_relationship_checkpoint_change WHERE token = ? ORDER BY source_character_id, target_kind, target_character_id',
+            [$token]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'source_character_id' => (int) $row['source_character_id'],
+            'target_kind' => (string) $row['target_kind'],
+            'target_character_id' => $row['target_character_id'] === null ? null : (int) $row['target_character_id'],
+            'source' => (string) $row['source'],
+            'before' => ['affinity' => (int) $row['before_affinity'], 'type' => (string) $row['before_type']],
+            'after' => ['affinity' => (int) $row['after_affinity'], 'type' => (string) $row['after_type']],
+        ], $rows);
+    }
+
     /** Reads a single snapshot of the applied branch, capped at 50 changes plus one to detect truncation. */
     public function currentHistory(): array
     {

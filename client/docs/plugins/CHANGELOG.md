@@ -3,6 +3,19 @@
 The plugin API version is chim's `PluginApi::VERSION`, which `plugin.json` `"api"` ranges match.
 From 2.0.0 the version changes once per planned release, never per change.
 
+## 2.1.0
+
+Hooks for chim's own happenings, and game API level 3. Plugins made for 2.0 keep working.
+
+### Added
+
+- Deferred hooks `memory.recorded`, `diary.published`, `relationship.settled` and `npc.plan.finished`.
+- Filters `speech.transcript` (fix or drop a transcript), `dialogue.reply.checked` (read the validated
+  reply, change only your own extra answer fields) and `tts.voice` (pick the reply voice).
+- Manifest field `game_events`: the game sends `CHIM_MemoryAdded`, `CHIM_DiaryWritten`,
+  `CHIM_RelationshipSettled` and `CHIM_PlanFinished` while an enabled plugin lists them. Game API
+  level 3. C++ listeners of those plugins get them as `MOD_EVENT` pushes.
+
 ## 2.0.0
 
 The first release of plugin API 2, with game API 2 level 0. It replaces plugin API 1.x ("extensions",
