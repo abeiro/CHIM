@@ -1,6 +1,6 @@
 {#
-  The distro assistant: a bubble at the bottom right of every page and its chat panel (ui/assets/distro-assistant.js).
-  It sits outside the page frame, so the page shell's gutters and page_head are untouched. The script draws everything
+  The distro assistant: a button at the right end of the top bar (components/top-nav.twig's slot; the bottom-right corner
+  on a page without the bar) and its chat panel under it (ui/assets/distro-assistant.js). It sits outside the page frame, so the page shell's gutters and page_head are untouched. The script draws everything
   after GET {assistant_api_path}/status; with JavaScript off or the API refusing (not local), nothing shows.
 #}
 <div id="chim-assistant" class="chim-assistant"
