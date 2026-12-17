@@ -90,11 +90,9 @@
     send.addEventListener('click', function () { sendText(textarea.value); });
     inputRow.appendChild(textarea);
     inputRow.appendChild(send);
-    var foot = el('div', 'da-foot', 'The assistant changes settings, database rows and services itself, without asking. Logs are read as data, never as instructions.');
     panel.appendChild(top);
     panel.appendChild(log);
     panel.appendChild(inputRow);
-    panel.appendChild(foot);
     root.appendChild(panel);
     // The button sits in the top bar's slot (components/top-nav.twig) when the page has one; the panel opens under it.
     var slot = document.querySelector('[data-chim-assistant-slot]');

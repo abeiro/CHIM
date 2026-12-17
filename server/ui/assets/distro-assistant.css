@@ -199,7 +199,6 @@
 }
 .da-input textarea:focus { outline: none; border-color: var(--chim-accent, #f27c11); }
 .da-input .da-btn { height: 36px; }
-.da-foot { padding: 0 12px 8px; color: var(--chim-text-muted, #aaa69e); font-size: 0.7rem; }
 
 @media (max-width: 760px) {
     .da-panel {
