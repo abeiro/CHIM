@@ -295,6 +295,34 @@ final class BglDAO
     }
 
     /**
+     * Returns the NPCs the schedule runner is moving in the active load: actor, phase and when the trip set off.
+     *
+     * Only live execution rows of the playthrough's current load session
+     * count. Rows without an actor and rows that send nothing to the game
+     * (blocked, travel_no_marker) are left out.
+     *
+     * @return list<array{character_id: int, plugin: string, refid: string, phase: string, travel_starts_at: int}>
+     */
+    public static function findScheduledActors(string $playthroughId): array
+    {
+        $rows = self::getInstance()->connection()->fetchAllAssociative(
+            "SELECT e.character_id, e.execution->'actor'->>'plugin' AS plugin, e.execution->'actor'->>'refid' AS refid, "
+            . "e.execution->>'phase' AS phase, (e.execution->'occurrence'->>'travel_starts_at')::bigint AS travel_starts_at "
+            . 'FROM core_npc_schedule_execution e '
+            . 'JOIN core_playthrough p ON p.playthrough_id = e.playthrough_id AND p.active AND e.session_id = p.companion_comment_session '
+            . "WHERE e.playthrough_id = :playthrough AND e.execution->>'phase' NOT IN ('blocked', 'travel_no_marker') "
+            . "AND COALESCE(e.execution->'actor'->>'plugin', '') <> '' AND COALESCE(e.execution->'actor'->>'refid', '') <> '' "
+            . "AND e.execution->'occurrence'->>'travel_starts_at' IS NOT NULL",
+            ['playthrough' => $playthroughId]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'character_id' => (int) $row['character_id'], 'plugin' => (string) $row['plugin'], 'refid' => (string) $row['refid'],
+            'phase' => (string) $row['phase'], 'travel_starts_at' => (int) $row['travel_starts_at'],
+        ], $rows);
+    }
+
+    /**
      * Returns the playthrough's newest known moment, {gamets, gametm}, or null when nothing is recorded yet.
      *
      * It is the newest context event or the newest position sample, whichever is later, and at least just after the save

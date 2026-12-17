@@ -166,6 +166,13 @@ later than the age above. The age is measured against the
 playthrough's newest context event. A unit is a batch of 20 due NPCs asked
 for in one `bgl.position.get` call (5 second deadline).
 
+NPCs off the roster whose schedule window the game runs now are read too, in
+separate batches sent without the `roster` flag: at most one such batch of 20
+per run, so each run asks the game at most once more. Each of those NPCs is
+read at most every quarter game hour while travelling and every game hour
+while staying, and only while its window is live; a game that has no actor
+for one logs at INFO and the NPC waits like any failed unit.
+
 A new sample carries the current game time, so a paused game costs nothing.
 The answer is stored inside the save/load guard: after a save or load
 meanwhile nothing is stored and the next run asks again. An NPC the game sends
