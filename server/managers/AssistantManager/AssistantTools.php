@@ -224,6 +224,9 @@ final class AssistantTools
                 'on_fail' => ['type' => 'string', 'enum' => ['skip', 'abort', 'retry']], 'retries' => ['type' => 'integer'], 'timeout_minutes' => ['type' => 'integer'],
             ]]],
             'replace' => ['type' => 'boolean'],
+            // npc_script_run: the nodes are checked by NpcScriptValidator, which names the path of a bad one.
+            'program' => ['type' => 'array', 'minItems' => 1, 'items' => ['type' => 'object', 'required' => ['type'], 'properties' => ['type' => ['type' => 'string']]]],
+            'actors' => ['type' => 'array', 'items' => ['type' => 'string']], 'cleanup' => ['type' => 'boolean'],
             // A setting's value has the setting's own type, or null.
             'value' => [],
         ];
