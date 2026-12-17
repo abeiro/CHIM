@@ -129,7 +129,7 @@ $navigation = [
 ];
 
 // The CHIM menus: Home, every Roleplay tab and every Configuration hub tab, in sections (`chim`), each belonging to a
-// top bar menu (`menu`): Playthrough, Library or Settings. Control Panel is the fourth menu, built from `control`. The
+// top bar menu (`menu`): Playthrough, Roleplay or Settings. Control Panel is the fourth menu, built from `control`. The
 // sections of the page's own menu are the row under the bar (components/chim-nav.twig). The hub, Roleplay and Settings
 // lists above stay the routing source; this only regroups their items by key. `label` overrides the source label here
 // only. Roleplay tabs are `scoped`: the selected playthrough travels with them. Player carries the playthrough entity
@@ -189,7 +189,7 @@ $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (
 $navigation['menus'] = [];
 foreach ([
     'playthrough' => ['label' => 'Playthrough', 'icon' => '🐉'],
-    'library' => ['label' => 'Library', 'icon' => '📚'],
+    'library' => ['label' => 'Roleplay', 'icon' => '📚'],
     'settings' => ['label' => 'Settings', 'icon' => '⚙️'],
     'control' => ['label' => 'Control Panel', 'icon' => '🛠️'],
 ] as $key => $menu) {
