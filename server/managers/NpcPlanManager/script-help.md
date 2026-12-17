@@ -37,6 +37,7 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   `approach` and `follow_player` also take `{"actor": {"var": "guard"}}` for an NPC the script placed. Give it a few
   seconds (`wait {seconds: 5}`) first, so CHIM has picked it up. For a named NPC, use its name, so the script
   claims it and its daily schedule waits.
+- CHIM powers: `decide`, `ask`, `remember`, `event`, `narrate` and `state` (topic `powers`).
 
 ## Blocks
 
@@ -82,6 +83,88 @@ the script (and in `actors`) skip their daily schedule while it runs.
 After the player loads a save, the script goes back to its last top-level node at or before the loaded time, with
 the variables it had then. A placed reference the game no longer has is stale: a node that uses it fails with
 `stale_ref`. A load from before the script started ends it (`rewound`).
+
+# powers
+
+Nodes that use CHIM itself, as a plugin can. Texts take `{{name}}` for a variable's value. Each script may make 4
+model calls (`decide`, `ask`, improvised `narrate`; at most 2 start per worker run), 8 memories, 8 events, 20 narrator
+lines and 20 state changes; past that a node fails with `model_limit`, `memory_limit` and so on (a `decide` takes its
+first option). NPCs named here are not claimed: their daily schedule goes on.
+
+## decide
+
+`decide {question, options, about?, into}`: CHIM's decision model picks one of 2-8 options (one line each, up to 60
+characters) into a variable, for `if` to branch on. `about` names the NPC it is about. It always answers: the first
+option when the model is off, unsure, fails or takes over 20 seconds. The script waits for it without holding others.
+
+```json
+{"type": "decide", "question": "Is the player rude to Hulda?", "options": ["no", "yes"], "about": "Hulda", "into": "rude"}
+```
+
+## ask
+
+`ask {prompt, into, max_words?}`: a short free-text answer from the Global dialogue model (`max_words` 1-200, default
+40), for a line or a later prompt. Fails with `model_failed` or `model_timeout` (60 seconds); give `on_fail: "skip"` to
+go on without it.
+
+```json
+{"type": "ask", "prompt": "Name a dish a Whiterun innkeeper would boast about.", "max_words": 8, "into": "dish"}
+```
+
+## remember
+
+`remember {npc, text}`: a memory the NPC recalls in later dialogue, like its own. It belongs to the game time it was
+made, so loading an earlier save removes it.
+
+```json
+{"type": "remember", "npc": "Hulda", "text": "The player helped me chase a thief out of the Bannered Mare."}
+```
+
+## event
+
+`event {event_type, text?, fields?, actors?}`: records a context event, so NPCs nearby hear of it and triggers can
+react. `event_type` is `npc.action` (needs `fields.action` and an actor), `player.action` (needs `fields.action`) or
+a plugin's `plugin.<id>.<name>` (its declared fields and roles). `actors` lists `{npc, role?}` (role `actor` by
+default; `npc` may be `"player"`). `text` is what NPCs read.
+
+```json
+{"type": "event", "event_type": "npc.action", "fields": {"action": "toast"}, "actors": [{"npc": "Hulda"}],
+ "text": "Hulda raised a toast to the player."}
+```
+
+## narrate
+
+`narrate {text, mode?}`: the narrator says `text` (mode `line`, the default, up to 500 characters), or one short line
+in its own words about it (`improvise`, a model call). The script goes on once it was spoken.
+
+```json
+{"type": "narrate", "text": "A hush falls over the tavern.", "mode": "line"}
+```
+
+## state
+
+`state {npc, key, value?, minutes?}`: a short public fact about an NPC or `"player"` (up to 160 characters) that
+prompts and content action rules see. A bare `key` is stored as `script.<key>`; `<plugin id>.<name>` sets a plugin's
+own. `minutes` (1-60, real time) lets it expire; without it, it stays until cleared. No `value` clears it.
+
+```json
+{"type": "state", "npc": "Hulda", "key": "mood", "value": "beaming after the toast", "minutes": 30}
+```
+
+A full example, deciding, branching, remembering, recording and narrating:
+
+```json
+[
+  {"type": "decide", "question": "Would Hulda forgive the player for the broken mug?", "options": ["forgive", "grudge"], "about": "Hulda", "into": "verdict"},
+  {"type": "if", "cond": {"left": {"var": "verdict"}, "op": "==", "right": "forgive"},
+   "then": [{"type": "say", "actor": "Hulda", "text": "Accidents happen. Next round is on you."},
+            {"type": "remember", "npc": "Hulda", "text": "The player broke a mug and I forgave them."}],
+   "else": [{"type": "state", "npc": "Hulda", "key": "grudge", "value": "still cross about the broken mug"}]},
+  {"type": "event", "event_type": "npc.action", "fields": {"action": "mug_verdict"}, "actors": [{"npc": "Hulda"}],
+   "text": "Hulda made up her mind about the broken mug: {{verdict}}."},
+  {"type": "narrate", "text": "The tavern returns to its noise."}
+]
+```
 
 # papyrus
 

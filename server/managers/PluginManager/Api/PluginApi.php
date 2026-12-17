@@ -46,6 +46,7 @@ final class PluginApi
         'prompt_fragments',
         'content_narrators',
         'content_scripts',
+        'script_powers',
         'trigger_events',
         'memories',
         'memory_remove',

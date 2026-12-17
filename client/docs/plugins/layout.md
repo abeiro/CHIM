@@ -421,7 +421,8 @@ Answer yes only if the player has done the shrine a service.
 - **`scripts`:** saved NPC scripts (plugin API 2.1), `{"scripts": [{"name", "description", "params",
   "program"}]}`, at most 50. Each has the format the CHIM 4 assistant's `npc_script_save` takes: the
   program is a list of script nodes and `{"param": "name"}` stands for an argument. See
-  `server/managers/NpcPlanManager/script-help.md` for the nodes.
+  `server/managers/NpcPlanManager/script-help.md` for the nodes. Its `powers` topic covers `decide`, `ask`,
+  `remember`, `event`, `narrate` and `state` (capability `script_powers`).
   - `name` is 1 to 40 letters, digits, spaces, `_`, `'` or `-`, without a dot, unique in the file.
     CHIM saves it as `<plugin id>.<name>`, so it never meets a name the player or the assistant chose.
   - Each parameter needs a `default`. The program is checked with the defaults when the manifest is
