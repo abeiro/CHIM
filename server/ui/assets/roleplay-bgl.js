@@ -212,7 +212,7 @@
     const tripsForMap = () => state.trips.map(trip => {
         const npc = npcOf(trip.character_id);
         return {
-            id: trip.character_id, name: trip.name, label: tripText(trip), phase: trip.phase,
+            id: trip.character_id, name: trip.name, label: tripText(trip), phase: trip.phase, toId: trip.to_location_id,
             from: stopPoint(trip.from_location_id), to: stopPoint(trip.to_location_id), route: trip.route,
             at: npc && onThisMap(npc) ? {x: npc.map.x, y: npc.map.y} : null,
         };
