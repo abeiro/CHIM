@@ -296,7 +296,7 @@ final class BglDrive
      *
      * A place a mod hangs under a city but puts far outside it (Elysium Estate under Whiterun) is in no town.
      */
-    private function townOf(int $locationId): ?int
+    public function townOf(int $locationId): ?int
     {
         foreach ($this->around($locationId) as $id) {
             if (array_intersect(self::KNOWN_KEYWORDS, $this->locations()[$id]['keywords'] ?? []) !== []) {
