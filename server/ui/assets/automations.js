@@ -1,165 +1,501 @@
-/** Automations (Control Panel): NPC plans and scripts running now, triggers and saved scripts of the active playthrough, through /api/v1/automations. */
-(() => {
+/**
+ * Automations (Configuration → Settings): what runs by itself in the active playthrough, through /api/v1/automations.
+ * Triggers read as sentences, saved scripts as cards with their steps in words, and a live "Running now" strip that
+ * refreshes only while the page is visible. Owner rules stay the server's: a plugin's trigger switches off but is not
+ * removed, and only the assistant's own scripts can be deleted.
+ */
+ChimUi.page('automations', ctx => {
     'use strict';
-    if (window.ChimEditorRedirecting) return;
-    const root = document.querySelector('.control-page');
-    const content = document.querySelector('#control-content');
-    if (!root || !content) return;
-    const api = root.dataset.apiRoot + '/automations';
-    const VIEWS = {running: 'Running now', triggers: 'Triggers', scripts: 'Saved scripts'};
-    const params = new URLSearchParams(window.location.search);
-    let view = Object.hasOwn(VIEWS, params.get('view') ?? '') ? params.get('view') : 'running';
-    let data = null;
-    let busy = false;
-    const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-    // Postgres timestamps ("2026-12-16 10:00:00.12+00") in the browser's time zone.
-    const time = value => {
-        const date = new Date(String(value ?? '').replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
-        return Number.isNaN(date.getTime()) ? String(value ?? '') : date.toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
+    const root = ctx.root;
+    const box = root.querySelector('[data-auto-root]');
+    const escape = ctx.escape;
+    const api = path => ctx.url.root('/automations' + path);
+    const POLL_MS = 4000;
+    const FILTERS = {all: 'All', on: 'On', off: 'Off', plugins: 'From plugins', mine: 'Mine'};
+    const EXAMPLES = [
+        'When I walk into an inn at night, have the innkeeper greet me by name.',
+        'When a fight ends, have my follower check on me and say something about the battle.',
+        'Every morning at 8, have Ysolda walk to the Whiterun market and call out her wares.',
+    ];
+    let data = null, filter = 'all', query = '', busy = false, disposed = false, timer = 0, loading = false;
+    // The JSON each section was last drawn from, so a poll redraws only what changed and focus stays put.
+    const drawn = {running: '', triggers: '', scripts: ''};
+
+    // ---- words ----------------------------------------------------------------------------------------------------
+
+    const b = text => `<b>${escape(text)}</b>`;
+    const words = text => String(text ?? '').replace(/^plugin\./, '').replace(/[._]+/g, ' ').trim();
+    const clip = (text, max = 60) => { const value = String(text ?? ''); return value.length > max ? value.slice(0, max - 1) + '…' : value; };
+    const isPlayer = value => typeof value === 'string' && value.trim().toLowerCase() === 'player';
+    // Any value a filter, argument or node holds, as short text: names for actors and places, "the <name>" for a
+    // parameter or a whole {{field}}, ‹name› for a variable or a {{field}} inside text, "you" for the player; never JSON.
+    const val = value => {
+        if (value === null || value === undefined) return 'nothing';
+        if (typeof value === 'boolean') return value ? 'yes' : 'no';
+        if (typeof value !== 'object') {
+            const text = String(value);
+            const token = text.match(/^\{\{\s*([A-Za-z_]\w*)\s*\}\}$/);
+            return token ? `the ${words(token[1])}` : isPlayer(text) ? 'you' : text.replace(/\{\{\s*([A-Za-z_]\w*)\s*\}\}/g, '‹$1›');
+        }
+        if (Array.isArray(value)) return value.map(val).join(', ');
+        if (value.ref === 'player' || isPlayer(value.actor) || isPlayer(value.label) || isPlayer(value.name)) return 'you';
+        for (const key of ['actor', 'label', 'name', 'actor_name', 'npc', 'place']) if (typeof value[key] === 'string') return value[key];
+        if (typeof value.var === 'string') return `‹${value.var}›`;
+        if (typeof value.param === 'string') return `the ${words(value.param)}`;
+        if (typeof value.form === 'string') return value.form;
+        if (value.none) return 'nothing';
+        if (value.call && typeof value.call === 'object') return `${value.call.function ?? 'a game check'}${value.call.self ? ` of ${val(value.call.self)}` : ''}`;
+        if (value.actor && typeof value.actor === 'object') return val(value.actor);
+        return Object.entries(value).slice(0, 3).map(([key, item]) => `${words(key)} ${typeof item === 'object' ? '…' : item}`).join(', ');
     };
-    const owner = name => name === 'assistant' ? '<span class="auto-owner">Assistant</span>' : `<span class="auto-owner auto-owner-plugin" title="Plugin">${escape(name)}</span>`;
-    const pill = status => `<span class="status-pill ${status === 'active' ? 'status-ok' : status === 'off' ? 'status-error' : 'status-unknown'}">${escape(status)}</span>`;
-    // Any event's filter as key: value pairs, so events added later show without changes here.
-    const filterText = filter => {
-        const entries = Object.entries(filter && typeof filter === 'object' ? filter : {});
-        return entries.length ? entries.map(([key, value]) => `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`).join(', ') : '—';
+    const bv = value => b(clip(val(value)));
+    // A text value in quotes, with {{name}} placeholders shown as ‹name›.
+    const quote = text => `“${escape(clip(String(text ?? '').replace(/\{\{\s*([A-Za-z_]\w*)\s*\}\}/g, '‹$1›'), 140))}”`;
+
+    const OPS = {'==': 'is', '!=': 'is not', '<': 'is below', '<=': 'is at most', '>': 'is above', '>=': 'is at least'};
+    const cond = (c, depth = 0) => {
+        if (!c || typeof c !== 'object' || depth > 4) return 'a condition';
+        if (Array.isArray(c.all)) return c.all.map(item => cond(item, depth + 1)).join(' and ');
+        if (Array.isArray(c.any)) return c.any.map(item => cond(item, depth + 1)).join(' or ');
+        if (c.not) return `not (${cond(c.not, depth + 1)})`;
+        const left = bv(c.left);
+        return c.op ? `${left} ${OPS[c.op] ?? escape(c.op)} ${bv(c.right)}` : `${left} holds`;
     };
-    // The content sits in one div, so the narrow layout's label and value stay two grid columns.
-    const cell = (label, html, extra = '') => `<td data-label="${escape(label)}"${extra}><div>${html}</div></td>`;
+    const until = minutes => minutes ? ` (up to ${minutes} game minutes)` : '';
+    const duration = node => node.seconds !== undefined ? `${node.seconds} second${node.seconds === 1 ? '' : 's'}` : `${node.minutes} game minute${node.minutes === 1 ? '' : 's'}`;
 
-    const read = async path => {
-        const response = await fetch(api + path, {cache: 'no-store', headers: {Accept: 'application/json'}});
-        const body = await response.json().catch(() => null);
-        if (!response.ok || body === null || typeof body !== 'object') throw new Error(body?.error || 'Automations could not be loaded.');
-        return body;
-    };
-    const post = async (path, body) => {
-        const response = await fetch(api + path, {method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Chim-Request': 'automations'}, body: JSON.stringify(body)});
-        const answer = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(answer?.error === 'invalid_origin' ? 'Open this page at the server\'s own address and try again.' : answer?.error || 'The change failed.');
-        return answer;
-    };
-
-    content.innerHTML = `<div class="auto-bar"><div class="control-toggle auto-tabs" role="group" aria-label="Automations views">${Object.entries(VIEWS).map(([key, label]) => `<button type="button" class="btn-base btn-secondary" data-view="${key}">${label} <span class="auto-count" data-count="${key}"></span></button>`).join('')}</div>
-        <button type="button" class="btn-base btn-secondary" data-refresh>Refresh</button><span class="auto-status" role="status" aria-live="polite"></span></div><div class="auto-results"><p class="empty-state" role="status">Loading automations…</p></div>`;
-    const results = content.querySelector('.auto-results');
-    const status = content.querySelector('.auto-status');
-    const say = (text, error = false) => { status.textContent = text; status.classList.toggle('log-error', error); };
-
-    const running = list => list.length ? `<div class="table-container" role="region" tabindex="0" aria-label="Running now"><table class="auto-table auto-running"><thead><tr><th scope="col">NPC</th><th scope="col">Name</th><th scope="col">Current step</th><th scope="col">Started</th><th scope="col">Owner</th><th scope="col"><span class="visually-hidden">Stop</span></th></tr></thead><tbody>${list.map(item => `<tr>
-            ${cell('NPC', escape(item.npcs.filter(Boolean).join(', ') || '—'))}
-            ${cell('Name', `${escape(item.name ?? (item.kind === 'plan' ? `Plan (${item.steps} steps)` : 'Script'))} <span class="auto-kind">${escape(item.kind)}</span>${item.trigger ? ` <span class="auto-kind" title="Started by trigger ${escape(item.trigger)}">trigger</span>` : ''}`)}
-            ${cell('Current step', `<span class="mono">${escape(item.current || '—')}</span>`)}
-            ${cell('Started', escape(time(item.started_at)), ` title="${escape(item.started_at)}"`)}
-            ${cell('Owner', owner(item.owner))}
-            ${cell('', `<button type="button" class="btn-base btn-secondary" data-stop="${escape(item.id)}" data-kind="${escape(item.kind)}">Stop</button>`)}</tr>`).join('')}</tbody></table></div>`
-        : '<p class="empty-state">No NPC plan or script is running in this playthrough.</p>';
-
-    const triggers = list => list.length ? `<div class="table-container" role="region" tabindex="0" aria-label="Triggers"><table class="auto-table auto-triggers"><thead><tr><th scope="col">Event</th><th scope="col">Filter</th><th scope="col">Script</th><th scope="col">Rules</th><th scope="col">Last fired</th><th scope="col">Last result</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody>${list.map(item => `<tr>
-            ${cell('Event', `<span class="mono">${escape(item.event)}</span>`)}
-            ${cell('Filter', `<span class="mono">${escape(filterText(item.filter))}</span>`, ` title="${escape(JSON.stringify(item.filter))}"`)}
-            ${cell('Script', `${escape(item.script)}${item.args && Object.keys(item.args).length ? `<br><span class="mono auto-dim">${escape(JSON.stringify(item.args))}</span>` : ''}`)}
-            ${cell('Rules', escape([item.once ? 'once' : 'repeats', item.cooldown_minutes ? `${item.cooldown_minutes} min cooldown` : 'no cooldown'].join(', ')))}
-            ${cell('Last fired', item.last_fired ? `${escape(item.last_fired.time)}<br><span class="auto-dim">${escape(item.last_fired.date)}</span><br><span class="auto-dim">${item.fired}×</span>` : 'Never')}
-            ${cell('Last result', escape(item.last_result ?? '—'), ' class="log-error-wrap"')}
-            ${cell('Owner', owner(item.owner))}
-            ${cell('Status', pill(item.status))}
-            ${cell('', `<div class="auto-actions">${item.status === 'active'
-                ? `<button type="button" class="btn-base btn-secondary" data-trigger="${escape(item.trigger_id)}" data-action="off">Switch off</button>`
-                : `<button type="button" class="btn-base btn-secondary" data-trigger="${escape(item.trigger_id)}" data-action="on">Switch on</button>`}${item.owner === 'assistant'
-                ? `<button type="button" class="btn-base btn-danger" data-trigger="${escape(item.trigger_id)}" data-action="remove">Remove</button>` : ''}</div>`)}</tr>`).join('')}</tbody></table></div>`
-        : '<p class="empty-state">This playthrough has no triggers. The assistant adds them with npc_trigger_add, and plugins can ship them.</p>';
-
-    const scripts = list => list.length ? `<div class="table-container" role="region" tabindex="0" aria-label="Saved scripts"><table class="auto-table auto-scripts"><thead><tr><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Parameters</th><th scope="col">Owner</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody>${list.map(item => `<tr>
-            ${cell('Name', escape(item.name))}
-            ${cell('Description', escape(item.description || '—'))}
-            ${cell('Parameters', `<span class="mono">${escape(item.params || 'none')}</span>`)}
-            ${cell('Owner', owner(item.plugin ?? 'assistant'))}
-            ${cell('', `<div class="auto-actions"><button type="button" class="btn-base btn-secondary" data-view-script="${escape(item.name)}">View program</button>${item.plugin === null
-                ? `<button type="button" class="btn-base btn-danger" data-delete-script="${escape(item.name)}">Delete</button>` : ''}</div>`)}</tr>`).join('')}</tbody></table></div>`
-        : '<p class="empty-state">No saved scripts yet. The assistant saves them with npc_script_save, and plugins can ship them.</p>';
-
-    const render = () => {
-        content.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
-        if (!data) return;
-        for (const key of Object.keys(VIEWS)) content.querySelector(`[data-count="${key}"]`).textContent = `(${data[key].length})`;
-        const note = data.playthrough_id === null && view !== 'scripts' ? '<p class="empty-state">No playthrough is active. Load a save to see what runs in it.</p>' : null;
-        results.innerHTML = note ?? (view === 'running' ? running(data.running) : view === 'triggers' ? triggers(data.triggers) : scripts(data.scripts));
-    };
-    const load = async () => {
-        say('');
-        try {
-            data = await read('');
-            render();
-        } catch (error) {
-            data = null;
-            results.innerHTML = `<p class="log-error" role="alert">${escape(error.message)}</p>`;
+    // One script node as a sentence (HTML). Blocks return their nested lists through step().
+    const sentence = node => {
+        const who = bv(node.actor);
+        switch (node.type) {
+            case 'travel': return `${who} walks to ${bv(node.place)}`;
+            case 'stay': return `${who} stays at ${bv(node.place)} for ${escape(node.minutes)} game minutes`;
+            case 'say': return node.mode === 'improvise' ? `${who} says something in their own words about ${quote(val(node.text))}` : `${who} says ${quote(val(node.text))}`;
+            case 'approach': return `${who} walks up to ${bv(node.actor_name ?? node.target)}`;
+            case 'give': return `${who} gives ${node.note ? `a note ${quote(node.note.title)}` : `${escape(node.count ?? 1)} × ${bv(node.item)}`} to ${bv(node.actor_name ?? node.target)}`;
+            case 'follow_player': return `${who} follows you`;
+            case 'wait': return `Wait ${escape(duration(node))}`;
+            case 'wait_until': return `Wait until ${cond(node.cond)} (gives up after ${escape(node.timeout_s ?? 60)} seconds)`;
+            case 'if': return `If ${cond(node.cond)}`;
+            case 'repeat': return node.until ? `Repeat until ${cond(node.until)}` : `Repeat ${escape(node.times)} times`;
+            case 'parallel': return `Do ${escape((node.branches ?? []).length)} things at the same time${node.join === 'any' ? ', until the first one finishes' : ''}`;
+            case 'decide': return `Decide: ${quote(node.question)} (${(node.options ?? []).map(option => escape(clip(option, 30))).join(' / ')})${node.into ? ` → remember as ‹${escape(node.into)}›` : ''}`;
+            case 'ask': return `Ask the dialogue model ${quote(node.prompt)}${node.into ? ` → remember as ‹${escape(node.into)}›` : ''}`;
+            case 'remember': return `${bv(node.npc)} remembers ${quote(node.text)}`;
+            case 'event': return `Let nearby NPCs know: ${node.text ? quote(node.text) : `a ${b(words(node.event_type))} happened`}`;
+            case 'narrate': return node.mode === 'improvise' ? `The narrator comments on ${quote(node.text)}` : `The narrator says ${quote(node.text)}`;
+            case 'state': return node.value === undefined || node.value === null ? `Clear ${bv(node.npc)}'s ${b(words(node.key))}` : `Note that ${bv(node.npc)}'s ${b(words(node.key))} is ${quote(node.value)}${node.minutes ? ` for ${escape(node.minutes)} minutes` : ''}`;
+            case 'set': return node.add !== undefined ? `Add ${bv(node.add)} to ‹${escape(node.var)}›` : `Set ‹${escape(node.var)}› to ${bv(node.value)}`;
+            case 'log': return `Write in the script's log: ${quote(node.text)}`;
+            case 'papyrus': return `<span title="A Papyrus game function: ${escape(node.script)}.${escape(node.function)}">Game action ${b(words(node.function))}</span>${node.self ? ` on ${bv(node.self)}` : ''}${node.into ? ` → remember as ‹${escape(node.into)}›` : ''}`;
+            case 'console': return `<span title="A console command, as typed in the game">Console command</span> <code>${escape(clip(node.command, 80))}</code>`;
+            default: return `${b(words(node.type ?? 'step'))} ${escape(Object.entries(node).filter(([key]) => !['type', 'on_fail'].includes(key)).slice(0, 3).map(([key, item]) => `${words(key)} ${clip(val(item), 30)}`).join(', '))}`;
         }
     };
-    // One change at a time; the lists are read again after it, so the page shows what the server now holds.
-    const act = async (button, path, body, done) => {
-        if (busy) return;
+    // A node and the lists it holds, as list items.
+    const step = (node, depth = 0) => {
+        if (!node || typeof node !== 'object') return '';
+        const nested = (label, list) => Array.isArray(list) && list.length && depth < 6 ? `<div class="auto-branch">${label ? `<span class="auto-branch-label">${label}</span>` : ''}<ol class="auto-steps">${list.map(item => step(item, depth + 1)).join('')}</ol></div>` : '';
+        let inner = '';
+        if (node.type === 'if') inner = nested('Then', node.then) + nested('Otherwise', node.else);
+        else if (node.type === 'repeat') inner = nested('', node.body);
+        else if (node.type === 'parallel') inner = (node.branches ?? []).map((branch, index) => nested(`Track ${index + 1}`, branch)).join('');
+        const skip = node.on_fail === 'skip' ? ' <span class="auto-dim" title="If this step fails, the script goes on">(may be skipped)</span>' : '';
+        return `<li><span class="auto-step-text">${sentence(node)}${skip}</span>${inner}</li>`;
+    };
+
+    const DIARY = {player: 'by you', requested: 'on request', wait: 'after waiting or sleeping'};
+    const ENDS = {completed: 'finishes', failed: 'fails', cancelled: 'is stopped', rewound: 'is undone by a load'};
+    // What starts a trigger, as the first half of its sentence. Unknown events name the event and their filter values.
+    const when = (event, f) => {
+        f = f && typeof f === 'object' ? f : {};
+        switch (event) {
+            case 'enter': return `When you enter ${bv(f.place ?? 'a place')}`;
+            case 'time': return `Every day at ${b(new Date(2000, 0, 1, f.hour ?? 0, f.minute ?? 0).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}))}`;
+            case 'combat_start': return 'When you get into a fight';
+            case 'combat_end': return 'When your fight ends';
+            case 'sees': return `When ${bv(f.npc ?? 'an NPC')} sees you`;
+            case 'dialogue': return `When you say something with ${b(`“${f.text ?? ''}”`)} in it`;
+            case 'memory': return `When ${f.npc ? bv(f.npc) : 'any NPC'} makes a new memory`;
+            case 'diary': return `When ${isPlayer(f.npc) ? 'your diary gets an entry' : `${f.npc ? bv(f.npc) : 'anyone'} writes in a diary`}${f.source ? ` (${escape(DIARY[f.source] ?? f.source)})` : ''}`;
+            case 'relationship': return `When ${f.npc ? `${bv(f.npc)}'s` : "an NPC's"} feelings toward someone ${f.direction === 'up' ? 'improve' : f.direction === 'down' ? 'worsen' : 'change'}`;
+            case 'script_finished': return `When ${f.script ? `the script ${bv(f.script)}` : 'another script'} ${ENDS[f.status] ?? 'ends'}`;
+            case 'event': {
+                const type = String(f.type ?? '');
+                const plugin = type.match(/^plugin\.([^.]+)\.(.+)$/);
+                const where = Object.entries(f.where && typeof f.where === 'object' ? f.where : {}).map(([key, item]) => `${escape(words(key))} is ${bv(item)}`);
+                return `${plugin ? `When plugin ${b(plugin[1])} reports ${b(words(plugin[2]))}` : `When a ${b(words(type) || 'game')} event happens`}${where.length ? ` where ${where.join(' and ')}` : ''}${f.actor ? ` involving ${bv(f.actor)}` : ''}`;
+            }
+            default: {
+                const values = Object.entries(f).filter(([key]) => !['location_id', 'character_id'].includes(key)).map(([key, item]) => `${escape(words(key))}: ${bv(item)}`);
+                return `When ${b(words(event) || 'something')} happens${values.length ? ` (${values.join(', ')})` : ''}`;
+            }
+        }
+    };
+    // The whole trigger sentence: what starts it, then the script it runs with its argument values.
+    const triggerSentence = item => {
+        const args = Object.entries(item.args && typeof item.args === 'object' ? item.args : {});
+        const shown = args.length ? ` <span class="auto-args" title="${escape(args.map(([key, value]) => `${key}: ${val(value)}`).join('\n') + (JSON.stringify(item.args).includes('{{') ? '\n(‹name› and "the name" are filled in from what happened)' : ''))}">(${args.map(([, value]) => escape(clip(val(value), 30))).join(', ')})</span>` : '';
+        return `${when(item.event, item.filter)} <span class="auto-arrow" aria-hidden="true">→</span><span class="visually-hidden">, then</span> ${b(item.script)} runs${shown}`;
+    };
+    // A sentence's text without its markup: the arrow drops out, so "… Mare, then Tavern toast runs" reads as words.
+    const plain = html => html.replace(/\s*<span class="auto-arrow"[^>]*>→<\/span>/g, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
+    // ---- small pieces ---------------------------------------------------------------------------------------------
+
+    const ownerPill = owner => owner === 'assistant' || owner === null || owner === undefined
+        ? '<span class="auto-pill" data-tone="mine" title="Set up for you by the assistant">Yours</span>'
+        : `<span class="auto-pill" data-tone="plugin" title="Shipped by the server plugin ${escape(owner)}">From plugin ${escape(owner)}</span>`;
+    const STATUS = {
+        active: ['on', 'On', 'Waiting for its moment'],
+        off: ['off', 'Off', 'Switched off: it does nothing until you switch it on'],
+        spent: ['done', 'Done', 'Set to run once and it has run. Switch it on to arm it again.'],
+    };
+    const statusPill = status => { const [tone, label, hint] = STATUS[status] ?? ['off', status, '']; return `<span class="auto-pill" data-tone="${tone}" title="${escape(hint)}">${escape(label)}</span>`; };
+    // Postgres timestamps ("2026-12-16 10:00:00.12+00") in the browser's time zone, as "8:14 PM" today or a short date.
+    const time = value => {
+        const date = new Date(String(value ?? '').replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
+        if (Number.isNaN(date.getTime())) return String(value ?? '');
+        return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : date.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'});
+    };
+    const PARAM_TYPES = {string: 'text', int: 'whole number', float: 'number', bool: 'yes or no', actor: 'NPC', form: 'game item', place: 'place'};
+    // "who (actor), text (string)" from the list route as chips.
+    const paramChips = text => {
+        const params = String(text ?? '').split(/,\s*/).map(part => part.match(/^(\S+)\s+\((\w+)\)$/)).filter(Boolean);
+        return params.length ? `<ul class="auto-chips-list" aria-label="What it can be given">${params.map(([, name, type]) => `<li class="auto-chip" title="${escape(name)}: ${escape(PARAM_TYPES[type] ?? type)}">${escape(words(name))} <span>${escape(PARAM_TYPES[type] ?? type)}</span></li>`).join('')}</ul>` : '';
+    };
+
+    // ---- server -------------------------------------------------------------------------------------------------
+
+    const read = async (path = '') => {
+        const reply = await ctx.api.send(api(path), {signal: ctx.signal});
+        if (!reply.ok || !reply.readable || !reply.data || typeof reply.data !== 'object') throw new Error(reply.data?.error || 'Automations could not be loaded.');
+        return reply.data;
+    };
+    const post = async (path, body) => {
+        const reply = await ctx.api.send(api(path), {method: 'POST', body, purpose: 'automations'});
+        if (!reply.ok) throw new Error(reply.data?.error === 'invalid_origin' ? 'Open this page at the server\'s own address and try again.' : reply.data?.error || 'The change failed.');
+        return reply.data;
+    };
+
+    // ---- layout -------------------------------------------------------------------------------------------------
+
+    box.innerHTML = `<p role="status" data-loading>Loading automations…</p>
+        <section class="auto-running" data-running hidden aria-labelledby="auto-running-title">
+            <h2 id="auto-running-title"><span class="auto-live" aria-hidden="true"></span>Running now <span class="auto-dim auto-live-note">updates by itself</span></h2>
+            <ul class="auto-running-list" data-running-list></ul></section>
+        <p class="auto-note" data-note hidden></p>
+        <div class="auto-toolbar" data-toolbar hidden>
+            <label class="auto-search"><span class="visually-hidden">Search automations</span><input type="search" data-search placeholder="Search places, NPCs, scripts…" autocomplete="off"></label>
+            <div class="auto-filters" role="group" aria-label="Show">${Object.entries(FILTERS).map(([key, label]) => `<button type="button" class="btn-base btn-secondary" data-filter="${key}" aria-pressed="${key === filter}">${label} <span class="auto-count" data-count="${key}"></span></button>`).join('')}</div>
+        </div>
+        <section class="auto-section" data-triggers hidden aria-labelledby="auto-triggers-title">
+            <div class="auto-section-head"><h2 id="auto-triggers-title">Triggers</h2><p class="auto-lead">Each trigger waits for something to happen in your game, then runs a saved script.</p></div>
+            <ul class="auto-grid" data-trigger-list></ul></section>
+        <section class="auto-section" data-scripts hidden aria-labelledby="auto-scripts-title">
+            <div class="auto-section-head"><h2 id="auto-scripts-title">Saved scripts</h2><p class="auto-lead">Step-by-step routines for NPCs. A trigger or the assistant runs them, in any save.</p></div>
+            <ul class="auto-grid" data-script-list></ul></section>
+        <p class="auto-nomatch" data-nomatch hidden>Nothing matches. <button type="button" class="btn-linklike" data-clear>Show everything</button></p>
+        <section class="auto-empty" data-empty hidden aria-labelledby="auto-empty-title">
+            <h2 id="auto-empty-title">No automations yet</h2>
+            <p>Automations let your game react on its own. Tell the assistant what should happen and when: it writes the steps and sets the trigger for you, and they show up here.</p>
+            <p class="auto-dim">Try one of these:</p>
+            <ul class="auto-examples">${EXAMPLES.map(text => `<li><p>“${escape(text)}”</p><button type="button" class="btn-base btn-secondary" data-ask="${escape(text)}">Ask the assistant</button></li>`).join('')}</ul>
+        </section>
+        <p class="error" data-error role="alert" hidden></p>`;
+    const $ = selector => box.querySelector(selector);
+    const searchInput = $('[data-search]');
+
+    // Remembers which control had focus, so a redraw can give it back.
+    const focusKey = () => {
+        const active = document.activeElement;
+        if (!active || !box.contains(active)) return null;
+        for (const attr of ['data-toggle', 'data-remove', 'data-steps', 'data-delete', 'data-stop']) if (active.hasAttribute(attr)) return `[${attr}="${CSS.escape(active.getAttribute(attr))}"]`;
+        return null;
+    };
+    const restoreFocus = key => { if (key) box.querySelector(key)?.focus(); };
+
+    const triggerOwner = item => item.owner ?? 'assistant';
+    // Mine: the assistant's (set up on the player's request); From plugins: everything a plugin shipped.
+    const ownerPasses = mine => filter === 'mine' ? mine : filter === 'plugins' ? !mine : true;
+    const matchesQuery = text => !query || text.toLowerCase().includes(query);
+    const visibleTriggers = () => (data?.triggers ?? []).filter(item => {
+        const mine = triggerOwner(item) === 'assistant';
+        if (filter === 'on' && item.status !== 'active') return false;
+        if (filter === 'off' && item.status === 'active') return false;
+        return ownerPasses(mine) && matchesQuery(`${plain(triggerSentence(item))} ${triggerOwner(item)} ${item.last_result ?? ''}`);
+    });
+    const visibleScripts = () => filter === 'on' || filter === 'off' ? [] : (data?.scripts ?? []).filter(item =>
+        ownerPasses(item.plugin === null) && matchesQuery(`${item.name} ${item.description ?? ''} ${item.params ?? ''} ${item.plugin ?? 'assistant'}`));
+
+    const runningItem = item => {
+        const npcs = (item.npcs ?? []).filter(Boolean);
+        const now = Array.isArray(item.now) && item.now.length
+            ? item.now.map(entry => `${sentence(entry.node)}${entry.waiting_on ? ` <span class="auto-dim" title="${escape(entry.waiting_on)}">(waiting)</span>` : ''}`).join('<br>')
+            : escape(item.current || 'Getting ready');
+        const by = item.owner === 'assistant' ? 'the assistant' : `plugin ${escape(item.owner)}`;
+        return `<li class="auto-run">
+            <div class="auto-run-main">
+                <p class="auto-run-title">${b(item.name ?? (item.kind === 'plan' ? `NPC plan${item.steps ? ` (${item.steps} steps)` : ''}` : 'Script'))}${npcs.length ? ` <span class="auto-run-who">with ${escape(npcs.join(', '))}</span>` : ''}</p>
+                <p class="auto-run-step"><span class="auto-dim">Now:</span> ${now}</p>
+                <p class="auto-run-meta">Started ${escape(time(item.started_at))} by ${by}${item.trigger ? ' <span title="A trigger started it">(trigger)</span>' : ''}</p>
+            </div>
+            <button type="button" class="btn-base btn-secondary auto-stop" data-stop="${escape(item.id)}" data-kind="${escape(item.kind)}" title="Stop it now and let its NPCs go back to what they were doing">Stop</button></li>`;
+    };
+
+    const triggerCard = item => {
+        const mine = triggerOwner(item) === 'assistant';
+        const text = triggerSentence(item);
+        const on = item.status === 'active';
+        const rules = [item.once ? 'Runs once' : 'Every time', item.cooldown_minutes ? `Rests ${item.cooldown_minutes} game min between runs` : ''].filter(Boolean);
+        const fired = item.fired ? `Ran ${item.fired === 1 ? 'once' : `${item.fired} times`}${item.last_fired ? `, last at ${escape(item.last_fired.time)} on ${escape(item.last_fired.date)}` : ''}` : 'Has not run yet';
+        return `<li class="auto-card auto-trigger" data-status="${escape(item.status)}">
+            <div class="auto-card-main">
+                <p class="auto-sentence">${text}</p>
+                <div class="auto-pills">${statusPill(item.status)}${ownerPill(item.owner)}${rules.map(rule => `<span class="auto-pill" data-tone="rule"${rule === 'Runs once' ? ' title="It switches itself off after its first run"' : ''}>${escape(rule)}</span>`).join('')}</div>
+                <p class="auto-facts">${fired}</p>
+                ${item.last_result ? `<p class="auto-result" title="${escape(item.last_result)}"><span class="auto-dim">Last result:</span> ${escape(item.last_result)}</p>` : ''}
+            </div>
+            <div class="auto-card-side">
+                <label class="chim-switch auto-switch" title="${on ? 'Switch off: it stops waiting, and you can switch it on again later' : 'Switch on: it starts waiting from now'}"><input type="checkbox" role="switch" data-toggle="${escape(item.trigger_id)}"${on ? ' checked' : ''} aria-label="${escape(plain(text))}"><span aria-hidden="true"></span><b>${on ? 'On' : 'Off'}</b></label>
+                ${mine ? `<button type="button" class="btn-linklike auto-remove" data-remove="${escape(item.trigger_id)}" data-label="${escape(plain(text))}">Remove</button>` : ''}
+            </div></li>`;
+    };
+
+    const scriptCard = item => {
+        const users = (data?.triggers ?? []).filter(trigger => String(trigger.script).toLowerCase() === item.name.toLowerCase()).length;
+        return `<li class="auto-card auto-script">
+            <div class="auto-card-main">
+                <h3 class="auto-script-name">${escape(item.name)}</h3>
+                ${item.description ? `<p class="auto-desc">${escape(item.description)}</p>` : ''}
+                ${paramChips(item.params)}
+                <div class="auto-pills">${ownerPill(item.plugin)}${users ? `<span class="auto-pill" data-tone="rule">Used by ${users} trigger${users === 1 ? '' : 's'}</span>` : ''}</div>
+            </div>
+            <div class="auto-card-actions">
+                <button type="button" class="btn-base btn-secondary" data-steps="${escape(item.name)}">View steps</button>
+                ${item.plugin === null ? `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete</button>` : ''}
+            </div></li>`;
+    };
+
+    // Draws every section from data; a section whose data did not change since the last draw is left alone.
+    const render = () => {
+        if (!data) return;
+        const key = focusKey();
+        const hasPlaythrough = data.playthrough_id !== null;
+        const nothing = !data.triggers.length && !data.scripts.length && !data.running.length;
+        const note = $('[data-note]');
+        note.hidden = hasPlaythrough;
+        note.innerHTML = hasPlaythrough ? '' : '<b>No game is loaded.</b> Load a save in Skyrim to see its triggers and what is running. Saved scripts below work in every save.';
+
+        const running = $('[data-running]');
+        running.hidden = !hasPlaythrough || nothing;
+        const runningJson = JSON.stringify(data.running);
+        if (runningJson !== drawn.running) {
+            drawn.running = runningJson;
+            $('[data-running-list]').innerHTML = data.running.length ? data.running.map(runningItem).join('') : '<li class="auto-run-none">Nothing is running right now.</li>';
+        }
+        running.classList.toggle('is-idle', !data.running.length);
+
+        $('[data-toolbar]').hidden = nothing;
+        $('[data-empty]').hidden = !nothing;
+        const triggers = visibleTriggers(), scripts = visibleScripts();
+        const triggerJson = JSON.stringify([filter, query, triggers]);
+        if (triggerJson !== drawn.triggers) {
+            drawn.triggers = triggerJson;
+            $('[data-trigger-list]').innerHTML = triggers.map(triggerCard).join('');
+        }
+        const scriptJson = JSON.stringify([filter, query, scripts, data.triggers.map(item => item.script)]);
+        if (scriptJson !== drawn.scripts) {
+            drawn.scripts = scriptJson;
+            $('[data-script-list]').innerHTML = scripts.map(scriptCard).join('');
+        }
+        $('[data-triggers]').hidden = !triggers.length;
+        $('[data-scripts]').hidden = !scripts.length;
+        $('[data-nomatch]').hidden = nothing || triggers.length > 0 || scripts.length > 0;
+
+        const counts = {all: 0, on: 0, off: 0, plugins: 0, mine: 0};
+        for (const item of data.triggers) {
+            counts.all++;
+            counts[item.status === 'active' ? 'on' : 'off']++;
+            counts[triggerOwner(item) === 'assistant' ? 'mine' : 'plugins']++;
+        }
+        for (const item of data.scripts) {
+            counts.all++;
+            counts[item.plugin === null ? 'mine' : 'plugins']++;
+        }
+        for (const [name, count] of Object.entries(counts)) $(`[data-count="${name}"]`).textContent = String(count);
+        box.querySelectorAll('[data-filter]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === filter)));
+        restoreFocus(key);
+    };
+
+    // A load asked for while one runs (after a change) runs again once it ends, so the change always shows.
+    let again = false;
+    const load = async (quiet = false) => {
+        if (disposed) return;
+        if (loading) { again = true; return; }
+        loading = true;
+        try {
+            data = await read();
+            $('[data-error]').hidden = true;
+            $('[data-loading]')?.remove();
+            render();
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            // A failed background poll keeps the last good lists on screen.
+            if (!quiet || !data) {
+                const alert = $('[data-error]');
+                alert.textContent = error.message;
+                alert.hidden = false;
+                $('[data-loading]')?.remove();
+            }
+        } finally {
+            loading = false;
+            if (again) { again = false; load(true); }
+        }
+    };
+
+    // Polls only while the page is visible; a hidden tab makes no requests.
+    const startPolling = () => { clearInterval(timer); timer = document.visibilityState === 'visible' ? setInterval(() => { if (!busy) load(true); }, POLL_MS) : 0; };
+    const onVisibility = () => { if (document.visibilityState === 'visible') load(true); startPolling(); };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    // One change at a time, then the lists are read again so the page shows what the server now holds.
+    const act = async (control, path, body, done) => {
+        if (busy) return false;
         busy = true;
-        button.disabled = true;
-        say('Working…');
+        // Read before disabling: a disabled control drops focus, and the redraw gives it back (or to the page).
+        const refocus = document.activeElement === control ? focusKey() : null;
+        control.disabled = true;
         try {
             await post(path, body);
-            await load();
-            say(done);
+            ctx.toast(done, {duration: 2500});
+            await load(true);
+            if (refocus) (box.querySelector(refocus) ?? root).focus();
+            return true;
         } catch (error) {
-            button.disabled = false;
-            say(error.message, true);
+            ctx.toast(error.message, {duration: 6000});
+            return false;
         } finally {
+            control.disabled = false;
             busy = false;
         }
     };
 
-    const showProgram = async (name, opener) => {
+    // ---- dialogs ------------------------------------------------------------------------------------------------
+
+    const openDialog = (html, label, opener) => {
         const dialog = document.createElement('dialog');
-        dialog.className = 'control-payload-dialog';
-        dialog.setAttribute('aria-labelledby', 'auto-program-title');
-        dialog.innerHTML = `<div class="modal-head"><h2 id="auto-program-title" class="modal-title">${escape(name)}</h2><div class="control-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Close</button></div></div><div class="modal-body"><p role="status">Loading program…</p><dl class="control-record-summary" hidden></dl><pre class="modal-pre"></pre></div>`;
+        dialog.className = 'auto-dialog';
+        dialog.setAttribute('aria-labelledby', label);
+        dialog.innerHTML = html;
         root.append(dialog);
-        const close = () => { dialog.close(); dialog.remove(); (opener?.isConnected ? opener : root).focus(); };
-        dialog.querySelector('[data-close]').addEventListener('click', close);
+        const close = () => { if (!dialog.isConnected) return; dialog.close(); dialog.remove(); (opener?.isConnected ? opener : root).focus(); };
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-        dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+        dialog.addEventListener('click', event => { if (event.target === dialog || event.target.closest('[data-close]')) close(); });
         dialog.showModal();
-        try {
-            const script = (await read('/script?' + new URLSearchParams({name}))).script;
-            const summary = dialog.querySelector('.control-record-summary');
-            summary.innerHTML = [['Owner', script.plugin ?? 'Assistant'], ['Description', script.description || '—'],
-                ['Parameters', script.params.map(param => `${param.name} (${param.type}) = ${JSON.stringify(param.default)}${param.description ? ` — ${param.description}` : ''}`).join('; ') || 'none']]
-                .map(([label, text]) => `<div><dt>${label}</dt><dd>${escape(text)}</dd></div>`).join('');
-            summary.hidden = false;
-            dialog.querySelector('pre').textContent = JSON.stringify(script.program, null, 2);
-            dialog.querySelector('[role="status"]').hidden = true;
-        } catch (error) { dialog.querySelector('[role="status"]').textContent = error.message; }
+        return {dialog, close};
     };
 
-    content.addEventListener('click', event => {
+    // A small confirm: resolves true only when the named red button is pressed.
+    const confirmAction = ({title, text, confirm}, opener) => new Promise(resolve => {
+        const {dialog, close} = openDialog(`<div class="auto-confirm"><h2 id="auto-confirm-title">${escape(title)}</h2><p>${text}</p>
+            <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="button" class="btn-base btn-danger" data-yes>${escape(confirm)}</button></div></div>`, 'auto-confirm-title', opener);
+        dialog.addEventListener('close', () => resolve(false));
+        dialog.querySelector('[data-yes]').addEventListener('click', () => { resolve(true); close(); });
+        dialog.querySelector('[data-close]').focus();
+    });
+
+    const showSteps = async (name, opener) => {
+        const {dialog} = openDialog(`<div class="auto-steps-view"><div class="auto-dialog-head"><h2 id="auto-steps-title">${escape(name)}</h2><button type="button" class="btn-base btn-secondary" data-close>Close</button></div>
+            <div class="auto-dialog-body"><p role="status">Loading steps…</p></div></div>`, 'auto-steps-title', opener);
+        const body = dialog.querySelector('.auto-dialog-body');
+        dialog.querySelector('[data-close]').focus();
+        try {
+            const script = (await read('/script?' + new URLSearchParams({name}))).script;
+            const params = Array.isArray(script.params) ? script.params : [];
+            body.innerHTML = `${script.description ? `<p class="auto-desc">${escape(script.description)}</p>` : ''}
+                <div class="auto-pills">${ownerPill(script.plugin)}</div>
+                ${params.length ? `<h3>What it can be given</h3><ul class="auto-chips-list">${params.map(param => `<li class="auto-chip" title="${escape(param.description || PARAM_TYPES[param.type] || param.type)}">${escape(words(param.name))} <span>${escape(PARAM_TYPES[param.type] ?? param.type)}, normally ${escape(clip(val(param.default), 30))}</span></li>`).join('')}</ul>` : ''}
+                <h3>Steps</h3>
+                <ol class="auto-steps auto-steps-top">${(Array.isArray(script.program) ? script.program : []).map(node => step(node)).join('') || '<li>No steps.</li>'}</ol>
+                <button type="button" class="btn-linklike auto-raw-toggle" data-raw aria-expanded="false" aria-controls="auto-raw">Show raw</button>
+                <pre class="modal-pre auto-raw" id="auto-raw" hidden></pre>`;
+            const raw = body.querySelector('[data-raw]');
+            raw.addEventListener('click', () => {
+                const pre = body.querySelector('pre');
+                if (!pre.textContent) pre.textContent = JSON.stringify(script.program, null, 2);
+                pre.hidden = !pre.hidden;
+                raw.setAttribute('aria-expanded', String(!pre.hidden));
+                raw.textContent = pre.hidden ? 'Show raw' : 'Hide raw';
+            });
+        } catch (error) {
+            body.innerHTML = `<p class="error" role="alert">${escape(error.message)}</p>`;
+        }
+    };
+
+    // Copies an example and opens the assistant chat with it, when the chat is on this page.
+    const askAssistant = async text => {
+        let copied = false;
+        try { await navigator.clipboard.writeText(text); copied = true; } catch { /* clipboard blocked: the chat box still gets the text */ }
+        const widget = document.getElementById('chim-assistant');
+        const bubble = widget && !widget.hidden ? widget.querySelector('.da-bubble') : null;
+        if (!bubble) {
+            ctx.toast(copied ? 'Copied. Paste it into the assistant chat.' : `Ask the assistant: ${text}`, {duration: 6000});
+            return;
+        }
+        if (bubble.getAttribute('aria-expanded') !== 'true') bubble.click();
+        const input = widget.querySelector('textarea');
+        if (input && !input.value.trim()) {
+            input.value = text;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            input.focus();
+            ctx.toast('Added to the assistant chat. Press Send when it reads right.', {duration: 4000});
+        } else {
+            ctx.toast(copied ? 'Copied. Paste it into the assistant chat.' : 'The assistant chat is open.', {duration: 4000});
+        }
+    };
+
+    // ---- events -------------------------------------------------------------------------------------------------
+
+    searchInput.addEventListener('input', () => { query = searchInput.value.trim().toLowerCase(); render(); });
+    box.addEventListener('change', async event => {
+        const input = event.target.closest('[data-toggle]');
+        if (!input) return;
+        const on = input.checked;
+        if (!await act(input, '/trigger', {trigger_id: input.dataset.toggle, action: on ? 'on' : 'off'}, on ? 'Switched on.' : 'Switched off.')) input.checked = !on;
+    });
+    box.addEventListener('click', async event => {
         const button = event.target.closest('button');
         if (!button || button.disabled) return;
-        if (button.dataset.view) {
-            view = button.dataset.view;
-            const query = new URLSearchParams(window.location.search);
-            query.set('view', view);
-            history.replaceState(null, '', '?' + query);
+        if (button.dataset.filter) {
+            filter = button.dataset.filter;
             render();
-        } else if (button.hasAttribute('data-refresh')) {
-            load();
+        } else if (button.hasAttribute('data-clear')) {
+            filter = 'all';
+            query = searchInput.value = '';
+            render();
+            searchInput.focus();
         } else if (button.dataset.stop) {
-            if (window.confirm(`Stop this ${button.dataset.kind}? The NPCs it holds are let go.`)) act(button, '/stop', {kind: button.dataset.kind, id: button.dataset.stop}, 'Stopped.');
-        } else if (button.dataset.trigger) {
-            const action = button.dataset.action;
-            if (action === 'remove' && !window.confirm('Remove this trigger? Switch it off instead to keep it for later.')) return;
-            act(button, '/trigger', {trigger_id: button.dataset.trigger, action}, action === 'on' ? 'Switched on.' : action === 'off' ? 'Switched off.' : 'Removed.');
-        } else if (button.dataset.viewScript) {
-            showProgram(button.dataset.viewScript, button);
-        } else if (button.dataset.deleteScript) {
-            if (window.confirm(`Delete the saved script "${button.dataset.deleteScript}"? Its triggers in every playthrough are removed with it.`)) act(button, '/script/delete', {name: button.dataset.deleteScript}, 'Deleted.');
+            act(button, '/stop', {kind: button.dataset.kind, id: button.dataset.stop}, 'Stopped. Its NPCs are free again.');
+        } else if (button.dataset.remove) {
+            if (await confirmAction({title: 'Remove this trigger?', text: `<q>${escape(button.dataset.label)}</q> will be gone for good. To keep it for later, switch it off instead.`, confirm: 'Remove trigger'}, button)) {
+                act(button, '/trigger', {trigger_id: button.dataset.remove, action: 'remove'}, 'Trigger removed.');
+            }
+        } else if (button.dataset.steps) {
+            showSteps(button.dataset.steps, button);
+        } else if (button.dataset.delete) {
+            const name = button.dataset.delete;
+            const users = (data?.triggers ?? []).filter(trigger => String(trigger.script).toLowerCase() === name.toLowerCase()).length;
+            if (await confirmAction({title: 'Delete this script?', text: `<b>${escape(name)}</b> will be deleted${users ? `, with the ${users} trigger${users === 1 ? '' : 's'} here that run${users === 1 ? 's' : ''} it` : ''}. Its triggers in your other saves go too.`, confirm: 'Delete script'}, button)) {
+                act(button, '/script/delete', {name}, 'Script deleted.');
+            }
+        } else if (button.dataset.ask) {
+            askAssistant(button.dataset.ask);
         }
     });
-    render();
+    root.querySelector('[data-auto-refresh]')?.addEventListener('click', () => load());
+
     load();
-})();
+    startPolling();
+    return () => { disposed = true; clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility); };
+}, {root: '.automations-page'});

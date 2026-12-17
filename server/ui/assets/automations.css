@@ -1,33 +1,127 @@
-/* Automations (Control Panel): view switch, compact tables on the shared .table-container, stacked rows on narrow frames. */
-.control-page .auto-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
-.control-page .auto-count { color:#aaa; font-weight:400; }
-.control-page .auto-status { color:#aaa; font-size:.9em; }
-.control-page .auto-results .table-container { margin-top:14px; }
-.control-page .table-container table.auto-table { min-width:0; font-size:12px; }
-.control-page .auto-table td { padding:8px 10px; }
-.control-page .auto-actions { display:flex; flex-wrap:wrap; gap:6px; }
-.control-page .auto-kind { display:inline-block; margin-left:4px; padding:0 6px; border:1px solid #4a4a4a; border-radius:4px; color:#bbb; font-size:10px; text-transform:uppercase; }
-.control-page .auto-owner { color:#d0d0d0; }
-.control-page .auto-owner-plugin { color:#d5a56f; font-family:Consolas,"Courier New",monospace; }
-.control-page .auto-dim { color:#999; }
-.control-page .log-error-wrap { white-space:pre-wrap; }
-.auto-running th:nth-child(1) { width:16%; } .auto-running th:nth-child(2) { width:18%; } .auto-running th:nth-child(3) { width:34%; }
-.auto-running th:nth-child(4) { width:12%; } .auto-running th:nth-child(5) { width:11%; } .auto-running th:nth-child(6) { width:9%; }
-.auto-triggers th:nth-child(1) { width:9%; } .auto-triggers th:nth-child(2) { width:15%; } .auto-triggers th:nth-child(3) { width:13%; }
-.auto-triggers th:nth-child(4) { width:10%; } .auto-triggers th:nth-child(5) { width:10%; } .auto-triggers th:nth-child(6) { width:17%; }
-.auto-triggers th:nth-child(7) { width:8%; } .auto-triggers th:nth-child(8) { width:7%; } .auto-triggers th:nth-child(9) { width:11%; }
-.auto-scripts th:nth-child(1) { width:18%; } .auto-scripts th:nth-child(2) { width:34%; } .auto-scripts th:nth-child(3) { width:22%; }
-.auto-scripts th:nth-child(4) { width:10%; } .auto-scripts th:nth-child(5) { width:16%; }
+/*
+ * Automations (Configuration → Settings, automations.js), scoped to .automations-page. The page shell owns the gutters
+ * and the header bar. Cards follow the Server Plugins cards (dark #222, 6px radius, a brand-orange hover edge); the
+ * on/off switch is the shared .chim-switch, made larger here; buttons keep the shared family and set only layout.
+ */
+.automations-page .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.automations-page .auto-dim { color: #9a9a9a; }
+.automations-page h2 { margin: 0 0 4px; font-size: 1.1em; }
+.automations-page .auto-lead { margin: 0; color: #aaa; font-size: .9em; }
+.automations-page .auto-section { margin: 0 0 20px; }
+.automations-page .auto-section-head { margin: 0 0 10px; }
+.automations-page .auto-note { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(216, 165, 76, .4); border-radius: 6px; background: rgba(98, 73, 27, .22); color: #f3e2bd; }
+.automations-page .auto-note b { color: #fff; }
 
-/* Narrow frames: each row becomes a small card with its labels, so nothing scrolls sideways. */
-@container (max-width: 900px) {
-    .control-page .table-container table.auto-table, .control-page .auto-table :is(tbody, tr, td) { display:block; width:100%; }
-    .control-page .auto-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
-    .control-page .auto-table tr { padding:8px 0; border-bottom:1px solid rgba(74,74,74,.6); }
-    .control-page .auto-table td { display:grid; grid-template-columns:7.5rem minmax(0, 1fr); gap:8px; padding:3px 4px; border:0; }
-    .control-page .auto-table td::before { content:attr(data-label); color:#aaa; font-size:11px; }
-    .control-page .auto-table td > div { min-width:0; overflow-wrap:anywhere; }
-    .control-page .auto-table td[data-label=""] { grid-template-columns:1fr; padding-top:6px; }
-    .control-page .auto-table td[data-label=""]::before { display:none; }
-    .control-page .auto-results .table-container { max-height:none; padding:6px 10px; }
+/* Running now: a strip at the top with a live dot; quiet (no colour edge) when nothing runs. */
+.automations-page .auto-running { margin: 0 0 16px; padding: 10px 12px; border: 1px solid rgba(242, 124, 17, .45); border-left-width: 4px; border-radius: 6px; background: rgba(242, 124, 17, .06); }
+.automations-page .auto-running.is-idle { border-color: #3a3a3a; background: #1d1d1d; }
+.automations-page .auto-running h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 1em; }
+.automations-page .auto-live { width: 9px; height: 9px; border-radius: 50%; background: var(--chim-accent, #f27c11); box-shadow: 0 0 0 0 rgba(242, 124, 17, .6); animation: auto-pulse 1.8s ease-out infinite; }
+.automations-page .is-idle .auto-live { background: #666; animation: none; }
+.automations-page .auto-live-note { font-size: 12px; font-weight: 400; }
+@keyframes auto-pulse { 70% { box-shadow: 0 0 0 7px rgba(242, 124, 17, 0); } 100% { box-shadow: 0 0 0 0 rgba(242, 124, 17, 0); } }
+@media (prefers-reduced-motion: reduce) { .automations-page .auto-live { animation: none; } }
+.automations-page .auto-running-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.automations-page .auto-run { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; background: #222; }
+.automations-page .auto-run-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.automations-page .auto-run p { margin: 0; }
+.automations-page .auto-run-who { color: #bbb; }
+.automations-page .auto-run-step { margin-top: 2px !important; color: #e8e8e8; }
+.automations-page .auto-run-meta { margin-top: 2px !important; color: #999; font-size: .85em; }
+.automations-page .auto-run-none { color: #999; font-size: .9em; }
+.automations-page .auto-stop { flex: none; min-width: 84px; margin: 0 !important; }
+
+/* Search and filter chips. */
+.automations-page .auto-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
+.automations-page .auto-search { flex: 1 1 260px; max-width: 420px; margin: 0; }
+.automations-page .auto-search input { width: 100%; box-sizing: border-box; }
+.automations-page .auto-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.automations-page .auto-filters .btn-base { margin: 0 !important; }
+.automations-page .auto-count { margin-left: 2px; color: #999; font-weight: 400; }
+.automations-page .auto-nomatch { color: #bbb; }
+
+/* Cards: two or three per row on a wide frame, one on a phone. */
+.automations-page .auto-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.automations-page .auto-card { display: flex; gap: 12px; min-width: 0; padding: 12px; border: 1px solid #3a3a3a; border-radius: 6px; background: #222; color: #f2f2f2; }
+.automations-page .auto-card:hover, .automations-page .auto-card:focus-within { border-color: rgba(242, 124, 17, .45); }
+.automations-page .auto-trigger:is([data-status=off], [data-status=spent]) .auto-sentence { color: #a8a8a8; }
+.automations-page .auto-card-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.automations-page .auto-card p { margin: 0; }
+.automations-page .auto-sentence { font-size: 1.02em; line-height: 1.45; }
+.automations-page .auto-sentence b { color: #fff; }
+.automations-page .auto-trigger:is([data-status=off], [data-status=spent]) .auto-sentence b { color: #d6d6d6; }
+.automations-page .auto-arrow { margin: 0 2px; color: var(--chim-accent, #f27c11); font-weight: 700; }
+.automations-page .auto-args { color: #bbb; }
+.automations-page .auto-facts { margin-top: 6px !important; color: #999; font-size: .85em; }
+.automations-page .auto-result { margin-top: 2px !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: #bbb; font-size: .85em; }
+.automations-page .auto-card-side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 8px; }
+.automations-page .auto-card-actions { display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 6px; }
+.automations-page .auto-card-actions .btn-base { margin: 0 !important; white-space: nowrap; }
+.automations-page .auto-remove { margin: 0 !important; color: #ff9c8c !important; font-size: 12px; }
+.automations-page .auto-script-name { margin: 0 0 2px; color: #fff; font-size: 1.02em; font-weight: 600; }
+.automations-page .auto-desc { color: #bbb; font-size: .92em; }
+
+/* The big switch: the shared .chim-switch at 52x28, with its word beside it. */
+.automations-page .auto-switch { gap: 8px; margin: 0; padding: 2px; border-radius: 999px; }
+.automations-page .auto-switch > span { width: 52px; height: 28px; flex: none; }
+.automations-page .auto-switch > span::after { top: 4px; left: 4px; width: 18px; height: 18px; }
+.automations-page .auto-switch input:checked + span::after { left: 28px; }
+.automations-page .auto-switch b { min-width: 24px; color: #999; font-size: .85rem; }
+.automations-page .auto-switch input:checked ~ b { color: #69c77d; }
+.automations-page .auto-switch input:focus-visible + span { outline: 2px solid rgba(242, 124, 17, .8); outline-offset: 2px; }
+.automations-page .auto-switch input:disabled + span { opacity: .5; cursor: progress; }
+
+/* Pills and chips. */
+.automations-page .auto-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.automations-page .auto-pill { display: inline-block; padding: 1px 8px; border: 1px solid #4a4a4a; border-radius: 999px; color: #c8c8c8; font-size: 11px; white-space: nowrap; }
+.automations-page .auto-pill[data-tone=on] { border-color: rgba(109, 209, 156, .45); background: rgba(25, 77, 50, .35); color: #8fe3b4; }
+.automations-page .auto-pill[data-tone=off] { border-color: #555; background: #2a2a2a; color: #aaa; }
+.automations-page .auto-pill[data-tone=done] { border-color: rgba(138, 155, 182, .4); background: rgba(55, 66, 84, .3); color: #c9d3e5; }
+.automations-page .auto-pill[data-tone=plugin] { border-color: rgba(242, 124, 17, .45); background: rgba(242, 124, 17, .1); color: #f5b877; white-space: normal; }
+.automations-page .auto-pill[data-tone=mine] { border-color: rgba(216, 165, 76, .35); color: #f3d8a0; }
+.automations-page .auto-pill[data-tone=rule] { border-color: #3d3d3d; color: #aaa; }
+.automations-page .auto-chips-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.automations-page .auto-chip { padding: 2px 8px; border-radius: 4px; background: #2d2d2d; color: #e6e6e6; font-size: 12px; overflow-wrap: anywhere; }
+.automations-page .auto-chip span { color: #999; }
+
+/* Empty state: what automations are, and three requests to give the assistant. */
+.automations-page .auto-empty { padding: 18px; border: 1px dashed #4a4a4a; border-radius: 8px; background: #1d1d1d; }
+.automations-page .auto-empty > p { max-width: 70ch; margin: 0 0 8px; color: #ccc; }
+.automations-page .auto-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; margin: 6px 0 0; padding: 0; list-style: none; }
+.automations-page .auto-examples li { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #3a3a3a; border-radius: 6px; background: #222; }
+.automations-page .auto-examples p { flex: 1; margin: 0; color: #eee; font-style: italic; }
+.automations-page .auto-examples .btn-base { align-self: flex-start; margin: 0 !important; }
+
+/* Dialogs: steps and confirmations, in the Server Plugins dialog look. */
+.automations-page .auto-dialog { width: min(720px, 94vw); max-height: min(88vh, 900px); padding: 0; border: 1px solid #3a3a3a; border-radius: 10px; background: #1c1c1c; color: #f2f2f2; box-shadow: 0 20px 50px rgba(0, 0, 0, .45); }
+.automations-page .auto-dialog::backdrop { background: rgba(0, 0, 0, .7); }
+.automations-page .auto-dialog h2 { margin: 0; color: var(--chim-accent, #f27c11); font-family: 'MagicCards', serif; font-size: 1.3rem; word-spacing: 6px; overflow-wrap: anywhere; }
+.automations-page .auto-dialog h3 { margin: 14px 0 6px; color: #ddd; font-size: .95em; }
+.automations-page .auto-dialog-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #333; background: #1c1c1c; }
+.automations-page .auto-dialog-head .btn-base { margin: 0 !important; }
+.automations-page .auto-dialog-body { padding: 12px 18px 18px; }
+.automations-page .auto-confirm { padding: 18px 20px; }
+.automations-page .auto-dialog:has(.auto-confirm) { width: min(480px, 94vw); }
+.automations-page .auto-confirm p { margin: 10px 0 0; color: #ddd; overflow-wrap: anywhere; }
+.automations-page .auto-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.automations-page .auto-dialog-actions .btn-base { margin: 0 !important; }
+
+/* A step list: numbered sentences, blocks indented under a small label. */
+.automations-page .auto-steps { margin: 0; padding-left: 1.6em; }
+.automations-page .auto-steps li { margin: 4px 0; padding-left: 2px; line-height: 1.45; overflow-wrap: anywhere; }
+.automations-page .auto-steps li::marker { color: #888; }
+.automations-page .auto-steps b { color: #fff; }
+.automations-page .auto-steps code { color: #ddd; }
+.automations-page .auto-branch { margin: 4px 0 6px; padding-left: 10px; border-left: 2px solid #3a3a3a; }
+.automations-page .auto-branch-label { display: block; color: #d5a56f; font-size: 12px; }
+.automations-page .auto-raw-toggle { margin-top: 14px; }
+.automations-page .auto-raw { max-height: 40vh; margin: 8px 0 0; padding: 10px; overflow: auto; border-radius: 6px; background: #141414; color: #ddd; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Phones: a card's switch and buttons move under its text, so nothing scrolls sideways. */
+@media (max-width: 560px) {
+    .automations-page .auto-card, .automations-page .auto-run { flex-direction: column; align-items: stretch; }
+    .automations-page .auto-card-side { flex-direction: row; align-items: center; justify-content: space-between; }
+    .automations-page .auto-card-actions { flex-direction: row; flex-wrap: wrap; }
+    .automations-page .auto-stop { width: 100%; }
+    .automations-page .auto-search { max-width: none; }
 }

@@ -28,6 +28,8 @@ $navigation = [
             ['key' => 'settings', 'icon' => '🌐', 'label' => 'Settings', 'entity' => 'config', 'href' => '/configuration?tab=settings'],
             ['key' => 'npc', 'icon' => '🌟', 'label' => 'CHIM NPCs', 'entity' => 'npc', 'href' => '/configuration?tab=npc#entity/npc'],
             ['key' => 'serverplugins', 'icon' => '🧩', 'label' => 'Server Plugins', 'entity' => 'game-file', 'href' => '/configuration?tab=serverplugins'],
+            // Triggers, saved NPC scripts and what runs now (automations.twig); it moved here from the Control Panel.
+            ['key' => 'automations', 'icon' => '🔁', 'label' => 'Automations', 'href' => '/configuration?tab=automations'],
         ]],
         ['key' => 'ai-voice', 'label' => 'AI & Voice', 'items' => [
             ['key' => 'llm', 'icon' => '🧠', 'label' => 'LLM', 'entity' => 'llm-connector', 'href' => '/configuration?tab=llm'],
@@ -78,7 +80,6 @@ $navigation = [
         ['key' => 'monitoring', 'label' => 'Monitoring', 'items' => [
             ['key' => 'audit', 'icon' => '📊', 'label' => 'Cost Breakdown', 'href' => '/?section=control&tab=audit'],
             ['key' => 'responses', 'icon' => '💬', 'label' => 'Response Queue', 'href' => '/?section=control&tab=responses'],
-            ['key' => 'automations', 'icon' => '🔁', 'label' => 'Automations', 'href' => '/?section=control&tab=automations'],
         ]],
         ['key' => 'data-tools', 'label' => 'Data & Tools', 'items' => [
             ['key' => 'storage', 'icon' => '🗄️', 'label' => 'Playthrough Management', 'href' => '/?section=control&tab=storage'],
@@ -180,8 +181,8 @@ $navigation['chim'] = [
     ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick(['settings'], [...array_keys($categories), 'profiles'], $categories)],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
         ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
-    // Prompts Manager and Server Plugins: their own small section, so the Settings bar fits two lines on a laptop.
-    ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick(['hub'], ['prompts', 'serverplugins'])],
+    // Prompts Manager, Server Plugins and Automations: their own small section, so the Settings bar fits two lines on a laptop.
+    ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick(['hub'], ['prompts', 'serverplugins', 'automations'])],
 ];
 
 $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (array $section): bool => $section['items'] !== []));
