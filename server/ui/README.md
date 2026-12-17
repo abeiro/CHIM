@@ -191,7 +191,7 @@ The UI is available at `/ui/` below the application path, for example
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
 Global has seven categories (the `settings_tab` keys stay as they were, so old
 links work): **Models** (`global-connectors`), **Voice** (`voice`),
-**Conversation** (`prompt-rechat`), **Knowledge** (`context-knowledge`),
+**Conversation** (`prompt-rechat`), **Context** (`context-knowledge`),
 **Memory** (`ai-memory`), **World** (`world`) and **Lore** (`lore`). `settings.js`
 holds where each setting goes (`placement`), its plain label (`labels`) and its
 plain description (`descriptionText`); the server keeps its fuller description
@@ -215,6 +215,12 @@ the built-in default. **Find a setting** on Global and Profiles searches
 setting names, keys and descriptions across every category. Choosing a result
 opens its category in place and focuses the row; it never edits or saves
 anything.
+
+Context holds the settings that change how big an NPC's dialogue prompt gets. Its last card, Prompt preview
+(`context-preview.js`), shows the prompt one NPC would get now, unsaved drafts included, with estimated sizes
+(characters / 4) on the card, the Context cards and the Prompt sections tiles. It asks
+`POST /api/v1/context/prompt-preview` (`PromptPreview`), which writes nothing and calls no model; what the game
+sees at the moment of a line comes from that NPC's last real dialogue prompt.
 
 Rechat Limit, Rechat Chance, Idle NPC speech chance and
 Dynamic biography fields, once profile only, now have a Global row too. With

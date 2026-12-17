@@ -414,7 +414,7 @@ window.ChimSettings = (() => {
         }
     };
     // Tab keys stay as they were so saved links, bookmarks and other pages' links keep working; only the labels changed.
-    const categories = {'global-connectors':'Models','voice':'Voice','prompt-rechat':'Conversations','context-knowledge':'Knowledge','ai-memory':'Memory','world':'World','lore':'Lore'};
+    const categories = {'global-connectors':'Models','voice':'Voice','prompt-rechat':'Conversations','context-knowledge':'Context','ai-memory':'Memory','world':'World','lore':'Lore'};
     // The Global page also has Common first: the starred settings, which profiles do not have.
     const globalCategories = {'common':'Common',...categories};
     // Where each setting is shown: [Settings tab, group card]. Which model does a job lives in Models; whether a feature runs,
@@ -436,10 +436,10 @@ window.ChimSettings = (() => {
         'player.menu_voice_cold_wait_ms':['player','Global voice defaults'],
         'dialogue.reply_language':['prompt-rechat','How NPCs reply'],
         'dialogue.reply_language_from_voice':['prompt-rechat','How NPCs reply'],
-        'dialogue.roleplay_guidance':['prompt-rechat','How NPCs reply'],
+        'dialogue.roleplay_guidance':['context-knowledge','Reply instructions'],
         'dialogue.private_thoughts.enabled':['prompt-rechat','How NPCs reply'],
-        'dialogue.compact_prompt_info':['prompt-rechat','Dialogue'],
-        'dialogue.emotions':['prompt-rechat','How NPCs reply'],
+        'dialogue.compact_prompt_info':['context-knowledge','Reply instructions'],
+        'dialogue.emotions':['context-knowledge','Reply instructions'],
         'dialogue.inline_narration.mode':['prompt-rechat','Inline narration'],
         'dialogue.inline_narration.strip_npc_marks':['prompt-rechat','Inline narration'],
         'dialogue.inline_narration.preserve_in_context':['context-knowledge','Conversation history'],
@@ -537,15 +537,15 @@ window.ChimSettings = (() => {
         'relationships.never_clear_data':['ai-memory','Save loading'],
         'timeline.rollback_prompt_days':['ai-memory','Save loading'],
         'timeline.kept_branches':['ai-memory','Save loading'],
-        'memory.compact_scene_history':['ai-memory','Memory in replies'],
-        'memory.compact_scene_history.limit':['ai-memory','Memory in replies'],
-        'memory.gap_memories.limit':['ai-memory','Memory in replies'],
+        'memory.compact_scene_history':['context-knowledge','Memory in replies'],
+        'memory.compact_scene_history.limit':['context-knowledge','Memory in replies'],
+        'memory.gap_memories.limit':['context-knowledge','Memory in replies'],
         'memory.summary.enabled':['ai-memory','Memory'],
         'memory.middle_term.enabled':['ai-memory','Memory'],
         'memory.middle_term.min_memories':['ai-memory','Memory'],
         'memory.middle_term.keep':['ai-memory','Memory'],
-        'memory.recall.enabled':['ai-memory','Memory'],
-        'memory.recall.limit':['ai-memory','Memory'],
+        'memory.recall.enabled':['context-knowledge','Memory in replies'],
+        'memory.recall.limit':['context-knowledge','Memory in replies'],
         'minime.enabled':['ai-memory','MiniMe'],
         'minime.url':['ai-memory','MiniMe'],
         'minime.action_trigger':['ai-memory','MiniMe'],
@@ -628,9 +628,9 @@ window.ChimSettings = (() => {
         'bgl.anomaly.gold_delta':['world','Background Life trade'],
         'diary.connector_id':['global-connectors','Task connectors'],
         'oghma.enabled':['lore','Oghma lore'],
-        'oghma.max_articles':['lore','Oghma lore'],
-        'oghma.force_location':['lore','Oghma lore'],
-        'oghma.force_race':['lore','Oghma lore'],
+        'oghma.max_articles':['context-knowledge','Lore in replies'],
+        'oghma.force_location':['context-knowledge','Lore in replies'],
+        'oghma.force_race':['context-knowledge','Lore in replies'],
         'oghma.updates.enabled':['lore','Oghma lore'],
         'oghma.updates.shadow':['context-knowledge','Oghma'],
         'context.max_events':['context-knowledge','Conversation history'],
@@ -694,8 +694,8 @@ window.ChimSettings = (() => {
         'oghma.gameplay.rumors.faction_days':['lore','Rumors'],
         'oghma.gameplay.rumors.neighbour_days':['lore','Rumors'],
         'oghma.gameplay.rumors.common_days':['lore','Rumors'],
-        'oghma.gameplay.rumors.in_prompt':['lore','Rumors'],
-        'oghma.gameplay.rumors.max_age_days':['lore','Rumors'],
+        'oghma.gameplay.rumors.in_prompt':['context-knowledge','Lore in replies'],
+        'oghma.gameplay.rumors.max_age_days':['context-knowledge','Lore in replies'],
         'oghma.gameplay.rumors.judge':['lore','Rumors'],
         'oghma.gameplay.rumors.scanner.enabled':['lore','Rumors'],
         'oghma.gameplay.rumors.scanner.max_per_day':['lore','Rumors'],
@@ -769,8 +769,8 @@ window.ChimSettings = (() => {
         'global-connectors':['Chat models','Task connectors','Decisions','Relationship evaluation','Quest creation','Vision'],
         'voice':['NPC voice','Pronunciation','Speech input','Open mic','Your character\'s voice','Silent NPC lines','Music','Bards'],
         'prompt-rechat':['NPC conversations','How NPCs reply','Inline narration','Unprompted speech','Books','Actions'],
-        'context-knowledge':['Prompt sections','Events NPCs learn about','Conversation history','Items','Places','NPC perception'],
-        'ai-memory':['Memory','Memory in replies','MiniMe','Relationships','Dynamic profiles','First biographies','NPC diaries','Save loading'],
+        'context-knowledge':['Prompt sections','Events NPCs learn about','Conversation history','Items','Places','NPC perception','Memory in replies','Lore in replies','Reply instructions'],
+        'ai-memory':['Memory','MiniMe','Relationships','Dynamic profiles','First biographies','NPC diaries','Save loading'],
         'world':['Background Life','Background Life NPC defaults','Background Life trade','Letters','NPC plans','CHIM Quests','Interact power','Background vision','Soulgaze gallery'],
         'lore':['Oghma lore','Learning sources','Who knows whom','Witnessed facts','Learning from Background Life','Rumors','Rumor sizes','Rumor scoring'],
     };
@@ -786,6 +786,9 @@ window.ChimSettings = (() => {
         'Relationship evaluation':'Proposes directed relationship updates from fully delivered dialogue when the relationship worker is scheduled. Authored relationships are never changed by these settings.',
         'Quest creation':'Allows draft generation in the AI Quest Manager when a connector is selected. Pausing keeps saved drafts and the connector selection.',
         'Prompt sections':'Choose what NPC dialogue prompts show, omit or group.',
+        'Memory in replies':'Memories and scene summaries added to each reply.',
+        'Lore in replies':'Lore articles and rumors added to each reply.',
+        'Reply instructions':'Guidance and answer rules sent with every reply.',
         'Unprompted speech':'Lines NPCs say without being spoken to: after fights, while idle and about quests.',
         'Books':'What companions say while a book is read aloud, and the voice used for reading.',
         'Recorded events':'Which game events NPCs see in their history.',
@@ -2023,6 +2026,8 @@ window.ChimSettings = (() => {
             if (!button) return;
             const count = drafts.filter((draft) => draft.changed()).length;
             button.textContent = count ? `Save All (${count})` : 'Save All';
+            // Tells the Context tab's prompt preview that a draft changed or was saved.
+            container.dispatchEvent(new CustomEvent('chim-settings-drafts'));
             for (const box of container.querySelectorAll('[data-jev-overrides]')) {
                 const set = [...box.querySelectorAll('form[data-key] input[name="mode"]')].filter((mode) => mode.value === 'override').length;
                 box.querySelector('[data-overrides-count]').textContent = set ? ` (${set} set)` : '';
@@ -2510,6 +2515,19 @@ window.ChimSettings = (() => {
         };
         // Raw key → the state its paired row shows, so a Settings Preset reads the pair's draft per key.
         const pairDrafts = new Map();
+        // The Context tab's prompt preview (context-preview.js) reads the changed Global drafts, as they would be saved.
+        container.chimPreviewDrafts = () => {
+            const values = {};
+            for (const draft of drafts) {
+                const entry = draft.preview && draft.changed() ? draft.preview() : null;
+                if (entry) values[entry.key] = entry.present ? {present:true,value:entry.value} : {present:false};
+            }
+            for (const [key,state] of pairDrafts) {
+                const own = state();
+                if (own) values[key] = own.present ? {present:true,value:own.value} : {present:false};
+            }
+            return values;
+        };
         // Save All keeps each key's guard. Imported raw values use the individual setting routes.
         const wirePair = (entry, global, profileId, inheritedOf, {ownSources = ['profile'], nextLevel = 'Global or the built-in default', copy = true} = {}) => {
             const {pair, parts} = entry;
@@ -2892,6 +2910,15 @@ window.ChimSettings = (() => {
                     else if (expected !== value) setControl(form,entry,entry.override.value);
                     onSaved?.(entry);
                 },entry.override.valid === false,view);
+                // The Context tab's prompt preview reads a changed Global row as it would be saved (context-preview.js).
+                if (global) draft.preview = () => {
+                    const present = mode.value === 'override';
+                    let value = control.type === 'checkbox' ? control.checked : control.value;
+                    if (present && control.type !== 'checkbox' && ['boolean','integer','number','array','object'].includes(entry.json_schema.type)) {
+                        try { value = JSON.parse(value); } catch { return null; }
+                    }
+                    return {key:entry.key,present,value};
+                };
                 // Bind the extra controls after the draft snapshot. Only the original fields take part in it.
                 if (!ruleTable && !fieldList && !choices) {
                     const sharedRange = ['biography.dynamic.min_events','biography.dynamic.max_events'].includes(entry.key);
