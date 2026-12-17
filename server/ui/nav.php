@@ -50,7 +50,8 @@ $navigation = [
     ],
 
     // The Settings sections: the five Global categories (settings_tab), then Profiles, Narrators and Player, which are
-    // their own pages (`page`). The CHIM menus show the categories in their Settings group and the pages under Characters.
+    // their own pages (`page`). The CHIM menus show the categories and Profiles in their Settings group, Narrators under
+    // Characters and Player under Playthrough.
     // The category keys stay as they were so saved links keep working; Voice, Memory and Lore were merged into
     // Conversations, Context & Memory and World & Lore, and ui/public/index.php redirects their old links.
     'settings' => [
@@ -128,7 +129,7 @@ $navigation = [
 ];
 
 // The CHIM menus: Home, every Roleplay tab and every Configuration hub tab, in sections (`chim`), each belonging to a
-// top bar menu (`menu`): Playthrough, World or Settings. Control Panel is the fourth menu, built from `control`. The
+// top bar menu (`menu`): Playthrough, Library or Settings. Control Panel is the fourth menu, built from `control`. The
 // sections of the page's own menu are the row under the bar (components/chim-nav.twig). The hub, Roleplay and Settings
 // lists above stay the routing source; this only regroups their items by key. `label` overrides the source label here
 // only. Roleplay tabs are `scoped`: the selected playthrough travels with them. Player carries the playthrough entity
@@ -168,13 +169,13 @@ $navigation['chim'] = [
             ['events' => $scoped, 'responselog' => $scoped, 'memory' => $scoped,
                 'diaries' => ['label' => 'Diaries'] + $scoped, 'bardsongs' => $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
     )],
-    ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
-        ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
-    ['key' => 'world', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
+    ['key' => 'characters', 'menu' => 'library', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
+        ['npc', 'narration', 'npcbio', 'factions'])],
+    ['key' => 'world', 'menu' => 'library', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
         ['oghma', 'items', 'animations', 'actions', 'locations'])],
     // The five Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
-    // Settings page, finding them by data-settings-section.
-    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick(['settings'], array_keys($categories), $categories)],
+    // Settings page, finding them by data-settings-section. Profiles (named setting overrides) is its own page after them.
+    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick(['settings'], [...array_keys($categories), 'profiles'], $categories)],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
         ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
     // Prompts Manager and Server Plugins: their own small section, so the Settings bar fits two lines on a laptop.
@@ -188,7 +189,7 @@ $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (
 $navigation['menus'] = [];
 foreach ([
     'playthrough' => ['label' => 'Playthrough', 'icon' => '🐉'],
-    'world' => ['label' => 'World', 'icon' => '🏰'],
+    'library' => ['label' => 'Library', 'icon' => '📚'],
     'settings' => ['label' => 'Settings', 'icon' => '⚙️'],
     'control' => ['label' => 'Control Panel', 'icon' => '🛠️'],
 ] as $key => $menu) {
