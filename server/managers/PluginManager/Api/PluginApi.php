@@ -16,9 +16,8 @@ final class PluginApi
 {
     // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting.
     // 2.1.0 adds event type text templates, content.prompt_fragments and content-only plugin drafts the assistant
-    // builds (/api/v1/plugins/drafts).
-    // 2.2.0 adds content.narrators, content actions on Rechat (on_rechat) and memories()->remove().
-    public const VERSION = '2.2.0';
+    // builds (/api/v1/plugins/drafts), content.narrators, content actions on Rechat and memories()->remove().
+    public const VERSION = '2.1.0';
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
     public const CAPABILITIES = [

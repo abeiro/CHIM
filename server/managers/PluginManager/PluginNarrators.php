@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Private narrators a plugin ships in its manifest's "content.narrators" file (plugin API 2.2).
+ * Private narrators a plugin ships in its manifest's "content.narrators" file (plugin API 2.1).
  *
  * The file is {"narrators": [{"id", "name", "personality", "background", "style", "voice", "profile"}, ...]}. Each one
  * becomes an offline narrator row of every playthrough, owned by the plugin (core_narrator_authored.plugin_id), the

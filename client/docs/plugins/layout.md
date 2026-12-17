@@ -346,7 +346,7 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
 ]}
 ```
 
-- **`narrators`:** private narrators the player can choose in CHIM chat (plugin API 2.2),
+- **`narrators`:** private narrators the player can choose in CHIM chat (plugin API 2.1),
   `{"narrators": [{"id", "name", "personality", "background", "style", "voice", "profile"}]}`, at most 8.
   - `id` is 1 to 41 lowercase letters, digits or `_`, unique in the file. `name` is required. The
     other fields are optional texts with the Narrators page limits (name 120, personality 4,000,

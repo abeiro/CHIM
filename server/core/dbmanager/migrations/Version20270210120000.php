@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Marks offline narrator rows a plugin shipped ("content.narrators", plugin API 2.2).
+ * Marks offline narrator rows a plugin shipped ("content.narrators", plugin API 2.1).
  *
  * plugin_id names the plugin that added the row, or NULL for the player's own and the shipped narrator. plugin_hidden
  * is true while the row is retired only because its plugin is disabled or no longer ships it, so enabling the plugin

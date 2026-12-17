@@ -70,7 +70,7 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `enabled` | no | `false` ships the action switched off. Default `true`. |
 | `settings` | no | Values the player can change (below). |
 | `replaces` | no | Up to 8 built-in action names this action stands in for, such as `["make_follower"]` (below). |
-| `on_rechat` | no | `true` also offers the action on Rechat follow-ups (below). Default `false`. Plugin API 2.2. |
+| `on_rechat` | no | `true` also offers the action on Rechat follow-ups (below). Default `false`. Plugin API 2.1. |
 
 Any other key refuses the file. A refused file shows on Server Plugins with every problem listed.
 

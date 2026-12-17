@@ -162,7 +162,7 @@ final class PluginRegistry
                 'content_actions' => self::readContentActions($manifest),
                 // API 2.1: the Markdown prompt sections of "content.prompt_fragments", their text read once here as well.
                 'prompt_fragments' => self::readPromptFragments($manifest),
-                // API 2.2: the private narrators of "content.narrators", read once here as well.
+                // API 2.1: the private narrators of "content.narrators", read once here as well.
                 'narrators' => self::readNarrators($manifest),
             ];
         }
