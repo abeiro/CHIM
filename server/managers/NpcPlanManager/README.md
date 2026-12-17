@@ -228,14 +228,29 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
 | `time` | `{hour, minute?}` | The worker's clock reading (`ScheduleBroker::clock`): the time of day passed since the last reading. The first reading and a clock that went back (a load) only remember the time. |
 | `combat_start`, `combat_end` | none | A `script.watch` in the game on the player's `Actor.IsInCombat`. |
 | `sees` | `{npc}`, one placed NPC | A `script.watch` in the game on that NPC's `Actor.HasLOS(player)`. |
+| `event` | `{type, where?, actor?}` | A context event of that type (`EventTypeRegistry`: core types and enabled plugins' `plugin.<id>.<name>`). `where` maps up to 5 declared, non-list payload fields to a value of the field's type: text compares with `lower(payload->>field)`, other values as JSON. `actor` (an NPC) must be in `characters_present`. |
+| `memory` | `{npc?}` | `CoreEvents::memoriesStored`: one queued row per stored memory; `npc` matches its owner or any of its characters. |
+| `diary` | `{npc?, source?}` | `CoreEvents::diaryWritten`; `npc: "player"` is the player's diary; `source` `player`, `requested` or `wait`. |
+| `relationship` | `{npc?, direction?}` | `CoreEvents::relationshipsSettled`, one row per settled change; `npc` is the NPC whose view changed, `direction` `up` or `down` by affinity. |
+| `script_finished` | `{script?, status?}` | `CoreEvents::planFinished` for `kind = 'script'`; `script` is a saved script, matched by run name (its own name, or `<name> t<id>` from a trigger); `status` one of `NpcPlanStore::FINAL_STATES`. |
 
 - Event sources: the game already sends location changes and the player's lines (`core_context_event`), and the worker
   already reads the clock, so those three need nothing new. The context events report combat per NPC near the player,
   not the player's own fight state, and nothing reports line of sight, so `combat_*` and `sees` use the phase 1
   `script.watch.*` calls (checked every second, an hour per watch, renewed) only while such a trigger is active. No new
   game protocol.
-- `enter` and `dialogue` keep a cursor on `core_context_event.id`, starting at the newest event when the trigger is added.
-  Each worker run reads the events after it (an index range on the primary key).
+- `enter`, `dialogue` and `event` keep a cursor on `core_context_event.id`, starting at the newest event when the trigger
+  is added. Each worker run reads the events after it (an index range on the primary key).
+- Core happenings: `countActive()` (every worker run) keeps one empty marker file per happening kind with an active
+  trigger in `cache/npc-triggers/`. `CoreEvents` checks the marker (no query) and, only when it exists, inserts the
+  happening into `core_npc_trigger_happening` after the happening was committed, then wakes the worker. The pass reads
+  that table with the same cursor pattern (50 rows at a time) and deletes rows older than an hour once per pass. Scripts
+  are never started on the publishing path. A stale marker only queues rows nobody reads until the next worker run.
+- Arguments: `args` values may hold `{{field}}` placeholders, filled at firing from the event's values (an argument
+  that is one placeholder keeps the value's type; a missing value leaves the parameter's default). Adding checks each
+  placeholder against the event's values and checks the program with the defaults in their place.
+- `script_finished` refuses a filter on its own script, and without a `script` filter ignores its own script's end.
+  Two triggers that start each other are not refused; the 5-script cap, the same-name check and cooldowns bound them.
 - A watch trigger first waits for the opposite state (arm), then for the firing state (fire), so a fight already going
   when the trigger is added, or an NPC already looking, is not an event. After a load it arms again. A watch that failed
   (an NPC not loaded) is sent again after 30 seconds; one the game had no slot for (`busy`), after 2.
@@ -245,7 +260,8 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   name), within `cooldown_minutes` of game time after its last firing, or when the program refuses the arguments. The
   trigger keeps the reason in `last_result`. `once` makes it `spent` after the first firing that started a script.
 - The worker keeps running every 2 seconds while a trigger is active and a game is loaded (its pending count includes
-  the active triggers). Each run costs one query per event trigger and one `script.watch.status` per watch trigger.
+  the active triggers). Each run costs one query per event or happening trigger (plus a prune and a max-id read when a
+  happening trigger is active) and one `script.watch.status` per watch trigger.
 - Log lines: `npc_trigger_added`, `npc_trigger_fired`, `npc_trigger_skipped`, `npc_trigger_removed`,
   `npc_trigger_watch_failed` (debug); `npc_script_saved`, `npc_script_deleted`.
 - Limits: a `once` trigger stays spent after loading an earlier save. `enter` may fire when a load puts the player in
