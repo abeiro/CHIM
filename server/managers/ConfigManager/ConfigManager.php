@@ -84,15 +84,6 @@ final class ConfigManager
 
     public const PLAYER_RESPEECH = 'player.respeech';
 
-    // Distro assistant (managers/AssistantManager). Edited only from the assistant panel, so not published.
-    public const ASSISTANT_ENABLED = 'assistant.enabled';
-    public const ASSISTANT_IN_GAME = 'assistant.in_game';
-    public const ASSISTANT_NAME = 'assistant.name';
-    public const ASSISTANT_CONNECTOR_ID = 'assistant.connector_id';
-    public const ASSISTANT_TTS_CONNECTOR_ID = 'assistant.tts_connector_id';
-    public const ASSISTANT_VOICE = 'assistant.voice';
-    public const ASSISTANT_BRAIN = 'assistant.brain';
-    public const ASSISTANT_NAME_MAX = 40;
     public const PLAYER_RESPEECH_STAGE_DIRECTIONS = 'player.respeech_stage_directions';
     // Lets a chat Auto Chat line replace the player's instruction with a generated player line (PlayerGhostwrite).
     public const PLAYER_AUTO_CHAT = 'player.auto_chat';
@@ -709,6 +700,15 @@ final class ConfigManager
         // Removed: a common word such as "stranger" matched an NPC's name, so listeners learned of NPCs nobody named.
         'oghma.gameplay.knows.heard_of',
         'oghma.gameplay.knows.heard_of_per_line',
+        // The distro assistant has no settings: it always answers through the DwemerDistro Launcher's assistant, is
+        // named Assistant and speaks with the NPC voice connector's default voice. Stored rows stay and are ignored.
+        'assistant.enabled',
+        'assistant.in_game',
+        'assistant.name',
+        'assistant.connector_id',
+        'assistant.tts_connector_id',
+        'assistant.voice',
+        'assistant.brain',
 
     ];
     public const VISION_CONNECTOR_ID = 'vision.connector_id';
@@ -926,36 +926,6 @@ final class ConfigManager
      * @var array<string, array{type: string, default: mixed, scopes: list<string>, description: string, unit?: string, control?: string, range?: array{0: int|float, 1: int|float}, choices?: list<string>, choice_labels?: list<string>}>
      */
     private const SETTINGS = [
-        self::ASSISTANT_ENABLED => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Shows the distro assistant on the web pages.',
-        ],
-        self::ASSISTANT_IN_GAME => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Lets the player talk to the distro assistant in game.',
-        ],
-        self::ASSISTANT_NAME => [
-            'type' => 'display_name', 'default' => 'Assistant', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'The name the assistant uses on the web pages and in game.',
-        ],
-        self::ASSISTANT_CONNECTOR_ID => [
-            'unit' => 'connector',
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Chat connector the assistant uses. Empty uses the large background model, else the default background model.',
-        ],
-        self::ASSISTANT_TTS_CONNECTOR_ID => [
-            'unit' => 'connector',
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'TTS connector for the assistant in game. Empty uses the NPC voice connector.',
-        ],
-        self::ASSISTANT_VOICE => [
-            'type' => 'voice', 'default' => 'malenord', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Voice ID for the assistant in game, malenord (the male Nord voice) by default. Empty uses the connector default.',
-        ],
-        self::ASSISTANT_BRAIN => [
-            'type' => 'choice', 'choices' => ['distro', 'local'], 'default' => 'distro', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Who answers: distro is the DwemerDistro Launcher\'s assistant (its engine, CHIM 4\'s tools); local is the older CHIM 4 model loop.',
-        ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
@@ -3761,8 +3731,6 @@ final class ConfigManager
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
             self::NPC_TTS_CONNECTOR_ID => 'tts',
             self::VISION_CONNECTOR_ID => 'itt',
-            self::ASSISTANT_CONNECTOR_ID => 'llm',
-            self::ASSISTANT_TTS_CONNECTOR_ID => 'tts',
         ];
     }
 
@@ -4961,16 +4929,6 @@ final class ConfigManager
             }
             if (mb_strlen($value, 'UTF-8') > self::MAX_ROLEPLAY_GUIDANCE_LENGTH) {
                 throw new InvalidArgumentException("Configuration '{$key}' is longer than " . self::MAX_ROLEPLAY_GUIDANCE_LENGTH . ' characters.');
-            }
-        }
-        if ($type === 'display_name') {
-            // One printable line, used as a spoken and shown name.
-            if (!is_string($value) || preg_match('/[\x00-\x1F\x7F]/', $value) === 1 || !mb_check_encoding($value, 'UTF-8')) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be one line of printable text.");
-            }
-            $value = trim($value);
-            if ($value === '' || mb_strlen($value, 'UTF-8') > self::ASSISTANT_NAME_MAX) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be 1 to " . self::ASSISTANT_NAME_MAX . ' characters.');
             }
         }
         if ($type === 'voice') {

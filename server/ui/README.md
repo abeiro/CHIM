@@ -201,8 +201,7 @@ for the API and the assistant. Settings most players never change are marked
 advanced (`advancedSettings`) and stay hidden on Global behind the **More settings** button of their
 section; a Search or row link to one opens that section. Short
 related rows (event checklists, rumor tables) share a compact card
-(`compactGroups`). Settings edited elsewhere or not by players (the assistant
-bubble's, NPC-only Background Life rules, the open mic microphone and
+(`compactGroups`). Settings edited elsewhere or not by players (NPC-only Background Life rules, the open mic microphone and
 calibration the game sets, test-only modes and storage caps) have no row
 (`unlistedSettings`). The **Prompt sections** list is the one control for the
 first-meeting note, player identity, power awareness, nearby and listener
