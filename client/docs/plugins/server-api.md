@@ -331,6 +331,7 @@ one transaction.
 | `core()->addPrivateThought($id, $text)` | A thought the NPC sees in its own prompt |
 | `core()->memories()->add($id, $text, $gamets)` | A long-term memory your plugin owns. NPCs recall it only while your plugin is enabled. |
 | `core()->memories()->list($id, $options)` | Memories the NPC can recall now; options `limit`, `offset`, `fromGamets`, `toGamets`, `onlyMine`, `withEmbedding` |
+| `core()->memories()->remove($memoryId)` | Deletes a memory your plugin added (the `id` from `list()`); false for any other memory (2.1) |
 | `core()->relationship()->adjust($id, $otherId, $delta, $reason)` | Moves affinity by −20 to 20. Toward the player it applies after the next spoken reply. |
 | `core()->relationship()->setType($id, $otherId, $type, $reason)` | Sets the relationship type; toward the player only `neutral`, `grateful` or `suspicious` |
 

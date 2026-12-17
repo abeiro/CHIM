@@ -732,7 +732,8 @@ final class PluginManager implements PluginFailures
      * be read. Deleting data undoes its migrations (with their .down.sql
      * files when the folder is there), drops every table left whose name
      * starts with its prefix (plugin_<id>_, tables only), and removes its stores,
-     * queued events, per-NPC settings and NPC data, saved NPC states included.
+     * queued events, per-NPC settings and NPC data, saved NPC states included,
+     * and retires the narrators it shipped (PluginNarrators::forget()).
      * Without $deleteData all of that stays, and scanning the folder again
      * installs the plugin anew on top of it. The folder itself is never
      * deleted: remove it, or the next scan finds it again.
@@ -757,6 +758,7 @@ final class PluginManager implements PluginFailures
             $this->migrator->rollback($id, is_dir($this->folder($id)) ? $this->folder($id) : null);
             $this->migrator->dropPrefixedTables($id);
             PluginData::purge($id);
+            PluginNarrators::forget($id);
         }
         Plugin::remove($id);
         $this->rebuildRegistry();

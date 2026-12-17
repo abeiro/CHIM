@@ -49,8 +49,8 @@ final class ManifestReader
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
     // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
-    // "prompt_fragments" since 2.1.0.
-    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments'];
+    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0.
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -261,6 +261,8 @@ final class ManifestReader
      * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
      * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" (API 2.1) names
      * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
+     * "narrators" (API 2.1) names {"narrators": [...]}, at most 8 private narrators, each checked here by
+     * PluginNarrators::read().
      *
      * @param list<string> $problems
      * @return array<string, string> Kind => path relative to the plugin folder.
@@ -301,6 +303,14 @@ final class ManifestReader
                 ContentActionFile::read($file, $where, $id, $problems);
                 if (count($problems) === $before) {
                     $checked['actions'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'narrators') {
+                $before = count($problems);
+                PluginNarrators::read($file, $where, $problems);
+                if (count($problems) === $before) {
+                    $checked['narrators'] = $path;
                 }
                 continue;
             }

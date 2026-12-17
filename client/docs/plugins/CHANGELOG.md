@@ -22,6 +22,16 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
   `studio`, shown as **Assistant draft**), export it as a mod-manager zip and delete it
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)). Capability `plugin_drafts`.
 - `drafts` is a reserved plugin id.
+- `content.narrators`: ship up to 8 private narrators, `{"narrators": [{"id", "name", "personality",
+  "background", "style", "voice", "profile"}]}`. Each is added to a playthrough at its next load, and the
+  player can select, edit or retire it. Disabling the plugin retires them until it is enabled again;
+  uninstall with delete-data retires them for good. See [layout.md](layout.md).
+- Content actions: optional `on_rechat: true` also offers the action on Rechat follow-ups, with the same
+  switch, rules and cooldown, run through `OnChimAction` as on a player's line. Default `false`, so
+  existing actions are unchanged. See [actions.md](actions.md).
+- `core()->memories()->remove($memoryId)` deletes a memory your plugin added and returns false for any
+  other memory.
+- Capabilities `content_narrators`, `rechat_content_actions` and `memory_remove`.
 
 ## 2.0.0
 
