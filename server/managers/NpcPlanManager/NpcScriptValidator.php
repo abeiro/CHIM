@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Chim\Managers\NpcPlanManager;
 
 use Chim\Core\Entities\System\Npc;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
 
@@ -489,13 +490,13 @@ final class NpcScriptValidator
         if (!is_string($text) || preg_match('/\A(?:(?<plugin>[^:\/\\\\]{1,120}\.(?:esp|esm|esl)):)?(?:0x)?(?<id>[0-9A-Fa-f]{1,8})\z/i', trim($text), $match) !== 1) {
             throw new InvalidArgumentException("{$path} must look like \"Skyrim.esm:0x0001A66E\" (plugin and form id), or \"0xFF000ABC\" for a form made in game.");
         }
-        $id = strtoupper(str_pad($match['id'], 8, '0', STR_PAD_LEFT));
+        $id = RuntimeId::tryParse($match['id']);
         $plugin = $match['plugin'] ?? '';
-        if ($plugin === '' && !str_starts_with($id, 'FF')) {
-            throw new InvalidArgumentException("{$path}: name the plugin, as in \"Skyrim.esm:0x{$id}\"; only forms made in game (FF...) go without one.");
+        if ($plugin === '' && !$id->isRuntime()) {
+            throw new InvalidArgumentException("{$path}: name the plugin, as in \"Skyrim.esm:0x{$id->value}\"; only forms made in game (FF...) go without one.");
         }
 
-        return ['plugin' => $plugin, 'id' => $id];
+        return ['plugin' => $plugin, 'id' => $plugin === '' ? $id->value : $id->localFormId()];
     }
 
     /**

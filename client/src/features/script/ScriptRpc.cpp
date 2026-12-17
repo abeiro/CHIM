@@ -9,6 +9,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/PluginForms.h"
 
 #include <spdlog/spdlog.h>
 
@@ -187,9 +188,14 @@ namespace chim {
             if (plugin.get_ref<const std::string&>().empty()) {
                 return RE::TESForm::LookupByID(*formId);
             }
+            // A load order prefix in the id is dropped: a light plugin keeps its last three digits, any other six.
             auto* data = RE::TESDataHandler::GetSingleton();
-            const auto full = data ? data->LookupFormID(*formId, plugin.get_ref<const std::string&>()) : 0;
-            return full ? RE::TESForm::LookupByID(full) : nullptr;
+            const auto* file = data ? PluginForms::loadedFile(*data, plugin.get_ref<const std::string&>()) : nullptr;
+            if (!file) {
+                return nullptr;
+            }
+            const auto localId = *formId & (file->GetCompileIndex() == 0xFE ? 0xFFFu : 0xFFFFFFu);
+            return PluginForms::lookup(*data, localId, plugin.get_ref<const std::string&>());
         }
 
         // A form's plugin and local id (runtime forms: plugin "" and the full id), as formOf reads them.
