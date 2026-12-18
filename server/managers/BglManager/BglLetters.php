@@ -108,7 +108,8 @@ final class BglLetters
      * Lets one collected letter reach its NPC at the time it arrives, and asks the NPC to answer it.
      *
      * The receipt and the request to write back are stored together, only while this load is still active.
-     * The NPC is asked to answer only while it is on the roster and its Send Letters setting is on.
+     * The NPC is asked to answer only while it is on the roster and its Send Letters setting is on. While the player is
+     * close to it (BglDrive::isPlayerClose) it is not asked: a later run answers once the player is away.
      * Returns false when the load changed or the letter had already arrived.
      *
      * @param array{id: int, recipient_character_id: int, due_gamets: int} $letter
@@ -118,6 +119,12 @@ final class BglLetters
         $characterId = $letter['recipient_character_id'];
         $answers = in_array($characterId, array_column(BglPosition::findRoster(), 'character_id'), true)
             && $this->config->getForCharacter(ConfigManager::BGL_LETTERS, $characterId) === true;
+        $moment = $answers ? BglRun::findNewestMoment($playthroughId) : null;
+        if ($moment !== null) {
+            $location = BglPosition::findLatest($playthroughId, [$characterId])[$characterId]['location_id'] ?? null;
+            $answers = !(new BglDrive($this->config))->isPlayerClose($playthroughId, (int) $moment['gamets'], (int) $moment['gametm'],
+                $location === null ? null : (int) $location);
+        }
         $outcome = Playthrough::withActivePlaythrough($playthroughId, static function () use ($playthroughId, $sessionId, $letter, $characterId, $answers): bool {
             if (!BglLetter::addReceipt($playthroughId, $sessionId, $letter['id'], $letter['due_gamets'], BglLetter::RECEIVED)) {
                 return false;

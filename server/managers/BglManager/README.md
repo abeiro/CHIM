@@ -42,7 +42,7 @@ settings shape how it lives; they resolve global, then profile, then NPC:
 | `bgl.schedule` | `standard`, `daily` | `standard` | Every 8 game hours with follow-ups, or once a game day. |
 | `bgl.control` | `observe`, `drive` | `observe` | Vanilla packages, observed only; or AI-driven packages. |
 | `bgl.relation` | `detached`, `companion` | `detached` | A companion's prompt carries the recent conversation with the player, and only a companion may write letters to the player. |
-| `bgl.letters` | boolean | `true` | NPC scope only. Send Letters. On when unset. Any roster NPC may write, whatever its schedule and relation (a standard NPC is offered one letter a game day at most). Off stops scheduled letters and new letter requests, and cancels a waiting letter without cancelling a Run now. |
+| `bgl.letters` | boolean | `true` | NPC scope only. Send Letters. On when unset. Any roster NPC may write, whatever its schedule and relation (a standard NPC is offered one letter a game day at most), except while the player is close (see "No letters while the player is close"). Off stops scheduled letters and new letter requests, and cancels a waiting letter without cancelling a Run now. |
 | `bgl.courier.fee` | 0 to 10000 | `10` | Global. Gold the courier takes for each letter from the player. 0 is free. |
 | `bgl.courier.delay_hours` | 1 to 168 | `6` | Global. Game hours a letter from the player travels after the courier took it. |
 | `bgl.courier.timeout_seconds` | 30 to 3600 | `180` | Global. Real seconds the game's courier may take to reach the player; after that the letters go without it and without the fee. |
@@ -376,7 +376,7 @@ merchant reads would fail. A chim.dll or notify-server that does not know
 | Mode | The model writes |
 | --- | --- |
 | `standard` | A thought; the first run of each game day also writes the day's diary entry (`BglLifeWorker::diaryDue()`: no entry yet, or none this game day), and the others are told not to. |
-| `daily` | The same, plus at most one letter to the player, only for a `companion`; a `detached` NPC never writes to the player. |
+| `daily` | The same, plus at most one letter to the player, never while the player is close. |
 
 The prompt has the NPC's profile, latest Recollections (internally middle-term), last 3 thoughts
 and diary entries, its place (from its newest position), the game date and
@@ -469,6 +469,17 @@ The NPC editor sends `{"playthrough_id": "<uuid>", "character_id": N}` from the 
 - `409 {"error": "inactive_playthrough" | "not_on_roster" | "no_game_time" | "may_not_write"}`
 - `400` a query string or a bad body, `403` not sent from a page of this server, `405` not POST, `411`/`413` a missing or oversized body, `503` server failure.
 
+### No letters while the player is close
+
+A run offers no letter, and does not answer the player's letters, while the
+player is close to the NPC (`BglDrive::isPlayerClose()`). Close means the NPC's
+newest position and the player's newest `location` event are the same place, or
+one place holds the other (the player outside Elysium Estate, the NPC in the
+house), or the two places are at most 4096 units apart on the map (a house and
+its cellar). The same hold alone is not close, and an unknown place never
+blocks a letter. A letter written anyway is not stored. Send Letter in the NPC
+editor still writes one, since the player asked for it.
+
 ### Letters from the player
 
 `managers/BglManager/BglLetters.php` carries letters the other way, as the old
@@ -512,7 +523,9 @@ game time it happened and its real `created_at`:
    unanswered, template `workers/BglLife/templates/reply.txt`), the reply is
    allowed even for a standard or detached NPC, and it is stored with
    `in_reply_to` set to the newest letter it answers. A letter with an answer
-   is no longer unanswered.
+   is no longer unanswered. While the player is close to the NPC no task is
+   queued and the runs leave the letter unanswered, until one finds the player
+   away.
 
 Two more receipts belong to letters in either direction: `read` (the game
 showed the player a note with the title of an unread letter from an NPC; see

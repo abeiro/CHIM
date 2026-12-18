@@ -69,6 +69,7 @@ use Chim\Core\Entities\System\BglTask;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Dao\NpcScheduleDAO;
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcActor;
@@ -104,6 +105,8 @@ final class BglDrive
     // Where any actors are now, roster or not; and the actors of a name the game knows.
     public const POSITION_METHOD = 'bgl.position.get';
     public const ACTOR_FIND_METHOD = 'bgl.actor.find';
+    // Two places at most one exterior cell apart are next to each other (isPlayerClose).
+    public const CLOSE_RADIUS = 4096.0;
     // Actors of one name the game is asked about at most.
     public const LOCATE_LIMIT = 5;
     // Game modes of bgl.drive besides travel and stay: the slot's sleep and eat packages.
@@ -631,6 +634,30 @@ final class BglDrive
         }
 
         return in_array($locationId, $this->around($currentLocationId), true) || in_array($currentLocationId, $this->around($locationId), true);
+    }
+
+    /**
+     * Says whether the player is so close to an NPC that a letter makes no sense: in its place, right outside it, or next door.
+     *
+     * Close is the same place, one that holds the other (a house and its grounds; see isHere()), or two places at most
+     * CLOSE_RADIUS apart on the map (a house and its cellar). Being in the same hold is not close. The player's place is
+     * the playthrough's newest location event at that game time. False when either place is unknown.
+     */
+    public function isPlayerClose(string $playthroughId, int $gamets, int $gametm, ?int $npcLocationId): bool
+    {
+        $playerLocationId = $npcLocationId === null ? null : ContextEvent::findLocationIdAt($playthroughId, $gamets, $gametm);
+        if ($playerLocationId === null) {
+            return false;
+        }
+        foreach ([$playerLocationId, $npcLocationId] as $id) {
+            $hold = $this->locations()[$id]['hold_location_id'] ?? null;
+            if ($hold !== null && (int) $hold === $id) {
+                return false;
+            }
+        }
+        $distance = $this->distance($playerLocationId, $npcLocationId);
+
+        return $this->isHere($playerLocationId, $npcLocationId) || ($distance !== null && $distance <= self::CLOSE_RADIUS);
     }
 
     /**

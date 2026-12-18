@@ -154,6 +154,32 @@ final class BglLettersTest extends TestCase
     }
 
     /**
+     * A letter that arrives while the player is with the NPC asks for no answer yet.
+     */
+    public function testNoAnswerIsAskedWhileThePlayerIsClose(): void
+    {
+        $this->database->connection->executeStatement(
+            "INSERT INTO core_location (location_id, kind, plugin, baseid, name, keywords, tags, source, created_at, updated_at) "
+            . "VALUES (901, 'game', 'test.esp', '00000901', 'The estate', '[]', '[]', 'dll_harvest', NOW(), NOW())"
+        );
+        BglPosition::insert([
+            'playthrough_id' => self::PLAYTHROUGH, 'character_id' => $this->lydia, 'gamets' => 9 * self::HOUR, 'source' => 'package',
+            'loaded' => false, 'interior' => true, 'worldspace_plugin' => null, 'worldspace_baseid' => null,
+            'cell_plugin' => null, 'cell_baseid' => null, 'x' => 0.0, 'y' => 0.0, 'z' => 0.0,
+            'reported_location_plugin' => null, 'reported_location_baseid' => null, 'package' => null,
+            'location_id' => 901, 'map_worldspace_id' => null, 'map_x' => null, 'map_y' => null, 'confidence' => 'reported', 'flag' => null,
+        ]);
+        $this->database->connection->executeStatement("UPDATE core_context_event SET location_id = 901 WHERE event_type = 'location'");
+        $letters = new BglLetters();
+        $letter = $letters->writeFromPlayer(self::PLAYTHROUGH, $this->lydia, 'Meet me at the estate.')['letter_id'];
+
+        self::assertTrue($letters->deliver(self::PLAYTHROUGH, self::SESSION,
+            ['id' => $letter, 'recipient_character_id' => $this->lydia, 'due_gamets' => 9 * self::HOUR]));
+        self::assertSame(0, $this->database->count('core_bgl_task', "kind = 'letter'"));
+        self::assertCount(1, BglLetter::findUnansweredFromPlayer(self::PLAYTHROUGH, $this->lydia, 9 * self::HOUR));
+    }
+
+    /**
      * A game without the courier call, a failed courier and a courier past its patience all send the letters without it.
      */
     public function testLettersGoWithoutACourierWhenItCannotCome(): void

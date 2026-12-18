@@ -177,6 +177,52 @@ final class BglLifeWorkerTest extends TestCase
     }
 
     /**
+     * No letter while the player is in the NPC's house, right outside it or in its cellar; the same hold is not close.
+     */
+    public function testNoLetterWhileThePlayerIsClose(): void
+    {
+        $this->setNpc($this->farengar, ['bgl.enabled' => false]);
+        $this->database->connection->executeStatement(
+            "INSERT INTO core_worldspace (worldspace_id, plugin, baseid, uses_parent_map, map_worldspace_id, created_at, updated_at) "
+            . "VALUES (1, 'skyrim.esm', '0000003C', FALSE, 1, NOW(), NOW())"
+        );
+        // Hold 900 (no map point) > grounds 901 > house 902 and cellar 903; 904 is a farm far away in the hold.
+        foreach ([[900, null, null], [901, 900, 10000], [902, 901, 11000], [903, 901, 10500], [904, 900, 90000]] as [$id, $parent, $x]) {
+            $this->database->connection->executeStatement(
+                'INSERT INTO core_location (location_id, kind, plugin, baseid, name, keywords, tags, parent_location_id, hold_location_id, '
+                . "map_worldspace_id, map_x, map_y, source, created_at, updated_at) VALUES (:id, 'game', 'test.esp', :base, :name, '[]', '[]', "
+                . ":parent, 900, :map, :x, :y, 'dll_harvest', NOW(), NOW())",
+                ['id' => $id, 'base' => sprintf('%08X', $id), 'name' => "Place {$id}", 'parent' => $parent,
+                    'map' => $x === null ? null : 1, 'x' => $x, 'y' => $x === null ? null : 0]
+            );
+        }
+        $this->addPosition($this->lydia, 9 * self::HOUR, false);
+        $npcAt = fn (int $place) => $this->database->connection->executeStatement('UPDATE core_bgl_position SET location_id = ?', [$place]);
+        $completion = FakeTextCompletion::always(self::LETTER);
+        $hour = 9;
+        foreach ([[901, 902, false], [903, 902, false], [902, 901, false], [900, 902, true], [904, 902, true]] as $index => [$player, $npc, $written]) {
+            $npcAt($npc);
+            $event = $this->database->addLocation($hour * self::HOUR, 'Somewhere');
+            $this->database->connection->executeStatement('UPDATE core_context_event SET location_id = ? WHERE id = ?', [$player, $event]);
+            $before = $this->database->count('core_bgl_letter');
+            self::assertSame(1, $this->worker($completion)->run(new WorkerLimits(5, 60))->unitsDone);
+            $message = "player at {$player}, NPC at {$npc}";
+            self::assertSame($written, str_contains($completion->promptText($index), 'Most days there is no letter.'), $message);
+            self::assertSame($before + ($written ? 1 : 0), $this->database->count('core_bgl_letter'), $message);
+            $hour += 24;
+        }
+
+        // A letter the player asked for in the editor is written even when close.
+        $npcAt(901);
+        $event = $this->database->addLocation($hour * self::HOUR, 'Somewhere');
+        $this->database->connection->executeStatement('UPDATE core_context_event SET location_id = 901 WHERE id = ?', [$event]);
+        $before = $this->database->count('core_bgl_letter');
+        BglManager::createDefault()->requestLetter(self::PLAYTHROUGH, $this->lydia);
+        self::assertSame(1, $this->worker($completion)->run(new WorkerLimits(5, 60))->unitsDone);
+        self::assertSame($before + 1, $this->database->count('core_bgl_letter'));
+    }
+
+    /**
      * A standard run stores the thought, a private bgl.thought event and the diary entry; the slot then runs no more.
      */
     public function testStandardRunStoresThoughtAndDiary(): void
