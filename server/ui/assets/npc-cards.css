@@ -1454,6 +1454,13 @@ button.npc-tip:focus-visible { outline:2px solid #f27c11 !important; outline-off
 .npc-sec label.npc-row:has(> textarea:not(.npc-name-input)) > :not(.npc-row-name) { grid-column:1; }
 .npc-row-name { display:flex; align-items:center; gap:6px; min-width:0; color:#ddd8cf; font-size:13px; font-weight:600; line-height:1.3; }
 .npc-row-text { min-width:0; overflow-wrap:anywhere; }
+/* NPC editor: each row's ⓘ sits in one gutter before its name, level with the first line, so a card's ⓘs share one
+   column and its names start at one x. A row without one keeps the gutter empty. */
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead) { align-items:flex-start; gap:6px; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead) > button.npc-tip { order:-1; margin-top:calc((1.3em - 16px) / 2) !important; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec .npc-sec-subhead > button.npc-tip { margin-top:0 !important; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead):not(:has(> button.npc-tip))::before { content:""; flex:none; width:16px; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec .npc-catalog-tags { padding-left:22px; }
 .npc-sec label.npc-row textarea:not(.npc-name-input) { field-sizing:content; min-height:4.5em; max-height:420px; }
 /* Visible lines under a row (unsaved values, the voice filter's effect, statuses) line up with the control. */
 .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note { margin:2px 0 6px calc(var(--npc-labw) + 14px) !important; font-size:12px; }

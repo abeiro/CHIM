@@ -1151,6 +1151,7 @@
             };
             toggle({key:memoryKey,name:'Recollections',icon:'\u{1F4C3}',uid:'npc-memory',
                 attrs:{cell:'npcMemoryToggle',status:'npcMemoryStatus',choice:'npcMemoryChoice'},
+                hint:'Keeps a short running summary of what this NPC remembers lately, refreshed in the background from its memory summaries.',
                 inheritHint:'Inherits from its profile, NPC defaults, then Global.',follows:'its profile, then NPC defaults, then Global',
                 place: cell => {
                     const after = generalPanel.querySelector(':scope > [data-npc-field="dynamic_profile"]'), before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
@@ -6309,7 +6310,7 @@
                     ['[data-npc-prompt-head-note]',prompt.body],
                     ['[data-npc-roleplay-guidance]',prompt.body],
                     ['[data-npc-context-selections]',context.body],
-                    ['[data-npc-bard]',bard.body,cell => row(cell.querySelector(':scope > label'))],
+                    ['[data-npc-bard]',bard.body,cell => row(cell.querySelector(':scope > label'),cell.querySelector(':scope > p.npc-field-note'))],
                 ];
                 // Gender and Race chips, then the actor row, sit after Lock.
                 put(actorRow,identity.body,routes.findIndex(([selector]) => selector === '[data-npc-actor-note]')-.5);
