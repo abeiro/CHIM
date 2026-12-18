@@ -2529,7 +2529,10 @@ Other journal events: `llm.failover` (warn, the backup connector was tried),
 `notify.stopped` and `notify.rpc_timeout` (closed by `notify.recovered`), `worker.failed`
 for workers run outside the supervisor (cron), and `db.unavailable` when an API request
 dies on a lost database connection. The `notify-server` and `worker-supervisor` runtime
-views read `notify-server.out` and `worker-supervisor.out`.
+views read `notify-server.out` and `worker-supervisor.out`. The runtime views read the
+folder of PHP's `error_log` when it is an absolute `php-errors.log` path, else
+`/opt/chim-runtime/log` (`RuntimeLogRecord::directory()`), so a second runtime on one
+machine reads its own logs. The plugin Logs view reads the same folder.
 
 Use `?source=server&id=<id>` to trace an entire correlation ID in one journal
 scan. Existing severity, component, search and Older cursor behavior applies.

@@ -82,8 +82,8 @@ which loads that plugin only. API scripts read their body through
 `Chim\Lib\RequestBody`, with the size limit `api/index.php` sets for the route.
 
 Deferred events cannot be notified directly. `defer()` stores one row per
-enabled plugin that declared the hook, without loading any plugin, and
-the `plugin-events` worker (`workers/PluginEvents`) delivers each row
+enabled plugin that declared the hook, without loading any plugin, and wakes
+the `plugin-events` worker; that worker (`workers/PluginEvents`) delivers each row
 with `deliver()`: delivered rows are deleted, failed ones wait 1, 2, 4…
 minutes and are given up after 5 attempts, and rows of plugins that are no
 longer enabled are dropped. `WorkerRegistry` lists plugin workers as

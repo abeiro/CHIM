@@ -3682,8 +3682,8 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
                 'operation_id' => $input['chain_id'],
                 'outcome' => $outcome,
             ]);
-        } catch (Throwable) {
-            Logger::log(Logger::ERROR, 'DialogueApi', 'Quest narration result notification failed.');
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'DialogueApi', 'Quest narration result notification failed: ' . Logger::failureSummary($exception));
         }
     }
 }
@@ -7923,7 +7923,7 @@ function processDialogue(
         // reply's text out of a dialogue failure (PrivateReplyAudit), and speech output only sees the message.
         Logger::log(Logger::ERROR, 'DialogueApi', !$privatePrompt && $thoughtOwner === null
             ? $exception->getMessage()
-            : "Request {$request->requestId}: dialogue with a private reference failed.");
+            : "Request {$request->requestId}: dialogue with a private reference failed: " . Logger::failureSummary($exception));
     } catch (Throwable $exception) {
         cancelNpcReply($npcEventId, $request->requestId, $messageIds[0] ?? $dialogueId);
         cancelUnfinishedReply($messages, $playthroughId, $request->requestId, $messageIds, $actionMessageId ?? null,
@@ -7933,7 +7933,8 @@ function processDialogue(
         noteDialogueDiagnostic(true, $input, $request->requestId, $rechat !== null);
         Logger::log(Logger::ERROR, 'DialogueApi', !$privatePrompt && $thoughtOwner === null
             ? 'Unexpected dialogue failure: ' . PrivateReplyAudit::errorMessage($exception)
-            : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
+            : "Request {$request->requestId}: unexpected failure in dialogue with a private reference: "
+                . Logger::failureSummary($exception));
     } finally {
         $release?->__invoke();
         // Dropping a suspended decision unwinds the transport's finally and closes its connection.
@@ -8473,7 +8474,7 @@ function prepareQuestProgression(?array $origin, ?int $eventId, string $requestI
 
         return $captured === null ? null : [$quests, $evidence, $captured];
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: quest progression unavailable: " . $exception::class);
+        Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: quest progression unavailable: " . Logger::failureSummary($exception));
 
         return null;
     }
@@ -8493,7 +8494,7 @@ function runQuestProgression(?array $prepared): void
     try {
         $quests->evaluate($evidence, $captured);
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'DialogueApi', "Request {$evidence->requestId}: quest progression failed: " . $exception::class);
+        Logger::log(Logger::ERROR, 'DialogueApi', "Request {$evidence->requestId}: quest progression failed: " . Logger::failureSummary($exception));
     }
 }
 

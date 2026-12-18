@@ -79,7 +79,7 @@ function handleAiQuestStop(string $method): void
         sendJsonResponse(400, ['error' => 'bad_request']);
         return;
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'QuestAuthoring', 'ai_quest_stop_failed (' . $exception::class . ')');
+        Logger::log(Logger::ERROR, 'QuestAuthoring', 'ai_quest_stop_failed (' . Logger::failureSummary($exception) . ')');
         sendJsonResponse(503, ['error' => 'unavailable']);
         return;
     }
