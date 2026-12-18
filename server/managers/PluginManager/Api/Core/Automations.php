@@ -165,8 +165,8 @@ final class Automations
     }
 
     /**
-     * This plugin's triggers in the active playthrough, shipped and added here, as npc_trigger list shows them;
-     * runtime is true for one added here.
+     * Every one of this plugin's triggers in the active playthrough, shipped and added here, as npc_trigger list shows
+     * them (no page limit); runtime is true for one added here.
      *
      * @return list<array<string, mixed>>
      */
@@ -180,7 +180,7 @@ final class Automations
 
         return array_values(array_map(
             static fn (array $trigger): array => $trigger + ['runtime' => in_array($trigger['trigger_id'], $runtime, true)],
-            array_filter($this->triggerService()->list(), fn (array $trigger): bool => $trigger['plugin'] === $this->pluginId)
+            $this->triggerService()->list(0, $this->pluginId, null)['triggers']
         ));
     }
 

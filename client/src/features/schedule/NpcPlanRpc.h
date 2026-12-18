@@ -111,7 +111,8 @@ namespace chim {
             std::chrono::steady_clock::time_point handedAt;
             // The recipient's count of the item before the hand-over, to see it arrive.
             std::int32_t recipientBefore = 0;
-            // True from the plan-owned Follow or Follow Actor order being queued until the plan ends it.
+            // True from the plan-owned Follow, Follow Actor or Sit order being queued until the plan ends it, or until a
+            // newer step of the same NPC queues its own (ownOrder).
             bool walkOrder = false;
             std::chrono::steady_clock::time_point lastOrder;
             // When the walk order was first queued, for ORDER_LIMIT.
@@ -175,6 +176,14 @@ namespace chim {
 
         // Lets the step's offset go when it still owns one, and ends the plan-owned order it gave.
         static void releaseWalk(Step& argStep);
+
+        // The step just queued a plan-owned order for its NPC: it owns that order now, and an older step of the same NPC
+        // no longer does, so releasing the older step does not end the newer order.
+        void ownOrder(Step& argStep);
+
+        // A follower's walk: the plan-owned Sit of an earlier sit step of the same NPC would seat it again, and a
+        // follower gets no walk order that replaces it, so that Sit ends here and the sit step no longer owns it.
+        void endSitOrder(const Step& argStep);
 
         // The answer every call shares: the load, the token, the state and the reason of a failure.
         static nlohmann::json answer(const nlohmann::json& argParams, const Step& argStep);

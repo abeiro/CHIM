@@ -26,6 +26,8 @@ final class NpcPlanWorker implements WorkerInterface
     // Plans looked at per run, and the wall time one run may spend on them.
     private const BATCH = 10;
     private const RUN_MILLISECONDS = 4000;
+    // Of a run, how long the trigger pass may take; the plans get the rest.
+    private const TRIGGER_MILLISECONDS = 2000;
 
     /** The supervisor uses the same name for wakeups and command-line runs. */
     public function name(): string
@@ -82,7 +84,8 @@ final class NpcPlanWorker implements WorkerInterface
             CoreEvents::planFinished($ended);
         }
         $game = GameRpcClient::fromConfig($config);
-        if ($triggers > 0 && (new NpcScriptTriggers($connection, $game))->check($scope) > 0) {
+        if ($triggers > 0 && (new NpcScriptTriggers($connection, $game))->check($scope,
+            static fn (): bool => $limits->elapsedMilliseconds() >= self::TRIGGER_MILLISECONDS) > 0) {
             // A trigger started a script: it runs in this pass.
             $plans = $store->pending($session['playthrough_id'], self::BATCH);
         }

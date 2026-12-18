@@ -336,7 +336,8 @@ Run it: `npc_script run {"use": "greeter", "args": {"who": "Ysolda", "text": "Fr
 # triggers
 
 A trigger runs a saved script, with its arguments, when something happens in this save.
-`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list`;
+`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list {offset?, plugin?}` (50 a page;
+`more` true means list again with the offset it names; `plugin` is a plugin id, or `none` for triggers no plugin owns);
 `npc_trigger edit {trigger_id, args?, once?, cooldown_minutes?, filter?}`; `npc_trigger remove {trigger_id}`.
 
 | event | filter | fires when |

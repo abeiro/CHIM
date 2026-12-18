@@ -334,13 +334,8 @@ namespace chim {
             if (!CompanionOrders::get().queuePlanSit(*actor, *reference, *session)) {
                 return RpcOutcome::failure("not_eligible", "The NPC cannot take a Sit order now (too far, busy or not managed).");
             }
-            // An older sit of this NPC no longer owns its order: releasing it must not stand the NPC up from this one.
-            for (auto& [token, other] : self.steps) {
-                if (other.kind == Kind::SIT && other.actorId == step.actorId) {
-                    other.walkOrder = false;
-                }
-            }
-            step.walkOrder = true;
+            // An older step of this NPC no longer owns its order: releasing it must not stand the NPC up from this one.
+            self.ownOrder(step);
             step.state = State::QUEUED;
         }
         spdlog::info("npc_plan_step_applied token={} kind={} actor={:08X} target={:08X}", step.token, kindName, step.actorId, step.targetId);
@@ -466,8 +461,10 @@ namespace chim {
             handOver(argStep, *actor, *target);
             return;
         }
-        // A follower comes to the player by its own package; one told to wait runs into the server's timeout.
+        // A follower comes to the player by its own package; one told to wait runs into the server's timeout. One a
+        // script seated is let off its seat first, or the Sit order keeps it there.
         if (argStep.ownFollow) {
+            endSitOrder(argStep);
             return;
         }
         // An order the player gave since the step began is not replaced; the server's on_fail decides what follows.
@@ -518,9 +515,13 @@ namespace chim {
         if (!argActor.Is3DLoaded() || !target->Is3DLoaded()) {
             return nullptr;
         }
-        getUp(argStep, argActor);
         // A follower only gets up: the plan's Follow order would resume its following and undo a wait the player gave.
+        // One a script seated is let off its seat first, or the Sit order seats it again.
         const bool follower = PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE;
+        if (follower) {
+            endSitOrder(argStep);
+        }
+        getUp(argStep, argActor);
         const bool standing = follower ? !seated(argActor) : standUp(argStep, argActor);
         const auto now = std::chrono::steady_clock::now();
         if (!standing || argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL) {
@@ -614,9 +615,9 @@ namespace chim {
             return giveUp("not_queued");
         }
         if (!argStep.walkOrder) {
-            argStep.walkOrder = true;
             argStep.orderSince = now;
         }
+        ownOrder(argStep);
         return true;
     }
 
@@ -631,7 +632,9 @@ namespace chim {
             if (!ordered && due) {
                 argStep.lastOrder = now;
                 const bool queued = orders.queuePlanFollow(argActor, argStep.session, true);
-                argStep.walkOrder = argStep.walkOrder || queued;
+                if (queued) {
+                    ownOrder(argStep);
+                }
                 spdlog::info("npc_plan_stand_up token={} actor={:08X} queued={}", argStep.token, argStep.actorId, queued);
             }
             return false;
@@ -727,6 +730,28 @@ namespace chim {
         if (argStep.walkOrder) {
             CompanionOrders::get().endPlanOrder(argStep.actor, argStep.actorId);
             argStep.walkOrder = false;
+        }
+    }
+
+    void NpcPlanRpc::ownOrder(Step& argStep) {
+        // CompanionOrders keeps one plan-owned order per NPC, so the newest queued one replaces the others.
+        argStep.walkOrder = true;
+        for (auto& [token, other] : steps) {
+            if (other.actorId == argStep.actorId && token != argStep.token && other.walkOrder) {
+                other.walkOrder = false;
+                spdlog::info("npc_plan_order_handed_on token={} from={} actor={:08X}", argStep.token, token, argStep.actorId);
+            }
+        }
+    }
+
+    void NpcPlanRpc::endSitOrder(const Step& argStep) {
+        // Only a sit step that still owns its order: one a newer step took over has nothing left to end.
+        for (auto& [token, other] : steps) {
+            if (other.kind == Kind::SIT && other.actorId == argStep.actorId && token != argStep.token && other.walkOrder) {
+                CompanionOrders::get().endPlanOrder(other.actor, other.actorId);
+                other.walkOrder = false;
+                spdlog::info("npc_plan_sit_order_ended token={} sit_token={} actor={:08X} reason=follower_walk", argStep.token, token, argStep.actorId);
+            }
         }
     }
 
