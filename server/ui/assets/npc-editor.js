@@ -195,7 +195,7 @@
     };
     const connectorSource = connector => {
         if (connector.source === 'npc_profile') return 'from the NPC profile';
-        if (connector.source === 'default_profile') return 'from the default profile';
+        if (connector.source === 'default_profile') return 'from the legacy fallback profile';
         if (connector.source === 'global') return 'from the Global NPC voice connector';
         if (connector.source === 'fallback') return 'built-in fallback connector';
         return 'no profile or Global NPC voice connector chooses one';

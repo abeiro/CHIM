@@ -1202,6 +1202,7 @@ final class EntityEditorTest extends TestCase
         $this->chatMode('standard', 'Standard', $global['id']);
         $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
         $em = Database::getEntityManager();
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => $profile['id']], new \DateTimeImmutable()));
         $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
             ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new \DateTimeImmutable()
         ));
@@ -1246,7 +1247,10 @@ final class EntityEditorTest extends TestCase
         $standardMode = $this->chatMode('standard', 'Standard', $standard['id']);
         $fastMode = $this->chatMode('quick', 'Quick', $fast['id']);
         $this->chatMode('deep', 'Deep', null);
-        self::assertSame(ConfigManager::defaultProfileId(), $profile['id']);
+        // The legacy fallback profile, as its migration records it.
+        $em = Database::getEntityManager();
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => $profile['id']], new \DateTimeImmutable()));
+        $em->flush();
         $npc = $this->editor->create('npc', ['canonical_name' => 'Unassigned']);
         self::assertNull($npc['profile_id']);
         $read = fn (): array => [$this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors'], $this->editor->globalConnectors()];
@@ -1258,7 +1262,6 @@ final class EntityEditorTest extends TestCase
         // Before the migration the legacy fallback profile cannot be deleted.
         $this->assertEditError(409, fn () => $this->editor->delete('profile', [(string) $profile['id']]));
 
-        $em = Database::getEntityManager();
         $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::SETTINGS_MIGRATION_KEY,
             ['version' => SettingsMigration::VERSION], new \DateTimeImmutable()));
         $em->flush();

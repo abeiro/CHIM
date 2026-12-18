@@ -10,7 +10,7 @@
  * or the projection has a blocker or a difference (blocked). Otherwise it
  * writes the planned character pins and compatibility fields to core_npc
  * and to the save copies in core_npc_history (with their state_hash), adds
- * the planned Global connector settings (the default profile row's dialogue
+ * the planned Global connector settings (the legacy fallback profile row's dialogue
  * modes, voice and vision) where none is
  * stored, checks the written rows against the plan, and stores the
  * migration row (ConfigManager::SETTINGS_MIGRATION_KEY) with the exact
@@ -23,9 +23,13 @@
  * transaction with the same locks, only while the read rows still give the
  * digest recorded after the apply. Any later edit, save or load changes it,
  * and the rollback is refused (changed_since_apply) rather than lose it. It
- * is refused too (default_profile_changed) when the configured
- * default_profile_id is no longer the one the apply recorded, because the
- * restored rows would then resolve through another profile.
+ * is refused too (default_profile_changed) when the legacy fallback
+ * profile is no longer the one the apply recorded, because the restored
+ * rows would then resolve through another profile.
+ *
+ * The legacy fallback profile is the one migration Version20270221090000
+ * recorded (ConfigManager::legacyFallbackProfileId()), at its ID after that
+ * migration.
  */
 
 declare(strict_types=1);
@@ -375,8 +379,9 @@ final class SettingsMigration
         }
     }
 
+    /** The legacy fallback profile's ID; 0, which no profile has, when there is none. */
     private function defaultId(): int
     {
-        return $this->defaultProfileId ?? ConfigManager::defaultProfileId();
+        return $this->defaultProfileId ?? ConfigManager::legacyFallbackProfileId() ?? 0;
     }
 }

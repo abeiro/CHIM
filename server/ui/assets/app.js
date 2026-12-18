@@ -3977,7 +3977,7 @@
     // Shared configuration summaries contain labels and presence flags, never API key material.
     const connectorSummaryHtml = (connectors) => Object.entries(connectors || {}).map(([name, item]) => {
         if (name === 'Middle-term consolidation') name = 'Recollections';
-        const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Application default profile',
+        const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Legacy fallback profile',
             global: 'Global setting', default: 'Built-in default', fallback: 'Built-in fallback connector', disabled: 'Disabled', selected: 'Saved selection', unset: 'No connector selected',
             llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
         // Rotate is not a fallback: outside rotating exchanges it uses Standard by design.
@@ -4030,7 +4030,7 @@
         })) : response.settings;
         const sources = {
             npc: 'NPC override', profile: 'Profile override', follower_profile: 'Follower profile', npc_defaults: 'Kept NPC exception', global: 'Global setting', default: 'Built-in default',
-            npc_profile: 'Assigned profile', default_profile: 'Default profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
+            npc_profile: 'Assigned profile', default_profile: 'Legacy fallback profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
         };
         const sourceName = (item) => sources[item.source];
         const effectiveText = (entry) => {
@@ -4192,7 +4192,7 @@ ${escapeHtml(value)}</textarea>`;
             + '<h3>Memory</h3><p>Read only here. Managed by existing memory settings.</p><ul>'
             + connectorSummaryHtml(routing.memory) + '</ul></section>' : '';
         const defaultProfile = response.default_profile_id > 0
-            ? `<p>Application default profile: <a href="#entity/profile/${response.default_profile_id}">Open default profile</a></p>` : '';
+            ? `<p>Legacy fallback profile: <a href="#entity/profile/${response.default_profile_id}">Open legacy fallback profile</a></p>` : '';
         const warnings = (response.warnings || []).map((message) => `<p class="error">${escapeHtml(message)}</p>`).join('');
         container.innerHTML = `${routingHtml}
             ${summary ? `<h2>Effective connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the connector of the active chat mode.'}</p>` : ''}
@@ -4973,7 +4973,7 @@ ${escapeHtml(value)}</textarea>`;
         // The NPC's saved summary reads its provenance from the existing settings and voice preview GETs.
         let npcSummary = null;
         if (withSettingsPanel) renderSettings(`/${entity.name}/${recordKey}/settings`, page.querySelector('#settings-container'), token, null, profileSettings, {});
-        // Info details: the default profile (settings GET) and voice connector (voice preview GET), with no panels.
+        // Info details: the legacy fallback profile (settings GET) and voice connector (voice preview GET), with no panels.
         // Each answers true when its read succeeded; a failed voice read shows the connector as unavailable.
         // Reads may overlap (the opening read and one after a save): each shows Loading, and only the latest answer applies.
         let npcSettingsRead = 0;
@@ -5422,7 +5422,7 @@ ${escapeHtml(value)}</textarea>`;
                     if (isProfileRule && editing && data.get(field.name) === originalControls.get(field.name)) return;
                     if (entity.name === 'npc' && field.name === 'profile_id' && !validNpcProfileFilter(data.get(field.name) || '')) {
                         npcEditor?.reveal(field.name);
-                        throw new Error('Choose a canonical positive profile ID or clear the assignment to use the default profile.');
+                        throw new Error('Choose a canonical positive profile ID or clear the assignment to use no profile.');
                     }
                     // A blank number that cannot be null is never sent as "": a new record leaves an optional one out,
                     // so the server keeps its default; a saved value is not cleared, so the field must be filled in.

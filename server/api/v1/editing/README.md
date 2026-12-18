@@ -1312,7 +1312,11 @@ legacy value can survive other edits. Invalid overrides are skipped when
 determining the effective value.
 
 The three active profile connector fields remain ordinary profile columns.
-The application default profile comes from `config/config.inc.php`.
+The legacy fallback profile is the one migration `Version20270221090000`
+recorded (see `managers/ConfigManager/README.md`); `default_profile_id` in
+`config/config.inc.php` is no longer read. NPC and profile settings reads
+keep the key `default_profile_id`, which the game plugin reads: the legacy
+fallback profile's ID while it applies, else null.
 Connector deletion returns HTTP 409 with the references that prevent it.
 This includes profile fields, global connector settings, a book reading
 that has no pinned model (connector 1), and pending book speech. It applies to edits made through
@@ -1320,8 +1324,9 @@ the application.
 
 ### NPC defaults profile prompt
 
-The NPC defaults profile (its ID is `npc_defaults_profile_id` in the config
-collection and in `/profile/{id}/settings`) is protected: a generic
+The NPC defaults profile, the hidden Global profile (ID 1; its ID is
+`npc_defaults_profile_id` in the config collection and in
+`/profile/{id}/settings`), is protected: a generic
 `PATCH /profile/{id}` returns 409. Its one exception is its prompt column,
 which stays stored and is not read into dialogue prompts. Group guidance in
 those prompts comes from an assigned named profile's own prompt.
@@ -1354,10 +1359,10 @@ powerful and experimental. The conversation and background setting PATCHes
 require the previous presence and value in expected. Clear a background
 override by setting present to false.
 
-The four grouped conversation controls edit the default profile's
+The four grouped conversation controls edit the legacy fallback profile's
 llm_primary_id, llm_secondary_id, llm_tertiary_id and llm_quaternary_id.
 Send the previous value as expected_ followed by the column name, for example
-expected_llm_secondary_id. Changed default profile slots require the previous
+expected_llm_secondary_id. Changed legacy fallback profile slots require the previous
 value. An explicitly supplied previous value is checked on any profile. Use
 JSON null to clear a slot or represent its previous unset value. A stale value
 returns 409. Settings and readiness make no provider requests.
@@ -1377,7 +1382,7 @@ Clearing the backup, or keeping a stored one, is not checked again.
 The config collection returns `null` for `player_provider_settings`. Supported speech providers use connector settings.
 
 llm_routing.profile is null both after the settings migration and when the
-configured default profile row is missing. llm_routing.legacy_fallback_profile_id
+configured legacy fallback profile row is missing. llm_routing.legacy_fallback_profile_id
 is the configured fallback profile ID until the migration is applied, whether or
 not its row exists, and null afterwards.
 

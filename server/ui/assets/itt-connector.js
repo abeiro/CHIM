@@ -116,7 +116,7 @@
     window.addEventListener('beforeunload',(event) => { if (dirty || pending || uncertain) event.preventDefault(); });
     window.addEventListener('pagehide',(event) => { if (!event.persisted) disposed = true; });
 
-    // Default vision is the server's resolved route: the default profile's choice, then Settings, else off.
+    // Default vision is the server's resolved route: the legacy fallback profile's choice, then Settings, else off.
     const activeState = (assigned) => {
         const entry = assigned?.connectors?.['Default vision'];
         if (!entry) return null;
@@ -125,17 +125,17 @@
         if (entry.source === 'disabled' || !validId(entry.connector_id)) return {off:true,saved,profileOff:validId(value),value};
         return {id:entry.connector_id,missing:entry.missing === true,fromProfile:entry.source === 'default_profile',saved};
     };
-    // Donor .summary-note, worded for records that Settings or the default profile choose between.
+    // Donor .summary-note, worded for records that Settings or the legacy fallback profile choose between.
     const renderSummary = (active,activeLabel,failed) => {
         const lead = 'This page edits ITT connectors: the vision-capable backends CHIM uses for screenshots and image analysis. '
-            + 'Settings or the default profile chooses the one default vision uses; Save never changes that choice.';
+            + 'Settings or the legacy fallback profile chooses the one default vision uses; Save never changes that choice.';
         let state;
         if (!active) state = 'The connector in use could not be read.';
-        else if (active.profileOff) state = `<strong>Default vision: Off</strong>. The default profile chooses no vision connector, so the connector chosen in Settings is not used.`;
+        else if (active.profileOff) state = `<strong>Default vision: Off</strong>. The legacy fallback profile chooses no vision connector, so the connector chosen in Settings is not used.`;
         else if (active.off) state = active.saved ? '<strong>Default vision: Off</strong> (saved in Settings). These connectors stay configured.'
             : '<strong>Default vision: Off</strong> (default). Nothing has been chosen in Settings yet.';
         else if (active.missing) state = `<strong>Default vision: missing connector</strong>. That record no longer exists; choose another in Settings.`;
-        else state = `<strong>Default vision: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen ${active.fromProfile ? 'on the default profile' : 'in Settings'}.`
+        else state = `<strong>Default vision: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen ${active.fromProfile ? 'on the legacy fallback profile' : 'in Settings'}.`
             + (failed ? ' It could not be opened; select it below or reload.' : '');
         summaryBox.innerHTML = `${escape(lead)}<br>${state} <a href="${escape(settingsUrl)}">Choose in Settings</a> · <a href="${escape(url({tab:'profiles'}))}">Profiles</a>`;
     };

@@ -22,13 +22,13 @@ final class NpcVision
     /**
      * Returns the vision connector for a profile (null for an NPC without one), and which rule chose it.
      *
-     * The profile chooses first. Without one, the default profile's connector
+     * The profile chooses first. Without one, the legacy fallback profile's connector
      * is used until the settings migration is applied, then
      * ConfigManager::VISION_CONNECTOR_ID. While NpcDialogueModel::globalOnly()
      * is true, only that Global row is used and a profile column is not an
      * override. When none is chosen vision is disabled (connector_id null).
-     * $defaultProfileId replaces default_profile_id on every route except the
-     * fresh marker.
+     * $defaultProfileId replaces the recorded legacy fallback profile on every
+     * route except the fresh marker.
      *
      * @return array{connector_id: int|null, source: string, profile_id: int|null}
      */
