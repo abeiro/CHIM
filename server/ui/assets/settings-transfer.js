@@ -216,14 +216,16 @@ window.ChimSettingsTransfer = (() => {
             else toolbar.append(button);
             return button;
         };
-        const savedProfile = async () => {
+        // A clone keeps the stored prompt (null stays null) and the Diary Connector; an export file holds neither.
+        const savedProfile = async (cloning = false) => {
             const id = record.id;
             if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) throw new Error('Invalid selected profile. Reload Profiles before transferring.');
             const fresh = (await api('/profile/' + id)).item;
             if (!Number.isSafeInteger(fresh?.id) || fresh.id !== id) throw new Error('Invalid profile response. Reload Profiles before transferring.');
             const settings = (await api('/profile/' + id + '/settings')).settings;
             return {
-                label: fresh.label || '', prompt: fresh.prompt || '',
+                label: fresh.label || '', prompt: cloning ? fresh.prompt ?? null : fresh.prompt || '',
+                ...(cloning ? {diary_connector_id: fresh.diary_connector_id ?? null} : {}),
                 connectors: Object.fromEntries(Object.keys(connectors).map((key) => [key, fresh[key]])),
                 settings: Object.fromEntries(settings.filter((entry) => entry.override?.present && entry.override.valid && !retiredKeys.has(entry.key))
                     .map((entry) => [entry.key, entry.override.value])),
@@ -350,7 +352,7 @@ window.ChimSettingsTransfer = (() => {
             const name = document.createElement('input');
             name.required = true;
             name.maxLength = 200;
-            name.value = cloning ? source.label + ' Copy' : source.label;
+            name.value = cloning && !source.label.endsWith(' (copy)') ? source.label + ' (copy)' : source.label;
             label('Name', name);
             for (const [key, [title, entity]] of Object.entries(connectors)) {
                 const value = source.connectors[key];
@@ -397,7 +399,8 @@ window.ChimSettingsTransfer = (() => {
                 try {
                     const values = Object.fromEntries(Object.keys(connectors).map((key) => [key, null]));
                     for (const {key, select} of fields) values[key] = select.value === 'inherit' ? null : Number(select.value);
-                    const submitted = {label: name.value, prompt: source.prompt, ...values};
+                    const submitted = {label: name.value, prompt: source.prompt, ...values,
+                        ...(Object.hasOwn(source, 'diary_connector_id') ? {diary_connector_id: source.diary_connector_id} : {})};
                     const created = await api('/profile', {...submitted, metadata: {settings: source.settings}}, 'POST');
                     if (retired || !isCurrent()) return;
                     // Native PHP serializes an empty settings map as an empty JSON array.
@@ -435,7 +438,7 @@ window.ChimSettingsTransfer = (() => {
             pickFile(status, async (text) => { await open(decode(text,page,definitions)); });
         });
         // Profile actions keep Export, Import, Clone.
-        if (record) { const cloneButton = addButton('Clone', async () => { await open(await savedProfile(), true, cloneButton); }); }
+        if (record) { const cloneButton = addButton('Clone', async () => { await open(await savedProfile(true), true, cloneButton); }); }
     }
 
     // The Player file's character text, as the Player page's Character card saves it for one playthrough.

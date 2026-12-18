@@ -2,7 +2,7 @@
   "id": "watcher",
   "name": "Test watcher",
   "version": "1.0.0",
-  "api": "^2.0",
+  "api": "^1.0",
   "entry": "ExtFixtures\\Watcher\\WatcherPlugin",
   "autoload": {
     "psr-4": {

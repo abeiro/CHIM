@@ -35,7 +35,7 @@ final class EventTypeDefinition
     public const MAX_LIFETIME_HOURS = TimeSkipEventNormalizer::MAX_HOURS;
     // The field every plugin event carries: the line the prompt shows.
     public const TEXT_FIELD = 'text';
-    // API 2.1: the longest "text_template" of a plugin type, in characters, and the name every template may use.
+    // The longest "text_template" of a plugin type, in characters, and the name every template may use.
     public const MAX_TEMPLATE_LENGTH = 500;
     public const TEMPLATE_PLAYER = 'player';
 

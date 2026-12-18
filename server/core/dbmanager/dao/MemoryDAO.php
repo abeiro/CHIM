@@ -369,7 +369,7 @@ final class MemoryDAO
     }
 
     /**
-     * Returns the stored memories of some batches of one source, oldest first, for the memory.recorded hook (API 2.1).
+     * Returns the stored memories of some batches of one source, oldest first, for the memory.recorded hook.
      *
      * The marker row of a window without dialogue is left out. Texts are cut to $maxCharacters.
      *

@@ -71,16 +71,13 @@ $outcome = Playthrough::withActivePlaythrough($frame->playthroughId, static func
             $names[] = $npcs[$rid]['name'];
         }
     }
-    $config = require __DIR__ . '/../../../config/config.inc.php';
-    $defaultProfileId = (int) ($config['default_profile_id'] ?? 1);
-
     if ($frame->subjectKind === VisionDescription::KIND_NPC) {
         // An NPC is only described from a frame the game says it is in.
         $subject = in_array($frame->subjectRid, $frame->visibleRids, true) ? ($npcs[$frame->subjectRid] ?? null) : null;
         if ($subject === null) {
             return null;
         }
-        $connectorId = NpcVision::connectorFor($subject['profile'], $defaultProfileId)['connector_id'];
+        $connectorId = NpcVision::connectorFor($subject['profile'])['connector_id'];
 
         return ['id' => $subject['id'], 'name' => $subject['name'], 'names' => $names, 'connector' => $connectorId === null ? null : IttConnector::findById($connectorId)];
     }
@@ -92,7 +89,7 @@ $outcome = Playthrough::withActivePlaythrough($frame->playthroughId, static func
         return null;
     }
     // A place has no profile of its own, so the default vision connector describes it.
-    $connectorId = NpcVision::connectorFor(null, $defaultProfileId)['connector_id'];
+    $connectorId = NpcVision::connectorFor(null)['connector_id'];
 
     return ['id' => $place['location_id'], 'name' => $place['name'], 'names' => $names, 'connector' => $connectorId === null ? null : IttConnector::findById($connectorId)];
 });

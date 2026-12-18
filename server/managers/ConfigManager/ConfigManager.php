@@ -4538,11 +4538,18 @@ final class ConfigManager
      * values it keeps. Locked, it is locked as getLocked() locks a setting
      * (the key's advisory lock shared, then the row FOR SHARE), so an apply
      * or rollback waits for the caller's transaction. $configured replaces
-     * default_profile_id, as a worker's injected profile does.
+     * default_profile_id, as a worker's injected profile does. A configured
+     * profile that is not stored (a fresh install has none) is none too, so
+     * such NPCs inherit the NPC defaults and Global.
      */
     public static function settingsFallbackProfileId(bool $locked = false, ?int $configured = null): ?int
     {
-        return ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked) ? null : ($configured ?? self::defaultProfileId());
+        if (ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked)) {
+            return null;
+        }
+        $profileId = $configured ?? self::defaultProfileId();
+
+        return Profile::exists($profileId) ? $profileId : null;
     }
 
     /**

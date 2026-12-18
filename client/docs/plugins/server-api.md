@@ -1,6 +1,6 @@
 # Server API
 
-The PHP API of a plugin's server half, plugin API 2.0. Classes live in
+The PHP API of a plugin's server half, plugin API 1.0. Classes live in
 `Chim\Managers\PluginManager\Api`. For autocomplete, add a chim checkout (or
 `\\wsl$\DwemerAI4Skyrim3\opt\chim`) to your editor's include path.
 
@@ -103,13 +103,13 @@ final class MyModPlugin implements PluginInterface {
 | `save.created`, `save.loaded` | event | `SaveEvent` | A save was made or loaded. Rewind your own tables on `save.loaded`. |
 | `playthrough.started` | deferred | `PlaythroughStartedEvent` | A new playthrough began |
 | `playthrough.copied`, `playthrough.deleted` | deferred | `PlaythroughCopiedEvent`, `PlaythroughDeletedEvent` | A playthrough copy was stored or restored, or a playthrough was deleted |
-| `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory, copied entries or an NPC script's `remember` (source `script`). Texts are cut to 1,000 characters. (2.1) |
-| `diary.published` | deferred | `DiaryPublishedEvent` | A diary entry was written: `requested`, `wait` or the `player`'s own (2.1) |
-| `relationship.settled` | deferred | `RelationshipSettledEvent` | The game applied a learned change to how an NPC sees someone, with `before`, `after`, the pair, its `source` and the save's checkpoint tokens (2.1) |
-| `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan or script ended (`kind` `plan` or `script`): `completed`, `failed`, `cancelled` or `rewound`, with its `reason` (2.1) |
-| `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. Private narrator speech never reaches it. (2.1) |
-| `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. (2.1) |
-| `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. (2.1) |
+| `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory, copied entries or an NPC script's `remember` (source `script`). Texts are cut to 1,000 characters. |
+| `diary.published` | deferred | `DiaryPublishedEvent` | A diary entry was written: `requested`, `wait` or the `player`'s own |
+| `relationship.settled` | deferred | `RelationshipSettledEvent` | The game applied a learned change to how an NPC sees someone, with `before`, `after`, the pair, its `source` and the save's checkpoint tokens |
+| `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan or script ended (`kind` `plan` or `script`): `completed`, `failed`, `cancelled` or `rewound`, with its `reason` |
+| `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. Private narrator speech never reaches it. |
+| `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
+| `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. |
 
 The plugin's game half can hear memory, diary, relationship and plan happenings too, through the
 manifest's [`game_events`](layout.md#game_events).
@@ -254,7 +254,7 @@ Speakers are character ids or `GameService::NARRATOR`.
 | `director($instruction, $characterIds)` | A scene among 1 to 6 NPCs; returns its id, or null when Director Mode is off |
 | `interrupt($target = 'all')` | Stops speech now: `all`, the narrator or one NPC |
 | `giveLetter($from, GameService::PLAYER, $title, $body, ['delivery' => 'hand'])` | A readable letter; `$from` is an NPC or `GameService::COURIER` |
-| `sendModEvent($name, $json, $num)` | Mod event `CHIM_Plugin_<snake id>_<name>`; `$json` at most 4 KiB |
+| `sendModEvent($name, $json, $num, ['delay_seconds' => n])` | Mod event `CHIM_Plugin_<snake id>_<name>` to Papyrus and C++ listeners; `$json` (at most 4 KiB) becomes `strArg` and `$num` `numArg` |
 | `runAction(...)` | [Above](#actions) |
 | `beginOverride(...)`, `endOverride($scopeId)` | [Below](#overrides) |
 
@@ -341,7 +341,7 @@ one transaction.
 | `core()->addPrivateThought($id, $text)` | A thought the NPC sees in its own prompt |
 | `core()->memories()->add($id, $text, $gamets)` | A long-term memory your plugin owns. NPCs recall it only while your plugin is enabled. |
 | `core()->memories()->list($id, $options)` | Memories the NPC can recall now; options `limit`, `offset`, `fromGamets`, `toGamets`, `onlyMine`, `withEmbedding` |
-| `core()->memories()->remove($memoryId)` | Deletes a memory your plugin added (the `id` from `list()`); false for any other memory (2.1) |
+| `core()->memories()->remove($memoryId)` | Deletes a memory your plugin added (the `id` from `list()`); false for any other memory |
 | `core()->relationship()->adjust($id, $otherId, $delta, $reason)` | Moves affinity by −20 to 20. Toward the player it applies after the next spoken reply. |
 | `core()->relationship()->setType($id, $otherId, $type, $reason)` | Sets the relationship type; toward the player only `neutral`, `grateful` or `suspicious` |
 
@@ -393,10 +393,9 @@ are sent as they are.
 `$registrar->route('GET', 'notes/{id}', $handler)` answers `/api/v1/plugin/<id>/notes/12`. Methods:
 `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. The handler gets a `PluginRoute` (`method`, `path`,
 `parameters`, `body`, `query`, `json()`, `fromGame()`) and returns `new ApiResponse($status, $body)`.
-Routes use chim's local API, which has no authentication.
 
 Your own SKSE DLL calls its routes through CHIM's connection with `callRoute`
-([game-api.md](game-api.md#c-api)), and since plugin API 2.1 your Papyrus scripts with
+([game-api.md](game-api.md#c-api)), and your Papyrus scripts with
 `CHIM_API.CallRoute` ([game-api.md](game-api.md#plugin-routes-and-asks)). Then `fromGame()` is true and
 `$route->game` holds the load's `playthrough_id` and `session_id`.
 

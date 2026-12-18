@@ -3465,9 +3465,7 @@ window.ChimSettings = (() => {
             // Before the settings migration an NPC without a profile still reads the legacy fallback profile first.
             const legacyId = routing?.legacy_fallback_profile_id ?? null;
             const legacyNote = Number.isSafeInteger(legacyId) && legacyId > 0
-                ? `<p class="settings-note settings-compat-note" data-legacy-fallback>${routing?.profile
-                    ? `Until the settings migration is applied, NPCs without a profile use <a data-settings-destination href="${escape(uiBase)}/configuration?tab=profiles&amp;profile=${Number(legacyId)}">${cleanText(routing.profile.label) ? '“' + escape(cleanText(routing.profile.label)) + '”' : 'the default profile'}</a> first; Global applies to what it leaves unset.`
-                    : 'The profile configured as the fallback for NPCs without a profile no longer exists, so those NPCs use Global.'}</p>` : '';
+                ? `<p class="settings-note settings-compat-note" data-legacy-fallback>Until the settings migration is applied, NPCs without a profile use <a data-settings-destination href="${escape(uiBase)}/configuration?tab=profiles&amp;profile=${Number(legacyId)}">${cleanText(routing?.profile?.label) ? '“' + escape(cleanText(routing.profile.label)) + '”' : 'the legacy fallback profile'}</a> first; Global applies to what it leaves unset.</p>` : '';
             const keptNote = keptProblem === 'unread'
                 ? '<p role="alert" class="settings-compat-note" data-kept-unread>Kept NPC exceptions could not be read, so they are not shown. Reload Settings to check.</p>'
                 : keptProblem === 'invalid' ? '<p role="alert" class="settings-compat-note" data-kept-unread>The server reported an invalid protected settings record, so kept NPC exceptions are not shown.</p>' : '';
@@ -3823,7 +3821,10 @@ window.ChimSettings = (() => {
                     const empty = panel.querySelector('[data-overrides-empty]');
                     const shown = [...panel.querySelectorAll('form[data-key]')].some(form => !form.hidden);
                     empty.hidden = shown;
-                    empty.textContent = panel.querySelector('form[data-key]') ? rowWords.empty : 'No profile settings in this category.';
+                    if (panel.querySelector('form[data-key]')) empty.textContent = rowWords.empty;
+                    // Models are Global only, so a profile's Models category explains where they are set.
+                    else if (panel.dataset.category === 'global-connectors') empty.innerHTML = `Models are not set per profile. They are set in <a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=global-connectors">Global settings</a>.`;
+                    else empty.textContent = 'No profile settings in this category.';
                 }
             };
             inheritedToggle.addEventListener('click',() => { showInherited = !showInherited; syncInherited(); });
@@ -3889,24 +3890,28 @@ window.ChimSettings = (() => {
             drafts = [];
             summaryPath = selected ? `/profile/${selected}/settings` : null;
             const legacyId = data?.default_profile_id ?? null;
-            const pinnedName = legacyId ? 'Legacy fallback profile' : 'Default NPC';
+            // Only an install not yet migrated has a legacy fallback profile; elsewhere NPCs without a profile use Global.
             const coreDefaultNote = record?.id === legacyId
                 ? 'NPCs without a profile use this profile until the settings migration is applied.'
-                : 'NPCs without a profile use Global settings, and any kept NPC exception shown there.';
+                : 'NPCs without a profile use the legacy fallback profile until the settings migration is applied.';
             // The order an NPC assigned to this profile resolves a setting in.
             const overridesHint = 'Only the settings this profile changes are saved here; everything else follows <a data-settings-destination href="'
                 + escape(uiBase) + '/configuration?tab=settings">Global Settings</a>. An NPC’s own override on its NPC page still wins. Off, 0 and blank are saved differences too.';
             // Donor connector rows (core_profiles.php $connectorGroups): icon, title, description, select. Empty means inherit here.
             // Chat connectors are chosen per chat mode in Settings → Models (chat modes are Global), so a profile has no chat
             // slots; its Dialogue Fallback is not edited here and its saved value is left untouched.
+            // Installs that store dialogue.connector.global_only take the dialogue model, voice and vision from Global only.
+            const globalOnly = config?.llm_routing?.dialogue_global_only === true;
+            const globalModelsNote = `Dialogue model and voice are set in <a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=global-connectors">Global settings</a>.`;
             const connectorGroups = [
-                ['Other Connectors','Voice and image services used by this profile.',[
+                ...(globalOnly ? [] : [['Other Connectors','Voice and image services used by this profile.',[
                     ['tts_connector_id','TTS Connector','Voice synthesis connector used for spoken output.'],
-                    ['itt_connector_id','ITT Connector','Image-to-text connector used for vision.']]],
+                    ['itt_connector_id','ITT Connector','Image-to-text connector used for vision.']]]]),
                 // Diaries use only this profile's own choice: empty is None (no diary connector), never Global or a fallback.
                 // The choices are the LLM connectors the profile read lists for the Diary connector.
                 ['Diary','Diaries written through this profile.',[
-                    ['diary_connector_id','Diary Connector','Used for diaries of NPCs assigned this profile, and for Player diaries when this is the server’s default profile. None means no diary connector.',
+                    ['diary_connector_id','Diary Connector','Used for diaries of NPCs assigned this profile.'
+                        + (legacyId ? ' Also used for Player diaries while this is the legacy fallback profile.' : '') + ' None means no diary connector.',
                         {choices:'diary_connector_id',empty:'None',warning:'Changing this connector clears Auto Diary Wait consent for NPCs using this profile. You can grant it again on each NPC’s page. Player diaries may also need fresh consent.'}]]],
             ];
             const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = ''} = {}]) => {
@@ -3937,7 +3942,7 @@ window.ChimSettings = (() => {
                                 <div class="profile-core-grid">
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-label">Name</label><input type="text" id="profile-core-label" name="label" placeholder="Name" value="${escape(record.label)}"><small class="hint">Name shown when assigning this profile.</small></div>
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-slot" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Slot</label><select id="profile-core-slot" name="slot"><option value="">—</option>${[1,2,3,4].map((slot) => `<option value="${slot}"${record.slot === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></div>
-                                <div class="profile-default-card is-readonly" role="group" aria-label="${pinnedName}"><span class="profile-toggle-heading"><span>👤 ${pinnedName}</span><span class="profile-toggle-control"><span class="toggle-text">${record.id === legacyId ? 'On' : 'Off'}</span></span></span><span class="profile-toggle-description">${escape(coreDefaultNote)}</span></div>
+                                ${legacyId ? `<div class="profile-default-card is-readonly" role="group" aria-label="Legacy fallback profile"><span class="profile-toggle-heading"><span>👤 Legacy fallback profile</span><span class="profile-toggle-control"><span class="toggle-text">${record.id === legacyId ? 'On' : 'Off'}</span></span></span><span class="profile-toggle-description">${escape(coreDefaultNote)}</span></div>` : ''}
                                 </div>
                                 <div class="setting-row profile-prompt-field"><label class="setting-label" for="profile-core-prompt">Profile Prompt</label>
                                     <label class="profile-prompt-unset"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No prompt saved</label>
@@ -3945,6 +3950,7 @@ window.ChimSettings = (() => {
                                     <small class="hint" id="profile-core-prompt-source" data-prompt-source></small><p class="setting-status" id="profile-core-status" data-status role="status"></p></div>
                             </form></section>
                         <section class="connector-card profile-connectors-card" aria-labelledby="group-profile-connectors"><h2 class="connector-title" id="group-profile-connectors">Connector Selection</h2><div class="connector-subtitle">ⓘ Choose connector assignments for each role. Saved with Save All.</div>
+                            ${globalOnly ? `<p class="settings-note" data-global-models-note>${globalModelsNote}</p>` : ''}
                             <div class="connector-selection-grid">${connectorGroups.map(([title,description,fields]) => `<section class="connector-group-card"><h3 class="connector-group-title">${title}</h3><div class="connector-group-subtitle">${description}</div><div class="connector-group-fields">${fields.map(connectorCard).join('')}</div></section>`).join('')}</div>
                             <h3 class="provider-subsection-title">Stored inactive connectors</h3><p class="settings-note">This selection is stored and inactive in native dialogue.</p>${[['llm_formatter_id','Formatter Connector']].map(([field,title]) => readonlyRow(title,record[field] == null ? 'Not selected' : escape((() => { const item = (data?.choices?.diary_connector_id || []).find((choice) => Number(choice.id) === Number(record[field])); return item ? connectorTitle(item) : 'Stored connector (not listed)'; })()),` data-inactive-profile-connector="${field}"`)).join('')}
                             <h3 class="provider-subsection-title">Effective connectors</h3>${Object.entries(data.connectors).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('')}</section>
@@ -3953,7 +3959,7 @@ window.ChimSettings = (() => {
                 </div>`;
             const picker = container.querySelector('.profile-picker');
             picker.open = !record || !window.matchMedia('(max-width: 760px)').matches;
-            // The page toolbar saves this profile's drafts; profile Import, Export and Clone stay with the sidebar actions.
+            // The page toolbar saves this profile's drafts.
             toolbar.innerHTML = '';
             if (record) {
                 toolbar = container.querySelector('[data-profile-toolbar]');
@@ -3971,14 +3977,14 @@ window.ChimSettings = (() => {
                     // The profile the Default NPC follows before the settings migration.
                     const flag = saved.id === legacyId ? '<span class="pf-flag">Legacy fallback</span>' : '';
                     // The donor's connector lines in its order (TTS, then ITT; chat modes are Global); an unset one inherits.
-                    const lines = Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
+                    const lines = globalOnly ? '' : Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
                         const set = saved[field] !== null && saved[field] !== undefined;
                         const value = set ? escape((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field])) ? connectorTitle((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field]))) : 'Missing connector') : 'Inherit';
                         return `<div class="pf-line${set ? '' : ' is-inherit'}"><span class="pf-icon" aria-hidden="true">${iconFor(field)}</span><span class="pf-key">${label}</span><span class="pf-val">${value}</span></div>`;
                     }).join('');
                     // The protected record is not a named profile, so it is not listed; its prompt and exceptions are in Settings.
                     if (saved.id === defaultsId) return '';
-                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div>${flag ? `<div class="pf-badges"><div class="pf-badges-row">${flag}</div></div>` : ''}</div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}<div class="pf-lines">${lines}</div></a>`;
+                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div>${flag ? `<div class="pf-badges"><div class="pf-badges-row">${flag}</div></div>` : ''}</div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
                 }).join('') || '<p>No profiles.</p>';
                 pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : 'No matching profiles.')
                     + (selected && !profiles.items.some(item=>item.id===selected) ? ' Editing ' + (record ? '“' + profileTitle(record) + '”' : 'a profile') + ' from another list page.' : '');
@@ -4111,7 +4117,7 @@ window.ChimSettings = (() => {
                 const dialog = document.createElement('dialog');
                 dialog.className = 'chim-settings transfer-dialog';
                 dialog.setAttribute('aria-labelledby', 'chim-delete-title');
-                dialog.innerHTML = '<form><h2 id="chim-delete-title">Delete profile</h2><p data-question></p><p>Deletion cannot be undone. Profiles assigned to NPCs or rules, and the default profile, cannot be deleted.</p><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-danger">Delete profile</button></div></form>';
+                dialog.innerHTML = '<form><h2 id="chim-delete-title">Delete profile</h2><p data-question></p><p>Deletion cannot be undone. A profile assigned to NPCs or rules cannot be deleted, nor the legacy fallback profile before the settings migration.</p><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-danger">Delete profile</button></div></form>';
                 const savedName = container.querySelector('.profile-editor-toolbar-name').textContent;
                 dialog.querySelector('[data-question]').textContent = `Permanently delete “${savedName}”?${drafts.some((draft) => draft.changed()) ? ' Unsaved edits to this profile will be discarded only if deletion succeeds.' : ''}`;
                 const controls = [...container.querySelectorAll('input,select,textarea,button')].map((control) => [control,control.disabled]);

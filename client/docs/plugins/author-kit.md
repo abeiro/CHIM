@@ -125,7 +125,7 @@ While enabled, Server Plugins shows the draft as **Assistant draft**. A file wri
 draft that checks out is used at once. Sync and scan leave it alone, so install the exported zip in
 your mod manager and delete the draft to switch to the mod's copy.
 
-### NPC scripts and triggers
+### NPC scripts and triggers (automations)
 
 Build and test an NPC script with the assistant first: it saves the script (`npc_script save`) and
 adds its triggers (`npc_trigger add`) in your save. Then ask "turn my tavern brawl and its trigger
@@ -235,4 +235,5 @@ The browser caches the list and the latest tags for 6 hours.
 1. Raise `version` in `plugin.json`, matching the tag.
 2. Add a migration for every schema change, with a `.down.sql` if downgrades should work.
 3. Run `build.ps1 -Zip <id>-<version>.zip`.
-4. Publish the release, and say on your mod page that it needs CHIM 4 with plugin API 2.
+4. Publish the release, and say on your mod page that it needs CHIM 4 with plugin API 1.x (the minor
+   in your `api` range) and game API level N if you set `requires.game_api_level`.

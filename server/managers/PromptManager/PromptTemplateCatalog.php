@@ -9,7 +9,7 @@
  * history or other game data is filled in. Two templates accept a server-wide addition
  * (see PromptTemplateOverrides); the shipped text itself is never changed.
  *
- * The prompt fragments of enabled plugins (PluginPromptFragments, API 2.1) are listed under Plugins with IDs that
+ * The prompt fragments of enabled plugins (PluginPromptFragments) are listed under Plugins with IDs that
  * start with "plugin_"; their text comes from the plugin's own files and they leave the list with the plugin.
  */
 declare(strict_types=1);

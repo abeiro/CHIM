@@ -1,0 +1,5 @@
+{"scripts": [
+  {"name": "welcome", "description": "A villager greets the player at the edge of Riverwood.",
+   "params": [{"name": "who", "type": "actor", "default": "Gerdur"}],
+   "program": [{"type": "say", "actor": {"param": "who"}, "text": "Welcome to Riverwood. Mind the wolves on the road."}]}
+]}

@@ -171,7 +171,7 @@ namespace chim {
             return accepted();
         }
 
-        // plugin.core_event {event, str_arg, num_arg, plugin_ids, sender}: one of chim's own happenings (game API level 3) for
+        // plugin.core_event {event, str_arg, num_arg, plugin_ids, sender}: one of chim's own happenings for
         // the plugins that list it in "game_events". The fixed mod event goes to Papyrus once, from the NPC when it is
         // loaded, and to the C++ listeners of each named plugin as a MOD_EVENT push with the full event name.
         RpcOutcome coreEvent(const nlohmann::json& argParams, const PluginRpc::Push& argPush) {

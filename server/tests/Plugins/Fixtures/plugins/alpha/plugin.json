@@ -2,7 +2,7 @@
   "id": "alpha",
   "name": "Test alpha",
   "version": "1.0.0",
-  "api": "^2.0",
+  "api": "^1.0",
   "php": ">=8.3",
   "entry": "ExtFixtures\\Alpha\\AlphaPlugin",
   "autoload": {

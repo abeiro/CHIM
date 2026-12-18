@@ -177,7 +177,7 @@ final class PluginEventTypesTest extends TestCase
     }
 
     /**
-     * A text_template (API 2.1) makes text optional and writes the line; an unknown placeholder refuses the manifest.
+     * A text_template makes text optional and writes the line; an unknown placeholder refuses the manifest.
      */
     public function testTextTemplateWritesTheLineAndRefusesUnknownPlaceholders(): void
     {

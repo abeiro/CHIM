@@ -15,12 +15,12 @@ describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
 | `PluginManager` | Lifecycle: `scan()`, `enable()`, `disable()`, `upgrade()`, `uninstall()`, `changeSettings()`, `describe()`, failure counting (`record()`), `rebuildRegistry()`, and for sync `installCopy()`, `markAbsent()` and `resume()`. Used by `bin/plugins.php` and `/api/v1/plugins`. |
 | `PluginRegistry` | The compiled `cache/plugins.php`: enabled plugins in load order with their hooks, autoload folders and settings, a `generation` the worker supervisor watches, and every known plugin's version, wire state and source for health. |
 | `PluginSync`, `PluginSyncException` | Installing from the game mod: the sync answer, the file list and chunked file uploads into the plugin store, and the install request (`api/v1/plugins-sync.php`). |
-| `PluginDrafts` | API 2.1: content-only drafts the assistant builds through `/api/v1/plugins/drafts` in the store's `drafts/` folder: create, write `plugin.json` and `assets/*.json|*.md`, check with `ManifestReader`, link in place as source `studio`, export a mod zip, delete; copy the assistant's saved NPC scripts and triggers in (`fromLibrary`) and its scripts back out (`toLibrary`). |
+| `PluginDrafts` | Content-only drafts the assistant builds through `/api/v1/plugins/drafts` in the store's `drafts/` folder: create, write `plugin.json` and `assets/*.json|*.md`, check with `ManifestReader`, link in place as source `studio`, export a mod zip, delete; copy the assistant's saved NPC scripts and triggers in (`fromLibrary`) and its scripts back out (`toLibrary`). |
 | `PluginStatus` | Maps a row to the state, code and reason the game reads. |
 | `PluginHost` | Called by core code: `filter($hook, $value)`, `notify($hook, $event)` and `defer($hook, $event)`; `deliver()` for the `plugin-events` worker; `worker()` for plugin workers. |
 | `PluginEventQueue`, `DatabaseEventQueue` | Where `defer()` stores deferred events: `core_plugin_events`, through the `PluginEvent` system entity. |
 | `GuardedWorker` | Wraps a plugin's worker so its exceptions count as plugin failures. |
-| `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL or a plugin EntityManager on its `plugin_` tables. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
+| `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL on its `plugin_<snake>_*` tables. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
 | `PluginMigrator` | Checks and runs a plugin's `migrations/*.sql` (recorded in `core_plugin_migrations`) and undoes them on a full uninstall. |
 | `PluginLoader` | Registers a plugin's PSR-4 autoloader and creates its entry class. |
 | `PluginWebFolder` | API 1.9: serves a plugin's `web` folder at `/ui/plugin/<id>/web/` for `ui/public/index.php`: keeps each path inside the folder, sends static files and runs PHP files with `Api\PluginWebRequest` and the context `PluginHost::contextOf()` returns. |
@@ -101,9 +101,12 @@ API or PHP version), `missing` (folder removed). Only `disabled` and
 `auto_disabled` can be enabled. A user's `disable` also sets
 `user_disabled`; `enable` clears it. A plugin cannot be enabled before the
 plugins it requires, nor disabled while an enabled plugin requires it.
+These row states are server-internal. Authors see the states and reasons the
+game reads, in [`sync.md`](../../../client/docs/plugins/sync.md#states-and-reasons).
 
 ## NPC data and tables
 
 Plugin data on NPCs lives only in `core_npc.plugins_data`, one key per
 plugin id. Save points copy the whole NPC row, so this column follows
-saves and loads without plugin code. Plugin tables are named `plugin_<id>_*`.
+saves and loads without plugin code. Plugin tables are named `plugin_<snake>_*`, where `<snake>` is the id with
+hyphens as underscores.

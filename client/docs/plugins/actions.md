@@ -21,7 +21,7 @@ Data/
   "id": "my-mod",
   "name": "My Mod",
   "version": "1.0.0",
-  "api": "^2.0",
+  "api": "^1.0",
   "content": {"actions": "assets/actions.json"}
 }
 ```
@@ -62,15 +62,15 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `summary` | no | The one line the model sees in its action list (also shown in the Actions tab), so write what the NPC does and when, such as "Agree to join the player as a follower when they ask". At most 240 characters. The default is taken from `description`. |
 | `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{npc}` `{player}` `{target}` `{item}` `{result}`. |
 | `category` | no | `movement`, `companion`, `combat`, `trade`, `items`, `social`, `services`, `crime`, `books_music`, `narrator` or `custom` (default). |
-| `available_to` | no | `["npc"]`, `["follower"]` or both (default). |
+| `available_to` | no | `["npc"]`, `["follower"]` or both (default). The same as `rules.available_to`; when both are set, the rule wins. |
 | `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. The decision model fills `target` with the name of a living NPC nearby. |
 | `item_options` | no | Up to 24 texts the decision model may choose for `item`, such as `["Archer", "Mercenary"]`. Without it the model can only choose the action without an item. |
-| `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. |
+| `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. PHP actions in `plugin.json` use `prisma_action` for the same thing; the values differ on purpose. |
 | `rules` | no | When the action is offered (below). |
 | `enabled` | no | `false` ships the action switched off. Default `true`. |
 | `settings` | no | Values the player can change (below). |
 | `replaces` | no | Up to 8 built-in action names this action stands in for, such as `["make_follower"]` (below). |
-| `on_rechat` | no | `true` also offers the action on Rechat follow-ups (below). Default `false`. Plugin API 2.1. |
+| `on_rechat` | no | `true` also offers the action on Rechat follow-ups (below). Default `false`. |
 
 Any other key refuses the file. A refused file shows on Server Plugins with every problem listed.
 
@@ -80,7 +80,7 @@ Rules only hide an action. All fields are optional:
 
 | Field | Values |
 | --- | --- |
-| `available_to` | `["npc"]` or `["follower"]` |
+| `available_to` | `["npc"]` or `["follower"]`. Wins over the action's own `available_to` key. |
 | `require_state` / `forbid_state` | Any of `in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking` (the answering NPC) |
 | `require_actor_state` / `forbid_actor_state` | Up to 8 plugin state keys `<plugin id>.<name>` set on the answering NPC with `CHIM_API.SetActorState` |
 | `require_faction` / `forbid_faction` | Up to 16 factions the answering NPC is in right now, as `<game file>:<form id>`, such as `Skyrim.esm:0005C84E` (CurrentFollowerFaction) |
@@ -123,7 +123,7 @@ CHIM_API.ClearActorState(npc, "my-mod.follower")
 
 The text also appears in nearby NPCs' prompts. With a lifetime of 1 to 3600 seconds a state ends then,
 or on a game load. With a lifetime of `0` it stays until you clear it, for the whole playthrough, also
-across game loads (game API level 1):
+across game loads:
 
 ```papyrus
 CHIM_API.SetActorState(npc, "my-mod.follower", "Follows the player with My Mod.", 0)
@@ -131,7 +131,7 @@ CHIM_API.SetActorState(npc, "my-mod.follower", "Follows the player with My Mod."
 
 A kept state does not know about save files: after loading an older save it may describe something that
 is no longer true. Clear it and publish it again on every load with a load script (below);
-`CHIM_API.ClearActorStateForAll(key)` removes a key from every actor at once (game API level 2).
+`CHIM_API.ClearActorStateForAll(key)` removes a key from every actor at once.
 
 ### Player state
 
@@ -145,7 +145,7 @@ them with `require_player_state` / `forbid_player_state`:
 ### A script that runs on every game load
 
 Name a Papyrus script in `plugin.json` and CHIM calls its global `OnChimGameLoaded()` once after each
-game load (and a new game), when your plugin is enabled (game API level 1):
+game load (and a new game), when your plugin is enabled:
 
 ```json
 {"id": "my-mod", "load_script": "MyModChim", "content": {"actions": "assets/actions.json"}}
@@ -208,7 +208,7 @@ EndFunction
 
 - `argsJson` holds the `params` the model filled in and the current `settings`, at most 4 KiB. Read it
   with `CHIM_API.GetArgString(argsJson, "target")` and `GetSettingInt`, `GetSettingFloat`,
-  `GetSettingBool` and `GetSettingString(argsJson, name, default)` (game API level 1).
+  `GetSettingBool` and `GetSettingString(argsJson, name, default)`.
 - `akTarget` is the loaded actor nearest the player whose name the model gave as `target`, within 4,096
   units, or `None`. The name stays in `argsJson` either way. `CHIM_API.FindNearbyActor(name, radius)`
   finds any other actor by name.

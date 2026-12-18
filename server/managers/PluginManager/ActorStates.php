@@ -17,7 +17,7 @@
  * A lifetime of 0 keeps the fact until the plugin clears it, for the whole
  * playthrough (core_plugin_actor_fact), so it is still there after a game load.
  * Reads return the session's timed facts and the playthrough's kept facts together.
- * clearForAll() removes one key from every actor at once (game API level 2), so a
+ * clearForAll() removes one key from every actor at once, so a
  * load script can drop what an older save no longer supports and publish again.
  */
 declare(strict_types=1);

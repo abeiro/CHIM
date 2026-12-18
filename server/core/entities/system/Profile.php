@@ -26,6 +26,12 @@ class Profile extends AbstractProfile
         return $profile === null || $profile->getSettingsRole() !== null ? null : self::copyOf($profile);
     }
 
+    /** Says whether an ordinary, assignable profile with this ID is stored. */
+    public static function exists(int $id): bool
+    {
+        return ProfileDAO::ordinaryExists($id);
+    }
+
     /**
      * Finds the server-owned NPC defaults profile (role ConfigManager::NPC_DEFAULTS_ROLE), or null before its migration.
      */

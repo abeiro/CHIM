@@ -1794,9 +1794,6 @@ final class EntityEditor
         $manager = new ConfigManager();
         // Null once migrated: no profile stands in for Global then. A missing configured profile stands in for nothing either.
         $defaultId = ConfigManager::settingsFallbackProfileId();
-        if ($defaultId !== null && Profile::findById($defaultId) === null) {
-            $defaultId = null;
-        }
         $npcDefaultsId = $manager->npcDefaultsProfileId();
         $isNpcDefaults = $name === self::PROFILE && $npcDefaultsId !== null && $record['id'] === $npcDefaultsId;
         $settings = [];
@@ -2141,8 +2138,8 @@ final class EntityEditor
         return [
             'background' => $routes,
             'profile' => $profile === null ? null : ['id' => $defaultId],
-            // The configured legacy fallback profile ID until the settings migration is applied, then null, whether
-            // or not that profile row exists: profile alone is null in both cases.
+            // The configured legacy fallback profile ID until the settings migration is applied, then null; null too
+            // when that profile row does not exist, as on a fresh install.
             'legacy_fallback_profile_id' => $defaultId,
             'conversation' => $this->conversationConnectors(null),
             'memory' => $memory,
@@ -2691,8 +2688,8 @@ final class EntityEditor
                 if ($row['settings_role'] !== null) {
                     throw EditError::conflict('The NPC defaults profile cannot be deleted.');
                 }
-                if ($id === ConfigManager::defaultProfileId()) {
-                    throw EditError::conflict('The default profile cannot be deleted.');
+                if ($id === ConfigManager::settingsFallbackProfileId()) {
+                    throw EditError::conflict('The legacy fallback profile cannot be deleted until the settings migration is applied.');
                 }
                 if ($connection->fetchOne('SELECT 1 FROM core_npc WHERE profile_id = ? LIMIT 1', [$id]) !== false
                     || $connection->fetchOne('SELECT id FROM core_npc_profile_rule WHERE profile_id = ? LIMIT 1', [$id]) !== false) {

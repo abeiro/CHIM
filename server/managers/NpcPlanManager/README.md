@@ -134,7 +134,7 @@ The game logs `npc_plan_step_applied`, `npc_plan_walk_ordered`, `npc_plan_walk_o
 An NPC script is an open program the assistant writes: any Papyrus function, console lines and the plan steps above,
 with variables, if/else, loops, waiting for a condition and several NPCs acting in parallel. For example: two NPCs walk
 up to each other, start a brawl and stop when one is nearly beaten; a summoned guard walks to the player, speaks and
-vanishes; an NPC dances until the player walks up. The language, its limits and examples are in `script-help.md`,
+vanishes; an NPC dances until the player walks up. The language, its limits and examples are in [`script-help.md`](script-help.md),
 which the assistant reads through `npc_script help`.
 
 ### Assistant tools
@@ -299,8 +299,9 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
 
 ### Plugin scripts and triggers
 
-A plugin can ship saved scripts and triggers in its `content.scripts` and `content.triggers` files (plugin API 2.1,
-`PluginManager/PluginScripts.php`; format in `client/docs/plugins/layout.md`). The manifest reader checks them with
+A plugin can ship saved scripts and triggers in its `content.scripts` and `content.triggers` files
+(`PluginManager/PluginScripts.php`; format in
+[`client/docs/plugins/layout.md`](../../../client/docs/plugins/layout.md#content)). The manifest reader checks them with
 `NpcScriptLibrary::check()` and `NpcScriptTriggers::filter()` without a database: NPC and place names are checked only
 as names there (`NpcScriptValidator` and `NpcPlanValidator` take a null connection for that), and resolved when a
 trigger is added and each time a script runs.

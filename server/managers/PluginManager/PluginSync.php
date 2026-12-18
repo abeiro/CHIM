@@ -113,7 +113,7 @@ final class PluginSync
                 $refused = null;
             }
             if ($row !== null && in_array($row->getSource(), PluginManager::LINKED_SOURCES, true)) {
-                // A folder linked in dev mode (API 1.8.2) or an assistant draft (API 2.1) runs instead of the game's copy.
+                // A folder linked in dev mode (API 1.8.2) or an assistant draft runs instead of the game's copy.
                 $status[$id] = PluginStatus::of($row);
                 continue;
             }

@@ -86,7 +86,7 @@ final readonly class RelationshipCheckpointDAO
     }
 
     /**
-     * Returns the changes recorded with one checkpoint, for the relationship.settled hook (API 2.1).
+     * Returns the changes recorded with one checkpoint, for the relationship.settled hook.
      *
      * @return list<array{source_character_id: int, target_kind: string, target_character_id: int|null, source: string,
      *     before: array{affinity: int, type: string}, after: array{affinity: int, type: string}}>

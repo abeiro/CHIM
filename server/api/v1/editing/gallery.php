@@ -245,8 +245,7 @@ function galleryAppearance(array $item, int $characterId): void
  */
 function galleryVisionConnector(?Npc $npc): ?IttConnector
 {
-    $config = require __DIR__ . '/../../../config/config.inc.php';
-    $connectorId = NpcVision::connectorFor($npc?->getProfileId(), (int) ($config['default_profile_id'] ?? 1))['connector_id'];
+    $connectorId = NpcVision::connectorFor($npc?->getProfileId())['connector_id'];
 
     return $connectorId === null ? null : IttConnector::findById($connectorId);
 }

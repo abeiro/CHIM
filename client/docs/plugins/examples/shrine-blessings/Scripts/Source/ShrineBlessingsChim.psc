@@ -21,7 +21,7 @@ EndEvent
 
 ; After each sync, logs whether the server half is running, so a broken install is easy to spot.
 Event OnChimPluginsReady(String eventName, String strArg, Float numArg, Form sender)
-    If !CHIM_API.IsPluginEnabled("shrine-blessings", "2.0.0")
+    If !CHIM_API.IsPluginEnabled("shrine-blessings", "1.0.0")
         Debug.Trace("[ShrineBlessings] server plugin not enabled, status " + CHIM_API.GetPluginStatus("shrine-blessings"))
     EndIf
 EndEvent
