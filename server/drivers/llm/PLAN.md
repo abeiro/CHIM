@@ -546,7 +546,8 @@ OpenRouter-specific options:
   `enabled: false` only `enabled` and `exclude` are sent. `reasoning_model = 1`
   adds `exclude: true` when `metadata.reasoning` does not set `exclude`. Any
   other key or value is a configuration error when the driver is created. The
-  connector editor's "Reasoning (OpenRouter)" box writes this object;
+  connector editor's collapsed "Reasoning (OpenRouter)" section, shown only
+  for the OpenRouter service, writes this object;
 - `safety_settings` with `BLOCK_NONE` for Google/Gemini models when
   `metadata.block_none` is `true`;
 - `usage: {include: true}`;
