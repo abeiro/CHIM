@@ -162,16 +162,8 @@ namespace chim {
         std::string playerSession;
         std::string playerId;
 
-        struct Approach {
-            std::uint32_t handle = 0;
-            Clock::time_point arrived{};
-            Clock::time_point seen{};
-            bool outside = false;
-        };
         struct PollState {
             Clock::time_point nextSample{};
-            std::map<RE::FormID, Approach> approaches;
-            std::string approachId;
             std::array<ConversationRegistry::Conversation, 2> background;
             std::map<RE::FormID, Clock::time_point> stationary;
             Clock::time_point nextStart{};
@@ -457,95 +449,6 @@ namespace chim {
             return match;
         }
 
-        // An aimed newcomer joins the existing player group even if they were talking to someone else.
-        bool joinAddressed(GroupMember argMember, const LoadSession& argSession) {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            const auto actor = argMember.handle.get();
-            if (!player || !canAnswer(actor.get()) || !groupMemberCurrent(argMember, argSession) ||
-                !liveConversation(argSession, *player)) {
-                return false;
-            }
-            static_cast<void>(currentGroup(argSession, *player));
-            auto& current = playerConversation;
-            std::vector<GroupMember> cast;
-            std::string id;
-            ConversationRegistry::Conversation* background = nullptr;
-            for (auto& group : sampling.background) {
-                const auto match = std::ranges::find(group.group, argMember.rid, &GroupMember::rid);
-                if (group.sessionId != argSession.sessionId || group.localEpoch != argSession.localEpoch ||
-                    group.connection != ServerSocket::get().connectionEpoch() || match == group.group.end() ||
-                    match->registration != argMember.registration || match->handle != argMember.handle) {
-                    continue;
-                }
-                background = &group;
-                if (argMember.aimedRange == 0.0f) {
-                    id = group.id;
-                }
-                break;
-            }
-            if (!id.empty()) {
-                // A new player scope must also close an outstanding plain reply from the previous one.
-                if (!current.id.empty() && current.id != id) {
-                    nlohmann::json cancel = {{"type", "dialogue.cancel"}, {"playthrough_id", argSession.playthroughId},
-                        {"session_id", argSession.sessionId}, {"conversation_id", current.id}, {"reason", "player_cancel"},
-                        {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
-                    ApiClient::get().post(DialogueRequests::CANCEL_PATH, std::move(cancel), {}, argSession.localEpoch);
-                }
-                current.id = id;
-                current.group.clear();
-                current.excluded.clear();
-                current.voiceFocus = {};
-                current.focusId = 0;
-                current.addressed = 0;
-            } else if (DirectorSceneRequest::reservedForScene(argMember.rid)) {
-                return false;
-            }
-            auto& members = current.group;
-            if (std::ranges::find(members, argMember.rid, &GroupMember::rid) != members.end()) {
-                return true;
-            }
-            if (members.size() >= memberLimit()) {
-                tellPlayer("This group is full. Remove a member before adding another.");
-                return false;
-            }
-            const auto add = [&](GroupMember member) {
-                current.excluded.erase(member.formId);
-                member.joined = ++groupJoins;
-                member.automatic = true;
-                spdlog::info("multichat_join rid={} joined={} reason=address conversation_id={}", member.rid, member.joined, current.id);
-                members.push_back(std::move(member));
-            };
-            static_cast<void>(conversationFor(argSession, *player));
-            add(argMember);
-            if (background) {
-                // End only the addressed exchange after the join succeeds. An aimed newcomer
-                // leaves the other speakers behind and keeps the player's conversation ID.
-                const auto channel = static_cast<std::size_t>(background - sampling.background.data()) + 1;
-                ConversationRegistry::maintainBackground(*background, channel, false);
-                if (argMember.aimedRange == 0.0f) {
-                    cast = std::move(background->group);
-                }
-                *background = {};
-                sampling.nextStart = Clock::now() + std::chrono::seconds(ServerHandshake::get().conversations().delay);
-            }
-            for (const auto& saved : cast) {
-                if (saved.formId == argMember.formId) {
-                    continue;
-                }
-                auto member = groupCandidate(RE::TESForm::LookupByID<RE::Actor>(saved.formId), argSession);
-                if (member && member->handle == saved.handle && member->registration == saved.registration && member->characterId == saved.characterId &&
-                    member->rid == saved.rid) {
-                    if (members.size() == memberLimit()) {
-                        tellPlayer("The group is full. Some speakers could not join.");
-                        break;
-                    }
-                    add(std::move(*member));
-                }
-            }
-            groupSelected = true;
-            return true;
-        }
-
         // VR tries the configured device first, skipping scenery and actors outside hearing.
         RE::Actor* aimedListener(bool argVr, const std::vector<GroupMember>* group = nullptr) {
             const auto* pick = RE::CrosshairPickData::GetSingleton();
@@ -576,21 +479,11 @@ namespace chim {
             return {};
         }
 
-        // A failed join (including a full group) must never redirect the line to another member.
-        bool addressCrosshair(RE::Actor* argActor, const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
-            const auto& group = currentGroup(argSession, argPlayer);
-            const bool newcomer = !group.empty() && std::ranges::none_of(group, [&](const GroupMember& member) {
-                return member.handle.get().get() == argActor;
-            });
-            if (newcomer) {
-                const auto candidate = groupCandidate(argActor, argSession, true);
-                if (!candidate || !joinAddressed(*candidate, argSession)) {
-                    spdlog::info("dialogue_target_refused listener={:08X} reason=crosshair joined_group=false", argActor->GetFormID());
-                    return false;
-                }
-            }
-            spdlog::info("dialogue_target listener={:08X} reason=crosshair joined_group={}", argActor->GetFormID(), newcomer);
-            return true;
+        // A line to an NPC the player aims at or picked (routing reason "crosshair" or "chosen") is for that NPC alone. It
+        // never joins or extends the player's group, carries no group roster and opens no Rechat. See
+        // docs/design/group-conversations.md, "Who answers".
+        bool targetedReason(std::string_view argReason) {
+            return argReason == "crosshair" || argReason == "chosen";
         }
 
         // Opening the chat only previews the target. Commit the address when the player sends a line.
@@ -724,7 +617,7 @@ namespace chim {
             return;
         }
         auto& player = playerConversation;
-        auto& [nextSample, approaches, approachId, background, stationary, nextStart, epoch, previousCount] = sampling;
+        auto& [nextSample, background, stationary, nextStart, epoch, previousCount] = sampling;
         const auto now = Clock::now();
         if (now < nextSample) {
             return;
@@ -809,17 +702,9 @@ namespace chim {
                 player.reservedUntil = now + std::chrono::seconds(90);
             }
         }
-        // Observe a crossing into the smaller entry radius and a continuous stay. Already-near bystanders
-        // and a player walking past a stationary NPC cannot establish an approach.
-        if (approachId != player.id) {
-            approaches.clear();
-            approachId = player.id;
-        }
-        const auto enter = std::min(350.0f, groupRange() * 0.55f);
-        const bool recruiting = !player.group.empty() && player.reservedUntil > now && player.group.size() < memberLimit();
+        // The player's group is only what the player chose in the chat: an NPC walking up never joins it.
         if (epoch != session->localEpoch) {
             stationary.clear();
-            approaches.clear();
             previousCount = 0;
             epoch = session->localEpoch;
             nextStart = now + std::chrono::seconds(6);
@@ -829,7 +714,7 @@ namespace chim {
         const bool expanding = std::ranges::any_of(background, [&](const Conversation& group) {
             return !group.group.empty() && group.group.size() < static_cast<std::size_t>(policy.groupSize);
         });
-        if (!recruiting && !available && !expanding) {
+        if (!available && !expanding) {
             stationary.clear();
             return;
         }
@@ -837,7 +722,7 @@ namespace chim {
         std::vector<Member> candidates;
         std::size_t checked = 0;
         for (const auto& handle : processes->highActorHandles) {
-            if (++checked > 48 || (!recruiting && candidates.size() >= 12)) {
+            if (++checked > 48 || candidates.size() >= 12) {
                 break;
             }
             const auto actor = handle.get();
@@ -852,36 +737,6 @@ namespace chim {
                 continue;
             }
             const bool moving = actor->IsMoving();
-            if (recruiting && !player.excluded.contains(id) && ConversationRegistry::samePlace(*actor)) {
-                auto& approach = approaches[id];
-                if (approach.handle != handle.native_handle() || now - approach.seen > std::chrono::milliseconds(450)) {
-                    approach = {handle.native_handle()};
-                }
-                approach.seen = now;
-                const auto distance = distanceToPlayer(actor.get());
-                if (distance > enter) {
-                    approach.outside = moving;
-                    approach.arrived = {};
-                } else if (approach.outside && moving) {
-                    approach.arrived = now;
-                    approach.outside = false;
-                } else if (approach.arrived != Clock::time_point{}) {
-                    if (moving) {
-                        approach.arrived = now;
-                    } else if (now - approach.arrived >= std::chrono::seconds(3) && player.group.size() < memberLimit()) {
-                        if (auto member = groupCandidate(actor.get(), *session); member &&
-                            !DirectorSceneRequest::reservedForScene(member->rid) && !SpeakerManager::get().hasLineFor(id)) {
-                            member->joined = ++groupJoins;
-                            member->automatic = true;
-                            spdlog::info("multichat_join rid={} joined={} reason=approach conversation_id={}", member->rid, member->joined, player.id);
-                            tellPlayer(member->name + " joined the conversation.");
-                            player.group.push_back(std::move(*member));
-                            groupSelected = true;
-                            continue;
-                        }
-                    }
-                }
-            }
             if (moving || (!available && !expanding) || candidates.size() >= 12) {
                 continue;
             }
@@ -917,7 +772,6 @@ namespace chim {
                 candidates.push_back(std::move(*member));
             }
         }
-        std::erase_if(approaches, [now](const auto& item) { return item.second.seen != now; });
         if (previousCount != candidates.size()) {
             previousCount = candidates.size();
             spdlog::info("multichat_idle candidates={} reserved={}", previousCount, reserved.size());
@@ -973,20 +827,18 @@ namespace chim {
         if (selected) {
             return sendToObject(*selected, argText, "chosen", "standard", *argSession);
         }
+        // A name used as a direct form of address picks that NPC, as aiming at it does.
         if (auto named = namedListener(argText, *argSession)) {
             const auto actor = named->handle.get();
-            return actor && joinAddressed(*named, *argSession) && sendTo(actor.get(), "chosen", argText, "standard", *argSession);
+            return actor && sendTo(actor.get(), "chosen", argText, "standard", *argSession);
         }
         const char* reason = "crosshair";
         auto* listener = chatOpenActor(*argSession);
         if (!listener) {
             listener = chooseListener(reason, true, true, true);
         }
-        if (listener && std::string_view(reason) == "crosshair") {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            if (!player || !addressCrosshair(listener, *argSession, *player)) {
-                return false;
-            }
+        if (listener && targetedReason(reason)) {
+            spdlog::info("dialogue_target listener={:08X} reason={} direct=true", listener->GetFormID(), reason);
         }
         if (!listener) {
             // Only when no actor can answer does the nearest object NPC within hearing take the line.
@@ -1378,16 +1230,9 @@ namespace chim {
         }
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.session = *session;
-        // A cancelled take or a spoken name must not spend a group slot. Remember the original
-        // memberships so an aimed outsider cannot enter a replacement group after transcription.
-        if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player) {
+        // Only a group line (nobody aimed at or picked) remembers the member's joining; an aimed NPC is spoken to directly.
+        if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player && !targetedReason(target.reason)) {
             target.groupJoined = groupJoinOf(listener, *session, *player);
-            if (argPushToTalk && !target.groupJoined && std::string_view(target.reason) == "crosshair") {
-                for (const auto& member : playerConversation.group) {
-                    target.aimedGroup.push_back(member.joined);
-                }
-                target.otherListeners = target.aimedGroup.size();
-            }
             if (target.groupJoined && Config::get().vr) {
                 target.otherListeners = playerConversation.group.size() - 1;
             }
@@ -1408,8 +1253,7 @@ namespace chim {
         if (!argOpenMic && argTarget.objectRid.empty()) {
             if (auto named = namedListener(argText, argTarget.session)) {
                 const auto actor = named->handle.get();
-                if (!actor || (argTarget.groupJoined && named->formId == argTarget.listenerId &&
-                    !isGroupMember(named->rid, argTarget.groupJoined)) || !joinAddressed(*named, argTarget.session)) {
+                if (!actor) {
                     return false;
                 }
                 return sendTo(actor.get(), "chosen", argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart);
@@ -1446,20 +1290,11 @@ namespace chim {
         if (!player) {
             return false;
         }
+        // An aimed or picked NPC is spoken to directly, group or not. A listener chosen from the group must still be the
+        // member of that very joining; one chosen without a group is refused if a group chosen since leaves it out.
         const auto rid = ReferenceResolver::toRid(argTarget.listenerId);
-        if (!argTarget.aimedGroup.empty()) {
-            const auto& group = currentGroup(argTarget.session, *player);
-            if (!aimed || std::ranges::none_of(group, [&](const GroupMember& member) {
-                    return std::ranges::find(argTarget.aimedGroup, member.joined) != argTarget.aimedGroup.end();
-                })) {
-                spdlog::info("dialogue_request_dropped reason=group_changed listener={:08X}", argTarget.listenerId);
-                return false;
-            }
-            if (!addressCrosshair(listener.get(), argTarget.session, *player)) {
-                // Avoid the generic "can no longer hear you" warning for a group refusal.
-                RE::SendHUDMessage::ShowHUDMessage("CHIM: This NPC could not join the group conversation.", nullptr, false);
-                return true;
-            }
+        if (!argOpenMic && targetedReason(argTarget.reason)) {
+            spdlog::info("dialogue_target listener={:08X} reason={} direct=true", argTarget.listenerId, argTarget.reason);
         } else if (argTarget.groupJoined != 0 ? !isGroupMember(rid, argTarget.groupJoined)
                                        : !currentGroup(argTarget.session, *player).empty() &&
                                              groupJoinOf(listener.get(), argTarget.session, *player) == 0) {
@@ -1467,13 +1302,10 @@ namespace chim {
                 argTarget.groupJoined);
             return false;
         }
-        if (aimed && argTarget.aimedGroup.empty()) {
-            spdlog::info("dialogue_target listener={:08X} reason=crosshair joined_group=false", argTarget.listenerId);
-        }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
         // no longer hear the player, so the voice path keeps returning true.
         if (sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart, argOpenMic) &&
-            Config::get().vr && Config::get().vrTargetMode == 4 && !argTarget.groupJoined && argTarget.aimedGroup.empty()) {
+            Config::get().vr && Config::get().vrTargetMode == 4 && !argTarget.groupJoined) {
             // Only an accepted line establishes focus. The conversation owns load, connection and cell expiry.
             if (auto* conversation = liveConversation(argTarget.session, *player)) {
                 conversation->voiceFocus = listener->GetHandle();
@@ -1836,7 +1668,7 @@ namespace chim {
             DirectorSceneRequest::yieldSharedQueue();
         }
         if (ConversationRegistry::enabled() && DirectorSceneRequest::reservedForScene(ReferenceResolver::toRid(argListener->GetFormID()))) {
-            tellPlayer("Address this NPC by name to join their conversation.");
+            tellPlayer("This NPC is busy in a scene right now.");
             return false;
         }
         // A comment whose chain has moved on must not cancel another observation, retire a companion
@@ -1866,17 +1698,24 @@ namespace chim {
 
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
-        // Only a deliberate target can bring a nearby group into the player's conversation.
-        if (ConversationRegistry::enabled() && ActorCondition::onMainThread() && std::ranges::any_of(sampling.background,
-                [listenerRef](const auto& group) {
-                    return std::ranges::find(group.group, listenerRef, &GroupMember::formId) != group.group.end();
-                })) {
-            const auto target = groupCandidate(argListener, argSession);
-            if (!directPlayerLine || argOpenMic || argPluginTurn || !target ||
-                (std::string_view(argReason) != "crosshair" && std::string_view(argReason) != "chosen") ||
-                !joinAddressed(*target, argSession)) {
-                tellPlayer("Address this NPC by name to join their conversation.");
-                return false;
+        // A direct line to an NPC aimed at or picked; it never joins or extends the player's group.
+        const bool targeted = directPlayerLine && !argPluginTurn && !argOpenMic && targetedReason(argReason);
+        // An NPC talking with others nearby answers only a line aimed at it, which takes it out of that conversation.
+        if (ConversationRegistry::enabled() && ActorCondition::onMainThread()) {
+            for (std::size_t slot = 0; slot < sampling.background.size(); ++slot) {
+                auto& nearby = sampling.background[slot];
+                if (std::ranges::find(nearby.group, listenerRef, &GroupMember::formId) == nearby.group.end()) {
+                    continue;
+                }
+                if (!targeted) {
+                    tellPlayer("Aim at this NPC to talk to them.");
+                    return false;
+                }
+                spdlog::info("background_ended reason=player_address conversation_id={} listener={:08X}", nearby.id, listenerRef);
+                ConversationRegistry::maintainBackground(nearby, slot + 1, false);
+                nearby = {};
+                sampling.nextStart = Clock::now() + std::chrono::seconds(ServerHandshake::get().conversations().delay);
+                break;
             }
         }
         // An add-bounty comment may carry a fresh guard offer. A pay comment and every other observation do not.
@@ -2057,22 +1896,14 @@ namespace chim {
                 if (ConversationRegistry::enabled()) {
                     body["multichat"] = true;
                     body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
-                    // A solo listener the player actually selected can anchor a later approach. Proximity alone cannot.
-                    if (playerConversation.group.empty() && !argOpenMic && !argPluginTurn && directPlayerLine &&
-                        (std::string_view(argReason) == "chosen" || std::string_view(argReason) == "crosshair") &&
-                        !playerConversation.excluded.contains(listenerRef)) {
-                        if (auto anchor = groupCandidate(argListener, argSession)) {
-                            anchor->joined = ++groupJoins;
-                            anchor->automatic = true;
-                            playerConversation.group.push_back(std::move(*anchor));
-                            groupSelected = true;
-                        }
-                    }
                     playerConversation.addressed = listenerRef;
                     playerConversation.reservedUntil = Clock::now() + std::chrono::seconds(90);
                 }
-                for (const auto& member : currentGroup(argSession, *player)) {
-                    groupRids.emplace(member.rid, member.joined);
+                // A direct line captures no group: it is for its listener alone.
+                if (!targeted) {
+                    for (const auto& member : currentGroup(argSession, *player)) {
+                        groupRids.emplace(member.rid, member.joined);
+                    }
                 }
                 if (ConversationRegistry::enabled() && directPlayerLine) {
                     playerConversation.rootChain = chainId;
@@ -2393,7 +2224,6 @@ namespace chim {
         // A line to an NPC the player aims at or picked (crosshair, Scene drawer, spoken name) is for that NPC alone: it carries
         // no group roster, so the server makes no group_plan call and any order stays the listener's own. A group order is
         // given without aiming at anyone (docs: server/managers/ActionsManager/README.md, "Multiple companions").
-        const bool targeted = std::string_view(argReason) == "crosshair" || std::string_view(argReason) == "chosen";
         if (groupTicket && targeted) {
             spdlog::info("group_orders_skipped reason=targeted listener={:08X} chain_id={}", argListener->GetFormID(), chainId);
         }
@@ -2517,7 +2347,9 @@ namespace chim {
             MakeFollower::get().cancel("new_line");
         }
         // A plugin turn started with rechat false carries no Rechat fields, so it opens no exchange.
-        if (directPlayerLine && (!argPluginTurn || argPluginTurn->rechat)) {
+        // A direct line (an NPC aimed at or picked) opens no Rechat: only its listener answers, and the server makes
+        // no next-speaker decision for it.
+        if (directPlayerLine && !targeted && (!argPluginTurn || argPluginTurn->rechat)) {
             DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
         } else {
             DialogueResults::resetRechat(false, ConversationRegistry::enabled());
@@ -3480,7 +3312,8 @@ namespace chim {
         if (DirectorSceneRequest::reservedForScene(argRid) || std::ranges::any_of(sampling.background, [&](const auto& nearby) {
             return std::ranges::find(nearby.group, argRid, &GroupMember::rid) != nearby.group.end();
         })) {
-            argProblem = "Address this NPC by name to join their conversation.";
+            argProblem = DirectorSceneRequest::reservedForScene(argRid) ? "This NPC is busy in a scene right now."
+                                                                        : "This NPC is talking with others. Aim at it and talk to it first.";
             return false;
         }
         playerConversation.excluded.erase(candidate->formId);
@@ -3724,7 +3557,7 @@ namespace chim {
             return selected->name;
         }
         const auto  session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        const char* reason = nullptr;
+        const char* reason = "crosshair";
         auto*       listener = session ? chatOpenActor(*session) : nullptr;
         if (!listener) {
             listener = chooseListener(reason, true, true, true);
@@ -3732,7 +3565,22 @@ namespace chim {
         if (listener) {
             argActorHandle = listener->GetHandle().native_handle();
             argRid = ReferenceResolver::toRid(listener->GetFormID());
-            return Text::from(listener->GetDisplayFullName());
+            auto name = Text::from(listener->GetDisplayFullName());
+            // Say before the line is sent whether it goes to one NPC (aimed at or picked) or to the group: the chosen
+            // members, or else whoever nearby hears it, with the named NPC answering first.
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (targetedReason(reason) || !session || !player) {
+                return name;
+            }
+            const auto& group = currentGroup(*session, *player);
+            if (group.empty()) {
+                return name + " (group: nearby)";
+            }
+            std::string members;
+            for (const auto& member : group) {
+                members += (members.empty() ? "" : ", ") + member.name;
+            }
+            return "Group: " + members;
         }
         const auto object = session ? nearestObject(*session) : std::nullopt;
         if (object) {

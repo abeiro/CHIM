@@ -21,8 +21,10 @@ Leaving and returning cannot restore a queued turn from a previous joining.
 **Max turns** counts replies after the opening NPC line. The default of
 two permits up to three NPC turns. Zero removes the cap and can incur
 ongoing model charges. Membership changes never refresh the budget.
-Address a member to join. The new player line keeps the conversation ID
-and witnessed history. Other groups keep their channels.
+Aim at a member of a nearby conversation to talk to it directly: it leaves that
+conversation and only it answers (see [Group conversations](group-conversations.md),
+"Direct line or group line"). Speaking to it never joins the player into that group.
+Other groups keep their channels.
 
 ## Choosing a reply
 

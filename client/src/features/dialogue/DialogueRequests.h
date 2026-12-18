@@ -32,14 +32,12 @@ namespace chim {
         // The session when the target was chosen, copied unchanged until the line is sent; the line is
         // dropped once it is no longer the ready session (LoadEpoch::matches).
         LoadSession session;
-        // routing.reason: "crosshair" or "nearest".
+        // routing.reason: "crosshair", "chosen" or "nearest". "crosshair" and "chosen" make a direct line to that NPC alone.
         const char* reason = "nearest";
-        // The group joining (isGroupMember) of the pinned listener when it was chosen from a group
-        // conversation; 0 for an outsider or no group. A spoken line is only sent while that joining
-        // still holds, or the aimed newcomer can join the original group.
+        // The group joining (isGroupMember) of the listener when it was chosen from the group because nobody was
+        // aimed at; 0 for a direct line, an outsider or no group. Such a line is only sent while that joining still holds.
         std::uint64_t groupJoined = 0;
-        // Existing joins at press time for an aimed outsider. Only a delivered line may add them.
-        std::vector<std::uint64_t> aimedGroup;
+        // The other group members named beside the listener in VR notices.
         std::size_t otherListeners = 0;
         // The rid of an object NPC (ObjectNpcs) chosen instead of an actor; listenerId is then its reference and
         // listenerHandle stays empty. Empty for an actor.
