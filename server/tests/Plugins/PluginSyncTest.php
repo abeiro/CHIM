@@ -330,16 +330,18 @@ final class PluginSyncTest extends TestCase
         } catch (\InvalidArgumentException $error) {
             self::assertStringContainsString('Locations page knows', $error->getMessage());
         }
-        // Past the old limit of 20 triggers, the player and a plugin can still add more.
+        // Past the old limit of 20 triggers and past one list page, the player and a plugin can still add more.
         $def = (string) $db->fetchOne('SELECT def_id FROM core_npc_script_def WHERE name = ?', ["Innkeeper's welcome"]);
-        for ($hour = 1; $hour <= 20; $hour++) {
+        for ($count = 1; $count <= NpcScriptTriggers::LIST_PAGE; $count++) {
             $db->executeStatement("INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter) VALUES (gen_random_uuid(), ?, ?, 'time', ?)",
-                [$playthrough, $def, json_encode(['hour' => $hour, 'minute' => 0])]);
+                [$playthrough, $def, json_encode(['hour' => $count % 24, 'minute' => 0])]);
         }
         $automations = new Automations('ledger');
         self::assertSame('ledger.nap', $automations->saveScript('nap', 'A short wait.', [], [['type' => 'wait', 'seconds' => 1]]));
         $own = $automations->addTrigger('time', ['hour' => 6], 'nap');
         self::assertSame([[$own['trigger_id'], true]], array_map(static fn (array $item): array => [$item['trigger_id'], $item['runtime']], $automations->triggers()));
+        $page = $triggers->list();
+        self::assertSame([NpcScriptTriggers::LIST_PAGE, NpcScriptTriggers::LIST_PAGE + 2, true], [count($page['triggers']), $page['total'], $page['more']]);
         $more = $triggers->add('time', ['hour' => 7], "Innkeeper's welcome", null, false, 0);
         self::assertSame('active', array_column($triggers->overview($playthrough), 'status', 'trigger_id')[$more['trigger_id']]);
         // A sync keeps what the plugin made at run time, though it ships neither.
