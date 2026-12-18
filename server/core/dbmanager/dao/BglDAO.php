@@ -486,7 +486,7 @@ final class BglDAO
     {
         return (int) self::getInstance()->connection()->fetchOne(
             'INSERT INTO core_npc_diary (playthrough_id, character_id, source, status, gamets, gametm, run_id, location_id, text, '
-            . "started_at, written_at) VALUES (:playthrough_id, :character_id, 'background_life', 'written', GREATEST(:gamets, 0), 0, "
+            . "started_at, written_at) VALUES (:playthrough_id, :character_id, 'background_life', 'written', GREATEST(CAST(:gamets AS bigint), 0), 0, "
             . ':run_id, :location_id, :text, NOW(), NOW()) RETURNING id',
             $row
         );
