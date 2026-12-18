@@ -78,6 +78,8 @@ final class ConfigManager
     public const ACTION_RESOLUTION_CHAT_CONNECTOR_ID = 'llm.action_fallback_connector_id';
     // When on, two-step action resolution asks only that chat connector and skips the decision choice.
     public const ACTION_RESOLUTION_CHAT_ALWAYS = 'llm.action_fallback_always';
+    // When on, the action resolver drops people, items and places the turn does not name (ActionOptionPruning).
+    public const ACTION_OPTION_PRUNING = 'llm.action_option_pruning';
     // Typed choices (DecisionManager): the switch, the whole-call time limit and the lowest accepted top probability.
     public const DECISIONS_ENABLED = 'decisions.enabled';
     public const DECISIONS_CONFIDENCE_FLOOR = 'decisions.confidence_floor';
@@ -1075,6 +1077,10 @@ final class ConfigManager
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Needs a chat fallback connector; without one the decision model is used as usual.',
+        ],
+        self::ACTION_OPTION_PRUNING => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'On, the action choice keeps only the people, items and places the player line or the NPC reply names, plus the nearest few, so most turns need one decision call. Off offers every option as before.',
         ],
         self::SPEECH_TARGET_CONNECTOR_ID => [
             'unit' => 'connector',
