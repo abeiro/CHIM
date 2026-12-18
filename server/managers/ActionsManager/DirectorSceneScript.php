@@ -186,7 +186,7 @@ final class DirectorSceneScript
         return $listed;
     }
 
-    /** Requires JEV to approve every validated scene action before any can reach the game. */
+    /** Requires the decision model to approve every validated scene action before any can reach the game. */
     public static function approvesActions(
         array $actions,
         array $cast,

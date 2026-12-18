@@ -16,6 +16,7 @@ use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Core\DbManager\Editor\GlobalConnectorTest;
 use Chim\Core\Entities\Base\AbstractNpcCustom;
 use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Tests\Llm\Support\FakeTransport;
 use Doctrine\DBAL\DriverManager;
@@ -249,7 +250,7 @@ final class GlobalConnectorTestDiagnosticTest extends TestCase
         $router = $this->connector([
             'driver' => 'openaijson',
             'url' => 'https://openrouter.ai/api/v1/chat/completions',
-            'model' => 'typesafe/jev-router',
+            'model' => DecisionModelDriver::ROUTER_MODEL,
             'api_badge_id' => $this->badge(self::KEY),
         ]);
         $routerResult = $this->runSaved($transport, $router);

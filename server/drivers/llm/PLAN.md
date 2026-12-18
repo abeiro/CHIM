@@ -618,7 +618,7 @@ replayed later. `LLMWrapper` calls a `LlmRequestRecorder`; the default,
 `cancelled`). A storage error is logged and never breaks the request.
 Every request is recorded, without exception: no application path uses
 `NullLlmRequestRecorder` (it remains for tests), a dialogue reply that may
-hold a private thought is stored whole, and `JevDecisionsDriver` records each
+hold a private thought is stored whole, and `DecisionModelDriver` records each
 decision request itself with purpose `decision`, its body as sent (the API
 key travels in a header and is not stored) and the reply or the error.
 `omit_payload_logs` affects only the drivers' file payload logs.

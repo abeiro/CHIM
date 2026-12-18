@@ -22,7 +22,7 @@
     const rowEls = [...document.querySelectorAll('.key-provider[data-provider]')];
     const PRESET = new Map(rowEls.map((row) => [row.dataset.provider, row.dataset.providerName]));
     // Drivers that call only one provider's service; OpenAI-compatible drivers serve many providers and are not used for grouping.
-    const DEDICATED = {openrouterjson:'openrouter', jev_openrouter:'openrouter', openrouter:'openrouter', deepgram:'deepgram',
+    const DEDICATED = {openrouterjson:'openrouter', decision_openrouter:'openrouter', openrouter:'openrouter', deepgram:'deepgram',
         elevenlabs:'elevenlabs', cartesia:'cartesia', inworld:'inworld'};
     const records = new Map();
     const providers = new Map();

@@ -16,7 +16,7 @@
  * - none: a pending rumor is suppressed, an active one stays with its witnesses
  *   (minor);
  * - an unsure answer (below the confidence floor) keeps the rule severity.
- * Only a Jev decision connector is asked (llm.decisions_connector_id), never a
+ * Only a decision connector is asked (llm.decisions_connector_id), never a
  * chat model. With the judge or Decisions off, no usable connector, or
  * rumors not spreading (oghma.gameplay.rumors.enabled off, so no verdict would
  * be used), every rumor is published at once by its score (judge source
@@ -60,7 +60,7 @@ final class RumorJudgeWorker implements WorkerInterface
     private const NONE = 'none';
 
     /**
-     * Takes the decision call to make; null asks the configured Jev connector. Tests and simulations pass their own:
+     * Takes the decision call to make; null asks the configured decision connector. Tests and simulations pass their own:
      * fn (string $stateJson, array $questions, float $seconds): array<string, array<string, float>>.
      */
     public function __construct(private readonly ?Closure $decide = null)
@@ -170,7 +170,7 @@ final class RumorJudgeWorker implements WorkerInterface
 
     /**
      * Returns the decision call, or null when rumors are published by score: the judge or Decisions are off, or no
-     * usable Jev connector is assigned.
+     * usable decision connector is assigned.
      */
     private function decider(): ?Closure
     {
@@ -180,7 +180,7 @@ final class RumorJudgeWorker implements WorkerInterface
             return null;
         }
 
-        return $this->decide ?? static fn (string $stateJson, array $questions, float $seconds): array => LLMWrapper::forJevConnectorId($connectorId)
+        return $this->decide ?? static fn (string $stateJson, array $questions, float $seconds): array => LLMWrapper::forDecisionConnectorId($connectorId)
             ->chooseMany($stateJson, $questions, $seconds, self::MAX_RESPONSE_BYTES);
     }
 

@@ -460,7 +460,7 @@ try {
             );
             if ($plan['actions'] !== []) {
                 $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
-                $service = $decision === null ? null : TypedChoice::forJevConnector($decision);
+                $service = $decision === null ? null : TypedChoice::forDecisionConnector($decision);
                 if (!DirectorSceneScript::approvesActions($plan['actions'], $cast, $evidence, $instruction, $service, $cancelWhen)
                     || (new ConfigManager())->get(ConfigManager::LLM_DECISIONS) !== $decision) {
                     $plan['actions'] = [];

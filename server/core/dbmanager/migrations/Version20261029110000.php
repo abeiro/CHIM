@@ -33,7 +33,7 @@ final class Version20261029110000 extends AbstractMigration
             . "ON CONFLICT (config_key) DO NOTHING"
         );
 
-        // The earlier seed's row 12 is the jev-router alias on the chat URL. Point that alias at Jev 1.13.
+        // The earlier seed's row 12 is the decision router alias on the chat URL. Point that alias at the pinned decision model.
         $this->addSql(
             'UPDATE public.core_llm_connector SET '
             . "model = 'typesafe/jev-1.13', url = '" . self::DECISIONS . "' "
@@ -110,7 +110,7 @@ final class Version20261029110000 extends AbstractMigration
     }
 
     /**
-     * Removes the fresh rows while they still hold the seeded values, and restores the Jev alias.
+     * Removes the fresh rows while they still hold the seeded values, and restores the decision router alias.
      */
     public function down(Schema $schema): void
     {

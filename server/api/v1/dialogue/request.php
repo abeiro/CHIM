@@ -2508,8 +2508,8 @@ function eventCommentHistorySeconds(ConfigManager $config): int
 }
 
 /**
- * The decision-model (Jev) question of an event comment, or null when no Jev decision connector is saved or decisions
- * are off. Jev is told what happened and what the top candidate recently witnessed, and is offered the top candidates
+ * The decision model question of an event comment, or null when no decision connector is saved or decisions
+ * are off. The decision model is told what happened and what the top candidate recently witnessed, and is offered the top candidates
  * by name and short description, or nobody. It returns the chosen character ID, false for nobody, or null when the
  * model gave no usable answer (call failed, timeout, low confidence), so the chance roll decides instead.
  *
@@ -2546,7 +2546,7 @@ function eventCommentAsk(ConfigManager $config, array $input): ?Closure
         try {
             $deadline = hrtime(true) + 2_500_000_000;
             $release = DialogueRechat::acquireGeneration($input, static fn (): bool => hrtime(true) >= $deadline);
-            $result = TypedChoice::forJevConnector($connectorId)->choose(new ChoiceQuestion(
+            $result = TypedChoice::forDecisionConnector($connectorId)->choose(new ChoiceQuestion(
                 purpose: 'event_comment.speaker',
                 instruction: $overheard
                     ? 'A companion of the player overheard this. Decide which companion, if any, would naturally add one brief remark. '
@@ -3858,7 +3858,7 @@ function acceptRechat(array $wire): void
         // An older marked parent still requires its settled speaker. A fresh follow-up in that chain uses ordinary receipts.
         $legacyParent = DialogueRechatChoice::isUsed($root)
             && (DialogueRequest::findByRequestId($input['parent_request_id'])?->getRequestPayload()[DialogueRechatChoice::FIELD] ?? null) === true;
-        $chosen = ($root['request_payload']['turn_policy'] ?? null) === 'jev';
+        $chosen = ConfigManager::isDecisionTurnPolicy($root['request_payload']['turn_policy'] ?? null);
         $next = $legacyParent || $chosen ? DialogueRechatChoice::approved($input, $root) : DialogueRechat::next($input, $root);
         if ($chosen && $next !== null) {
             $input['turn_decision'] = $next['choice'];
@@ -4618,7 +4618,7 @@ function processDialogue(
         $offersGiveGold = $readsActions && $giveGoldOrigin !== null
             && $listener->rid === ($giveGoldOrigin['owner_rid'] ?? null)
             && $giveGoldRecipients !== [] && is_int($giveGoldStock);
-        // Single-step gold, items, prices and targets are not dialogue-model fields. JEV chooses a finished option.
+        // Single-step gold, items, prices and targets are not dialogue-model fields. The decision model chooses a finished option.
         // Give item uses that same direct line, and only the frozen recipients and stacks.
         $offersGiveItem = $readsActions && $giveItemOrigin !== null
             && $listener->rid === ($giveItemOrigin['owner_rid'] ?? null)
@@ -6398,8 +6398,8 @@ function processDialogue(
         // The emotion and listener a plugin fixed for this turn (API 1.10). They replace the model's own as each
         // update arrives, so every streamed line carries them, and in the validated reply.
         $forcedReplyFields = $rendered['forcedReplyFields'] ?? [];
-        // A direct single-step line must not publish a model-written action before JEV has chosen.
-        $singleStepJev = !$twoStep && DialogueActions::resolvable($offeredActions) !== [];
+        // A direct single-step line must not publish a model-written action before the decision model has chosen.
+        $singleStepDecision = !$twoStep && DialogueActions::resolvable($offeredActions) !== [];
         // Keep special turns and older Rechat clients on their validated batch path.
         $canStreamLines = !$offersSong && !$journalGrounded
             && ($relationship === null || !$groupOrdersBlocked)
@@ -6411,7 +6411,7 @@ function processDialogue(
             // A late language could otherwise require synthesizing the same words twice.
             $fieldsBeforeSpeech[] = 'lang';
         }
-        if ($admittedActionOffers !== [] || $singleStepJev || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
+        if ($admittedActionOffers !== [] || $singleStepDecision || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
             || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
             || $offersRechatAction || $offersTakeHeldItem) {
             $fieldsBeforeSpeech[] = 'action';
@@ -6453,7 +6453,7 @@ function processDialogue(
         $onUpdate = static function (StreamResult $update) use (
             &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText, &$heldLines,
             &$streamLineAhead, $sendStreamLineAhead, $sendReadyStreamLine, $startLineAhead, $voicesAhead,
-            &$rechatRoute, $admittedActionOffers, $fieldsBeforeSpeech, $isBookAction, $singleStepJev, $showPlayerSpeech, $deliverLine, $input, $listener, $request, $speechTags,
+            &$rechatRoute, $admittedActionOffers, $fieldsBeforeSpeech, $isBookAction, $singleStepDecision, $showPlayerSpeech, $deliverLine, $input, $listener, $request, $speechTags,
             $offersTrade, $offersTakeGold, $offersRentRoom, $paidRides, $offersOrders, $twoStep, $offersInspect, $offersSurroundings, $offersInventory, $offersEnd, $offersSheathe,
             $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
             $rechat, $inRechat, $replyChunker, $offersReturnBackHome, $forcedReplyFields
@@ -6471,8 +6471,8 @@ function processDialogue(
                     return;
                 }
                 $action = is_string($receivedFields['action'] ?? null) ? $receivedFields['action'] : '';
-                if ($singleStepJev && !$isBookAction($action)) {
-                    // Hold only a proposed action so JEV can bind it to the first reply before playback.
+                if ($singleStepDecision && !$isBookAction($action)) {
+                    // Hold only a proposed action so the decision model can bind it to the first reply before playback.
                     if (DialogueActions::intentOf($action) !== '') {
                         $canStreamLines = false;
                         return;
@@ -6954,7 +6954,7 @@ function processDialogue(
             if ($actionIntent === '' && is_string($firstCallItem) && isset($scheduleOffer['choices'][trim($firstCallItem)])) {
                 $actionIntent = 'Manage schedule ' . trim($firstCallItem);
             }
-            // The dialogue model does not keep a target, item, price or action name. JEV supplies those, or nothing does.
+            // The dialogue model does not keep a target, item, price or action name. The decision model supplies those, or nothing does.
             $modelData['action'] = '';
             foreach ([
                 'action_target', 'action_item', 'target', 'item', 'mode', 'amount', 'cost',
@@ -7083,7 +7083,7 @@ function processDialogue(
 
                     return QueuedMessage::findById($actionMessageId)?->getStatus() !== MessageStatus::Pending;
                 };
-                $pendingOrder = new Fiber(static fn (): string => ActionResolver::forJevDecisions($afterSend)->agreedOrder(
+                $pendingOrder = new Fiber(static fn (): string => ActionResolver::forDecisionModel($afterSend)->agreedOrder(
                     $resolvable,
                     is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
                     is_string($modelData['message'] ?? null) ? $modelData['message'] : '',
@@ -8714,7 +8714,7 @@ function sceneToneCue(
         $superseded = supersededCheck($messages, $request);
         $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
             : static fn (): bool => $whileWaiting() || $superseded(),
-            service: $afterSend === null ? null : TypedChoice::forJevConnector($lane['connector_id'], afterSend: $afterSend),
+            service: $afterSend === null ? null : TypedChoice::forDecisionConnector($lane['connector_id'], afterSend: $afterSend),
             speech: $speech, timing: $choice);
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
             return null;
@@ -10683,7 +10683,7 @@ function actionObservationTurn(array $action): string
 }
 
 /**
- * Returns the JEV resolver for this line. The NPC's dialogue model is not a fallback.
+ * Returns the decision resolver for this line. The NPC's dialogue model is not a fallback.
  *
  * $npcId and $recorder stay in the signature so the call site does not grow a chat connector.
  */

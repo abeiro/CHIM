@@ -71,9 +71,9 @@ final class ConfigManager
     // none, and how long the first attempt may take to send its first words while a fallback exists.
     public const DIALOGUE_FALLBACK_CONNECTOR_ID = 'llm.dialogue_fallback_connector_id';
     public const DIALOGUE_FIRST_TEXT_SECONDS = 'llm.dialogue_first_text_seconds';
-    // Chat connector two-step action resolution asks when the Jev Decisions choice cannot answer.
+    // Chat connector two-step action resolution asks when the decision model choice cannot answer.
     public const ACTION_RESOLUTION_CHAT_CONNECTOR_ID = 'llm.action_fallback_connector_id';
-    // When on, two-step action resolution asks only that chat connector and skips the Jev choice.
+    // When on, two-step action resolution asks only that chat connector and skips the decision choice.
     public const ACTION_RESOLUTION_CHAT_ALWAYS = 'llm.action_fallback_always';
     // Typed choices (DecisionManager): the switch, the whole-call time limit and the lowest accepted top probability.
     public const DECISIONS_ENABLED = 'decisions.enabled';
@@ -609,6 +609,23 @@ final class ConfigManager
         return $settings;
     }
 
+    /** The conversations.next_speaker value, also kept as a dialogue root's turn policy, that lets the decision model pick who answers. */
+    public const DECISION_TURN_POLICY = 'decision';
+    /** Legacy alias: the old decision value, still held by older dialogue roots and settings exports. */
+    private const OLD_DECISION_TURN_POLICY = 'jev';
+
+    /** Tells whether a turn policy is the decision policy, accepting the old decision value. */
+    public static function isDecisionTurnPolicy(mixed $policy): bool
+    {
+        return $policy === self::DECISION_TURN_POLICY || $policy === self::OLD_DECISION_TURN_POLICY;
+    }
+
+    /** Legacy aliases: the retired Rechat decision switch and its connector, still found in older exports and presets. */
+    public const OLD_DECISION_SETTING_KEYS = [
+        'dialogue.rechat.jev_decision',
+        'dialogue.rechat.jev_connector_id',
+    ];
+
     public const GLOBAL_AGAIN_SETTING_KEYS = [
         'minime.action_trigger',
     ];
@@ -648,8 +665,7 @@ final class ConfigManager
         'dialogue.rechat.mode',
         'dialogue.rechat.follow_up_limit',
         'dialogue.rechat.follow_up_chance',
-        'dialogue.rechat.jev_decision',
-        'dialogue.rechat.jev_connector_id',
+        ...self::OLD_DECISION_SETTING_KEYS,
         'dialogue.rechat.end_conversation_cooldown',
         // Removed audiobook filter for book passages; passages use the reader's own voice filter.
         'book.reading_voice',
@@ -1280,7 +1296,7 @@ final class ConfigManager
             'description' => 'Percent volume while your conversation is speaking or your microphone is open.',
         ],
         'conversations.next_speaker' => [
-            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['AI decides', 'Fixed turn order'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'choice', 'choices' => [self::DECISION_TURN_POLICY, 'system'], 'choice_labels' => ['AI decides', 'Fixed turn order'], 'default' => self::DECISION_TURN_POLICY, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'The decision model can select a listener or end the exchange. System chooses a turn order once per conversation.',
         ],
         self::CONVERSATIONS_INTERRUPT => [
@@ -3759,7 +3775,7 @@ final class ConfigManager
     /**
      * Returns the stored two-step chat fallback connector when it names an existing chat connector, else null.
      *
-     * A Jev decision connector is never used as the chat fallback.
+     * A decision connector is never used as the chat fallback.
      */
     public static function usableChatFallbackConnectorId(mixed $value): ?int
     {
@@ -3780,7 +3796,7 @@ final class ConfigManager
     }
 
     /**
-     * Settings that ask a Jev decision connector. A chat connector is refused on write and ignored when already stored.
+     * Settings that ask a decision connector. A chat connector is refused on write and ignored when already stored.
      *
      * @var list<string>
      */
@@ -3793,13 +3809,13 @@ final class ConfigManager
         self::QUEST_ENGINE_CONNECTOR_ID,
     ];
 
-    /** Tells whether a setting may store only a Jev decision connector. */
+    /** Tells whether a setting may store only a decision connector. */
     public static function isDecisionConnectorKey(string $key): bool
     {
         return in_array($key, self::DECISION_CONNECTOR_KEYS, true);
     }
 
-    /** Resolve an inherited Jev assignment without replacing an explicit Off or invalid override. */
+    /** Resolve an inherited decision assignment without replacing an explicit Off or invalid override. */
     public function decisionConnectorId(string $key): ?int
     {
         if (!self::isDecisionConnectorKey($key)) {
@@ -3814,10 +3830,10 @@ final class ConfigManager
     }
 
     /**
-     * Returns a stored ID only when it names a Jev decision connector.
+     * Returns a stored ID only when it names a decision connector.
      *
      * Empty, missing and chat connectors return null. Nothing is written: a saved chat ID stays where it is.
-     * The seeded decision connector (model typesafe/jev-router, OpenRouter chat URL) counts, because that
+     * The seeded decision connector (model DecisionModelDriver::ROUTER_MODEL, OpenRouter chat URL) counts, because that
      * alias is a decision connector and its requests go to /api/alpha/decisions.
      */
     public static function usableDecisionConnectorId(mixed $value): ?int
@@ -4868,6 +4884,9 @@ final class ConfigManager
         if ($type === 'history_mode' && !in_array($value, self::HISTORY_MODES, true)) {
             throw new InvalidArgumentException('Choose Standard or Compact.');
         }
+        if ($key === 'conversations.next_speaker' && self::isDecisionTurnPolicy($value)) {
+            $value = self::DECISION_TURN_POLICY;
+        }
         if ($type === 'choice' && !in_array($value, self::SETTINGS[$key]['choices'], true)) {
             throw new InvalidArgumentException('Choose one of: ' . implode(', ', self::SETTINGS[$key]['choices']) . '.');
         }
@@ -4918,7 +4937,7 @@ final class ConfigManager
             if (!is_int($value) || $value < $minimum || $value > $maximum) {
                 throw new InvalidArgumentException("Configuration '{$key}' must be an integer from {$minimum} to {$maximum}.");
             }
-            // A positive decision ID must already be a Jev connector. Zero and empty are not looked up. A stored chat ID is not rewritten here.
+            // A positive decision ID must already be a decision connector. Zero and empty are not looked up. A stored chat ID is not rewritten here.
             if (self::isDecisionConnectorKey($key) && $value > 0 && self::usableDecisionConnectorId($value) === null) {
                 $connector = LlmConnector::findById($value);
                 throw new InvalidArgumentException($connector === null

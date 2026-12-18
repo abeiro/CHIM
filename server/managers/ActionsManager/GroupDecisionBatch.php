@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\NullLlmRequestRecorder;
@@ -17,7 +17,7 @@ use Throwable;
 final class GroupDecisionBatch {
     public const BUDGET_MS = 5000;
 
-    /** Compare normalized weights across Jev probabilities and chat scores. A tie never authorizes an order. */
+    /** Compare normalized weights across decision probabilities and chat scores. A tie never authorizes an order. */
     public static function winner(array $scores, float $floor): ?string {
         if (count($scores) < 2) {
             return null;
@@ -27,7 +27,7 @@ final class GroupDecisionBatch {
         return $top > $second && $top / array_sum($scores) >= $floor ? array_key_first($scores) : null;
     }
 
-    /** Return weights keyed by question and option. Retry a failed Jev batch once within the same deadline. */
+    /** Return weights keyed by question and option. Retry a failed decision batch once within the same deadline. */
     public static function ask(
         string $purpose,
         string $json,
@@ -37,10 +37,10 @@ final class GroupDecisionBatch {
         Closure $stop,
         Closure $loadActive,
     ): array {
-        [$jev, $chat] = $connectors;
-        if ($jev !== null && !$stop()) {
+        [$decisionId, $chat] = $connectors;
+        if ($decisionId !== null && !$stop()) {
             try {
-                $driver = LLMWrapper::forJevConnectorId($jev);
+                $driver = LLMWrapper::forDecisionConnectorId($decisionId);
                 $seconds = ($deadline - hrtime(true)) / 1e9;
                 if ($seconds < ChoiceQuestion::MIN_TIMEOUT_MS / 1000 || $stop() || !$loadActive()) {
                     return [];
@@ -92,7 +92,7 @@ final class GroupDecisionBatch {
             $content = $match[1];
         }
         $rows = json_decode($content, true, 16, JSON_THROW_ON_ERROR);
-        if (!is_array($rows) || array_diff(array_keys($rows), $keys) || JevDecisionsDriver::hasDuplicateKey($content)) {
+        if (!is_array($rows) || array_diff(array_keys($rows), $keys) || DecisionModelDriver::hasDuplicateKey($content)) {
             return [];
         }
         foreach ($rows as $key => $scores) {

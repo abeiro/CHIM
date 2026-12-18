@@ -21,6 +21,7 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcProfileValues;
 use Chim\Core\Entities\System\OghmaValues;
 use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ConfigManager\SettingsMigration;
@@ -1014,7 +1015,7 @@ final class EntityEditorTest extends TestCase
         // Same connector as Quick, out of rotation, and a decision-only connector: none adds a candidate.
         $this->chatMode('quick_again', 'Quick again', $quick);
         $this->chatMode('resting', 'Resting', $makeConnector('resting'), false);
-        $this->chatMode('router', 'Router', $makeConnector('typesafe/jev-router'));
+        $this->chatMode('router', 'Router', $makeConnector(DecisionModelDriver::ROUTER_MODEL));
         $npc = $this->editor->create('npc', ['canonical_name' => 'Registered NPC']);
         $id = $npc['character_id'];
         $manager = new ConfigManager();
@@ -1310,7 +1311,7 @@ final class EntityEditorTest extends TestCase
         $dialogue = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'dialogue']);
         $diary = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'diary']);
         $other = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'other-diary']);
-        $router = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'typesafe/jev-router']);
+        $router = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => DecisionModelDriver::ROUTER_MODEL]);
         $legacy = $this->editor->create('profile', [
             'label' => 'Legacy default', 'diary_connector_id' => $other['id'],
         ]);

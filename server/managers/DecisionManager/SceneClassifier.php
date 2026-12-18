@@ -3,10 +3,10 @@
 /**
  * Gives NPC dialogue a short scene tone cue from one typed choice over the current conversation.
  *
- * The lane runs only when both decisions.enabled and scene.classifier.enabled are on and a Jev
- * decision connector is available: scene.classifier.connector_id when that row names one, otherwise
+ * The lane runs only when both decisions.enabled and scene.classifier.enabled are on and a decision
+ * connector is available: scene.classifier.connector_id when that row names one, otherwise
  * llm.decisions_connector_id. A saved chat connector is left as stored and is not asked. Off, with
- * no Jev connector, failing or unsure adds no cue. Older scene.classifier.legacy_* values are not read.
+ * no decision connector, failing or unsure adds no cue. Older scene.classifier.legacy_* values are not read.
  *
  * The model reads only the player's current line and a few delivered lines of the same conversation,
  * taken from the context the prompt already loaded (dialogueLines()), so no extra query is made. It
@@ -68,8 +68,8 @@ final class SceneClassifier
     /**
      * Returns the one lane the stored settings let run, with its connector, or null when none may.
      *
-     * Both Decisions and the scene switch must be on. The scene connector wins when it is a Jev
-     * connector; otherwise the Decisions connector is used when that is a Jev connector.
+     * Both Decisions and the scene switch must be on. The scene connector wins when it is a decision
+     * connector; otherwise the Decisions connector is used when that is a decision connector.
      *
      * @return array{lane: string, connector_id: int}|null
      */
@@ -210,7 +210,7 @@ final class SceneClassifier
                         'criteria' => $who,
                     ];
                 }
-                $answers = LLMWrapper::forJevConnectorId($connectorId)->chooseMany(
+                $answers = LLMWrapper::forDecisionConnectorId($connectorId)->chooseMany(
                     json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                     $questions,
                     $seconds, $maxBytes, $cancel
@@ -334,7 +334,7 @@ final class SceneClassifier
     /**
      * Returns the service of the lane's connector, or null when that connector cannot serve the lane.
      *
-     * The scene lane asks forJevConnector(). A connector that is missing or not Jev fails closed inside that call.
+     * The scene lane asks forDecisionConnector(). A connector that is missing or not the decision model fails closed inside that call.
      */
     private static function serviceFor(array $lane): ?TypedChoice
     {
@@ -342,7 +342,7 @@ final class SceneClassifier
             return null;
         }
 
-        return TypedChoice::forJevConnector($lane['connector_id']);
+        return TypedChoice::forDecisionConnector($lane['connector_id']);
     }
 
     /**

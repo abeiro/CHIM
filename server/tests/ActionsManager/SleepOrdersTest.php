@@ -250,7 +250,7 @@ final class SleepOrdersTest extends TestCase
         $this->assertArrayNotHasKey('action_receipt', $wait);
     }
 
-    /** Rechat asks JEV to confirm only the offered Sleep action, with no invented bed. */
+    /** Rechat asks the decision model to confirm only the offered Sleep action, with no invented bed. */
     public function testRechatResolutionStaysOnGoToSleep(): void
     {
         $instruction = null;

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Tests JEV action resolution: none, a stale turn, an explicit amount, and the optional chat fallback.
+ * Tests decision action resolution: none, a stale turn, an explicit amount, and the optional chat fallback.
  */
 declare(strict_types=1);
 
@@ -43,7 +43,7 @@ use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
-final class JevActionResolverTest extends TestCase
+final class DecisionActionResolverTest extends TestCase
 {
     private const NPC = '0001A694';
 
@@ -92,7 +92,7 @@ final class JevActionResolverTest extends TestCase
         );
         $this->assertSame(
             ['action' => ''],
-            ActionResolver::forJevDecisions()->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), [], self::NPC)
+            ActionResolver::forDecisionModel()->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), [], self::NPC)
         );
     }
 
@@ -247,7 +247,7 @@ final class JevActionResolverTest extends TestCase
         }
     }
 
-    public function testReadingControlRequiresAnAcceptedJevChoice(): void
+    public function testReadingControlRequiresAnAcceptedDecisionChoice(): void
     {
         $asked = false;
         $resolver = $this->resolver($this->weights(static fn (string $key, string $text): bool => str_contains($text, 'stop reading')), $asked);
@@ -263,7 +263,7 @@ final class JevActionResolverTest extends TestCase
     }
 
     /**
-     * The choice goes through the JEV decide closure. A chat completion is not called.
+     * The choice goes through the decision decide closure. A chat completion is not called.
      */
     public function testChoiceDoesNotUseChat(): void
     {
@@ -305,9 +305,9 @@ final class JevActionResolverTest extends TestCase
     }
 
     /**
-     * The chat fallback answers when the JEV lane fails or has no connector, and is not asked when JEV answers.
+     * The chat fallback answers when the decision lane fails or has no connector, and is not asked when decision answers.
      */
-    public function testChatFallbackAnswersWhenJevCannot(): void
+    public function testChatFallbackAnswersWhenTheDecisionModelCannot(): void
     {
         $chatAsked = 0;
         $chat = new TypedChoice(
@@ -324,12 +324,12 @@ final class JevActionResolverTest extends TestCase
             enabled: true,
             confidenceFloor: 0.5,
         );
-        $failingJev = new TypedChoice(enabled: true, confidenceFloor: 0.5, decide: static function (): array {
+        $failingDecision = new TypedChoice(enabled: true, confidenceFloor: 0.5, decide: static function (): array {
             throw new RuntimeException('down');
         });
         $actions = DialogueActions::resolvable([...CompanionOrders::actions(), ...InspectAction::actions()]);
 
-        foreach ([new ActionResolver($failingJev, $chat), new ActionResolver(null, $chat)] as $resolver) {
+        foreach ([new ActionResolver($failingDecision, $chat), new ActionResolver(null, $chat)] as $resolver) {
             $this->assertSame(
                 ['action' => 'follow_player'],
                 $resolver->resolve($actions, 'Follow Varek', $this->input('Follow me.'), ['message' => 'Lead on.'], self::NPC)
@@ -337,14 +337,14 @@ final class JevActionResolverTest extends TestCase
         }
         $this->assertSame(2, $chatAsked);
 
-        $jevAsked = false;
-        $jev = $this->resolver($this->weights(static fn (string $key, string $text): bool => $key === 'none'), $jevAsked);
-        $answering = new ActionResolver((fn () => $this->choices)->call($jev), $chat);
+        $decisionAsked = false;
+        $decisionLane = $this->resolver($this->weights(static fn (string $key, string $text): bool => $key === 'none'), $decisionAsked);
+        $answering = new ActionResolver((fn () => $this->choices)->call($decisionLane), $chat);
         $this->assertSame(
             ['action' => ''],
             $answering->resolve($actions, 'Follow Varek', $this->input('Follow me.'), ['message' => 'Lead on.'], self::NPC)
         );
-        $this->assertTrue($jevAsked);
+        $this->assertTrue($decisionAsked);
         $this->assertSame(2, $chatAsked);
     }
 
@@ -412,7 +412,7 @@ final class JevActionResolverTest extends TestCase
     /**
      * A chat connector gets the chat prompt (action definitions and data) and answers with one action object.
      */
-    public function testChatConnectorGetsTheChatPromptNotTheJevQuestion(): void
+    public function testChatConnectorGetsTheChatPromptNotTheDecisionQuestion(): void
     {
         $requests = [];
         $chat = static function (\Chim\Drivers\Llm\LLMRequest $request) use (&$requests): array {
@@ -420,12 +420,12 @@ final class JevActionResolverTest extends TestCase
 
             return ['action' => 'follow_player', 'target' => '', 'item' => '', 'amount' => 0];
         };
-        $failingJev = new TypedChoice(enabled: true, confidenceFloor: 0.5, decide: static function (): array {
+        $failingDecision = new TypedChoice(enabled: true, confidenceFloor: 0.5, decide: static function (): array {
             throw new RuntimeException('down');
         });
         $actions = DialogueActions::resolvable([...CompanionOrders::actions(), ...InspectAction::actions()]);
 
-        foreach ([new ActionResolver(null, null, $chat), new ActionResolver($failingJev, null, $chat)] as $resolver) {
+        foreach ([new ActionResolver(null, null, $chat), new ActionResolver($failingDecision, null, $chat)] as $resolver) {
             $this->assertSame(
                 ['action' => 'follow_player'],
                 $resolver->resolve($actions, 'Follow Varek', $this->input('Follow me.'), ['message' => 'Lead on.'], self::NPC)

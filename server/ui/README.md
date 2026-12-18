@@ -625,18 +625,18 @@ with Small (`llm.background.small_connector_id`) and Large
 database assigns Gemini 3.1 Flash Lite to Small and DeepSeek V4 Pro to Large.
 An explicit task connector or Off setting takes precedence over a group default.
 
-Settings > Connectors has one Decisions card. Its Decisions connector (JEV),
-`llm.decisions_connector_id`, is the global JEV used by Director orders and NPC
+Settings > Connectors has one Decisions card. Its Decisions connector,
+`llm.decisions_connector_id`, is the global decision model used by Director orders and NPC
 action decisions; empty is Off. Director text keeps its Director chat model under
 Task connectors. A collapsed Overrides disclosure holds the per-feature pickers:
 Scene classification and its connector (empty uses the Decisions connector),
 Quest Engine (Off saves an explicit 0; empty uses the Decisions connector once
 the server declares no default, otherwise Off stays the only empty choice), STT
 targeting (empty is local targeting only) and Oghma routing (empty is built-in
-matching only). Decision pickers list only JEV connectors: the server's list
-keyed by the setting, else the general LLM list filtered by the JEV models. A
-stored ID that is not a listed JEV connector stays selected, is named
-"not JEV" and the row says "Choose a JEV connector."; nothing is replaced or
+matching only). Decision pickers list only decision connectors: the server's list
+keyed by the setting, else the general LLM list filtered by the decision models. A
+stored ID that is not a listed decision connector stays selected, is named
+"not a decision model" and the row says "Choose a decision connector."; nothing is replaced or
 saved until the user chooses. Settings import maps these connectors like the
 other connector settings and skips retired settings from older exports.
 Decisions uses a fixed server time limit, so Settings has no Decision time

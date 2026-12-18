@@ -1354,22 +1354,22 @@ window.ChimSettings = (() => {
     const llmChoiceKeys = new Set(['llm.background.default_connector_id','llm.background.small_connector_id','llm.background.large_connector_id','llm.decisions_connector_id','llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','llm.director_connector_id',
         'memory.middle_term.llm_connector_id','bgl.llm_connector_id','speech.target_connector_id','oghma.routing_connector_id',
         'relationship.evaluation.connector_id','biography.generation.connector_id','quest.creation.connector_id','scene.classifier.connector_id','conversations.connector_id','quest.engine.connector_id']);
-    // Decision pickers: one global JEV connector (llm.decisions_connector_id) and the per-feature overrides under it.
-    // They list only JEV connectors: the server's list keyed by the setting, else the decision-only connectors of the
+    // Decision pickers: one global decision connector (llm.decisions_connector_id) and the per-feature overrides under it.
+    // They list only decision connectors: the server's list keyed by the setting, else the decision-only connectors of the
     // general LLM list (same model rule as LLMWrapper::isDecisionOnly()). A chat connector is never offered here.
     const DECISIONS_KEY = 'llm.decisions_connector_id';
-    const jevKeys = new Set([DECISIONS_KEY,'scene.classifier.connector_id','conversations.connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
-    const jevOverrideKeys = ['scene.classifier.enabled','scene.classifier.connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id'];
-    const jevModel = (model) => ['typesafe/jev-router','typesafe/jev-1.13'].includes(String(model || '').trim().toLowerCase());
+    const decisionKeys = new Set([DECISIONS_KEY,'scene.classifier.connector_id','conversations.connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
+    const decisionOverrideKeys = ['scene.classifier.enabled','scene.classifier.connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id'];
+    const isDecisionModel = (model) => ['typesafe/jev-router','typesafe/jev-1.13'].includes(String(model || '').trim().toLowerCase());
     const choicesFor = (entry, choices) => {
-        if (jevKeys.has(entry.key)) {
+        if (decisionKeys.has(entry.key)) {
             if (!choices) return undefined;
             if (Array.isArray(choices[entry.key])) return choices[entry.key];
-            return (Array.isArray(choices.llm) ? choices.llm : []).filter((item) => item?.decision_only === true || jevModel(item?.model));
+            return (Array.isArray(choices.llm) ? choices.llm : []).filter((item) => item?.decision_only === true || isDecisionModel(item?.model));
         }
         if (choices?.[entry.key]) return choices[entry.key];
-        // The two-step chat fallback lists chat connectors only: a JEV connector is never asked as chat.
-        if (['llm.action_fallback_connector_id','llm.dialogue_fallback_connector_id','diary.connector_id'].includes(entry.key)) return (Array.isArray(choices?.llm) ? choices.llm : []).filter((item) => item?.decision_only !== true && !jevModel(item?.model));
+        // The two-step chat fallback lists chat connectors only: a decision connector is never asked as chat.
+        if (['llm.action_fallback_connector_id','llm.dialogue_fallback_connector_id','diary.connector_id'].includes(entry.key)) return (Array.isArray(choices?.llm) ? choices.llm : []).filter((item) => item?.decision_only !== true && !isDecisionModel(item?.model));
         if (llmChoiceKeys.has(entry.key)) return choices?.llm;
         if (entry.key === 'tts.npc_connector_id') return choices?.['player.tts_connector_id'];
         return undefined;
@@ -1952,7 +1952,7 @@ window.ChimSettings = (() => {
         };
         // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, Background Life, Quest Engine).
         // Quest Engine keeps 0 as an explicit Off; once the server declares no default, its empty choice inherits the Decisions connector.
-        const offAndInherit = (entry) => jevKeys.has(entry.key) && zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
+        const offAndInherit = (entry) => decisionKeys.has(entry.key) && zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
         const inheritsByEmpty = (entry, choices, global) => Boolean(global && choices && (!zeroOff.has(entry.key) || offAndInherit(entry)));
         const choiceLabel = (choices, value) => {
             const item = choices?.find((choice) => Number(choice.id) === Number(value));
@@ -1964,7 +1964,7 @@ window.ChimSettings = (() => {
             if (value === null || value === undefined) return choices ? (emptyChoices[entry.key] || 'Not selected') : (blankNumbers[entry.key] || 'Not set');
             if (typeof value === 'boolean') return value ? 'On' : 'Off';
             if (entry.unit === 'percent' && typeof value === 'number') return value + '%';
-            if (choices) return zeroOff.has(entry.key) && Number(value) === 0 ? 'Off' : choiceLabel(jevKeys.has(entry.key) ? llmCatalog : choices,value);
+            if (choices) return zeroOff.has(entry.key) && Number(value) === 0 ? 'Off' : choiceLabel(decisionKeys.has(entry.key) ? llmCatalog : choices,value);
             if (schema.enum) {
                 const index = schema.enum.indexOf(value);
                 if (index >= 0) return String(schema.enumNames?.[index] ?? value);
@@ -1992,7 +1992,7 @@ window.ChimSettings = (() => {
         const input = (entry, value, choices, id, describedBy) => {
             const schema = entry.json_schema;
             const attributes = `name="value" id="${id}" aria-describedby="${describedBy}"`;
-            if (choices && jevKeys.has(entry.key)) return `<select ${attributes}>${jevOptions(entry,choices,value)}</select>`;
+            if (choices && decisionKeys.has(entry.key)) return `<select ${attributes}>${decisionOptions(entry,choices,value)}</select>`;
             if (choices) return `<select ${attributes}>${zeroOff.has(entry.key)
                 ? options(choices,value,'Off','0') : options(choices,value,escape(emptyLabel(entry,choices)))}</select>`;
             if (schema.enum) return `<select ${attributes}>${schema.enum.map((item,index) => `<option value="${escape(item)}"${item === value ? ' selected' : ''}>${escape(schema.enumNames?.[index] || item)}</option>`).join('')}</select>`;
@@ -2074,10 +2074,10 @@ window.ChimSettings = (() => {
             if (control.type === 'checkbox') { control.checked = value === true; return; }
             const text = value === null || value === undefined ? '' : entry.json_schema.type === 'array' ? JSON.stringify(value,null,2) : String(value);
             if (control.tagName === 'SELECT' && text !== '' && ![...control.options].some((option) => option.value === text)) {
-                control.add(new Option(jevKeys.has(entry.key) ? strayLabel(text) : 'Missing connector', text));
+                control.add(new Option(decisionKeys.has(entry.key) ? strayLabel(text) : 'Missing connector', text));
             }
             control.value = text;
-            if (jevKeys.has(entry.key)) jevState(form);
+            if (decisionKeys.has(entry.key)) decisionState(form);
         };
         // Save All shows how many rows hold unsaved drafts.
         const syncSaveAll = () => {
@@ -2089,7 +2089,7 @@ window.ChimSettings = (() => {
             for (const row of container.querySelectorAll('[data-more-unit]:not(.is-more-open) .setting-row.is-advanced.is-dirty')) openMore(row.closest('[data-more-unit]'),true);
             // Tells the Context tab's prompt preview that a draft changed or was saved.
             container.dispatchEvent(new CustomEvent('chim-settings-drafts'));
-            for (const box of container.querySelectorAll('[data-jev-overrides]')) {
+            for (const box of container.querySelectorAll('[data-decision-overrides]')) {
                 const set = [...box.querySelectorAll('form[data-key] input[name="mode"]')].filter((mode) => mode.value === 'override').length;
                 box.querySelector('[data-overrides-count]').textContent = set ? ` (${set} set)` : '';
             }
@@ -2182,7 +2182,7 @@ window.ChimSettings = (() => {
             // Raw keys and card labels let the finder reach the cards row by any section it lists.
             const findKeys = sections ? [entry.key,...sectionKeys(entry),...sectionKeys(entry).map(sectionLabel)].join(' ') : '';
             const check = entry.json_schema.type === 'boolean' && !choices && !entry.json_schema.enum;
-            const jev = Boolean(choices) && jevKeys.has(entry.key);
+            const decisionPicker = Boolean(choices) && decisionKeys.has(entry.key);
             const actions = global
                 ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset to default</button>`
                 : `<button type="button" class="setting-action" data-inherit aria-label="${rowWords.clearLabel(label)}">${rowWords.clear}</button>`
@@ -2195,12 +2195,12 @@ window.ChimSettings = (() => {
                 ${providerTitle(entry.key,`<label class="setting-label" for="${id}">${label}</label>`)}
                 <div class="setting-control${global ? ' provider-body' : ''}">
                     ${global ? '' : '<span class="setting-inherited" data-inherited></span>'}
-                    <span class="setting-value${check ? ' is-check' : ''}" data-value>${input(entry,value,choices,id,`${jev ? id + '-jev ' : ''}${id}-desc ${id}-status`)}</span>
+                    <span class="setting-value${check ? ' is-check' : ''}" data-value>${input(entry,value,choices,id,`${decisionPicker ? id + '-decision ' : ''}${id}-desc ${id}-status`)}</span>
                     <span class="setting-tag" data-tag title="${global ? 'Saved Global value' : rowWords.tagTitle}">${global ? 'Global' : rowWords.tag}</span>
                     <span class="setting-actions" data-actions>${actions}</span>
                 </div>
                 <div class="setting-help provider-help">
-                    ${jev ? `<p class="setting-summary setting-jev-status" id="${id}-jev" data-jev-status hidden></p>` : ''}
+                    ${decisionPicker ? `<p class="setting-summary setting-decision-status" id="${id}-decision" data-decision-status hidden></p>` : ''}
                     <p class="setting-desc" id="${id}-desc">${escape(descriptionOf(entry))}${helpNoteOf(entry) ? ` <span class="setting-note" data-help-note>${escape(helpNoteOf(entry))}</span>` : ''}</p>
                     ${global ? `<p class="setting-default" data-default-note>Built-in default: ${escape(display(entry,entry.default,choices))}</p>`
                         : '<p class="setting-next" data-next-inherited></p>'}
@@ -2249,9 +2249,9 @@ window.ChimSettings = (() => {
             const item = llmCatalog.find((choice) => String(Number(choice?.id)) === text);
             return item ? `${connectorTitle(item)} · not a decision model` : 'Missing connector';
         };
-        // A decision picker: the empty choice (Off, or the route it inherits), Quest Engine's explicit Off, and JEV
+        // A decision picker: the empty choice (Off, or the route it inherits), Quest Engine's explicit Off, and the decision model
         // connectors only. A stored ID the list lacks stays selected as it is, so nothing is replaced or saved.
-        const jevOptions = (entry, choices, value) => {
+        const decisionOptions = (entry, choices, value) => {
             const oldOff = zeroOff.has(entry.key) && !offAndInherit(entry);
             const text = value === null || value === undefined ? (oldOff ? '0' : '') : String(value);
             const first = oldOff ? `<option value="0"${text === '0' ? ' selected' : ''}>Off</option>`
@@ -2261,9 +2261,9 @@ window.ChimSettings = (() => {
             const stray = text !== '' && text !== '0' && !known(text) ? `<option selected value="${escape(text)}">${escape(strayLabel(text))}</option>` : '';
             return first + stray + choices.map((item) => `<option value="${Number(item.id)}"${String(Number(item.id)) === text ? ' selected' : ''}>${escape(connectorOption(item))}</option>`).join('');
         };
-        // A stored or staged ID that is not a listed JEV connector asks for one; the value itself is left as it is.
-        const jevState = (form) => {
-            const note = form.querySelector('[data-jev-status]'), control = form.elements.value;
+        // A stored or staged ID that is not a listed decision connector asks for one; the value itself is left as it is.
+        const decisionState = (form) => {
+            const note = form.querySelector('[data-decision-status]'), control = form.elements.value;
             if (!note || !control) return;
             const choices = rowChoices.get(control.id) || [];
             const text = control.value;
@@ -3429,14 +3429,14 @@ window.ChimSettings = (() => {
                     + (heading === 'Size' && !globalOnly ? '<p class="settings-note" data-size-note>Optional. Each size is set only when chosen.</p>' : '') + keys.map((key) => byKey.get(key) ? row(byKey.get(key),'global-connectors') : '').join('')).join('')
                 + `<h3 class="provider-subsection-title">Memory</h3><p class="settings-note">Read only here. Memory connectors are set in their Overrides.</p>`
                 + Object.entries(routing?.memory || {}).map(([label,item]) => readonlyRow(escape(label === 'Middle-term consolidation' ? 'Recollections' : label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('');
-            // Decisions: the one global JEV selector and its switches, then the per-feature JEV overrides, collapsed.
+            // Decisions: the one global decision selector and its switches, then the per-feature decision overrides, collapsed.
             const decisionEntries = ordinary.filter((entry) => settingGroup(entry) === 'Decisions');
             const decisionMain = [DECISIONS_KEY,'decisions.enabled','decisions.confidence_floor','quest.dialogue_intent.enabled'];
             const decisionRank = (entry) => { const index = decisionMain.indexOf(entry.key); return index < 0 ? decisionMain.length : index; };
-            const decisionOverrides = jevOverrideKeys.map((key) => decisionEntries.find((entry) => entry.key === key)).filter(Boolean);
+            const decisionOverrides = decisionOverrideKeys.map((key) => decisionEntries.find((entry) => entry.key === key)).filter(Boolean);
             const decisionCard = decisionEntries.filter((entry) => !decisionOverrides.includes(entry)).sort((a,b) => decisionRank(a) - decisionRank(b))
                 .map((entry) => row(entry,'global-connectors')).join('')
-                + (decisionOverrides.length ? `<details class="is-collapsible settings-overrides" data-jev-overrides>
+                + (decisionOverrides.length ? `<details class="is-collapsible settings-overrides" data-decision-overrides>
                     <summary class="provider-subsection-title">Overrides<span data-overrides-count></span></summary>
                     <div class="provider-grid">${decisionOverrides.map((entry) => row(entry,'global-connectors')).join('')}</div></details>` : '');
             // Connectors by type and workload (settings-connectors.js). Every row it places is a Global row rendered here
@@ -3504,11 +3504,11 @@ window.ChimSettings = (() => {
                     `<p class="setting-summary" data-summary="${entry.key}">${escape(statusText(routing?.background?.[entry.key]))}</p>`);
             }
             wireSettings(taskEntries,true);
-            // Decision pickers show whether their value is a listed JEV connector.
+            // Decision pickers show whether their value is a listed decision connector.
             for (const form of container.querySelectorAll('form[data-key]')) {
-                if (!form.querySelector('[data-jev-status]')) continue;
-                jevState(form);
-                form.addEventListener('change',() => jevState(form));
+                if (!form.querySelector('[data-decision-status]')) continue;
+                decisionState(form);
+                form.addEventListener('change',() => decisionState(form));
             }
             // Task connectors outside the Task connectors card show the route an empty choice falls back to.
             for (const key of [DECISIONS_KEY,'relationship.evaluation.connector_id','biography.generation.connector_id']) {
@@ -3567,7 +3567,7 @@ window.ChimSettings = (() => {
                 // Chat modes list chat connectors only, as the chat fallback does.
                 const chatChoices = choicesFor({key:'llm.dialogue_fallback_connector_id'},data.choices);
                 const wired = connectorView.wire({container,uiBase,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories:globalCategories,activate,
-                    jevChoices:(key) => rowChoices.get(rowId(true,key)) ?? null,chatModes:Array.isArray(chatModes?.items) ? chatModes.items : null,chatChoices,
+                    decisionChoices:(key) => rowChoices.get(rowId(true,key)) ?? null,chatModes:Array.isArray(chatModes?.items) ? chatModes.items : null,chatChoices,
                     api:(path, body, method) => api(path,body,method)});
                 disposeConnectors = wired.dispose;
             }
