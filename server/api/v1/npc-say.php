@@ -113,7 +113,7 @@ if ($sent) {
             $context->markDialogueSpoken((int) $event->getId(), SpeechConfirmation::Assumed, 'npc_editor_say');
         }
     } catch (Throwable $exception) {
-        Logger::log(Logger::WARNING, 'NpcSay', 'npc_say_event_not_recorded (' . get_class($exception) . ')');
+        Logger::log(Logger::WARN, 'NpcSay', 'npc_say_event_not_recorded (' . get_class($exception) . ')');
     }
 }
 sendJsonResponse(200, ['state' => $sent ? 'sent' : 'not_sent']);

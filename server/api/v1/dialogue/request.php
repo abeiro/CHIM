@@ -2934,7 +2934,7 @@ function processCompanionComment(
             $line = $pluginLine($text);
         }
         if ($line === null) {
-            Logger::log(Logger::WARNING, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment')
+            Logger::log(Logger::WARN, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment')
                 . " {$request->requestId} dropped: the model's line of " . mb_strlen($text) . ' characters is empty' . ($plugin === null ? '.' : ' or over its limit.'));
             return;
         }
