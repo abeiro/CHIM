@@ -15,6 +15,7 @@ namespace Chim\Managers\ContextManager;
 
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Core\DbManager\Dao\MemoryDAO;
+use Chim\Core\DbManager\Dao\PluginDataDAO;
 use Chim\Core\Entities\System\BglTask;
 use Chim\Managers\BglManager\BglLetters;
 use Chim\Core\Entities\System\ContextEvent;
@@ -140,6 +141,9 @@ final class ContextManager
 
     /** @var array<int, string|null> Character names already looked up while building history. */
     private array $characterNames = [];
+
+    /** @var array<int, array{hidden: bool, notes: list<string>}> Enabled plugins' hides and notes of the events being written as history. */
+    private array $pluginMarks = [];
 
     // The event types of the enabled plugins, read the first time a history is selected.
     private ?EventTypeRegistry $eventTypes;
@@ -481,6 +485,8 @@ final class ContextManager
             $events = array_values(array_filter($events, static fn (ContextEvent $event): bool => self::playerWasPresent($event)));
         }
 
+        $this->loadPluginMarks($events);
+
         return QuestProgressText::fold(self::joinReplySegments(array_map(
             fn (ContextEvent $event): array => $this->historyLine($event, $request->npcCharacterId),
             $events
@@ -658,6 +664,7 @@ final class ContextManager
         if ((new ConfigManager())->isOn(ConfigManager::CONTEXT_HIDE_AMBIENT_COMBAT)) {
             $shown = array_values(array_filter($shown, static fn (ContextEvent $event): bool => !self::isAmbientKill($event)));
         }
+        $this->loadPluginMarks([...$shown, ...$pending]);
         // One line per reply: the segments a reply was split into are joined again.
         $history = array_values(array_filter(
             QuestProgressText::fold(self::joinReplySegments(array_map(
@@ -1385,10 +1392,15 @@ final class ContextManager
                 }
             }
         }
-        $visible = ($payload['show_in_history'] ?? true) !== false;
+        $mark = $this->pluginMarks[(int) $event->getId()] ?? null;
+        // A plugin's hide blanks the line as show_in_history does; its notes follow the text in brackets.
+        $visible = ($payload['show_in_history'] ?? true) !== false && !($mark['hidden'] ?? false);
         $text = $visible && is_string($payload['text'] ?? null) ? $payload['text'] : '';
         if ($text === DialogueEventNormalizer::PENDING_PLACEHOLDER) {
             $text = '';
+        }
+        if ($text !== '' && ($mark['notes'] ?? []) !== []) {
+            $text .= ' [' . implode('] [', $mark['notes']) . ']';
         }
         $line = [
             'event_id' => $event->getId(),
@@ -1415,6 +1427,23 @@ final class ContextManager
         }
 
         return $line;
+    }
+
+    /**
+     * Reads the hides and notes enabled plugins put on these events (core()->events()), for historyLine().
+     *
+     * @param list<ContextEvent> $events
+     */
+    private function loadPluginMarks(array $events): void
+    {
+        $ids = array_values(array_filter(array_map(static fn (ContextEvent $event): int => (int) $event->getId(), $events)));
+        try {
+            $this->pluginMarks = PluginDataDAO::enabledEventMarks($ids);
+        } catch (Throwable $exception) {
+            // A plugin's marks never cost a prompt its history.
+            SoftFailure::log('ContextManager', 'plugin event marks', $exception);
+            $this->pluginMarks = [];
+        }
     }
 
     /** Only witnessed live dialogue uses this key. Background Life has a separate numeric payload ID. */

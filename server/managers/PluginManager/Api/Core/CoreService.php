@@ -57,6 +57,18 @@ final class CoreService
 
     private ?PlayerReader $player = null;
 
+    private ?ProfileWriter $profiles = null;
+
+    private ?ConfigAccess $config = null;
+
+    private ?SpeechReader $speech = null;
+
+    private ?BookReader $books = null;
+
+    private ?QuestReader $quests = null;
+
+    private ?DiaryReader $diaries = null;
+
     /**
      * @param string $pluginId The plugin the writes are made for.
      *
@@ -132,7 +144,7 @@ final class CoreService
     }
 
     /**
-     * Returns the context event reader.
+     * Returns the context event reader, which also hides events from the dialogue history and adds notes to them.
      */
     public function events(): EventReader
     {
@@ -177,6 +189,54 @@ final class CoreService
     public function relationship(): RelationshipWriter
     {
         return $this->relationship ??= new RelationshipWriter($this, $this->pluginId);
+    }
+
+    /**
+     * Returns the NPC profile writer.
+     */
+    public function profiles(): ProfileWriter
+    {
+        return $this->profiles ??= new ProfileWriter($this->pluginId);
+    }
+
+    /**
+     * Returns the reader and writer of the Global settings plugins may use.
+     */
+    public function config(): ConfigAccess
+    {
+        return $this->config ??= new ConfigAccess($this->pluginId);
+    }
+
+    /**
+     * Returns the reader of spoken dialogue lines.
+     */
+    public function speech(): SpeechReader
+    {
+        return $this->speech ??= new SpeechReader($this);
+    }
+
+    /**
+     * Returns the reader of the books the player read.
+     */
+    public function books(): BookReader
+    {
+        return $this->books ??= new BookReader($this);
+    }
+
+    /**
+     * Returns the reader of quest updates and the player's journal.
+     */
+    public function quests(): QuestReader
+    {
+        return $this->quests ??= new QuestReader($this);
+    }
+
+    /**
+     * Returns the reader of diary entries.
+     */
+    public function diaries(): DiaryReader
+    {
+        return $this->diaries ??= new DiaryReader($this);
     }
 
     /**
