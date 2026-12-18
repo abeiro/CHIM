@@ -186,6 +186,18 @@ final class PlayerGhostwriteTest extends TestCase
         self::assertStringEndsWith('Return one JSON object containing only the string field text.', $fixed);
     }
 
+    public function testAnOwnLeadDecidesTheLanguage(): void
+    {
+        self::assertStringContainsString('in the language of the instruction', PlayerGhostwrite::instructions());
+        self::assertStringContainsString('in the language of the history', PlayerGhostwrite::continueInstructions());
+
+        foreach ([PlayerGhostwrite::instructions(true), PlayerGhostwrite::continueInstructions(true)] as $fixed) {
+            self::assertStringNotContainsString('language', $fixed);
+            self::assertStringContainsString('in the first person. ', $fixed);
+            self::assertStringEndsWith('Return one JSON object containing only the string field text.', $fixed);
+        }
+    }
+
     public function testCleanLineKeepsOneSpokenLine(): void
     {
         self::assertSame('Fine weather today.', PlayerGhostwrite::cleanLine('"Fine weather today."', 'Varek'));

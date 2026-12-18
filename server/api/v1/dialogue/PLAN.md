@@ -2857,6 +2857,9 @@ player character says a line that continues the current conversation, using
 the history, and the short text is only a hint of tone or direction. Both
 leads are editable in the Prompts Manager (`player_auto_chat` and
 `player_auto_chat_continue`); the JSON answer rules after them are fixed. The
+fixed text also asks for the language of the instruction (or of the history),
+but only with the shipped lead: a lead the owner replaced decides the language
+alone. The
 choice is made on the server, so it applies to the Auto Chat mode and to a
 `**` line alike. A `**` typed alone in the chat is sent as the instruction `...`, so
 it always gets the continuation prompt.
