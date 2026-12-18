@@ -467,11 +467,13 @@ final class NpcScheduleOccurrenceDAO
      * Retire the exact interrupted operation and its occurrence together, after checking for terminal proof.
      * $seenAt (the run first saw the NPC holding the Stay at its marker) and $followerAt (the game ended it because the
      * NPC follows the player) are kept on the occurrence, so a meeting decided after this run still has that evidence.
-     * With $seenAt, $gamets is kept as left_at: the NPC was no longer holding the Stay from then.
+     * With $seenAt, $gamets is kept as left_at: the NPC was no longer holding the Stay from then. $refusedAt (the game
+     * refused to move the distant NPC there because the player was near) is kept as reach_refused_at, so a meetup is
+     * not blamed on it.
      */
     public function interrupt(string $playthroughId, int $characterId, string $session, string $token, int $gamets,
-        ?int $seenAt = null, ?int $followerAt = null): bool {
-        $result = $this->withSession($playthroughId, $session, function () use ($playthroughId, $characterId, $session, $token, $gamets, $seenAt, $followerAt): array {
+        ?int $seenAt = null, ?int $followerAt = null, ?int $refusedAt = null): bool {
+        $result = $this->withSession($playthroughId, $session, function () use ($playthroughId, $characterId, $session, $token, $gamets, $seenAt, $followerAt, $refusedAt): array {
             $this->schedules->lockCharacter($characterId);
             // A delayed release must never remove another load's operation or a replacement token.
             $removed = $this->connection->executeStatement(
@@ -482,15 +484,15 @@ final class NpcScheduleOccurrenceDAO
             if ($removed !== 1) {
                 return $this->refused('operation_changed');
             }
-            if ($seenAt !== null || $followerAt !== null) {
+            if ($seenAt !== null || $followerAt !== null || $refusedAt !== null) {
                 $this->connection->executeStatement(
                     'UPDATE core_npc_schedule_occurrence SET seen_at = COALESCE(seen_at, :seen), follower_at = COALESCE(follower_at, :follower), '
-                    . 'left_at = COALESCE(left_at, :left) '
+                    . 'left_at = COALESCE(left_at, :left), reach_refused_at = COALESCE(reach_refused_at, :refused) '
                     . 'WHERE playthrough_id = :playthrough AND character_id = :character AND token = :token AND state IN ' . self::OPEN_SQL,
-                    ['seen' => $seenAt, 'follower' => $followerAt, 'left' => $seenAt === null ? null : $gamets,
+                    ['seen' => $seenAt, 'follower' => $followerAt, 'left' => $seenAt === null ? null : $gamets, 'refused' => $refusedAt,
                         'playthrough' => $playthroughId, 'character' => $characterId, 'token' => $token],
                     ['seen' => ParameterType::INTEGER, 'follower' => ParameterType::INTEGER, 'left' => ParameterType::INTEGER,
-                        'character' => ParameterType::INTEGER]
+                        'refused' => ParameterType::INTEGER, 'character' => ParameterType::INTEGER]
                 );
             }
             $this->sweep(['playthrough' => $playthroughId, 'character' => $characterId], $gamets, $token, $session);

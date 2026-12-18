@@ -20,6 +20,17 @@
  * one way against the place hierarchy. When the game refused to move a
  * distant NPC to the place because the player was already there, a missed
  * meeting is told without blame ("I could not reach ...").
+ *
+ * A meetup between two NPCs (meeting 'npc', two rows sharing meet_link) is
+ * decided only by closeDue(), once both windows have ended and no run owns
+ * either row. Each NPC gets its own outcome and memory: 'met' when both got
+ * there, 'no_show' when it did and the partner did not, 'npc_missed' when it
+ * did not. A missing or disabled partner row (half a pair restored by a load)
+ * counts as a partner who did not come. A stood-up NPC's wait becomes a
+ * 'stood_up' npc.action after its transaction, which the rumor scanner may
+ * turn into gossip; no relationship changes. When the game refused to move
+ * the absent NPC there because the player was near the place, nobody is
+ * blamed: it could not reach the place, and its partner tells no stood-up wait.
  */
 declare(strict_types=1);
 
@@ -31,9 +42,12 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Npc;
 use Chim\Lib\PlayerName;
 use Chim\Lib\SoftFailure;
+use Chim\Managers\ContextManager\ContextEventInput;
 use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\WorldManager\WorldManager;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -58,6 +72,9 @@ final class ScheduleOutcome
     public const HINT_UNREACHABLE = 'unreachable';
     // The game ended a Stay this run had seen the NPC holding at the place (for example when the player walked up).
     public const HINT_STAYED = 'stayed';
+
+    // npc.action payload.action of a stood-up NPC's wait; the rumor scanner counts it as notable.
+    public const STOOD_UP_ACTION = 'stood_up';
 
     // Meetings closed per run, oldest window first, and rows read to find them.
     private const CLOSE_LIMIT = 20;
@@ -107,7 +124,8 @@ final class ScheduleOutcome
     }
 
     /**
-     * Closes the player meetings whose window has ended and that no schedule run still owns, oldest first; returns how many were written.
+     * Closes the meetings with the player and the meetups between NPCs whose window has ended and that no schedule run
+     * still owns, oldest first; returns how many were written.
      *
      * A meeting the runner is still reconciling (its execution row names this
      * schedule and revision) is left to the runner. A failure on one meeting
@@ -117,15 +135,15 @@ final class ScheduleOutcome
     {
         $rows = Database::getEntityManager()->getConnection()->fetchAllAssociative(
             "SELECT s.schedule_id, s.character_id, s.revision, s.kind, s.destination_location_id, s.arrive_minute,
-                    s.travel_minutes, s.duration_minutes, s.recurrence, s.meeting, s.meeting_outcome
+                    s.travel_minutes, s.duration_minutes, s.recurrence, s.meeting, s.meeting_outcome, s.meet_partner_id, s.meet_link
                FROM core_npc_schedule s
-              WHERE s.playthrough_id = ? AND s.enabled AND s.meeting = ? AND s.meeting_outcome IS NULL
+              WHERE s.playthrough_id = ? AND s.enabled AND s.meeting IN (?, ?) AND s.meeting_outcome IS NULL
                 AND NOT EXISTS (SELECT 1 FROM core_npc_schedule_execution e
                     WHERE e.playthrough_id = s.playthrough_id AND e.character_id = s.character_id
                     AND (e.execution->'occurrence'->>'schedule_id')::bigint = s.schedule_id
                     AND (e.execution->'occurrence'->>'revision')::bigint = s.revision)
               ORDER BY s.schedule_id LIMIT " . self::CANDIDATE_LIMIT,
-            [$play, NpcScheduleDAO::MEETING_PLAYER]
+            [$play, NpcScheduleDAO::MEETING_PLAYER, NpcScheduleDAO::MEETING_NPC]
         );
         $due = [];
         foreach ($rows as $row) {
@@ -133,7 +151,8 @@ final class ScheduleOutcome
                 'revision' => (int) $row['revision'], 'kind' => $row['kind'], 'destination_location_id' => (int) $row['destination_location_id'],
                 'arrive_minute' => (int) $row['arrive_minute'], 'travel_minutes' => (int) $row['travel_minutes'],
                 'duration_minutes' => (int) $row['duration_minutes'], 'recurrence' => $row['recurrence'],
-                'meeting' => $row['meeting'], 'meeting_outcome' => null];
+                'meeting' => $row['meeting'], 'meeting_outcome' => null,
+                'meet_partner_id' => $row['meet_partner_id'] === null ? null : (int) $row['meet_partner_id'], 'meet_link' => $row['meet_link']];
             $window = self::window($schedule);
             if ($window !== null && $window['ends_at'] <= $now) {
                 $due[] = ['ends' => $window['ends_at'], 'schedule' => $schedule];
@@ -143,13 +162,164 @@ final class ScheduleOutcome
         $written = 0;
         foreach (array_slice($due, 0, self::CLOSE_LIMIT) as $entry) {
             try {
-                $written += (int) self::close($play, $session, $entry['schedule'], $now);
+                $written += (int) ($entry['schedule']['meeting'] === NpcScheduleDAO::MEETING_NPC
+                    ? self::closeMeetup($play, $session, $entry['schedule'], $now)
+                    : self::close($play, $session, $entry['schedule'], $now));
             } catch (Throwable $exception) {
-                SoftFailure::log('ScheduleOutcome', 'Closing a meeting with the player', $exception);
+                SoftFailure::log('ScheduleOutcome', 'Closing a meeting', $exception);
             }
         }
 
         return $written;
+    }
+
+    /**
+     * Decides one NPC's half of a meetup once both windows have ended and no run owns either half, records it, and
+     * tells a stood-up wait as gossip after its transaction; false when nothing was written.
+     *
+     * Each NPC's occurrence of this revision and day gives the time it was
+     * at the place inside the window (see presence()); the two met only when
+     * those times overlap. The partner is read by the shared link; a missing
+     * or disabled partner row counts as a partner who did not come.
+     *
+     * @param array<string, mixed> $schedule
+     */
+    private static function closeMeetup(string $play, string $session, array $schedule, int $now): bool
+    {
+        $window = self::window($schedule);
+        if ($window === null || $now < $window['ends_at'] || $schedule['meet_link'] === null) {
+            return false;
+        }
+        $db = Database::getEntityManager()->getConnection();
+        $partner = $db->fetchAssociative(
+            "SELECT s.schedule_id, s.character_id, s.revision, s.kind, s.destination_location_id, s.arrive_minute, s.travel_minutes,
+                    s.duration_minutes, s.recurrence, s.enabled, n.canonical_name,
+                    EXISTS (SELECT 1 FROM core_npc_schedule_execution e
+                        WHERE e.playthrough_id = s.playthrough_id AND e.character_id = s.character_id
+                        AND (e.execution->'occurrence'->>'schedule_id')::bigint = s.schedule_id
+                        AND (e.execution->'occurrence'->>'revision')::bigint = s.revision) AS running
+               FROM core_npc_schedule s LEFT JOIN core_npc n ON n.character_id = s.character_id
+              WHERE s.playthrough_id = ? AND s.character_id = ? AND s.meet_link = ? LIMIT 1",
+            [$play, $schedule['meet_partner_id'], $schedule['meet_link']]
+        );
+        $partnerTimes = null;
+        $partnerRefused = false;
+        if ($partner !== false && $db->convertToPHPValue($partner['enabled'], 'boolean')) {
+            $times = ['kind' => $partner['kind'], 'arrive_minute' => (int) $partner['arrive_minute'],
+                'travel_minutes' => (int) $partner['travel_minutes'], 'duration_minutes' => (int) $partner['duration_minutes'],
+                'recurrence' => $partner['recurrence']];
+            $partnerWindow = self::window($times);
+            // Both windows must be over and neither run still deciding, so the two halves are told from the same evidence.
+            if ($db->convertToPHPValue($partner['running'], 'boolean') || ($partnerWindow !== null && $now < $partnerWindow['ends_at'])) {
+                return false;
+            }
+            $partnerTimes = $partnerWindow === null ? null : self::presence($play, (int) $partner['character_id'],
+                (int) $partner['schedule_id'], (int) $partner['revision'], $partnerWindow);
+            // A partner the game refused to move while the player was near is not to blame, whether it never came or came late.
+            $partnerRefused = $partnerWindow !== null && self::reachRefused($play,
+                (int) $partner['character_id'], (int) $partner['schedule_id'], (int) $partner['revision'], $partnerWindow['day']);
+        }
+        $selfTimes = self::presence($play, $schedule['character_id'], $schedule['schedule_id'], $schedule['revision'], $window);
+        $outcome = match (true) {
+            $selfTimes === null => self::NPC_MISSED,
+            $partnerTimes !== null && max($selfTimes[0], $partnerTimes[0]) < min($selfTimes[1], $partnerTimes[1]) => self::MET,
+            default => self::NO_SHOW,
+        };
+        $name = $partner !== false && is_string($partner['canonical_name']) && trim($partner['canonical_name']) !== ''
+            ? $partner['canonical_name'] : (Npc::findByCharacterId((int) $schedule['meet_partner_id'])?->getCanonicalName() ?? 'them');
+        $row = Location::findRow($schedule['destination_location_id']);
+        $place = is_string($row['name'] ?? null) && $row['name'] !== '' ? $row['name'] : 'the agreed place';
+        $at = min($now, $window['ends_at']);
+        // A partner who was at the place at another time (late, or gone when the game ended its Stay) did not stand anyone up.
+        $missed = $partnerTimes !== null;
+        $text = match (true) {
+            $outcome === self::MET => "I met {$name} at {$place} as we agreed.",
+            $outcome === self::NO_SHOW => "I waited for {$name} at {$place} from " . WorldManager::clock($window['arrives_at'])['time']
+                . ' to ' . WorldManager::clock($window['ends_at'])['time']
+                . match (true) {
+                    $missed => ', but we missed each other.',
+                    $partnerRefused => ', but they could not get here in time.',
+                    default => ', but they never came.',
+                },
+            self::reachRefused($play, $schedule['character_id'], $schedule['schedule_id'], $schedule['revision'], $window['day'])
+                => "I could not reach {$place} in time to meet {$name}.",
+            default => "I did not make it to {$place} to meet {$name}.",
+        };
+        if (!self::record($play, $session, $schedule, $outcome, $at, $text)) {
+            return false;
+        }
+        if ($outcome === self::NO_SHOW && !$partnerRefused && !$missed) {
+            // After the outcome's transaction, so a plugin hook of the context manager never runs inside it. Stamped
+            // when it is decided, not at the window end, so it never lands in a game day the rumor scanner has passed.
+            try {
+                $self = Npc::findByCharacterId($schedule['character_id'])?->getCanonicalName() ?? 'Someone';
+                ContextManager::createDefault()->record(ContextEventInput::fromArray([
+                    'playthrough_id' => $play,
+                    'gamets' => $now,
+                    'gametm' => 0,
+                    'event_type' => 'npc.action',
+                    'location_id' => $schedule['destination_location_id'],
+                    'characters_present' => [['character_id' => $schedule['character_id'], 'role' => 'actor']],
+                    'payload' => ['action' => self::STOOD_UP_ACTION, 'target' => $name, 'text' => "{$self} waited for {$name}, but {$name} never came."],
+                ]));
+            } catch (Throwable $exception) {
+                SoftFailure::log('ScheduleOutcome', 'Telling a stood-up meetup', $exception);
+            }
+        }
+
+        return true;
+    }
+
+    /** Tells whether a run of this meetup half ended after the game refused to move the distant NPC there (player near). */
+    private static function reachRefused(string $play, int $npc, int $scheduleId, int $revision, int $day): bool
+    {
+        return Database::getEntityManager()->getConnection()->fetchOne(
+            "SELECT 1 FROM core_npc_schedule_occurrence
+              WHERE playthrough_id = ? AND character_id = ? AND schedule_id = ? AND revision = ? AND day = ? AND state <> 'cancelled'
+                AND reach_refused_at IS NOT NULL LIMIT 1",
+            [$play, $npc, $scheduleId, $revision, $day]
+        ) !== false;
+    }
+
+    /**
+     * Returns when an NPC was at the place inside its meetup window, as [from, to), or null when it never was.
+     *
+     * As in decide(): from the earliest of its proven arrival and seen_at (a
+     * run saw it holding the Stay), but not before the window opens, until
+     * the window ends; when the Stay was never completed and the game ended
+     * the run (left_at), only until then.
+     *
+     * @param array{day: int, arrives_at: int, ends_at: int} $window
+     * @return array{0: int, 1: int}|null
+     */
+    private static function presence(string $play, int $npc, int $scheduleId, int $revision, array $window): ?array
+    {
+        $occurrence = Database::getEntityManager()->getConnection()->fetchAssociative(
+            "SELECT arrived_at, seen_at, left_at FROM core_npc_schedule_occurrence
+              WHERE playthrough_id = ? AND character_id = ? AND schedule_id = ? AND revision = ? AND day = ? AND state <> 'cancelled'
+              ORDER BY occurrence_id DESC LIMIT 1",
+            [$play, $npc, $scheduleId, $revision, $window['day']]
+        );
+        if ($occurrence === false) {
+            return null;
+        }
+        $seen = [];
+        foreach (['arrived_at', 'seen_at'] as $column) {
+            if ($occurrence[$column] !== null) {
+                $seen[] = (int) $occurrence[$column];
+            }
+        }
+        if ($seen === []) {
+            return null;
+        }
+        $from = max(min($seen), $window['arrives_at']);
+        $to = $window['ends_at'];
+        // Seen holding a Stay the game later ended, with no completed Stay: the NPC was gone from then on.
+        if ($occurrence['arrived_at'] === null && $occurrence['left_at'] !== null) {
+            $to = min($to, (int) $occurrence['left_at'] + 1);
+        }
+
+        return $from < $to ? [$from, $to] : null;
     }
 
     /**
