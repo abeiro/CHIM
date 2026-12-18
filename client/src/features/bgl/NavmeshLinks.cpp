@@ -1,4 +1,5 @@
-// The navmesh graph of the load order from the plugin files, read with skqe. See NavmeshLinks.h.
+// The navmesh graph and the faction and location editor IDs of the load order from the plugin files, read with skqe.
+// See NavmeshLinks.h.
 #include "features/bgl/NavmeshLinks.h"
 
 #include <plugin.h>  // skqe
@@ -201,6 +202,89 @@ namespace chim {
             }
             return true;
         }
+
+        // Reads the FACT and LCTN editor IDs of one plugin into argResult; false when the plugin could not be opened.
+        // EDID is read as raw subrecord bytes, so no pattern and no strings table is needed.
+        bool readPluginEditorIds(const NavmeshLinks::Plugin& argPlugin, const std::unordered_map<std::string, NavmeshLinks::LoadSlot>& argSlots,
+            NavmeshLinks::EditorIds& argResult, std::stop_token argStop) {
+            std::string                   error;
+            std::unique_ptr<skqe::Plugin> plugin;
+            try {
+                plugin = skqe::Plugin::Open(argPlugin.path.wstring(), catalog(), &error, "zz");
+            } catch (const std::exception& exception) {
+                error = exception.what();
+            }
+            if (!plugin) {
+                spdlog::warn("editor_ids_plugin_failed plugin={} error={}", argPlugin.name, error);
+                return false;
+            }
+            const auto                        ownName = NavmeshLinks::lowerName(argPlugin.name);
+            std::vector<skqe::Plugin::RawSub> subrecords;
+            for (const auto& [type, target] : {std::pair<std::string, std::unordered_map<std::uint32_t, std::string>*>{"FACT", &argResult.factions},
+                     std::pair<std::string, std::unordered_map<std::uint32_t, std::string>*>{"LCTN", &argResult.locations}}) {
+                for (const auto* record : plugin->OfType(type)) {
+                    if (argStop.stop_requested()) {
+                        argResult.stopped = true;
+                        return true;
+                    }
+                    const auto id = runtimeId(*plugin, ownName, record->formId, argSlots);
+                    if (!id) {
+                        continue;
+                    }
+                    if ((record->flags & DELETED_FLAG) != 0) {
+                        target->erase(*id);
+                        continue;
+                    }
+                    bool        read = false;
+                    std::string recordError = "unreadable record";
+                    try {
+                        read = plugin->RawSubrecords(*record, &subrecords);
+                    } catch (const std::exception& exception) {
+                        recordError = exception.what();
+                    }
+                    if (!read) {
+                        if (argResult.recordsFailed++ == 0) {
+                            spdlog::warn("editor_ids_record_failed plugin={} record={:08X} error={}", argPlugin.name, record->formId, recordError);
+                        }
+                        continue;
+                    }
+                    // EDID is a zero-terminated string and comes first when present.
+                    for (const auto& subrecord : subrecords) {
+                        if (subrecord.sig != "EDID") {
+                            continue;
+                        }
+                        const auto  length = std::find(subrecord.bytes.begin(), subrecord.bytes.end(), std::uint8_t{0}) - subrecord.bytes.begin();
+                        std::string editorId(reinterpret_cast<const char*>(subrecord.bytes.data()), static_cast<std::size_t>(length));
+                        if (!editorId.empty() && editorId.size() <= NavmeshLinks::MAX_EDITOR_ID_BYTES) {
+                            (*target)[*id] = std::move(editorId);
+                        }
+                        break;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
+    NavmeshLinks::EditorIds NavmeshLinks::readEditorIds(const std::vector<Plugin>& argPlugins, const std::unordered_map<std::string, LoadSlot>& argSlots,
+        std::stop_token argStop) {
+        // Plugins in load order, so the last copy of each record is the one the game uses.
+        EditorIds result;
+        for (const auto& plugin : argPlugins) {
+            if (argStop.stop_requested()) {
+                result.stopped = true;
+                break;
+            }
+            if (readPluginEditorIds(plugin, argSlots, result, argStop)) {
+                result.pluginsRead++;
+            } else {
+                result.pluginsFailed++;
+            }
+            if (result.stopped) {
+                break;
+            }
+        }
+        return result;
     }
 
     std::string NavmeshLinks::lowerName(std::string_view argName) {

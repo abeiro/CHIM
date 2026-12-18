@@ -1,7 +1,7 @@
 // Faction export (Send All Factions): sends every TESFaction of the load order, all plugins, to the
 // server's faction catalog, so the Factions page lists factions no registered NPC belongs to yet. Each
 // record carries what npc.add sends for a membership (rid, owning plugin, display name, vendor flag)
-// plus the editor ID when the game knows it. Started from the CHIM MCM, which waits on the page for
+// plus the editor ID when the game or its plugin file (PluginEditorIds) gives it. Started from the CHIM MCM, which waits on the page for
 // the final message, or automatically once per load order when the server's sync-status says the
 // catalog needs it. Replaces the previous CHIM plugin's sendAllfactions and sendFactionFast
 // (AIAgentPapyrusFunctions.psc, Plugin/Papyrus.cpp), with acknowledged batches instead of log lines.
@@ -25,6 +25,12 @@ namespace chim {
         // Answers whether the catalog needs a full export: never fully exported, or the plugin manifest
         // changed since the last complete one (a batch with final true).
         static constexpr auto SYNC_STATUS_PATH = "/api/v1/factions/sync-status";
+        // Raised when the records change in a way the server should see for every faction. A server whose last
+        // complete export used an older format gets one automatic full export, even when sync-status says the
+        // catalog is current (as LocationExport::EXPORT_FORMAT). 1: editor IDs from the plugin files (PluginEditorIds).
+        static constexpr int EXPORT_FORMAT = 1;
+        // In the SKSE log folder: the export format of the last complete export, by ApiUrl.
+        static constexpr auto EXPORT_STATE_FILE = "chim_factions_export.json";
         // Records per request. The server takes at most 500; a faction record is small.
         static constexpr std::size_t BATCH_SIZE = 200;
         // The server's limits per record; a longer name is shortened, a longer editor ID left out.
@@ -83,7 +89,14 @@ namespace chim {
         // Game thread: queues GET sync-status for argEpoch, once per epoch.
         void requestSyncStatus(std::uint64_t argEpoch);
 
-        // Game thread: sync-status of argEpoch said the catalog needs an export for argReason.
+        // Game thread: the export format of the last complete export to argServer, or 0 when there was none.
+        static int exportedFormatOf(const std::string& argServer);
+
+        // Game thread: records that a complete export in EXPORT_FORMAT reached argServer.
+        static void saveExportedFormat(const std::string& argServer);
+
+        // Game thread: sync-status of argEpoch said the catalog needs an export for argReason. Waits for the
+        // plugin files' editor IDs (PluginEditorIds) first, so the export sends them.
         void onSyncNeeded(std::uint64_t argEpoch, const std::string& argReason);
 
         // Game thread: builds the next batch and queues it, or ends the export when none is left.
@@ -103,6 +116,10 @@ namespace chim {
         // Sends of the batch on its way so far.
         std::size_t            attempt = 0;
         std::string            exportId;
+        // The ApiUrl the running export sends to, so its completion is recorded for that server.
+        std::string            exportServer;
+        // True when the plugin files' editor IDs were known as the running export began, so it counts for EXPORT_FORMAT.
+        bool                   editorIdsKnown = false;
         std::size_t            sequence = 0;
         // Changes with every start, so late answers of an older export are ignored.
         std::uint64_t          runId = 0;

@@ -9,10 +9,13 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/references/PluginEditorIds.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <utility>
 
@@ -40,6 +43,26 @@ namespace chim {
                 }
             }
             return editorId;
+        }
+
+        // EXPORT_STATE_FILE in the SKSE log folder, or an empty path when SKSE has no log folder.
+        std::filesystem::path exportStateFile() {
+            const auto logDirectory = SKSE::log::log_directory();
+            return logDirectory ? *logDirectory / FactionExport::EXPORT_STATE_FILE : std::filesystem::path();
+        }
+
+        // The saved formats by ApiUrl; an object, empty when the file is missing or malformed.
+        nlohmann::json loadExportState() {
+            std::ifstream file(exportStateFile(), std::ios::binary);
+            if (!file) {
+                return nlohmann::json::object();
+            }
+            auto saved = nlohmann::json::parse(file, nullptr, false);
+            if (saved.is_discarded() || !saved.is_object()) {
+                spdlog::warn("faction_export_state_ignored path={} reason=malformed", FactionExport::EXPORT_STATE_FILE);
+                return nlohmann::json::object();
+            }
+            return saved;
         }
     }
 
@@ -86,6 +109,8 @@ namespace chim {
 
         ++runId;
         stopRequested = false;
+        exportServer = Config::get().apiUrl;
+        editorIdsKnown = PluginEditorIds::get().isFinished();
         queue = std::move(factions);
         inFlight.clear();
         attempt = 0;
@@ -139,6 +164,15 @@ namespace chim {
                 spdlog::info("faction_sync_status needs_sync={} reason={} game_factions={}", needsSync->get<bool>(), reason.empty() ? "none" : reason,
                     answer.contains("game_factions") && answer["game_factions"].is_number_unsigned() ? answer["game_factions"].get<std::uint64_t>() : 0);
                 if (!needsSync->get<bool>()) {
+                    // A catalog the server calls current may still hold records of an older export format.
+                    const auto queued = onGameThread([argEpoch]() {
+                        if (exportedFormatOf(Config::get().apiUrl) < EXPORT_FORMAT) {
+                            FactionExport::get().onSyncNeeded(argEpoch, "export_format");
+                        }
+                    });
+                    if (!queued) {
+                        spdlog::warn("faction_auto_sync_skipped reason=no_task_interface");
+                    }
                     return;
                 }
                 if (!onGameThread([argEpoch, reason = std::move(reason)]() { FactionExport::get().onSyncNeeded(argEpoch, reason); })) {
@@ -159,6 +193,12 @@ namespace chim {
         }
         if (progress.running) {
             spdlog::info("faction_auto_sync_skipped reason=export_running");
+            return;
+        }
+        if (!PluginEditorIds::get().isFinished()) {
+            // Comes back here, on the game thread, once the plugin files are read; the load is checked again then.
+            spdlog::info("faction_auto_sync_waiting reason=editor_ids");
+            PluginEditorIds::get().whenFinished([argEpoch, argReason]() { FactionExport::get().onSyncNeeded(argEpoch, argReason); });
             return;
         }
         spdlog::info("faction_auto_sync_started reason={}", argReason.empty() ? "unknown" : argReason);
@@ -186,9 +226,14 @@ namespace chim {
         if (argFaction->IsVendor()) {
             record["vendor"] = true;
         }
-        // Editor IDs are kept by the game only with a mod that keeps them; without one this is left out.
-        if (const auto editorId = usableEditorId(argFaction->GetFormEditorID()); !editorId.empty()) {
-            record["editor_id"] = editorId;
+        // Editor IDs are kept by the game only with a mod that keeps them; without one the plugin file's is used, and
+        // without either this is left out.
+        auto editorId = usableEditorId(argFaction->GetFormEditorID());
+        if (editorId.empty()) {
+            editorId = usableEditorId(PluginEditorIds::get().factionEditorId(argFaction->GetFormID()));
+        }
+        if (!editorId.empty()) {
+            record["editor_id"] = std::move(editorId);
         }
         return record;
     }
@@ -263,6 +308,11 @@ namespace chim {
         attempt = 0;
         progress.sent += argCount;
         if (argStatus == 200) {
+            // Only one batch is on its way at a time, so this is the final batch's answer: the export is complete. One
+            // that began before the editor IDs were known does not count, so the next load sends them.
+            if (finalSent && editorIdsKnown) {
+                saveExportedFormat(exportServer);
+            }
             progress.stored += argStored;
             progress.refused += argRefused;
             if (argRefused > 0) {
@@ -305,5 +355,22 @@ namespace chim {
         }
         automatic = false;
         quietFinish = false;
+    }
+
+    int FactionExport::exportedFormatOf(const std::string& argServer) {
+        // A missing file or server means no complete export was recorded yet.
+        const auto saved = loadExportState();
+        const auto entry = saved.find(argServer);
+        return entry != saved.end() && entry->is_number_integer() ? entry->get<int>() : 0;
+    }
+
+    void FactionExport::saveExportedFormat(const std::string& argServer) {
+        // A small file rewritten whole; a failed write only means one more full export next load.
+        auto saved = loadExportState();
+        saved[argServer] = EXPORT_FORMAT;
+        std::ofstream file(exportStateFile(), std::ios::binary | std::ios::trunc);
+        if (!file || !(file << saved.dump())) {
+            spdlog::warn("faction_export_state_not_written path={}", EXPORT_STATE_FILE);
+        }
     }
 }

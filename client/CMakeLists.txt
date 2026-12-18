@@ -112,7 +112,8 @@ target_compile_definitions(chim_terrain PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN
 target_compile_options(chim_terrain PRIVATE /utf-8 /permissive- /W4)
 
 # skqe (github.com/cecell/skyrim-query-engine, GPL-3.0), a Skyrim plugin file reader, pinned to an immutable commit
-# (skqe 0.98). It reads the navmeshes, their links and the load doors of the plugin files for the Background Life navmesh graph. Only the library
+# (skqe 0.98). It reads the navmeshes, their links and the load doors of the plugin files for the Background Life navmesh graph,
+# and the faction and location editor IDs (PluginEditorIds). Only the library
 # target linked below is built (EXCLUDE_FROM_ALL). SKQE_DYNAMIC_CRT: skqe defaults to the static CRT, chim.dll uses /MD.
 # SKQE_MIMALLOC=OFF: its allocator is for its own executables. Its headers are system headers here, so /W4 below
 # reports chim's own code only. Notices: THIRD_PARTY_NOTICES.md.
@@ -191,6 +192,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/skyrim/ActorApproach.cpp src/skyrim/ActorApproach.h
 		src/skyrim/QuestAliasHelpers.cpp src/skyrim/QuestAliasHelpers.h
+		src/features/references/PluginEditorIds.cpp src/features/references/PluginEditorIds.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
