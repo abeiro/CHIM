@@ -7,6 +7,8 @@
  * $data holds the answer fields (character, listener, emotion, message,
  * action, extra fields from dialogue.response.schema...). "message" must stay
  * a non-empty text.
+ *
+ * @api
  */
 declare(strict_types=1);
 

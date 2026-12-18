@@ -8,6 +8,8 @@
  * The data services connect to the database on first use, so call them in
  * handlers, never in register(). Writes go through the same managers and
  * checks as core's own code.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -57,6 +59,8 @@ final class CoreService
 
     /**
      * @param string $pluginId The plugin the writes are made for.
+     *
+     * @internal Built by the plugin context; plugins call $context->core().
      */
     public function __construct(private readonly string $pluginId)
     {

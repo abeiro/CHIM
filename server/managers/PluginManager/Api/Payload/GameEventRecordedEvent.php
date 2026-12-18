@@ -2,6 +2,8 @@
 
 /**
  * Sent with game.event.recorded (deferred): a context event was stored, such as a dialogue line, a death or a location change.
+ *
+ * @api
  */
 declare(strict_types=1);
 

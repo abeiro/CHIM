@@ -5,6 +5,8 @@
  *
  * The reply is the one the model wrote. This object has no way to change the prompt, call the game, or open a route.
  * settings holds the declared metadata values when the provider opted in, and is empty otherwise.
+ *
+ * @api
  */
 declare(strict_types=1);
 

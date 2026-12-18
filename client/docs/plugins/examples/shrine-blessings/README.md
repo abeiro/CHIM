@@ -14,7 +14,7 @@ php bin/plugins.php new shrine-blessings --with section,action,page,event,papyru
 ```
 
 then filled in: the `noticed` event became `prayed`, the action became `GrantBlessing`, the notes
-table became `plugin_shrine_blessings_log`, and the Quest script became a player alias script.
+table became `plugin_shrine_blessings__log`, and the Quest script became a player alias script.
 
 ## What it does
 

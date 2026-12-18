@@ -56,7 +56,7 @@ final class PluginSync
     private const MAX_PATH_BYTES = 240;
     private const STALE_UPLOAD_SECONDS = 86400;
     private const HASH_PATTERN = '/^[0-9a-f]{64}$/';
-    private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
+    private const ID_PATTERN = PluginApi::ID_PATTERN;
     private const EMPTY_FILE_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
     // The problems the game may report (the codes chim.dll already shows); missing_game_file may name the missing files.
     private const GAME_PROBLEMS = ['bad_manifest', 'bad_layout', 'too_large', 'missing_game_file', 'upload_failed'];

@@ -28,7 +28,6 @@ final class PluginScaffold
     // The parts "--with" accepts, in the order the manifest lists what they add.
     public const PARTS = ['section', 'action', 'page', 'event', 'worker', 'papyrus'];
 
-    private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
     public const SCHEMA_URL = 'https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
     // Where the server half sits inside a game mod, as the game syncs it (the same folder for every game).
     private const PLUGINS_PATH = 'CHIM/Plugins';
@@ -47,7 +46,7 @@ final class PluginScaffold
      */
     public function __construct(private readonly string $id, array $parts)
     {
-        if (preg_match(self::ID_PATTERN, $id) !== 1 || strlen($id) > 64) {
+        if (preg_match(PluginApi::ID_PATTERN, $id) !== 1 || strlen($id) > PluginApi::MAX_ID_LENGTH) {
             throw new InvalidArgumentException("'{$id}' is not a plugin id: use lowercase words joined by hyphens, such as my-mod.");
         }
         $unknown = array_diff($parts, self::PARTS);
@@ -313,7 +312,7 @@ final class PluginScaffold
     {
         $lines = [];
         if ($this->keepsNotes()) {
-            $lines[] = '- Keeps notes in its own table, `plugin_{{SNAKE}}_notes` (`migrations/0001_init.sql`), and removes the notes a loaded save made untrue.';
+            $lines[] = '- Keeps notes in its own table, `plugin_{{SNAKE}}__notes` (`migrations/0001_init.sql`), and removes the notes a loaded save made untrue.';
         }
         $describe = [
             'section' => '- Adds a `{{SNAKE}}` section to every NPC prompt with `promptSection()`: the `prompt_line` setting'
@@ -620,7 +619,7 @@ PHP;
 
     private const MIGRATION = <<<'SQL'
 -- {{NAME}} notes: one row per thing noticed in a playthrough. event_id is set when a context event wrote it.
-CREATE TABLE plugin_{{SNAKE}}_notes (
+CREATE TABLE plugin_{{SNAKE}}__notes (
     id BIGSERIAL PRIMARY KEY,
     event_id BIGINT UNIQUE,
     playthrough_id TEXT NOT NULL,
@@ -629,12 +628,12 @@ CREATE TABLE plugin_{{SNAKE}}_notes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX plugin_{{SNAKE}}_notes_recent ON plugin_{{SNAKE}}_notes (playthrough_id, gamets DESC);
+CREATE INDEX plugin_{{SNAKE}}__notes_recent ON plugin_{{SNAKE}}__notes (playthrough_id, gamets DESC);
 
 SQL;
 
     private const MIGRATION_DOWN = <<<'SQL'
-DROP TABLE IF EXISTS plugin_{{SNAKE}}_notes;
+DROP TABLE IF EXISTS plugin_{{SNAKE}}__notes;
 
 SQL;
 

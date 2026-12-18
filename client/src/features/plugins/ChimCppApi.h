@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -58,8 +60,13 @@ namespace chim {
         // Any thread: checks and sends one "content.asks" question of argPluginId with argArgsJson (a JSON object, or ""
         // for none) outside the ordered queue, on its own thread, since the server waits for a model. It counts against
         // the same MAX_ROUTE_CALLS. False when refused, without argDone; otherwise argDone (may be empty) hears the answer.
+        // The ask thread stops waiting as soon as the load ends (cancelAsks()), so none outlives the game it served.
         bool sendAsk(const std::string& argPluginId, const std::string& argAskName, const std::string& argArgsJson, RouteDone argDone,
             const char* argCaller);
+
+        // Any thread, when the load ends: cancels every ask still waiting for the server. Their callers hear a withdrawn
+        // answer, and the threads end within moments instead of waiting out the model timeout.
+        void cancelAsks();
 
     private:
         // One registered listener.
@@ -157,5 +164,7 @@ namespace chim {
         std::atomic<std::size_t>   queuedCalls{0};
         // Route calls and asks sent and not answered yet.
         std::atomic<std::size_t>   routeCalls{0};
+        // Under mutex: the stop every ask of the current load shares; cancelAsks() fires it and starts a new one.
+        std::shared_ptr<std::stop_source> askStop = std::make_shared<std::stop_source>();
     };
 }

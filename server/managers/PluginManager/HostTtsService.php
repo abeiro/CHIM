@@ -21,6 +21,7 @@ use Chim\Managers\PluginManager\Api\GameService;
 use Chim\Managers\PluginManager\Api\TtsService;
 use Chim\Managers\Narrator\NarratorAuthoring;
 use InvalidArgumentException;
+use LogicException;
 use Throwable;
 
 final class HostTtsService implements TtsService
@@ -39,6 +40,11 @@ final class HostTtsService implements TtsService
      */
     public function synthesize(int|string $speaker, string $text): ?array
     {
+        if (PluginHost::inSynchronousHook()) {
+            throw new LogicException('Voicing a line blocks until the audio is made, so tts()->synthesize() and a voiced game()->say()'
+                . " cannot run in a filter, event or action the game waits on. Pass ['voice' => false] to say(), or call it from a"
+                . ' deferred event, a worker or a route.');
+        }
         $text = self::checkedText($text);
         if (is_string($speaker) && $speaker !== GameService::NARRATOR) {
             throw new InvalidArgumentException('The speaker is a character id or GameService::NARRATOR.');

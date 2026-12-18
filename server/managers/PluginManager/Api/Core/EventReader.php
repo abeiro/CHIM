@@ -3,6 +3,8 @@
 /**
  * core()->events(): reads the newest context events of the active playthrough, in the shape of game.event.recorded,
  * and the tags the plugin stored on events.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -17,7 +19,11 @@ final class EventReader
 {
     private const MAX_LIMIT = 100;
 
-    /** Keeps the core service whose active playthrough every read uses, and the plugin whose tags tags() reads. */
+    /**
+     * Keeps the core service whose active playthrough every read uses, and the plugin whose tags tags() reads.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core, private readonly string $pluginId)
     {
     }

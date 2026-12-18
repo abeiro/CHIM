@@ -5,6 +5,8 @@
  *
  * Both resolution modes bind target to action_target and item to action_item.
  * Any other name or type is kept so the declaration can say it is not offered.
+ *
+ * @api
  */
 declare(strict_types=1);
 

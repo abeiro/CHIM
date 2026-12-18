@@ -14,6 +14,8 @@
  * A handler may narrow the candidates or skip the line. To speak in its place,
  * skip it and call game()->startTurn() with the length you want. The filter
  * runs while the game waits, so it must be quick.
+ *
+ * @api
  */
 declare(strict_types=1);
 

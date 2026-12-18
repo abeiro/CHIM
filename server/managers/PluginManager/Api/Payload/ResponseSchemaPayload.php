@@ -5,6 +5,8 @@
  *
  * Each extra field is an optional text with a short instruction for the
  * model. Its value arrives in the reply data of dialogue.reply.completed.
+ *
+ * @api
  */
 declare(strict_types=1);
 

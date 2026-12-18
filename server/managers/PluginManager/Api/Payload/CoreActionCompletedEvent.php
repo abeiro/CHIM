@@ -6,6 +6,8 @@
  *
  * It is sent once, when core first stores the game's action receipt; a repeated report sends nothing. Every
  * plugin that attaches a handler receives it. Plugin actions report through plugin.action.completed.
+ *
+ * @api
  */
 declare(strict_types=1);
 

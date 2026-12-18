@@ -27,9 +27,9 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    the `plugin-events` worker (retries with backoff, given up after 5
    attempts, `bin/plugins.php events` / `retry-events`), every deferred
    event and `save.created` / `save.loaded` connected, plugin workers in
-   `WorkerRegistry` as `<id>:<name>`, action providers. The core
-   `ActionsManager` stays a placeholder; plugin actions are added next to
-   whatever it returns.
+   `WorkerRegistry` as `<id>:<name>`, action providers. Plugin actions are
+   offered next to the built-in ones of `ActionsManager`, which refuses a
+   plugin action with a built-in name.
 4. **Data and UI** — done: `npcData()` / `setNpcData()`, the key/value store,
    `plugin_` tables through checked SQL migrations and a plugin
    EntityManager, settings changed through `/api/v1/plugins` (which also

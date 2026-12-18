@@ -4,6 +4,8 @@
  * The data a server action handler returns. Only an optional spoken line is applied to the reply.
  *
  * The data is checked and then dropped. It is not written into the reply, the prompt, or a message to the game.
+ *
+ * @api
  */
 declare(strict_types=1);
 

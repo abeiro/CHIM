@@ -6,6 +6,8 @@
  * dialogue.context.sections, dialogue.prompt.messages and dialogue.reply.completed
  * fire on every AI turn and say which kind it is. A minor API version may add a
  * kind; a plugin treats an unknown kind like the closest known one, or skips it.
+ *
+ * @api
  */
 declare(strict_types=1);
 

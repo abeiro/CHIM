@@ -5,6 +5,8 @@
  *
  * Only boolean, integer and string values are declared. The host passes those PHP types
  * through settings. A type the handler cannot receive is refused at registration.
+ *
+ * @api
  */
 declare(strict_types=1);
 

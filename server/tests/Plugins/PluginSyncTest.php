@@ -86,7 +86,7 @@ final class PluginSyncTest extends TestCase
         $row = Plugin::find('ledger');
         self::assertSame(PluginState::Disabled->value, $row?->getState());
         self::assertSame('absent', $row?->getStateReason());
-        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger_entries'));
+        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger__entries'));
         self::assertSame('enabled', $this->sync->sync($this->request([$mod]))['status']->ledger['state']);
     }
 

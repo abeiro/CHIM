@@ -2,6 +2,8 @@
 
 /**
  * A JSON answer a plugin gives to an HTTP request: a status code and a JSON object.
+ *
+ * @api
  */
 declare(strict_types=1);
 

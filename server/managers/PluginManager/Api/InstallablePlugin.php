@@ -4,6 +4,8 @@
  * Optional one-time steps of a plugin: first install, upgrade to a new version, and removal.
  *
  * The host runs them from the plugin commands, never during a game request.
+ *
+ * @api
  */
 declare(strict_types=1);
 

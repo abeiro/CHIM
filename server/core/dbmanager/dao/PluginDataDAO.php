@@ -19,6 +19,7 @@ namespace Chim\Core\DbManager\Dao;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
 
@@ -409,6 +410,28 @@ final class PluginDataDAO
     private static function format(DateTimeImmutable $time): string
     {
         return $time->setTimezone(new DateTimeZone('UTC'))->format(self::TIME_FORMAT);
+    }
+
+    /**
+     * Takes the session advisory lock of a text key, waiting for it; a database without such locks (SQLite in tests) skips it.
+     */
+    public static function holdAdvisoryLock(string $key): void
+    {
+        $connection = self::connection();
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $connection->fetchOne('SELECT pg_advisory_lock(hashtext(?))', [$key]);
+        }
+    }
+
+    /**
+     * Frees the session advisory lock holdAdvisoryLock() took.
+     */
+    public static function releaseAdvisoryLock(string $key): void
+    {
+        $connection = self::connection();
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $connection->fetchOne('SELECT pg_advisory_unlock(hashtext(?))', [$key]);
+        }
     }
 
     /**

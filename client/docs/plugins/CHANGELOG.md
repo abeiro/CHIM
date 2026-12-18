@@ -50,6 +50,11 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
+- A filter, event or action over 500 ms counts as a failure, and `llm()->chat()` and
+  `tts()->synthesize()` refuse to run inside one.
+- Own tables are named `plugin_<snake>__<name>`; plugin ids are at most 40 characters.
+- Worker types under the API namespace: `Api\WorkerInterface`, `Api\WorkerLimits` and `Api\WorkerReport`.
+- A [compatibility policy](server-api.md#compatibility-policy) says what stays stable in 1.x.
 
 ### Game half
 

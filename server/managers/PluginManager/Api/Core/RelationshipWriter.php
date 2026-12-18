@@ -2,6 +2,8 @@
 
 /**
  * core()->relationship(): reads and changes how one NPC sees another NPC or the player.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -25,7 +27,11 @@ final class RelationshipWriter
     // The six fields an edit must carry, as the relationship editor sends them.
     private const FIELDS = ['relation_detail', 'custom_info', 'private_notes', 'automatic_updates_locked', 'baseline_affinity', 'baseline_type'];
 
-    /** Keeps the core service for the active playthrough and the plugin the writes are made for. */
+    /**
+     * Keeps the core service for the active playthrough and the plugin the writes are made for.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core, private readonly string $pluginId)
     {
     }

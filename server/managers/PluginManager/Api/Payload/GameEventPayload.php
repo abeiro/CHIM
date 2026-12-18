@@ -5,6 +5,8 @@
  *
  * A handler may change the event (which is checked again afterwards) or drop
  * it; a dropped event is answered as ignored and never stored.
+ *
+ * @api
  */
 declare(strict_types=1);
 

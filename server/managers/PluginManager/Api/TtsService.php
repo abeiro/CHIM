@@ -1,11 +1,13 @@
 <?php
 
 /**
- * tts(): lets a plugin voice a line with the user's TTS connectors. Needs the "tts.call" permission.
+ * tts(): lets a plugin voice a line with the user's TTS connectors.
  *
  * Lines use the speaker's own voice, connector and voice filter, as core's dialogue does, and pass the tts.text hook.
- * Synthesis blocks until the audio is made, so call it in workers, routes and deferred hooks, never in a filter the
- * game waits on.
+ * Synthesis blocks until the audio is made, so call synthesize() in workers, routes and deferred hooks; inside a
+ * filter, event or action the game waits on it throws a LogicException.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -21,6 +23,7 @@ interface TtsService
      *
      * @return array{file: string, path: string, bytes: int}|null
      * @throws \InvalidArgumentException When the speaker or the text is not acceptable.
+     * @throws \LogicException When called inside a filter, event or action the game waits on.
      */
     public function synthesize(int|string $speaker, string $text): ?array;
 

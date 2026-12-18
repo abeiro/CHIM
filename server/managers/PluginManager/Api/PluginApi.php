@@ -7,6 +7,8 @@
  * services; anything that breaks an existing plugin needs a new major.
  * A plugin's "api" range in plugin.json is checked against VERSION.
  * The version changes once per planned release, never per change.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -17,6 +19,13 @@ final class PluginApi
     // 1.0.0 is the first release: PHP hooks and services, content files (lore, bios, world rules, prompt fragments,
     // actions, asks, narrators, NPC scripts and triggers), assistant plugin drafts and game API level 1.
     public const VERSION = '1.0.0';
+
+    // A plugin id: lowercase letters and digits in words joined by single hyphens, such as "shrine-blessings".
+    public const ID_PATTERN = '/\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/';
+    // The longest id, so "plugin_<id>__" plus a table name stays within PostgreSQL's 63-byte names.
+    public const MAX_ID_LENGTH = 40;
+    // PostgreSQL cuts longer names silently, so table() refuses them instead.
+    public const MAX_TABLE_NAME_BYTES = 63;
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
     public const CAPABILITIES = [
@@ -110,10 +119,13 @@ final class PluginApi
     ];
 
     /**
-     * Returns the prefix every table of a plugin starts with: "plugin_", the id in snake_case, and "_".
+     * Returns the prefix every table of a plugin starts with: "plugin_", the id in snake_case, and "__".
+     *
+     * Ids never hold two hyphens in a row, so the double underscore ends the id: "shrine" owns plugin_shrine__*,
+     * which never matches plugin_shrine_blessings__* of "shrine-blessings".
      */
     public static function tablePrefix(string $pluginId): string
     {
-        return 'plugin_' . str_replace('-', '_', $pluginId) . '_';
+        return 'plugin_' . str_replace('-', '_', $pluginId) . '__';
     }
 }

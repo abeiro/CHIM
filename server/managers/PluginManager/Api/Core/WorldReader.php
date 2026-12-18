@@ -3,6 +3,8 @@
 /**
  * core()->world(): reads where the player is, from the newest location event the game sent, and who the
  * game last saw around the player.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -14,7 +16,11 @@ use Chim\Core\Entities\System\Npc;
 
 final class WorldReader
 {
-    /** Keeps the core service whose active playthrough every read uses. */
+    /**
+     * Keeps the core service whose active playthrough every read uses.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core)
     {
     }

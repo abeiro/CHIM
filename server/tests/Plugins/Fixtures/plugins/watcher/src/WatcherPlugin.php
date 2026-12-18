@@ -22,9 +22,10 @@ use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
 use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
 use Chim\Tests\Plugins\Support\FixtureLog;
-use Chim\Workers\WorkerInterface;
-use Chim\Workers\WorkerLimits;
-use Chim\Workers\WorkerReport;
+// The plugin API names of the worker types, aliases of the Chim\Workers ones.
+use Chim\Managers\PluginManager\Api\WorkerInterface;
+use Chim\Managers\PluginManager\Api\WorkerLimits;
+use Chim\Managers\PluginManager\Api\WorkerReport;
 use RuntimeException;
 
 final class WatcherPlugin implements PluginInterface

@@ -5,6 +5,8 @@
  *
  * The plugin's own SKSE plugin can call its routes through CHIM's connection
  * (ChimApiV1::callRoute, POST /api/v1/plugins/route). Such a request carries $game: the load it came from.
+ *
+ * @api
  */
 declare(strict_types=1);
 

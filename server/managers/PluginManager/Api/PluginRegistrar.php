@@ -9,6 +9,8 @@
  * have an entry in the manifest's "actions" or "workers" object. Anything else
  * stops the plugin from loading, so its manifest always tells the truth.
  * Routes, services and prompt sections are declared by registering them.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -67,7 +69,7 @@ interface PluginRegistrar
     /**
      * Adds a background worker, run with "php bin/worker.php <id>:<name>".
      *
-     * The worker implements Chim\Workers\WorkerInterface, and its name() must
+     * The worker implements Api\WorkerInterface (an alias of Chim\Workers\WorkerInterface), and its name() must
      * have an entry in the manifest "workers" object. Its exceptions count as
      * failures of the plugin.
      */

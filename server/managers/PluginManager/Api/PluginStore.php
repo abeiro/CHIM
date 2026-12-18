@@ -6,6 +6,8 @@
  * Values are anything that survives JSON. The store is shared by every
  * playthrough and is not part of the save timeline: loading a save does not
  * change it. Data that must follow saves belongs in PluginContext::npcData().
+ *
+ * @api
  */
 declare(strict_types=1);
 

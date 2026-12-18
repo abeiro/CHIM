@@ -7,6 +7,8 @@
  * and drop() throws the recording away (the game gets an empty transcript). openMic tells an open mic recording
  * from push-to-talk; streaming tells a live stream from an uploaded recording. Private narrator speech never
  * reaches this filter.
+ *
+ * @api
  */
 declare(strict_types=1);
 

@@ -11,6 +11,8 @@
  * reaches the same plugin's plugin.turn.completed with this turn id.
  *
  * The filter runs while the game waits for the answer to its request, before any model call, so it must be quick.
+ *
+ * @api
  */
 declare(strict_types=1);
 
