@@ -30,8 +30,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 
 - `content.lore`, `content.bios` and `content.world_rules`: Oghma articles, NPC biographies and World
   Oghma rules.
-- `content.prompt_fragments`: up to 8 Markdown prompt sections with optional `when` rules, each listed
-  under Plugins in the Prompts Manager.
+- `content.prompt_fragments`: up to 8 Markdown prompt sections with optional `when` rules and `kinds`
+  (the turn kinds they go into), each listed under Plugins in the Prompts Manager.
 - `content.actions`: NPC actions run by your own Papyrus script, with rules, settings, `replaces` and
   `on_rechat` ([actions.md](actions.md)). The faction rules are `require_game_faction` /
   `forbid_game_faction` (game factions) and `allow_knowledge_tags` / `deny_knowledge_tags` (Oghma
@@ -56,7 +56,12 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   routes, workers, a page, settings, stores, deferred events and filters.
 - Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
   `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), and filters `speech.transcript`,
-  `dialogue.reply.checked` and `tts.voice`.
+  `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC and narrator reply line once:
+  subtitle, voice, history and memories all use the new text).
+- Turn kinds ([server-api.md](server-api.md#turn-kinds)) on every AI turn, including the background
+  kinds `bgl_conversation`, `memory_summary` and `profile_update`. `promptSection()`, prompt
+  fragments and `filter()` on `dialogue.context.sections`, `dialogue.prompt.messages` and
+  `dialogue.reply.text` name the kinds they run for; background kinds only when named.
 - Services: `core()` readers and writers (NPCs with appearance, speech style, factions and last known
   inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
   with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics

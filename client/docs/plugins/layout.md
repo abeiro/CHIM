@@ -400,7 +400,7 @@ Each is a `.json` file under `assets/`, at most 2 MiB. They are listed below in 
 ```
 
 - **`prompt_fragments`:** prompt text without PHP, `{"fragments": [{"id", "anchor", "file",
-  "when"}]}`, at most 8. Each fragment is one Markdown file that dialogue prompts show as its own
+  "when", "kinds"}]}`, at most 8. Each fragment is one Markdown file that prompts show as its own
   section. See [Prompt fragments](#prompt-fragments) below.
 - **`actions`:** NPC actions run by your own Papyrus script, without PHP, `{"actions": [{"id",
   "description", "script", ...}]}`, at most 64, each with optional player-editable `settings` and
@@ -530,11 +530,14 @@ Automations** (filter **From plugins**), where they can switch a trigger on or o
 | `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
 | `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
 | `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. |
+| `kinds` | Optional. The [turn kinds](server-api.md#turn-kinds) the fragment goes into, such as `["player", "bored"]` or `["profile_update"]`. Without it: the full prompts of `player`, `rechat` and `plugin_turn`; a short plugin turn gets it only when `kinds` names `plugin_turn`. |
 
 - The text may use `{{npc}}` (the answering NPC), `{{player}}` and `{{location}}`. Any other
   placeholder refuses the manifest.
-- Fragments go into the prompts of the player's lines, Rechat turns and plugin turns, when their
-  `when` rules pass for the answering NPC on that line.
+- Fragments go into the prompts of the turn kinds in `kinds`, when their `when` rules pass for the
+  answering NPC on that line. Background prompts (`bgl_conversation`, `memory_summary`,
+  `profile_update`) get a fragment only when `kinds` names them. They know no place or NPC state,
+  so a `when` rule that needs one leaves the fragment out there.
 - At most 1,200 characters of one plugin's fragments go into one prompt. Fragments are taken in file
   order; one that would pass the limit is left out.
 - A fragment whose name another plugin section already uses on that line is left out.

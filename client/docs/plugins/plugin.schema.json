@@ -138,6 +138,7 @@
           "speech.transcript",
           "dialogue.reply.checked",
           "tts.voice",
+          "dialogue.reply.text",
           "npc.saved"
         ]
       }

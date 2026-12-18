@@ -24,6 +24,8 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
 use Chim\Workers\TextCompletion;
@@ -254,6 +256,10 @@ final class MiddleTermMemoryWorker implements WorkerInterface
         }
         $messages[] = ['role' => 'user', 'content' => "# Context History\n{$history}"];
         $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), $values)];
+        // Plugins that name the memory_summary turn kind add prompt text and filter the messages.
+        $messages = (new DialogueTurnHooks(
+            TurnKind::MEMORY_SUMMARY, $playthroughId, (int) $memories[count($memories) - 1]['gamets'], (int) $characterId, (string) $work['name']
+        ))->prompt("npc:{$characterId}", $messages);
 
         $answer = trim($completion->complete($messages, false, [
             'purpose' => 'worker.' . self::NAME,

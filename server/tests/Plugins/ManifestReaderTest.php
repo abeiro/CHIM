@@ -180,7 +180,8 @@ final class ManifestReaderTest extends TestCase
             self::assertSame('assets/fragments.json', $manifest->content['prompt_fragments']);
             $problems = [];
             self::assertSame([['id' => 'shrine_lore', 'anchor' => 'world', 'text' => '{{npc}} knows the shrines of {{location}}.',
-                'when' => ['allow_locations' => ['Temple'], 'hours_from' => 6, 'hours_to' => 20]]],
+                'when' => ['allow_locations' => ['Temple'], 'hours_from' => 6, 'hours_to' => 20],
+                'kinds' => null]],
                 PluginPromptFragments::read($directory, 'assets/fragments.json', 'x', 'shrine-blessings', $problems));
             self::assertSame('plugin_shrine_blessings__shrine_lore', PluginPromptFragments::templateId('shrine-blessings', 'shrine_lore'));
 

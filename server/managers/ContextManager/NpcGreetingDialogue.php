@@ -296,6 +296,7 @@ final class NpcGreetingDialogue
             if ($text === null || !$current()) {
                 return;
             }
+            $text = self::turnHooks($input, $name)->replyText($request->requestId, $text, accept: UnpromptedLine::read(...));
             $audio = $this->voice($input, $request, $text, $ttsId);
             $speech = ['text' => $text, 'listener_rid' => RuntimeId::PLAYER, 'audio_file' => $audio['cache_key'] ?? ''];
             $envelope = Playthrough::withActivePlaythrough($input['playthrough_id'], function () use (
