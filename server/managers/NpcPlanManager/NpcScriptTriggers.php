@@ -6,7 +6,9 @@
  * it (check).
  *
  * Events and where they are seen:
- * - enter {place}: a location event of the player (core_context_event) at that catalogue place, or of its name;
+ * - enter {place} or {place_type}: a location event of the player (core_context_event) at that catalogue place, or of
+ *   its name; or at any place whose type tags (the Locations page's types: the game's LocType keywords or the user's
+ *   own, such as Inn) hold that type;
  * - dialogue {text}: a line the player said or typed (a dialogue event the player speaks) containing the text;
  * - time {hour, minute?}: the game clock passed that time of day, read once per worker run;
  * - combat_start, combat_end: the player's combat call of the game's profile (Skyrim: Actor.IsInCombat) changes,
@@ -38,10 +40,13 @@
  * not passed, or arguments the program no longer accepts is skipped and logged (npc_trigger_skipped) and kept as the
  * trigger's last_result; nothing is queued. A trigger with once becomes spent after its first firing that started.
  *
- * A plugin ships triggers in its "content.triggers" file (PluginScripts), and they are added to each playthrough with
- * the plugin as owner (plugin_id, plugin_key). They count toward the caps and fire like any other. While the plugin is
- * disabled they are hidden (plugin_hidden): left out of the list, the pass and the caps. Removing one switches it off
- * (status 'off') instead of deleting it, so the plugin does not add it again.
+ * A plugin ships triggers in its "content.triggers" file (PluginScripts), or adds them at run time through
+ * core()->automations() (plugin_key starting "rt:"), and they are added to each playthrough with the plugin as owner
+ * (plugin_id, plugin_key). They fire like any other. A plugin's active triggers count toward its own cap
+ * (MAX_PLUGIN_ACTIVE per plugin), never toward the player's MAX_ACTIVE; the combat and sees cap (MAX_WATCHED) is shared,
+ * because it is the game's. While the plugin is disabled they are hidden (plugin_hidden): left out of the list, the
+ * pass and the caps. Removing a shipped one switches it off (status 'off') instead of deleting it, so the plugin does
+ * not add it again.
  */
 declare(strict_types=1);
 
@@ -57,7 +62,9 @@ use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\LocationManager\LocationManager;
 use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
+use Chim\Managers\PluginManager\PluginScripts;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\NpcPlan\NpcPlanWorker;
 use Chim\Workers\Supervisor\WorkerWake;
@@ -70,8 +77,12 @@ final class NpcScriptTriggers
     public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue', 'event', 'memory', 'diary', 'relationship', 'script_finished'];
     // Core happenings CoreEvents queues for the pass while a trigger of their kind is active.
     public const HAPPENINGS = ['memory', 'diary', 'relationship', 'script_finished'];
-    // Active triggers one playthrough may have.
+    // Active triggers of the player and the assistant one playthrough may have.
     public const MAX_ACTIVE = 20;
+    // Active triggers each plugin may have in one playthrough, shipped and added at run time together.
+    public const MAX_PLUGIN_ACTIVE = 20;
+    // Active triggers one worker pass reads at most: the player's and every enabled plugin's.
+    private const MAX_PASS = 200;
     // Active combat_start, combat_end and sees triggers one playthrough may have. Each holds one of the game's 16
     // condition watches, which scripts share, so triggers must leave most of them free.
     public const MAX_WATCHED = 6;
@@ -153,15 +164,7 @@ final class NpcScriptTriggers
         $triggerId = $this->connection->transactional(function () use ($playthrough, $saved, $event, $checked, $args, $once, $cooldown, $state, $plugin, $byPlayer): string {
             // Locks the playthrough row, so the trigger counts below hold until the insert.
             $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
-            if ($this->countActive($playthrough) >= self::MAX_ACTIVE) {
-                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE . ' triggers are active. Remove one first (npc_trigger list lists them).');
-            }
-            if (in_array($event, self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
-                "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND event IN ('combat_start', 'combat_end', 'sees')",
-                [$playthrough]
-            ) >= self::MAX_WATCHED) {
-                throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . ' combat or sees triggers are active; each keeps a game watch busy. Remove one first.');
-            }
+            $this->checkCaps($playthrough, $plugin['id'] ?? null, $event, 'Remove one first' . ($plugin === null ? ' (npc_trigger list lists them).' : '.'));
 
             return (string) $this->connection->fetchOne(
                 'INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter, args, once, cooldown_minutes, state, plugin_id, plugin_key, added_by) '
@@ -201,23 +204,27 @@ final class NpcScriptTriggers
      * playthrough (the Automations page and npc_trigger edit); what is left null stays, and so do its id, fired count,
      * history and status. The filter and arguments are checked as add() checks them: the filter for the trigger's
      * event, the arguments against the saved script's parameters, the event's {{field}} values and the program. The
-     * event itself cannot change. A plugin's trigger is refused: it can only be switched on or off.
+     * event itself cannot change. A plugin's trigger is refused: it can only be switched on or off. With $asPlugin only
+     * that plugin's own run-time triggers (core()->automations()) can be edited.
      *
      * @return array{trigger_id: string, args: array<string, mixed>, once: bool, cooldown_minutes: int, when?: string}
      */
-    public function edit(mixed $triggerId, mixed $args, mixed $once, mixed $cooldown, mixed $filter = null): array
+    public function edit(mixed $triggerId, mixed $args, mixed $once, mixed $cooldown, mixed $filter = null, ?string $asPlugin = null): array
     {
         $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('No playthrough is active.');
         if (!is_string($triggerId) || preg_match('/\A[0-9a-f-]{36}\z/i', trim($triggerId)) !== 1) {
             throw new InvalidArgumentException('trigger_id must be an id from npc_trigger list.');
         }
         $id = strtolower(trim($triggerId));
-        $row = $this->connection->fetchAssociative('SELECT t.event, t.filter, t.args, t.once, t.cooldown_minutes, t.state, t.plugin_id, d.name FROM core_npc_script_trigger t '
+        $row = $this->connection->fetchAssociative('SELECT t.event, t.filter, t.args, t.once, t.cooldown_minutes, t.state, t.plugin_id, t.plugin_key, d.name FROM core_npc_script_trigger t '
             . 'JOIN core_npc_script_def d USING (def_id) WHERE t.trigger_id = ? AND t.playthrough_id = ? AND NOT t.plugin_hidden', [$id, $playthrough]);
         if ($row === false) {
             throw new InvalidArgumentException('This playthrough has no trigger with that id.');
         }
-        if ($row['plugin_id'] !== null) {
+        if ($asPlugin !== null && ($row['plugin_id'] !== $asPlugin || !str_starts_with((string) $row['plugin_key'], PluginScripts::RUNTIME_KEY))) {
+            throw new InvalidArgumentException('A plugin can only edit the triggers it added with core()->automations().');
+        }
+        if ($asPlugin === null && $row['plugin_id'] !== null) {
             throw new InvalidArgumentException("This trigger comes with the plugin {$row['plugin_id']}; it can only be switched on or off.");
         }
         [$once, $cooldown] = self::rules($once ?? (bool) $row['once'], $cooldown ?? (int) $row['cooldown_minutes']);
@@ -388,7 +395,7 @@ final class NpcScriptTriggers
         $started = 0;
         $rows = $this->connection->fetchAllAssociative(
             'SELECT t.*, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) '
-            . "WHERE t.playthrough_id = ? AND t.status = 'active' AND NOT t.plugin_hidden ORDER BY t.created_at LIMIT " . self::MAX_ACTIVE,
+            . "WHERE t.playthrough_id = ? AND t.status = 'active' AND NOT t.plugin_hidden ORDER BY t.created_at LIMIT " . self::MAX_PASS,
             [$scope['playthrough_id']]
         );
         $happenings = null;
@@ -458,6 +465,12 @@ final class NpcScriptTriggers
         $game = GameProfile::current();
         switch ($event) {
             case 'enter':
+                if (array_key_exists('place_type', $filter)) {
+                    self::onlyKeys($filter, ['place_type']);
+                    $type = self::placeType($filter['place_type'], $connection);
+
+                    return [['place_type' => $type], 'when the player enters any place of type ' . $type, ['place', 'place_type']];
+                }
                 try {
                     $place = (new NpcPlanValidator($connection))->normalize([['type' => 'travel', 'place' => $filter['place'] ?? null]], $playthrough)[0]['place'];
                 } catch (InvalidArgumentException $error) {
@@ -619,6 +632,27 @@ final class NpcScriptTriggers
     }
 
     /**
+     * enter's place_type: a type tag a location can carry (LocationManager::allowedTags, the game's LocType keywords and
+     * the custom types), in its own spelling. Without a connection only its form is checked.
+     */
+    private static function placeType(mixed $type, ?Connection $connection): string
+    {
+        if (!is_string($type) || trim($type) === '' || mb_strlen($type) > 60) {
+            throw new InvalidArgumentException('filter.place_type must name a type of place, such as Inn, City or Farm.');
+        }
+        if ($connection === null) {
+            return trim($type);
+        }
+        $known = LocationManager::allowedTags();
+        foreach ($known as $tag) {
+            if (mb_strtolower($tag) === mb_strtolower(trim($type))) {
+                return $tag;
+            }
+        }
+        throw new InvalidArgumentException('filter.place_type must be a type the Locations page knows: ' . implode(', ', $known) . '.');
+    }
+
+    /**
      * Refuses filter keys an event does not take, naming the ones it does.
      *
      * @param array<string, mixed> $filter
@@ -738,7 +772,16 @@ final class NpcScriptTriggers
     {
         $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
         [$from, $skip] = self::range($row, $newest);
-        if ($row['event'] === 'enter') {
+        if ($row['event'] === 'enter' && isset($row['filter']['place_type'])) {
+            // A place's types are the user's own when set on the Locations page, else the game's.
+            $match = $this->connection->fetchAssociative(
+                "SELECT id, payload->>'name' AS what FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? "
+                . "AND event_type = 'location' AND location_id IN (SELECT l.location_id FROM core_location l "
+                . 'LEFT JOIN core_location_custom c ON c.location_id = l.location_id CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(c.tags, l.tags)) AS t(tag) '
+                . 'WHERE lower(t.tag) = lower(?)) ORDER BY id LIMIT 1',
+                [$from, $newest, $skip, $row['playthrough_id'], $row['filter']['place_type']]
+            );
+        } elseif ($row['event'] === 'enter') {
             $match = $this->connection->fetchAssociative(
                 "SELECT id, payload->>'name' AS what FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? "
                 . "AND event_type = 'location' AND (location_id = ? OR lower(payload->>'name') = lower(?)) ORDER BY id LIMIT 1",
@@ -772,9 +815,9 @@ final class NpcScriptTriggers
         }
         self::matched($row, (int) $match['id']);
         if ($row['event'] === 'enter') {
-            $place = $match['what'] ?? $row['filter']['place'];
+            $place = $match['what'] ?? $row['filter']['place'] ?? $row['filter']['place_type'];
 
-            return ["entered {$place}", ['place' => $place]];
+            return ["entered {$place}", ['place' => $place] + (isset($row['filter']['place_type']) ? ['place_type' => $row['filter']['place_type']] : [])];
         }
         if ($row['event'] === 'dialogue') {
             return ['the player said "' . mb_substr((string) $match['what'], 0, 80) . '"', ['text' => (string) $match['what']]];
@@ -1147,20 +1190,12 @@ final class NpcScriptTriggers
         } else {
             $this->connection->transactional(function () use ($id, $playthrough): void {
                 $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
-                $row = $this->connection->fetchAssociative("SELECT event, state FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? AND status <> 'active' "
-                    . 'AND NOT plugin_hidden', [$id, $playthrough]);
+                $row = $this->connection->fetchAssociative("SELECT event, state, plugin_id FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? "
+                    . "AND status <> 'active' AND NOT plugin_hidden", [$id, $playthrough]);
                 if ($row === false) {
                     return;
                 }
-                if ($this->countActive($playthrough) >= self::MAX_ACTIVE) {
-                    throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE . ' triggers are active. Switch one off first.');
-                }
-                if (in_array($row['event'], self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
-                    "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND event IN ('combat_start', 'combat_end', 'sees')",
-                    [$playthrough]
-                ) >= self::MAX_WATCHED) {
-                    throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . ' combat or sees triggers are active; each keeps a game watch busy. Switch one off first.');
-                }
+                $this->checkCaps($playthrough, $row['plugin_id'], (string) $row['event'], 'Switch one off first.');
                 $table = in_array($row['event'], self::HAPPENINGS, true) ? 'core_npc_trigger_happening' : 'core_context_event';
                 $newest = (int) $this->connection->fetchOne("SELECT COALESCE(max(id), 0) FROM {$table}");
                 if (in_array($row['event'], self::HAPPENINGS, true)) {
@@ -1179,6 +1214,29 @@ final class NpcScriptTriggers
         Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_switched trigger={$id} status={$status}");
 
         return ['trigger_id' => $id, 'status' => (string) $status];
+    }
+
+    /**
+     * Refuses one more active trigger of $event when its owner's cap is full: the player's and the assistant's together
+     * (MAX_ACTIVE) or one plugin's ($pluginId, MAX_PLUGIN_ACTIVE), and for combat and sees the shared MAX_WATCHED.
+     * The caller holds the playthrough row lock.
+     */
+    private function checkCaps(string $playthrough, ?string $pluginId, string $event, string $fix): void
+    {
+        $owned = (int) $this->connection->fetchOne(
+            "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND plugin_id IS NOT DISTINCT FROM CAST(? AS text)",
+            [$playthrough, $pluginId]
+        );
+        $cap = $pluginId === null ? self::MAX_ACTIVE : self::MAX_PLUGIN_ACTIVE;
+        if ($owned >= $cap) {
+            throw new InvalidArgumentException('Already ' . $cap . ' triggers ' . ($pluginId === null ? '' : "of the plugin {$pluginId} ") . "are active. {$fix}");
+        }
+        if (in_array($event, self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
+            "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND event IN ('combat_start', 'combat_end', 'sees')",
+            [$playthrough]
+        ) >= self::MAX_WATCHED) {
+            throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . " combat or sees triggers are active; each keeps a game watch busy. {$fix}");
+        }
     }
 
     /**

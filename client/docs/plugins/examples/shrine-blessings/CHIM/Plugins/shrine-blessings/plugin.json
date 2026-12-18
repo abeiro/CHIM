@@ -13,6 +13,8 @@
     "game_files": ["ShrineBlessings.esp"]
   },
 
+  "load_script": "ShrineBlessingsChim",
+
   "entry": "ShrineBlessings\\ShrineBlessingsPlugin",
   "autoload": {"psr-4": {"ShrineBlessings\\": "src/"}},
 
@@ -53,7 +55,7 @@
     "GrantBlessing": {
       "cooldown_seconds": 1800,
       "available_to": ["npc", "follower"],
-      "confirmation": "player_confirm",
+      "confirmation": "ask",
       "game": {"script": "ShrineBlessingsChim"}
     }
   },

@@ -73,7 +73,7 @@ Plugin authors:
                          Run a plugin straight from your folder (dev mode); edits show on the next request.
   unlink <id>            Stop running the linked folder.
   pack <plugin folder>
-                         Check a folder the way the game will (manifest and php -l) and print its folder hash.
+                         Check a folder the way the game will (manifest, php -l and hooks) and print its folder hash.
 
 Managing installed plugins:
   list                   Show every installed plugin, its state, source and last error.
@@ -132,6 +132,11 @@ try {
         if ($lintErrors !== []) {
             throw new InvalidArgumentException('PHP syntax errors: ' . implode(' | ', $lintErrors));
         }
+        // A hook registered but not declared stops the plugin at load, so the package would never run.
+        $hookCheck = PluginHookCheck::check($manifest);
+        if ($hookCheck['errors'] !== []) {
+            throw new InvalidArgumentException('Undeclared hooks: ' . implode(' | ', $hookCheck['errors']));
+        }
         $folder = PluginSync::describeFolder($id);
         echo $folder['list'];
         $print([
@@ -140,8 +145,8 @@ try {
             'folder_hash' => $folder['folder_hash'],
             'files' => $folder['files'],
             'size' => $folder['size'],
-            // Hooks declared but never registered, or registered but not declared. They never fail pack.
-            'warnings' => PluginHookCheck::warnings($manifest),
+            // Hooks declared but never registered. They never fail pack.
+            'warnings' => $hookCheck['warnings'],
         ]);
         exit(0);
     }

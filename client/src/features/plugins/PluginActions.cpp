@@ -50,10 +50,10 @@ namespace chim {
         const auto timeout = argParams.value("timeout_seconds", nlohmann::json(15));
         if (!action || !script || !valueField.is_number() || !std::isfinite(valueField.get<double>()) || !argsJson.is_string() ||
             argsJson.get_ref<const std::string&>().size() > MAX_ARGS_JSON_BYTES || !confirmation.is_string() ||
-            (confirmation != "none" && confirmation != CONFIRMATION_PROMPT && confirmation != CONFIRMATION_PLAYER) || !timeout.is_number_integer() ||
+            (confirmation != "none" && confirmation != CONFIRMATION_ASK) || !timeout.is_number_integer() ||
             timeout.get<int>() < MIN_TIMEOUT_SECONDS || timeout.get<int>() > MAX_TIMEOUT_SECONDS) {
             return RpcOutcome::failure("bad_params",
-                "action, script, a finite value, args_json (text up to 4 KiB), confirmation none, player_confirm or prisma_action and "
+                "action, script, a finite value, args_json (text up to 4 KiB), confirmation none or ask and "
                 "timeout_seconds are required.");
         }
         auto* actor = PluginRpc::actorOf(argParams.value("actor", nlohmann::json()));

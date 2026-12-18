@@ -89,8 +89,6 @@ final class GameBridge
     public const DIRECTOR_SOURCE = 'plugin';
     // How long the game script has to answer an action; the game reports "expired" after it.
     public const ACTION_TIMEOUT_SECONDS = 15;
-    // The plugin.action "confirmation" value for an action the player confirms first (manifest "player_confirm").
-    private const GAME_CONFIRMATION = 'prisma_action';
     // How long after an action was sent a later result of it is still taken.
     public const LATER_RESULT_SECONDS = 600;
     // Only these results may start a follow-up line; a cancelled, unanswered, unknown or expired action never does.
@@ -493,9 +491,8 @@ final class GameBridge
             'target' => $target,
             'value' => $value,
             'args_json' => json_encode((object) $arguments, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            // The game client reads "prisma_action" for an action the player confirms first; it also accepts
-            // "player_confirm", which this push can send once every game client in use reads it.
-            'confirmation' => $declaration['confirmation'] === 'none' ? 'none' : self::GAME_CONFIRMATION,
+            // "ask": the game shows Allow and Cancel before the script runs.
+            'confirmation' => $declaration['confirmation'] === 'none' ? 'none' : 'ask',
             'timeout_seconds' => self::ACTION_TIMEOUT_SECONDS,
         ], $actorCharacterId, $action, server: ['source' => $source], requestId: $requestId);
         if ($pushed === null) {

@@ -60,12 +60,12 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `script` | yes | The Papyrus script whose `OnChimAction` runs the action. |
 | `label` | no | Shown in the Actions tab. At most 80 characters. |
 | `summary` | no | The one line the model sees in its action list (also shown in the Actions tab), so write what the NPC does and when, such as "Agree to join the player as a follower when they ask". At most 240 characters. The default is taken from `description`. |
-| `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{npc}` `{player}` `{target}` `{item}` `{result}`. |
+| `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{{npc}}` `{{player}}` `{{target}}` `{{item}}` `{{result}}`. |
 | `category` | no | `movement`, `companion`, `combat`, `trade`, `items`, `social`, `services`, `crime`, `books_music`, `narrator` or `custom` (default). |
-| `available_to` | no | `["npc"]`, `["follower"]` or both (default). The same as `rules.available_to`; when both are set, the rule wins. |
+| `available_to` | no | `["npc"]`, `["follower"]` or both (default). The same as `rules.available_to`; when both are set, the rule wins. A content action is picked on an NPC's line and its script gets that NPC as `akActor`, so it has no `narrator`; a narrator's action is a [PHP action](layout.md#actions) with `available_to` `narrator`. |
 | `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. The decision model fills `target` with the name of a living NPC nearby. |
 | `item_options` | no | Up to 24 texts the decision model may choose for `item`, such as `["Archer", "Mercenary"]`. Without it the model can only choose the action without an item. |
-| `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. PHP actions in `plugin.json` use `player_confirm` (older name `prisma_action`) for the same thing ([skyrim.md](skyrim.md#player-confirmation)). |
+| `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. PHP actions in `plugin.json` take the same two values ([skyrim.md](skyrim.md#player-confirmation)). |
 | `rules` | no | When the action is offered (below). |
 | `enabled` | no | `false` ships the action switched off. Default `true`. |
 | `settings` | no | Values the player can change (below). |
@@ -83,13 +83,13 @@ Rules only hide an action. All fields are optional:
 | `available_to` | `["npc"]` or `["follower"]`. Wins over the action's own `available_to` key. |
 | `require_state` / `forbid_state` | Any of `in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking` (the answering NPC) |
 | `require_actor_state` / `forbid_actor_state` | Up to 8 plugin state keys `<plugin id>.<name>` set on the answering NPC with `CHIM_API.SetActorState` |
-| `require_faction` / `forbid_faction` | Up to 16 factions the answering NPC is in right now, as `<game file>:<form id>`, such as `Skyrim.esm:0005C84E` (CurrentFollowerFaction) |
+| `require_game_faction` / `forbid_game_faction` | Up to 16 game factions the answering NPC is in right now, as `<game file>:<form id>`, such as `Skyrim.esm:0005C84E` (CurrentFollowerFaction) |
 | `require_player_state` / `forbid_player_state` | Up to 8 of `in_combat`, `weapon_drawn`, `sneaking` (read from the game on every line) or plugin state keys set on the player |
 | `location_type` | `interior` or `exterior` |
 | `allow_locations` / `deny_locations` | Part of a location name, any case |
 | `hours_from` / `hours_to` | In-game hours 0 to 23, set together. May wrap past midnight. |
 | `allow_npcs` / `deny_npcs` | NPC names |
-| `allow_factions` / `deny_factions` | NPC knowledge tags |
+| `allow_knowledge_tags` / `deny_knowledge_tags` | The NPC's Oghma knowledge tags (its NPC page), not game factions |
 | `cooldown_seconds` | Real seconds before the same NPC is offered it again |
 
 An unreported NPC state hides a `require_state` action and keeps a `forbid_state` one. Plugin states,
@@ -185,8 +185,9 @@ Up to 8 per action. Names are 1 to 32 lowercase letters, digits or `_`, starting
 | `string` | `default`, optional `min` and `max` length (max 200) |
 | `enum` | `default`, `options` (1 to 16 texts) |
 
-Each may have a `label` (60 characters) and a `note` (200 characters). The player sees them on the
-action's **Behaviour** tab and can change or reset them.
+Each may have a `label` (60 characters) and a `description` (200 characters), the same two fields as
+[plugin settings](layout.md#settings). The player sees them on the action's **Behaviour** tab and can
+change or reset them.
 
 ## Your script
 

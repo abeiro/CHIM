@@ -86,10 +86,10 @@ final class ManifestReaderTest extends TestCase
         mkdir($directory . '/src', 0777, true);
         $data = json_decode((string) file_get_contents(self::FIXTURES . '/omens/plugin.json'), true);
         unset($data['settings']['include_omen_noted']);
-        $data['actions'] = ['ReadOmen' => ['cooldown_seconds' => 5, 'confirmation' => 'prisma_action']];
+        $data['actions'] = ['ReadOmen' => ['cooldown_seconds' => 5, 'confirmation' => 'ask']];
         $data['workers'] = ['omens-tidy' => ['interval_seconds' => 60]];
-        // "skse" is the Skyrim name of "script_extender"; both are accepted and are not plugin ids.
-        $data['requires'] = ['game_api_level' => 0, 'script_extender' => ['OmenWatch'], 'skse' => ['OldOmens']];
+        // "script_extender" is not a plugin id.
+        $data['requires'] = ['game_api_level' => 0, 'script_extender' => ['OmenWatch']];
         file_put_contents($directory . '/plugin.json', json_encode($data));
 
         try {
@@ -103,8 +103,8 @@ final class ManifestReaderTest extends TestCase
             ));
             self::assertSame(0, $manifest->gameApiLevel);
             self::assertSame([], $manifest->requires);
-            // The older confirmation name is read as player_confirm, and a manifest without "games" is for Skyrim.
-            self::assertSame('player_confirm', $manifest->actions['ReadOmen']['confirmation']);
+            // Confirmation "ask" is kept, and a manifest without "games" is for Skyrim.
+            self::assertSame('ask', $manifest->actions['ReadOmen']['confirmation']);
             self::assertSame(['skyrim'], $manifest->games);
         } finally {
             unlink($directory . '/plugin.json');

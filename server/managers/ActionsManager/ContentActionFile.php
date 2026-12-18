@@ -41,7 +41,7 @@ final class ContentActionFile
     public const MAX_SETTINGS = 8;
     private const SETTING_NAME_PATTERN = '/\A[a-z][a-z0-9_]{0,31}\z/';
     private const SETTING_TYPES = ['integer', 'number', 'boolean', 'string', 'enum'];
-    private const SETTING_KEYS = ['type', 'default', 'min', 'max', 'options', 'label', 'note'];
+    private const SETTING_KEYS = ['type', 'default', 'min', 'max', 'options', 'label', 'description'];
     private const SETTING_STRING_MAX = 200;
     private const SETTING_LABEL_MAX = 60;
     private const SETTING_NOTE_MAX = 200;
@@ -301,10 +301,11 @@ final class ContentActionFile
                 continue;
             }
             $label = $setting['label'] ?? ucfirst(str_replace('_', ' ', $name));
-            $note = $setting['note'] ?? '';
+            // "description" in the file, as in plugin.json settings; the Actions tab shows it as the field's note.
+            $note = $setting['description'] ?? '';
             if (!is_string($label) || !self::plainText($label, 1, self::SETTING_LABEL_MAX)
                 || !is_string($note) || ($note !== '' && !self::plainText($note, 1, self::SETTING_NOTE_MAX))) {
-                $problems[] = "{$at}: label must be 1 to " . self::SETTING_LABEL_MAX . ' characters and note at most '
+                $problems[] = "{$at}: label must be 1 to " . self::SETTING_LABEL_MAX . ' characters and description at most '
                     . self::SETTING_NOTE_MAX . '.';
                 continue;
             }

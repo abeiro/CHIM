@@ -71,6 +71,8 @@ final class CoreService
 
     private ?OghmaWriter $oghma = null;
 
+    private ?Automations $automations = null;
+
     /**
      * @param string $pluginId The plugin the writes are made for.
      *
@@ -247,6 +249,14 @@ final class CoreService
     public function oghma(): OghmaWriter
     {
         return $this->oghma ??= new OghmaWriter($this->pluginId);
+    }
+
+    /**
+     * Returns this plugin's own NPC scripts and triggers: save, add, run, stop and list them at run time.
+     */
+    public function automations(): Automations
+    {
+        return $this->automations ??= new Automations($this->pluginId);
     }
 
     /**

@@ -343,7 +343,7 @@ Every built-in action can carry a sparse offer policy in `core_action_custom.pol
 revision. A built-in with no saved policy uses the rules it ships with in `core_action.policy` (none today). `ActionEligibility` owns the fields and their checks:
 
 - `allow_npcs` / `deny_npcs`: NPC names, matched whole and without case. A deny entry wins.
-- `allow_factions` / `deny_factions`: tags matched against the NPC's stored Oghma knowledge tags.
+- `allow_knowledge_tags` / `deny_knowledge_tags`: tags matched against the NPC's stored Oghma knowledge tags.
 - `role_check` and `role_names`: guard (`add_bounty`, `pay_bounty`, `arrest_player`,
   `forgive_crime`), innkeeper (`rent_room`) and trainer (`training`) only. The server checks the
   stored name and actor class, or the extra names. Carriage and ferry rides already check their
@@ -414,15 +414,15 @@ recorded `cancelled` or `expired` receipt of an asked message deletes that claim
 of that NPC, hold and line gamets), so a cancelled question does not use up the cooldown. A later claim keeps its own row.
 
 **Return messages.** `NpcActionOutcomes` attaches each receipt's effective `return_message`. `PromptManager::actionOutcomes()`
-writes an applied action with that template instead of "x: happened". The tokens are `{npc}`, `{player}`, `{target}`,
-`{item}`, `{amount}` and `{result}`; a token with no value is left empty. A built-in receipt has no arguments.
+writes an applied action with that template instead of "x: happened". The tokens are `{{npc}}`, `{{player}}`, `{{target}}`,
+`{{item}}`, `{{amount}}` and `{{result}}`; a token with no value is left empty. A built-in receipt has no arguments.
 
 **Context rules.** `ActionEligibility::CONTEXT_FIELDS` extend the policy: `available_to` (npc, follower), `require_state` and
 `forbid_state` (`in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking`), `location_type`, `allow_locations` and
 `deny_locations` (text found in the location name), `hours_from` and `hours_to` (from `BglNeeds::hour(gamets)`, wrapping
 past midnight), `rechat` (`hide` or `only`; built-ins only, because content actions are not offered on Rechat turns) and
 `require_actor_state` and `forbid_actor_state` (up to 8 keys `<plugin id>.<name>` a plugin set on the NPC with
-`CHIM_API.SetActorState`), `require_faction` and `forbid_faction` (up to 16 `<game file>:<form id>` factions from the
+`CHIM_API.SetActorState`), `require_game_faction` and `forbid_game_faction` (up to 16 `<game file>:<form id>` factions from the
 answering NPC's `scene_observation` speaker row) and `require_player_state` and `forbid_player_state` (`in_combat`,
 `weapon_drawn`, `sneaking` from `scene_observation.player`, or plugin keys on the player).
 - **Replaces.** A content action's `replaces` lists built-ins it stands in for. After the rules, request.php asks
@@ -458,7 +458,7 @@ version. The format is documented for modders in `client/docs/plugins/actions.md
 - **Offering.** `ContentActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
   and `item`, before the rules are checked.
 - **Running.** When the NPC chooses one, `ContentActions::run()` calls `GameBridge::runAction()` with
-  `confirmation: prisma_action` when it asks first. The game calls `<script>.OnChimAction` with akTarget set to the
+  `confirmation: ask` when it asks first. The game calls `<script>.OnChimAction` with akTarget set to the
   loaded actor near the player named by `target` (or None) and `args_json` holding `target`, `item` and the effective `settings`; a call over the game's 4 KiB `args_json` limit is not
   sent. The script answers with `CompleteRequest`.
 - **Results.** `NpcActionOutcomes` reads the finished push rows of content action owners

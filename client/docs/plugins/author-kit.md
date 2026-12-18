@@ -68,10 +68,12 @@ php bin/plugins.php pack /mnt/c/Mods/my-mod/CHIM/Plugins/my-mod
   `php -l` on every PHP file. Any problem fails it.
 - Prints the [file list](layout.md#file-list-and-folder-hash) and a JSON line with the folder hash
   and `warnings`.
-- **Hook warnings:** chim loads your entry class and calls only `register()`, then compares the
-  hooks it used with the manifest `hooks`. A hook listed but never used, or used but not listed, is a
-  warning. A warning does not fail `pack`, but a hook used and not listed stops the plugin in chim.
-  `"warnings": []` means they match.
+- **Hook check:** chim loads your entry class and calls only `register()`, then compares the hooks it
+  used with the manifest `hooks`. A hook used but not listed fails `pack`, because chim would stop the
+  plugin when it loads it: `Undeclared hooks: The entry class registers hook "<hook>", which plugin.json
+  does not declare. ... add "<hook>" to "hooks" in plugin.json.` A hook listed but never used is only a
+  warning: chim prepares its value for nothing. `"warnings": []` means they match. `link` reports both
+  as warnings.
 
 Compare the folder hash with the game's log line `plugin_scanned … folder_hash=` to see whether the
 game has your latest files.

@@ -39,6 +39,7 @@ ChimUi.page('automations', ctx => {
         if (value.ref === 'player' || isPlayer(value.actor) || isPlayer(value.label) || isPlayer(value.name)) return 'you';
         for (const key of ['actor', 'label', 'name', 'actor_name', 'npc', 'place']) if (typeof value[key] === 'string') return value[key];
         if (typeof value.var === 'string') return `‹${value.var}›`;
+        if (typeof value.role === 'string') return `the ${words(value.role)} near you`;
         if (typeof value.param === 'string') return `the ${words(value.param)}`;
         if (typeof value.form === 'string') return value.form;
         if (value.none) return 'nothing';
@@ -108,7 +109,7 @@ ChimUi.page('automations', ctx => {
     const when = (event, f) => {
         f = f && typeof f === 'object' ? f : {};
         switch (event) {
-            case 'enter': return `When you enter ${bv(f.place ?? 'a place')}`;
+            case 'enter': return f.place_type ? `When you enter any ${b(String(f.place_type).toLowerCase())}` : `When you enter ${bv(f.place ?? 'a place')}`;
             case 'time': return `Every day at ${b(new Date(2000, 0, 1, f.hour ?? 0, f.minute ?? 0).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}))}`;
             case 'combat_start': return 'When you get into a fight';
             case 'combat_end': return 'When your fight ends';
@@ -324,7 +325,9 @@ ChimUi.page('automations', ctx => {
         try { params = (await read('/script?' + new URLSearchParams({name}))).script.params ?? []; } catch (error) { ctx.toast(error.message, {duration: 6000}); return; }
         const asked = params.filter(param => param.type === 'actor' || param.type === 'place');
         const {dialog, close} = openDialog(`<form class="auto-form"><h2 id="auto-run-title">Run ${escape(name)}</h2>
-            ${asked.length ? `<p class="auto-dim">Who and where, for this run only. The saved script does not change.</p>${asked.map(param => field(param.name, paramLabel(param), param.default, PARAM_TYPES[param.type])).join('')}` : '<p>It starts now in your game and shows under Running now.</p>'}
+            ${asked.length ? `<p class="auto-dim">Who and where, for this run only. The saved script does not change.</p>${asked.map(param => typeof param.default === 'string'
+                ? field(param.name, paramLabel(param), param.default, PARAM_TYPES[param.type])
+                : field(param.name, paramLabel(param), '', `${PARAM_TYPES[param.type]}; empty: ${clip(val(param.default), 30)}`)).join('')}` : '<p>It starts now in your game and shows under Running now.</p>'}
             <p class="error" data-form-error role="alert" hidden></p>
             <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="submit" class="btn-base btn-primary">Run now</button></div></form>`, 'auto-run-title', opener);
         const form = dialog.querySelector('form');
@@ -347,7 +350,8 @@ ChimUi.page('automations', ctx => {
         const asked = params.filter(param => ASKED.includes(param.type));
         const {dialog, close} = openDialog(`<form class="auto-form"><h2 id="auto-edit-title">Edit trigger</h2>
             <p class="auto-sentence">${triggerSentence(item)}</p>
-            ${asked.map(param => field(param.name, paramLabel(param), typeof args[param.name] === 'string' ? args[param.name] : '', `${PARAM_TYPES[param.type]}; empty: ${clip(val(param.default), 30)}`)).join('')}
+            ${asked.map(param => field(param.name, paramLabel(param), typeof args[param.name] === 'string' ? args[param.name] : '',
+                `${PARAM_TYPES[param.type]}; empty: ${clip(val(args[param.name] && typeof args[param.name] === 'object' ? args[param.name] : param.default), 30)}`)).join('')}
             <label class="auto-check"><input type="checkbox" name="once"${item.once ? ' checked' : ''}> Run only once</label>
             <label class="auto-field"><span>Rest time <span class="auto-dim">game minutes between runs; 0 for none</span></span><input type="number" name="cooldown" min="0" max="10080" step="1" value="${escape(item.cooldown_minutes ?? 0)}"></label>
             <p class="error" data-form-error role="alert" hidden></p>
@@ -358,7 +362,11 @@ ChimUi.page('automations', ctx => {
             event.preventDefault();
             // Values the form does not show (numbers, yes or no) stay as they were.
             const next = Object.fromEntries(Object.entries(args).filter(([key]) => !asked.some(param => param.name === key)));
-            for (const param of asked) { const value = form.elements[param.name].value.trim(); if (value) next[param.name] = value; }
+            for (const param of asked) {
+                const value = form.elements[param.name].value.trim();
+                // A role ("the innkeeper near you") is not text; an empty box keeps it.
+                if (value) next[param.name] = value; else if (args[param.name] && typeof args[param.name] === 'object') next[param.name] = args[param.name];
+            }
             const cooldown = Number(form.elements.cooldown.value);
             sendForm(form, '/trigger/edit', {trigger_id: id, args: next, once: form.elements.once.checked, cooldown_minutes: Number.isInteger(cooldown) ? cooldown : -1}, 'Trigger saved.', close);
         });
@@ -607,8 +615,10 @@ ChimUi.page('automations', ctx => {
     // template's event picks it), the fields each asks for (key, label, hint, required, choices, a list of saved scripts
     // or a pick list of NPCs, places or plugin events) and the "when" part of the request sentence.
     const KINDS = [
-        {event: 'enter', label: 'I arrive at a place', fields: [{key: 'place', label: 'Place', hint: 'Type to pick a known place', required: true, pick: 'place'}],
+        {event: 'enter', key: 'place', label: 'I arrive at a place', fields: [{key: 'place', label: 'Place', hint: 'Type to pick a known place', required: true, pick: 'place'}],
             when: f => `when I arrive at ${f.place}`},
+        {event: 'enter', key: 'place_type', label: 'I arrive at a type of place', fields: [{key: 'place_type', label: 'Type of place', hint: 'Such as Inn, Farm or City', required: true, pick: 'types'}],
+            when: f => `when I arrive at any place of type ${f.place_type}`},
         {event: 'time', label: 'It is a time of day', fields: [{key: 'time', label: 'Game time', type: 'time', value: '08:00', required: true}],
             when: f => `every day at ${clock(f.time)} game time`},
         {event: 'combat_start', label: 'A fight starts', fields: [], when: () => 'when I get into a fight'},
@@ -648,7 +658,17 @@ ChimUi.page('automations', ctx => {
     };
     // A text box's pick list: NPCs and places come from the edit API's own searches as the player types, plugin events
     // from the list read when the form opened. Free text always stays allowed; the server checks the name.
-    const pickAttrs = pick => pick ? `${pick === 'events' ? '' : ` data-pick="${pick}"`} list="auto-pick-${pick}"` : '';
+    const pickAttrs = pick => pick ? `${pick === 'events' || pick === 'types' ? '' : ` data-pick="${pick}"`} list="auto-pick-${pick}"` : '';
+    // The type tags places carry (the Locations page's types), for "I arrive at a type of place"; read once, none on failure.
+    const loadPlaceTypes = async () => {
+        if (!cached.types) {
+            try {
+                const reply = await ctx.api.send(ctx.url.edit('/locations?' + new URLSearchParams({limit: '1', offset: '0'})), {signal: ctx.signal});
+                cached.types = reply.ok ? [...new Set([...(reply.data?.tags ?? []), ...(reply.data?.custom_tags ?? [])])].filter(tag => typeof tag === 'string').sort() : [];
+            } catch { return []; }
+        }
+        return cached.types;
+    };
     const PICK_TYPES = {actor: 'npc', place: 'place'};
     const PICK_HINTS = {npc: 'Type to pick an NPC CHIM knows', place: 'Type to pick a known place'};
     let pickTimer = 0, pickSearch = 0;
@@ -672,7 +692,7 @@ ChimUi.page('automations', ctx => {
     // names no NPC or place; once they are filled in and nothing else changed, Add sets it up through POST /starter
     // without the assistant. Send to assistant writes the request into its chat, to change a template or start fresh.
     const newAutomation = async opener => {
-        const [templates, events] = await Promise.all([loadOnce('/starters', 'starters'), loadOnce('/plugin-events', 'events')]);
+        const [templates, events, types] = await Promise.all([loadOnce('/starters', 'starters'), loadOnce('/plugin-events', 'events'), loadPlaceTypes()]);
         if (disposed) return;
         const scripts = (data?.scripts ?? []).map(item => `<option value="${escape(item.name)}">`).join('');
         const {dialog, close} = openDialog(`<form class="auto-new">
@@ -699,6 +719,7 @@ ChimUi.page('automations', ctx => {
                 <p class="error" data-form-error role="alert" hidden></p>
                 <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="button" class="btn-base btn-primary" data-template-add hidden>Add</button><button type="submit" class="btn-base btn-primary">Send to assistant</button></div>
             </div><datalist id="auto-new-scripts">${scripts}</datalist><datalist id="auto-pick-npc"></datalist><datalist id="auto-pick-place"></datalist>
+            <datalist id="auto-pick-types">${types.map(tag => `<option value="${escape(tag)}">`).join('')}</datalist>
             <datalist id="auto-pick-events">${events.map(item => `<option value="${escape(item.name)}">${escape(clip(item.description, 80))}</option>`).join('')}</datalist></form>`, 'auto-new-title', opener);
         const form = dialog.querySelector('form');
         const pick = selector => form.querySelector(selector);
@@ -754,8 +775,9 @@ ChimUi.page('automations', ctx => {
                 update();
                 return;
             }
-            pick('[data-new-kind]').value = String(Math.max(0, KINDS.findIndex(item => item.event === template.event)));
             const filter = template.filter ?? {};
+            // "enter" has two kinds: a place, or a type of place; the template's filter key picks one.
+            pick('[data-new-kind]').value = String(Math.max(0, KINDS.findIndex(item => item.event === template.event && (!item.key || item.key in filter))));
             const bound = Object.fromEntries(Object.entries(filter).filter(([, value]) => typeof value?.field === 'string').map(([key, value]) => [key, value.field]));
             drawFields(bound);
             form.querySelectorAll('[data-new-fields] [data-new-field]:not([data-template-field])').forEach(input => {

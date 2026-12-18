@@ -32,6 +32,7 @@ Each job has one supported way. Start here.
 | A page | Manifest `page`, served from `web/` |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |
+| NPC scripts and triggers | Manifest `content.scripts` and `content.triggers`; from PHP while it runs, `$context->core()->automations()` ([below](#automations), [automations.md](automations.md)) |
 | Share code between plugins | `$registrar->service()`; the user lists the provider in `requires` or `suggests` |
 
 `director()`, `runAction()` and `giveLetter()` work but have no real user yet.
@@ -390,6 +391,7 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->events()->hide($eventId)`, `unhide()`, `annotate($eventId, $note)`, `marks()` | Hides an event from the dialogue history, or adds a note to its line ([below](#change-chims-data)) |
 | `core()->config()->set($key, $on, $reason)` | Turns one of a few chim switches on or off ([below](#change-chims-data)) |
 | `core()->oghma()->add($topic, $article)`, `update()`, `remove()`, `list()` | Oghma topics your plugin owns ([below](#change-chims-data)) |
+| `core()->automations()->saveScript()`, `addTrigger()`, `run()`, `stop()`, `triggers()`, `runs()` ... | Your own NPC scripts and triggers ([below](#automations)) |
 
 Readers return plain arrays in these shapes, never chim's own objects. Everything is for the active
 playthrough and up to its newest game time, so a loaded older save never shows what came after it.
@@ -485,6 +487,31 @@ before your first change, unless the user (or anyone) changed it since; then it 
 says so. A setting another installed plugin changed after yours keeps that plugin's value; when that
 plugin is removed later, the value from before both comes back. "Also delete its data" also deletes your event hides and notes, your NPC data (in saves too)
 and your Oghma topics. Without it they stay, unused, for a later install.
+
+### Automations
+
+`core()->automations()` makes, runs and stops your plugin's own NPC scripts and triggers while it runs,
+beside the fixed ones of `content.scripts` and `content.triggers`. The script and trigger shapes, the
+trigger events and the limits are in [automations.md](automations.md). Names are your scripts' own,
+without the plugin id. Triggers and runs need a loaded playthrough. A refusal throws
+`\InvalidArgumentException` with a plain message.
+
+| Call | Does |
+|---|---|
+| `saveScript($name, $description, $params, $program)` | Saves your script as `<id>.<name>`, or replaces the one you saved under that name. A name your `content.scripts` uses is refused. At most 50. Returns the stored name. |
+| `deleteScript($name)` | Deletes a script you saved, and its triggers in every playthrough. False when there is none. |
+| `addTrigger($event, $filter, $script, $args, $once, $cooldownMinutes)` | Adds a trigger to the active playthrough for one of your scripts (shipped or saved). Returns `{trigger_id, event, when, script, once, cooldown_minutes}`. |
+| `editTrigger($triggerId, $args, $once, $cooldownMinutes, $filter)` | Changes a trigger you added; `null` keeps a value. |
+| `removeTrigger($triggerId)` | Deletes a trigger you added, or switches off one you ship. False when it is not yours. |
+| `triggers()` | Your triggers in the active playthrough, as the assistant's list shows them, with `runtime` true for the ones you added. |
+| `run($script, $args)` | Runs one of your scripts now. Returns `{script_id, name, nodes, npcs}`. |
+| `stop($scriptId)` | Stops a run you started. False when it is not yours or has ended. |
+| `runs($limit)` | Your newest runs: `[{script_id, name, status, reason}]`. |
+
+Your triggers count toward your plugin's own cap of 20 active triggers per playthrough, shipped and
+added together, never toward the player's. Your runs are named after your plugin on the Automations
+page. `npc.plan.finished` tells you how each run ended: `origin` is `plugin:<id>` for `run()`.
+Disabling the plugin hides what you made; "Also delete its data" deletes it.
 
 ### LLM and TTS
 
