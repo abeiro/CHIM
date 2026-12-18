@@ -178,7 +178,7 @@ final class AssistantTools
             ],
             'npc_trigger' => [
                 'description' => 'Script triggers of this save; "npc_trigger add" means action add. add (CHANGE): runs a saved NPC script when something happens'
-                    . ' (read npc_script help topic triggers first). list: the triggers with what each last did. edit (CHANGE): changes a trigger in place,'
+                    . ' (read npc_script help topic triggers first). list: the triggers with what each last did, ' . NpcScriptTriggers::LIST_PAGE . ' a page. edit (CHANGE): changes a trigger in place,'
                     . ' keeping its id, runs and history. remove (CHANGE): removes a trigger;'
                     . ' a plugin\'s trigger is switched off in this save and its plugin keeps it.',
                 'args' => [
@@ -188,6 +188,8 @@ final class AssistantTools
                     'script' => 'add: saved script name', 'args' => 'add, edit: parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'add, edit: optional true: fires one time only',
                     'cooldown_minutes' => 'add, edit: optional game minutes between firings',
                     'trigger_id' => 'edit, remove: id from list',
+                    'offset' => 'list: optional, skip this many (the next page when more is true)',
+                    'plugin' => 'list: optional plugin id, or "none" for triggers no plugin owns',
                 ],
             ],
             'papyrus_describe' => ['description' => 'Live Papyrus signatures from the running game: one function, or every function a script declares (mods included).', 'args' => ['script' => 'Papyrus script name such as Actor', 'function' => 'optional function name']],
@@ -307,7 +309,7 @@ final class AssistantTools
                 'name' => ['type' => 'string'], 'type' => ['type' => 'string', 'enum' => NpcScriptLibrary::TYPES], 'default' => ['description' => 'a value of the parameter type'], 'description' => ['type' => 'string'],
             ]]],
             'event' => ['type' => 'string', 'enum' => NpcScriptTriggers::EVENTS], 'filter' => ['type' => 'object'], 'once' => ['type' => 'boolean'],
-            'cooldown_minutes' => ['type' => 'integer'],
+            'cooldown_minutes' => ['type' => 'integer'], 'offset' => ['type' => 'integer'],
             // A setting's value has the setting's own type, or null.
             'value' => [],
         ];
@@ -409,7 +411,7 @@ final class AssistantTools
             'npc_script_show' => ['summary' => 'Saved NPC script', 'text' => self::forModel(array_diff_key(NpcScriptLibrary::create()->show($args['name'] ?? null), ['def_id' => true]))],
             'npc_script_delete' => self::npcScriptDelete($args, $context['surface']),
             'npc_trigger_add' => self::npcTriggerAdd($args, $context['surface']),
-            'npc_trigger_list' => ['summary' => 'NPC script triggers', 'text' => self::forModel(['triggers' => NpcScriptTriggers::create()->list()])],
+            'npc_trigger_list' => self::npcTriggerList($args),
             'npc_trigger_edit' => self::npcTriggerEdit($args, $context['surface']),
             'npc_trigger_remove' => self::npcTriggerRemove($args, $context['surface']),
             'papyrus_describe' => self::papyrusDescribe($args),
@@ -1150,6 +1152,23 @@ final class AssistantTools
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => "{$trigger['script']} {$trigger['when']}", 'outcome' => 'created']);
 
         return ['summary' => "Trigger: {$trigger['script']} {$trigger['when']}", 'text' => self::forModel($trigger)];
+    }
+
+    /**
+     * One page of the save's script triggers; total and more tell the model when there are more than the page holds.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcTriggerList(array $args): array
+    {
+        $page = NpcScriptTriggers::create()->list($args['offset'] ?? 0, $args['plugin'] ?? null);
+        $shown = count($page['triggers']);
+        if ($page['more']) {
+            $page['note'] = "Showing {$shown} of {$page['total']}; list again with offset " . ($page['offset'] + $shown) . ' for the next page, or filter by plugin.';
+        }
+
+        return ['summary' => "NPC script triggers ({$shown} of {$page['total']})", 'text' => self::forModel($page)];
     }
 
     /**

@@ -1002,7 +1002,18 @@ namespace chim {
                     replacedReceipt = std::move(*queued.front().receipt);
                 }
                 spdlog::info("companion_order_taken verb={} chain_id={} request_id={}", nameOf(argCommand.verb), argCommand.chainId, argCommand.requestId);
-                queued.clear();
+                // NPC plans' orders wait side by side, one per NPC (two sits in one frame both apply); any other order
+                // replaces everything waiting.
+                const bool planOnly = argCommand.planOwned &&
+                    std::all_of(queued.begin(), queued.end(), [](const CompanionOrderCommand& argQueued) { return argQueued.planOwned; });
+                if (planOnly) {
+                    std::erase_if(queued, [&](const CompanionOrderCommand& argQueued) { return argQueued.formId == argCommand.formId; });
+                    if (!queued.empty()) {
+                        spdlog::info("companion_order_queued_beside npc={:08X} waiting={}", argCommand.formId, queued.size());
+                    }
+                } else {
+                    queued.clear();
+                }
                 queued.push_back(std::move(argCommand));
                 commandQueued = true;
             }

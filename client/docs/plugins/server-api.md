@@ -696,7 +696,7 @@ without the plugin id. Triggers and runs need a loaded playthrough. A refusal th
 | `addTrigger($event, $filter, $script, $args, $once, $cooldownMinutes)` | Adds a trigger to the active playthrough for one of your scripts (shipped or saved). Returns `{trigger_id, event, when, script, once, cooldown_minutes}`. |
 | `editTrigger($triggerId, $args, $once, $cooldownMinutes, $filter)` | Changes a trigger you added; `null` keeps a value. |
 | `removeTrigger($triggerId)` | Deletes a trigger you added, or switches off one you ship. False when it is not yours. |
-| `triggers()` | Your triggers in the active playthrough, as the assistant's list shows them, with `runtime` true for the ones you added. |
+| `triggers()` | All your triggers in the active playthrough (no page limit), as the assistant's list shows them, with `runtime` true for the ones you added. |
 | `run($script, $args)` | Runs one of your scripts now. Returns `{script_id, name, nodes, npcs}`. |
 | `stop($scriptId)` | Stops a run you started. False when it is not yours or has ended. |
 | `runs($limit = 10)` | Your newest runs, active ones first: `[{script_id, name, status, reason}]`. `$limit` is 1 to 50; any other value returns `[]`. |
