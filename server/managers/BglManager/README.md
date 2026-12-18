@@ -871,6 +871,8 @@ value, plus `plugin` and `baseid` when the game names the owning plugin; its
 gold) and, for a merchant the game had not listed, the NPC's place. Rows
 stored before counts were kept hold names only, and readers take both. An
 older game without `bgl.merchant.list` leaves the catalog to these reads.
+A read the game answers `not_a_merchant` deletes that row with its goods; a
+merchant merely missing from a later list (its cell unloaded) stays.
 
 **Price cache.** `core_bgl_item_price` keeps, per playthrough, the value the
 game last read for each item by lower-cased plugin and local base id (name,
@@ -1140,7 +1142,7 @@ memory.
 | Table | What it holds |
 | --- | --- |
 | `core_bgl_nav_graph` | One graph per signature: the load order (`plugins`), each frame as uploaded (`frames`: runtime id and interior flag, resolved to plugin and FormID when the graph is loaded, so a load order that arrives after the graph still counts), the nodes and edges as JSON text, and `last_seen_at`. The graph a game reported last is the one routes use. At most 3 are kept (`BglNavDAO::KEEP_GRAPHS`). |
-| `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none, but not when the search gave up at its step limit; found again when a place's map position moved. |
+| `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none, but not when the search gave up at its step limit; found again when a place's map position moved or the worldspace maps changed (`ends` carries a digest of them, so a route searched while a location export moved a worldspace is never reused). |
 
 Neither table belongs to a playthrough: a graph describes the game files.
 Migration `Version20270128090000` adds both.

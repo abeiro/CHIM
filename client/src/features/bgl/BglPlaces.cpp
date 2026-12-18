@@ -4,6 +4,7 @@
 #include "features/bgl/BglPlaces.h"
 
 #include "core/Text.h"
+#include "features/locations/LocationExport.h"
 #include "skyrim/GameTask.h"
 
 #include <nlohmann/json.hpp>
@@ -133,7 +134,7 @@ namespace chim {
             const auto  worldId = world->GetFormID();
             const auto* parent = world->parentWorld;
             const auto  parentId = parent ? parent->GetFormID() : RE::FormID{0};
-            bool shared = parent && world->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseMapData);
+            bool shared = LocationExport::sharesParentCoordinates(*world);
             world->persistentCell->ForEachReference([&](RE::TESObjectREFR* argReference) {
                 ++references;
                 if (!argReference || argReference->IsDeleted()) {

@@ -46,12 +46,16 @@ final class BglRoutes
     // A cached route is found again when an end's map position moved more than this many units.
     private const MOVED_UNITS = 1.0;
 
-    /** @var array<string, BglRouteFinder|null> Finders already built in this process, by graph signature. */
+    /** @var array<string, array{maps: string, finder: ?BglRouteFinder}> Finders built in this process, by graph signature,
+     *     with a digest of the worldspace maps they were built on. */
     private static array $finders = [];
 
     // The newest graph's signature, read once per instance: a prompt asks for up to 25 routes at once.
     private ?string $signature = null;
     private bool $signatureRead = false;
+
+    /** @var array{maps: array<string, int>, digest: string}|null The worldspace maps, read once per instance (see maps()). */
+    private ?array $maps = null;
 
     /**
      * Notes that the game reported a graph; false when the server does not have it and wants the upload.
@@ -172,7 +176,8 @@ final class BglRoutes
         if ($signature === null) {
             return null;
         }
-        $ends = [$fromPoint[0], $fromPoint[1], $fromPoint[2], $toPoint[1], $toPoint[2]];
+        // The maps digest labels the route, so one searched on maps a location export changed since is never reused.
+        $ends = [$fromPoint[0], $fromPoint[1], $fromPoint[2], $toPoint[1], $toPoint[2], $this->maps()['digest']];
         $cached = BglNavRoute::find($signature, $fromLocationId, $toLocationId);
         if ($cached !== null && self::sameEnds($cached['ends'], $ends)) {
             return $cached['length'] === null ? null : self::withHours($cached['length'], $cached['points'] ?? []);
@@ -217,6 +222,25 @@ final class BglRoutes
     }
 
     /**
+     * Returns the map each worldspace draws on (its map worldspace, else itself), by lower-cased plugin and upper-cased
+     * base id, with a digest of them; read once per instance, like the signature.
+     *
+     * @return array{maps: array<string, int>, digest: string}
+     */
+    private function maps(): array
+    {
+        if ($this->maps === null) {
+            $maps = [];
+            foreach (Location::allWorldspaces() as $worldspace) {
+                $maps[strtolower($worldspace['plugin']) . '|' . strtoupper($worldspace['baseid'])] = $worldspace['map_worldspace_id'] ?? $worldspace['worldspace_id'];
+            }
+            $this->maps = ['maps' => $maps, 'digest' => md5(json_encode($maps, JSON_THROW_ON_ERROR))];
+        }
+
+        return $this->maps;
+    }
+
+    /**
      * Returns the signature of the graph a game reported last, read once per instance, or null when there is none.
      */
     private function newestSignature(): ?string
@@ -230,23 +254,26 @@ final class BglRoutes
     }
 
     /**
-     * Returns the route finder of a graph, built once per process, or null when the graph is gone or cannot be read.
+     * Returns the route finder of a graph, built once per process and worldspace maps, or null when the graph is gone or
+     * cannot be read.
      *
      * While none of the graph's frames is on a map the catalog knows (the load
      * order or the worldspaces have not reached the server yet) there is no
-     * finder and none is kept, so the next call tries again.
+     * finder and none is kept, so the next call tries again. A worldspace that
+     * moves to another map (a new location export) builds the finder again.
      */
     private function finder(string $signature): ?BglRouteFinder
     {
-        if (array_key_exists($signature, self::$finders)) {
-            return self::$finders[$signature];
+        ['maps' => $maps, 'digest' => $digest] = $this->maps();
+        if (isset(self::$finders[$signature]) && self::$finders[$signature]['maps'] === $digest) {
+            return self::$finders[$signature]['finder'];
         }
         $started = microtime(true);
         $finder = null;
         $row = BglNavGraph::find($signature);
         try {
             if ($row !== null) {
-                $keys = $this->frameKeys($this->resolveFrames($row['frames']));
+                $keys = $this->frameKeys($this->resolveFrames($row['frames']), $maps);
                 $onMaps = count(array_filter($keys, 'is_int'));
                 if ($onMaps === 0) {
                     Logger::log(Logger::INFO, 'BglRoutes', "Navmesh graph {$signature} has no frame on a known map yet; no routes for now");
@@ -262,7 +289,9 @@ final class BglRoutes
             Logger::log(Logger::ERROR, 'BglRoutes', "Navmesh graph {$signature} cannot be read: {$exception->getMessage()}");
         }
 
-        return self::$finders[$signature] = $finder;
+        self::$finders[$signature] = ['maps' => $digest, 'finder' => $finder];
+
+        return $finder;
     }
 
     /**
@@ -270,14 +299,11 @@ final class BglRoutes
      * else a key of its own, so an interior or an unknown worldspace never shares coordinates with a map.
      *
      * @param list<array{plugin: string, baseid: string, interior: bool}|null> $frames
+     * @param array<string, int> $maps The map worldspace of each worldspace, by plugin|baseid.
      * @return list<int|string>
      */
-    private function frameKeys(array $frames): array
+    private function frameKeys(array $frames, array $maps): array
     {
-        $maps = [];
-        foreach (Location::allWorldspaces() as $worldspace) {
-            $maps[strtolower($worldspace['plugin']) . '|' . strtoupper($worldspace['baseid'])] = $worldspace['map_worldspace_id'] ?? $worldspace['worldspace_id'];
-        }
         $keys = [];
         foreach ($frames as $index => $frame) {
             $map = $frame === null || $frame['interior'] ? null : ($maps[strtolower($frame['plugin']) . '|' . strtoupper($frame['baseid'])] ?? null);
@@ -320,17 +346,19 @@ final class BglRoutes
     }
 
     /**
-     * Tells whether a cached route was found for the same map points, within MOVED_UNITS.
+     * Tells whether a cached route was found for the same map points, within MOVED_UNITS, on the same worldspace maps.
      *
-     * @param list<float|int> $cached
-     * @param list<float|int> $ends
+     * The ends are [map, from x, from y, to x, to y, maps digest]; a route cached without the digest is searched again.
+     *
+     * @param list<float|int|string> $cached
+     * @param list<float|int|string> $ends
      */
     private static function sameEnds(array $cached, array $ends): bool
     {
-        if (count($cached) !== count($ends) || (int) $cached[0] !== (int) $ends[0]) {
+        if (count($cached) !== count($ends) || (int) $cached[0] !== (int) $ends[0] || $cached[5] !== $ends[5]) {
             return false;
         }
-        for ($index = 1; $index < count($ends); $index++) {
+        for ($index = 1; $index < 5; $index++) {
             if (abs((float) $cached[$index] - (float) $ends[$index]) > self::MOVED_UNITS) {
                 return false;
             }

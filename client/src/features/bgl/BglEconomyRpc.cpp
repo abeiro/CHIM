@@ -167,29 +167,6 @@ namespace chim {
             return argObject.Is(RE::FormType::Ingredient) ? "ingredient" : "food";
         }
 
-        // The vendor faction an actor belongs to now that has a merchant container, or null. A faction
-        // change of the save overrides the base record's rank; a negative rank means not a member.
-        RE::TESFaction* vendorFactionOf(RE::Actor& argActor) {
-            std::unordered_map<RE::TESFaction*, std::int8_t> ranks;
-            std::vector<RE::TESFaction*>                     order;
-            argActor.VisitFactions([&ranks, &order](RE::TESFaction* argFaction, std::int8_t argRank) {
-                if (argFaction && !ranks.contains(argFaction)) {
-                    order.push_back(argFaction);
-                }
-                if (argFaction) {
-                    ranks[argFaction] = argRank;
-                }
-                return false;
-            });
-            for (auto* faction : order) {
-                if (ranks[faction] >= 0 && faction->IsVendor() && faction->vendorData.merchantContainer &&
-                    !faction->vendorData.merchantContainer->IsDeleted()) {
-                    return faction;
-                }
-            }
-            return nullptr;
-        }
-
         // Marks a stack as not usable and keeps the first reason for the log.
         void reject(Stack& argStack, std::string argWhy) {
             if (argStack.usable) {
@@ -364,6 +341,28 @@ namespace chim {
                 {"merchant_item_count", nullptr},
             });
         }
+    }
+
+    RE::TESFaction* BglEconomyRpc::vendorFactionOf(RE::Actor& argActor) {
+        std::unordered_map<RE::TESFaction*, std::int8_t> ranks;
+        std::vector<RE::TESFaction*>                     order;
+        argActor.VisitFactions([&ranks, &order](RE::TESFaction* argFaction, std::int8_t argRank) {
+            if (argFaction && !ranks.contains(argFaction)) {
+                order.push_back(argFaction);
+            }
+            if (argFaction) {
+                ranks[argFaction] = argRank;
+            }
+            return false;
+        });
+        for (auto* faction : order) {
+            const auto& hours = faction->vendorData.vendorValues;
+            if (ranks[faction] >= 0 && faction->IsVendor() && hours.startHour != hours.endHour &&
+                faction->vendorData.merchantContainer && !faction->vendorData.merchantContainer->IsDeleted()) {
+                return faction;
+            }
+        }
+        return nullptr;
     }
 
     void BglEconomyRpc::install() {

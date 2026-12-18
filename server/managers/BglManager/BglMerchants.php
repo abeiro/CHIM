@@ -284,6 +284,7 @@ final class BglMerchants
 
     /**
      * Returns the names of the catalog merchants at the NPC's place other than the given ones, by name, at most PROMPT_ELSEWHERE.
+     * A vendor that never opens (see neverOpens()) is left out.
      *
      * @param list<string> $read Names of the merchants whose goods the run read.
      * @return list<string>
@@ -293,7 +294,8 @@ final class BglMerchants
         $read = array_map('mb_strtolower', $read);
         $names = [];
         foreach (BglMerchant::findAll($playthroughId) as $merchant) {
-            if ($drive->isHere($locationId, $merchant['location_id']) && !in_array(mb_strtolower($merchant['name']), $read, true)) {
+            if ($drive->isHere($locationId, $merchant['location_id']) && !in_array(mb_strtolower($merchant['name']), $read, true)
+                && !self::neverOpens($merchant)) {
                 $names[$merchant['name']] = true;
             }
         }
@@ -305,7 +307,7 @@ final class BglMerchants
      * Lists merchants of the catalog in other places, for the prompt and the travel destinations.
      *
      * Merchants the NPC's plans name come first, then those whose goods or vendor name share the most words with them,
-     * then the nearest. At most PROMPT_ELSEWHERE.
+     * then the nearest. At most PROMPT_ELSEWHERE. A vendor that never opens (see neverOpens()) is left out.
      *
      * @param list<string> $texts The NPC's plans: open orders, the thought planted from the UI, recent thoughts.
      * @return list<array{name: string, place: string, location_id: int, vendor: ?string, goods: list<array{name: string, count: ?int, value: ?int}>,
@@ -315,7 +317,7 @@ final class BglMerchants
     {
         $ranked = [];
         foreach (BglMerchant::findAll($playthroughId) as $merchant) {
-            if ($merchant['location_id'] === null || $drive->isHere($locationId, $merchant['location_id'])) {
+            if ($merchant['location_id'] === null || $drive->isHere($locationId, $merchant['location_id']) || self::neverOpens($merchant)) {
                 continue;
             }
             $place = $drive->placeName($merchant['location_id']);
@@ -333,6 +335,19 @@ final class BglMerchants
 
         return array_map(static fn (array $merchant): array => ['goods' => self::priced($playthroughId, $merchant['goods'])] + $merchant,
             array_slice(array_column($ranked, 1), 0, self::PROMPT_ELSEWHERE));
+    }
+
+    /**
+     * Tells whether a catalog merchant's vendor hours never open (equal start and end, such as 0 to 0).
+     *
+     * A current game never lists such a vendor, so only a row an older game stored has them. It is not offered as a
+     * merchant elsewhere or nearby; here() still reads it, and a not_a_merchant answer then removes it.
+     *
+     * @param array{hours: ?array{start: int, end: int}} $merchant
+     */
+    private static function neverOpens(array $merchant): bool
+    {
+        return $merchant['hours'] !== null && $merchant['hours']['start'] === $merchant['hours']['end'];
     }
 
     /**
@@ -371,8 +386,13 @@ final class BglMerchants
         $goods = array_map(static fn (array $good): string => $good['name']
             . ($price !== null && ($good['value'] ?? 0) > 0 ? ' (' . $price($good['value']) . ' gold)' : ''), $merchant['goods']);
         $sells = $goods === [] ? '' : ', sells ' . implode(', ', $goods);
-        $hours = $merchant['hours'] === null || $merchant['hours']['start'] % 24 === $merchant['hours']['end'] % 24 ? ''
-            : sprintf(', open %d:00 to %d:00', $merchant['hours']['start'], $merchant['hours']['end']);
+        // No hours or a whole day say nothing; equal start and end (a vendor that never opens) say so.
+        $hours = '';
+        if ($merchant['hours'] !== null && $merchant['hours']['start'] === $merchant['hours']['end']) {
+            $hours = ', never open';
+        } elseif ($merchant['hours'] !== null && $merchant['hours']['start'] % 24 !== $merchant['hours']['end'] % 24) {
+            $hours = sprintf(', open %d:00 to %d:00', $merchant['hours']['start'], $merchant['hours']['end']);
+        }
 
         $where = ($merchant['detail'] ?? null) === null ? '' : " ({$merchant['detail']})";
 

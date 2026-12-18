@@ -406,9 +406,21 @@ final class BglDrive
         $home = $this->home($playthroughId, $characterId, $state, $currentLocationId);
         $target = null;
         $intent = null;
+        $homeSetting = mb_strtolower(trim((string) $this->config->getForCharacter(ConfigManager::BGL_HOME, $characterId)));
+        // The prompt prints a place as "Name (Whiterun, ~9 h away)"; a model that copies the whole line still means Name.
+        // The bare name is used only when the full text names no place and the bare one does.
+        $givenPlace = trim((string) ($action['place'] ?? ''));
+        $barePlace = trim((string) preg_replace('/\s*\([^()]*\)$/u', '', $givenPlace));
+        if ($barePlace !== '' && $barePlace !== $givenPlace) {
+            $known = fn (string $name): bool => in_array($name, array_map(static fn (array $place): string => mb_strtolower($place['name']), $destinations), true)
+                || ($home !== null && self::namedAs($this->locations()[$home] ?? [], $name)) || $name === $homeSetting
+                || $this->isAround($currentLocationId, $name);
+            if (!$known(mb_strtolower($givenPlace)) && $known(mb_strtolower($barePlace))) {
+                $action['place'] = $barePlace;
+            }
+        }
         // A travel to the home by its name is the same as return_home, whatever the model called it.
         $wantedPlace = mb_strtolower(trim((string) ($action['place'] ?? '')));
-        $homeSetting = mb_strtolower(trim((string) $this->config->getForCharacter(ConfigManager::BGL_HOME, $characterId)));
         // The home can be named by its game location or, when bgl.home names a custom location, by that name.
         if ($action['name'] === self::TRAVEL && $home !== null && $state !== null && $state['action'] !== self::RELEASE && $wantedPlace !== ''
             && (self::namedAs($this->locations()[$home] ?? [], $wantedPlace) || $wantedPlace === $homeSetting)) {
