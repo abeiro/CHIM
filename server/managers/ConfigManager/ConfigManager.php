@@ -989,9 +989,11 @@ final class ConfigManager
     public const FOLLOWER_PROFILE_ID = 'profiles.follower_profile_id';
     // explain()'s source for a value the follower profile gave.
     public const SOURCE_FOLLOWER_PROFILE = 'follower_profile';
-    // How long, in real seconds, the party of the newest game event counts as the current party.
+    // How long, in real seconds, the party of the newest game event counts as the current party. The plugin sends a
+    // player.action party_changed when its followers change, which carries the party and starts this hour again.
     private const FOLLOWER_PARTY_MAX_AGE_SECONDS = 3600;
-    // The event types that carry the party the game saw, as the plugin API's party() reads them.
+    // The event types that carry the party the game saw, as the plugin API's party() reads them. The plugin lists
+    // player teammates and CurrentFollowerFaction members, unloaded ones included, never summons or thralls.
     private const FOLLOWER_PARTY_EVENT_TYPES = ['ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'time.skip'];
     private const PLAYER_RID = '00000014';
     // The settings shown on the Common tab of both settings windows (web and in game), in order, comma separated.

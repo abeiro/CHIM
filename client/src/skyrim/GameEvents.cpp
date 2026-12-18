@@ -32,6 +32,7 @@
 #include "features/context/ActionEvents.h"
 #include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/FollowerParty.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/KillDetails.h"
 #include "features/context/Reanimations.h"
@@ -246,6 +247,8 @@ namespace chim {
             Reanimations::get().poll();
             // So are the dead NPCs that came back to life; it too returns at once between its checks.
             Resurrections::get().poll();
+            // A recruit or a dismissal is told to the server here; it returns at once between its checks.
+            FollowerParty::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             // An item sent from the inventory to the player's hands is grabbed once the game runs again.
             InventoryGrab::get().onPlayerUpdate();

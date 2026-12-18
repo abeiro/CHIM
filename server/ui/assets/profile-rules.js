@@ -29,7 +29,7 @@ window.ChimProfileRules = (() => {
     // The Basic "who" choices. A shortcut is offered only when the server found its faction on this install.
     const SHORTCUTS = {followers: ['Possible followers', 'possible follower'], guards: ['Guards', 'guard'], shopkeepers: ['Shopkeepers', 'shopkeeper']};
     const EXAMPLES = [
-        {key: 'followers', title: 'Companions', hint: 'Anyone who can become your follower', profile: /compan|follow/i},
+        {key: 'followers', title: 'Companions', hint: 'NPCs the game lists as possible followers. A mod follower counts only if its mod adds it to that list', profile: /compan|follow/i},
         {key: 'guards', title: 'Guards', hint: 'Hold guards and the city watch', profile: /guard/i},
         {key: 'shopkeepers', title: 'Shopkeepers', hint: 'Merchants, smiths and alchemists', profile: /shop|merchant|trade/i},
     ];
@@ -195,7 +195,7 @@ window.ChimProfileRules = (() => {
                 const list = ordered();
                 const ties = id => mode === 'advanced' && list.some(o => o.id !== id && o.enabled && o.priority === list.find(r => r.id === id).priority);
                 return `<aside class="pb-ladder" aria-label="The order new NPCs are checked in">
-                    <div class="pr-fixed"><span class="pr-fixed-icon" aria-hidden="true">🤝</span><div class="pr-fixed-main"><p>While following you</p><p class="pr-dim">They use this profile until they leave your party</p></div>
+                    <div class="pr-fixed"><span class="pr-fixed-icon" aria-hidden="true">🤝</span><div class="pr-fixed-main"><p>While following you</p><p class="pr-dim">They use this profile until they leave your party. Works for any follower the game counts as your teammate, mod followers included</p></div>
                         <select data-follower aria-label="Follower profile"${busy ? ' disabled' : ''}><option value="">Their own profile</option>${profiles.map(p => `<option value="${p.id}"${p.id === follower.value ? ' selected' : ''}>${escape(p.label)}</option>`).join('')}</select></div>
                     <p class="pr-once">Rules run once, when you first meet an NPC.</p>
                     <p class="pb-node pb-start">A new NPC appears</p>
@@ -245,6 +245,7 @@ window.ChimProfileRules = (() => {
                         <span>appears, give them</span>
                         <select data-profile aria-label="Profile"${errorClass('profile')}>${profileOptions(d.profile_id)}</select>
                     </div>
+                    ${ed.kind === 'followers' ? '<p class="pr-dim pr-small">Possible followers are the NPCs in the game\'s potential follower faction. A mod follower is caught only if its mod adds it to that faction. For anyone following you now, use <i>While following you</i> at the top.</p>' : ''}
                     <div class="pr-only"><span class="pr-dim">Only</span><span class="pr-seg" role="group" aria-label="Only">${[['', 'Anyone'], ['female', 'Women'], ['male', 'Men']].map(([v, l]) => `<button type="button" class="btn-base btn-secondary" data-gender="${v}" aria-pressed="${(d.gender ?? '') === v}">${l}</button>`).join('')}</span></div>`;
             };
             const advancedHtml = () => {

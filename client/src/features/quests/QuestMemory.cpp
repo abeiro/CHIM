@@ -14,6 +14,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/QuestJournal.h"
+#include "skyrim/PlayerFollowers.h"
 
 #include <nlohmann/json.hpp>
 
@@ -268,7 +269,7 @@ namespace chim {
         const auto radius = Config::get().listenDistance;
         for (const auto& handle : process->highActorHandles) {
             const auto actor = handle.get();
-            if (followers.size() < MAX_FOLLOWERS && actor && !actor->IsPlayerRef() && actor->IsPlayerTeammate() && !actor->IsDead() &&
+            if (followers.size() < MAX_FOLLOWERS && actor && PlayerFollowers::isFollower(*actor) && !actor->IsDead() &&
                 actor->Is3DLoaded() && origin.GetDistance(actor->GetPosition()) <= radius && NpcRegistration::isAllowedKind(actor.get())) {
                 followers.push_back(ReferenceResolver::toRid(actor->GetFormID()));
             }

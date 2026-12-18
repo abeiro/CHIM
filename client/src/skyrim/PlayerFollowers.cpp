@@ -38,10 +38,17 @@ namespace chim {
         }
     }
 
-    PlayerFollowers::Standing PlayerFollowers::standingOf(RE::Actor& argActor) {
+    bool PlayerFollowers::isFollower(RE::Actor& argActor) {
         // A player teammate follows through its own package even outside CurrentFollowerFaction, as
-        // quest companions do, so it counts as active too.
-        if (argActor.IsPlayerTeammate() || inFaction(argActor, skyrimForm<RE::TESFaction>(CURRENT_FOLLOWER_FACTION))) {
+        // quest companions and framework followers do. A summon or a thrall is commanded by its caster.
+        if (argActor.IsPlayerRef() || argActor.IsCommandedActor() || argActor.IsSummoned()) {
+            return false;
+        }
+        return argActor.IsPlayerTeammate() || inFaction(argActor, skyrimForm<RE::TESFaction>(CURRENT_FOLLOWER_FACTION));
+    }
+
+    PlayerFollowers::Standing PlayerFollowers::standingOf(RE::Actor& argActor) {
+        if (isFollower(argActor)) {
             return Standing::ACTIVE;
         }
         if (inFaction(argActor, skyrimForm<RE::TESFaction>(POTENTIAL_FOLLOWER_FACTION))) {

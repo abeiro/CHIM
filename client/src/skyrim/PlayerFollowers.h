@@ -16,12 +16,17 @@ namespace chim {
             NONE,
             // In PotentialFollowerFaction, but not following the player now.
             POTENTIAL,
-            // Follows the player through its own follower package: in CurrentFollowerFaction, or a
-            // player teammate (a quest companion such as Serana).
+            // Follows the player now, as isFollower() decides.
             ACTIVE,
         };
 
-        // Where argActor stands with the follower system now.
+        // CHIM's one definition of a follower: a player teammate (the flag vanilla, quest companions
+        // such as Serana and follower frameworks set) or in CurrentFollowerFaction with a rank of 0 or
+        // more. Summoned creatures, reanimated thralls and other commanded actors carry the teammate
+        // flag too and are never followers, nor is the player. Readable while argActor is unloaded.
+        static bool isFollower(RE::Actor& argActor);
+
+        // Where argActor stands with the follower system now: ACTIVE exactly when isFollower().
         static Standing standingOf(RE::Actor& argActor);
 
         // Clears WaitingForPlayer on an active follower told to wait by its follower system, so its

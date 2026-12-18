@@ -36,6 +36,7 @@
 #include "features/vision/AutoPortraits.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
+#include "skyrim/PlayerFollowers.h"
 
 #ifndef UNICODE
 #define UNICODE
@@ -542,7 +543,7 @@ namespace chim {
                 {"location", location ? Text::limit(Text::from(location->GetFullName()), 96) : std::string()},
                 {"settingsId", managed && agent->characterId > 0 && actor->HasKeywordString("ActorTypeNPC") &&
                     !actor->IsDead() ? std::to_string(agent->characterId) : ""},
-                {"managed", managed}, {"active", managed && agent->active}, {"follower", actor->IsPlayerTeammate()},
+                {"managed", managed}, {"active", managed && agent->active}, {"follower", PlayerFollowers::isFollower(*actor)},
                 {"dead", actor->IsDead()}, {"portrait", UiHost::portraitFor(image, actor->GetHandle().native_handle())},
                 {"portraitUrl", BrowserView::portraitUrl({{"portrait_image_id", image}}, raceName)},
                 {"canRefresh", managed && AutoPortraits::available()}};

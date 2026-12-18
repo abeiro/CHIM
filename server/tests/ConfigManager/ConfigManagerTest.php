@@ -940,11 +940,11 @@ final class ConfigManagerTest extends TestCase
             $connection->executeStatement('UPDATE core_npc SET metadata = :metadata WHERE character_id = :id',
                 ['metadata' => json_encode(['settings' => [$key => 5]]), 'id' => $faendal]);
             $gamets = 100;
-            $party = static function (array $members) use ($connection, &$gamets): void {
+            $party = static function (array $members, string $type = 'location', array $payload = []) use ($connection, &$gamets): void {
                 $connection->insert('core_context_event', [
-                    'playthrough_id' => WorkerDatabase::PLAYTHROUGH, 'event_type' => 'location', 'gamets' => $gamets++, 'gametm' => 0,
+                    'playthrough_id' => WorkerDatabase::PLAYTHROUGH, 'event_type' => $type, 'gamets' => $gamets++, 'gametm' => 0,
                     'recorded_at' => gmdate('Y-m-d H:i:s+00'), 'updated_at' => gmdate('Y-m-d H:i:s+00'),
-                    'characters_present' => '[]', 'payload' => '{}', 'context_metadata' => '{}',
+                    'characters_present' => '[]', 'payload' => json_encode((object) $payload), 'context_metadata' => '{}',
                     'party' => json_encode(array_map(static fn (int $id): array => ['character_id' => $id, 'rid' => sprintf('%08X', $id)], $members)),
                 ]);
             };
@@ -975,8 +975,8 @@ final class ConfigManagerTest extends TestCase
             self::assertSame([$key => 22], (new ConfigManager())->valuesForCharacterNow($lydia, $key));
             self::assertTrue((new ConfigManager())->rechatActionsEnabled($lydia));
 
-            // Lydia leaves the party: her assigned profile again.
-            $party([$faendal]);
+            // Lydia leaves the party, told by the plugin's party_changed event: her assigned profile again.
+            $party([$faendal], 'player.action', ['action' => 'party_changed', 'description' => "Lydia left the player's party."]);
             self::assertSame(['value' => 11, 'source' => 'profile'], $resolved($lydia));
             self::assertSame([$key => 11], (new ConfigManager())->valuesForCharacterNow($lydia, $key));
             self::assertFalse((new ConfigManager())->rechatActionsEnabled($lydia));
