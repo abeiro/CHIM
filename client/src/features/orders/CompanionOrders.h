@@ -105,6 +105,10 @@ namespace chim {
         // Set only for an NPC script's sit (queuePlanSit): the furniture the NPC must use. No other seat is tried.
         RE::ObjectRefHandle seat;
         RE::FormID seatFormId = 0;
+        // Set only for an NPC script's walk to an object (queuePlanWalkTo, a Wait verb): the object the Wait point is
+        // placed beside, so the Wait package walks the NPC there.
+        RE::ObjectRefHandle walkTo;
+        RE::FormID walkToFormId = 0;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -309,6 +313,16 @@ namespace chim {
         // qualify or this game has no Sit package.
         bool queuePlanSit(RE::Actor& argActor, RE::TESObjectREFR& argSeat, const LoadSession& argSession);
 
+        // Game thread, from an NPC script's approach to a world object: queues a plan-owned Wait order whose point is
+        // placed beside argObject (OrderQuest::waitBeside), a follower too. Its package outranks a follower's own follow
+        // package and walks argActor there; the player's WaitingForPlayer is not touched. endPlanOrder() ends it, and a
+        // follower then follows again. Nothing is told to the player when it is refused; the plan asks again. False
+        // when argActor does not qualify.
+        bool queuePlanWalkTo(RE::Actor& argActor, RE::TESObjectREFR& argObject, const LoadSession& argSession);
+
+        // Game thread: true while argActor holds its applied plan-owned walk to argObjectId (queuePlanWalkTo).
+        bool holdsPlanWalk(RE::Actor& argActor, RE::FormID argObjectId) const;
+
         // How far a plan-owned Sit order on one seat has got: none (refused, ended or never queued), pending (queued,
         // changing or walking) or seated.
         enum class PlanSeat : std::uint8_t { NONE, PENDING, SEATED };
@@ -419,6 +433,8 @@ namespace chim {
             RE::FormID bedFormId = 0;
             // Given by an NPC plan walk (CompanionOrderCommand::planOwned); write() leaves it out of the save.
             bool planOwned = false;
+            // The object a plan-owned Wait was placed beside (queuePlanWalkTo), or 0.
+            RE::FormID walkToFormId = 0;
         };
 
         // One order as the co-save holds it. FormIDs are load-order IDs; the point is alias 1's reference.

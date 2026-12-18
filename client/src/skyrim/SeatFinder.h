@@ -63,6 +63,14 @@ namespace chim {
         // reserved. 0 when its model is not loaded or has no sitting marker.
         static std::uint32_t freeMarkers(RE::TESObjectREFR& argSeat, RE::Actor& argNpc);
 
+        // Game thread: the enabled sitting markers of argSeat's loaded model, used or not. 0 when its model is not
+        // loaded or has no sitting marker.
+        static std::uint32_t sitMarkerCount(const RE::TESObjectREFR& argSeat);
+
+        // Game thread: writes one seat_use line to chim.log with argSeat's markers, the actors recorded on it and
+        // its reservations, for a sit refused because the seat was taken.
+        static void logUse(RE::TESObjectREFR& argSeat, RE::Actor& argNpc);
+
         // Game thread: true while argNpc occupies argSeat and is not in the normal (standing) posture.
         static bool isSeatedOn(RE::Actor& argNpc, const RE::TESObjectREFR& argSeat);
 

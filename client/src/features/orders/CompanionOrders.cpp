@@ -1376,6 +1376,36 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::queuePlanWalkTo(RE::Actor& argActor, RE::TESObjectREFR& argObject, const LoadSession& argSession) {
+        // queuePlanFollow's checks; start() checks the object again before the point is placed.
+        if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+            spdlog::info("companion_order_not_queued source=npc_plan verb=walk_to npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::WAIT;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.fence = fence.load();
+        command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        command.planOwned = true;
+        command.walkTo = RE::ObjectRefHandle(&argObject);
+        command.walkToFormId = argObject.GetFormID();
+        queue(std::move(command));
+        return true;
+    }
+
+    bool CompanionOrders::holdsPlanWalk(RE::Actor& argActor, RE::FormID argObjectId) const {
+        // Only an applied order counts; one still queued or changing is not walking the NPC yet.
+        const auto formId = argActor.GetFormID();
+        return std::any_of(slots.begin(), slots.end(), [&](const Slot& argSlot) {
+            return !argSlot.transition && argSlot.active && argSlot.active->planOwned && argSlot.active->formId == formId &&
+                   argSlot.active->walkToFormId == argObjectId;
+        });
+    }
+
     CompanionOrders::PlanSeat CompanionOrders::planSeat(RE::Actor& argActor, RE::FormID argSeatId) {
         // Queued or waiting on a release counts as pending; a held order is seated once SeatOrder sees the NPC on that seat.
         const auto formId = argActor.GetFormID();
@@ -1829,6 +1859,12 @@ namespace chim {
                 argSlot.seatOrder.target(SeatOrder::Kind::FURNITURE, argCommand.seat, argCommand.seatFormId, argActor);
                 argSlot.seatOrder.pin();
             }
+        } else if (applied && argCommand.walkToFormId != 0) {
+            // A script's walk to an object: the Wait point goes beside it, so the Wait package walks the NPC there. The
+            // object may have gone since it was queued.
+            const auto object = argCommand.walkTo.get();
+            applied = object && object->GetFormID() == argCommand.walkToFormId && !object->IsDisabled() && !object->IsDeleted() &&
+                      argSlot.quest.waitBeside(argActor, *object);
         } else if (applied && sit) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             argSlot.seatOrder.begin(argSlot.sitResumesFollow);
@@ -1860,6 +1896,7 @@ namespace chim {
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
         argSlot.active->sleep = sleep;
         argSlot.active->planOwned = argCommand.planOwned;
+        argSlot.active->walkToFormId = argCommand.walkToFormId;
         // A script's sit does not hold a follower: a save does not keep plan orders, so a load could not let it go again.
         if (staysInPlace(*argSlot.active) && !argCommand.planOwned) {
             holdFollower(argSlot, argActor);
