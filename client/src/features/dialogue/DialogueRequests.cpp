@@ -479,7 +479,7 @@ namespace chim {
             return {};
         }
 
-        // A line to an NPC the player aims at or picked (routing reason "crosshair" or "chosen") is for that NPC alone. It
+        // A line to an NPC the player aims at or picked (routing reason "crosshair" or "chosen") goes to that NPC first. It
         // never joins or extends the player's group, and carries no group roster: its Rechat is open to whoever heard it. See
         // docs/design/group-conversations.md, "Who answers".
         bool targetedReason(std::string_view argReason) {
