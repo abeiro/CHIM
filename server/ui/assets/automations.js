@@ -32,8 +32,8 @@ ChimUi.page('automations', ctx => {
         if (typeof value === 'boolean') return value ? 'yes' : 'no';
         if (typeof value !== 'object') {
             const text = String(value);
-            const token = text.match(/^\{\{\s*([A-Za-z_]\w*)\s*\}\}$/);
-            return token ? `the ${words(token[1])}` : isPlayer(text) ? 'you' : text.replace(/\{\{\s*([A-Za-z_]\w*)\s*\}\}/g, '‹$1›');
+            const token = text.match(/^\{\{\s*([A-Za-z_][\w.]*)\s*\}\}$/);
+            return token ? `the ${words(token[1].replace(/^actor\./, ''))}` : isPlayer(text) ? 'you' : text.replace(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g, '‹$1›');
         }
         if (Array.isArray(value)) return value.map(val).join(', ');
         if (value.ref === 'player' || isPlayer(value.actor) || isPlayer(value.label) || isPlayer(value.name)) return 'you';
@@ -49,7 +49,7 @@ ChimUi.page('automations', ctx => {
     };
     const bv = value => b(clip(val(value)));
     // A text value in quotes, with {{name}} placeholders shown as ‹name›.
-    const quote = text => `“${escape(clip(String(text ?? '').replace(/\{\{\s*([A-Za-z_]\w*)\s*\}\}/g, '‹$1›'), 140))}”`;
+    const quote = text => `“${escape(clip(String(text ?? '').replace(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g, '‹$1›'), 140))}”`;
 
     const OPS = {'==': 'is', '!=': 'is not', '<': 'is below', '<=': 'is at most', '>': 'is above', '>=': 'is at least'};
     const cond = (c, depth = 0) => {
@@ -73,6 +73,8 @@ ChimUi.page('automations', ctx => {
             case 'approach': return `${who} walks up to ${bv(node.actor_name ?? node.target)}`;
             case 'give': return `${who} gives ${node.note ? `a note ${quote(node.note.title)}` : `${escape(node.count ?? 1)} × ${bv(node.item)}`} to ${bv(node.actor_name ?? node.target)}`;
             case 'follow_player': return `${who} follows you`;
+            case 'sit': return `${who} sits on ${bv(node.furniture)}`;
+            case 'stand': return `${who} gets up`;
             case 'wait': return `Wait ${escape(duration(node))}`;
             case 'wait_until': return `Wait until ${cond(node.cond)} (gives up after ${escape(node.timeout_s ?? 60)} seconds)`;
             case 'if': return `If ${cond(node.cond)}`;

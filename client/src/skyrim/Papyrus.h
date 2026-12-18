@@ -119,6 +119,11 @@ namespace chim {
         // (in the same load). Returns false when the helper could not be queued.
         static bool planApproach(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken, std::function<void()> argReturned);
 
+        // Game thread only. Queues CHIM_Helpers.PlanWalkTo(npc, target, token): an NPC script's approach walks argNpc to
+        // argTarget, a world object, with PathToReference. argReturned runs as a game task once the helper returned (in
+        // the same load). Returns false when the helper could not be queued.
+        static bool planWalkTo(RE::Actor* argNpc, RE::TESObjectREFR* argTarget, const std::string& argToken, std::function<void()> argReturned);
+
         // Game thread only. Queues CHIM_Helpers.PlanNoteGive(recipient, note, title): argRecipient receives one copy of
         // argNote named argTitle. Returns false when the helper could not be queued.
         static bool planNoteGive(RE::Actor* argRecipient, RE::TESObjectBOOK* argNote, const std::string& argTitle);

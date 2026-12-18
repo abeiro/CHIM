@@ -187,6 +187,9 @@ namespace chim {
         static std::int32_t getSettingInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault);
         static float getSettingFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault);
         static bool getSettingBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault);
+        static std::int32_t getArgInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault);
+        static float getArgFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault);
+        static bool getArgBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault);
         static bool callRoute(RE::StaticFunctionTag*, std::string argPluginId, std::string argMethod, std::string argPath, std::string argQueryJson,
             std::string argBodyJson, std::string argToken);
         static bool ask(RE::StaticFunctionTag*, std::string argPluginId, std::string argAskName, std::string argArgsJson, std::string argToken);

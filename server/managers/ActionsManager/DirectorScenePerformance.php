@@ -125,9 +125,9 @@ final class DirectorScenePerformance
     }
 
     /**
-     * Returns the words as one line the scene can carry, or null.
+     * Returns the words as one line the scene can carry, or null. A dialogue.reply.text rewrite is checked by it too.
      */
-    private static function spokenText(mixed $text): ?string
+    public static function spokenText(mixed $text): ?string
     {
         $line = is_string($text) ? trim((string) preg_replace('/[\p{Cc}\s]+/u', ' ', $text)) : '';
 

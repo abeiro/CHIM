@@ -98,9 +98,13 @@ namespace chim {
         // Above zero for an NPC plan's Follow (queuePlanFollow): the farthest the NPC may be from the player
         // when the order applies, in place of the talking distance.
         float maxDistance = 0.0f;
-        // Set only for an NPC plan's walk order (queuePlanFollow with argWalk, queuePlanFollowActor): the plan
-        // ends it (endPlanOrder), a refusal is not told to the player, and a save does not keep it.
+        // Set only for an NPC plan's walk order (queuePlanFollow with argWalk, queuePlanFollowActor) and an NPC
+        // script's sit (queuePlanSit): the plan ends it (endPlanOrder), a refusal is not told to the player, and a save
+        // does not keep it.
         bool planOwned = false;
+        // Set only for an NPC script's sit (queuePlanSit): the furniture the NPC must use. No other seat is tried.
+        RE::ObjectRefHandle seat;
+        RE::FormID seatFormId = 0;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -298,6 +302,19 @@ namespace chim {
         // (not the player), so its package stands argActor up and walks it over. Nothing is told to the player when the
         // order is refused; the plan asks again. False when argActor does not qualify or follow_actor is not offered.
         bool queuePlanFollowActor(RE::Actor& argActor, RE::Actor& argTarget, const LoadSession& argSession);
+
+        // Game thread, from an NPC script's sit step: queues a plan-owned Sit order on argSeat for argActor, a follower
+        // too (it waits there, and follows again once the order ends). Only that seat is tried; a seat it cannot reach
+        // or that is taken ends the order. endPlanOrder() ends it and the NPC gets up. False when argActor does not
+        // qualify or this game has no Sit package.
+        bool queuePlanSit(RE::Actor& argActor, RE::TESObjectREFR& argSeat, const LoadSession& argSession);
+
+        // How far a plan-owned Sit order on one seat has got: none (refused, ended or never queued), pending (queued,
+        // changing or walking) or seated.
+        enum class PlanSeat : std::uint8_t { NONE, PENDING, SEATED };
+
+        // Game thread: where argActor's plan-owned Sit order on argSeatId stands now.
+        PlanSeat planSeat(RE::Actor& argActor, RE::FormID argSeatId);
 
         // Game thread, from an NPC plan walk that ends: drops a plan-owned order of argActor not yet applied and ends
         // its applied or pending plan-owned order at once, whatever the player's distance; what cannot finish now is

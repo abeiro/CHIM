@@ -139,6 +139,7 @@ General rules:
 | `actions` | no | [Below](#actions). |
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
+| `npc_tab` | no | [Below](#npc_tab). |
 | `load_script` | no | [Below](#load_script). |
 | `game_events` | no | [Below](#game_events). |
 | `content` | no | [Below](#content). |
@@ -280,6 +281,9 @@ every default. At most 64.
 | `confirmation` | `none` | `ask`: the player sees Allow and Cancel in game first. The same values as content actions ([actions.md](actions.md), [skyrim.md](skyrim.md#player-confirmation)). |
 | `game.script` | none | A Papyrus script with a global `OnChimAction` ([game-api.md](game-api.md#actions-run-in-game)). The action then runs in game after its server handler. |
 
+An action's arguments, `target`, `item` and typed ones the model fills in, are declared in PHP by its
+`ActionContract` ([server-api.md](server-api.md#actions)), not here.
+
 ### workers
 
 Every worker registered with `$registrar->worker()` needs an entry, keyed by its name (lowercase words
@@ -302,6 +306,21 @@ The plugin's one page. Server Plugins opens it with **Open**.
 | `frame` | `shell` (default): inside chim's page shell, under its page head. `none`: your page is the whole document. |
 
 How to write the page: [server-api.md](server-api.md#pages).
+
+### npc_tab
+
+Your own tab in chim's NPC editor, after the core tabs and before Info. It shows a page from `web/` for
+the open NPC. Use it for per-NPC data your plugin keeps, such as its `npcData()`.
+
+| Field | Rule |
+|---|---|
+| `title` | Required, 1 to 30 characters. The tab's name. |
+| `url` | Required. A file or folder in `web/`, such as `web/npc.php`. |
+| `icon` | One emoji. Default 🧩. |
+
+The page always sits in chim's page shell, without menus or page head, and gets the NPC as
+`?character_id=<id>`. It saves through your own routes, never the editor's Save. How to write it:
+[server-api.md](server-api.md#npc-editor-tab).
 
 ### load_script
 
@@ -381,11 +400,11 @@ Each is a `.json` file under `assets/`, at most 2 MiB. They are listed below in 
 ```
 
 - **`prompt_fragments`:** prompt text without PHP, `{"fragments": [{"id", "anchor", "file",
-  "when"}]}`, at most 8. Each fragment is one Markdown file that dialogue prompts show as its own
+  "when", "kinds"}]}`, at most 8. Each fragment is one Markdown file that prompts show as its own
   section. See [Prompt fragments](#prompt-fragments) below.
 - **`actions`:** NPC actions run by your own Papyrus script, without PHP, `{"actions": [{"id",
-  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings`. See
-  [actions.md](actions.md).
+  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings` and
+  typed `params` the model fills in. See [actions.md](actions.md).
 - **`asks`:** questions your game script asks a model with `CHIM_API.Ask`
   ([game-api.md](game-api.md#plugin-routes-and-asks)), `{"asks": [...]}`, at most 32. Each ask has:
   - `name`: 1 to 32 lowercase letters, digits or `_`, starting with a letter.
@@ -477,11 +496,9 @@ Answer yes only if the player has done the shrine a service.
   - An argument may put in a value of the event: `"{{npc}}"` passes it with its type, and text around a
     placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in
     [automations.md](automations.md#triggers).
-  - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. It
-    counts toward your plugin's own limit (20 active triggers per playthrough), never the player's, and
-    toward the 6 combat or sees triggers everyone shares. A
-    trigger that does not fit, or names an NPC or place that playthrough does not know, is skipped and
-    logged, and tried again at the next load.
+  - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. There
+    is no limit on how many you ship. A trigger that names an NPC or place that playthrough does not
+    know is skipped and logged, and tried again at the next load.
   - The assistant's `npc_trigger list` shows each one with your plugin's id. Removing one switches it
     off in that playthrough for good; your script stays. Disabling the plugin hides your triggers;
     enabling it brings them back as they were. A trigger you change in the file counts as a new one.
@@ -513,11 +530,14 @@ Automations** (filter **From plugins**), where they can switch a trigger on or o
 | `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
 | `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
 | `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. |
+| `kinds` | Optional. The [turn kinds](server-api.md#turn-kinds) the fragment goes into, such as `["player", "bored"]` or `["profile_update"]`. Without it: the full prompts of `player`, `rechat` and `plugin_turn`; a short plugin turn gets it only when `kinds` names `plugin_turn`. |
 
 - The text may use `{{npc}}` (the answering NPC), `{{player}}` and `{{location}}`. Any other
   placeholder refuses the manifest.
-- Fragments go into the prompts of the player's lines, Rechat turns and plugin turns, when their
-  `when` rules pass for the answering NPC on that line.
+- Fragments go into the prompts of the turn kinds in `kinds`, when their `when` rules pass for the
+  answering NPC on that line. Background prompts (`bgl_conversation`, `memory_summary`,
+  `profile_update`) get a fragment only when `kinds` names them. They know no place or NPC state,
+  so a `when` rule that needs one leaves the fragment out there.
 - At most 1,200 characters of one plugin's fragments go into one prompt. Fragments are taken in file
   order; one that would pass the limit is left out.
 - A fragment whose name another plugin section already uses on that line is left out.

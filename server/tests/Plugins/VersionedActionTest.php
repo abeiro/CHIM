@@ -119,8 +119,8 @@ final class VersionedActionTest extends TestCase
             {
                 return ActionContract::server('Probe', [
                     ActionArgument::enum('target', true, 'Who you tell.', ['Lydia', 'Balgruuf']),
-                    new ActionArgument('amount', 'integer', false, 'How many.'),
-                    ActionArgument::string('mode', false, 'How you say it.'),
+                    new ActionArgument('amount', 'date', false, 'How many.'),
+                    ActionArgument::string('Mode', false, 'How you say it.'),
                 ], [ActionContract::CAPABILITY_CLIENT_RPC]);
             }
 
@@ -149,8 +149,9 @@ final class VersionedActionTest extends TestCase
         self::assertStringNotContainsString('amount', $row['description']);
         $unsupported = implode("\n", $contract->unsupported());
         self::assertStringContainsString('does not call the game', $unsupported);
-        self::assertStringContainsString("type 'integer'", $unsupported);
-        self::assertStringContainsString("Argument 'mode' is not offered.", $unsupported);
+        self::assertStringContainsString("type 'date'", $unsupported);
+        self::assertStringContainsString("Argument 'Mode' is not offered.", $unsupported);
+        self::assertArrayNotHasKey('action_args', $row);
 
         foreach ([null, '', 'Ulfric', str_repeat('a', 201)] as $target) {
             $data = ['message' => 'Listen.', 'action' => 'Probe'];
@@ -168,6 +169,63 @@ final class VersionedActionTest extends TestCase
         ]));
         self::assertSame('', $numeric->data['action']);
         self::assertSame([], FixtureLog::$events);
+        self::assertSame([], $this->failures);
+    }
+
+    /**
+     * Typed arguments are listed on the action's line, checked from action_args, and handed to execute() typed.
+     */
+    public function testTypedArgumentsAreCheckedBeforeTheHandler(): void
+    {
+        $host = $this->host(['alpha']);
+        $registrar = new HostRegistrar(
+            $host,
+            new HostContext('dancer', '1.0.0', []),
+            [Hooks::DIALOGUE_CONTEXT_SECTIONS],
+            ['Dance' => self::OFFERED],
+        );
+        $registrar->action(new class implements ActionProvider {
+            public function name(): string
+            {
+                return 'Dance';
+            }
+
+            public function description(ContextSectionsPayload $context): ?string
+            {
+                return 'Dance for the listener.';
+            }
+
+            public function declaration(): ActionContract
+            {
+                return ActionContract::server('Dance', [
+                    ActionArgument::integer('speed', true, 'How fast.', 1, 3),
+                    ActionArgument::enum('style', false, 'Which dance.', ['slow', 'fast'], 'slow'),
+                    ActionArgument::boolean('loud', false, 'Sing along.'),
+                ]);
+            }
+
+            public function execute(ActionCall $call): ActionOutcome
+            {
+                FixtureLog::$events[] = json_encode($call->arguments);
+
+                return ActionOutcome::accepted();
+            }
+        });
+
+        TurnActionSet::beginOffers();
+        $host->filter(Hooks::DIALOGUE_CONTEXT_SECTIONS, $this->context(7, []));
+        $row = TurnActionSet::authoritative([])[0];
+        self::assertSame([], $row['arguments']);
+        self::assertSame(
+            ' action_args: speed (whole number from 1 to 3, required): How fast.; style (one of slow, fast, default slow): Which dance.; '
+                . 'loud (true or false): Sing along.',
+            ActionContract::typedArguments($row['action_args'])
+        );
+
+        foreach (['speed=2; style=FAST; loud=yes', '{"speed": 3}', 'speed=9', 'style=fast', 'speed=2; style=waltz', 'speed'] as $args) {
+            $host->invokeOfferedAction(new DialogueReplyPayload('r', ['message' => 'Watch.', 'action' => 'Dance', 'action_args' => $args]));
+        }
+        self::assertSame(['{"speed":2,"style":"fast","loud":true}', '{"speed":3,"style":"slow"}'], FixtureLog::$events);
         self::assertSame([], $this->failures);
     }
 
@@ -312,7 +370,7 @@ final class VersionedActionTest extends TestCase
                 public function declaration(): ActionContract
                 {
                     return ActionContract::server('Counted', [
-                        new ActionArgument('amount', 'integer', true, 'How many.'),
+                        new ActionArgument('amount', 'date', true, 'How many.'),
                     ]);
                 }
 

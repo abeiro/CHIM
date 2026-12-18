@@ -513,7 +513,9 @@ pull a follower away, and both are handled:
   follower) gets a stay-in-place order and its `WaitingForPlayer` is 0, CHIM sets it to 1
   (`companion_order_follower_held`) and sets it back to 0 when the order ends or a Sit turns into
   Follow, only if it is still 1 (`companion_order_follower_released`). A wait the player or another
-  mod gave is never touched. The note that CHIM set it is kept in the co-save with the order.
+  mod gave is never touched. The note that CHIM set it is kept in the co-save with the order. An NPC
+  script's sit holds no follower, since a save does not keep that order; a Sit the player gives on
+  that seat takes the order over and holds it then.
 
 ## Saves and loads
 

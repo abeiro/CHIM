@@ -52,7 +52,8 @@ final class BglConversation
     public const MAX_LINES = 8;
     // Goods of a merchant taking part that the scene lists at most.
     public const STOCK_GOODS = 15;
-    private const MAX_LINE_LENGTH = 400;
+    // The longest stored line, in characters, also after a plugin rewrote it.
+    public const MAX_LINE_LENGTH = 400;
     private const MAX_SUMMARY_LENGTH = 400;
     // Longest context event text; the lines that do not fit are left out of it, never out of the row.
     private const MAX_EVENT_TEXT = 2000;

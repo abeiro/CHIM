@@ -1,5 +1,6 @@
 // NPC plan steps on the game side. See NpcPlanRpc.h. The walk uses the shared approach offset and the
-// CHIM_Helpers.PlanApproach script; the note uses BglLetterNotes' stored text and CHIM_Helpers.PlanNoteGive.
+// CHIM_Helpers.PlanApproach script (PlanWalkTo for an object); the note uses BglLetterNotes' stored text and
+// CHIM_Helpers.PlanNoteGive; a sit uses CompanionOrders' Sit order.
 
 #include "features/schedule/NpcPlanRpc.h"
 
@@ -9,9 +10,11 @@
 #include "features/orders/FollowActor.h"
 #include "features/plugins/PluginRpc.h"
 #include "features/rpc/ScheduleClockRpc.h"
+#include "features/script/ScriptRpc.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/Papyrus.h"
 #include "skyrim/PlayerFollowers.h"
+#include "skyrim/SeatFinder.h"
 
 #include <spdlog/spdlog.h>
 
@@ -64,6 +67,12 @@ namespace chim {
             const auto reference = argHandle.get();
             auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
             return actor && actor->GetFormID() == argFormId ? actor : nullptr;
+        }
+
+        // The enabled reference a step's handle still names, or nullptr.
+        RE::TESObjectREFR* resolveObject(const RE::ObjectRefHandle& argHandle, RE::FormID argFormId) {
+            const auto reference = argHandle.get();
+            return reference && reference->GetFormID() == argFormId && !reference->IsDisabled() && !reference->IsDeleted() ? reference.get() : nullptr;
         }
 
         // The player for "player", else the nearest living loaded actor near argActor whose name is argName.
@@ -133,7 +142,7 @@ namespace chim {
         // worldspace, so a walk would have to cross a load door. One with no cell (not loaded, seen on the rig: an NPC
         // at home while the player was in the inn) is on the other side when the other one is indoors; outdoors it may
         // still load nearby, so it waits.
-        bool otherCell(RE::Actor& argActor, RE::Actor& argTarget) {
+        bool otherCell(RE::Actor& argActor, RE::TESObjectREFR& argTarget) {
             const auto* cell = argActor.GetParentCell();
             const auto* targetCell = argTarget.GetParentCell();
             if (cell == targetCell) {
@@ -188,13 +197,17 @@ namespace chim {
             session = ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind"}, refusal);
         } else if (kindName == "approach") {
             step.kind = Kind::APPROACH;
-            session = ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_name"}, refusal);
+            session = argParams.contains("target_ref") ? ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_ref"}, refusal) :
+                                                         ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_name"}, refusal);
+        } else if (kindName == "sit") {
+            step.kind = Kind::SIT;
+            session = ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_ref"}, refusal);
         } else if (kindName == "give") {
             step.kind = Kind::GIVE;
             session = isNote ? ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_name", "note"}, refusal) :
                                ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_name", "item"}, refusal);
         } else {
-            return RpcOutcome::failure("bad_params", "kind must be follow_player, approach or give.");
+            return RpcOutcome::failure("bad_params", "kind must be follow_player, approach, give or sit.");
         }
         if (!session) {
             return refusal;
@@ -220,9 +233,6 @@ namespace chim {
         if (actor->IsDead() || actor->IsDisabled()) {
             return RpcOutcome::failure("actor_unavailable", "The NPC is dead or disabled.");
         }
-        if (PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE) {
-            return RpcOutcome::failure("player_teammate", "The NPC is following the player.");
-        }
         if (actor->IsInCombat()) {
             return RpcOutcome::failure("actor_busy", "The NPC is in combat.");
         }
@@ -230,10 +240,37 @@ namespace chim {
         step.session = *session;
         step.actor = actor->GetHandle();
         step.actorId = actor->GetFormID();
-        if (step.kind != Kind::FOLLOW_PLAYER) {
+        // target_ref names any placed reference by form: an actor is walked to as by name, anything else is an object.
+        RE::TESObjectREFR* reference = nullptr;
+        if (argParams.contains("target_ref")) {
+            auto* form = ScriptRpc::formOf(argParams.at("target_ref"));
+            reference = form ? form->AsReference() : nullptr;
+            if (!reference || reference == actor || reference->IsDisabled() || reference->IsDeleted()) {
+                return RpcOutcome::failure("target_not_found", "target_ref names no placed reference loaded in this game.");
+            }
+            step.object = step.kind == Kind::SIT || !reference->As<RE::Actor>();
+        }
+        const bool follower = PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE;
+        if (step.object) {
+            const auto* base = reference->GetBaseObject();
+            if (step.kind == Kind::SIT && (!base || !base->Is(RE::FormType::Furniture) || SeatFinder::freeMarkers(*reference, *actor) == 0)) {
+                return RpcOutcome::failure("not_a_seat", "target_ref is not loaded furniture with a free sitting marker.");
+            }
+            if (!actor->Is3DLoaded() || !reference->Is3DLoaded() || actor->GetPosition().GetDistance(reference->GetPosition()) > TARGET_RANGE) {
+                return RpcOutcome::failure("target_too_far", "The object is not loaded near the NPC; add a travel step to its place first.");
+            }
+            if (otherCell(*actor, *reference)) {
+                return RpcOutcome::failure("target_other_cell", "The object is on the other side of a load door; add a travel step to its place first.");
+            }
+            if (CompanionOrders::get().holdsOtherOrder(*actor, false)) {
+                return RpcOutcome::failure("player_order_held", "The NPC holds an order the player gave; end that order first.");
+            }
+            step.target = reference->GetHandle();
+            step.targetId = reference->GetFormID();
+        } else if (step.kind != Kind::FOLLOW_PLAYER) {
             const auto name = textOf(argParams, "target_name", NAME_MAX);
-            auto* target = name.empty() ? nullptr : findTarget(*actor, name);
-            if (!target || target == actor) {
+            auto* target = reference ? reference->As<RE::Actor>() : (name.empty() ? nullptr : findTarget(*actor, name));
+            if (!target || target == actor || target->IsDead()) {
                 return RpcOutcome::failure("target_not_found", "No living actor of that name is near the NPC.");
             }
             // Only the Follow Actor order reliably walks an NPC to another actor, and it reaches FollowActor::RANGE;
@@ -248,6 +285,15 @@ namespace chim {
             }
             step.target = target->GetHandle();
             step.targetId = target->GetFormID();
+        }
+        // A follower walks by its own package, which a plan walk order cannot hold. A Sit order and a path to an object
+        // can move it, and its package already brings it to the player.
+        if (follower && !step.object) {
+            auto* target = resolve(step.target, step.targetId);
+            if (step.kind != Kind::APPROACH || !target || !target->IsPlayerRef()) {
+                return RpcOutcome::failure("player_teammate", "The NPC is following the player.");
+            }
+            step.ownFollow = true;
         }
         if (step.kind == Kind::GIVE && isNote) {
             const auto& note = argParams.at("note");
@@ -282,6 +328,19 @@ namespace chim {
             if (!CompanionOrders::get().queuePlanFollow(*actor, *session, false)) {
                 return RpcOutcome::failure("not_eligible", "The NPC cannot take a Follow order now (too far, busy or not managed).");
             }
+            step.state = State::QUEUED;
+        }
+        if (step.kind == Kind::SIT) {
+            if (!CompanionOrders::get().queuePlanSit(*actor, *reference, *session)) {
+                return RpcOutcome::failure("not_eligible", "The NPC cannot take a Sit order now (too far, busy or not managed).");
+            }
+            // An older sit of this NPC no longer owns its order: releasing it must not stand the NPC up from this one.
+            for (auto& [token, other] : self.steps) {
+                if (other.kind == Kind::SIT && other.actorId == step.actorId) {
+                    other.walkOrder = false;
+                }
+            }
+            step.walkOrder = true;
             step.state = State::QUEUED;
         }
         spdlog::info("npc_plan_step_applied token={} kind={} actor={:08X} target={:08X}", step.token, kindName, step.actorId, step.targetId);
@@ -368,6 +427,16 @@ namespace chim {
             }
             return;
         }
+        if (argStep.kind == Kind::SIT) {
+            advanceSit(argStep, *actor);
+            return;
+        }
+        if (argStep.object) {
+            if (const auto* reason = advanceToObject(argStep, *actor)) {
+                fail(reason);
+            }
+            return;
+        }
         auto* target = resolve(argStep.target, argStep.targetId);
         if (!target || target->IsDead() || target->IsDisabled()) {
             fail("target_unavailable");
@@ -397,6 +466,10 @@ namespace chim {
             handOver(argStep, *actor, *target);
             return;
         }
+        // A follower comes to the player by its own package; one told to wait runs into the server's timeout.
+        if (argStep.ownFollow) {
+            return;
+        }
         // An order the player gave since the step began is not replaced; the server's on_fail decides what follows.
         if (CompanionOrders::get().holdsOtherOrder(*actor, target->IsPlayerRef())) {
             fail("player_order_held");
@@ -421,6 +494,72 @@ namespace chim {
         if (standUp(argStep, *actor)) {
             issueWalk(argStep, *actor, *target);
         }
+    }
+
+    const char* NpcPlanRpc::advanceToObject(Step& argStep, RE::Actor& argActor) {
+        // As the walk to an actor: a load door fails at once, an unloaded NPC or object waits for the server's timeout.
+        auto* target = resolveObject(argStep.target, argStep.targetId);
+        if (!target) {
+            return "target_unavailable";
+        }
+        const float distance = argActor.GetPosition().GetDistance(target->GetPosition());
+        if (argActor.Is3DLoaded() && target->Is3DLoaded() && std::isfinite(distance) && distance <= APPROACH_DISTANCE) {
+            releaseWalk(argStep);
+            argStep.state = State::DONE;
+            spdlog::info("npc_plan_step_done token={} kind=approach object={:08X} distance={:.0f}", argStep.token, argStep.targetId, distance);
+            return nullptr;
+        }
+        if (CompanionOrders::get().holdsOtherOrder(argActor, false)) {
+            return "player_order_held";
+        }
+        if (otherCell(argActor, *target)) {
+            return "target_other_cell";
+        }
+        if (!argActor.Is3DLoaded() || !target->Is3DLoaded()) {
+            return nullptr;
+        }
+        getUp(argStep, argActor);
+        // A follower only gets up: the plan's Follow order would resume its following and undo a wait the player gave.
+        const bool follower = PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE;
+        const bool standing = follower ? !seated(argActor) : standUp(argStep, argActor);
+        const auto now = std::chrono::steady_clock::now();
+        if (!standing || argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL) {
+            return nullptr;
+        }
+        argStep.lastIssue = now;
+        const auto issue = ++helperIssues;
+        const auto returned = [token = argStep.token, issue] {
+            auto& self = get();
+            if (const auto found = self.steps.find(token); found != self.steps.end() && found->second.helperIssue == issue) {
+                found->second.helperRunning = false;
+                spdlog::info("npc_plan_walk_helper_returned token={}", token);
+            }
+        };
+        if (Papyrus::planWalkTo(&argActor, target, argStep.token, returned)) {
+            argStep.helperRunning = true;
+            argStep.helperIssue = issue;
+            spdlog::info("npc_plan_walk_issued token={} actor={:08X} object={:08X} distance={:.0f}", argStep.token, argStep.actorId, argStep.targetId, distance);
+        }
+        return nullptr;
+    }
+
+    void NpcPlanRpc::advanceSit(Step& argStep, RE::Actor& argActor) {
+        // The Sit order walks the NPC over and seats it; its supervision ends it when the seat fails or is taken.
+        const auto seatState = CompanionOrders::get().planSeat(argActor, argStep.targetId);
+        if (seatState == CompanionOrders::PlanSeat::SEATED) {
+            argStep.state = State::DONE;
+            spdlog::info("npc_plan_step_done token={} kind=sit actor={:08X} seat={:08X}", argStep.token, argStep.actorId, argStep.targetId);
+            return;
+        }
+        if (seatState == CompanionOrders::PlanSeat::PENDING) {
+            argStep.state = State::WALKING;
+            return;
+        }
+        // Refused before it applied, or ended before the NPC sat (seat gone or taken, walk failed, player left).
+        argStep.walkOrder = false;
+        argStep.state = State::FAILED;
+        argStep.reason = "not_seated";
+        spdlog::info("npc_plan_step_failed token={} reason=not_seated", argStep.token);
     }
 
     void NpcPlanRpc::getUp(Step& argStep, RE::Actor& argActor) {

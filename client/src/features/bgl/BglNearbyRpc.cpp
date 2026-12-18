@@ -6,6 +6,7 @@
 #include "features/bgl/BglEconomyRpc.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/PlayerFollowers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,7 +45,7 @@ namespace chim {
         }
 
         // What the server needs to describe and register one person: the npc.add identity fields, the
-        // distance and two roles the game knows.
+        // distance and three roles the game knows.
         nlohmann::json describe(RE::Actor& argActor, float argDistance) {
             auto*          base = argActor.GetActorBase();
             nlohmann::json entry = {
@@ -54,6 +55,7 @@ namespace chim {
                 {"loaded", argActor.Is3DLoaded()},
                 {"guard", argActor.IsGuard()},
                 {"merchant", BglEconomyRpc::vendorFactionOf(argActor) != nullptr},
+                {"follower", PlayerFollowers::isFollower(argActor)},
             };
             if (base) {
                 entry["base_rid"] = ReferenceResolver::toRid(base->GetFormID());

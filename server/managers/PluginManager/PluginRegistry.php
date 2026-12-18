@@ -143,6 +143,8 @@ final class PluginRegistry
                 'setting_types' => array_map(static fn (array $declaration): string => (string) ($declaration['type'] ?? ''), $manifest->settings),
                 'event_types' => $manifest->eventTypes,
                 'page' => $manifest->page,
+                // The plugin's tab in the core NPC editor, a url below web/, or null.
+                'npc_tab' => $manifest->npcTab,
                 // The folder served at /ui/plugin/<id>/web/, relative to the plugin, or null.
                 'web' => $manifest->web,
                 // Cooldown, audience, confirmation and game script of each action, defaults filled in.
@@ -519,7 +521,8 @@ final class PluginRegistry
      * or null, and its web folder, relative to that folder, or null.
      *
      * @return array<string, array{name: string, version: string, directory: string, settings: array<string, mixed>,
-     *     page: ?array{title: string, url: string, frame: string, icon: string}, web: ?string}>
+     *     page: ?array{title: string, url: string, frame: string, icon: string}, web: ?string,
+     *     npc_tab: ?array{title: string, url: string, icon: string}}>
      */
     public function pages(string $pluginsDirectory): array
     {
@@ -534,6 +537,7 @@ final class PluginRegistry
                 'settings' => $plugin['settings'] ?? [],
                 'page' => $plugin['page'] ?? null,
                 'web' => $plugin['web'] ?? null,
+                'npc_tab' => $plugin['npc_tab'] ?? null,
             ];
         }
 

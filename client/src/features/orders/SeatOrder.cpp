@@ -58,6 +58,7 @@ namespace chim {
     void SeatOrder::begin(bool argResumeFollow) {
         // The order's own time starts now and covers every seat and fallback it goes through.
         resumeFollow = argResumeFollow;
+        onlySeat = false;
         current = Kind::FURNITURE;
         point = {};
         pointId = 0;

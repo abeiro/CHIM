@@ -15,6 +15,8 @@ Each job has one supported way. Start here.
 | Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
 | Lore your plugin writes while it runs | `$context->core()->oghma()->add($topic, ['basic_text' => '...'])` ([below](#change-chims-data)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
+| Rewrite what an NPC says (translation, censoring, a speech style) | Filter `dialogue.reply.text`: `$line->withText($text)` ([below](#rewrite-reply-lines)) |
+| Add text to background prompts (Background Life talk, diaries, memory summaries, profile updates) | `promptSection()` or a prompt fragment that names the [turn kind](#turn-kinds) |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
 | Speak an AI line, started by the server | `$context->game()->startTurn($speaker, $instruction, ['length' => 'short'])` or `'full'`; returns a turn id |
 | Speak an AI line, asked for by the game | Papyrus `CHIM_API.RequestTurn`; answer in `plugin.turn.requested` |
@@ -30,12 +32,15 @@ Each job has one supported way. Start here.
 | Big or relational data | Own tables from `migrations/*.sql`, `$context->database()`; rewind on `save.loaded` |
 | Events from the game | Manifest `event_types` (a `text_template` writes the prompt line); Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
 | A page | Manifest `page`, served from `web/` |
+| A tab in the NPC editor | Manifest `npc_tab`, a `web/` page for the open NPC ([below](#npc-editor-tab)) |
+| Know when an NPC was saved | `npc.saved` (deferred), with the fields that changed |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |
 | NPC scripts and triggers | Manifest `content.scripts` and `content.triggers`; from PHP while it runs, `$context->core()->automations()` ([below](#automations), [automations.md](automations.md)) |
 | Share code between plugins | `$registrar->service()`; the user lists the provider in `requires` or `suggests` |
 
-`director()`, `runAction()` and `giveLetter()` work but have no real user yet.
+No plugin in this repository calls `director()`, `runAction()` or `giveLetter()` yet, so they have had no
+in-game test through a plugin. `runAction()` sends an action the way content actions are sent.
 
 ## The entry class
 
@@ -69,9 +74,9 @@ final class MyModPlugin implements PluginInterface {
 | Method | What it does |
 |---|---|
 | `context(): PluginContext` | The plugin's services ([below](#context-services)) |
-| `filter($hook, $handler, $priority = 100)` | A filter: the handler returns a value of the same class, changed or not |
+| `filter($hook, $handler, $priority = 100, $turnKinds = [])` | A filter: the handler returns a value of the same class, changed or not. `$turnKinds` only on `dialogue.context.sections`, `dialogue.prompt.messages` and `dialogue.reply.text` ([turn kinds](#turn-kinds)). |
 | `on($hook, $handler, $priority = 100)` | An event or deferred event handler |
-| `promptSection($name, $lines, $after = 'character', $priority = 100)` | One prompt section. `$lines` gets the turn's `ContextSectionsPayload` and returns a list of strings; `[]` leaves it out. Uses `dialogue.context.sections`. |
+| `promptSection($name, $lines, $after = 'character', $priority = 100, $turnKinds = [])` | One prompt section. `$lines` gets the turn's `ContextSectionsPayload` and returns a list of strings; `[]` leaves it out. `$turnKinds` names the [turn kinds](#turn-kinds) it goes into. Uses `dialogue.context.sections`. |
 | `action(ActionProvider $provider, $priority = 100)` | An action NPCs may pick ([actions](#actions)). Uses `dialogue.context.sections`. |
 | `route($method, $pattern, $handler)` | An HTTP route ([routes](#routes)) |
 | `worker(WorkerInterface $worker)` | A background worker ([workers](#workers)) |
@@ -83,7 +88,7 @@ final class MyModPlugin implements PluginInterface {
 
 ## Hooks
 
-26 hooks. List each one you use in the manifest `hooks`.
+27 hooks. List each one you use in the manifest `hooks`.
 
 - A **filter** runs while the game waits and returns its value object. Keep it quick.
 - An **event** tells handlers something happened while the game waits.
@@ -116,6 +121,8 @@ final class MyModPlugin implements PluginInterface {
 | `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. Private narrator speech never reaches it. |
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
 | `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. |
+| `dialogue.reply.text` | filter | `ReplyTextPayload` | One line of an NPC's reply, before it is shown, voiced and stored. `withText()` ([rewrite reply lines](#rewrite-reply-lines)). |
+| `npc.saved` | deferred | `NpcSavedEvent` | An NPC record was saved and some fields changed: `characterId`, `name` and `fields`, the changed fields by their NPC editor names (`npc_static_bio`, `appearance`, `speechstyle`, `plugins_data`, ...). The NPC editor's Save, the edit API, MCP edits and `profiles()->update()` fire it; imports, biography generation, restoring a version and the game's registration do not. It also fires for your own `profiles()->update()`, so write only when a field you watch changed, or your handler saves again on every save. |
 
 The plugin's game half can hear memory, diary, relationship and plan happenings too, through the
 manifest's [`game_events`](layout.md#game_events).
@@ -141,6 +148,74 @@ No hook turns line streaming off. To fix the reply's emotion or listener, use
 
 Fields: `playthroughId`, `npcCharacterId`, `npcName`, `speakerCharacterId`, `speakerName`,
 `gamets`, `sections`.
+
+### Turn kinds
+
+`dialogue.context.sections`, `dialogue.prompt.messages`, `dialogue.reply.text` and
+`dialogue.reply.completed` say which kind of turn they run for: `turnKind()`, one of `TurnKind`.
+
+| Kind | The turn |
+|---|---|
+| `player` | The player spoke |
+| `rechat` | An NPC answers another NPC in Rechat |
+| `companion`, `bored`, `event_comment`, `quest_comment` | A companion's comment after a fight, an idle line, a comment on a game event or on a quest |
+| `plugin_turn` | A turn a plugin or the game asked for |
+| `narrator`, `director`, `bark`, `greeting` | A narrator line, a Director turn, a combat shout, a greeting |
+| `bgl_conversation` | Background Life: two NPCs talk while the player is elsewhere |
+| `memory_summary` | An NPC's recent events become a memory, or its memories a longer summary |
+| `profile_update` | The dynamic biography rewrites an NPC's profile; the request id is `npc:<id>:<field>` |
+
+The last three are **background** kinds (`TurnKind::BACKGROUND`). A handler, section or fragment gets
+them only when it names them:
+
+```php
+// Every dialogue turn, never a background prompt.
+$registrar->promptSection('my_mod', fn (ContextSectionsPayload $turn): array => ['...']);
+// Only profile updates, for example to steer what the biography keeps.
+$registrar->promptSection('my_mod_profile', fn (ContextSectionsPayload $turn): array => [
+    "Keep the NPC's faction rank in the occupation.",
+], turnKinds: [TurnKind::PROFILE_UPDATE]);
+$registrar->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, $handler, turnKinds: [TurnKind::MEMORY_SUMMARY]);
+```
+
+- `$turnKinds = []` (the default) means every kind but the background ones. A list means exactly
+  those kinds, background or not. An unknown kind refuses the plugin at load.
+- Background prompts have no core sections. Your sections and fragments go in as one message before
+  the prompt's last message, headed as notes for the task. `dialogue.prompt.messages` sees the
+  finished messages and may change them.
+- Background prompts run in workers, so the game never waits on them. The usual filter budget and
+  failure rules still apply.
+- A diary entry is no turn kind. The player consented to that call as previewed, so plugins neither
+  read nor change its prompt.
+
+### Rewrite reply lines
+
+Filter `dialogue.reply.text` to change what an NPC says. The new text is the line everywhere: the
+subtitle, the voice (`tts.text` still runs on it), the dialogue history, the memories made from it
+and `dialogue.reply.completed`.
+
+```php
+$registrar->filter(Hooks::DIALOGUE_REPLY_TEXT, fn (ReplyTextPayload $line): ReplyTextPayload =>
+    $line->withText(str_ireplace('milk drinker', 'friend', $line->text)));
+```
+
+- It runs **once per line**, never on the whole reply. A streamed reply sends its first lines while
+  the model still writes the rest, so each line is rewritten as it is cut. `$line->index` is its
+  place in the reply, from 0. Short turns (comments, barks, greetings, Director lines) are one line.
+- It runs on the player and Rechat replies, plugin turns, comments, quest comments, barks, greetings,
+  Director lines and each line of a Background Life conversation (`bgl_conversation`, so only when
+  you name that kind), and each narrator line (`narrator`). A book read aloud word for word, by the
+  narrator or an NPC, is not rewritten.
+- A rewrite must still keep the line's own rules: its length limit, and for short turns their word
+  limit and single line. A rewrite that breaks them is dropped with a warning in the log, and the
+  original line is used.
+- With inline narration on, a line may hold `*stage directions*` between asterisks. Keep the
+  asterisks.
+- `withText()` takes 1 to 2,000 characters. A handler that throws or returns another type is
+  skipped, and the line keeps the text it had. A handler that runs past the budget keeps its result,
+  but counts as a failure toward switching the plugin off. Model calls are refused inside it, as in
+  any filter, and it runs once per line while the player waits, so keep it quick.
+- Fields: `requestId`, `playthroughId`, `npcCharacterId` (the speaker), `text`, `index`.
 
 ## Turns
 
@@ -223,12 +298,19 @@ final class ShareRumor implements ActionProvider {
    give it an `actions.ShareRumor` entry in `plugin.json`.
 2. `description()` is the line the action list shows, or null when this NPC cannot use it now. Core
    applies the manifest cooldown and `available_to` first.
-3. Arguments: `target` and `item` are the only names the dialogue can carry, as
-   `ActionArgument::string()` or `ActionArgument::enum()`.
+3. Arguments: `target` and `item` bind to the dialogue's own fields, as `ActionArgument::string()` or
+   `ActionArgument::enum()`. Up to 8 other names are typed arguments the model fills in:
+   `ActionArgument::integer($name, $required, $instruction, $min, $max, $default)`, `number()`,
+   `boolean()`, `string()` (with `$maxLength`, at most 200) and `enum()`, each with an optional
+   default. They follow the same rules as typed `params` of content actions
+   ([actions.md](actions.md#arguments-the-model-fills-in)): the model writes them in `action_args`,
+   core checks the type, range, options and length, and a value that does not fit refuses the action
+   with a log line. `$call->arguments` holds them typed (`int`, `float`, `bool` or `string`).
 4. Core checks the arguments and calls `execute()`. Keep it quick: the game waits. Return
    `ActionOutcome::accepted($message, $data)`; `$data` is at most 8 entries and 1 KiB.
 5. With `game.script` in the manifest, the action then runs in game: chim.dll calls that script's
-   `OnChimAction` with `$data` as `argsJson` ([game-api.md](game-api.md#actions-run-in-game)).
+   `OnChimAction` with the checked arguments and `$data` as `argsJson`
+   ([game-api.md](game-api.md#actions-run-in-game)).
 6. The game's result reaches `plugin.action.completed`:
 
 ```php
@@ -364,13 +446,17 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 |---|---|
 | `core()->playthrough()` | `{id, gamets, gametm}` of the active playthrough, or null |
 | `core()->party()` | The player's party: `[{characterId, name, rid, order}]` |
-| `core()->npcs()->get($id)`, `byRid($rid)`, `byName($name)` | `{characterId, name, rid, race, gender, isFollower, isDead, isChild, isEssential, bio, personality, occupation, skills, plugin, basePlugin, tasks, relationshipToPlayer, …}`, or null |
+| `core()->npcs()->get($id)`, `byRid($rid)`, `byName($name)` | `{characterId, name, rid, race, gender, isFollower, isDead, isChild, isEssential, profileId, bio, personality, occupation, appearance, speechStyle, skills, plugin, basePlugin, tasks, relationshipToPlayer}`, or null. `profileId` is the NPC's chim profile, or null for the Global defaults. |
+| `core()->npcs()->factions($id)` | Every faction the game reported for the NPC: `[{name, gameName, plugin, formId, rank, crime, vendor, visibility}]`. `visibility` is `public`, `secret` or `hidden`, as the Factions page sets it for prompts. |
+| `core()->npcs()->inventory($id)` | The NPC's last known inventory: `{items: [{name, count, equipped}], gold, truncated, gamets}`, or null. The game reads it when the player speaks to the NPC; at most 64 stacks. |
 | `core()->npcs()->list($nameContains, $limit, $offset)` | `[{characterId, name}]` by name |
 | `core()->events()->recent($types, $limit, $characterId)` | Newest context events first |
 | `core()->events()->tags($eventId)` | Tags stored with `tagEvent()` |
 | `core()->world()->location()` | `{locationId, name, hold, interior, weather, parentName, town, holdName}`, or null |
 | `core()->world()->nearbyActors()` | Who the game last saw around the player, or null |
+| `core()->world()->holds()` | Each Civil War hold: `[{name, side, jarl, bounty}]`. `side` is `imperial` or `sons`. Recorded while World Oghma is on. |
 | `core()->player()->summary()` | `{characterId: 'player', name, race, gender, level, equipped, naked}` |
+| `core()->player()->bounties()` | The player's bounty per hold: `[{hold, bounty}]`. Recorded while World Oghma is on. |
 | `core()->narrator()->name()` | The narrator's configured name |
 | `core()->relationship()->get($id, $otherId)` | How the NPC sees another NPC, or the player (`CoreService::PLAYER`) |
 | `core()->recordEvent($name, $actors, $roles, $payload)` | Records `plugin.<id>.<name>` from PHP; returns the event id |
@@ -395,6 +481,10 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 
 Readers return plain arrays in these shapes, never chim's own objects. Everything is for the active
 playthrough and up to its newest game time, so a loaded older save never shows what came after it.
+
+Not available, because chim does not store it: the player's inventory and carried gold (only the Settings
+Player page reads them, live from the game), any bounty or hold outside World Oghma's records, an NPC's
+inventory before the player first speaks to it, and the in-game AI package an NPC runs.
 
 ### Change chim's data
 
@@ -508,9 +598,8 @@ without the plugin id. Triggers and runs need a loaded playthrough. A refusal th
 | `stop($scriptId)` | Stops a run you started. False when it is not yours or has ended. |
 | `runs($limit)` | Your newest runs: `[{script_id, name, status, reason}]`. |
 
-Your triggers count toward your plugin's own cap of 20 active triggers per playthrough, shipped and
-added together, never toward the player's. Your runs are named after your plugin on the Automations
-page. `npc.plan.finished` tells you how each run ended: `origin` is `plugin:<id>` for `run()`.
+There is no limit on how many scripts and triggers you make. Your runs are named after your plugin on
+the Automations page. `npc.plan.finished` tells you how each run ended: `origin` is `plugin:<id>` for `run()`.
 Disabling the plugin hides what you made; "Also delete its data" deletes it.
 
 ### LLM and TTS
@@ -560,6 +649,28 @@ are sent as they are.
   `<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>`. It lists your settings,
   shows connector pickers and password fields, and saves through chim.
 - Escape everything you print. The scaffold's `web/index.php` is a working starting point.
+
+## NPC editor tab
+
+The manifest `npc_tab` ([layout.md](layout.md#npc_tab)) adds a tab to chim's NPC editor, after the
+core tabs. It shows your `web/` page for the open NPC in a frame that grows with the page. The page
+runs like any other `web/` page, always inside chim's page shell without menus or page head, so it
+has chim's look. Read the NPC from `$_GET['character_id']`:
+
+```php
+<?php
+$id = (int) ($_GET['character_id'] ?? 0);
+$npc = $context->core()->npcs()->get($id);
+$h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES);
+if ($npc === null) { echo '<p class="muted">No such NPC.</p>'; return; }
+$data = $context->npcData($id);
+?>
+<p><?= $h($npc['name']) ?> owes <?= (int) ($data['debt'] ?? 0) ?> gold.</p>
+```
+
+The tab saves nothing through the editor's Save. Save through your own routes, for example into
+`setNpcData()`. This is also the place for per-NPC settings of your plugin: manifest `settings` are
+global only. To merge your data when the user changes the NPC itself, handle `npc.saved`.
 
 ## Routes
 

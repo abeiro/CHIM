@@ -8,10 +8,8 @@
     let selected = buttons[0], source = null, busy = false, selection = 0, microphone, stopTimer;
     const provider = () => selected.dataset.provider;
     const name = () => selected.querySelector('strong').textContent;
-    const micState = find('[data-mic-state]');
     const stopMic = () => {
         if (microphone) {
-            micState.textContent = 'Mic untested';
             find('[data-mic-result]').textContent = '';
         }
         clearTimeout(stopTimer);
@@ -92,7 +90,6 @@
         showModels();
         find('[data-nano]').hidden = provider() !== 'nanogpt';
         find('[data-race]').hidden = !router;
-        find('[data-cost]').textContent = local ? 'One short local request.' : 'One short request. Charges may apply.';
         find('[data-entry]').hidden = true;
         if (local) { source = 'local'; updateChecks(); return; }
         key.placeholder = 'Paste your ' + name() + ' key';
@@ -191,8 +188,6 @@
             }
             stopMic();
             microphone = stream;
-            micState.classList.remove('qs-online');
-            micState.textContent = 'Checking mic…';
             result.textContent = 'Speak now. Checking input for 3 seconds…';
             const context = new AudioContext(), analyser = context.createAnalyser();
             context.createMediaStreamSource(stream).connect(analyser);
@@ -205,14 +200,10 @@
             }, 60);
             stopTimer = setTimeout(() => {
                 stopMic();
-                micState.textContent = heard ? 'Mic signal detected' : 'No mic signal';
-                micState.classList.toggle('qs-online', heard);
                 result.textContent = heard ? 'Microphone signal detected. No audio was sent.' : 'No microphone signal detected.';
             }, 3000);
         } catch {
             stopMic();
-            micState.textContent = 'Check microphone';
-            micState.classList.remove('qs-online');
             result.textContent = 'Check microphone permission and your input device.';
         }
     };
@@ -223,7 +214,8 @@
             badge.textContent = data[service] ? 'Online' : 'Unavailable';
             badge.classList.toggle('qs-online', data[service]);
         }
-        if (data.tts && data.stt) find('[data-service-note]').textContent = 'Bind Push to Talk in Skyrim to use your microphone. You can also type in chat.';
+        // Both services are up, so the "start both services" hint has nothing left to say.
+        if (data.tts && data.stt) find('[data-service-note]').hidden = true;
     }).catch(() => {
         find('[data-tts]').textContent = find('[data-stt]').textContent = 'Unknown';
         find('[data-service-note]').textContent = 'Could not check speech services. Check DwemerDistro.';

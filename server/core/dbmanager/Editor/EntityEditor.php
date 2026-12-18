@@ -93,6 +93,8 @@ use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Managers\CharacterManager\NpcVision;
 use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\ContextManager\EventMonitor;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\WorldManager\WorldManager;
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -1433,12 +1435,32 @@ final class EntityEditor
      * Columns left out keep their value. Key and server-set columns may be sent
      * back unchanged, so a client can send a whole record it has read, but they
      * cannot be changed. An NPC also takes voice_filter_preset (see npcVoiceFilter()).
+     * A saved NPC tells the plugins that declared npc.saved which of the sent columns changed.
      *
      * @param list<string> $key
      * @param array<string, mixed> $values Column name => new value.
      * @return array<string, mixed>
      */
     public function update(string $name, array $key, array $values): array
+    {
+        if ($name !== self::NPC || !CoreEvents::listening(Hooks::NPC_SAVED)) {
+            return $this->changeColumns($name, $key, $values);
+        }
+        $before = $this->read($name, $key);
+        $after = $this->changeColumns($name, $key, $values);
+        CoreEvents::npcSaved($before, $after, array_keys($values));
+
+        return $after;
+    }
+
+    /**
+     * Does update()'s write.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    private function changeColumns(string $name, array $key, array $values): array
     {
         $metadata = $this->writableMetadataFor($name);
         if ($name === self::OGHMA_CUSTOM) {

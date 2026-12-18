@@ -52,6 +52,8 @@ final class ManifestReaderTest extends TestCase
             self::assertStringContainsString('"page" needs a "title"', $problems);
             self::assertStringContainsString('"page" needs a "url" inside the plugin\'s web/ folder', $problems);
             self::assertStringContainsString('"page" must give "frame" as shell or none', $problems);
+            self::assertStringContainsString('"npc_tab" needs a "title" of 1 to 30 characters', $problems);
+            self::assertStringContainsString('"npc_tab" needs a "url" inside the plugin\'s web/ folder', $problems);
             self::assertStringContainsString('"requires.game_api_level" must be a whole number', $problems);
             self::assertStringContainsString('"game_events" lists "weather"', $problems);
             self::assertStringNotContainsString('lists "memory"', $problems);
@@ -178,7 +180,8 @@ final class ManifestReaderTest extends TestCase
             self::assertSame('assets/fragments.json', $manifest->content['prompt_fragments']);
             $problems = [];
             self::assertSame([['id' => 'shrine_lore', 'anchor' => 'world', 'text' => '{{npc}} knows the shrines of {{location}}.',
-                'when' => ['allow_locations' => ['Temple'], 'hours_from' => 6, 'hours_to' => 20]]],
+                'when' => ['allow_locations' => ['Temple'], 'hours_from' => 6, 'hours_to' => 20],
+                'kinds' => null]],
                 PluginPromptFragments::read($directory, 'assets/fragments.json', 'x', 'shrine-blessings', $problems));
             self::assertSame('plugin_shrine_blessings__shrine_lore', PluginPromptFragments::templateId('shrine-blessings', 'shrine_lore'));
 

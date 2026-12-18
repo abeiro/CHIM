@@ -63,7 +63,7 @@
                 {% endfor %}
                 </details>
                 <p data-race>Turbo requests faster replies from up to three providers. Each may charge you.</p>
-                <div class="qs-line"><button type="button" data-test>Test dialogue</button><span data-cost></span></div>
+                <div class="qs-line"><button type="button" data-test>Test dialogue</button></div>
                 <p role="status" data-test-result></p>
             </section>
             <section class="qs-panel">
@@ -79,17 +79,11 @@
                 <p role="status" data-mic-result></p>
             </section>
         </div>
-        <section class="qs-player">
-            <h2><span>4</span> Your character <small>Optional</small></h2>
-            <p>After loading a save, tell NPCs about your character’s background and speech style.</p>
-            <a href="{{ ui_base_path|e }}/configuration?tab=player" target="_blank" rel="noopener">Edit player biography ↗</a>
-        </section>
         <footer>
             <div class="qs-checks" role="status" aria-label="Setup checks">
-                <span data-ai>Checking AI…</span><span data-voice>Checking voices…</span><span data-listen>Checking speech…</span><span data-mic-state>Mic untested</span>
+                <span data-ai>Checking AI…</span><span data-voice>Checking voices…</span><span data-listen>Checking speech…</span>
             </div>
             <div class="qs-scope">
-                <p>Applies to all playthroughs. Custom overrides stay in place.</p>
                 <p role="alert" data-error></p>
             </div>
             <button type="button" class="qs-primary" data-save>Save setup →</button>

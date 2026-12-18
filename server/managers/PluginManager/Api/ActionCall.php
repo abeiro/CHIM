@@ -17,7 +17,9 @@ use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 final class ActionCall
 {
     /**
-     * @param array<string, string> $arguments Argument name => the checked value. Absent optional arguments are omitted.
+     * @param array<string, bool|int|float|string> $arguments Argument name => the checked value: text for target and item,
+     *                                                     the typed value for the others. An absent optional argument is
+     *                                                     omitted, or holds its default.
      * @param array<string, bool|int|string> $settings Declared metadata values the handler can read. Empty when none were declared.
      */
     public function __construct(

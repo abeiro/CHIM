@@ -15,7 +15,7 @@ namespace Chim\Managers\ActionsManager;
 
 final class TurnActionSet
 {
-    /** @var list<array{name: string, description: ?string, arguments: ?array<string, string>, owner: ?string, revision: ?int}> */
+    /** @var list<array{name: string, description: ?string, arguments: ?array<string, string>, owner: ?string, revision: ?int, action_args: array<string, string>}> */
     private static array $records = [];
 
     /**
@@ -183,9 +183,11 @@ final class TurnActionSet
      * item text the second call may fill; null keeps a legacy action, which has no declared map.
      * $owner and $revision are the opted-in policy that admitted this row. Both stay null for a built-in,
      * a legacy provider, and a versioned action that did not opt in. They are not written onto the row.
+     * $typedArguments are the lines of the typed arguments the model writes in action_args, as name => line.
      * The note is kept only after beginOffers(), until authoritative() closes the turn.
      *
      * @param array<string, string>|null $arguments
+     * @param array<string, string> $typedArguments
      */
     public static function recordPlugin(
         string $name,
@@ -193,6 +195,7 @@ final class TurnActionSet
         ?array $arguments = null,
         ?string $owner = null,
         ?int $revision = null,
+        array $typedArguments = [],
     ): void {
         if (!self::$accepting) {
             return;
@@ -203,6 +206,7 @@ final class TurnActionSet
             'arguments' => $arguments,
             'owner' => $owner,
             'revision' => $revision,
+            'action_args' => $typedArguments,
         ];
     }
 
@@ -242,6 +246,9 @@ final class TurnActionSet
             }
             if ($record['arguments'] !== null) {
                 $row['arguments'] = $arguments;
+            }
+            if ($record['action_args'] !== []) {
+                $row['action_args'] = $record['action_args'];
             }
             $rows[] = $row;
             $owner = $record['owner'];
@@ -297,7 +304,7 @@ final class TurnActionSet
             return $reply;
         }
 
-        $fields = ActionRegistry::find($name)?->replyFields() ?? ['mode', 'action_target', 'action_item', 'amount'];
+        $fields = ActionRegistry::find($name)?->replyFields() ?? ['mode', 'action_target', 'action_item', 'amount', 'action_args'];
         foreach ($fields as $field) {
             if (($model[$field] ?? null) !== ($reply[$field] ?? null)) {
                 $reply['action'] = '';

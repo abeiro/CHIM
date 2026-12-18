@@ -8,8 +8,10 @@
  * Saving a script and adding a trigger accept a role without asking the game (NpcScriptValidator takes it as a
  * placeholder). NpcScripts::run puts the NPC in before it checks the program: it asks the game who is near the
  * player (bgl.nearby.get, the same interior cell or ROLE_RADIUS outdoors) and takes the nearest one whose actor class
- * or name gives the role (ActionEligibility::hasRole) or, for guard and merchant, whom the game flags as one. A person
- * CHIM does not know yet is registered first. No one with the role near the player refuses the run.
+ * or name gives the role (ActionEligibility::hasRole) or, for guard and merchant, whom the game flags as one. follower
+ * is only the game's flag: the player's current follower (PlayerFollowers::isFollower), so with several the one nearest
+ * the player acts. A person CHIM does not know yet is registered first. No one with the role near the player refuses
+ * the run.
  */
 declare(strict_types=1);
 
@@ -27,7 +29,7 @@ use InvalidArgumentException;
 
 final class NpcRoles
 {
-    public const ROLES = [ActionEligibility::ROLE_INNKEEPER, 'merchant', ActionEligibility::ROLE_GUARD, ActionEligibility::ROLE_TRAINER];
+    public const ROLES = [ActionEligibility::ROLE_INNKEEPER, 'merchant', ActionEligibility::ROLE_GUARD, ActionEligibility::ROLE_TRAINER, 'follower'];
     // How far outdoors, in game units, an NPC counts as near the player; indoors the whole cell counts.
     public const ROLE_RADIUS = 4096;
     private const NEARBY_LIMIT = 40;
@@ -50,10 +52,10 @@ final class NpcRoles
         return $role;
     }
 
-    /** How a role reads where a name would, as in "the innkeeper near the player". */
+    /** How a role reads where a name would, as in "the innkeeper near the player" or "the player's follower". */
     public static function label(string $role): string
     {
-        return "the {$role} near the player";
+        return $role === 'follower' ? "the player's follower" : "the {$role} near the player";
     }
 
     /**
@@ -76,7 +78,7 @@ final class NpcRoles
                 'limit' => self::NEARBY_LIMIT], self::TIMEOUT_MS);
             foreach (array_keys($wanted) as $role) {
                 $names[$role] = self::nearest($role, is_array($answer['nearby'] ?? null) ? $answer['nearby'] : [], $game)
-                    ?? throw new InvalidArgumentException('No ' . $role . ' is near the player.');
+                    ?? throw new InvalidArgumentException($role === 'follower' ? 'The player has no follower nearby.' : 'No ' . $role . ' is near the player.');
             }
         } catch (GameRpcException) {
             throw new InvalidArgumentException('The game did not answer, so ' . self::label(array_key_first($wanted)) . ' could not be found.');
@@ -141,6 +143,7 @@ final class NpcRoles
             $stored = $characterId === null ? null : ActionEligibility::subject($characterId);
             $fits = match ($role) {
                 'merchant' => ($entry['merchant'] ?? false) === true,
+                'follower' => ($entry['follower'] ?? false) === true,
                 ActionEligibility::ROLE_GUARD => ($entry['guard'] ?? false) === true || ActionEligibility::hasRole($role, $seen, []),
                 default => ActionEligibility::hasRole($role, $seen, []) || ($stored !== null && ActionEligibility::hasRole($role, $stored, [])),
             };

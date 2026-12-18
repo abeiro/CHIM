@@ -157,6 +157,14 @@
         return uuid.test(data.diaryPlaythroughId || '') && uuid.test(data.diarySessionId || '')
             ? {state,playthroughId:data.diaryPlaythroughId,sessionId:data.diarySessionId} : {state:'missing'};
     })();
+    // The enabled plugins' NPC editor tabs (manifest npc_tab) as {id, plugin, title, icon, url}, from the script tag
+    // ui/public/index.php writes. Read once, while this script is the current one.
+    const PLUGIN_TABS = (() => {
+        try {
+            const tabs = JSON.parse(document.currentScript?.dataset.pluginNpcTabs || '[]');
+            return Array.isArray(tabs) ? tabs.filter(tab => tab && /^[a-z][a-z0-9-]*$/.test(tab.id) && typeof tab.title === 'string' && typeof tab.url === 'string') : [];
+        } catch { return []; }
+    })();
     // Shows a stored value so unset, blank, false and zero stay distinguishable.
     const literal = value => {
         if (value === null || value === undefined) return 'Unset';
@@ -253,7 +261,9 @@
         footer?.classList.add('npc-editor-actions');
         const rank = label => { const index = fieldOrder.indexOf(label.querySelector('[name]')?.name); return index < 0 ? fieldOrder.length : index; };
         const fields = [...form.children].filter(child => child.tagName === 'LABEL').sort((left,right) => rank(left)-rank(right));
-        for (const [key,title,glyph] of categories) {
+        // Plugin tabs come after core's own, with Info still last.
+        const tabList = [...categories.slice(0,-1),...PLUGIN_TABS.map(tab => ['plugin-'+tab.id,tab.title,tab.icon || '']),categories.at(-1)];
+        for (const [key,title,glyph] of tabList) {
             const button = document.createElement('button'), icon = document.createElement('span');
             icon.className = 'npc-editor-tab-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent = glyph;
             button.type = 'button'; button.className = 'npc-editor-tab chim-btn-ghost chim-btn-sm';
@@ -2107,6 +2117,34 @@
         // A donor control whose server action does not exist here: shown in its place, focusable, and saying so.
         const unavailableButton = (text,describedBy) => make('button',{type:'button',class:'secondary npc-unavailable','aria-disabled':'true','aria-describedby':describedBy,text});
         const uiLink = (query,text) => typeof uiBase === 'string' ? make('a',{href:uiBase+'/?'+new URLSearchParams(query),text}) : null;
+        // Plugin tabs: the plugin's page for this NPC (?character_id=) in a same-origin frame that grows with its
+        // content. The page saves through its own routes, never this form, so it adds nothing to Save or the draft
+        // check. The frame is made only once the tab is first shown.
+        const pluginFrames = new Map();
+        for (const tab of PLUGIN_TABS) {
+            const panel = panels.get('plugin-'+tab.id);
+            if (!characterId || mode === 'create') { panel.append(make('p',{class:'muted npc-tab-note',text:'Create the NPC first.'})); continue; }
+            pluginFrames.set('plugin-'+tab.id,() => {
+                if (panel.querySelector('iframe')) return;
+                const frame = make('iframe',{class:'npc-plugin-frame',title:tab.title+' ('+(tab.plugin || tab.id)+')',src:tab.url+'?'+new URLSearchParams({character_id:String(characterId),chim_embed:'1'})});
+                // The shell scrolls inside its own box (.herika-embed), so the frame gets what lies around that box plus
+                // the page's content (.plugin-web-page) and the box's padding. Any other page gives its document height.
+                const fit = () => {
+                    try {
+                        const doc = frame.contentDocument, content = doc.querySelector('.plugin-web-page'), box = content?.closest('.herika-embed');
+                        if (!box) { frame.style.height = doc.documentElement.scrollHeight+'px'; return; }
+                        const style = doc.defaultView.getComputedStyle(box);
+                        const needed = content.offsetHeight+(parseFloat(style.paddingTop) || 0)+(parseFloat(style.paddingBottom) || 0);
+                        frame.style.height = Math.ceil(frame.offsetHeight-box.clientHeight+needed)+'px';
+                    } catch { /* keeps the default height */ }
+                };
+                frame.addEventListener('load',() => {
+                    fit();
+                    try { new ResizeObserver(fit).observe(frame.contentDocument.querySelector('.plugin-web-page') || frame.contentDocument.body); } catch { /* see fit() */ }
+                });
+                panel.append(make('p',{class:'muted npc-tab-note',text:'From the '+(tab.plugin || tab.id)+' plugin. It saves its own changes.'}),frame);
+            });
+        }
 
         // Donor View Diary, for a saved NPC open for editing: CHIM Diaries in a new tab (noopener), prefilled with this
         // NPC's saved character ID, so the open draft here stays as it is. Only an ID the diaries page accepts is used.
@@ -5956,12 +5994,13 @@
             if (key === 'background-life') backgroundLife?.show();
             if (key === 'history') recentHistory?.show();
             if (key === 'oghma-map') oghmaMap?.show();
+            pluginFrames.get(key)?.();
             try { window.localStorage.setItem('chim-npc-editor-tab',key); } catch {}
             if (focus) buttons.get(key).focus();
         };
         for (const [key,button] of buttons) button.addEventListener('click',() => activate(key));
         tabs.addEventListener('keydown',event => {
-            const keys = categories.map(([key]) => key), index = keys.indexOf(selected);
+            const keys = tabList.map(([key]) => key), index = keys.indexOf(selected);
             let next;
             if (event.key === 'ArrowRight') next = (index+1)%keys.length;
             else if (event.key === 'ArrowLeft') next = (index+keys.length-1)%keys.length;

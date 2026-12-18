@@ -12,7 +12,7 @@ follow them.
 | `NpcPlanRunner.php` | Moves one plan forward from what the game reports. |
 | `NpcPlans.php` | Create, report and cancel, for the assistant tools. |
 | `../../workers/NpcPlan/NpcPlanWorker.php` | The `npc-plan` worker: one clock reading, then up to 10 plans or scripts per run. |
-| `client/src/features/schedule/NpcPlanRpc.{h,cpp}` | The game side of `follow_player`, `approach` and `give`. |
+| `client/src/features/schedule/NpcPlanRpc.{h,cpp}` | The game side of `follow_player`, `approach`, `give` and a script's `sit`. |
 | `NpcScriptValidator.php`, `NpcScriptInterpreter.php`, `NpcScripts.php`, `script-help.md`, `NpcScriptAsks.php`, `../../bin/npc-script-ask.php` | NPC scripts; see [NPC scripts](#npc-scripts). |
 | `NpcScriptLibrary.php`, `NpcScriptTriggers.php` | Saved scripts and triggers; see [Saved scripts](#saved-scripts) and [Triggers](#triggers). |
 | `client/src/features/script/ScriptRpc.{h,cpp}` | The game side of NPC scripts (`script.*`). |
@@ -25,7 +25,8 @@ with an `action` argument: `npc_plan create {npc, ...}` below means `npc_plan` w
 - `npc_plan create {npc, steps[], replace?}`: stores the plan and wakes the worker. Answers the plan id and one
   sentence per step. Refused when no game load is active, the NPC is unknown or ambiguous, is not exactly one
   placed actor, already has an active plan (unless `replace`), or a step is not valid. A player follower is
-  refused by the game at the first moving step (`player_teammate`), which ends the plan.
+  refused by the game at the first moving step other than an `approach` to the player (`player_teammate`), which
+  ends the plan.
 - `npc_plan status {plan_id | npc}`: the plan's status and each step's state, attempt and reason.
 - `npc_plan cancel {plan_id | npc}`: ends the plan and lets its current game task go (now when the game answers,
   otherwise on the worker's next run).
@@ -165,9 +166,17 @@ active plan or script claims (`character_id = ? OR actors @> ARRAY[?]::bigint[]`
   (`LOCK_NAMESPACE`/`LOCK_SCRIPT`); `travel` and `stay` take the schedule lock (`LOCK_SCHEDULE`) only while they run.
 - The plan steps run through `NpcPlanRunner::runLeaf`, the same code plans use, with the actor, the held game task and a
   save callback passed in: a plan passes its own row, a script the thread's own `release`. Their tokens are
-  `script:<id>:<thread>:<n>:<attempt>`. A script's `approach` and `follow_player` may take `{actor: {var}}`: the
-  variable's form (such as an NPC the script placed) is sent as the step's actor in place of the character's one placed
-  actor; the game uses the same CHIM order walk, which needs the NPC to be one CHIM manages.
+  `script:<id>:<thread>:<n>:<attempt>`. A script's `approach`, `follow_player`, `sit` and `stand` may take
+  `{actor: {var}}`: the variable's form (such as an NPC the script placed) is sent as the step's actor in place of the
+  character's one placed actor; the game uses the same CHIM order walk, which needs the NPC to be one CHIM manages.
+- A script's `approach` with a `{form}` or `{var}` target, and `sit`, send the object as `target_ref` (`{plugin, id}`)
+  instead of `target_name`. The game walks to an object with `CHIM_Helpers.PlanWalkTo` (PathToReference). `sit` is a
+  plan-owned CHIM Sit order pinned to that one seat (`CompanionOrders::queuePlanSit`); it is done once the NPC sits.
+  Its held task then moves to the script's `$seated` list instead of being released, so the NPC stays seated; `stand`
+  for that NPC, or the script's end in the same load (`tidyUp`), releases it and the NPC gets up. A load drops the
+  order anyway. A follower is not refused for these two, nor for an `approach` to the player, which its own follow
+  package carries out (no walk is issued; done once near). `player_teammate` stays for the other steps. The Sit order
+  holds a follower in place (WaitingForPlayer) and lets it follow again.
 - A run executes at most 64 instructions in 2.5 seconds. A Papyrus call (`script.call.apply`) or a condition is asked
   about for up to 0.4 seconds in the same run, so quick calls finish at once; longer ones are asked about on the next
   runs (the worker runs again after 2 seconds while work is pending). A call is written to the row before it is sent;
@@ -227,7 +236,7 @@ playthrough it runs in.
 - `npc_script save {name, description, params, program, replace?}`: `params` lists up to 10 `{name, type, default,
   description?}`; `type` is `string`, `int`, `float`, `bool`, `actor`, `form` or `place`. Saving needs a loaded game: the
   whole program is checked by `NpcScriptValidator` with the defaults put in. A name (1-40 characters, unique without
-  case) is overwritten only with `replace`. Up to 200 saved scripts.
+  case) is overwritten only with `replace`. There is no limit on how many scripts are saved.
 - `{"param": "x"}` stands for an argument anywhere in the program. An `actor` or `form` argument goes in as its text under
   the keys `actor`, `target`, `actor_name`, `form` and `place`, and as `{actor: name}` or `{form: text}` elsewhere, so
   one parameter serves as a step's actor and as a Papyrus argument. Other types go in as they are.
@@ -241,7 +250,7 @@ A trigger runs a saved script with its arguments when something happens in one p
 table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger add {event,
 filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger list`, `npc_trigger edit {trigger_id, args?, once?,
 cooldown_minutes?, filter?}` (`NpcScriptTriggers::edit`, the Automations page's Edit), `npc_trigger remove {trigger_id}`. Adding one checks
-the filter, and the saved script with these arguments, at once. Up to 20 active triggers of the player and the assistant per playthrough, and up to 20 more per plugin (`MAX_PLUGIN_ACTIVE`), of which at most 6 `combat_start`, `combat_end` or `sees` triggers in all: each holds one of the game's 16 condition watches, which scripts share.
+the filter, and the saved script with these arguments, at once. The player, the assistant and each plugin may have any number of triggers.
 
 | Event | Filter | Seen from |
 |---|---|---|
@@ -261,6 +270,12 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   not the player's own fight state, and nothing reports line of sight, so `combat_*` and `sees` use the phase 1
   `script.watch.*` calls (checked every second, an hour per watch, renewed) only while such a trigger is active. No new
   game protocol.
+- The game holds 16 condition watches, which scripts share, so triggers hold at most 6 (`TRIGGER_WATCHES`). Triggers
+  waiting for the same condition share one watch: its id is made from the condition (`trigger:<sha1 of it>`), so every
+  `combat_start` and `combat_end` trigger uses at most two watches, and `sees` triggers two per NPC. When more conditions
+  are wanted than that, the others queue (`state.queued_at`, the longest waiting first), and while one waits a
+  watch running 60 seconds (`WATCH_TURN_SECONDS`) gives way, one per pass, so every trigger gets its turn. A moment that comes and goes
+  while its condition waits is missed. `releaseWatch()` keeps a watch another active trigger still holds.
 - `enter`, `dialogue` and `event` keep a cursor on `core_context_event.id`, starting at the newest event when the trigger
   is added. Each worker run reads the events after it (an index range on the primary key).
 - Core happenings: `countActive()` (every worker run) keeps one empty marker file per happening kind with an active
@@ -272,7 +287,11 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   trigger skips memories its own script stored, so it cannot restart itself.
 - Arguments: `args` values may hold `{{field}}` placeholders, filled at firing from the event's values (an argument
   that is one placeholder keeps the value's type; a missing value leaves the parameter's default). Adding checks each
-  placeholder against the event's values and checks the program with the defaults in their place.
+  placeholder against the event's values and checks the program with the defaults in their place. An `event` trigger
+  also reads the row's `characters_present`: `{{actor.<role>}}` for the event type's declared roles and `present`
+  (witnesses), the first NPC with that role (or `player`). In an `actor` argument alone it is the character id as text,
+  which `NpcPlans::npc` resolves by id (a step's `target` turns it into the canonical name, which the game
+  searches); elsewhere the canonical name.
 - `script_finished` refuses a filter on its own script, and without a `script` filter ignores its own script's end.
   Two triggers that start each other are not refused; the 5-script cap, the same-name check and cooldowns bound them.
 - A watch trigger first waits for the opposite state (arm), then for the firing state (fire), so a fight already going
@@ -289,8 +308,9 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   newest row, so events and happenings recorded while the game was closed, in the main menu or loading never fire. A
   `time` trigger counts only game time that passes while the game runs, and a watch arms again.
 - The worker keeps running every 2 seconds while a trigger is active and a game is loaded (its pending count includes
-  the active triggers). Each run costs one query per event or happening trigger (plus a prune and a max-id read when a
-  happening trigger is active) and one `script.watch.status` per watch trigger.
+  the active triggers). Each run reads every active trigger (the partial index `core_npc_script_trigger_active`) and
+  costs one query per event or happening trigger (each a key range over what happened since its cursor), one max-id
+  read per table, a prune when a happening trigger is active, and one `script.watch.status` per watch held.
 - Log lines: `npc_trigger_added`, `npc_trigger_edited`, `npc_trigger_fired`, `npc_trigger_skipped`, `npc_trigger_removed`,
   `npc_trigger_watch_failed` (debug); `npc_script_saved`, `npc_script_deleted`.
 - Limits: a `once` trigger stays spent after loading an earlier save. `enter` may fire when a load puts the player in
@@ -307,18 +327,17 @@ as names there (`NpcScriptValidator` and `NpcPlanValidator` take a null connecti
 trigger is added and each time a script runs.
 
 - Scripts are stored as `<plugin id>.<name>` with `plugin_id` set. The assistant lists and runs them, but
-  `npc_script save` refuses names with a dot and `npc_script delete` refuses a plugin's script. They do not count toward
-  the 200 saved scripts.
+  `npc_script save` refuses names with a dot and `npc_script delete` refuses a plugin's script.
 - Triggers carry `plugin_id` and `plugin_key` (which file entry they came from). `PluginScripts::sync()` runs on every
   registry rebuild (enable, disable, install) and after a load: it adds each missing trigger to the active playthrough
-  through `NpcScriptTriggers::addTo()`, so the normal checks and the plugin's own cap apply; one that does not fit is
+  through `NpcScriptTriggers::addTo()`, so the normal checks apply; one that does not pass them is
   skipped and logged (`plugin_trigger_skipped`) and tried again next time.
 - A plugin's PHP makes its own at run time through `core()->automations()` (`Api/Core/Automations.php`): scripts with
   `plugin_runtime` true and triggers whose `plugin_key` starts with `rt:`. Sync keeps them, hides and shows them with
   the plugin, and `forget()` deletes them.
 - Role actors (`NpcRoles`): `{"role": "innkeeper"}` passes saving and trigger checks as a stand-in NPC; `NpcScripts::run`
   replaces it with the nearest NPC of that role around the player (`bgl.nearby.get`) before it checks the program.
-- A disabled plugin's scripts and triggers get `plugin_hidden`: left out of the lists, the worker pass and the caps, and
+- A disabled plugin's scripts and triggers get `plugin_hidden`: left out of the lists and the worker pass, and
   restored as they were on enable. A plugin that no longer ships one deletes it. Uninstall with delete-data deletes them.
 - `npc_trigger list` shows `plugin`. `npc_trigger remove` on a plugin trigger sets status `off` instead of deleting it,
   so the next sync does not add it back.
@@ -347,7 +366,7 @@ player what the assistant and plugins set up in the active playthrough, in plain
 - **Triggers**: every trigger (`NpcScriptTriggers::overview`) as a sentence ("When you enter The Bannered Mare → Tavern
   toast runs (Hulda)"). `automations.js` words every event type; an unknown one shows its name and filter values. The
   on/off switch uses `NpcScriptTriggers::switchTo`: off keeps the row, of the assistant or a plugin; on starts it again
-  from now within the caps. Remove (assistant triggers only, after a confirmation) is `npc_trigger remove`.
+  from now. Remove (assistant triggers only, after a confirmation) is `npc_trigger remove`.
 - **Saved scripts**: `NpcScriptLibrary::list` as cards. View steps shows the program as sentences, with the raw JSON
   on request. Delete is offered for the assistant's own, after a confirmation.
 - **Run now** on a script card (`POST /api/v1/automations/script/run {name, args?}`): the same path as `npc_script run
@@ -382,7 +401,9 @@ Changes need a page of this server (`X-Chim-Request: automations`); nothing is l
 
 ## Not built
 
-- Moving an NPC who follows the player (needs new CHIM.esp order packages).
+- Moving an NPC who follows the player to another actor, or by `travel` (needs new CHIM.esp order packages). A
+  script's `sit` and `approach` to an object do move a follower.
+- Using a bed or bedroll from a script: `sit` takes seats only.
 - A UI page for plans; the assistant tools are the only way in.
 - Unique note titles. A plan note shares the letter-note text store, so a title already used by another letter
   rewrites that letter's text. A recipient already holding a note of that title is refused (`note_title_taken`).

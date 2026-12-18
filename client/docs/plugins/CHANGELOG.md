@@ -24,36 +24,51 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `number` plugin settings take `min` and `max`.
 - `settings` (including `secret`, `llm_connector` and `tts_connector`), `event_types` with an optional
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
+- `npc_tab`: a plugin's own tab in the core NPC editor, a `web/` page shown for the open NPC.
 
 ### Content without PHP
 
 - `content.lore`, `content.bios` and `content.world_rules`: Oghma articles, NPC biographies and World
   Oghma rules.
-- `content.prompt_fragments`: up to 8 Markdown prompt sections with optional `when` rules, each listed
-  under Plugins in the Prompts Manager.
+- `content.prompt_fragments`: up to 8 Markdown prompt sections with optional `when` rules and `kinds`
+  (the turn kinds they go into), each listed under Plugins in the Prompts Manager.
 - `content.actions`: NPC actions run by your own Papyrus script, with rules, settings, `replaces` and
   `on_rechat` ([actions.md](actions.md)). The faction rules are `require_game_faction` /
   `forbid_game_faction` (game factions) and `allow_knowledge_tags` / `deny_knowledge_tags` (Oghma
   knowledge tags). A `return_message` uses `{{npc}}`, `{{player}}`, `{{target}}`, `{{item}}` and
   `{{result}}`, like every other text template.
+- Typed action arguments: besides `target` and `item`, content action `params` and PHP `ActionArgument`s
+  declare up to 8 `integer`, `number`, `boolean`, `string` or `enum` arguments the model fills in the
+  reply field `action_args`. Core checks them and refuses the action when one does not fit; the script
+  reads them with `GetArgInt`, `GetArgFloat`, `GetArgBool` and `GetArgString`.
 - `content.asks`: questions a game script asks a model with `CHIM_API.Ask`, answered by a chat
   connector (`talk`) or CHIM's decision model (`decide`).
 - `content.narrators`: up to 8 private narrators the player can choose in CHIM chat.
 - `content.scripts` and `content.triggers`: automations, that is saved NPC scripts and the triggers that
   start them, in the assistant's formats ([automations.md](automations.md)). Players see them on
   Settings > Tools > Automations. A trigger of `enter` may wait for a type of place (`place_type`), and
-  an actor may be a role near the player (`{"role": "innkeeper"}`). A plugin's triggers have their own
-  cap of 20 per playthrough.
+  an actor may be a role near the player (`{"role": "innkeeper"}`), the player's follower included
+  (`{"role": "follower"}`). An `event` trigger passes the event's characters into arguments as
+  `{{actor.<role>}}` (witnesses `{{actor.present}}`), by character id. Scripts can walk an NPC to a
+  placed object (`approach` with a `{"form"}` target) and seat it on one piece of furniture until
+  `stand` or the script's end (`sit`). There is no limit on how many scripts and triggers a plugin
+  ships or makes.
 
 ### Server half (PHP)
 
 - One way per job ([server-api.md](server-api.md#one-way-per-job)): `promptSection()`, actions,
   routes, workers, a page, settings, stores, deferred events and filters.
 - Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
-  `diary.published`, `relationship.settled`, `npc.plan.finished`), and filters `speech.transcript`,
-  `dialogue.reply.checked` and `tts.voice`.
-- Services: `core()` readers and writers (NPCs, party, memories including `remove()`, relationships,
-  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
+  `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), and filters `speech.transcript`,
+  `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC and narrator reply line once:
+  subtitle, voice, history and memories all use the new text).
+- Turn kinds ([server-api.md](server-api.md#turn-kinds)) on every AI turn, including the background
+  kinds `bgl_conversation`, `memory_summary` and `profile_update`. `promptSection()`, prompt
+  fragments and `filter()` on `dialogue.context.sections`, `dialogue.prompt.messages` and
+  `dialogue.reply.text` name the kinds they run for; background kinds only when named.
+- Services: `core()` readers and writers (NPCs with appearance, speech style, factions and last known
+  inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
+  with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
   (`core()->oghma()`), your own automations (`core()->automations()`), and a short list of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`

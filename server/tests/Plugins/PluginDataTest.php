@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Chim\Tests\Plugins;
 
 use Chim\Core\DbManager\Dao\OghmaArticleDAO;
+use Chim\Core\DbManager\Dao\NpcDAO;
 use Chim\Core\DbManager\Dao\PluginDataDAO;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Plugin;
@@ -142,6 +143,14 @@ final class PluginDataTest extends TestCase
         self::assertSame([], $core->party());
         self::assertSame([], $core->events()->recent(['location']));
         self::assertNull($core->world()->location());
+        self::assertSame([], $core->npcs()->factions($lydia));
+        self::assertNull($core->npcs()->inventory($lydia));
+        NpcDAO::storeGameState($lydia, [], ['actor' => ['rid' => '0001A694'], 'items' => [['name' => 'Iron Sword', 'count' => 1, 'equipped' => true]],
+            'gold' => 30, 'truncated' => false, 'gamets' => 90]);
+        self::assertSame(['items' => [['name' => 'Iron Sword', 'count' => 1, 'equipped' => true]], 'gold' => 30, 'truncated' => false, 'gamets' => 90],
+            $core->npcs()->inventory($lydia));
+        self::assertSame([], $core->player()->bounties());
+        self::assertIsArray($core->world()->holds());
         self::assertSame('The Narrator', $core->narrator()->name());
         self::assertTrue($core->memories()->add($lydia, 'Saw a dragon.'));
         self::assertSame('ledger:', substr((string) $this->schema?->connection->fetchOne(
@@ -238,6 +247,8 @@ final class PluginDataTest extends TestCase
         self::assertSame(['status' => 'changed', 'fields' => ['personality']],
             $core->profiles()->update($lydia, ['personality' => 'Grim and loyal.'], 'Saw the dragon fall.'));
         self::assertSame('Grim and loyal.', $core->npcs()->get($lydia)['personality'] ?? null);
+        $core->profiles()->update($lydia, ['appearance' => 'A scar over one eye.', 'speechStyle' => 'Curt.'], 'Test.');
+        self::assertSame(['A scar over one eye.', 'Curt.'], [$core->npcs()->get($lydia)['appearance'] ?? null, $core->npcs()->get($lydia)['speechStyle'] ?? null]);
         self::assertSame('locked', $core->profiles()->update($locked, ['personality' => 'Changed.'], 'Test.')['status']);
         self::assertTrue($core->config()->set('player.spectator', true, 'A cutscene.'));
         self::assertTrue($core->config()->get('player.spectator'));

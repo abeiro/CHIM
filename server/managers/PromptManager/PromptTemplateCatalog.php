@@ -532,7 +532,7 @@ final class PromptTemplateCatalog
     /**
      * Describes one plugin prompt fragment: the plugin's text, editable with every fragment value as a placeholder.
      *
-     * @param array{plugin_id: string, plugin_name: string, id: string, anchor: string, text: string} $fragment
+     * @param array{plugin_id: string, plugin_name: string, id: string, anchor: string, text: string, kinds?: list<string>} $fragment
      * @return array<string, mixed>
      */
     private static function fragmentEntry(array $fragment): array
@@ -546,7 +546,8 @@ final class PromptTemplateCatalog
             'part' => 'system',
             'part_label' => self::PARTS['system'],
             'use' => 'Added by the plugin ' . $fragment['plugin_name'] . ' after the ' . $fragment['anchor']
-                . ' section of dialogue prompts when its conditions match. At most '
+                . ' section of the prompts of these turn kinds when its conditions match: '
+                . implode(', ', $fragment['kinds'] ?? PluginPromptFragments::DEFAULT_KINDS) . '. At most '
                 . number_format(PluginPromptFragments::MAX_TURN_CHARACTERS) . ' characters of one plugin\'s text go into a prompt.',
             'editable' => true,
             'wording_mode' => 'replace',
