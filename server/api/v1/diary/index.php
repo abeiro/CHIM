@@ -20,13 +20,7 @@
  *   /api/v1/diary/diarists {"playthrough_id", "session_id", "include_automatic"?}
  *       the NPCs with entries in this playthrough (at most 200), most recent writer first, with counts.
  *
- * The automatic diaries a party NPC writes after a finished wait (WaitDiaries):
- *   /api/v1/diary/wait-consent         {"playthrough_id", "session_id", "character_id"}
- *       the NPC's connector label and host, the consent_fingerprint of the
- *       author and destination, and whether a standing consent holds now.
- *   /api/v1/diary/wait-consent/grant   {"playthrough_id", "session_id", "character_id",
- *       "consent_fingerprint", "consent": true}
- *   /api/v1/diary/wait-consent/revoke  {"playthrough_id", "character_id"}
+ * The automatic diaries an NPC writes after a finished wait or sleep (WaitDiaries; the Auto Diary settings allow them):
  *   /api/v1/diary/wait-entries         {"playthrough_id", "session_id", "character_id", "limit"?, "include_automatic"?}
  *
  * api/index.php requires this script before the plugin host is built, so
@@ -70,8 +64,7 @@ header('X-Content-Type-Options: nosniff');
 const REQUESTED_DIARY_MAX_BODY_BYTES = 512;
 const REQUESTED_DIARY_ACTIONS = ['diary/preview' => 'preview', 'diary/request' => 'submit', 'diary/cancel' => 'cancel', 'diary/entries' => 'entries',
     'diary/book' => 'book', 'diary/diarists' => 'diarists'];
-const WAIT_DIARY_ACTIONS = ['diary/wait-consent' => 'consentPreview', 'diary/wait-consent/grant' => 'grantConsent',
-    'diary/wait-consent/revoke' => 'revokeConsent', 'diary/wait-entries' => 'entries'];
+const WAIT_DIARY_ACTIONS = ['diary/wait-entries' => 'entries'];
 const REQUESTED_DIARY_ERRORS = [
     'method_not_allowed' => [405, 'Method not allowed. Use POST.'],
     'unknown_route' => [404, 'Unknown diary route.'],

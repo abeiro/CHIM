@@ -1169,11 +1169,13 @@ post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/
 
 ## Auto Diary
 
-`diary.auto.enabled` (off by default) is a global, profile and NPC boolean
-(NPC, then profile, then NPC Defaults, then Global). While it resolves to true,
-the automatic diary writer treats the NPC as allowed for every playthrough,
-without a per-playthrough grant; an explicit NPC Off leaves only those grants.
-See [Automatic NPC diaries, "Auto Diary setting"](../Diary/WAIT.md#auto-diary-setting).
+`diary.auto.enabled` (Auto Diary, off by default), `diary.auto.wait` (Auto Diary
+Wait, on by default) and `diary.auto.nearby` (Nearby waits & sleeps, on by
+default) are global, profile and NPC booleans (NPC, then profile, then NPC
+Defaults, then Global). Auto Diary is the master switch for every playthrough;
+the other two choose when an NPC writes while it is on: after a wait in the
+party, and after a wait or sleep it is near.
+See [Automatic NPC diaries, "Auto Diary settings"](../Diary/WAIT.md#auto-diary-settings).
 
 ## Post-combat companion comments
 
