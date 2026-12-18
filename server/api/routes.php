@@ -118,7 +118,8 @@ if ($route === 'bgl/positions' && $method === 'POST') {
 }
 
 // The Automations page: reads answer GET, changes POST with the same-origin marker (the script answers 405 otherwise).
-if (in_array($route, ['automations', 'automations/script', 'automations/stop', 'automations/trigger', 'automations/script/delete'], true)) {
+if (in_array($route, ['automations', 'automations/script', 'automations/stop', 'automations/trigger', 'automations/script/delete',
+    'automations/starters', 'automations/script/run', 'automations/trigger/edit', 'automations/starter'], true)) {
     require __DIR__ . '/v1/automations/index.php';
     return;
 }

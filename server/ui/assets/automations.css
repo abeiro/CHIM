@@ -145,6 +145,34 @@
 .automations-page .auto-raw-toggle { margin-top: 14px; }
 .automations-page .auto-raw { max-height: 40vh; margin: 8px 0 0; padding: 10px; overflow: auto; border-radius: 6px; background: #141414; color: #ddd; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Run now, Edit, Recent runs and the starter gallery: tools that need no chat. */
+.automations-page .auto-script-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.automations-page .auto-history { margin-top: 6px; font-size: .85em; }
+.automations-page .auto-history summary { color: #bbb; cursor: pointer; }
+.automations-page .auto-history summary:hover { color: #eee; }
+.automations-page .auto-history ul { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; }
+.automations-page .auto-history li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 3px 8px; border-left: 3px solid #4a7d55; border-radius: 3px; background: #1b1b1b; }
+.automations-page .auto-history li[data-started=no] { border-left-color: #d8a54c; }
+.automations-page .auto-history-when { flex: none; color: #999; }
+.automations-page .auto-history-what { min-width: 0; color: #ddd; overflow-wrap: anywhere; }
+.automations-page .auto-form { padding: 18px 20px; }
+.automations-page .auto-dialog:has(.auto-form) { width: min(520px, 94vw); }
+.automations-page .auto-form > p { margin: 8px 0 0; color: #ddd; overflow-wrap: anywhere; }
+.automations-page .auto-field { display: grid; gap: 3px; margin: 10px 0 0; font-size: .9em; }
+.automations-page .auto-field > span { color: #ddd; }
+.automations-page .auto-field input { width: 100%; box-sizing: border-box; }
+.automations-page .auto-check { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: .9em; }
+.automations-page .auto-starters > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 10px; cursor: pointer; list-style: none; }
+.automations-page .auto-starters > summary::-webkit-details-marker { display: none; }
+.automations-page .auto-starters > summary h2 { margin: 0; }
+.automations-page .auto-starters > summary h2::before { content: '▸ '; color: #999; }
+.automations-page .auto-starters[open] > summary h2::before { content: '▾ '; }
+.automations-page .auto-starters > summary:focus-visible { outline: 2px solid rgba(242, 124, 17, .8); outline-offset: 2px; }
+.automations-page .auto-starter .auto-card-main { display: flex; flex-direction: column; gap: 4px; }
+.automations-page .auto-starter-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 0 10px; }
+.automations-page .auto-starter-fields .auto-field { margin-top: 4px; }
+.automations-page .auto-starter [type=submit] { align-self: flex-start; margin: 8px 0 0 !important; }
+
 /* Phones: a card's switch and buttons move under its text, so nothing scrolls sideways. */
 @media (max-width: 560px) {
     .automations-page .auto-card, .automations-page .auto-run { flex-direction: column; align-items: stretch; }

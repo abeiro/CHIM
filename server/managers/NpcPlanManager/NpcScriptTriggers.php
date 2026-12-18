@@ -82,6 +82,8 @@ final class NpcScriptTriggers
     // One empty file per happening with an active trigger (countActive keeps them).
     private const MARKERS = __DIR__ . '/../../cache/npc-triggers';
     private const PLACEHOLDER = '/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/';
+    // Firings each trigger keeps in its history, newest first (the Automations page shows them).
+    public const HISTORY_KEEP = 10;
 
     /** Uses the application connection; the game client is needed by the worker pass and to let a watch go. */
     public function __construct(private readonly Connection $connection, private readonly ?GameRpcClient $game = null)
@@ -124,14 +126,7 @@ final class NpcScriptTriggers
         if (!is_array($filter) || ($filter !== [] && array_is_list($filter))) {
             throw new InvalidArgumentException('filter must be an object.');
         }
-        $once ??= false;
-        $cooldown ??= 0;
-        if (!is_bool($once)) {
-            throw new InvalidArgumentException('once must be true or false.');
-        }
-        if (!is_int($cooldown) || $cooldown < 0 || $cooldown > 10080) {
-            throw new InvalidArgumentException('cooldown_minutes must be a whole number of game minutes from 0 to 10080.');
-        }
+        [$once, $cooldown] = self::rules($once ?? false, $cooldown ?? 0);
         $library = new NpcScriptLibrary($this->connection);
         $saved = $library->show($script);
         [$checked, $when, $fields] = self::filter($event, $filter, $this->connection, $playthrough, $saved['name']);
@@ -171,6 +166,65 @@ final class NpcScriptTriggers
         Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_added trigger={$triggerId} event={$event} script={$saved['name']}" . ($plugin === null ? '' : " plugin={$plugin['id']}"));
 
         return ['trigger_id' => $triggerId, 'event' => $event, 'when' => $when, 'script' => $saved['name'], 'once' => $once, 'cooldown_minutes' => $cooldown];
+    }
+
+    /**
+     * once and cooldown_minutes, checked as add() and edit() take them.
+     *
+     * @return array{0: bool, 1: int}
+     */
+    private static function rules(mixed $once, mixed $cooldown): array
+    {
+        if (!is_bool($once)) {
+            throw new InvalidArgumentException('once must be true or false.');
+        }
+        if (!is_int($cooldown) || $cooldown < 0 || $cooldown > 10080) {
+            throw new InvalidArgumentException('cooldown_minutes must be a whole number of game minutes from 0 to 10080.');
+        }
+
+        return [$once, $cooldown];
+    }
+
+    /**
+     * Changes the arguments, once and cooldown_minutes of one of the player's own triggers in the active playthrough
+     * (the Automations page); what is left null stays. New arguments are checked as add() checks them: against the
+     * saved script's parameters, the event's {{field}} values and the program. A plugin's trigger is refused: it can
+     * only be switched on or off.
+     *
+     * @return array{trigger_id: string, args: array<string, mixed>, once: bool, cooldown_minutes: int}
+     */
+    public function edit(mixed $triggerId, mixed $args, mixed $once, mixed $cooldown): array
+    {
+        $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('No playthrough is active.');
+        if (!is_string($triggerId) || preg_match('/\A[0-9a-f-]{36}\z/i', trim($triggerId)) !== 1) {
+            throw new InvalidArgumentException('trigger_id must be an id from npc_trigger list.');
+        }
+        $id = strtolower(trim($triggerId));
+        $row = $this->connection->fetchAssociative('SELECT t.event, t.filter, t.args, t.once, t.cooldown_minutes, t.plugin_id, d.name FROM core_npc_script_trigger t '
+            . 'JOIN core_npc_script_def d USING (def_id) WHERE t.trigger_id = ? AND t.playthrough_id = ? AND NOT t.plugin_hidden', [$id, $playthrough]);
+        if ($row === false) {
+            throw new InvalidArgumentException('This playthrough has no trigger with that id.');
+        }
+        if ($row['plugin_id'] !== null) {
+            throw new InvalidArgumentException("This trigger comes with the plugin {$row['plugin_id']}; it can only be switched on or off.");
+        }
+        [$once, $cooldown] = self::rules($once ?? (bool) $row['once'], $cooldown ?? (int) $row['cooldown_minutes']);
+        if ($args === null) {
+            $args = json_decode((string) $row['args'], true) ?: [];
+        } else {
+            $library = new NpcScriptLibrary($this->connection);
+            $saved = $library->show($row['name']);
+            // The filter as it was given: the keys filter() resolved are dropped, so it resolves them again.
+            $given = array_diff_key(json_decode((string) $row['filter'], true) ?? [], ['condition' => true, 'location_id' => true, 'character_id' => true]);
+            [, , $fields] = self::filter((string) $row['event'], $given, $this->connection, $playthrough, $saved['name']);
+            $bound = $library->program($saved['name'], self::checkedArgs($saved['params'], $args, $fields));
+            (new NpcScriptValidator($this->connection, $playthrough))->normalize($bound['program']);
+        }
+        $this->connection->executeStatement('UPDATE core_npc_script_trigger SET args = ?, once = ?, cooldown_minutes = ?, updated_at = now() WHERE trigger_id = ?',
+            [self::json((object) $args), $once ? 'true' : 'false', $cooldown, $id]);
+        Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_edited trigger={$id} once=" . ($once ? 'yes' : 'no') . " cooldown={$cooldown}");
+
+        return ['trigger_id' => $id, 'args' => $args, 'once' => $once, 'cooldown_minutes' => $cooldown];
     }
 
     /**
@@ -317,6 +371,7 @@ final class NpcScriptTriggers
         foreach ($rows as $row) {
             $row['filter'] = json_decode((string) $row['filter'], true, 32, JSON_THROW_ON_ERROR);
             $row['state'] = json_decode((string) $row['state'], true, 32, JSON_THROW_ON_ERROR);
+            $row['history'] = json_decode((string) $row['history'], true, 32, JSON_THROW_ON_ERROR);
             $before = $row;
             if ($happenings === null && in_array($row['event'], self::HAPPENINGS, true)) {
                 // Once per pass with a happening trigger: old queued rows go, and the newest id bounds every read.
@@ -341,9 +396,10 @@ final class NpcScriptTriggers
             }
             if ($row !== $before) {
                 $updated = $this->connection->executeStatement(
-                    'UPDATE core_npc_script_trigger SET state = ?, status = ?, fired = ?, last_fired_gamets = ?, last_result = ?, updated_at = now() '
+                    'UPDATE core_npc_script_trigger SET state = ?, status = ?, fired = ?, last_fired_gamets = ?, last_result = ?, history = ?, updated_at = now() '
                     . "WHERE trigger_id = ? AND status <> 'off' AND NOT plugin_hidden",
-                    [self::json((object) $row['state']), $row['status'], $row['fired'], $row['last_fired_gamets'], $row['last_result'], $row['trigger_id']]
+                    [self::json((object) $row['state']), $row['status'], $row['fired'], $row['last_fired_gamets'], $row['last_result'], self::json($row['history']),
+                        $row['trigger_id']]
                 );
                 if ((int) $updated === 0) {
                     // Removed, switched off or hidden during this pass: a watch started meanwhile has no row left to be let go from.
@@ -916,17 +972,18 @@ final class NpcScriptTriggers
         $last = $row['last_fired_gamets'] === null ? null : (int) $row['last_fired_gamets'];
         if ($last !== null && $row['cooldown_minutes'] > 0 && $scope['gamets'] >= $last
             && $scope['gamets'] < $last + NpcPlanValidator::gametsOf((int) $row['cooldown_minutes'])) {
-            return $this->skipped($row, $what, 'cooldown');
+            return $this->skipped($row, $scope, $what, 'cooldown');
         }
         try {
             $bound = (new NpcScriptLibrary($this->connection))->program($row['name'], self::filledArgs(json_decode((string) $row['args'], true) ?: [], $values));
             $script = (new NpcScripts($this->connection))->run($bound['program'], null, mb_substr($bound['name'], 0, 40) . " t{$label}", false, false, "trigger:{$label}");
         } catch (InvalidArgumentException $error) {
-            return $this->skipped($row, $what, $error->getMessage());
+            return $this->skipped($row, $scope, $what, $error->getMessage());
         }
         $row['fired'] = (int) $row['fired'] + 1;
         $row['last_fired_gamets'] = $scope['gamets'];
         $row['last_result'] = "started script {$script['script_id']}: {$what}";
+        self::remember($row, $scope, ['started' => true, 'what' => $what, 'script_id' => $script['script_id']]);
         if ($row['once']) {
             $row['status'] = 'spent';
             $this->releaseWatch($row['state'] + ['playthrough_id' => $scope['playthrough_id']]);
@@ -941,12 +998,25 @@ final class NpcScriptTriggers
      *
      * @param array<string, mixed> $row
      */
-    private function skipped(array &$row, string $what, string $reason): bool
+    private function skipped(array &$row, array $scope, string $what, string $reason): bool
     {
         $row['last_result'] = "skipped ({$what}): {$reason}";
+        self::remember($row, $scope, ['started' => false, 'what' => $what, 'reason' => mb_substr($reason, 0, 300)]);
         Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_skipped trigger={$row['trigger_id']} event={$row['event']} reason=" . mb_substr($reason, 0, 200));
 
         return false;
+    }
+
+    /**
+     * Puts a firing at the head of the trigger's history, with the game time and real time, keeping HISTORY_KEEP.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $entry
+     */
+    private static function remember(array &$row, array $scope, array $entry): void
+    {
+        $entry = ['gamets' => $scope['gamets'], 'at' => gmdate('Y-m-d\TH:i:s\Z'), 'what' => mb_substr($entry['what'], 0, 200)] + $entry;
+        $row['history'] = array_slice([$entry, ...(is_array($row['history'] ?? null) ? $row['history'] : [])], 0, self::HISTORY_KEEP);
     }
 
     /**
@@ -970,23 +1040,45 @@ final class NpcScriptTriggers
 
     /**
      * Every trigger of a playthrough for the Automations page, active ones first: the list() fields plus the owner's
-     * entry key, the game time it last fired and when it was made. A disabled plugin's are left out.
+     * entry key, the game time it last fired, when it was made and its recent firings (history, newest first). A
+     * started firing also says how its script ended (outcome {status, reason}; null while it runs or once it is gone).
+     * A disabled plugin's are left out.
      *
      * @return list<array<string, mixed>>
      */
     public function overview(string $playthroughId): array
     {
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT t.*, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) WHERE t.playthrough_id = ? AND NOT t.plugin_hidden '
+            . "ORDER BY t.status = 'active' DESC, t.created_at LIMIT 200",
+            [$playthroughId]
+        );
+        $histories = [];
+        foreach ($rows as $row) {
+            $histories[$row['trigger_id']] = json_decode((string) $row['history'], true) ?: [];
+        }
+        $scriptIds = array_unique(array_filter(array_column(array_merge(...array_values($histories)), 'script_id'), 'is_string'));
+        $outcomes = $scriptIds === [] ? [] : array_column($this->connection->fetchAllAssociative(
+            'SELECT plan_id::text AS plan_id, status, reason FROM core_npc_plan WHERE plan_id = ANY(?::uuid[])', ['{' . implode(',', $scriptIds) . '}']
+        ), null, 'plan_id');
+        foreach ($histories as &$history) {
+            foreach ($history as &$entry) {
+                if (isset($entry['script_id'])) {
+                    $found = $outcomes[$entry['script_id']] ?? null;
+                    $entry['outcome'] = $found === null || $found['status'] === 'active' ? null : ['status' => $found['status'], 'reason' => $found['reason']];
+                }
+            }
+        }
+        unset($history, $entry);
+
         return array_map(static fn (array $row): array => [
             'trigger_id' => $row['trigger_id'], 'event' => $row['event'], 'filter' => array_diff_key(json_decode((string) $row['filter'], true) ?? [], ['condition' => true]),
             'script' => $row['name'], 'args' => json_decode((string) $row['args'], true), 'once' => (bool) $row['once'],
             'cooldown_minutes' => (int) $row['cooldown_minutes'], 'status' => $row['status'], 'fired' => (int) $row['fired'],
             'last_fired_gamets' => $row['last_fired_gamets'] === null ? null : (int) $row['last_fired_gamets'], 'last_result' => $row['last_result'],
             'plugin' => $row['plugin_id'], 'plugin_key' => $row['plugin_key'], 'created_at' => $row['created_at'],
-        ], $this->connection->fetchAllAssociative(
-            'SELECT t.*, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) WHERE t.playthrough_id = ? AND NOT t.plugin_hidden '
-            . "ORDER BY t.status = 'active' DESC, t.created_at LIMIT 200",
-            [$playthroughId]
-        ));
+            'history' => $histories[$row['trigger_id']],
+        ], $rows);
     }
 
     /**
