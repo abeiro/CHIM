@@ -666,6 +666,15 @@
             return narrowing.every((key) => checks[key]);
         };
         const listed = objectsOnly ? [] : [...data.items.filter(narratorShown)].sort((a, b) => Number(b === primary) - Number(a === primary));
+        // A click anywhere on a card opens its editor, except on the card's own controls.
+        const openOnClick = (cardNode, url) => {
+            cardNode.addEventListener('click', (event) => {
+                if (event.defaultPrevented || event.button !== 0 || event.target.closest('a, button, input, label, select, textarea, summary')) return;
+                if (window.getSelection()?.toString()) return;
+                navigate(new URL(url, location.href).href);
+            });
+            return cardNode;
+        };
         const objects = objectsOnly || narrowing.length === 0
             ? data.objects.filter((o) => matches(o.name, o.profile_id, [o.name, o.voice, o.personality, o.background, o.style].join('\n'))) : [];
         // A selection only ever holds narrators that are still listed.
@@ -699,7 +708,7 @@
                     redraw('[data-pick="' + item.id + '"]');
                 }}));
             return el('div', {class: 'npc-card-wrap'},
-                el('article', {class: 'npc-card narrators-card' + (selected ? ' is-active' : '') + (state.selected.has(item.id) ? ' is-picked' : '') + (item.retired ? ' is-retired' : ''), 'data-entity-id': item.id},
+                openOnClick(el('article', {class: 'npc-card narrators-card is-openable' + (selected ? ' is-active' : '') + (state.selected.has(item.id) ? ' is-picked' : '') + (item.retired ? ' is-retired' : ''), 'data-entity-id': item.id},
                     pick,
                     el('div', {class: 'npc-title'}, el('span', {class: 'npc-title-left'}, navLink(url, name, {class: 'npc-name narrators-name'}))),
                     el('div', {class: 'npc-divider'}),
@@ -711,13 +720,13 @@
                                 [item.builtIn ? 'Built-in' : '', item === queued ? (prefs.pending_elsewhere ? 'Pending on another save' : 'Switching at next load') : '', sync].filter(Boolean).join(' · ')) : null,
                             excerpt ? el('p', {class: 'npc-line narrators-excerpt', text: excerpt}) : null),
                         el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
-                    foot));
+                    foot), url));
         };
         const objectCard = (object) => {
             const url = href({playthrough: data.playthroughId, entity: object.id});
             const name = object.name || 'Unnamed object';
             return el('div', {class: 'npc-card-wrap'},
-                el('article', {class: 'npc-card narrators-card is-object', 'data-entity-id': object.id},
+                openOnClick(el('article', {class: 'npc-card narrators-card is-object is-openable', 'data-entity-id': object.id},
                     el('div', {class: 'npc-title'}, el('span', {class: 'npc-title-left'}, navLink(url, name, {class: 'npc-name narrators-name'}))),
                     el('div', {class: 'npc-divider'}),
                     el('div', {class: 'narrators-card-body'},
@@ -725,7 +734,7 @@
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Profile: '}), el('span', {'data-profile-id': object.profile_id ?? '', text: profileLabel(object.profile_id)})),
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Voice: '}), object.voice || 'Not set')),
                         el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
-                    el('div', {class: 'narrators-card-foot'}, el('span', {class: 'narrators-card-state is-muted', text: 'Talking object'}), navLink(url, 'View', {class: 'button'}))));
+                    el('div', {class: 'narrators-card-foot'}, el('span', {class: 'narrators-card-state is-muted', text: 'Talking object'}), navLink(url, 'View', {class: 'button'}))), url));
         };
 
         // Toolbar: Filter by name, Show filters and profile, then bulk selection and search, like CHIM NPCs.

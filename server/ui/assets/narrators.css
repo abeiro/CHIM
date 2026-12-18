@@ -40,6 +40,8 @@
 .narrators-page .narrators-card.is-picked { border-color: #d9a54a; background: #2b2620; }
 .narrators-page .narrators-card.is-retired { opacity: .6; }
 .narrators-page .narrators-card.is-object { border-style: dashed; }
+.narrators-page .narrators-card.is-openable { cursor: pointer; }
+.narrators-page .narrators-card.is-openable:hover { border-color: #ff9738; }
 .narrators-page .narrators-card .npc-title { padding-right: 40px; }
 /* Names and voice IDs stay in the body face: the heading font has no underscore glyph. */
 body .narrators-page a.narrators-name, body .narrators-page a.narrators-name:hover { max-width: 100%; color: #e9efff !important; font-family: inherit; text-decoration: none !important; overflow-wrap: anywhere; }
