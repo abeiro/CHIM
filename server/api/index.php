@@ -392,6 +392,19 @@ if ($route === 'npc-info') {
     return;
 }
 
+// Visit, Teleport and Return for one NPC, done by the game. Like npc-info, no
+// plugin sees it and the browser names only the load, the character and the move.
+if ($route === 'npc-travel') {
+    require __DIR__ . '/v1/npc-travel.php';
+    return;
+}
+
+// One fixed line an NPC speaks in game, from the same Actions tab.
+if ($route === 'npc-say') {
+    require __DIR__ . '/v1/npc-say.php';
+    return;
+}
+
 // Journal stats are the player's own record. The leaf is answered here so no
 // plugin sees a report or a stored snapshot, and a save or load cannot
 // pass a stale session through the active-playthrough lock.
