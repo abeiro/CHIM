@@ -1187,12 +1187,12 @@
                     const after = generalPanel.querySelector(':scope > [data-npc-field="dynamic_profile"]'), before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (after) after.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
-            // Short-Term Memory in Compact Chat (memory.compact_scene_history), named as Settings names it: recent scene
+            // Short-Term Memory (Compact) (memory.compact_scene_history), named as Settings names it: recent scene
             // summaries before the recent conversation, only when this NPC is in Compact Chat. Shown once the settings GET
             // reports it for this NPC. It sits right after the Middle Term Memory | Individual Memory Bank pair (never between
             // them, which would break the wide-screen pair), so it comes before the Auto Diary rows and Auto Greeting and their
             // order is kept. Off is kept as an explicit false.
-            toggle({key:'memory.compact_scene_history',name:'Short-Term Memory in Compact Chat',icon:'\u{1F5DE}\u{FE0F}',uid:'npc-compact-history',cellClass:'npc-compact-history-cell',optional:true,
+            toggle({key:'memory.compact_scene_history',name:'Short-Term Memory (Compact)',icon:'\u{1F5DE}\u{FE0F}',uid:'npc-compact-history',cellClass:'npc-compact-history-cell',optional:true,
                 attrs:{cell:'npcCompactHistory',status:'npcCompactHistoryStatus',choice:'npcCompactHistoryChoice'},
                 hint:'Adds recent scene summaries before the recent conversation, only in Compact Chat. Other chat modes are unchanged.',
                 inheritHint:'Inherits from its profile, NPC defaults, then Global; On by default.',follows:'its profile, then NPC defaults, then Global',

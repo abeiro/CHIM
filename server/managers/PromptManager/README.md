@@ -79,7 +79,7 @@ lines are written:
   `<conversation_history>` without Markdown); no assistant messages. Its time
   headers are one level deeper (`### <date>`, `#### <time>`).
 
-In Compact Chat, **Short-Term Memory in Compact Chat**
+In Compact Chat, **Short-Term Memory (Compact)**
 (`memory.compact_scene_history`, on by default) adds up to
 `memory.compact_scene_history.limit` (default 10, 1 to 50) stored scene
 episodes before the recent conversation. The answering NPC inherits the
@@ -350,7 +350,7 @@ three settings empty, the default, the prompt is unchanged.
   and the Recollections worker are unchanged. An explicit
   `memory.middle_term.enabled` false for that NPC does the same. A missing
   setting leaves the summary in. Without that digest, Compact Chat
-  scene episodes before it may be shown when Short-Term Memory in Compact Chat
+  scene episodes before it may be shown when Short-Term Memory (Compact)
   is on for that NPC, still skipping any already in the history or in recall.
   `nearby_items.item_descriptions`
   leaves the crosshair and admitted loose-item labels in dialogue without

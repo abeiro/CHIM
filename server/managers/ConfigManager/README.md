@@ -406,7 +406,7 @@ as plain text. Standard writes one message per history line, with the
 answering NPC's own replies as assistant messages holding the JSON answer it
 gave. See [PromptManager](../PromptManager/README.md#history).
 
-**Short-term memory in compact chat** (`memory.compact_scene_history`,
+**Short-Term Memory (Compact)** (`memory.compact_scene_history`,
 boolean, every scope, default `true`) adds recent scene summaries before the
 Compact history. **`memory.compact_scene_history.limit`** (integer 1 to 50,
 every scope, default `10`) caps how many; 10 was the fixed cap before the
