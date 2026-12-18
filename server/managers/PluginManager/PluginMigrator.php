@@ -101,7 +101,8 @@ final class PluginMigrator
                     new DateTimeImmutable('now', new DateTimeZone('UTC')),
                     PluginSchemas::schemaOf($pluginId),
                     PluginSchemas::role(),
-                    PluginSchemas::MIGRATION_TIMEOUT_MS
+                    PluginSchemas::MIGRATION_TIMEOUT_MS,
+                    PluginSchemas::MIGRATION_LOCK_TIMEOUT_MS
                 );
             } catch (Throwable $exception) {
                 throw new RuntimeException("Migration {$name} of '{$pluginId}' failed: " . $exception->getMessage(), 0, $exception);
@@ -152,7 +153,8 @@ final class PluginMigrator
             $sql,
             PluginSchemas::schemaOf($pluginId),
             PluginSchemas::role(),
-            PluginSchemas::MIGRATION_TIMEOUT_MS
+            PluginSchemas::MIGRATION_TIMEOUT_MS,
+            PluginSchemas::MIGRATION_LOCK_TIMEOUT_MS
         );
     }
 
