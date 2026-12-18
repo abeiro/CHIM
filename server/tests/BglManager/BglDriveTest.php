@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\BglManager;
 
+use Chim\Core\Entities\System\BglDiary;
 use Chim\Core\Entities\System\BglHistory;
 use Chim\Core\Entities\System\BglLetter;
 use Chim\Core\Entities\System\BglMerchant;
@@ -205,6 +206,18 @@ final class BglDriveTest extends TestCase
         self::assertStringNotContainsString('- Bleak Falls Barrow', $completion->promptText(0));
         $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
         self::assertSame(['travel', 'executed', self::ESTATE], [$row['action'], $row['status'], $row['args']['location_id']]);
+    }
+
+    /**
+     * A long playthrough passes 2^31 units of game time; its diary entries are still stored.
+     */
+    public function testDiaryOfALongPlaythroughIsStored(): void
+    {
+        $gamets = 2152827148;
+        BglDiary::insert(['playthrough_id' => self::PLAYTHROUGH, 'character_id' => $this->npcs['Lydia'], 'gamets' => $gamets,
+            'run_id' => null, 'location_id' => null, 'text' => 'Still here.']);
+
+        self::assertSame($gamets, (int) $this->database->connection->fetchOne('SELECT gamets FROM core_npc_diary'));
     }
 
     /** Automatic movement must use the guarded mode and release only automatic slots when disabled. */
