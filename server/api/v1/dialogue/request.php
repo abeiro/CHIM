@@ -9957,7 +9957,8 @@ function buildPromptMessages(
     // anything else a filter writes into the action list is put back afterwards.
     $contextPayload = null;
     $builtinActions = is_array($context->sections['actions'] ?? null) ? array_values($context->sections['actions']) : [];
-    // An active reading offers its controls even when MiniMe classifies the turn as ordinary talk.
+    // A paused reading offers its controls even when MiniMe classifies the turn as ordinary talk. Only this path
+    // offers resume_reading and stop_reading (ActionsManager::PAUSED_READING_CONTROLS): without a reading they do nothing.
     if ($bookContext !== null && $observation === null && $npcId !== null && $speaker->rid === RuntimeId::PLAYER) {
         $byName = array_column($builtinActions, null, 'name');
         $builtinActions = array_values(array_column(ActionsManager::definitions(), null, 'name') + $byName);

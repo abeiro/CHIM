@@ -144,7 +144,8 @@ final class ActionRegistry
      *
      * $gates is keyed by each definition's gate key (its family unless it names another), plus "seat" and
      * "sleep" for the companion orders that need them. A missing key is false. Opt-in families stay off here:
-     * TurnActionSet appends them after these rows when their own gate is true. The book controls need no gate.
+     * TurnActionSet appends them after these rows when their own gate is true. read_book needs no gate; the
+     * paused-reading controls are left off here and added by the dialogue route only while a reading is paused.
      *
      * @param array<string, bool> $gates
      * @param list<array<string, mixed>>|null $bookRows Book controls from the turn's ActionsManager. Null uses the built-in ones.
@@ -159,7 +160,7 @@ final class ActionRegistry
         $rows = [];
         if ($bookRows === null) {
             foreach (self::declarations() as $declaration) {
-                if ($declaration->family === 'books') {
+                if ($declaration->family === 'books' && !in_array($declaration->name, ActionsManager::PAUSED_READING_CONTROLS, true)) {
                     $rows[] = $declaration->promptRow;
                 }
             }

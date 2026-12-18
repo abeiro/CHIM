@@ -139,7 +139,7 @@ final class NarratorActions
         return [
             [
                 'name' => self::SPAWN_ITEM,
-                'summary' => 'Give the player a few common items (potions, arrows, lockpicks, soul gems, food) from a fixed list.',
+                'summary' => 'Give the player common items (potions, arrows, lockpicks, food) from a list.',
                 'description' => 'On a private narrator reply only: the narrator gives the player a small count of one common item'
                     . ' from a fixed list of vanilla items, after the player confirms it in the game.',
             ],

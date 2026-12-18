@@ -5,8 +5,9 @@ come from `ActionRegistry` through `TurnActionSet`, each only when the game offe
 the line. The model writes one name in the reply's `action` field, and `ActionResolver` then picks
 the complete action (see [Two-step actions](#two-step-actions)).
 
-- `ActionsManager::actionsFor()` returns only the book controls (`read_book`, `resume_reading`,
-  `stop_reading`), which are handled by `BookManager\CompanionReading` on the server.
+- `ActionsManager::actionsFor()` returns only the book controls, which are handled by
+  `BookManager\CompanionReading` on the server: `read_book` on every line, and `resume_reading` and
+  `stop_reading` only while this NPC has a paused reading (the dialogue route adds them back then).
 - Companion orders (`follow_player`, `wait_here`, `end_order`, `take_seat` when the game
   offers it, and `go_to_sleep` when the game negotiates it) are not part of
   `actionsFor()`: `ContextManager` appends `CompanionOrders::actions()` only when the game
@@ -38,6 +39,9 @@ request filter. A definition holds:
 - `receipt` and `receiptField`: `flag`, `companion_order`, `never`, or a callable on `ActionReceiptShapes`
   or the owner class that takes the published fields and the wire name.
 - `confirmation`, `cooldown`, `metadata`, `capability`: shown in the catalog and `/health`.
+
+Each built-in row's `summary` is one clause of at most `ActionDefinitions::SUMMARY_MAX` (80) characters, because the
+chat model reads it on every line that offers the action. `assertValid()` refuses a longer one.
 
 Generated from it: `ActionRegistry` declarations and rows (`ActionRegistry::rows()` and
 `TurnActionSet::offeredRows()` take an offer map; the positional `builtinRows()` signatures remain as
@@ -457,6 +461,8 @@ version. The format is documented for modders in `client/docs/plugins/actions.md
   stored value the plugin's new version no longer accepts falls back to the default.
 - **Offering.** `ContentActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
   and `item`, before the rules are checked.
+- **Summary length.** A content action's summary may still be up to 240 characters (`ActionMetadata::SUMMARY_MAX`), but
+  it is written on every line that offers the action. Keep it to one clause of about 80 characters, as the built-ins do.
 - **Running.** When the NPC chooses one, `ContentActions::run()` calls `GameBridge::runAction()` with
   `confirmation: ask` when it asks first. The game calls `<script>.OnChimAction` with akTarget set to the
   loaded actor near the player named by `target` (or None) and `args_json` holding `target`, `item` and the effective `settings`; a call over the game's 4 KiB `args_json` limit is not
