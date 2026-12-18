@@ -2,7 +2,7 @@
   "id": "omens",
   "name": "Test omens",
   "version": "1.0.0",
-  "api": "^2.0",
+  "api": "^1.0",
   "entry": "ExtFixtures\\Omens\\OmensPlugin",
   "autoload": {
     "psr-4": {

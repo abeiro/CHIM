@@ -90,7 +90,7 @@ The methods notify-server lets through are listed in `RPC_METHODS` in
 `managers/PluginManager/GameBridge.php` sends what plugins push to the
 game: `plugin.notify`, `plugin.comment`, `plugin.turn`, `plugin.action`, `plugin.mod_event`,
 `plugin.override`, `plugin.say`, `plugin.interrupt`, `plugin.letter` (API 1.12), `plugin.director`
-(API 1.13) and `plugin.core_event` (API 2.1, core happenings for plugins that list them in
+(API 1.13) and `plugin.core_event` (core happenings for plugins that list them in
 `game_events`), with a 2-second limit. Every call carries
 `playthrough_id`, `session_id`, `plugin_id` and `request_id`; the game
 drops a push for a load it no longer plays and answers `{"accepted": true}`

@@ -65,7 +65,7 @@ final class ContentActionFile
      * Each action holds id (the wire name), label, summary, description, return_message, category, available_to,
      * script, params (argument => instruction), confirmation (none or ask), rules, enabled, settings (name =>
      * the editable field ActionMetadata shows and checks), replaces (built-in wire names it hides while offered) and
-     * on_rechat (API 2.1: also offered on Rechat follow-ups; false by default).
+     * on_rechat (also offered on Rechat follow-ups; false by default).
      *
      * @param list<string> $problems
      * @return list<array<string, mixed>>

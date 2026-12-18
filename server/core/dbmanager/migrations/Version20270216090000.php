@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Lets core_plugin_request take the push kind 'core_event' (plugin API 2.1).
+ * Lets core_plugin_request take the push kind 'core_event'.
  *
  * chim announces its own happenings (memories, diary entries, relationship changes, NPC plans) to the game for the
  * plugins that list them in "game_events", one plugin.core_event push each, stored like every other push so they
@@ -22,7 +22,7 @@ final class Version20270216090000 extends AbstractMigration
      */
     public function getDescription(): string
     {
-        return "Allow core_plugin_request kind 'core_event' (plugin API 2.1)";
+        return "Allow core_plugin_request kind 'core_event'";
     }
 
     /**

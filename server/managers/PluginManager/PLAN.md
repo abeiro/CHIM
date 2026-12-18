@@ -6,8 +6,8 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
 1. Server add-ons are called **plugins**; "plugin" stays for the Skyrim load order.
 2. Plugins may have their own tables and entities; every table name starts with `plugin_`.
 3. Plugins may add HTTP routes (under `/api/v1/plugin/<id>/`) and change existing
-   ones through the `api.request` and `api.response` filters. (Plugin API 2.0
-   removed both filters; plugins keep their own routes.)
+   ones through the `api.request` and `api.response` filters. (The released
+   plugin API has neither filter; plugins keep their own routes.)
 4. Plugins run in-process with full trust, as the old `ext/` plugins did.
 5. Only Time Awareness is ported from the old server for now.
 6. All plugin data on an NPC lives in one column: `plugin_extended_data`
@@ -21,7 +21,7 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
 2. **Dialogue and API hooks** — done: payload classes, every filter and
    `app.boot` connected, `api.request` / `api.response` around the router,
    `/api/v1/plugin/<id>/...` routes, context section providers, extra answer fields.
-   Plugin API 2.0 removed `app.boot`, `api.request` and `api.response`, and
+   The released plugin API has no `app.boot`, `api.request` or `api.response`, and
    replaced context section providers with `promptSection()`.
 3. **Deferred events, workers and actions** — done: `core_plugin_events` and
    the `plugin-events` worker (retries with backoff, given up after 5
@@ -36,7 +36,7 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    lists, enables, disables, upgrades and uninstalls) and the CLI, uninstall
    with or without data. Not yet: `per_profile` and `per_npc` setting values
    (the manifest accepts the flags; only the global value is used), and the
-   UI screens themselves. Plugin API 2.0 removed both flags.
+   UI screens themselves. The released plugin API has neither flag.
 5. **First port** — done: `plugins/time-awareness` (3.0.0), the port of the
    old `ext/time_awareness`, keeps the first and last talk with the player in
    each NPC's `plugins_data` entry (so it follows saves), records talks on

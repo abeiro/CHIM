@@ -104,7 +104,7 @@ folder that never installed gets a "Not installed" card. **Open** shows the plug
 |---|---|---|
 | `server_too_old` | incompatible | The server has no plugin sync |
 | `needs_newer_server_api` | incompatible | `api` is above the server's plugin API, or `php` does not match |
-| `built_for_older_plugin_api` | incompatible | `api` names plugin API 1 |
+| `built_for_older_plugin_api` | incompatible | `api` names an older major than the server's plugin API |
 | `missing_plugin` | incompatible | A plugin in `requires` is not enabled at a matching version |
 | `conflict` | incompatible | A plugin in `conflicts` is enabled |
 | `cannot_downgrade` | incompatible | A downgrade needs a `.down.sql` the newer copy lacks |

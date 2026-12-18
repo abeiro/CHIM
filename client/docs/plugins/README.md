@@ -1,12 +1,14 @@
 # CHIM 4 plugins
 
-Plugin API 2.0, game API 2 level 2. These docs are private for now.
+Plugin API 1.0, game API level 1. These docs are private for now.
 
 A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two halves:
 
-- **Server half (required):** a PHP folder in `Data/CHIM/Plugins/<id>/`. When Skyrim connects, CHIM
-  uploads it to the CHIM server (chim), which installs it, runs its database migrations and turns it
-  on. It runs inside chim, so it can change prompts, make NPCs speak, add actions and keep data.
+- **Server half (required):** a folder in `Data/CHIM/Plugins/<id>/` with `plugin.json` plus PHP
+  and/or content files under `assets/`. A content-only plugin needs no PHP. When Skyrim connects, CHIM
+  uploads the folder to the CHIM server (chim), which installs it, runs its database migrations and
+  turns it on. It runs inside chim, so it can change prompts, make NPCs speak, add actions and keep
+  data.
 - **Game half (optional):** an ESP, Papyrus scripts or an SKSE DLL that call `CHIM_API`, the game API
   in `chim.dll`.
 
@@ -28,6 +30,21 @@ A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two h
 
 A finished example is [examples/shrine-blessings](examples/shrine-blessings/README.md): both halves,
 a prompt section, an event, a turn the game asks for, an action run in game and a page.
+[examples/riverwood-hearth](examples/riverwood-hearth/README.md) is a content-only plugin with no PHP.
+
+## Which piece do I need?
+
+| You want | Use | Doc |
+|---|---|---|
+| Lore, NPC biographies or world rules | `content.lore`, `content.bios`, `content.world_rules` | [layout.md](layout.md#content) |
+| Prompt text | `content.prompt_fragments` | [layout.md](layout.md#prompt-fragments) |
+| NPC actions | `content.actions` plus your Papyrus script | [actions.md](actions.md) |
+| A model's answer for your game script | `content.asks` plus `CHIM_API.Ask` | [layout.md](layout.md#content), [game-api.md](game-api.md#plugin-routes-and-asks) |
+| Private narrators | `content.narrators` | [layout.md](layout.md#content) |
+| Automations (NPC scripts and the triggers that start them) | `content.scripts`, `content.triggers` | [layout.md](layout.md#content) |
+| Anything more: own data, routes, pages, workers, hooks | PHP (`entry` and `hooks`) | [server-api.md](server-api.md) |
+
+Content files need no PHP. Start with content, and add PHP only for what content cannot do.
 
 ## Version numbers
 
@@ -35,12 +52,13 @@ You need two numbers:
 
 | Number | What you write |
 |---|---|
-| Plugin API | `"api": "^2.0"` in `plugin.json`. A server whose plugin API is outside the range does not load the plugin. |
-| Game API level | Check `CHIM_API.GetApiLevel()` in Papyrus before you call a function added after level 0, or set `requires.game_api_level` in `plugin.json`. |
+| Plugin API | `"api": "^1.0"` in `plugin.json`. Keep the range the scaffold wrote. A server whose plugin API is outside the range does not load the plugin. |
+| Game API level | 1 now, with every function in [game-api.md](game-api.md). Set `requires.game_api_level` in `plugin.json`, or check `CHIM_API.GetApiLevel()`, only for a function a later level adds. |
 
 Your own `version` in `plugin.json` is your release number. Raise it for every release.
 
-`CHIM_API.GetApiVersion()` returns 2 for game API 2. It changes only when the game API breaks.
+`CHIM_API.GetApiVersion()` returns 2. Like the C++ struct name `ChimApiV2`, it is the interface
+number, not the API version; it changes only when the game API breaks.
 
 ## Quick start
 
@@ -58,8 +76,12 @@ wsl -d DwemerAI4Skyrim3
 
    This writes `/mnt/c/Mods/my-mod/CHIM/Plugins/my-mod/` with `plugin.json`, an entry class and a page.
 
-2. **Fill in `plugin.json`.** Set `name`, `description`, `version` and `homepage`. Keep
-   `"api": "^2.0"`. List in `hooks` every hook your code uses.
+2. **Fill in `plugin.json`.** Set `name`, `description`, `version` and `homepage`. Keep the `api`
+   range the scaffold wrote. List in `hooks` every hook your code uses.
+
+   A plugin that only ships content skips the PHP steps: copy
+   [examples/riverwood-hearth](examples/riverwood-hearth/README.md), change its files, link it
+   (step 4) and ship the folder in your mod's `CHIM/Plugins/` ([layout.md](layout.md#the-mod)).
 
 3. **Write the handler.** The entry class registers what the plugin does. This adds one line to
    every NPC prompt:
@@ -104,3 +126,19 @@ wsl -d DwemerAI4Skyrim3
   remove what a loaded save made untrue on `save.loaded`.
 - **Never ship `CHIM_API.pex`.** The CHIM 4 mod ships it. Compile against
   [CHIM_API.psc](CHIM_API.psc).
+
+## Words used here
+
+| Word | Meaning |
+|---|---|
+| CHIM | The Skyrim mod: `chim.dll`, its ESP, scripts and in-game windows. |
+| `chim.dll` | CHIM's SKSE plugin. It hosts `CHIM_API` and talks to the server. |
+| chim | The CHIM server, where server halves run. |
+| rid | An actor's in-game reference id. The server API uses chim character ids instead. |
+| gamets | The game time stamp chim stores with events and memories. |
+| Rechat | NPCs talking on among themselves after a line, without the player. |
+| Oghma | chim's lore library that NPCs draw knowledge from. |
+| Director Mode | Scenes among several NPCs that a Director model plans. |
+| BGL | Background Life: NPCs going about their day on their own. |
+| Prisma | CHIM's in-game windows, such as Allow and Cancel questions. |
+| Automation | A saved NPC script and the trigger that starts it. The assistant's tools say "NPC script" and "trigger". |

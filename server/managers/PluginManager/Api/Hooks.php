@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Names and kinds of every hook in plugin API 2.
+ * Names and kinds of every hook in the plugin API.
  *
  * A filter runs while the game waits and returns its value object, changed or
  * not. An event tells handlers that something happened while the game waits.
@@ -51,15 +51,15 @@ final class Hooks
     // A playthrough copy was stored or restored, and a playthrough was deleted.
     public const PLAYTHROUGH_COPIED = 'playthrough.copied';
     public const PLAYTHROUGH_DELETED = 'playthrough.deleted';
-    // Since plugin API 2.0: a turn the game asked an NPC to take for this plugin (CHIM_API.RequestTurn); only the
+    // A turn the game asked an NPC to take for this plugin (CHIM_API.RequestTurn); only the
     // plugin that owns the event type runs it, and it answers with speak() or skip().
     public const PLUGIN_TURN_REQUESTED = 'plugin.turn.requested';
-    // Since plugin API 2.0: how one of the plugin's turns ended, once per turn id; only the owner hears it.
+    // How one of the plugin's turns ended, once per turn id; only the owner hears it.
     public const PLUGIN_TURN_COMPLETED = 'plugin.turn.completed';
     // A dialogue line was really heard: the player's own line, or an NPC line the game reported as played
     // (also when interrupted part way). game.event.recorded fires earlier, when the line is stored before playback.
     public const DIALOGUE_LINE_SPOKEN = 'dialogue.line.spoken';
-    // API 2.1: core's own happenings. Memories stored, a diary entry written, a relationship change the game applied
+    // Core's own happenings. Memories stored, a diary entry written, a relationship change the game applied
     // and an NPC plan that ended (deferred); the speech transcript, the validated reply's plugin fields and the reply
     // voice (filters).
     public const MEMORY_RECORDED = 'memory.recorded';

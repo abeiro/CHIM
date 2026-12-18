@@ -6,7 +6,7 @@
   "authors": [{"name": "CHIM team"}],
   "license": "MIT",
 
-  "api": "^2.0",
+  "api": "^1.0",
 
   "entry": "TimeAwareness\\TimeAwarenessPlugin",
   "autoload": {"psr-4": {"TimeAwareness\\": "src/"}},

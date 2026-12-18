@@ -503,7 +503,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the enabled plugins that listed a core happening in "game_events" (API 2.1), in load order.
+     * Returns the enabled plugins that listed a core happening in "game_events", in load order.
      *
      * @return list<string>
      */
@@ -616,7 +616,7 @@ final class PluginHost
     }
 
     /**
-     * Runs one "content.asks" question of an enabled plugin for the game (API 2.1), or returns null when the plugin is not
+     * Runs one "content.asks" question of an enabled plugin for the game, or returns null when the plugin is not
      * enabled. Asks need no PHP, so the plugin is not registered for them; the answer is PluginAsks::answer()'s.
      *
      * @param array<string, mixed> $args

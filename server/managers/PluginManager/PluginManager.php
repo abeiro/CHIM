@@ -55,7 +55,7 @@ final class PluginManager implements PluginFailures
     public const SOURCE_BUNDLED = 'bundled';
     // An author's folder linked with "bin/plugins.php link" (API 1.8.2).
     public const SOURCE_DEV = 'dev';
-    // API 2.1: a plugin draft the assistant builds through /api/v1/plugins/drafts (PluginDrafts); it runs in place like a dev link.
+    // A plugin draft the assistant builds through /api/v1/plugins/drafts (PluginDrafts); it runs in place like a dev link.
     public const SOURCE_STUDIO = 'studio';
     // Sources that run straight from a folder outside the store's hashed copies; sync and scan leave them alone.
     public const LINKED_SOURCES = [self::SOURCE_DEV, self::SOURCE_STUDIO];
@@ -885,7 +885,7 @@ final class PluginManager implements PluginFailures
         $registry->writeTo($this->registryFile);
         PluginHost::registryRebuilt($registry);
         $this->syncLore($manifests);
-        // API 2.1: saved NPC scripts and triggers of "content.scripts" and "content.triggers" join, hide or come back.
+        // Saved NPC scripts and triggers of "content.scripts" and "content.triggers" join, hide or come back.
         PluginScripts::sync($registry->npcScripts());
     }
 

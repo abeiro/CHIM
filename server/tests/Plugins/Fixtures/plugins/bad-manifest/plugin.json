@@ -1,7 +1,7 @@
 {
   "id": "Bad_Name",
   "version": "one",
-  "api": "^2.0",
+  "api": "^1.0",
   "entry": "NoNamespace",
   "autoload": {
     "psr-4": {

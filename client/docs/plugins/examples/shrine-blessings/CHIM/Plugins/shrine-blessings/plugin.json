@@ -2,12 +2,12 @@
   "$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
   "id": "shrine-blessings",
   "name": "Shrine Blessings for CHIM",
-  "version": "2.0.0",
+  "version": "1.0.0",
   "description": "NPCs notice when the player prays at a shrine, remember recent blessings and may grant one themselves.",
   "authors": [{"name": "Example Author"}],
   "license": "MIT",
 
-  "api": "^2.0",
+  "api": "^1.0",
 
   "requires": {
     "game_files": ["ShrineBlessings.esp"]

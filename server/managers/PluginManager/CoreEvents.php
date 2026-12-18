@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Tells plugins and game mods about core's own happenings (API 2.1): memories stored, diary entries written,
+ * Tells plugins and game mods about core's own happenings: memories stored, diary entries written,
  * relationship changes the game applied and NPC plans that ended.
  *
  * Each happening is one deferred hook for the plugins that declared it, and, when at least one enabled plugin

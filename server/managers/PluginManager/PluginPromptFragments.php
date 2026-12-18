@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Prompt text a plugin ships without PHP: its manifest's "content.prompt_fragments" file (API 2.1).
+ * Prompt text a plugin ships without PHP: its manifest's "content.prompt_fragments" file.
  *
  * The file is {"fragments": [{"id", "anchor", "file", "when"}, ...]}. Each fragment is a Markdown file under assets/
  * that a dialogue prompt shows as its own section, placed after the core section "anchor" names (one of the anchors

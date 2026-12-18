@@ -183,7 +183,7 @@ final class DeferredEventsTest extends TestCase
             'id' => 'bad-names',
             'name' => 'Bad names',
             'version' => '1.0.0',
-            'api' => '^2.0',
+            'api' => '^1.0',
             'entry' => 'X\\Y',
             'autoload' => ['psr-4' => ['X\\' => 'src/']],
             'workers' => ['Tidy Up' => []],

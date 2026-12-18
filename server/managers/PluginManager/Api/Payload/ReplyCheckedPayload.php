@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Filtered by dialogue.reply.checked (API 2.1): the NPC model's validated reply, before core acts on it.
+ * Filtered by dialogue.reply.checked: the NPC model's validated reply, before core acts on it.
  *
  * $reply holds every answer field (character, listener, emotion, message, action, ...) and is read-only: lines may
  * already be streaming to the game. A filter may change only the extra fields plugins asked for in

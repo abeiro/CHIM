@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Lets NPC script triggers fire on any context event type and on core happenings (plugin API 2.1).
+ * Lets NPC script triggers fire on any context event type and on core happenings.
  *
  * The event check of core_npc_script_trigger gains event, memory, diary, relationship and script_finished.
  * core_npc_trigger_happening is the small queue CoreEvents writes a happening to while a trigger of its kind is

@@ -168,11 +168,11 @@ final class PostgresTestSchema
         'Version20261217090000' => [],
         // Adds core_npc_actor.is_essential (API 1.15), already mapped; no new table.
         'Version20261218090000' => [],
-        // Plugin API 2: drops core_plugins.npc_settings and the queued events of removed hooks; no new table.
+        // Drops core_plugins.npc_settings and the queued events of removed hooks; no new table.
         'Version20261221090000' => [],
-        // Plugin API 2: narrows the plugin push kind check, without 'comment'; no new table.
+        // Narrows the plugin push kind check, without 'comment'; no new table.
         'Version20261221100000' => [],
-        // Plugin API 2: renames the extension tables, columns and values to plugin; no new table.
+        // Renames the extension tables, columns and values to plugin; no new table.
         'Version20261222090000' => [],
         'Version20261224090000' => ['core_scene_note'],
         // Chat modes with their checks and guard trigger, seeded Standard and Powerful.
@@ -218,7 +218,7 @@ final class PostgresTestSchema
         'Version20270203090000' => ['core_npc_script_def', 'core_npc_script_trigger'],
         // Adds the plugin owner and plugin-hidden marker to offline narrator rows; no new table.
         'Version20270210120000' => [],
-        // Widens the plugin push kind check to core_event (plugin API 2.1); no new table.
+        // Widens the plugin push kind check to core_event; no new table.
         'Version20270216090000' => [],
         // Adds the plugin owner to saved NPC scripts and their triggers; no new table.
         'Version20270216150000' => [],

@@ -11,4 +11,4 @@ themselves.
 - Shows a Blessings page from `web/index.php`, with its settings form, and answers
   `GET /api/v1/plugin/shrine-blessings/blessings`.
 
-Needs `ShrineBlessings.esp` and CHIM 4 with plugin API 2.0 or newer.
+Needs `ShrineBlessings.esp` and CHIM 4 with plugin API 1.0 or newer.
