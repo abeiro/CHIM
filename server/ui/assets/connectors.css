@@ -174,6 +174,7 @@
    and the keyboard-highlighted option shares the hover colour. */
 .connectors-llm .orm-dropdown { position: fixed; z-index: 9999; box-sizing: border-box; max-height: 360px; overflow: auto; overscroll-behavior: contain; background: #111; color: #e9efff; border: 1px solid rgba(138,155,182,.3); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .connectors-llm .orm-dropdown .orm-head { position: sticky; top: 0; padding: 8px 10px; font-weight: bold; background: #0c0f14; border-bottom: 1px solid rgba(138,155,182,.3); }
+.connectors-llm .orm-dropdown .orm-head-link { float: right; font-weight: normal; font-size: 12px; color: #ffb862; }
 .connectors-llm .orm-dropdown .orm-note { margin: 0; padding: 6px 10px; border-radius: 0; font-size: 12px; color: #97a6ba; border-bottom: 1px dashed rgba(138,155,182,.25); background: #0c0f14; }
 .connectors-llm .orm-item { padding: 8px 10px; cursor: pointer; border-bottom: 1px solid rgba(138,155,182,.15); overflow-wrap: anywhere; }
 .connectors-llm .orm-item:last-child { border-bottom: none; }
