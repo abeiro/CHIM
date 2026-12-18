@@ -2,7 +2,7 @@
 
 /**
  * core()->memories(): adds long-term memories for an NPC, stored like the memories core copies from its own sources,
- * (API 1.14) lists the memories an NPC can recall, and removes a memory the plugin added.
+ * lists the memories an NPC can recall, and removes a memory the plugin added.
  */
 declare(strict_types=1);
 
@@ -18,7 +18,7 @@ final class MemoryWriter
     // core_memory.source_type of memories a plugin added; source_key starts with the plugin id.
     public const SOURCE_TYPE = 'plugin';
     private const MAX_TEXT_LENGTH = 2000;
-    // API 1.14: the options list() takes, and the largest page it reads.
+    // The options list() takes, and the largest page it reads.
     private const LIST_OPTIONS = ['limit', 'offset', 'fromGamets', 'toGamets', 'onlyMine', 'withEmbedding'];
     private const MAX_LIST = 200;
 
@@ -32,7 +32,7 @@ final class MemoryWriter
      *
      * $gamets is the game time the memory is about; null uses the playthrough's newest game time. It is not stored
      * when no playthrough is active or no NPC has this id. Memory embedding and recall then work as for core's own,
-     * except that the memory is only recalled while this plugin is enabled (API 1.8.1). Disabling or removing it
+     * except that the memory is only recalled while this plugin is enabled. Disabling or removing it
      * keeps the memory, and enabling it again brings it back.
      *
      * @throws InvalidArgumentException When the text is empty or longer than 2000 characters, or $gamets is negative.
@@ -85,7 +85,7 @@ final class MemoryWriter
     }
 
     /**
-     * Lists the memories the NPC can recall now in the active playthrough, newest first (API 1.14).
+     * Lists the memories the NPC can recall now in the active playthrough, newest first.
      *
      * These are the memories dialogue recall chooses from: core's own, and those a plugin added while that
      * plugin is enabled. Nothing after the playthrough's newest game time is listed. $options:

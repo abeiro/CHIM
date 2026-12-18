@@ -195,7 +195,7 @@ final class ServerBuild
     // This server installs plugins from the game mod: POST plugins/sync, the uploads and the install (sync protocol 1).
     public const PLUGIN_SYNC = true;
 
-    // Plugin API 1.6: the plugin.* pushes on /rpc, dialogue.plugin_turn, the narrator "plugin" trigger,
+    // The plugin.* pushes on /rpc, dialogue.plugin_turn, the narrator "plugin" trigger,
     // POST plugins/action-result and plugins/override, and plugins.status pushes on the game socket.
     public const PLUGIN_GAME = true;
 

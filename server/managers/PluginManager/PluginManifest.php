@@ -77,7 +77,7 @@ final class PluginManifest
     }
 
     /**
-     * Returns the names of the settings declared with the type "secret" (API 1.14), which never leave the server.
+     * Returns the names of the settings declared with the type "secret", which never leave the server.
      *
      * @return list<string>
      */

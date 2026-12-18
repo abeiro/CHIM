@@ -41,7 +41,7 @@ if (
     // Every known plugin, from the compiled registry, so health still opens no database.
     $knownPlugins = PluginRegistry::load(PluginManager::createDefault()->registryFile())->known();
     $health = ['status' => 'ok'] + ServerBuild::healthFields() + ['plugins' => (object) $knownPlugins]
-        // The plugin API the game half can rely on (API 1.6 adds the game pushes).
+        // The plugin API the game half can rely on.
         + ['plugin_api' => ['version' => PluginApi::VERSION, 'capabilities' => PluginApi::CAPABILITIES]];
     DiagnosticEvents::startup(DiagnosticEvents::ROLE_HTTP);
     echo json_encode($health, JSON_THROW_ON_ERROR);

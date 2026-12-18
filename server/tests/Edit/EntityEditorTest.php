@@ -1202,6 +1202,7 @@ final class EntityEditorTest extends TestCase
         $this->chatMode('standard', 'Standard', $global['id']);
         $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
         $em = Database::getEntityManager();
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => $profile['id']], new \DateTimeImmutable()));
         $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
             ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new \DateTimeImmutable()
         ));
@@ -1237,15 +1238,19 @@ final class EntityEditorTest extends TestCase
     {
         $standard = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'standard']);
         $fast = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'fast']);
-        // Before the migration, with the fallback profile row missing: no profile, but its configured ID is still reported.
+        // Before the migration, with the fallback profile row missing (a fresh install): no profile and no fallback ID.
         $missing = $this->editor->llmRouting();
         self::assertNull($missing['profile']);
-        self::assertSame(ConfigManager::defaultProfileId(), $missing['legacy_fallback_profile_id']);
+        self::assertNull($missing['legacy_fallback_profile_id']);
+        self::assertNull(ConfigManager::settingsFallbackProfileId());
         $profile = $this->editor->create('profile', ['label' => 'Default fixture']);
         $standardMode = $this->chatMode('standard', 'Standard', $standard['id']);
         $fastMode = $this->chatMode('quick', 'Quick', $fast['id']);
         $this->chatMode('deep', 'Deep', null);
-        self::assertSame(ConfigManager::defaultProfileId(), $profile['id']);
+        // The legacy fallback profile, as its migration records it.
+        $em = Database::getEntityManager();
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => $profile['id']], new \DateTimeImmutable()));
+        $em->flush();
         $npc = $this->editor->create('npc', ['canonical_name' => 'Unassigned']);
         self::assertNull($npc['profile_id']);
         $read = fn (): array => [$this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors'], $this->editor->globalConnectors()];
@@ -1254,13 +1259,14 @@ final class EntityEditorTest extends TestCase
         $ids = static fn (array $summaries): array => array_map(static fn (array $s): array => [$s['connector_id'] ?? null, $s['effective_mode'] ?? null], $summaries);
         $before = [$ids($connectors), $ids($global)];
         self::assertSame($profile['id'], $this->editor->llmRouting()['legacy_fallback_profile_id']);
+        // Before the migration the legacy fallback profile cannot be deleted.
+        $this->assertEditError(409, fn () => $this->editor->delete('profile', [(string) $profile['id']]));
 
-        $em = Database::getEntityManager();
         $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::SETTINGS_MIGRATION_KEY,
             ['version' => SettingsMigration::VERSION], new \DateTimeImmutable()));
         $em->flush();
         self::assertNull(ConfigManager::settingsFallbackProfileId());
-        // Summaries no longer call the old default profile the default; it stays protected from deletion.
+        // Summaries no longer call the old default profile the default.
         self::assertNull($this->editor->readSettings('profile', [(string) $profile['id']])['default_profile_id']);
         self::assertNull($this->editor->llmRouting()['profile']);
         self::assertNull($this->editor->llmRouting()['legacy_fallback_profile_id']);
@@ -1294,6 +1300,9 @@ final class EntityEditorTest extends TestCase
         self::assertSame([$fast['id'], 'global'], [$preview['quick']['connector_id'], $preview['quick']['source']]);
         // The Global connector settings are ordinary editable settings.
         self::assertContains(ConfigManager::NPC_TTS_CONNECTOR_ID, array_column($config->definitions(), 'key'));
+
+        // Once migrated the old default profile is an ordinary profile and can be deleted.
+        $this->editor->delete('profile', [(string) $profile['id']]);
 
         self::assertNotContains(ConfigManager::SETTINGS_MIGRATION_KEY, array_column($config->definitions(), 'key'));
         $this->expectException(\InvalidArgumentException::class);

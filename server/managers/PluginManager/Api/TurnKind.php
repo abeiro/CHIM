@@ -32,9 +32,9 @@ final class TurnKind
     public const NARRATOR = 'narrator';
     // A Director instruction or a Director scene.
     public const DIRECTOR = 'director';
-    // A combat bark: one short shout during a fight (API 1.6).
+    // A combat bark: one short shout during a fight.
     public const BARK = 'bark';
-    // An NPC greeting the player as they pass (API 1.6).
+    // An NPC greeting the player as they pass.
     public const GREETING = 'greeting';
 
     public const ALL = [

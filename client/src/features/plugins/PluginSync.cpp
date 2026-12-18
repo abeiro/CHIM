@@ -414,7 +414,7 @@ namespace chim {
         if (body.contains("settings") && body["settings"].is_object()) {
             mergeSettings(body["settings"]);
         }
-        // Servers before plugin API 1.8 send no removed list; what was sent stays remembered then.
+        // An older server sends no removed list; what was sent stays remembered then.
         if (body.contains("removed") && body["removed"].is_array()) {
             noteRemoved(body["removed"]);
         }

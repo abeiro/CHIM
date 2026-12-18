@@ -46,7 +46,7 @@ class Npc extends AbstractNpc
      * is the author's Custom text, read from core_npc_custom as stored now.
      * Background Life goals are not included; BglLifeWorker reads that column itself.
      * Fields the profile leaves empty take the text an enabled plugin ships for the NPC's base record
-     * (plugin API 1.8.1, PluginBioPack); that text is never stored in the profile.
+     * (PluginBioPack); that text is never stored in the profile.
      * home is the place named in the Background Life setting bgl.home; without one the key is absent.
      *
      * @return array<string, string|null>

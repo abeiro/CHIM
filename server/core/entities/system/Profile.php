@@ -26,6 +26,12 @@ class Profile extends AbstractProfile
         return $profile === null || $profile->getSettingsRole() !== null ? null : self::copyOf($profile);
     }
 
+    /** Says whether an ordinary, assignable profile with this ID is stored. */
+    public static function exists(int $id): bool
+    {
+        return ProfileDAO::ordinaryExists($id);
+    }
+
     /**
      * Finds the server-owned NPC defaults profile (role ConfigManager::NPC_DEFAULTS_ROLE), or null before its migration.
      */
@@ -59,7 +65,7 @@ class Profile extends AbstractProfile
      * Returns the TTS connector that voices an NPC of the given profile, or null when no profile chooses one.
      *
      * The NPC's own profile decides first. An NPC without a profile, or whose
-     * profile chooses no connector, uses the default profile's connector.
+     * profile chooses no connector, uses the legacy fallback profile's connector.
      */
     public static function findTtsConnectorId(?int $profileId, int $defaultProfileId): ?int
     {
@@ -89,7 +95,7 @@ class Profile extends AbstractProfile
      * Returns the backup dialogue connector of an NPC's own profile, or null when that profile has none.
      *
      * The profile is the one assigned to the NPC, or, until the settings
-     * migration is applied, the default profile for an NPC without one, as for
+     * migration is applied, the legacy fallback profile for an NPC without one, as for
      * the NPC's settings. It is read on its own, whichever profile or Global
      * setting chose the NPC's conversation connector, and never falls back to
      * another profile's backup or to an implicit connector.
@@ -115,7 +121,7 @@ class Profile extends AbstractProfile
         return $this->ittConnectorId;
     }
 
-    /** Uses the NPC profile first, then the default profile. An empty pair disables vision. */
+    /** Uses the NPC profile first, then the legacy fallback profile. An empty pair disables vision. */
     public static function findIttConnectorId(?int $profileId, int $defaultProfileId): ?int
     {
         $connectorId = $profileId === null ? null : self::findById($profileId)?->getIttConnectorId();

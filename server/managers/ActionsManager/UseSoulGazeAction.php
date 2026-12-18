@@ -138,7 +138,7 @@ final class UseSoulGazeAction
         if ($npc === null) {
             return null;
         }
-        $chosen = NpcVision::connectorFor($npc->getProfileId(), ConfigManager::defaultProfileId());
+        $chosen = NpcVision::connectorFor($npc->getProfileId());
 
         return is_int($chosen['connector_id'] ?? null) ? $chosen['connector_id'] : null;
     }

@@ -139,7 +139,7 @@ final class VoicePreview
      *
      * @param string|null $directory Where preview audio is written briefly; cache/tts-preview by default.
      * @param string|null $lockFile Held while a preview is generated; cache/tts-preview.lock by default.
-     * @param int|null $defaultProfileId The default profile; read from the application settings when null.
+     * @param int|null $defaultProfileId The legacy fallback profile; the recorded one when null.
      * @param array{float, float, float} $timeouts Connect, read and total seconds of the provider call.
      * @param string $ffmpeg The ffmpeg program the voice filter runs.
      */

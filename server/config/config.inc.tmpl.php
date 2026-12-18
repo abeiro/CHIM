@@ -34,8 +34,6 @@ return [
     'database_backup_keep_safety' => 5,
     // The root helper that restores backups (bin/chim-dbadmin installed with examples/services/chim-dbadmin.sudoers).
     'database_admin_helper' => '/usr/local/libexec/chim-dbadmin',
-    // Profile whose LLM and TTS connectors answer dialogue requests.
-    'default_profile_id' => 1,
     // The name of the player's character. The server stores it in place of "Player".
     // It is set by hand for now; in the future the DLL will send it and this setting will go away.
     'player_name' => '',

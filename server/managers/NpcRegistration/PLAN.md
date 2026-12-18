@@ -66,7 +66,7 @@ The endpoint:
    `plugin` and `name` must be non-empty; `base_rid` is optional but must be a
    valid FormID when sent; `race`, `gender`, and `class` are optional
    strings; every string has a length limit and no control characters.
-   `is_essential` is an optional boolean (plugin API 1.15): whether the
+   `is_essential` is an optional boolean: whether the
    game marks the actor essential now. Unlike the descriptive fields, each
    request that sends it replaces the stored `core_npc_actor.is_essential`.
 2. Responds `202 {"type":"npc.add.accepted","status":"accepted"}` and closes

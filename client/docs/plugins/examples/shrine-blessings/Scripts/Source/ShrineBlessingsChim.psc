@@ -30,7 +30,7 @@ EndEvent
 Event OnMagicEffectApply(ObjectReference akCaster, MagicEffect akEffect)
     Int index = BlessingEffects.Find(akEffect)
     ; The SKSE check comes first, so CHIM_API is never called when CHIM 4 is missing.
-    If index < 0 || SKSE.GetPluginVersion("CHIM") <= 0 || CHIM_API.GetApiVersion() < 2
+    If index < 0 || SKSE.GetPluginVersion("CHIM") <= 0 || CHIM_API.GetApiVersion() < 1
         Return
     EndIf
     String deity = DeityNames[index]

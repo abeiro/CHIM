@@ -14,7 +14,7 @@
  * - A run that produced something makes the workers listed after it due at
  *   once, because they work on what it produced (new memories are embedded,
  *   then summarized).
- * - A worker with an interval (a plugin's interval_seconds, API 1.8)
+ * - A worker with an interval (a plugin's interval_seconds)
  *   runs again that long after each run that left no work, instead of
  *   waiting longer each time.
  */

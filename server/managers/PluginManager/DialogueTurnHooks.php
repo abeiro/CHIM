@@ -9,7 +9,7 @@
  * dialogue.prompt.messages then sees the finished messages, and dialogue.reply.completed is queued
  * once the line is delivered. Every payload carries the turn's TurnKind. The player and Rechat turns
  * and a plugin comment fire the same hooks from their own code, with the full core sections.
- * The reply fields a filter forced (API 1.10) are kept for the caller: forcedReplyFields().
+ * The reply fields a filter forced are kept for the caller: forcedReplyFields().
  */
 declare(strict_types=1);
 

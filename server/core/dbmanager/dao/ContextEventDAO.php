@@ -330,6 +330,31 @@ final class ContextEventDAO
     }
 
     /**
+     * Tells whether an NPC is in the player's party as the newest game event recorded in the last $maxAgeSeconds saw it.
+     *
+     * The party is stored only on events, so it is as fresh as the newest one. The event types are the ones the plugin
+     * API's party() reads (only the game's own events carry the party it saw). An event older than $maxAgeSeconds of
+     * real time does not count, so a party seen before the game was closed stops applying after that long.
+     *
+     * @param list<string> $eventTypes
+     */
+    public static function latestPartyHas(string $playthroughId, int $characterId, array $eventTypes, int $maxAgeSeconds, string $playerRid): bool
+    {
+        return (bool) self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT EXISTS (SELECT 1 FROM (SELECT e.party FROM core_context_event e '
+            . 'WHERE e.playthrough_id = :playthrough AND e.event_type IN (:types) '
+            . 'AND (e.dialogue_status IS NULL OR e.dialogue_status = :spoken) '
+            . 'AND e.recorded_at >= now() - make_interval(secs => CAST(:age AS integer)) '
+            . 'ORDER BY e.gamets DESC, e.gametm DESC, e.id DESC LIMIT 1) latest '
+            . "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(latest.party) = 'array' THEN latest.party ELSE '[]'::jsonb END) m "
+            . "WHERE m ->> 'character_id' = CAST(:character AS text) AND m ->> 'rid' IS DISTINCT FROM :player)",
+            ['playthrough' => $playthroughId, 'types' => $eventTypes, 'spoken' => self::SPOKEN, 'age' => $maxAgeSeconds,
+                'character' => $characterId, 'player' => $playerRid],
+            ['types' => ArrayParameterType::STRING]
+        );
+    }
+
+    /**
      * Returns the newest events of a playthrough up to a game time that say a corpse was reanimated or that its
      * reanimation ended, newest first.
      *

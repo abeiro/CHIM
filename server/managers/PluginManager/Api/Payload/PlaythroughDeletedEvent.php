@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Sent with playthrough.deleted (deferred, API 1.8): the user deleted a save's playthrough and all its core data.
+ * Sent with playthrough.deleted (deferred): the user deleted a save's playthrough and all its core data.
  *
  * Remove the plugin's own rows of that playthrough. NPC data reads for it find nothing any more.
  */

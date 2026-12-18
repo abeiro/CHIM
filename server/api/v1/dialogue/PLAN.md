@@ -3647,7 +3647,7 @@ Answers:
 
 ## Plugin-requested scenes
 
-Plugin API 1.13 keeps the single-use moment_id for an explicit scene.
+The plugin API keeps the single-use moment_id for an explicit scene.
 The server matches the plugin source, load and cast in order before planning.
 Automatic requests from older clients receive 410. The server retains earlier
 rows and no longer advertises automatic scenes.

@@ -39,7 +39,7 @@ written.
 
 The author is always the player's character, named by `PlayerName` (the
 `player_name` setting, or "Player"). The only connector is
-`core_profiles.diary_connector_id` of the default profile
+`core_profiles.diary_connector_id` of the legacy fallback profile
 (`ConfigManager::defaultProfileId()`), and only when that profile is an
 ordinary one, never the NPC defaults. Without a Diary Connector on it, the
 global diary model is used: `diary.connector_id`, else the large background
@@ -92,7 +92,7 @@ Nothing else is read or sent. That excludes:
 - **Manual.** `player-diary/preview` returns every source and the destination
   (connector label and host only, never path, query or credentials). It
   also returns `source_fingerprint`: a SHA-256 of the source digest, the
-  default profile ID, the connector's full stored destination (ID, label,
+  legacy fallback profile ID, the connector's full stored destination (ID, label,
   driver, URL, model, provider preference, API badge ID) and the settings
   revision.
 
@@ -102,7 +102,7 @@ Nothing else is read or sent. That excludes:
   provider is built from the very connector object that was compared.
 - **Standing (automatic).** The settings read returns `consent_fingerprint`.
   This is a SHA-256 of the source policy version, its categories, its
-  "not sent" list, its limits, the playthrough ID, the default profile ID
+  "not sent" list, its limits, the playthrough ID, the legacy fallback profile ID
   and the full stored destination. To grant it, the page saves
   `standing_consent: true` with that fingerprint. A fingerprint that no
   longer matches gets `stale_consent`. Saving `standing_consent: false`

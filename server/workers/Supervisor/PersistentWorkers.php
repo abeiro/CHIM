@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Keeps the persistent plugin workers running for the worker supervisor (plugin API 1.14).
+ * Keeps the persistent plugin workers running for the worker supervisor.
  *
  * A persistent worker, such as a chat bot holding a connection open, runs as one long `bin/worker.php <name>
  * --persistent` process instead of the supervisor's bounded runs. When it exits for any reason it is started again

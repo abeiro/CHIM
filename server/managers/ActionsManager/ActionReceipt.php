@@ -191,7 +191,7 @@ final class ActionReceipt
             NpcTaskAction::commit($result['task']);
         }
         if ($recorded) {
-            // Plugins learn about the first stored receipt only, after it is committed (API 1.7.2).
+            // Plugins learn about the first stored receipt only, after it is committed.
             PluginHost::shared()->defer(Hooks::CORE_ACTION_COMPLETED, new CoreActionCompletedEvent(
                 $receipt['action_message_id'], $receipt['playthrough_id'], $receipt['character_id'], $receipt['action'],
                 $receipt['outcome'], $receipt['reason'], $result['result'] ?? [], $now->format(DATE_ATOM)

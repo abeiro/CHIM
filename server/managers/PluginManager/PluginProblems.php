@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Remembers the plugin problems Server Plugins must show and sync must not repeat (plugin API 1.9.2).
+ * Remembers the plugin problems Server Plugins must show and sync must not repeat.
  *
  * Two kinds, one record per plugin id, kept in <store>/.problems.json:
  * - "game": a problem the game found in the mod folder (bad manifest, too large, bad layout, a missing game

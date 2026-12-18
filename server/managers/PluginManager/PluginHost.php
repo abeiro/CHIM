@@ -53,13 +53,13 @@ final class PluginHost
     /** @var array<string, array<string, callable>> Plugin id => "METHOD pattern" => handler. */
     private array $routes = [];
 
-    /** @var array<string, PluginContext> Plugin id => the context it registered with, for its web pages (API 1.9). */
+    /** @var array<string, PluginContext> Plugin id => the context it registered with, for its web pages. */
     private array $contexts = [];
 
     /** @var array<string, array<string, WorkerInterface>> Plugin id => worker name => worker. */
     private array $workers = [];
 
-    /** @var array<string, array<string, object>> Plugin id => service name => the object it provides (API 1.8). */
+    /** @var array<string, array<string, object>> Plugin id => service name => the object it provides. */
     private array $services = [];
 
     /** @var array<string, string> Action name => the plugin that registered it on this host. */
@@ -387,7 +387,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the workers of kind "persistent" (API 1.14) of the enabled plugins, by "<id>:<name>".
+     * Returns the workers of kind "persistent" of the enabled plugins, by "<id>:<name>".
      *
      * They are also in workerNames(), so worker() creates them; the supervisor keeps them running instead of planning
      * bounded runs.
@@ -424,7 +424,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the run interval of every enabled plugin worker that declares one, by "<id>:<name>" (API 1.8).
+     * Returns the run interval of every enabled plugin worker that declares one, by "<id>:<name>".
      *
      * @return array<string, int>
      */
@@ -449,7 +449,7 @@ final class PluginHost
     }
 
     /**
-     * Stores a service object; called by HostRegistrar while a plugin registers (API 1.8).
+     * Stores a service object; called by HostRegistrar while a plugin registers.
      */
     public function addService(string $id, string $name, object $service): void
     {
@@ -459,7 +459,7 @@ final class PluginHost
     /**
      * Returns the service another enabled plugin provides, loading it first, or null when it is off or has none.
      *
-     * $userId must list $providerId in "requires" or (API 1.14) "suggests". chim loads required plugins first,
+     * $userId must list $providerId in "requires" or "suggests". chim loads required plugins first,
      * so a required provider is enabled whenever the user is. A suggested one may be missing, switched off or outside
      * the suggested version range; the answer is then null.
      *
@@ -536,7 +536,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the biography texts enabled plugins ship for a base NPC record (API 1.8.1), by prompt key.
+     * Returns the biography texts enabled plugins ship for a base NPC record, by prompt key.
      *
      * Read from the compiled registry; a plugin switched off after failures in this process gives none.
      *
@@ -575,7 +575,7 @@ final class PluginHost
      * counts as a failure of the plugin and answers 500.
      *
      * @param array<string, string> $query
-     * @param array{playthrough_id: string, session_id: string}|null $game The load of a call the game forwarded (API 1.12).
+     * @param array{playthrough_id: string, session_id: string}|null $game The load of a call the game forwarded.
      */
     public function handleRoute(string $id, string $method, string $path, string $body, array $query = [], ?array $game = null): ?ApiResponse
     {
@@ -629,7 +629,7 @@ final class PluginHost
     }
 
     /**
-     * Returns an enabled plugin's context for one of its PHP web pages (API 1.9), or null when it is not available.
+     * Returns an enabled plugin's context for one of its PHP web pages, or null when it is not available.
      *
      * The plugin registers first, as it does before a route, so its classes autoload and its services exist. An
      * plugin that failed to load or was switched off gets null.
@@ -779,7 +779,7 @@ final class PluginHost
     }
 
     /**
-     * Keeps the arguments and outcome data of the action handler that just ran, for its game script (API 1.6).
+     * Keeps the arguments and outcome data of the action handler that just ran, for its game script.
      *
      * @param array<string, bool|int|string> $arguments
      */
@@ -789,7 +789,7 @@ final class PluginHost
     }
 
     /**
-     * Sends an action the NPC chose in dialogue to its game script, when the manifest names one (API 1.6).
+     * Sends an action the NPC chose in dialogue to its game script, when the manifest names one.
      *
      * A failure only logs: the spoken line still goes out, and the action simply does not run in game.
      */
@@ -865,7 +865,7 @@ final class PluginHost
     }
 
     /**
-     * Lets one plugin register, if it has not yet, and returns the hooks it attached handlers to (API 1.10).
+     * Lets one plugin register, if it has not yet, and returns the hooks it attached handlers to.
      *
      * PluginHookCheck uses it to compare a plugin's code with the hooks its manifest declares.
      *

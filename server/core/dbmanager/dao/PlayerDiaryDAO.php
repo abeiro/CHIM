@@ -214,22 +214,23 @@ final class PlayerDiaryDAO
     }
 
     /**
-     * Returns the Diary Connector of the given (default) profile with the stored values that decide where the sources go.
+     * Returns the Diary Connector of the legacy fallback profile, else the global diary model, with the stored values that decide where the sources go.
      *
      * Only an ordinary profile counts, never the server-owned NPC defaults.
-     * Without a Diary Connector on it, the global diary model is used
+     * Without a profile (a fresh or migrated install), or without a Diary
+     * Connector on it, the global diary model is used
      * (ConfigManager::diaryConnectorId()). No other profile is used.
      *
-     * @return array{profile_id: int, connector_id: int, destination: array{connector_id: int, label: ?string, driver: ?string,
+     * @return array{profile_id: int|null, connector_id: int, destination: array{connector_id: int, label: ?string, driver: ?string,
      *         url: ?string, model: ?string, provider: ?string, api_badge_id: ?int}}
      * @throws DomainException no_diary_connector.
      */
-    public static function readDestination(int $profileId): array
+    public static function readDestination(?int $profileId): array
     {
         $row = self::connection()->fetchAssociative(
-            'SELECT c.id, c.label, c.driver, c.url, c.model, c.provider, c.api_badge_id FROM core_profiles p '
-            . 'JOIN core_llm_connector c ON c.id = COALESCE(p.diary_connector_id, CAST(? AS integer)) WHERE p.id = ? AND p.settings_role IS NULL',
-            [ConfigManager::diaryConnectorId(), $profileId]
+            'SELECT c.id, c.label, c.driver, c.url, c.model, c.provider, c.api_badge_id FROM core_llm_connector c WHERE c.id = COALESCE('
+            . '(SELECT p.diary_connector_id FROM core_profiles p WHERE p.id = CAST(? AS integer) AND p.settings_role IS NULL), CAST(? AS integer))',
+            [$profileId, ConfigManager::diaryConnectorId()]
         );
         if ($row === false) {
             throw new DomainException('no_diary_connector');

@@ -163,7 +163,7 @@ namespace chim {
                 return RpcOutcome::failure("bad_params", "event CHIM_Plugin_<snake id>_<name>, str_arg up to 4 KiB and a finite num_arg are required.");
             }
             PluginApi::sendModEvent(event.get<std::string>(), text.get<std::string>(), static_cast<float>(number.get<double>()));
-            // SKSE plugins of this CHIM plugin hear it through ChimApiV2 too, by the name without the prefix.
+            // SKSE plugins of this CHIM plugin hear it through ChimApiV1 too, by the name without the prefix.
             ChimCppApi::get().deliver(argPush.pluginId, ChimApi::PushKind::MOD_EVENT, event.get_ref<const std::string&>().substr(prefix.size()),
                 nlohmann::json{{"str_arg", text}, {"num_arg", number}}.dump());
             spdlog::info("plugin_mod_event plugin={} request_id={} event={} bytes={}", argPush.pluginId, argPush.requestId,

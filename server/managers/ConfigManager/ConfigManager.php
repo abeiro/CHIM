@@ -13,7 +13,7 @@
  *
  * The value that applies to an NPC is the first one found among its own
  * value, its profile's (or, until the settings migration is applied, the
- * default profile's when it has none), the stored global value and the
+ * legacy fallback profile's when it has none), the stored global value and the
  * default, skipping the levels the setting does not have.
  * dialogue.private_thoughts.enabled is the exception: an exact JSON boolean
  * on the NPC, then on the named profile assigned to that NPC, then Global, then off.
@@ -24,6 +24,7 @@ declare(strict_types=1);
 namespace Chim\Managers\ConfigManager;
 
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\BglEnrollment;
 use Chim\Core\Entities\System\ConfigSetting;
@@ -897,15 +898,36 @@ final class ConfigManager
     public const SOURCE_NPC_DEFAULTS = 'npc_defaults';
 
     /**
-     * The core_profiles.settings_role of the server-owned NPC defaults profile: one empty, undeletable row.
+     * The core_profiles.settings_role of the server-owned hidden Global profile (labelled Global): one undeletable row.
      *
      * Its profile-scoped settings sit between an NPC's profile level (its
-     * assigned profile; while unassigned the legacy default profile, or once
+     * assigned profile; while unassigned the legacy fallback profile, or once
      * migrated the kept compatibility values) and Global. It is never
      * assigned, listed, copied or given connectors; its settings are edited
      * one key at a time like any profile's.
      */
     public const NPC_DEFAULTS_ROLE = 'npc_defaults';
+
+    /**
+     * The ID of the hidden Global profile (role NPC_DEFAULTS_ROLE), given by migration Version20270221090000.
+     *
+     * Only an existing install whose profile 1 is assigned to NPCs or rules
+     * keeps it elsewhere (see LEGACY_FALLBACK_KEY), so runtime code still finds
+     * the row by its role.
+     */
+    public const GLOBAL_PROFILE_ID = 1;
+
+    /**
+     * Reserved core_config_setting row migration Version20270221090000 writes: {"profile_id": int|null, ...}.
+     *
+     * It is not a setting: normalizeKey() refuses it, so the editor and the
+     * config API can neither list nor change it. profile_id is the legacy
+     * fallback profile, the one the retired default_profile_id of
+     * config/config.inc.php named, at its ID after the migration; null when
+     * that profile did not exist. The other fields record what the migration
+     * moved, for its down().
+     */
+    public const LEGACY_FALLBACK_KEY = 'profiles.legacy_fallback';
 
     // The metadata object of profiles and NPCs that holds their overrides, by setting key.
     public const OVERRIDES_FIELD = 'settings';
@@ -915,8 +937,8 @@ final class ConfigManager
      *
      * It is not a setting: normalizeKey() refuses it, so the editor and the
      * config API can neither list nor change it. While it is absent an NPC
-     * without a profile inherits the default profile's settings; once it is
-     * there it inherits Global (settingsFallbackProfileId()).
+     * without a profile inherits the legacy fallback profile's settings; once
+     * it is there it inherits Global (settingsFallbackProfileId()).
      */
     public const SETTINGS_MIGRATION_KEY = 'settings.migration';
 
@@ -934,7 +956,7 @@ final class ConfigManager
     /**
      * NPC metadata field the settings migration writes for an unassigned NPC: {"profile_id": int, "settings": {...}}.
      *
-     * It keeps the default profile's values of profile-only settings (such as
+     * It keeps the legacy fallback profile's values of profile-only settings (such as
      * dialogue.roleplay_guidance), which no character override can hold. The
      * resolver reads it as the NPC's profile level, for profile-only settings
      * and only while the NPC has no profile and the migration is applied.
@@ -963,6 +985,15 @@ final class ConfigManager
     // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
     // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
     public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
+    // A named profile that applies to an NPC in place of its own profile while it is in the player's party (ownerOf()).
+    public const FOLLOWER_PROFILE_ID = 'profiles.follower_profile_id';
+    // explain()'s source for a value the follower profile gave.
+    public const SOURCE_FOLLOWER_PROFILE = 'follower_profile';
+    // How long, in real seconds, the party of the newest game event counts as the current party.
+    private const FOLLOWER_PARTY_MAX_AGE_SECONDS = 3600;
+    // The event types that carry the party the game saw, as the plugin API's party() reads them.
+    private const FOLLOWER_PARTY_EVENT_TYPES = ['ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'time.skip'];
+    private const PLAYER_RID = '00000014';
     // The settings shown on the Common tab of both settings windows (web and in game), in order, comma separated.
     public const UI_FAVORITE_SETTINGS = 'ui.favorite_settings';
     private const MAX_FAVORITE_SETTINGS = 60;
@@ -980,6 +1011,10 @@ final class ConfigManager
      * @var array<string, array{type: string, default: mixed, scopes: list<string>, description: string, unit?: string, control?: string, range?: array{0: int|float, 1: int|float}, choices?: list<string>, choice_labels?: list<string>}>
      */
     private const SETTINGS = [
+        self::FOLLOWER_PROFILE_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Profile your followers use while they are in your party, in place of their own profile. An NPC's own settings still win. None turns it off.",
+        ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
@@ -2691,7 +2726,7 @@ final class ConfigManager
     /**
      * The overrides of the NPCs already looked up by this instance: their own, their profile's and the profile ID.
      *
-     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int}>
+     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null, follower: bool}>
      */
     private array $owners = [];
 
@@ -3355,7 +3390,7 @@ final class ConfigManager
      */
     private function liveInheritanceRow(string $key, int $characterId): array|false
     {
-        return Database::getEntityManager()->getConnection()->fetchAssociative(
+        $row = Database::getEntityManager()->getConnection()->fetchAssociative(
             'SELECT n.profile_id AS npc_profile_id, n.metadata AS npc_metadata,
                     p.metadata AS profile_metadata, p.settings_role AS profile_role,
                     d.id AS defaults_profile_id, d.metadata AS defaults_metadata,
@@ -3366,9 +3401,11 @@ final class ConfigManager
              LEFT JOIN core_profiles d ON d.settings_role = :defaults_role
              LEFT JOIN core_config_setting c ON c.config_key = :config_key
              WHERE n.character_id = :character_id',
-            ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::defaultProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
+            ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::legacyFallbackProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
                 'config_key' => $key, 'character_id' => $characterId]
         );
+
+        return $row === false ? false : $this->withFollowerProfile($row, $characterId);
     }
 
     /** Returns an integer stored by either driver, or null when the column is empty. */
@@ -3460,7 +3497,7 @@ final class ConfigManager
         $joins = '';
         $params = [
             'migration_key' => self::SETTINGS_MIGRATION_KEY,
-            'default_profile' => self::defaultProfileId(),
+            'default_profile' => self::legacyFallbackProfileId(),
             'defaults_role' => self::NPC_DEFAULTS_ROLE,
             'character_id' => $characterId,
         ];
@@ -3484,6 +3521,7 @@ final class ConfigManager
         if ($row === false) {
             return $resolved;
         }
+        $row = $this->withFollowerProfile($row, $characterId);
         $levels = [
             self::SCOPE_NPC => self::overridesOf($this->jsonObject($row['npc_metadata'])),
             self::SCOPE_PROFILE => self::overridesOf($this->jsonObject($row['profile_metadata'])),
@@ -3615,7 +3653,9 @@ final class ConfigManager
                 }
                 $value = $this->overrideValue($key, $overrides);
                 if ($value !== null) {
-                    return ['key' => $key, 'value' => $value, 'source' => $scope, 'profile_id' => $profileId]
+                    $source = $scope === self::SCOPE_PROFILE && $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : $scope;
+
+                    return ['key' => $key, 'value' => $value, 'source' => $source, 'profile_id' => $profileId]
                         + ($ignored === [] ? [] : ['ignored' => $ignored]);
                 }
                 $ignored[] = $scope;
@@ -3941,6 +3981,10 @@ final class ConfigManager
         $value = $present ? $this->validateValue($key, $value) : null;
         if ($present) {
             $this->checkAscending($key, $value);
+        }
+        // Profile::findById() never returns the NPC defaults row, so only a named profile can be chosen.
+        if ($key === self::FOLLOWER_PROFILE_ID && is_int($value) && Profile::findById($value) === null) {
+            throw new InvalidArgumentException("Configuration '{$key}' must be the ID of an existing named profile.");
         }
         ConfigSetting::saveValue($key, $value, $expected, $present);
         if ($key === self::CONTEXT_SKYRIM_START_DATE) {
@@ -4456,7 +4500,8 @@ final class ConfigManager
         if ($npc === null) {
             return ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => null];
         }
-        $profileId = $npc->getProfileId();
+        $owner = $this->ownerOf($characterId);
+        $profileId = $owner['follower'] ? $owner['profile_id'] : $npc->getProfileId();
         $overrides = self::overridesOf($npc->getMetadata());
         $value = $this->overrideValue($key, $overrides);
         if ($value !== null) {
@@ -4465,6 +4510,9 @@ final class ConfigManager
         // Profile::findById excludes the protected NPC Defaults profile.
         $profile = $profileId === null ? null : Profile::findById($profileId);
         $effective = $this->exactLayeredProfile($key, $profileId, $profile?->getMetadata());
+        if ($owner['follower'] && $effective['source'] === self::SCOPE_PROFILE) {
+            $effective['source'] = self::SOURCE_FOLLOWER_PROFILE;
+        }
         if (array_key_exists($key, $overrides)) {
             $effective['ignored'] = [self::SCOPE_NPC, ...($effective['ignored'] ?? [])];
         }
@@ -4505,17 +4553,38 @@ final class ConfigManager
     }
 
     /**
-     * Returns the profile whose settings an NPC without one inherits: default_profile_id until the settings migration is applied, then none.
+     * Returns the profile whose settings an NPC without one inherits: the legacy fallback profile until the settings migration is applied, then none.
      *
      * Only whether the migration row exists is read, never the previous
      * values it keeps. Locked, it is locked as getLocked() locks a setting
      * (the key's advisory lock shared, then the row FOR SHARE), so an apply
      * or rollback waits for the caller's transaction. $configured replaces
-     * default_profile_id, as a worker's injected profile does.
+     * legacyFallbackProfileId(), as a worker's injected profile does. A
+     * profile that is not stored, or is the hidden Global row, is none too
+     * (a fresh install has none), so such NPCs inherit the hidden Global
+     * profile and Global.
      */
     public static function settingsFallbackProfileId(bool $locked = false, ?int $configured = null): ?int
     {
-        return ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked) ? null : ($configured ?? self::defaultProfileId());
+        if (ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked)) {
+            return null;
+        }
+        $profileId = $configured ?? self::legacyFallbackProfileId();
+
+        return $profileId !== null && Profile::exists($profileId) ? $profileId : null;
+    }
+
+    /**
+     * Returns the legacy fallback profile's ID that migration Version20270221090000 recorded, or null when there is none.
+     *
+     * It is read whether or not the settings migration is applied; settingsFallbackProfileId() decides whether it applies.
+     */
+    public static function legacyFallbackProfileId(): ?int
+    {
+        $record = ConfigSetting::readValues([self::LEGACY_FALLBACK_KEY])[self::LEGACY_FALLBACK_KEY] ?? null;
+        $profileId = is_array($record) ? ($record['profile_id'] ?? null) : null;
+
+        return is_int($profileId) && $profileId > 0 ? $profileId : null;
     }
 
     /**
@@ -4523,9 +4592,11 @@ final class ConfigManager
      *
      * Without a profile once the settings migration is applied, the profile
      * level holds only the profile-only values the migration kept in
-     * COMPAT_PROFILE_FIELD.
+     * COMPAT_PROFILE_FIELD. While the NPC is in the player's party and a
+     * follower profile is set, that profile takes the place of the profile
+     * level (follower is true); nothing is written.
      *
-     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null}
+     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null, follower: bool}
      */
     private function ownerOf(int $characterId): array
     {
@@ -4533,19 +4604,62 @@ final class ConfigManager
             // Read before the NPC: a row the migration already wrote resolves the same with the old fallback.
             $fallback = self::settingsFallbackProfileId();
             $npc = Npc::findByCharacterId($characterId);
+            $follower = $npc === null ? null : $this->followerProfileOf($characterId);
             $profileId = $npc?->getProfileId() ?? $fallback;
-            [$profile, $profileId] = $profileId === null
-                ? self::compatProfileOf($npc?->getMetadata())
-                : [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId];
+            [$profile, $profileId] = match (true) {
+                $follower !== null => [self::overridesOf($this->jsonObject($follower['metadata'])), $follower['id']],
+                $profileId === null => self::compatProfileOf($npc?->getMetadata()),
+                default => [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId],
+            };
             $this->owners[$characterId] = [
                 'npc' => self::overridesOf($npc?->getMetadata()),
                 'enrollment' => $npc?->getMetadata()[BglEnrollment::MARKER] ?? null,
                 'profile' => $profile,
                 'profile_id' => $profileId,
+                'follower' => $follower !== null,
             ];
         }
 
         return $this->owners[$characterId];
+    }
+
+    /**
+     * Returns the follower profile's ID and raw metadata while this NPC is in the player's party, else null.
+     *
+     * The party is the one the newest game event of the active playthrough
+     * carries, if that event is at most FOLLOWER_PARTY_MAX_AGE_SECONDS old.
+     * A missing profile, or the NPC defaults row, gives null.
+     *
+     * @return array{id: int, metadata: mixed}|null
+     */
+    private function followerProfileOf(int $characterId): ?array
+    {
+        $profileId = $this->get(self::FOLLOWER_PROFILE_ID);
+        $playthroughId = is_int($profileId) ? Playthrough::findActiveId() : null;
+        if ($playthroughId === null || !ContextEventDAO::latestPartyHas(
+            $playthroughId, $characterId, self::FOLLOWER_PARTY_EVENT_TYPES, self::FOLLOWER_PARTY_MAX_AGE_SECONDS, self::PLAYER_RID
+        )) {
+            return null;
+        }
+        $metadata = Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT metadata FROM core_profiles WHERE id = ? AND settings_role IS NULL', [$profileId]
+        );
+
+        return $metadata === false ? null : ['id' => $profileId, 'metadata' => $metadata];
+    }
+
+    /**
+     * Puts the follower profile in place of a live inheritance row's joined profile while the NPC is in the player's party.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function withFollowerProfile(array $row, int $characterId): array
+    {
+        $follower = $this->followerProfileOf($characterId);
+
+        return $follower === null ? $row
+            : ['npc_profile_id' => $follower['id'], 'profile_metadata' => $follower['metadata'], 'profile_role' => null] + $row;
     }
 
     /**
@@ -4574,7 +4688,7 @@ final class ConfigManager
      *
      * Only the exact key holding a JSON boolean on the named profile an NPC
      * is assigned to counts. No NPC override, NPC defaults profile, legacy
-     * default profile, settings_profile_compat entry, other spelling or word
+     * legacy fallback profile, settings_profile_compat entry, other spelling or word
      * value enables it, and profile presets neither capture nor apply it.
      */
     public static function isNamedProfileConsent(string $key): bool
@@ -4605,13 +4719,15 @@ final class ConfigManager
     private function namedProfileConsent(string $key, int $characterId, array $owner): array
     {
         $profileId = $owner['profile_id'];
-        // The NPC's own profile_id only; an unassigned NPC's legacy default profile or compatibility values never count.
-        $assigned = Npc::findByCharacterId($characterId)?->getProfileId();
+        // The NPC's own profile_id, or the follower profile while it follows; an unassigned NPC's legacy default
+        // profile or compatibility values never count.
+        $assigned = $owner['follower'] ? $profileId : Npc::findByCharacterId($characterId)?->getProfileId();
         // Profile::findById() never returns the NPC defaults profile.
         $profile = $assigned !== null && $assigned === $profileId ? Profile::findById($assigned) : null;
         $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata());
         if ($value !== null) {
-            return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
+            return ['key' => $key, 'value' => $value, 'source' => $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : self::SCOPE_PROFILE,
+                'profile_id' => $profileId];
         }
         $ignored = [];
         foreach ([self::SCOPE_NPC => $owner['npc'], self::SCOPE_PROFILE => $owner['profile'],
@@ -4883,7 +4999,10 @@ final class ConfigManager
     }
 
     /**
-     * Returns the profile of NPCs that have none, from config/config.inc.php.
+     * Returns the retired default_profile_id of config/config.inc.php (1 when absent); read only by database migrations.
+     *
+     * Runtime code reads the legacy fallback profile that migration
+     * Version20270221090000 recorded from it: legacyFallbackProfileId().
      */
     public static function defaultProfileId(): int
     {

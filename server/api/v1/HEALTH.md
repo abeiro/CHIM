@@ -329,7 +329,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   receipt-capable request without one leaves the direction as text. A blank
   configured voice uses that selected narrator connector's default voice. Only
   a direct request with parts that names no checkpoint and asks for no receipts
-  keeps the earlier preview: the direction uses the default profile's TTS
+  keeps the earlier preview: the direction uses the legacy fallback profile's TTS
   connector and its default voice. An unavailable selection, profile connector, or audio file
   leaves the direction as text.
   NPC mode speaks the direction in the NPC's voice. Text only shows it.

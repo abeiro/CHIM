@@ -1775,7 +1775,7 @@ final class EntityEditor
      * migration). Read for that profile, effective values have source
      * npc_defaults or Global, choices is empty and npc_defaults is true: its
      * connector summaries are read-only and show what an NPC whose profile
-     * chooses no connector uses (the legacy default profile, or Global once
+     * chooses no connector uses (the legacy fallback profile, or Global once
      * migrated), as Settings shows them.
      *
      * An NPC read also includes connectors.diary_connector_id. That summary is
@@ -1784,9 +1784,10 @@ final class EntityEditor
      * use. It does not inherit Global, a dialogue slot, NPC Defaults, or a
      * value kept only in metadata.
      *
-     * default_profile_id names the profile an NPC without one falls back to,
-     * or null when there is none: once migrated, or when the configured
-     * profile was never created (a fresh install has no profile 1).
+     * default_profile_id (a key the game plugin reads) names the legacy
+     * fallback profile an NPC without one falls back to, or null when there
+     * is none: once migrated, or on a fresh install. Without it NPCs inherit
+     * the hidden Global profile and Global.
      */
     public function readSettings(string $name, array $key): array
     {
@@ -1794,9 +1795,6 @@ final class EntityEditor
         $manager = new ConfigManager();
         // Null once migrated: no profile stands in for Global then. A missing configured profile stands in for nothing either.
         $defaultId = ConfigManager::settingsFallbackProfileId();
-        if ($defaultId !== null && Profile::findById($defaultId) === null) {
-            $defaultId = null;
-        }
         $npcDefaultsId = $manager->npcDefaultsProfileId();
         $isNpcDefaults = $name === self::PROFILE && $npcDefaultsId !== null && $record['id'] === $npcDefaultsId;
         $settings = [];
@@ -1854,7 +1852,7 @@ final class EntityEditor
             // Preview the selection an NPC assigned to this profile would use, including inheritance.
             $connectors['Dialogue model'] = $this->activeConversationConnector($record['id']);
             $connectors += $this->conversationConnectors($record['id']);
-            // The profile's own choice, else what an NPC without one inherits (default profile, or Global once migrated).
+            // The profile's own choice, else what an NPC without one inherits (legacy fallback profile, or Global once migrated).
             foreach (['NPC voice' => ['tts', NpcVoice::forProfile($record['id'])],
                 'Vision' => ['itt', NpcVision::connectorFor($record['id'])]] as $label => [$type, $choice]) {
                 if ($choice['source'] === NpcVoice::SOURCE_NPC_PROFILE) {
@@ -2141,8 +2139,8 @@ final class EntityEditor
         return [
             'background' => $routes,
             'profile' => $profile === null ? null : ['id' => $defaultId],
-            // The configured legacy fallback profile ID until the settings migration is applied, then null, whether
-            // or not that profile row exists: profile alone is null in both cases.
+            // The configured legacy fallback profile ID until the settings migration is applied, then null; null too
+            // when that profile row does not exist, as on a fresh install.
             'legacy_fallback_profile_id' => $defaultId,
             'conversation' => $this->conversationConnectors(null),
             'memory' => $memory,
@@ -2691,8 +2689,8 @@ final class EntityEditor
                 if ($row['settings_role'] !== null) {
                     throw EditError::conflict('The NPC defaults profile cannot be deleted.');
                 }
-                if ($id === ConfigManager::defaultProfileId()) {
-                    throw EditError::conflict('The default profile cannot be deleted.');
+                if ($id === ConfigManager::settingsFallbackProfileId()) {
+                    throw EditError::conflict('The legacy fallback profile cannot be deleted until the settings migration is applied.');
                 }
                 if ($connection->fetchOne('SELECT 1 FROM core_npc WHERE profile_id = ? LIMIT 1', [$id]) !== false
                     || $connection->fetchOne('SELECT id FROM core_npc_profile_rule WHERE profile_id = ? LIMIT 1', [$id]) !== false) {
