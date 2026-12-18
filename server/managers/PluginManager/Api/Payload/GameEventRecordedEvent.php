@@ -17,7 +17,7 @@ final class GameEventRecordedEvent implements DeferredEvent
      * @param string $eventType The event type, such as "dialogue" or "death".
      * @param list<array<string, mixed>> $charactersPresent Who took part, as stored: character_id or player, role, rid.
      * @param array<string, mixed> $payload The event's own fields, as stored.
-     * @param array<string, mixed>|null $place API 1.14, location events only: where the location sits in chim's
+     * @param array<string, mixed>|null $place Location events only: where the location sits in chim's
      *     catalog, {parent, town, hold}, each {locationId, name} or null (Location::placeOf()); null for other events
      *     and for a location the catalog does not know.
      */
@@ -68,7 +68,7 @@ final class GameEventRecordedEvent implements DeferredEvent
             array_values(DeferredData::array($data, 'characters_present')),
             DeferredData::nullableInt($data, 'location_id'),
             DeferredData::array($data, 'payload'),
-            // Events queued before API 1.14 have no place.
+            // Events queued by an older server have no place.
             is_array($data['place'] ?? null) ? $data['place'] : null,
         );
     }

@@ -31,7 +31,7 @@ final class HostGameService implements GameService
     private const RATES = [
         'notify' => 4, 'mod_event' => 8, 'say' => 4, 'interrupt' => 4, 'letter' => 2, 'director' => 2, 'turn' => 4,
     ];
-    // interrupt()'s target for every speaker (API 1.8).
+    // interrupt()'s target for every speaker.
     public const INTERRUPT_ALL = 'all';
     private const RATE_WINDOW_SECONDS = 10;
     private const MAX_DELAY_SECONDS = 3600;
@@ -40,12 +40,12 @@ final class HostGameService implements GameService
     private const MAX_INSTRUCTION_CHARACTERS = 4000;
     // as_player in Unicode characters, not bytes; the game checks plugin.turn's as_player and line by the same rule.
     private const MAX_AS_PLAYER_CHARACTERS = 1000;
-    // A Director scene direction, as the scene route takes it (API 1.13).
+    // A Director scene direction, as the scene route takes it.
     private const MAX_DIRECTION_CHARACTERS = 1000;
     private const MAX_DIRECTOR_CAST = 6;
     private const MAX_ARGUMENTS_BYTES = 1024;
     private const MOD_EVENT_NAME_PATTERN = '/\A[a-z][a-z0-9_]{0,31}\z/';
-    // giveLetter() limits (API 1.12): the Background Life letter title, and a body well inside the game's 16,000 bytes.
+    // giveLetter() limits: the Background Life letter title, and a body well inside the game's 16,000 bytes.
     private const MAX_LETTER_TITLE_CHARACTERS = 120;
     private const MAX_LETTER_BODY_CHARACTERS = 4000;
     private const LETTER_DELIVERIES = ['courier', 'hand'];

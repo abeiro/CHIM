@@ -1,7 +1,7 @@
 <?php
 
 /**
- * One plugin's TtsService (API 1.8): voices fixed lines with the speaker's own voice, for tts() and game()->say().
+ * One plugin's TtsService: voices fixed lines with the speaker's own voice, for tts() and game()->say().
  */
 declare(strict_types=1);
 

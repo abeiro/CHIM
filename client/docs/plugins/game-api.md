@@ -13,7 +13,7 @@ Both files are byte copies of the ones `chim.dll` is built from (`papyrus/Source
 ## Check for CHIM first
 
 ```papyrus
-If SKSE.GetPluginVersion("CHIM") <= 0 || CHIM_API.GetApiVersion() < 2
+If SKSE.GetPluginVersion("CHIM") <= 0 || CHIM_API.GetApiVersion() < 1
     Return  ; no CHIM 4
 EndIf
 ```
@@ -22,7 +22,7 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 
 | Function | Returns |
 |---|---|
-| `GetApiVersion()` | 2, or 0 when `chim.dll` is not loaded. It is the interface number, as in the C++ `ChimApiV2`, not the API version, and changes only when the API breaks. |
+| `GetApiVersion()` | 1, or 0 when `chim.dll` is not loaded. It is the interface number, as in the C++ `ChimApiV1`, and changes only when the API breaks. |
 | `GetApiLevel()` | 1 now. Level 1 is the first release and has every function on this page. Each release that adds functions adds 1. |
 
 A later level only adds. When a plugin uses something added after level 1, it sets
@@ -325,14 +325,14 @@ unless stated.
 
 | Event | When | Arguments |
 |---|---|---|
-| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `numArg` = 2 |
+| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `numArg` = 1 |
 | `CHIM_PluginsReady` | After each sync, and after status changes the server pushes | `numArg` = enabled plugins |
 | `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal) | `strArg` = plugin id. Use it to clean up, such as removing your spells. |
 | `CHIM_PluginTurnResult` | A `RequestTurn` ended | [Above](#events-and-turns) |
 | `CHIM_RouteAnswered`, `CHIM_AskAnswered` | A `CallRoute` or `Ask` was answered | [Above](#plugin-routes-and-asks) |
 | `CHIM_Plugin_<snake id>_<name>` | Your server half called `game()->sendModEvent()` | `strArg` = JSON object, `numArg` = number |
 | `CHIM_Confirmed` | The player answered `Confirm` | [Above](#player-confirmation) |
-| `CHIM_InteractActionsReady` | Once per load, when Interact actions may register | `numArg` = 2 |
+| `CHIM_InteractActionsReady` | Once per load, when Interact actions may register | `numArg` = 1 |
 | `CHIM_ServerConnected`, `CHIM_ServerLost` | The server connection comes up or goes away | none |
 | `CHIM_LineSpoken` | An AI line starts (NPC, the player's voiced line, or narration) | `strArg` = the line; `sender` = the speaker, `None` for the narrator |
 | `CHIM_LineEmotion` | Only with `[LipSync] DCMFEmotions=1`, DCMF loaded and not VR: an NPC AI line with an emotion starts, and again when any NPC AI line ends | `strArg` = the emotion word in lower case (such as `angry`, or the NPC's own word), `neutral` at the end; `numArg` = strength (0.33 weak, 0.66 medium, 1 strong), 0 at the end; `sender` = the NPC. Each line of a reply sends its own emotion, with `neutral` in between, so give the DCMF modifier an exit transition to keep the face steady |
@@ -371,14 +371,14 @@ For SKSE plugins. Header: [CHIM_API.h](CHIM_API.h).
 
 1. At `kPostLoad`, register a listener for sender `"CHIM"`.
 2. At `kPostPostLoad`, `chim.dll` sends one message: type `ChimApi::MESSAGE_INTERFACE`
-   (`0x43484932`, "CHI2"), data `const ChimApi::ChimApiV2*`.
+   (`0x43484931`, "CHI1"), data `const ChimApi::ChimApiV1*`.
 3. Keep the pointer; it stays valid until the game exits. No message means no CHIM 4.
 
 ```cpp
 #include "CHIM_API.h"
 
 // The table chim.dll sends once at kPostPostLoad.
-static const ChimApi::ChimApiV2* g_chim = nullptr;
+static const ChimApi::ChimApiV1* g_chim = nullptr;
 
 // Hears pushes for "my-mod" on the game thread.
 void onPush(ChimApi::PushKind argKind, const char* argName, const char* argJson, void*) {
@@ -389,8 +389,8 @@ void onPush(ChimApi::PushKind argKind, const char* argName, const char* argJson,
 
 // Takes the table and adds the listener.
 void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
-    if (argMessage->type == ChimApi::MESSAGE_INTERFACE && argMessage->data && argMessage->dataLen >= sizeof(ChimApi::ChimApiV2)) {
-        g_chim = static_cast<const ChimApi::ChimApiV2*>(argMessage->data);
+    if (argMessage->type == ChimApi::MESSAGE_INTERFACE && argMessage->data && argMessage->dataLen >= sizeof(ChimApi::ChimApiV1)) {
+        g_chim = static_cast<const ChimApi::ChimApiV1*>(argMessage->data);
         g_chim->addPushListener("my-mod", onPush, nullptr);
     }
 }
@@ -414,8 +414,8 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
   Callbacks run on the game thread; keep them short and do not throw. Strings passed to callbacks are
   valid only during the call.
 - The table starts with `size` (the `sizeof` the struct `chim.dll` built) and `level` (the same value as
-  `GetApiLevel()`). `ChimApiV2` is the struct name, not the API version. It only gains fields at the
-  end: check `size` before you read a field added after level 1.
+  `GetApiLevel()`). It only gains fields at the end: check `size` before you read a field added after
+  level 1.
 
 ## Wire messages
 

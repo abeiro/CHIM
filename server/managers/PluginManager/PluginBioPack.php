@@ -1,7 +1,7 @@
 <?php
 
 /**
- * NPC biographies a plugin ships in its manifest's "content.bios" file (plugin API 1.8.1).
+ * NPC biographies a plugin ships in its manifest's "content.bios" file.
  *
  * The file is {"npcs": [{"plugin", "formid", "core", "npc_static_bio", "personality", "occupation", "appearance",
  * "speechstyle"}, ...]}: one entry per base NPC record, named by its plugin and local FormID, with any of the

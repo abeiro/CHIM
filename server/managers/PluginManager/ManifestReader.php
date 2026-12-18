@@ -55,13 +55,13 @@ final class ManifestReader
     private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators', 'scripts', 'triggers', 'asks'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
-    // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
+    // The optional picture the Server Plugins page shows, a small image file under assets/.
     private const IMAGE_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp|gif)\z#i';
     public const MAX_IMAGE_BYTES = 1048576;
     public const MAX_LORE_ARTICLES = 500;
-    // API 1.8: what one entry of the "workers" object may hold, and the interval range; "kind" since API 1.14.
+    // What one entry of the "workers" object may hold, and the interval range, and "kind".
     private const WORKER_FIELDS = ['interval_seconds', 'kind'];
-    // API 1.14: a "scheduled" worker does bounded runs when the supervisor plans them; a "persistent" one is kept running.
+    // A "scheduled" worker does bounded runs when the supervisor plans them; a "persistent" one is kept running.
     public const WORKER_KINDS = ['scheduled', 'persistent'];
     private const MIN_WORKER_INTERVAL = 5;
     private const MAX_WORKER_INTERVAL = 86400;
@@ -94,9 +94,9 @@ final class ManifestReader
     private const MAX_EVENT_FIELDS = 16;
     private const MAX_EVENT_OPTIONS = 32;
     private const MAX_EVENT_ROLES = 8;
-    // API 1.6: what one entry of the "actions" object may hold, and the caps on actions.
+    // What one entry of the "actions" object may hold, and the caps on actions.
     private const ACTION_FIELDS = ['cooldown_seconds', 'cooldown_scope', 'available_to', 'confirmation', 'game'];
-    // API 1.8: whether an action's cooldown counts per acting NPC or across every NPC.
+    // Whether an action's cooldown counts per acting NPC or across every NPC.
     public const ACTION_COOLDOWN_SCOPES = ['actor', 'all'];
     public const ACTION_AUDIENCES = ['npc', 'follower', 'narrator'];
     public const ACTION_CONFIRMATIONS = ['none', 'prisma_action'];
@@ -168,7 +168,7 @@ final class ManifestReader
 
         $gameApiLevel = $this->gameApiLevel($data['requires'] ?? null, $problems);
         $requires = $this->rangeMap($data, 'requires', $id, $problems);
-        // API 1.14: optional plugins, used when present and in range; they never block an install or a switch-on.
+        // Optional plugins, used when present and in range; they never block an install or a switch-on.
         $suggests = $this->rangeMap($data, 'suggests', $id, $problems);
         foreach (array_keys(array_intersect_key($suggests, $requires)) as $both) {
             $problems[] = "\"{$both}\" is in both \"requires\" and \"suggests\"; keep it in one.";
@@ -260,11 +260,11 @@ final class ManifestReader
     }
 
     /**
-     * Checks "content" (API 1.8): JSON files under assets/ with content chim shows while the plugin is enabled.
+     * Checks "content": JSON files under assets/ with content chim shows while the plugin is enabled.
      *
      * "lore" names {"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}, ...]},
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
-     * "bios" (API 1.8.1) names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
+     * "bios" names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
      * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
      * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" names
      * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
@@ -614,7 +614,7 @@ final class ManifestReader
                     $problems[] = "{$where} has unknown field \"{$field}\".";
                 }
             }
-            // API 1.14: a secret, such as an API key, is typed in by the user; a value in the manifest would not be secret.
+            // A secret, such as an API key, is typed in by the user; a value in the manifest would not be secret.
             if ($setting['type'] === 'secret' && ($setting['default'] ?? '') !== '') {
                 $problems[] = "{$where} is a secret: its \"default\" must be \"\".";
                 continue;
@@ -634,7 +634,7 @@ final class ManifestReader
     }
 
     /**
-     * Checks "image" (API 1.9.1): a PNG, JPEG, WebP or GIF file under assets/, at most 1 MiB, that the Server Plugins
+     * Checks "image": a PNG, JPEG, WebP or GIF file under assets/, at most 1 MiB, that the Server Plugins
      * page shows as the plugin's picture.
      *
      * Returns the path relative to the plugin folder, or null when the manifest has no image.

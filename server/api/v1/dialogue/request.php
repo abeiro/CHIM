@@ -364,7 +364,7 @@ try {
 
         return;
     }
-    // A full plugin turn (API 1.13) is this ordinary line, naming the turn the game was told of with plugin.turn.
+    // A full plugin turn is this ordinary line, naming the turn the game was told of with plugin.turn.
     // The field is read from the game's own body here, before any filter; the turn itself is taken at admission.
     $pluginTurnWire = pluginTurnWire($input);
     unset($input['plugin_turn']);
@@ -1815,7 +1815,7 @@ function acceptCompanionComment(array $wire): void
     $received = new DateTimeImmutable('now', new DateTimeZone('UTC'));
     $expires = $received->modify('+15 seconds');
     Database::boot();
-    // Overrides and dialogue.unprompted.decide may skip or claim the line before anything is stored (API 1.6).
+    // Overrides and dialogue.unprompted.decide may skip or claim the line before anything is stored.
     $skip = static function (string $reason) use ($input, $npcId): void {
         Logger::log(Logger::INFO, 'DialogueApi', "Companion comment chain {$input['chain_id']} of character {$npcId} skipped ({$reason}).");
         sendJsonResponse(200, ['type' => 'dialogue.companion_comment', 'status' => 'skipped', 'reason' => $reason]);
@@ -1908,7 +1908,7 @@ function acceptNpcBored(array $wire): void
     $received = new DateTimeImmutable('now', new DateTimeZone('UTC'));
     $expires = $received->modify('+15 seconds');
     Database::boot();
-    // Overrides and dialogue.unprompted.decide may skip or claim the idle line before the occurrence is claimed (API 1.6).
+    // Overrides and dialogue.unprompted.decide may skip or claim the idle line before the occurrence is claimed.
     $decision = UnpromptedSpeech::decide('idle', $input['playthrough_id'], $input['gamets'], [], $npcId);
     if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
         sendJsonResponse(200, ['type' => 'dialogue.npc_bored', 'status' => 'skipped', 'reason' => $decision['reason']]);
@@ -2058,7 +2058,7 @@ function acceptEventComment(array $wire): void
         $skip('stale');
         return;
     }
-    // Overrides and dialogue.unprompted.decide may narrow the candidates, skip or claim the comment (API 1.6).
+    // Overrides and dialogue.unprompted.decide may narrow the candidates, skip or claim the comment.
     $decision = UnpromptedSpeech::decide('core_comment', $input['playthrough_id'], $input['gamets'], array_column($candidates, 'character_id'), null);
     if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
         $skip((string) $decision['reason']);
@@ -2422,7 +2422,7 @@ function acceptPluginTurn(array $wire): void
 }
 
 /**
- * Returns the full plugin turn an ordinary dialogue.request names (API 1.13), or null when it names none.
+ * Returns the full plugin turn an ordinary dialogue.request names, or null when it names none.
  *
  * The game sends plugin_turn {turn_id, character_id} with the line it was told to send for that turn: the
  * request id of the plugin.turn push and the NPC it speaks to. Only the shape is checked here; the turn is taken
@@ -2484,7 +2484,7 @@ function eventCommentSpeaker(ConfigManager $config): EventCommentSpeaker
         static fn (string $key, int $id): mixed => $config->getForCharacter($key, $id),
         static fn (string $key): mixed => $config->get($key),
         static fn (string $event): array => $config->eventCommentRule($event),
-        // A comment_cooldown override (API 1.6) replaces the comment cooldown of its NPC.
+        // A comment_cooldown override replaces the comment cooldown of its NPC.
         npcCooldown: static function (int $id): ?int {
             $value = ActorOverrides::value($id, 'comment_cooldown');
             return $value === null ? null : (int) $value;
@@ -2695,7 +2695,7 @@ function eventCommentFact(array $input): ?string
 }
 
 /**
- * Returns who a comment line is spoken to when a plugin forced its listener (API 1.10), or null for nobody found.
+ * Returns who a comment line is spoken to when a plugin forced its listener, or null for nobody found.
  *
  * The name is matched as a model-written listener is: against the player and the actors the game observed present
  * for this line, never the speaker. A name that matches nobody is logged and the line goes to the player as before.
@@ -2806,7 +2806,7 @@ function processCompanionComment(
         }
         $config = new ConfigManager();
         $language = NpcVoice::replyLanguage($config, $input['speaker_character_id'], $ttsId);
-        // The reply fields a plugin comment's own context sections filter forced (API 1.10).
+        // The reply fields a plugin comment's own context sections filter forced.
         $pluginForced = [];
         if ($plugin !== null) {
             ['messages' => $prompt, 'forced' => $pluginForced] = unpromptedLinePrompt(
@@ -2912,7 +2912,7 @@ function processCompanionComment(
         } finally {
             $release?->__invoke();
         }
-        // The emotion and listener a plugin forced for this line (API 1.10) replace the model's own.
+        // The emotion and listener a plugin forced for this line replace the model's own.
         $forced = $ownSections ? $pluginForced : $turnHooks->forcedReplyFields();
         $data = is_array($response?->data) ? $forced + $response->data : null;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
@@ -3034,7 +3034,7 @@ function processCompanionComment(
  * @param array{instruction: string, situation: string} $turn What the NPC is to do now.
  * @param bool $withoutIdleActions Whether the history passes over who sat down and the like (DialogueContextRequest).
  * @return array{messages: list<array{role: string, content: string}>, forced: array<string, string>} forced holds the
- *     reply fields a plugin fixed for the line (API 1.10).
+ *     reply fields a plugin fixed for the line.
  */
 function unpromptedLinePrompt(
     array $input, int $npcId, string $name, string $turnKind, array $turn, string $replyInstructions, string $requestId,
@@ -3341,7 +3341,7 @@ function acceptQuestComment(array $wire): void
     $deadline = $received + NarratorQuestComments::DEADLINE_SECONDS * 1_000_000_000;
     $expires = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->modify('+' . NarratorQuestComments::DEADLINE_SECONDS . ' seconds');
     Database::boot();
-    // Overrides and dialogue.unprompted.decide may narrow the NPCs, skip or claim the comment (API 1.6). With every NPC
+    // Overrides and dialogue.unprompted.decide may narrow the NPCs, skip or claim the comment. With every NPC
     // muted or busy, the narrator may still take it.
     $decision = UnpromptedSpeech::decide('core_comment', $input['playthrough_id'], $input['gamets'], array_column($candidates, 'character_id'), null);
     if ($decision['outcome'] !== UnpromptedSpeech::SPEAK && !($decision['reason'] === 'override' && $narrator !== null)) {
@@ -3835,7 +3835,7 @@ function acceptRechat(array $wire): void
             }
         }
     }
-    // Overrides and dialogue.unprompted.decide may end the exchange here or claim the next line (API 1.6).
+    // Overrides and dialogue.unprompted.decide may end the exchange here or claim the next line.
     $decision = UnpromptedSpeech::decide('rechat', $input['playthrough_id'], $input['gamets'], [], $characterId);
     if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
         sendErrorResponse(409, 'rechat_unavailable');
@@ -4326,7 +4326,7 @@ function processDialogue(
         // The same memory manager builds the prompt's memories and, after the reply, recalls one for the next line.
         $memories = new MemoryManager(useConfiguredMiniMe: ($input['dialogue']['input_mode'] ?? null) !== 'voice');
         $npcId = $listener === null ? null : characterId($listener);
-        // A muted NPC (an API 1.6 override) says nothing: the player's line stays recorded and no reply is written.
+        // A muted NPC (a plugin override) says nothing: the player's line stays recorded and no reply is written.
         if ($npcId !== null && ActorOverrides::silenced([$npcId], true) !== []) {
             cancelDialogueMessages($messages, $messageIds);
             DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
@@ -6396,7 +6396,7 @@ function processDialogue(
         };
 
         $inRechat = $rechat !== null || isset($input['rechat_mode']);
-        // The emotion and listener a plugin fixed for this turn (API 1.10). They replace the model's own as each
+        // The emotion and listener a plugin fixed for this turn. They replace the model's own as each
         // update arrives, so every streamed line carries them, and in the validated reply.
         $forcedReplyFields = $rendered['forcedReplyFields'] ?? [];
         // A direct single-step line must not publish a model-written action before the decision model has chosen.
@@ -7190,7 +7190,7 @@ function processDialogue(
                     new DialogueReplyPayload($request->requestId, $replyData),
                     is_array($admittedOffer) && is_string($admittedOffer['owner'] ?? null) ? $admittedOffer['owner'] : null,
                     is_array($admittedOffer) && is_int($admittedOffer['revision'] ?? null) ? $admittedOffer['revision'] : null,
-                    // The answering NPC runs an action with a game script (API 1.6).
+                    // The answering NPC runs an action with a game script.
                     $npcId,
                 )->data;
                 $replyData = TurnActionSet::reconcileReply($offeredActions, $modelData, $chosenData);
@@ -9593,7 +9593,7 @@ function rememberActionOffer(
  *     the catalog keys when the private inventory was left out. The private inventory uses the same selection as the main
  *     prompt. equipment is the block of messages that the provider-only rendering with equipped items changes, and its
  *     replacement (withNearbyEquipment()); null when there are none. forcedReplyFields holds the reply fields an
- *     plugin fixed for this turn (ContextSectionsPayload::forcedReplyFields(), API 1.10); the fallback prompt has none.
+ *     plugin fixed for this turn (ContextSectionsPayload::forcedReplyFields()); the fallback prompt has none.
  */
 function buildPromptMessages(
     array $input,
@@ -9686,7 +9686,7 @@ function buildPromptMessages(
 
     $routing = $input['routing'];
     $listenerRid = listenerRid($input);
-    // A full plugin turn (API 1.13) keeps the ordinary prompt and adds the plugin's direction. Without an
+    // A full plugin turn keeps the ordinary prompt and adds the plugin's direction. Without an
     // as_player line nobody spoke: the turn asks the NPC to speak first instead of quoting the line's marker text.
     $directedTurn = null;
     if ($pluginTurn !== null) {
@@ -9899,7 +9899,7 @@ function buildPromptMessages(
     // hook, which may change or drop them. nearbyCustomStateRows() still decides whether this turn shows any.
     $storedFacts = $ordinaryTurn && is_string($playthroughId) && is_string($input['session_id'] ?? null)
         ? ActorStates::nearbyFacts($playthroughId, $input['session_id'], $rowActors) : [];
-    // The player's own facts (API 1.12) are no nearby row: they join as the player_state section, which the hook may
+    // The player's own facts are no nearby row: they join as the player_state section, which the hook may
     // also replace or drop with withPluginSection().
     $playerFacts = $ordinaryTurn && is_string($playthroughId) && is_string($input['session_id'] ?? null)
         ? ActorStates::playerFacts($playthroughId, $input['session_id']) : [];
@@ -10112,7 +10112,7 @@ function buildPromptMessages(
             static fn (mixed $row): bool => is_array($row) && isset($guardNames[$row['name'] ?? ''])
         ));
     }
-    // Actions a plugin hid for this turn (API 1.8) leave the list last, so no gate above can put one back.
+    // Actions a plugin hid for this turn leave the list last, so no gate above can put one back.
     $hiddenActions = $contextPayload?->hiddenActions() ?? [];
     if ($hiddenActions !== []) {
         $offeredRows = array_values(array_filter(
@@ -10132,7 +10132,7 @@ function buildPromptMessages(
             . ' If the request or target is unclear, ask briefly in character and leave action empty. Never invent a missing command or target.'
             . ' When accepting a clear request now, fill action from the offered list. Never promise an unavailable action or claim success before the game confirms it.';
     }
-    // Emotion words a plugin added and its request to prefer an action, for this turn only (API 1.8).
+    // Emotion words a plugin added and its request to prefer an action, for this turn only.
     if ($contextPayload !== null) {
         $turnInstructions = [];
         if ($contextPayload->addedEmotions() !== []) {

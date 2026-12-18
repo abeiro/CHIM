@@ -1,6 +1,6 @@
 // The C++ interface other SKSE plugins use instead of CHIM_API Papyrus calls (docs/plugins/game-api.md, "C++ API").
 // At kPostPostLoad chim.dll sends one SKSE message from sender "CHIM": type ChimApi::MESSAGE_INTERFACE with a pointer to
-// the ChimApiV2 table of CHIM_API.h, a byte copy of docs/plugins/CHIM_API.h. Each table entry checks and copies its
+// the ChimApiV1 table of CHIM_API.h, a byte copy of docs/plugins/CHIM_API.h. Each table entry checks and copies its
 // arguments and calls the same code as the matching CHIM_API native. This class also keeps the push listeners that hear
 // a plugin's mod events and its actions run in game. CHIM_API.CallRoute and CHIM_API.Ask send through sendRoute and
 // sendAsk here too, so Papyrus and C++ share one implementation and one limit.
@@ -126,7 +126,7 @@ namespace chim {
         static void answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone,
             bool argAsk);
 
-        ChimApi::ChimApiV2         table{};
+        ChimApi::ChimApiV1         table{};
         bool                       announced = false;
         std::mutex                 mutex;
         // Under mutex: the listeners and the next handle to hand out.

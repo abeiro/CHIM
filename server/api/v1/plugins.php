@@ -5,7 +5,7 @@
  *
  * Routes ($pluginPath holds the segments after /plugins, already URL-decoded):
  * - GET   /plugins                     describes every installed plugin, plus "problems": what the game
- *                                         reported about plugin mod folders (API 1.9.2), each {id, version,
+ *                                         reported about plugin mod folders, each {id, version,
  *                                         reason, message, at}.
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
  * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
@@ -16,7 +16,7 @@
  *                                         each installed plugin whose manifest homepage is a GitHub repository.
  * - GET   /plugins/{id}                describes one plugin, with the chat and voice connectors its
  *                                         llm_connector and tts_connector settings may pick ("connectors").
- * - GET   /plugins/{id}/image          the picture its manifest "image" names (API 1.9.1), or 404.
+ * - GET   /plugins/{id}/image          the picture its manifest "image" names, or 404.
  * - PATCH /plugins/{id}/settings       changes settings from a JSON object of name => value.
 
  * - POST  /plugins/{id}/enable         switches it on.
@@ -272,7 +272,7 @@ function handlePluginDrafts(PluginDrafts $drafts, string $method, array $path): 
 }
 
 /**
- * Sends the picture a plugin's manifest "image" names (API 1.9.1), whatever its state, or a 404.
+ * Sends the picture a plugin's manifest "image" names, whatever its state, or a 404.
  *
  * The manifest reader already checked the path: an image file under assets/ inside the folder, at most 1 MiB. The
  * ETag is the file's SHA-256, so the browser fetches it again only after it changed.

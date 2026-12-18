@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Adds what extension API 1.5 keeps: per-NPC setting overrides and the save-aware extension store.
+ * Adds what the extension API keeps: per-NPC setting overrides and the save-aware extension store.
  *
  * core_extensions.npc_settings holds the per-NPC overrides of settings an
  * extension declares "per_npc": {"<setting>": {"<character_id>": value}}.

@@ -101,7 +101,7 @@ class AbstractMemory
     #[ORM\Column(type: 'integer', options: ['default' => 0])]
     protected int $revision = 0;
 
-    // The plugin that added the memory (plugin API 1.8.1); null for core's own memories.
+    // The plugin that added the memory; null for core's own memories.
     #[ORM\Column(name: 'plugin_id', type: 'text', nullable: true)]
     protected ?string $pluginId = null;
 

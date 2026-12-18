@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Sends plugin pushes to the running game and keeps their rows: the server half of plugin API 1.6's game().
+ * Sends plugin pushes to the running game and keeps their rows: the server half of the plugin API's game().
  *
  * Every push is one GameRpc call (notify-server /rpc, then chim.dll) with an
  * plugin.* method, stamped with the active playthrough and its current load
@@ -21,7 +21,7 @@
  * and queues plugin.turn.completed for its owner, and deliverDue() ends the
  * turns nobody asked for or finished in time.
  *
- * A Director scene (API 1.13) is stored as a director moment of source
+ * A Director scene is stored as a director moment of source
  * "plugin"; plugin.director tells the game, which starts it through the
  * Director scene route with that moment id.
  */
@@ -64,12 +64,12 @@ final class GameBridge
         'action' => 'plugin.action',
         'mod_event' => 'plugin.mod_event',
         'override' => 'plugin.override',
-        // API 1.8: a fixed line spoken without the LLM, and a speech stop.
+        // A fixed line spoken without the LLM, and a speech stop.
         'say' => 'plugin.say',
         'interrupt' => 'plugin.interrupt',
-        // API 1.12: a readable letter for the player, placed like a Background Life letter.
+        // A readable letter for the player, placed like a Background Life letter.
         'letter' => 'plugin.letter',
-        // API 1.13: a Director scene a plugin started.
+        // A Director scene a plugin started.
         'director' => 'plugin.director',
         // One of core's own happenings, for the plugins that listed it in "game_events".
         'core_event' => 'plugin.core_event',
@@ -89,7 +89,7 @@ final class GameBridge
     public const DIRECTOR_SOURCE = 'plugin';
     // How long the game script has to answer an action; the game reports "expired" after it.
     public const ACTION_TIMEOUT_SECONDS = 15;
-    // How long after an action was sent a later result of it is still taken (API 1.8).
+    // How long after an action was sent a later result of it is still taken.
     public const LATER_RESULT_SECONDS = 600;
     // Only these results may start a follow-up line; a cancelled, unanswered, unknown or expired action never does.
     private const FOLLOW_UP_STATUSES = ['succeeded', 'failed'];
@@ -540,7 +540,7 @@ final class GameBridge
     /**
      * Records the game's result of an action, runs the owner's plugin.action.completed and its follow-up line.
      *
-     * Only an action of this load is recorded. Its first result moves it from sent; since API 1.8 a later result,
+     * Only an action of this load is recorded. Its first result moves it from sent; a later result,
      * within LATER_RESULT_SECONDS of sending, replaces the stored one and runs the hook again with firstResult false.
      * Anything else answers null. A followUp() starts a short turn only for a succeeded or failed result, never for a
      * cancelled, unanswered or expired action.

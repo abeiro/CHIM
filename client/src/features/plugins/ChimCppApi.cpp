@@ -47,7 +47,7 @@ namespace chim {
 
     ChimCppApi::ChimCppApi() {
         // Fields are filled in the order of CHIM_API.h; size and level tell readers what this build has.
-        table.size = static_cast<std::uint32_t>(sizeof(ChimApi::ChimApiV2));
+        table.size = static_cast<std::uint32_t>(sizeof(ChimApi::ChimApiV1));
         table.level = static_cast<std::uint32_t>(PluginApi::API_LEVEL);
         table.sendContextEvent = &ChimCppApi::sendContextEvent;
         table.requestTurn = &ChimCppApi::requestTurn;

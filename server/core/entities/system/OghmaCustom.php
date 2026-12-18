@@ -64,7 +64,7 @@ class OghmaCustom extends AbstractOghmaCustom
     // The columns only the server sets. A client may send them back unchanged, never different.
     public const SERVER_FIELDS = ['kind', 'source', 'provenance', 'created_at', 'updated_at'];
 
-    // Provenance key naming the plugin that owns a row of its manifest "content.lore" (plugin API 1.8).
+    // Provenance key naming the plugin that owns a row of its manifest "content.lore".
     public const PLUGIN_PROVENANCE = 'plugin';
 
     // Error code of a write that clashes with what is stored, at the start of the exception message.
@@ -224,7 +224,7 @@ class OghmaCustom extends AbstractOghmaCustom
     }
 
     /**
-     * Makes the rows owned by plugins match the lore of the enabled ones (plugin API 1.8); returns what changed.
+     * Makes the rows owned by plugins match the lore of the enabled ones; returns what changed.
      *
      * An owned row is stored as source import with provenance {"plugin": <id>}, so library pages show it as
      * Custom. Rows of a plugin that is no longer in $lore, or of a topic it no longer lists, are deleted; a

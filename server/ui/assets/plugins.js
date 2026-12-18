@@ -18,7 +18,7 @@ ChimUi.page('plugins', ctx => {
     let disposed = false, listSequence = 0, busy = false, unknown = false, listOk = false;
     // Plugins by ID from the last list read, so a re-rendered row still finds its record.
     let plugins = new Map();
-    // Problems the game reported about plugin mod folders (API 1.9.2), by ID, from the same read.
+    // Problems the game reported about plugin mod folders, by ID, from the same read.
     let problems = new Map();
     // The plugin browser answers from /plugins/catalog by topic (chim4 or chim); a topic is missing until it arrives.
     const catalogs = {};

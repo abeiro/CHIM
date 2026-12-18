@@ -1,7 +1,7 @@
 <?php
 
 /**
- * core()->world(): reads where the player is, from the newest location event the game sent, and (API 1.14) who the
+ * core()->world(): reads where the player is, from the newest location event the game sent, and who the
  * game last saw around the player.
  */
 declare(strict_types=1);
@@ -19,13 +19,13 @@ final class WorldReader
     {
     }
 
-    // API 1.14: the event types whose characters present tell who was around the player.
+    // The event types whose characters present tell who was around the player.
     private const SCENE_EVENT_TYPES = ['dialogue', 'ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action'];
 
     /**
      * Returns the player's location, or null before the game reported one in the active playthrough.
      *
-     * Fields the game did not send are null. API 1.14 adds what chim's location catalog knows about the place:
+     * Fields the game did not send are null. It also gives what chim's location catalog knows about the place:
      * parentName (the location that holds it), town (the city or town it is in, itself included) and holdName (its
      * hold), each null when unknown. hold stays the hold name the game sent.
      *
@@ -56,7 +56,7 @@ final class WorldReader
     }
 
     /**
-     * Returns who the game last saw around the player (API 1.14), outside any request, or null before it sent anything.
+     * Returns who the game last saw around the player, outside any request, or null before it sent anything.
      *
      * It reads the newest event the game sent with the scene (a dialogue line, an overheard line, a location change or
      * an action), so it is as old as that event: gamets tells when. actors are the NPCs chim manages that were

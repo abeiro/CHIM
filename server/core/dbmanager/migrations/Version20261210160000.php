@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Adds what extension API 1.6 keeps about talking to the game: pushes and their results, and scoped NPC overrides.
+ * Adds what the extension API keeps about talking to the game: pushes and their results, and scoped NPC overrides.
  *
  * core_extension_request holds every push an extension sends to the game
  * (game()->notify, comment, startTurn, runAction, sendModEvent, overrides),

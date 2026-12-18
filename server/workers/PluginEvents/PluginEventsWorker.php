@@ -11,7 +11,7 @@
  * hook, are dropped. Delivery is at least once: a handler may see the same
  * event again after a failure, so it must tolerate repeats.
  *
- * It also sends the delayed game pushes of plugin API 1.6 (notify and
+ * It also sends the delayed game pushes of plugins (notify and
  * sendModEvent with delay_seconds) once they are due, and drops those whose
  * load ended meanwhile (GameBridge::deliverDue).
  */

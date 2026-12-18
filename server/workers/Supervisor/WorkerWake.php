@@ -15,7 +15,7 @@ namespace Chim\Workers\Supervisor;
 
 final class WorkerWake
 {
-    // Worker names that may be signalled, core's or a plugin's "<id>:<name>" (API 1.8); anything else is refused,
+    // Worker names that may be signalled, core's or a plugin's "<id>:<name>"; anything else is refused,
     // so no path can be built from caller text.
     private const NAME_PATTERN = '/\A[a-z][a-z0-9-]{0,63}(?::[a-z0-9]+(?:-[a-z0-9]+)*)?\z/';
 

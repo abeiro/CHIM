@@ -161,7 +161,7 @@ final class PlaythroughCopyEditor
             if ($created === null) {
                 return ['status' => 404, 'body' => ['error' => 'not_found']];
             }
-            // Plugins may snapshot their own playthrough data under the copy id (API 1.8).
+            // Plugins may snapshot their own playthrough data under the copy id.
             PluginHost::shared()->defer(Hooks::PLAYTHROUGH_COPIED, new PlaythroughCopiedEvent(
                 (string) $created['playthrough_id'], (string) $created['copy_id'], (string) $created['label'], PlaythroughCopiedEvent::CREATED
             ));
@@ -204,7 +204,7 @@ final class PlaythroughCopyEditor
         }
         $result = PlaythroughCopyDAO::restore($path['copy_id']);
         if ($result === 'restored') {
-            // Plugins may put back their own snapshot of this copy (API 1.8). The header is read after the restore.
+            // Plugins may put back their own snapshot of this copy. The header is read after the restore.
             foreach (PlaythroughCopyDAO::listCopies()['copies'] as $copy) {
                 if ($copy['copy_id'] === $path['copy_id']) {
                     PluginHost::shared()->defer(Hooks::PLAYTHROUGH_COPIED, new PlaythroughCopiedEvent(

@@ -1,5 +1,5 @@
 /**
- * A plugin's settings form for its own page (plugin API 1.9.2): the plugin's page is where its settings change.
+ * A plugin's settings form for its own page: the plugin's page is where its settings change.
  *
  * Any element with data-chim-settings and data-api-base (the page's api_base, ".../api/v1/plugin/<id>/") becomes a form
  * of the settings the plugin's plugin.json declares. It reads them from GET /api/v1/plugins/<id> and saves the
@@ -42,7 +42,7 @@
             input.type = 'checkbox';
             input.checked = setting.value === true;
         } else if (setting.type === 'secret') {
-            // API 1.14: a secret is write-only. The server only says whether one is saved, never its value.
+            // A secret is write-only. The server only says whether one is saved, never its value.
             input = document.createElement('input');
             input.type = 'password';
             input.autocomplete = 'new-password';

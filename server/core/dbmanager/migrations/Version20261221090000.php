@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Removes what extension API 2 no longer has: the per-NPC setting overrides and the queued events of removed hooks.
+ * Removes what the extension API no longer has: the per-NPC setting overrides and the queued events of removed hooks.
  *
- * core_extensions.npc_settings held the overrides of "per_npc" settings, which API 2 drops. Queued deferred events
+ * core_extensions.npc_settings held the overrides of "per_npc" settings, which the API drops. Queued deferred events
  * of npc.registered and relationship.changed could never be delivered again, so they are deleted. Running it again,
  * or on a fresh install, changes nothing. down() brings the empty column back; the deleted events stay gone.
  */
@@ -21,7 +21,7 @@ final class Version20261221090000 extends AbstractMigration
      */
     public function getDescription(): string
     {
-        return 'Drop core_extensions.npc_settings and the queued events of removed extension hooks (extension API 2)';
+        return 'Drop core_extensions.npc_settings and the queued events of removed extension hooks';
     }
 
     /**

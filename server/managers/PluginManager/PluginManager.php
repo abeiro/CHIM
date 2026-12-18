@@ -16,7 +16,7 @@
  * deployed code, and installCopy() switches the row to it. scan() leaves
  * those rows alone.
  *
- * Dev mode (API 1.8.2): link() runs a plugin straight from an author's
+ * Dev mode: link() runs a plugin straight from an author's
  * folder (source "dev"). Sync and scan never touch a linked plugin, and
  * loadRegistry() links it again when its manifest or migration files change.
  */
@@ -53,7 +53,7 @@ final class PluginManager implements PluginFailures
 
     public const SOURCE_MOD = 'mod';
     public const SOURCE_BUNDLED = 'bundled';
-    // An author's folder linked with "bin/plugins.php link" (API 1.8.2).
+    // An author's folder linked with "bin/plugins.php link".
     public const SOURCE_DEV = 'dev';
     // A plugin draft the assistant builds through /api/v1/plugins/drafts (PluginDrafts); it runs in place like a dev link.
     public const SOURCE_STUDIO = 'studio';
@@ -89,7 +89,7 @@ final class PluginManager implements PluginFailures
             self::DEFAULT_PLUGINS_DIRECTORY,
             self::DEFAULT_REGISTRY_FILE,
             storeDirectory: is_string($store) && $store !== '' ? $store : self::DEFAULT_STORE_DIRECTORY,
-            // API 1.6: status changes outside a sync reach the game's status cache at once; saved settings ride along.
+            // Status changes outside a sync reach the game's status cache at once; saved settings ride along.
             statusPush: static function (array $status, array $settings = []): void {
                 $message = ['type' => 'plugins.status', 'status' => $status];
                 if ($settings !== []) {
@@ -115,7 +115,7 @@ final class PluginManager implements PluginFailures
         try {
             $row = Plugin::find($id);
             if ($row !== null) {
-                // API 1.14: "secret" settings never reach the game, here as in the sync answer.
+                // "Secret" settings never reach the game, here as in the sync answer.
                 $settings = $withSettings ? [$id => (object) $this->publicSettingsOf($id)] : [];
                 ($this->statusPush)([$id => PluginStatus::of($row)], $settings);
             }
@@ -695,7 +695,7 @@ final class PluginManager implements PluginFailures
     }
 
     /**
-     * Returns settingsOf() without the "secret" settings (API 1.14), for every answer that leaves the server.
+     * Returns settingsOf() without the "secret" settings, for every answer that leaves the server.
      *
      * Only the plugin's own PHP reads a secret, through its context. The browser, the game and the command line
      * see whether one is set with secretsSetOf() instead.
@@ -709,7 +709,7 @@ final class PluginManager implements PluginFailures
     }
 
     /**
-     * Tells, for each "secret" setting (API 1.14), whether a value other than "" is saved, without the value.
+     * Tells, for each "secret" setting, whether a value other than "" is saved, without the value.
      *
      * @return array<string, bool>
      * @throws InvalidArgumentException When the plugin is unknown.
@@ -890,7 +890,7 @@ final class PluginManager implements PluginFailures
     }
 
     /**
-     * Makes the Oghma rows plugins own match the "content.lore" of the enabled ones (API 1.8).
+     * Makes the Oghma rows plugins own match the "content.lore" of the enabled ones.
      *
      * A disabled, removed or uninstalled plugin's articles go away; an enabled one's come back. A failure is only
      * logged: lore never blocks an install, an enable or a disable.
@@ -942,7 +942,7 @@ final class PluginManager implements PluginFailures
         $secrets = $this->secretsSetOf($id);
         foreach ($settings as $name => $declaration) {
             if (array_key_exists($name, $secrets)) {
-                // API 1.14: a secret is write-only here; the form shows only whether one is saved.
+                // A secret is write-only here; the form shows only whether one is saved.
                 $settings[$name]['value'] = null;
                 $settings[$name]['is_set'] = $secrets[$name];
                 continue;
@@ -1252,7 +1252,7 @@ final class PluginManager implements PluginFailures
     }
 
     /**
-     * Sorts manifests so every plugin comes after the ones it requires or suggests (API 1.14), otherwise by id.
+     * Sorts manifests so every plugin comes after the ones it requires or suggests, otherwise by id.
      *
      * A suggested plugin that is not enabled is not in $manifests and is skipped. A cycle through "suggests" is
      * broken where it is found, as one through "requires" is.

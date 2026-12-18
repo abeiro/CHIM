@@ -1,7 +1,7 @@
 <?php
 
 /**
- * tts(): lets a plugin voice a line with the user's TTS connectors (API 1.8). Needs the "tts.call" permission.
+ * tts(): lets a plugin voice a line with the user's TTS connectors. Needs the "tts.call" permission.
  *
  * Lines use the speaker's own voice, connector and voice filter, as core's dialogue does, and pass the tts.text hook.
  * Synthesis blocks until the audio is made, so call it in workers, routes and deferred hooks, never in a filter the

@@ -40,12 +40,12 @@ final class VoiceFilter
     // Change when the key's contents or the fixed ffmpeg options below change.
     private const IDENTITY_VERSION = 'tts-filter-1';
     private const COPY_CHUNK_BYTES = 65536;
-    // Wobble (API 1.10.1): a slow pitch drift and volume sway, scaled by the 0 to 1 wobble value.
+    // Wobble: a slow pitch drift and volume sway, scaled by the 0 to 1 wobble value.
     private const WOBBLE_PITCH_HZ = 1.6;
     private const WOBBLE_MAX_PITCH_DEPTH = 0.45;
     private const WOBBLE_VOLUME_HZ = 2.4;
     private const WOBBLE_MAX_VOLUME_DEPTH = 0.2;
-    // Muffle (API 1.10.1): the low-pass cut-off just above muffle 0 and at muffle 1.
+    // Muffle: the low-pass cut-off just above muffle 0 and at muffle 1.
     private const MUFFLE_OPEN_HZ = 9000.0;
     private const MUFFLE_CLOSED_HZ = 2200.0;
 
