@@ -230,6 +230,31 @@ final class BglLetterDAO
     }
 
     /**
+     * Returns the letters from the player this NPC received after $sinceGamets, answered or not, newest first.
+     *
+     * @return list<array{id: int, title: string, body: string, received_gamets: int}>
+     */
+    public static function findRecentFromPlayer(string $playthroughId, int $characterId, int $gamets, int $sinceGamets, int $limit): array
+    {
+        $rows = self::getInstance()->connection()->fetchAllAssociative(
+            'SELECT l.id, l.title, l.body, r.gamets AS received_gamets FROM core_bgl_letter l '
+            . "JOIN core_bgl_letter_courier_receipt r ON r.letter_id = l.id AND r.state = 'received' AND r.gamets <= :gamets AND r.gamets > :since "
+            . 'WHERE l.playthrough_id = :playthrough AND l.author_character_id IS NULL AND l.recipient_character_id = :character '
+            . 'ORDER BY r.gamets DESC, l.id DESC LIMIT :limit',
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'gamets' => $gamets, 'since' => $sinceGamets, 'limit' => max(1, $limit)],
+            ['character' => ParameterType::INTEGER, 'gamets' => ParameterType::INTEGER, 'since' => ParameterType::INTEGER,
+                'limit' => ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'title' => (string) $row['title'],
+            'body' => (string) $row['body'],
+            'received_gamets' => (int) $row['received_gamets'],
+        ], $rows);
+    }
+
+    /**
      * Returns the letters between the player and this NPC that have not been talked through face to face, newest first.
      *
      * A letter from the player counts once the NPC received it. A letter that was first discussed less than
