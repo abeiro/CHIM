@@ -102,6 +102,12 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
 .narrators-dialog .npc-sec .npc-field-cell + .npc-field-cell { margin-top: 4px; }
 .narrators-dialog .npc-sec label.npc-row :is(input:not([type="checkbox"]), select, textarea) { width: 100%; max-width: none; }
 .narrators-dialog .npc-sec .hint { margin: 2px 0 6px; }
+/* Behaviour: numbers stay short, and a switch's numbers sit indented under it. */
+.narrators-dialog .npc-sec label.npc-row input.narrators-number { width: 7em; justify-self: end; }
+.narrators-dialog .npc-sec label.npc-row select#narrators-g-limit { width: 7em; justify-self: end; }
+.narrators-dialog .narrators-behaviour-row.is-switch:not(:first-of-type) { margin-top: 10px; padding-top: 8px; border-top: 1px solid #333; }
+.narrators-dialog .narrators-behaviour-row.is-sub { padding-left: 18px; }
+.narrators-group-status:empty { display: none; }
 .narrators-guide-steps { margin: 0 0 6px; padding-left: 22px; line-height: 1.55; }
 .narrators-target-status { margin: 0 0 6px; color: #d8d8d8; overflow-wrap: anywhere; }
 .narrators-target-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -145,16 +151,6 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
 .narrators-voice audio { display: block; box-sizing: border-box; width: 100%; max-width: 100%; margin: 8px 0 0; }
 .narrators-page .narrators-voice-later { margin: 0; }
 .narrators-unset { color: #8f8f8f; font-style: italic; }
-
-/* Shared settings */
-.narrator-shared { margin: 14px 0; padding: 14px 18px; border: 1px solid #414141; border-radius: 7px; background: #242424; }
-.narrator-shared summary { color: #f4a05c; cursor: pointer; font-weight: 600; }
-.narrator-shared[open] summary { margin-bottom: 14px; }
-.narrator-options h3 { margin: 16px 0 8px; color: #f5be89; }
-.narrator-option-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); padding: 9px 0; border-top: 1px solid #414141; }
-.narrator-option-grid label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
-.narrator-option-grid input[type=number] { width: 76px; margin: 0; }
-.narrator-option-grid select { width: auto; max-width: 65%; }
 
 @media (max-width: 720px) {
     .narrators-head-tools { width: 100%; margin-left: 0; }
