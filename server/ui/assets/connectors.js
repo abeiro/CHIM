@@ -191,7 +191,7 @@
     window.addEventListener('beforeunload',(event) => { if (dirty || pending || uncertain) event.preventDefault(); });
     window.addEventListener('pagehide',(event) => { if (!event.persisted) disposed = true; });
 
-    // STT has one global choice where 0 is Off; default vision is the server's resolved route (default profile, then Settings, else off).
+    // STT has one global choice where 0 is Off; default vision is the server's resolved route (legacy fallback profile, then Settings, else off).
     // Missing (a saved ID that no longer exists), Off and an untouched default are told apart.
     const activeState = (assigned) => {
         if (!assigned) return null;
@@ -203,22 +203,22 @@
             return {off:true,saved};
         }
         if (!entry) return null;
-        // With a default profile, its choice wins and the Settings value is not used (NpcVision::connectorFor).
+        // With a legacy fallback profile, its choice wins and the Settings value is not used (NpcVision::connectorFor).
         if (entry.source === 'disabled' || !validId(entry.connector_id)) return {off:true,saved,profileOff:validId(value),value};
         return {id:entry.connector_id,missing:entry.missing === true,fromProfile:entry.source === 'default_profile',saved};
     };
     const renderSummary = (active,activeLabel,failed) => {
         if (!summaryBox) return;
         const lead = isStt ? 'This page edits STT connector records. Settings chooses the one speech input uses.'
-            : 'This page edits ITT connector records. Settings or the default profile chooses the one default vision uses.';
+            : 'This page edits ITT connector records. Settings or the legacy fallback profile chooses the one default vision uses.';
         const what = isStt ? 'Speech input' : 'Default vision';
         let state;
         if (!active) state = 'The connector in use could not be read.';
-        else if (active.profileOff) state = `<strong>${what}: Off</strong>. The default profile chooses no vision connector, so the connector chosen in Settings is not used.`
+        else if (active.profileOff) state = `<strong>${what}: Off</strong>. The legacy fallback profile chooses no vision connector, so the connector chosen in Settings is not used.`
         else if (active.off) state = active.saved ? `<strong>${what}: Off</strong> (saved in Settings). These connectors stay configured.`
             : `<strong>${what}: Off</strong> (default). Nothing has been chosen in Settings yet.`;
         else if (active.missing) state = `<strong>${what}: missing connector</strong>. That record no longer exists; choose another${isStt ? ' or Off' : ''} in Settings.`;
-        else state = `<strong>${what}: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen ${active.fromProfile ? 'on the default profile' : 'in Settings'}.`
+        else state = `<strong>${what}: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen ${active.fromProfile ? 'on the legacy fallback profile' : 'in Settings'}.`
             + (failed ? ' It could not be opened; select it below or reload.' : '');
         const profiles = isItt ? ` · <a href="${escape(url({tab:'profiles'}))}">Profiles</a>` : '';
         summaryBox.innerHTML = `${escape(lead)}<br>${state} <a href="${escape(settingsUrl)}">Choose in Settings</a>${profiles}`;

@@ -10,7 +10,7 @@ Status: implemented. The README describes how it works now.
 - Each setting is declared once in `SETTINGS`: type, range, default, scopes
   and a description.
 - Scopes are `global`, `profile` and `npc`. The value for an NPC is its own,
-  else its profile's (or the default profile's), else, for a profile-scoped
+  else its profile's (or the legacy fallback profile's), else, for a profile-scoped
   key, the NPC defaults profile's, else the global one, else the default.
 - The NPC defaults profile is a protected `core_profiles` row with the
   immutable role `npc_defaults`. Its settings apply per key; it is never a
@@ -35,5 +35,5 @@ Status: implemented. The README describes how it works now.
 4. Global → profile → character settings: `SettingsProjection` previews the
    data change and checks parity; `SettingsMigration` applies and rolls it
    back, seeding the Global connector settings of the four dialogue modes,
-   the NPC voice and vision from the default profile row. The limits are in
+   the NPC voice and vision from the legacy fallback profile row. The limits are in
    `SettingsProjection::LIMITATIONS`; see README.md, "Settings migration".
