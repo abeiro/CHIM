@@ -428,7 +428,8 @@ final class ActionArgument
      */
     private static function readReply(mixed $raw): ?array
     {
-        if ($raw === null || $raw === '') {
+        // Words models write for "no arguments" read as none, so the declared defaults apply.
+        if ($raw === null || (is_string($raw) && in_array(strtolower(trim($raw)), ['', 'none', 'n/a', 'na', '-', '[]', '{}', 'null'], true))) {
             return [];
         }
         if (is_string($raw) && str_starts_with(trim($raw), '{')) {
@@ -445,15 +446,22 @@ final class ActionArgument
             return null;
         }
         $values = [];
+        $last = null;
         foreach (explode(';', $raw) as $pair) {
             if (trim($pair) === '') {
                 continue;
             }
             $parts = explode('=', $pair, 2);
-            if (count($parts) !== 2 || trim($parts[0]) === '') {
-                return null;
+            if (count($parts) !== 2 || trim($parts[0]) === '' || preg_match('/^[\p{L}_][\p{L}\p{N}_]*$/u', trim($parts[0])) !== 1) {
+                // A part that is no name=value pair is the rest of the previous text value, which held a ";".
+                if ($last === null) {
+                    return null;
+                }
+                $values[$last] .= ';' . rtrim($pair);
+                continue;
             }
-            $values[strtolower(trim($parts[0]))] = trim(trim($parts[1]), "\"'");
+            $last = strtolower(trim($parts[0]));
+            $values[$last] = trim(trim($parts[1]), "\"'");
         }
 
         return $values;
