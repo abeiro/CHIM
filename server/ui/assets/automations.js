@@ -133,6 +133,10 @@ ChimUi.page('automations', ctx => {
             }
         }
     };
+    // A plugin's script is saved as "<plugin id>.<name>"; its card already says which plugin, so show the name only.
+    const scriptLabel = (name, plugin) => plugin && String(name).toLowerCase().startsWith(`${String(plugin).toLowerCase()}.`) ? String(name).slice(String(plugin).length + 1) : String(name ?? '');
+    // A form field's label for a script parameter: its description, else its name in words.
+    const paramLabel = param => { const text = String(param.description ?? '').trim() || words(param.name); return text.charAt(0).toUpperCase() + text.slice(1); };
     // A saved script's parameter types by name, from the list route's "who (actor), line (string)".
     const paramTypes = name => {
         const script = (data?.scripts ?? []).find(item => item.name.toLowerCase() === String(name ?? '').toLowerCase());
@@ -146,15 +150,17 @@ ChimUi.page('automations', ctx => {
         const npcs = args.filter(([key]) => types[key] === 'actor').map(([, value]) => escape(clip(val(value), 30)));
         const tip = escape(args.map(([key, value]) => `${key}: ${val(value)}`).join('\n') + (JSON.stringify(item.args ?? '').includes('{{') ? '\n(‹name› and "the name" are filled in from what happened)' : ''));
         const shown = npcs.length ? ` <span class="auto-args" title="${tip}">with ${npcs.join(', ')}</span>` : '';
-        return `${when(item.event, item.filter)} <span class="auto-arrow" aria-hidden="true">→</span><span class="visually-hidden">, then</span> ${b(item.script)} runs${shown}`;
+        const name = scriptLabel(item.script, item.plugin);
+        const script = name === item.script ? b(name) : `<b title="${escape(item.script)}">${escape(name)}</b>`;
+        return `${when(item.event, item.filter)} <span class="auto-arrow" aria-hidden="true">→</span><span class="visually-hidden">, then</span> ${script} runs${shown}`;
     };
     // A sentence's text without its markup: the arrow drops out, so "… Mare, then Tavern toast runs" reads as words.
     const plain = html => html.replace(/\s*<span class="auto-arrow"[^>]*>→<\/span>/g, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
     // ---- small pieces ---------------------------------------------------------------------------------------------
 
-    // Only a plugin's own items get an owner chip; the player's are the normal case.
-    const ownerPill = owner => owner === 'assistant' || owner === null || owner === undefined
+    // Only a plugin's own items get an owner chip; the player's and the assistant's are the normal case.
+    const ownerPill = owner => owner === 'assistant' || owner === 'player' || owner === null || owner === undefined
         ? ''
         : `<span class="auto-pill" data-tone="plugin" title="Shipped by the server plugin ${escape(owner)}">From plugin ${escape(owner)}</span>`;
     // The switch already says On or Off; a chip only marks a run-once trigger that has had its run.
@@ -162,6 +168,13 @@ ChimUi.page('automations', ctx => {
     const gameSpan = minutes => minutes % 60 ? `${minutes} game min` : `${minutes / 60} game hour${minutes === 60 ? '' : 's'}`;
     // A last result that means the trigger did not start its script, shown as a warning.
     const isProblem = text => /^(skipped|refused|failed|error|could not)/i.test(String(text ?? ''));
+    // That warning as a sentence: "skipped (entered The Bannered Mare): cooldown" reads "Skipped: still resting from its last run".
+    const problemText = text => {
+        const skip = String(text ?? '').match(/^skipped \((.*)\): ([\s\S]*)$/);
+        if (!skip) return String(text ?? '');
+        const reason = SKIP_WORDS[skip[2]] ?? skip[2].replace(/^[a-z_]+(?:\[\d+\])*(?:\.[a-z_]+(?:\[\d+\])*)*: /, '');
+        return `Skipped: ${reason}`;
+    };
     // Postgres timestamps ("2026-12-16 10:00:00.12+00") in the browser's time zone, as "8:14 PM" today or a short date.
     const time = value => {
         const date = new Date(String(value ?? '').replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
@@ -221,11 +234,12 @@ ChimUi.page('automations', ctx => {
     const restoreFocus = key => { if (key) box.querySelector(key)?.focus(); };
 
     const triggerOwner = item => item.owner ?? 'assistant';
-    // Mine: the assistant's (set up on the player's request); From plugins: everything a plugin shipped.
+    // Mine: the player's own and the assistant's (set up on the player's request); From plugins: everything a plugin shipped.
+    const isMine = item => item.plugin === null || item.plugin === undefined;
     const ownerPasses = mine => filter === 'mine' ? mine : filter === 'plugins' ? !mine : true;
     const matchesQuery = text => !query || text.toLowerCase().includes(query);
     const visibleTriggers = () => (data?.triggers ?? []).filter(item => {
-        const mine = triggerOwner(item) === 'assistant';
+        const mine = isMine(item);
         if (filter === 'on' && item.status !== 'active') return false;
         if (filter === 'off' && item.status === 'active') return false;
         return ownerPasses(mine) && matchesQuery(`${plain(triggerSentence(item))} ${triggerOwner(item)} ${item.last_result ?? ''}`);
@@ -313,7 +327,7 @@ ChimUi.page('automations', ctx => {
         try { params = (await read('/script?' + new URLSearchParams({name}))).script.params ?? []; } catch (error) { ctx.toast(error.message, {duration: 6000}); return; }
         const asked = params.filter(param => param.type === 'actor' || param.type === 'place');
         const {dialog, close} = openDialog(`<form class="auto-form"><h2 id="auto-run-title">Run ${escape(name)}</h2>
-            ${asked.length ? `<p class="auto-dim">Who and where, for this run only. The saved script does not change.</p>${asked.map(param => field(param.name, words(param.name), param.default, PARAM_TYPES[param.type])).join('')}` : '<p>It starts now in your game and shows under Running now.</p>'}
+            ${asked.length ? `<p class="auto-dim">Who and where, for this run only. The saved script does not change.</p>${asked.map(param => field(param.name, paramLabel(param), param.default, PARAM_TYPES[param.type])).join('')}` : '<p>It starts now in your game and shows under Running now.</p>'}
             <p class="error" data-form-error role="alert" hidden></p>
             <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="submit" class="btn-base btn-primary">Run now</button></div></form>`, 'auto-run-title', opener);
         const form = dialog.querySelector('form');
@@ -336,7 +350,7 @@ ChimUi.page('automations', ctx => {
         const asked = params.filter(param => ASKED.includes(param.type));
         const {dialog, close} = openDialog(`<form class="auto-form"><h2 id="auto-edit-title">Edit trigger</h2>
             <p class="auto-sentence">${triggerSentence(item)}</p>
-            ${asked.map(param => field(param.name, words(param.name), typeof args[param.name] === 'string' ? args[param.name] : '', `${PARAM_TYPES[param.type]}; empty: ${clip(val(param.default), 30)}`)).join('')}
+            ${asked.map(param => field(param.name, paramLabel(param), typeof args[param.name] === 'string' ? args[param.name] : '', `${PARAM_TYPES[param.type]}; empty: ${clip(val(param.default), 30)}`)).join('')}
             <label class="auto-check"><input type="checkbox" name="once"${item.once ? ' checked' : ''}> Run only once</label>
             <label class="auto-field"><span>Rest time <span class="auto-dim">game minutes between runs; 0 for none</span></span><input type="number" name="cooldown" min="0" max="10080" step="1" value="${escape(item.cooldown_minutes ?? 0)}"></label>
             <p class="error" data-form-error role="alert" hidden></p>
@@ -411,7 +425,7 @@ ChimUi.page('automations', ctx => {
     }, true);
 
     const triggerCard = item => {
-        const mine = triggerOwner(item) === 'assistant';
+        const mine = isMine(item);
         const text = triggerSentence(item);
         const on = item.status === 'active';
         const rules = [item.once ? ['Runs once', 'It switches itself off after its first run'] : null,
@@ -425,7 +439,7 @@ ChimUi.page('automations', ctx => {
                 <p class="auto-sentence">${text}</p>
                 ${pills ? `<div class="auto-pills">${pills}</div>` : ''}
                 <p class="auto-facts"${firedTip}>${fired}</p>
-                ${isProblem(item.last_result) ? `<p class="auto-result" data-tone="warn" title="${escape(item.last_result)}">⚠ ${escape(item.last_result)}</p>` : ''}
+                ${isProblem(item.last_result) ? `<p class="auto-result" data-tone="warn" title="${escape(item.last_result)}">⚠ ${escape(problemText(item.last_result))}</p>` : ''}
                 ${historyBlock(item)}
             </div>
             <div class="auto-card-side">
@@ -439,7 +453,7 @@ ChimUi.page('automations', ctx => {
         const owner = ownerPill(item.plugin);
         return `<li class="auto-card auto-script">
             <div class="auto-card-main">
-                <h3 class="auto-script-name">${escape(item.name)}</h3>
+                <h3 class="auto-script-name"${item.plugin ? ` title="${escape(item.name)}"` : ''}>${escape(scriptLabel(item.name, item.plugin))}</h3>
                 ${item.description ? `<p class="auto-desc">${escape(item.description)}</p>` : ''}
                 ${owner ? `<div class="auto-pills">${owner}</div>` : ''}
                 <p class="auto-facts">${users ? `Used by ${users} trigger${users === 1 ? '' : 's'}` : 'No trigger runs it yet'}</p>
@@ -490,7 +504,7 @@ ChimUi.page('automations', ctx => {
         for (const item of data.triggers) {
             counts.all++;
             counts[item.status === 'active' ? 'on' : 'off']++;
-            counts[triggerOwner(item) === 'assistant' ? 'mine' : 'plugins']++;
+            counts[isMine(item) ? 'mine' : 'plugins']++;
         }
         for (const item of data.scripts) {
             counts.all++;
@@ -727,9 +741,9 @@ ChimUi.page('automations', ctx => {
             const item = (data?.triggers ?? []).find(trigger => trigger.trigger_id === key);
             if (!item) return '';
             const sentence = plain(triggerSentence(item).replace('<span class="visually-hidden">, then</span>', ' →'));
-            return triggerOwner(item) === 'assistant'
+            return isMine(item)
                 ? `Change my trigger "${sentence}" (trigger id ${item.trigger_id}): `
-                : `Make my own copy of the ${item.owner} plugin's trigger "${sentence}" (trigger id ${item.trigger_id}), switch the plugin's one off, and change the copy like this: `;
+                : `Make my own copy of the ${item.owner} plugin's trigger "${sentence}" (trigger id ${item.trigger_id}, script "${item.script}"), switch the plugin's one off, and change the copy like this: `;
         }
         const item = (data?.scripts ?? []).find(script => script.name === key);
         if (!item) return '';

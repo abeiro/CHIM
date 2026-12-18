@@ -989,12 +989,17 @@ final class NpcScriptInterpreter
             throw new InvalidArgumentException('the memory text is empty.');
         }
         $characterId = $node['npc']['character_id'];
+        $key = $script['plan_id'] . ':m' . $script['vars']['$used']['memory'];
         $added = Memory::recordCopies([[
             'playthrough_id' => $scope['playthrough_id'], 'gamets' => $scope['gamets'], 'gametm' => 0,
-            'source_type' => self::MEMORY_SOURCE, 'source_key' => $script['plan_id'] . ':m' . $script['vars']['$used']['memory'],
+            'source_type' => self::MEMORY_SOURCE, 'source_key' => $key,
             'source_id' => null, 'owner_character_id' => $characterId, 'character_ids' => [$characterId], 'location_id' => null,
             'text' => $text, 'tags' => '', 'plugin_id' => null,
         ]]);
+        if ($added === 1) {
+            // Memory triggers and memory.recorded hooks hear it like a memory a worker stored.
+            CoreEvents::memoriesStored($scope['playthrough_id'], self::MEMORY_SOURCE, [$key], isset($script['name']) ? (string) $script['name'] : null);
+        }
 
         return "npc={$characterId}" . ($added === 1 ? '' : ' already_stored');
     }

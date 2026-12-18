@@ -44,10 +44,10 @@ final class AssistantTools
     public const ACTIONS = [
         'npc_plan' => ['create', 'status', 'cancel'],
         'npc_script' => ['run', 'status', 'cancel', 'help', 'save', 'list', 'show', 'delete'],
-        'npc_trigger' => ['add', 'list', 'remove'],
+        'npc_trigger' => ['add', 'list', 'edit', 'remove'],
     ];
     /** The actions that change something. */
-    public const CHANGE_ACTIONS = ['npc_plan' => ['create', 'cancel'], 'npc_script' => ['run', 'cancel', 'save', 'delete'], 'npc_trigger' => ['add', 'remove']];
+    public const CHANGE_ACTIONS = ['npc_plan' => ['create', 'cancel'], 'npc_script' => ['run', 'cancel', 'save', 'delete'], 'npc_trigger' => ['add', 'edit', 'remove']];
     /**
      * DwemerDistro Core's limits on a web client's tool manifest (ddistro_agent CLIENT_TOOLS, CLIENT_DESCRIPTION,
      * CLIENT_TOOL_SPEC_BYTES and CLIENT_INSTRUCTIONS). Core refuses a larger manifest with invalid_manifest and every
@@ -178,15 +178,16 @@ final class AssistantTools
             ],
             'npc_trigger' => [
                 'description' => 'Script triggers of this save; "npc_trigger add" means action add. add (CHANGE): runs a saved NPC script when something happens'
-                    . ' (read npc_script help topic triggers first). list: the triggers with what each last did. remove (CHANGE): removes a trigger;'
+                    . ' (read npc_script help topic triggers first). list: the triggers with what each last did. edit (CHANGE): changes a trigger in place,'
+                    . ' keeping its id, runs and history. remove (CHANGE): removes a trigger;'
                     . ' a plugin\'s trigger is switched off in this save and its plugin keeps it.',
                 'args' => [
-                    'action' => 'add, list or remove',
+                    'action' => 'add, list, edit or remove',
                     'event' => 'add: enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary, relationship or script_finished',
-                    'filter' => 'add: the event\'s filter, such as {place}, {hour} or {type, where}',
-                    'script' => 'add: saved script name', 'args' => 'add: parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'add: optional true: fires one time only',
-                    'cooldown_minutes' => 'add: optional game minutes between firings',
-                    'trigger_id' => 'remove: id from list',
+                    'filter' => 'add: the event\'s filter, such as {place}, {hour} or {type, where}; edit: optional new filter for the same event',
+                    'script' => 'add: saved script name', 'args' => 'add, edit: parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'add, edit: optional true: fires one time only',
+                    'cooldown_minutes' => 'add, edit: optional game minutes between firings',
+                    'trigger_id' => 'edit, remove: id from list',
                 ],
             ],
             'papyrus_describe' => ['description' => 'Live Papyrus signatures from the running game: one function, or every function a script declares (mods included).', 'args' => ['script' => 'Papyrus script name such as Actor', 'function' => 'optional function name']],
@@ -409,6 +410,7 @@ final class AssistantTools
             'npc_script_delete' => self::npcScriptDelete($args, $context['surface']),
             'npc_trigger_add' => self::npcTriggerAdd($args, $context['surface']),
             'npc_trigger_list' => ['summary' => 'NPC script triggers', 'text' => self::forModel(['triggers' => NpcScriptTriggers::create()->list()])],
+            'npc_trigger_edit' => self::npcTriggerEdit($args, $context['surface']),
             'npc_trigger_remove' => self::npcTriggerRemove($args, $context['surface']),
             'papyrus_describe' => self::papyrusDescribe($args),
             default => throw new InvalidArgumentException('Unknown tool.'),
@@ -1148,6 +1150,21 @@ final class AssistantTools
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => "{$trigger['script']} {$trigger['when']}", 'outcome' => 'created']);
 
         return ['summary' => "Trigger: {$trigger['script']} {$trigger['when']}", 'text' => self::forModel($trigger)];
+    }
+
+    /**
+     * Changes a script trigger in place, as the Automations page's Edit does, and audits it; what is left out stays.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcTriggerEdit(array $args, string $surface): array
+    {
+        $result = NpcScriptTriggers::create()->edit($args['trigger_id'] ?? null, $args['args'] ?? null, $args['once'] ?? null, $args['cooldown_minutes'] ?? null,
+            $args['filter'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => $result['trigger_id'], 'outcome' => 'edited']);
+
+        return ['summary' => 'Changed script trigger', 'text' => self::forModel($result)];
     }
 
     /**

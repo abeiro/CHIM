@@ -8,7 +8,8 @@
  *        {"type": "automations", "playthrough_id": string|null, "running": [...], "triggers": [...], "scripts": [...]}
  *        running: active plans and scripts (kind, id, name, npcs, current step, started_at, origin, owner); a script
  *        also has now: the node each running thread is at, in its written shape ({node, waiting_on}), so the page can say it in words;
- *        triggers: NpcScriptTriggers::overview() with owner, script_owner and last_fired {date, time}; each history
+ *        triggers: NpcScriptTriggers::overview() with owner (its plugin, else added_by: "assistant" or "player"),
+ *        script_owner and last_fired {date, time}; each history
  *        entry (the last firings, newest first) also has its game {date, time};
  *        scripts: NpcScriptLibrary::list(). Everything is empty before the first save or load.
  *   GET  /api/v1/automations/script?name=...
@@ -22,7 +23,8 @@
  *   POST /api/v1/automations/script/delete {"name": string}                         NpcScriptLibrary::delete()
  *   POST /api/v1/automations/script/run {"name": string, "args"?: object}
  *        Runs a saved script now, as npc_script run with use does: its arguments, the program and the caps (5 running,
- *        one run per name) are checked the same way. Needs a loaded game. The run's origin is "player:automations".
+ *        one run per name) are checked the same way. Needs a loaded game that answers: a closed game or the main menu
+ *        is refused, a paused one is not (BglGameState::waitReason). The run's origin is "player:automations".
  *   POST /api/v1/automations/trigger/edit {"trigger_id": uuid, "args"?: object, "once"?: bool, "cooldown_minutes"?: int}
  *        NpcScriptTriggers::edit(): the player's own triggers only; a plugin's can only be switched.
  *   POST /api/v1/automations/starter {"id": string, "args"?: {field: value}}             NpcScriptStarters::add()
@@ -32,7 +34,7 @@
  *
  *   200  answer
  *   400  {"error"} malformed request, or the manager's refusal (already ended, a cap, a plugin's script, no game load
- *        for a run, an NPC CHIM does not know)
+ *        for a run, an NPC CHIM does not know), without the field path the assistant gets ("filter: ", "program[0].actor: ")
  *   403  {"error": "invalid_origin"}
  *   404  unknown route
  *   409  {"error"} no playthrough is active (POST)
@@ -46,6 +48,7 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
+use Chim\Managers\BglManager\BglGameState;
 use Chim\Managers\NpcPlanManager\NpcPlans;
 use Chim\Managers\NpcPlanManager\NpcPlanStore;
 use Chim\Managers\NpcPlanManager\NpcPlanValidator;
@@ -166,6 +169,17 @@ function automationsShownNode(array $node): array
 }
 
 /**
+ * A refusal in plain words for the page: the field path the assistant needs ("filter: ", "program[0].actor: ") is
+ * dropped and what is left starts with a capital.
+ */
+function automationsRefusal(string $message): string
+{
+    $plain = (string) preg_replace('/\A[a-z_]+(?:\[\d+\])*(?:\.[a-z_]+(?:\[\d+\])*)*: /', '', $message);
+
+    return $plain === $message ? $message : mb_strtoupper(mb_substr($plain, 0, 1)) . mb_substr($plain, 1);
+}
+
+/**
  * Reads a small JSON object body; null when it is missing, too large or not an object.
  *
  * @return array<string, mixed>|null
@@ -193,13 +207,14 @@ try {
         $library = new NpcScriptLibrary($connection);
         $scripts = $library->list();
         $scriptOwners = array_column($scripts, 'plugin', 'name');
-        $triggers = array_map(static fn (array $trigger): array => $trigger + [
-            'owner' => $trigger['plugin'] ?? 'assistant',
+        // array_merge: history replaces overview()'s own with the game times added.
+        $triggers = array_map(static fn (array $trigger): array => array_merge($trigger, [
+            'owner' => $trigger['plugin'] ?? $trigger['added_by'],
             'script_owner' => $scriptOwners[$trigger['script']] ?? null,
             'last_fired' => $trigger['last_fired_gamets'] === null ? null : array_intersect_key(WorldManager::clock($trigger['last_fired_gamets']), ['date' => 1, 'time' => 1]),
             'history' => array_map(static fn (array $entry): array => $entry + array_intersect_key(WorldManager::clock((int) ($entry['gamets'] ?? 0)), ['date' => 1, 'time' => 1]),
                 $trigger['history']),
-        ], (new NpcScriptTriggers($connection))->overview($playthroughId));
+        ]), (new NpcScriptTriggers($connection))->overview($playthroughId));
         $owners = [];
         foreach ($triggers as $trigger) {
             $owners[substr((string) $trigger['trigger_id'], 0, 8)] = $trigger['owner'];
@@ -252,6 +267,11 @@ try {
             default => throw new InvalidArgumentException('action must be off, on or remove.'),
         },
         'automations/script/run' => (static function (array $input): array {
+            // A closed game keeps its session, so ask the game itself; a paused one still takes the run.
+            $wait = (new BglGameState())->waitReason();
+            if ($wait !== null && !str_starts_with($wait, 'the game is paused')) {
+                throw new InvalidArgumentException("Run now needs your game, but {$wait}. Load a save in Skyrim, then try again.");
+            }
             $saved = NpcScriptLibrary::create()->program($input['name'] ?? null, $input['args'] ?? null);
 
             return NpcScripts::create()->run($saved['program'], null, $saved['name'], false, false, 'player:automations');
@@ -264,7 +284,7 @@ try {
     };
     sendJsonResponse(200, ['type' => 'automations.done'] + $result);
 } catch (InvalidArgumentException $exception) {
-    sendJsonResponse(400, ['error' => $exception->getMessage()]);
+    sendJsonResponse(400, ['error' => automationsRefusal($exception->getMessage())]);
 } catch (Throwable $exception) {
     Logger::log(Logger::ERROR, 'AutomationsApi', $exception->getMessage());
     sendJsonResponse(503, ['error' => 'Service unavailable']);

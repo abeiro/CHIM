@@ -76,6 +76,8 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
   installs it, instead of being skipped until the next save load.
 - A plugin event the server refuses after `CHIM_API.SendContextEvent` returned `True` is logged as a
   warning `plugin_event_refused plugin=<id>` with the reason. `True` means sent, not stored.
+- A memory an NPC script's `remember` node stores now fires `memory.recorded` (source `script`) and
+  `memory` triggers. A `memory` trigger does not hear memories its own script stored.
 
 ## 2.0.0
 

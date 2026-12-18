@@ -90,7 +90,7 @@ final class NpcScriptStarters
         $scriptArgs = array_intersect_key($values, array_flip(array_column($script['params'], 'name')));
         try {
             $trigger = $this->triggers->add($starter['trigger']['event'], $filter, $script['name'], $scriptArgs, $starter['trigger']['once'],
-                $starter['trigger']['cooldown_minutes']);
+                $starter['trigger']['cooldown_minutes'], true);
         } catch (Throwable $error) {
             // A trigger the caps or the filter refuse leaves no new script behind.
             if (!$reused) {

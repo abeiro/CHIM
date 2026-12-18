@@ -103,7 +103,7 @@ final class MyModPlugin implements PluginInterface {
 | `save.created`, `save.loaded` | event | `SaveEvent` | A save was made or loaded. Rewind your own tables on `save.loaded`. |
 | `playthrough.started` | deferred | `PlaythroughStartedEvent` | A new playthrough began |
 | `playthrough.copied`, `playthrough.deleted` | deferred | `PlaythroughCopiedEvent`, `PlaythroughDeletedEvent` | A playthrough copy was stored or restored, or a playthrough was deleted |
-| `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory or copied entries. Texts are cut to 1,000 characters. (2.1) |
+| `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory, copied entries or an NPC script's `remember` (source `script`). Texts are cut to 1,000 characters. (2.1) |
 | `diary.published` | deferred | `DiaryPublishedEvent` | A diary entry was written: `requested`, `wait` or the `player`'s own (2.1) |
 | `relationship.settled` | deferred | `RelationshipSettledEvent` | The game applied a learned change to how an NPC sees someone, with `before`, `after`, the pair, its `source` and the save's checkpoint tokens (2.1) |
 | `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan or script ended (`kind` `plan` or `script`): `completed`, `failed`, `cancelled` or `rewound`, with its `reason` (2.1) |

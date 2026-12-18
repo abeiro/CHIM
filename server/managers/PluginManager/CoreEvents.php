@@ -102,11 +102,12 @@ final class CoreEvents
     /**
      * Publishes memory.recorded and CHIM_MemoryAdded for batches a memory worker just committed.
      *
-     * The stored rows are read back only when someone listens, so the workers keep their own write paths.
+     * The stored rows are read back only when someone listens, so the workers keep their own write paths. $script names
+     * the running NPC script whose remember node stored them, so a memory trigger does not hear its own script.
      *
      * @param list<string> $sourceKeys
      */
-    public static function memoriesStored(string $playthroughId, string $source, array $sourceKeys): void
+    public static function memoriesStored(string $playthroughId, string $source, array $sourceKeys, ?string $script = null): void
     {
         $heard = self::heard(Hooks::MEMORY_RECORDED, 'memory');
         $triggered = NpcScriptTriggers::listening('memory');
@@ -127,7 +128,7 @@ final class CoreEvents
             NpcScriptTriggers::happened($playthroughId, 'memory', array_map(static fn (array $memory): array => [
                 'character_id' => $memory['owner_character_id'] ?? ($memory['character_ids'][0] ?? null), 'character_ids' => $memory['character_ids'],
                 'type' => $memory['type'], 'text' => $memory['text'], 'source' => $source,
-            ], $memories));
+            ] + ($script === null ? [] : ['script' => $script]), $memories));
         }
         if (!$heard) {
             return;
