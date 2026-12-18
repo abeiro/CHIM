@@ -235,7 +235,7 @@ final class PostgresTestSchema
         // Who added each NPC script trigger, a column of core_npc_script_trigger; no new table.
         'Version20270219120000' => [],
         // The Background Life price cache of items, written with raw SQL; its expression index has no mapping.
-        'Version20270222090000' => ['core_bgl_item_price'],
+        'Version20270222173500' => ['core_bgl_item_price'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
