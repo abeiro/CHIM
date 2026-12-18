@@ -400,12 +400,22 @@ the game's `description`:
 - `reanimate` (caster `actor`, raised `target`), `reanimated` (raised `actor`),
   both with optional `spell` and `duration_game_hours`, and `reanimation_end`
   (raised `actor`).
+- `resurrected` (the NPC as `actor`): an NPC that was dead is alive again without
+  reanimation magic, such as by a script, a mod or the console. No cause is
+  sent, since the game does not tell who brought it back. Its text is "X has
+  returned from the dead.", and the NPC and the NPCs near it see it like any
+  other action.
 
 `CharacterManager/ReanimationState` reads those last three from the history: an
 NPC is a reanimated corpse while its newest reanimation has no later end or
 death and its time has not run out. The answering NPC then gets a
 `<reanimated>` block in its character section, and other NPCs see
 `[reanimated corpse]` on its nearby row. No profile or biography is written.
+
+A later `resurrected` event ends a reanimation the same way, and it undoes the
+NPC's death: `ContextEventDAO::diedAfter` reads only the newest death or return
+from the dead, so an NPC that came back is no longer reported as dead (for
+example `isDead` of the plugin API's NPC reader).
 
 With `payload.action` `items_transferred` or `equipment_changed` the event
 is a physical fact: `items` (and `direction` for a transfer) are then

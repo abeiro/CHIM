@@ -14,6 +14,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/KillDetails.h"
+#include "features/context/Resurrections.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -103,6 +104,9 @@ namespace chim {
         QuestMilestones::get().onActorDeath(argVictim);
         if (!argVictim || (!isTracked(argVictim) && !isTracked(argKiller))) {
             return;
+        }
+        if (isTracked(argVictim)) {
+            Resurrections::get().onDeath(*argVictim);
         }
         if (!argKiller || argKiller == argVictim) {
             sendAction(argVictim, "died", nameOf(argVictim) + " died.");
@@ -502,6 +506,12 @@ namespace chim {
         // Reported however far the body is, so the server never keeps a state the game has ended.
         if (argRaised) {
             sendAction(argRaised, "reanimation_end", std::format("The magic that raised {} ends.", nameOf(argRaised)));
+        }
+    }
+
+    void ActionEvents::onResurrected(RE::Actor* argActor) {
+        if (argActor && !argActor->IsPlayerRef() && isTracked(argActor)) {
+            sendAction(argActor, "resurrected", nameOf(argActor) + " has returned from the dead.");
         }
     }
 

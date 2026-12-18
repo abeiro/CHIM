@@ -26,6 +26,9 @@ namespace chim {
         // Game thread, on every player update: reports the corpses that rose and the reanimations that ended.
         void poll();
 
+        // True while reanimation magic holds argActor up.
+        static bool isRaised(RE::Actor& argActor);
+
     private:
         // One corpse a reanimation landed on.
         struct Raised {

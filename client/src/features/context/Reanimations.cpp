@@ -121,6 +121,10 @@ namespace chim {
         raised.push_back({handle, argCaster ? argCaster->GetHandle() : RE::ActorHandle(), argEpoch, std::chrono::steady_clock::now(), argReported, 0});
     }
 
+    bool Reanimations::isRaised(RE::Actor& argActor) {
+        return effectOn(argActor).has_value();
+    }
+
     std::optional<Reanimations::Effect> Reanimations::effectOn(RE::Actor& argActor) {
         // A dispelled, inactive or expired entry stays in the list for a while, so each is checked.
         auto* target = argActor.AsMagicTarget();

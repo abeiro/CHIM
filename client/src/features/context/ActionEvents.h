@@ -1,5 +1,5 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
-// context events: weapons, shouts, deaths, combat, bleedout, level-ups, learned shouts and Words of Power, going to sleep, spells, reanimations, furniture,
+// context events: weapons, shouts, deaths, combat, bleedout, level-ups, learned shouts and Words of Power, going to sleep, spells, reanimations, returns from the dead, furniture,
 // mounting and dismounting, levers and pull chains, fast travel, transformations, items the player picks up from the world (book reads are sent by features/books/BookReads)
 // and what the GRIP mod reports: the player grabbing, touching, leading or pinning an NPC, and that NPC's mood. The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
@@ -75,6 +75,10 @@ namespace chim {
 
         // The magic left argRaised, or it fell again.
         static void onReanimationEnded(RE::Actor* argRaised);
+
+        // argActor, a tracked NPC that was dead, is alive again without reanimation magic (a script, a mod or the
+        // console revived it). Who did it is not known, so the NPC is the only character named.
+        static void onResurrected(RE::Actor* argActor);
 
         // argActor started (argEntered) or stopped using argFurniture (chair, bed, workbench...).
         static void onFurniture(RE::Actor* argActor, RE::TESObjectREFR* argFurniture, bool argEntered);
