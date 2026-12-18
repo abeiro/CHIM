@@ -104,7 +104,22 @@
         owner = null; kindOpen = null;
     };
     // The list title row.
-    const head = (kind) => { const element = document.createElement('div'); element.className = 'orm-head'; element.textContent = sources[kind].title; return element; };
+    const head = (kind) => {
+        const element = document.createElement('div');
+        element.className = 'orm-head';
+        element.textContent = sources[kind].title;
+        // The model list also links to OpenRouter's own model page, which has filters this list does not.
+        if (kind === 'model') {
+            const link = document.createElement('a');
+            link.href = 'https://openrouter.ai/models';
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.className = 'orm-head-link';
+            link.textContent = 'Open on OpenRouter ↗';
+            element.append(' ',link);
+        }
+        return element;
+    };
     // Shows the title, the given notice rows and the option list under the owning field.
     const show = (kind,rows) => {
         list.setAttribute('aria-label',sources[kind].title);
