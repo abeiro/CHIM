@@ -94,8 +94,10 @@ namespace chim {
         // "npc"}, a send with "target": "assistant", and chat log lines of kind "assistant". A version 35 page offers none.
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
-        // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        static constexpr auto PAGE_VERSION = "45";
+        // CHIM menu and the scene note to the Description tab. An older page lacks them. Version 46 talks to an
+        // unselected narrator in private on narratorPick: the narrator data's "object" may then name an ordinary
+        // narrator, and the Talking badge follows it; an older page would mark the selected one as talking.
+        static constexpr auto PAGE_VERSION = "46";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,

@@ -9,6 +9,14 @@
  * name the speaking entry in `narrator_id`; answers about an object, and `resolve` with `addressed_id`, add
  * `addressed_id` and `addressed_history`. `history` is always the selected narrator's.
  *
+ * The player may also talk privately to an ordinary narrator that is in the manifest but not selected. `input` and
+ * `generate` then name it in `narrator_id` and add `addressed: true`; nothing else may carry `addressed`, and the
+ * selected narrator is never addressed that way. Such a turn is only a reply to the player's line or a requested
+ * commentary: never a trigger, book reading, book summary, Smart Wait, guest line or typed narrator action. It keeps
+ * `selected` unchanged, writes only to that narrator's own private history, invites no guest, and reads no group
+ * conversation (a read_all_history opt-in still applies). Its answers, and `resolve` with that narrator as
+ * `addressed_id`, add `addressed_id` and `addressed_history` like an object's.
+ *
  * `generate` may carry `trigger` {kind, occurrence_id}. The kind `welcome` has the selected narrator
  * greet the player once on a load, without a player line, when that narrator's welcome is enabled. Its
  * occurrence is the load itself, so occurrence_id repeats session_id, and that session must still be the
@@ -228,6 +236,10 @@ final class NarratorCheckpoints
         if ($action !== 'resolve' && array_key_exists('addressed_id', $input)) {
             throw new InvalidArgumentException();
         }
+        // Only a player turn may address a narrator that is not selected, and only with an explicit true.
+        if (array_key_exists('addressed', $input) && (!in_array($action, ['input', 'generate'], true) || $input['addressed'] !== true)) {
+            throw new InvalidArgumentException();
+        }
         // Only a generate is ever triggered, reads a book, summarizes one or tells of a Smart Wait.
         if ($action !== 'generate' && (array_key_exists('trigger', $input) || array_key_exists('book', $input)
             || array_key_exists('book_summary', $input) || array_key_exists(SmartWaitScene::FIELD, $input))) {
@@ -271,7 +283,9 @@ final class NarratorCheckpoints
                     throw new DomainException();
                 }
 
-                $view = self::describe($dao, $retry['token'], $retry['manifest'], true, self::objectId($retry['manifest'], $input['narrator_id'] ?? null));
+                $addressed = $action === 'input' ? self::addressedId($retry['manifest'], $input['narrator_id'] ?? null)
+                    : self::objectId($retry['manifest'], $input['narrator_id'] ?? null);
+                $view = self::describe($dao, $retry['token'], $retry['manifest'], true, $addressed);
                 // The committed child is this operation's answer. Its parent was the confirmed roster.
                 return $action === 'sync_authored' ? $view + self::bookSummary($retry['manifest']) : $view;
             }
@@ -287,7 +301,7 @@ final class NarratorCheckpoints
             if ($action === 'resolve') {
                 $addressed = null;
                 if (array_key_exists('addressed_id', $input)) {
-                    $addressed = self::objectId($manifest, self::id($input['addressed_id']));
+                    $addressed = self::addressedId($manifest, self::id($input['addressed_id']));
                     if ($addressed === null) {
                         throw new DomainException();
                     }
@@ -367,7 +381,8 @@ final class NarratorCheckpoints
                 return self::describe($dao, $token, $manifest, true);
             }
 
-            return self::describe($dao, $token, $manifest, true, self::objectId($manifest, $narrator));
+            return self::describe($dao, $token, $manifest, true,
+                $action === 'input' ? self::addressedId($manifest, $narrator) : self::objectId($manifest, $narrator));
         }, serializeDialogue: $action !== 'resolve');
         if (!isset($result['result'])) {
             throw new DomainException();
@@ -464,6 +479,12 @@ final class NarratorCheckpoints
             || $operation !== $waitId)) {
             throw new InvalidArgumentException();
         }
+        // A narrator talked to without being selected only answers the player's line or comments on request.
+        $addressed = ($input['addressed'] ?? false) === true;
+        if ($addressed && array_intersect(['trigger', 'object', 'book', 'book_summary', 'join_conversation', 'narrator_actions', SmartWaitScene::FIELD],
+            array_keys($input)) !== []) {
+            throw new InvalidArgumentException();
+        }
         $welcome = $trigger === 'welcome';
         // Overrides of nobody apply to the narrator, but dialogue.unprompted.decide may skip or claim its own lines.
         if ($trigger !== null && $turnId === null) {
@@ -473,7 +494,8 @@ final class NarratorCheckpoints
             }
         }
         $prepare = Playthrough::withActivePlaythrough($playthrough, static function () use (
-            $playthrough, $session, $parent, $operation, $digest, $narrator, $commentary, $welcome, $book, $summaryRid, $waitId, $input, $trigger, $ambient, $turnId
+            $playthrough, $session, $parent, $operation, $digest, $narrator, $commentary, $welcome, $book, $summaryRid, $waitId, $input, $trigger, $ambient, $turnId,
+            $addressed
         ): array {
             // A triggered line, a book item, a book summary or a Smart Wait is for the current load only, so a retry from an earlier load is refused even after it completed.
             if (($trigger !== null || $book !== null || $summaryRid !== null || $waitId !== null) && !Playthrough::companionCommentSessionMatches($playthrough, $session)) {
@@ -567,7 +589,8 @@ final class NarratorCheckpoints
 
             $candidates = [];
             if ($share) {
-                $members = [$manifest['selected'], ...$prefs['included']];
+                // A narrator talked to without being selected is a one-to-one talk: no group conversation, no guests.
+                $members = $addressed ? [] : [$manifest['selected'], ...$prefs['included']];
                 $names = [];
                 foreach ($manifest['narrators'] as $id => $member) {
                     if (isset($member['object'])) {
@@ -578,7 +601,7 @@ final class NarratorCheckpoints
                         continue;
                     }
                     $names[$id] = $dao->definition($id, $member['definition'])['name'];
-                    if ($id !== $manifest['selected'] && in_array($id, $prefs['included'], true)
+                    if (!$addressed && $id !== $manifest['selected'] && in_array($id, $prefs['included'], true)
                         && (!$joining || !in_array($id, $invite['spoken'], true))) {
                         $candidates[] = $id;
                     }
@@ -732,7 +755,8 @@ final class NarratorCheckpoints
             // The committed child now refuses the operation, so the claim is no longer needed.
             $dao->releaseGeneration($operation);
 
-            return self::describe($dao, $token, $manifest, true, self::objectId($manifest, $narrator))
+            // A guest is not addressed by the player, so only an object or a narrator talked to directly adds its history.
+            return self::describe($dao, $token, $manifest, true, $prepared['joining'] ? null : self::addressedId($manifest, $narrator))
                 + ['narrator_id' => $narrator, 'reply' => $text]
                 + ($reading === null && $summary === null ? [] : self::bookSummary($manifest));
         }, serializeDialogue: true);
@@ -968,7 +992,10 @@ final class NarratorCheckpoints
             throw new DomainException();
         }
 
-        return self::describe($dao, $reply['token'], $after, true, self::objectId($after, $speaker))
+        // A guest line is told apart by the invitation its parent issued, and adds no addressed history.
+        $guest = ($before['invitation']['token'] ?? null) === $reply['parent_token'] && ($before['invitation']['speaker'] ?? null) === $speaker;
+
+        return self::describe($dao, $reply['token'], $after, true, $guest ? null : self::addressedId($after, $speaker))
             + ['narrator_id' => $speaker, 'reply' => $last['body']]
             + (($after['invitation']['token'] ?? null) === $reply['token']
                 ? ['guest_id' => $after['invitation']['speaker'], 'guest_operation' => $after['invitation']['operation']] : [])
@@ -1033,17 +1060,32 @@ final class NarratorCheckpoints
     }
 
     /**
-     * An ordinary turn must address the selected narrator and carry no binding. An object turn must
-     * repeat the exact stored binding of that entry, so a request can never reach another object.
+     * The entry id when it names a bound object, or an ordinary narrator that is not selected, in this manifest:
+     * the entries the player talks to apart from the selected narrator. Otherwise null.
+     */
+    private static function addressedId(array $manifest, mixed $narrator): ?string
+    {
+        if (!is_string($narrator) || !isset($manifest['narrators'][$narrator]) || $manifest['selected'] === $narrator) {
+            return null;
+        }
+
+        return $narrator;
+    }
+
+    /**
+     * An ordinary turn must carry no binding and address the selected narrator, or with `addressed` another
+     * ordinary narrator of the manifest. An object turn must repeat the exact stored binding of that entry,
+     * so a request can never reach another object.
      */
     private static function addressable(array $manifest, string $narrator, array $input): bool
     {
         $entry = $manifest['narrators'][$narrator] ?? null;
-        if ($entry === null) {
+        if ($entry === null || (isset($entry['object']) && array_key_exists('addressed', $input))) {
             return false;
         }
         if (!isset($entry['object'])) {
-            return $manifest['selected'] === $narrator && !array_key_exists('object', $input);
+            $addressed = ($input['addressed'] ?? false) === true;
+            return !array_key_exists('object', $input) && ($addressed ? $manifest['selected'] !== $narrator : $manifest['selected'] === $narrator);
         }
 
         return self::sameBinding(self::binding($input['object'] ?? null), $entry['object']);

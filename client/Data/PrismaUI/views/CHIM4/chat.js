@@ -70,8 +70,12 @@
  * Continue Speaking sits in the title bar beside who answers and closes the chat once the plugin queued it.
  * Who answers tabs (page version 38): the Scene drawer's NPCs tab holds the group conversation and its Narrator tab
  * lists the narrators. Pressing one sends {"action": "narratorPick", "narrator", "token", "opening", "checkpoint"}:
- * the plugin addresses it, selecting it first when another is selected, and the chat stays open. The full narrator
- * editor sits under Manage narrators in that tab.
+ * the plugin addresses it, and the chat stays open. The full narrator editor sits under Manage narrators in that tab.
+ * Private talk (page version 46): pressing a narrator other than the selected one talks to it in private without
+ * selecting it, like a bound object. The target's narrator "object" then names that ordinary narrator and
+ * "addressed" carries its own history; "selected" stays the active narrator, which keeps its automatic lines.
+ * The Talking badge follows "object" when set, else "selected". Make active ({"action": "narratorSelect"}) is the
+ * only way the page changes the selected narrator.
  * Direct (page version 17): {"action": "direct", "text", "token", "page", "request", "opening"} sends the line as a
  *   Director instruction to the NPCs, settled by chim4ChatSendResult like a typed line. No narrator change.
  * Director scene note (page version 20 on its own branch, merged in 21): a public note, written in its own box
@@ -900,16 +904,17 @@
         return !!(entry && entry.object && typeof entry.object === 'object');
     }
 
-    // Shows the selected narrator's transcript, or an object's own transcript once the game has sent it. Only those
-    // two histories are ever sent, so another ordinary definition chosen in the list still shows the selected one's,
-    // and the label names whose transcript it is.
+    // Shows the selected narrator's transcript, or the own transcript of an object or a narrator talked to in private
+    // once the game has sent it. Only those histories are ever sent, so another ordinary definition chosen in the list
+    // still shows the selected one's, and the label names whose transcript it is.
     function showNarratorHistory(id, entry) {
         narratorHistory.textContent = '';
         narratorHistoryLabel.textContent = 'Private transcript';
         var speaker = narratorState && narratorState.definitions[narratorState.selected];
         var lines = narratorState && Array.isArray(narratorState.history) ? narratorState.history : [];
-        if (isObjectEntry(entry)) {
-            var addressed = narratorState.addressed;
+        var addressed = narratorState && narratorState.addressed;
+        var talkedTo = !!(entry && addressed && addressed.id === id && id !== narratorState.selected);
+        if (isObjectEntry(entry) || talkedTo) {
             speaker = entry;
             lines = addressed && addressed.id === id && Array.isArray(addressed.history) ? addressed.history : [];
         }
@@ -989,17 +994,18 @@
     }
 
     // The Narrator tab: one button per narrator (bound objects stay under Manage narrators). Pressing one talks
-    // to it; pressing the one answering goes back to the NPCs. The chat stays open.
+    // to it without making it the active narrator; pressing the one answering goes back to the NPCs. The chat
+    // stays open.
     function showNarratorList() {
         narratorList.textContent = '';
-        var active = !!(narratorState && narratorState.active && !narratorState.object);
+        var answering = narratorState && narratorState.active ? (narratorState.object || narratorState.selected) : null;
         var ids = narratorState ? Object.keys(narratorState.definitions).filter(function (id) {
             var entry = narratorState.definitions[id];
             return entry && entry.settings && typeof entry.settings.name === 'string' && !isObjectEntry(entry);
         }) : [];
         ids.forEach(function (id) {
             var entry = narratorState.definitions[id];
-            var talking = active && narratorState.selected === id;
+            var talking = answering === id;
             var item = document.createElement('li');
             var button = document.createElement('button');
             var name = document.createElement('span');
@@ -1071,8 +1077,13 @@
         refreshFoldSummaries();
         narratorToggleMode.textContent = active ? 'Narrator' : 'NPCs';
         narratorToggleMode.classList.toggle('random', active);
+        // An addressed object or narrator answers in place of the selected one, which stays selected.
+        var addressedEntry = active && narratorState.object ? narratorState.definitions[narratorState.object] : null;
+        var addressedName = addressedEntry && addressedEntry.settings && typeof addressedEntry.settings.name === 'string' ?
+            addressedEntry.settings.name : '';
         narratorSlot.textContent = !narratorState ? 'Load a game to use the private narrator' :
-            (selectedName ? 'Selected: ' + selectedName : 'No narrator selected') + (active ? ', answering' : '');
+            (selectedName ? 'Selected: ' + selectedName : 'No narrator selected') +
+            (addressedName ? ', talking to ' + addressedName : (active ? ', answering' : ''));
         var automatic = narratorState && typeof narratorState.automaticProblem === 'string' ? narratorState.automaticProblem : '';
         narratorAutomatic.textContent = automatic;
         narratorAutomatic.hidden = automatic === '';
@@ -3163,5 +3174,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 45;
+    window.chim4ChatVersion = 46;
 }());
