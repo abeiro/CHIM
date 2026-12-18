@@ -717,6 +717,9 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
         if (serviceLabel) {
             identity.append(field(serviceLabel,q('.service-picker'),q('#service_input'),q('#service_signup_link'),q('#service_tos_warning'),q('[data-service-note]'),q('#custom_note')));
         }
+        // A new connector's decision presets sit with the service choice they replace.
+        const decisionPresets = q('.decision-presets');
+        if (decisionPresets) identity.append(decisionPresets);
         // Model settings: one grid, so hidden rows (URL, provider, driver) leave no gaps.
         const grid = el('div',{class:'cw-grid'});
         const maxLabel = q('label[for="c-max_tokens"]');

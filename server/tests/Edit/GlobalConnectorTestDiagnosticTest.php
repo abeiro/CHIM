@@ -246,18 +246,23 @@ final class GlobalConnectorTestDiagnosticTest extends TestCase
 
     public function testRefusalsBeforeARequestOmitTheDiagnosticAndDoNotCallOut(): void
     {
-        $transport = new FakeTransport([$this->reply('OK', 'stop')]);
+        // A decision connector gets one decision question through the decision driver, never a chat request.
+        $decision = new FakeTransport(['{"model":"echoed/alias","answers":{"q1":{"type":"choice","choice":"a","probabilities":{"a":0.9,"b":0.1}}}}']);
         $router = $this->connector([
             'driver' => 'openaijson',
             'url' => 'https://openrouter.ai/api/v1/chat/completions',
             'model' => DecisionModelDriver::ROUTER_MODEL,
             'api_badge_id' => $this->badge(self::KEY),
         ]);
-        $routerResult = $this->runSaved($transport, $router);
-        self::assertSame('unsupported', $routerResult['outcome']);
-        self::assertFalse($routerResult['provider_tested']);
+        $routerResult = $this->runSaved($decision, $router);
+        self::assertSame('success', $routerResult['outcome']);
+        self::assertTrue($routerResult['provider_tested']);
         self::assertArrayNotHasKey('diagnostic', $routerResult);
-        self::assertSame([], $transport->requests);
+        self::assertCount(1, $decision->requests);
+        self::assertSame(DecisionModelDriver::DEFAULT_ENDPOINT, $decision->requests[0]->url);
+        self::assertSame(DecisionModelDriver::MODEL, json_decode($decision->requests[0]->body, true)['model']);
+
+        $transport = new FakeTransport([$this->reply('OK', 'stop')]);
 
         $incomplete = $this->connector([
             'driver' => 'openaijson',

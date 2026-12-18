@@ -84,6 +84,8 @@ use Chim\Managers\Relationships\RelationshipBuildPreview;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Drivers\DecisionModelCatalog;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Tts\TTSWrapper;
 use Chim\Drivers\Stt\STTWrapper;
 use Chim\Drivers\Itt\SceneDescription;
@@ -2285,6 +2287,11 @@ final class EntityEditor
             'itt' => SceneDescription::driverNames(),
         };
         $result = ['badges' => $readiness->badges(), 'drivers' => $drivers];
+        if ($type === 'llm') {
+            // Model suggestions and context notes for decision connectors; any other model ID may still be typed.
+            $result['decision_models'] = DecisionModelCatalog::all();
+            $result['decision_alias'] = DecisionModelDriver::ROUTER_MODEL;
+        }
         if ($key !== null) {
             $record = $this->read($name, $key);
             $result['connector'] = $this->connectorSummary($type, ['connector_id' => $record['id'], 'source' => 'selected', 'profile_id' => null]);

@@ -1017,6 +1017,11 @@ final class EntityEditorTest extends TestCase
         $this->chatMode('quick_again', 'Quick again', $quick);
         $this->chatMode('resting', 'Resting', $makeConnector('resting'), false);
         $this->chatMode('router', 'Router', $makeConnector(DecisionModelDriver::ROUTER_MODEL));
+        // Any known decision model, or a chat model on an HTTPS decisions URL, is a decision connector too.
+        $this->chatMode('decider', 'Decider', $makeConnector('liquid/d1'));
+        $this->chatMode('decisions_url', 'Decisions URL', $this->editor->create('llm-connector', [
+            'driver' => 'openaijson', 'url' => 'https://api.example.net/v1/decisions', 'model' => 'acme/chat',
+        ])['id']);
         $npc = $this->editor->create('npc', ['canonical_name' => 'Registered NPC']);
         $id = $npc['character_id'];
         $manager = new ConfigManager();
@@ -2234,6 +2239,181 @@ final class EntityEditorTest extends TestCase
             self::assertSame('changed', $editor->applyProfileRules($undo)['skipped'][0]['reason']);
             $this->assertEditError(400, fn () => $editor->applyProfileRules(['rows' => array_fill(0, NpcProfileRuleLadder::APPLY_MAX + 1, $rows[0])]));
         } finally {
+            $schema->drop();
+        }
+    }
+
+    /**
+     * Quickstart's prompt size, Turbo and local model setup: guarded preset writes, the Keep rule, connector reuse
+     * by Turbo, and LM Studio's context and strict JSON reads from local fakes.
+     */
+    public function testQuickstartPresetsTurboAndLocalSetupOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        require_once __DIR__ . '/../../api/v1/editing/quickstart.php';
+        // Two fake LM Studios: a current one, and an older one with only the v0 list that refuses json_schema.
+        $router = tempnam(sys_get_temp_dir(), 'qs-lmstudio') . '.php';
+        file_put_contents($router, <<<'PHP'
+            <?php
+            $old = getenv('FAKE_LMSTUDIO') === 'old';
+            $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+            $body = json_decode((string) file_get_contents('php://input'), true);
+            header('Content-Type: application/json');
+            $reply = match (true) {
+                $path === '/v1/models' => ['data' => [['id' => 'local-chat-16k'], ['id' => 'local-chat-4k']]],
+                $path === '/api/v1/models' && !$old => ['models' => [['key' => 'local-chat-16k', 'max_context_length' => 32768,
+                    'capabilities' => ['reasoning' => ['allowed_options' => ['off', 'on'], 'default' => 'on']],
+                    'loaded_instances' => [['id' => 'local-chat-16k', 'config' => ['context_length' => 16384]]]]]],
+                $path === '/api/v0/models' => ['data' => [['id' => 'local-chat-4k', 'state' => 'loaded', 'loaded_context_length' => 4096]]],
+                $path === '/v1/chat/completions' && isset($body['response_format']) && !$old => ['choices' => [['message' => ['content' => json_encode(
+                    ['character' => 'Lydia', 'listener' => 'Player', 'emotion' => 'calm', 'emotion_intensity' => 'mild', 'gesture' => '', 'message' => 'Well met.'])]]]],
+                $path === '/v1/chat/completions' && !isset($body['response_format']) => ['choices' => [['message' => ['content' => '{"message":"Well met."}']]]],
+                default => null,
+            };
+            http_response_code($reply === null ? 400 : 200);
+            echo json_encode($reply ?? ['error' => 'unsupported']);
+            PHP);
+        $servers = [];
+        $start = static function (string $mode) use ($router, &$servers): string {
+            $probe = stream_socket_server('tcp://127.0.0.1:0');
+            $address = stream_socket_get_name($probe, false);
+            fclose($probe);
+            $servers[] = proc_open([PHP_BINARY, '-S', $address, $router], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'],
+                2 => ['file', '/dev/null', 'w']], $pipes, null, ['FAKE_LMSTUDIO' => $mode]);
+            for ($attempt = 0; $attempt < 100 && !($socket = @stream_socket_client("tcp://{$address}", $code, $message, 0.1)); $attempt++) {
+                usleep(20000);
+            }
+            return "http://{$address}";
+        };
+        $base = new \ReflectionProperty(\Quickstart::class, 'localBase');
+        $original = $base->getValue();
+        try {
+            $db = $schema->connection;
+            $editor = new EntityEditor(Database::getEntityManager());
+            $run = static fn (array $body): array => \Quickstart::run($editor, $body);
+            $stored = static fn (string $key): mixed => ($row = $db->fetchOne('SELECT config_value FROM core_config_setting WHERE config_key = ?', [$key])) === false
+                ? 'absent' : json_decode($row, true);
+            $connector = static fn (string $model, int $turbo = 0): array => $db->fetchAssociative(
+                'SELECT * FROM core_llm_connector WHERE model = ? AND turbo = ? ORDER BY id DESC LIMIT 1', [$model, $turbo]) ?: [];
+
+            // A user's own Global value, a kept NPC exception and a named profile override of preset keys.
+            (new ConfigManager())->set(ConfigManager::CONTEXT_MAX_EVENTS, 25);
+            (new ConfigManager())->set(ConfigManager::MEMORY_RECALL_LIMIT, 2);
+            $pin = '{"settings":{"oghma.enabled":true}}';
+            $npcDefaults = (int) ($db->fetchOne("SELECT id FROM core_profiles WHERE settings_role = 'npc_defaults'")
+                ?: $db->fetchOne("INSERT INTO core_profiles (label, settings_role) VALUES ('Global', 'npc_defaults') RETURNING id"));
+            $db->executeStatement('UPDATE core_profiles SET metadata = ? WHERE id = ?', [$pin, $npcDefaults]);
+            $db->insert('core_profiles', ['label' => 'Bards', 'metadata' => '{"settings":{"context.max_tokens":900,"memory.recall.limit":4}}']);
+
+            $base->setValue(null, $start('current'));
+            $models = $run(['action' => 'models', 'provider' => 'local']);
+            self::assertSame(['context' => 16384, 'max' => 32768, 'reasoning' => true], $models['loaded']['local-chat-16k']);
+            self::assertTrue($run(['action' => 'test', 'provider' => 'local', 'model' => 'local-chat-16k'])['strict_json']);
+
+            $plan = $run(['action' => 'plan', 'provider' => 'local', 'size' => 'simple']);
+            // 25 events is the user's own; 2 recalled memories is a Reduced value, so it follows the preset silently.
+            self::assertSame('custom', $plan['current']);
+            self::assertSame([['group' => 'history', 'label' => 'Recent events',
+                'changes' => [['key' => ConfigManager::CONTEXT_MAX_EVENTS, 'yours' => 25, 'preset' => 10]]]], $plan['conflicts']);
+            self::assertSame([ConfigManager::OGHMA_ENABLED], array_column($plan['pins'], 'key'));
+            self::assertSame(['profiles' => 1, 'npcs' => 0], $plan['overrides']);
+
+            $apply = ['action' => 'apply', 'provider' => 'local', 'model' => 'local-chat-16k', 'source' => 'local', 'size' => 'simple',
+                'context' => '16k', 'revision' => $plan['revision'], 'keep' => ['history'], 'strict_json' => true];
+            self::assertStringContainsString('at least 8K', $this->assertEditError(400, fn () => $run(['context' => 'under8k'] + $apply)));
+            $this->assertEditError(400, fn () => $run(['context' => '8k', 'size' => 'reduced'] + $apply));
+            $this->assertEditError(400, fn () => $run(['context' => '16k', 'size' => 'recommended'] + $apply));
+            $this->assertEditError(409, fn () => $run(['revision' => 'stale'] + $apply));
+            $result = $run($apply);
+            self::assertSame(['simple', 'custom', ['Recent events']], [$result['size'], $result['prompt_size'], $result['kept']]);
+            self::assertContains('Background Life', $result['paused']);
+            self::assertFalse($result['turbo']);
+            // Kept group untouched; the rest written exactly; Simple leaves its two unset keys alone.
+            self::assertSame([25, 'absent', false, false, 0, 1, 'absent', 'absent', 'custom'], array_map($stored, [
+                ConfigManager::CONTEXT_MAX_EVENTS, ConfigManager::CONTEXT_MAX_TOKENS, ConfigManager::OGHMA_ENABLED,
+                ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, ConfigManager::MEMORY_GAP_MEMORIES_LIMIT, ConfigManager::MEMORY_RECALL_LIMIT,
+                ConfigManager::OGHMA_MAX_ARTICLES, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT, ConfigManager::QUICKSTART_PROMPT_SIZE]));
+            self::assertCount(15, $stored(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS));
+            self::assertSame([1, false, false, false, false, 20, 25, 2, 5, 45], array_map($stored, [
+                'conversations.generations', ConfigManager::BGL_LLM_ENABLED, ConfigManager::BGL_AUTO_ENROLL_ENABLED,
+                ConfigManager::RELATIONSHIP_EVALUATION_ENABLED, ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED, ConfigManager::MIDDLE_TERM_MIN_MEMORIES,
+                ConfigManager::EVENT_COMMENTS_CHANCE, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES, ConfigManager::INTERJECTIONS_CHANCE,
+                ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS]));
+            self::assertSame(['absent', 'absent'], array_map($stored, ['memory.middle_term.enabled', ConfigManager::CONTEXT_HISTORY_MODE]));
+            $local = $connector('local-chat-16k');
+            self::assertSame([300, 1, 0, 0, 0], array_map('intval', [$local['max_tokens'], $local['json_schema'], $local['enforce_json'], $local['prefill_json'], $local['turbo']]));
+            // The kept NPC exception is reported, never changed.
+            self::assertStringContainsString('"oghma.enabled": true', (string) $db->fetchOne('SELECT metadata FROM core_profiles WHERE id = ?', [$npcDefaults]));
+
+            // Recommended removes every preset row, the user's kept one included when it is not kept again.
+            $plan = $run(['action' => 'plan', 'provider' => 'local', 'size' => 'recommended']);
+            $run(['size' => 'recommended', 'context' => '32k', 'keep' => [], 'revision' => $plan['revision']] + $apply);
+            foreach ([ConfigManager::CONTEXT_MAX_EVENTS, ConfigManager::OGHMA_ENABLED, ConfigManager::MEMORY_RECALL_LIMIT,
+                ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS, ConfigManager::MEMORY_GAP_MEMORIES_LIMIT, ConfigManager::QUICKSTART_PROMPT_SIZE] as $key) {
+                self::assertSame('absent', $stored($key), $key);
+            }
+            self::assertSame('recommended', $run(['action' => 'plan', 'provider' => 'openrouter', 'size' => 'recommended'])['current']);
+
+            // The older LM Studio: context from the v0 list, and a refused schema leaves json_schema off.
+            $base->setValue(null, $start('old'));
+            self::assertSame(4096, $run(['action' => 'models', 'provider' => 'local'])['loaded']['local-chat-4k']['context']);
+            self::assertFalse($run(['action' => 'test', 'provider' => 'local', 'model' => 'local-chat-4k'])['strict_json']);
+            $plan = $run(['action' => 'plan', 'provider' => 'local', 'size' => 'simple']);
+            $run(['model' => 'local-chat-4k', 'context' => '8k', 'strict_json' => false, 'keep' => [], 'revision' => $plan['revision']] + $apply);
+            self::assertSame(0, (int) $connector('local-chat-4k')['json_schema']);
+
+            // NanoGPT with Turbo: Standard and Powerful race, Small, Large and decisions never do.
+            $db->insert('core_api_badge', ['label' => 'Quickstart nanogpt', 'api_key' => 'test-key', 'revision' => 0]);
+            $badge = (int) $db->lastInsertId();
+            $nano = 'https://api.nano-gpt.com/api/v1/chat/completions';
+            $db->insert('core_llm_connector', ['label' => 'seed', 'driver' => 'openaijson', 'url' => $nano, 'model' => 'seed', 'api_badge_id' => $badge, 'turbo' => 0, 'enforce_json' => 0]);
+            $turbo = static function (bool $on) use ($run): array {
+                $plan = $run(['action' => 'plan', 'provider' => 'nanogpt', 'size' => 'reduced']);
+                return $run(['action' => 'apply', 'provider' => 'nanogpt', 'source' => 'saved', 'size' => 'reduced', 'turbo' => $on, 'keep' => [], 'revision' => $plan['revision']]);
+            };
+            self::assertTrue($turbo(true)['turbo']);
+            self::assertSame([1, 400], array_map('intval', [($c = $connector('deepseek/deepseek-v4.1-flash', 1))['turbo'], $c['max_tokens']]));
+            self::assertNotSame([], $connector('minimax/minimax-m3', 1));
+            foreach (['google/gemma-4-31b-it', 'xiaomi/mimo-v2.6-pro', DecisionModelDriver::MODEL] as $model) {
+                self::assertSame(0, (int) $db->fetchOne('SELECT count(*) FROM core_llm_connector WHERE model = ? AND turbo = 1', [$model]), $model);
+            }
+            self::assertSame((int) $connector('google/gemma-4-31b-it')['id'], $stored(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID));
+            // Toggling adds one Turbo-off row, then reuses each row instead of piling up copies.
+            self::assertFalse($turbo(false)['turbo']);
+            $turbo(true);
+            $turbo(false);
+            self::assertSame(2, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE model = 'deepseek/deepseek-v4.1-flash'"));
+            self::assertSame((int) $connector('deepseek/deepseek-v4.1-flash')['id'], (int) $db->fetchOne(
+                "SELECT connector_id FROM core_chat_mode WHERE mode_key = 'standard'"));
+
+            // OpenRouter copies the shipped row's sampling choices but not its Turbo.
+            $db->insert('core_api_badge', ['label' => 'Quickstart openrouter', 'api_key' => 'test-key', 'revision' => 0]);
+            $routerBadge = (int) $db->lastInsertId();
+            $openrouter = 'https://openrouter.ai/api/v1/chat/completions';
+            foreach (['deepseek/deepseek-v4.1-flash', 'minimax/minimax-m3', 'google/gemma-4-31b-it', 'xiaomi/mimo-v2.6-pro'] as $model) {
+                $db->insert('core_llm_connector', ['label' => $model, 'driver' => 'openrouterjson', 'url' => $openrouter, 'model' => $model,
+                    'provider' => 'deepinfra', 'turbo' => 1, 'enforce_json' => 1, 'max_tokens' => 800]);
+            }
+            $db->insert('core_llm_connector', ['label' => 'Decisions', 'driver' => 'openrouterjson', 'url' => DecisionModelDriver::DEFAULT_ENDPOINT,
+                'model' => DecisionModelDriver::MODEL, 'turbo' => 1, 'enforce_json' => 0]);
+            $db->insert('core_llm_connector', ['label' => 'seed', 'driver' => 'openrouterjson', 'url' => $openrouter, 'model' => 'seed',
+                'api_badge_id' => $routerBadge, 'turbo' => 0, 'enforce_json' => 0]);
+            $plan = $run(['action' => 'plan', 'provider' => 'openrouter', 'size' => 'simple']);
+            $result = $run(['action' => 'apply', 'provider' => 'openrouter', 'source' => 'saved', 'size' => 'simple', 'turbo' => false, 'keep' => [], 'revision' => $plan['revision']]);
+            self::assertSame('google/gemma-4-31b-it', $result['models']['small']);
+            $standard = $db->fetchAssociative('SELECT * FROM core_llm_connector WHERE id = (SELECT connector_id FROM core_chat_mode WHERE mode_key = ?)', ['standard']);
+            self::assertSame(['deepinfra', 0, 1, 300], [$standard['provider'], (int) $standard['turbo'], (int) $standard['enforce_json'], (int) $standard['max_tokens']]);
+            self::assertSame(0, (int) $db->fetchOne('SELECT turbo FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::LLM_DECISIONS)]));
+        } finally {
+            $base->setValue(null, $original);
+            foreach ($servers as $server) {
+                proc_terminate($server);
+                proc_close($server);
+            }
+            @unlink($router);
             $schema->drop();
         }
     }

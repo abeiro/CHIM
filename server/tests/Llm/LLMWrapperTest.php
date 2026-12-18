@@ -9,8 +9,11 @@ namespace Chim\Tests\Llm;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\ApiKeyPolicy;
 use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Drivers\Llm\Drivers\DecisionModelCatalog;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
 use Chim\Drivers\Llm\DriverSettings;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Drivers\Llm\Exception\FirstTextTimeoutException;
@@ -229,6 +232,184 @@ final class LLMWrapperTest extends TestCase
 
         // The dialogue guard is unchanged: a decision connector still cannot generate dialogue.
         $this->assertTrue(LLMWrapper::isDecisionOnly(DecisionModelDriver::MODEL, []));
+
+        $nano = LLMWrapper::forDecisionConnector(new TestLlmConnector(['url' => DecisionModelDriver::NANOGPT_ENDPOINT, 'model' => DecisionModelDriver::MODEL] + $seeded));
+        $this->assertSame(DecisionModelDriver::NANOGPT_ENDPOINT, $nano->getEndpoint());
+    }
+
+    /**
+     * Each decision origin takes only its own provider's global keys; every other host takes none.
+     */
+    public function testDecisionKeyPolicyKeepsEachKeyOnItsOrigin(): void
+    {
+        $use = static fn (string $url): array => ApiKeyPolicy::connectorUse('llm', ['driver' => 'openaijson', 'url' => $url, 'model' => DecisionModelDriver::MODEL]);
+
+        $nano = $use(DecisionModelDriver::NANOGPT_ENDPOINT);
+        $this->assertSame([ApiKeyPolicy::NANOGPT_DECISION_DRIVER, 'https://api.nano-gpt.com'], [$nano['driver'], $nano['origin']]);
+        $this->assertTrue(ApiKeyPolicy::allows('llm', $nano['driver'], 'custom_openai'));
+        $this->assertFalse(ApiKeyPolicy::allows('llm', $nano['driver'], 'openrouter'));
+        $this->assertFalse(ApiKeyPolicy::allows('llm', $nano['driver'], 'ploofy'));
+
+        $router = $use(DecisionModelDriver::DEFAULT_ENDPOINT);
+        $this->assertSame(ApiKeyPolicy::OPENROUTER_DECISION_DRIVER, $router['driver']);
+        $this->assertFalse(ApiKeyPolicy::allows('llm', $router['driver'], 'custom_openai'));
+
+        foreach (['http://api.nano-gpt.com/api/v1/decisions', 'https://api.nano-gpt.com:8443/api/v1/decisions',
+            'https://nano-gpt.com/api/v1/decisions', 'https://api.nano-gpt.com.example.com/api/v1/decisions',
+            'https://example.com/api/v1/decisions'] as $url) {
+            $this->assertSame([], $use($url)['providers'], $url);
+        }
+        $this->assertArrayNotHasKey(ApiKeyPolicy::NANOGPT_DECISION_DRIVER, ApiKeyPolicy::table()['llm']);
+
+        foreach (['http://openrouter.ai/api/alpha/decisions', 'https://openrouter.ai.example.com/api/alpha/decisions',
+            'https://api.openrouter.ai/api/alpha/decisions', 'https://openrouter.ai:8443/api/alpha/decisions'] as $url) {
+            $this->assertSame([], $use($url)['providers'], $url);
+        }
+        $other = $use('https://api.example.net/v1/decisions');
+        $this->assertSame([ApiKeyPolicy::DECISION_DRIVER, 'https://api.example.net'], [$other['driver'], $other['origin']]);
+    }
+
+    /**
+     * A decision connector on another host never takes a global key, not even through an empty badge; its own badge works.
+     */
+    public function testDecisionConnectorOnAnotherHostUsesOnlyItsOwnBadge(): void
+    {
+        ApiBadge::useSharedKeys(new class implements SharedKeyStore {
+            /** Has the global key store. */
+            public function state(): string
+            {
+                return self::AVAILABLE;
+            }
+
+            /** Lists a key for every provider family, all on the other host's origin. */
+            public function catalog(): array
+            {
+                return array_map(static fn (string $provider): array => ['key_id' => 'k-' . $provider, 'provider' => $provider,
+                    'label' => $provider, 'origin' => 'https://api.example.net'], ['openrouter', 'openai', 'custom_openai', 'ploofy']);
+            }
+
+            /** Binds nothing. */
+            public function bind(PDO $db, string $keyId, string $provider, string $kind, string $endpoint, callable $write): array
+            {
+                return ['outcome' => 'not_prepared', 'id' => null];
+            }
+
+            /** Gives a global secret, which must never be sent. */
+            public function resolve(string $keyId, string $provider, string $kind, string $endpoint): string
+            {
+                return 'sk-global-must-not-leave';
+            }
+        });
+        try {
+            $other = ['url' => 'https://api.example.net/v1/decisions', 'model' => 'acme/decider-2', 'driver' => 'openaijson'];
+            foreach (['no badge' => null, 'empty badge' => self::$emptyBadgeId] as $case => $badge) {
+                try {
+                    LLMWrapper::forDecisionConnector(new TestLlmConnector($other + ['apiBadgeId' => $badge]), new FakeTransport([]));
+                    $this->fail("{$case} should be refused.");
+                } catch (DriverConfigurationException) {
+                    $this->addToAssertionCount(1);
+                }
+            }
+            $transport = new FakeTransport([self::decisionReply('acme/decider-2')]);
+            LLMWrapper::forDecisionConnector(new TestLlmConnector($other + ['apiBadgeId' => self::$badgeId]), $transport)
+                ->choose('{"a":1}', 'Decide.', ['o1' => 'One', 'o2' => 'Two'], 1.5, 4096);
+            $this->assertSame('Bearer sk-or-v1-from-badge', $transport->requests[0]->getHeaders()['Authorization']);
+            $this->assertSame('https://api.example.net/v1/decisions', $transport->requests[0]->url);
+        } finally {
+            ApiBadge::useSharedKeys(new AbsentSharedKeyStore());
+        }
+    }
+
+    /**
+     * A connector storing the legacy alias or no model sends exactly the request it sent before models were open.
+     */
+    public function testLegacyDecisionConnectorSendsTheSameBytes(): void
+    {
+        // Today's request body, as the driver built it before the connector's model was sent.
+        $legacy = '{"model":"' . DecisionModelDriver::MODEL . '","state":{"a":1},"questions":{"q1":{"type":"choice",'
+            . '"instructions":"Decide.","criteria":{"o1":"One","o2":"Two"}}},"provider":{"allow_fallbacks":false}}';
+        foreach ([
+            'seeded alias on the chat URL' => ['model' => DecisionModelDriver::ROUTER_MODEL],
+            'alias in capitals' => ['model' => strtoupper(DecisionModelDriver::ROUTER_MODEL)],
+            'pinned model on the decisions URL' => ['model' => DecisionModelDriver::MODEL, 'url' => DecisionModelDriver::DEFAULT_ENDPOINT],
+            'pinned model on NanoGPT' => ['model' => DecisionModelDriver::MODEL, 'url' => DecisionModelDriver::NANOGPT_ENDPOINT],
+        ] as $case => $values) {
+            $transport = new FakeTransport([self::decisionReply(DecisionModelDriver::MODEL . '-20260917')]);
+            LLMWrapper::forDecisionConnector(new TestLlmConnector($values + ['apiBadgeId' => self::$badgeId]), $transport)
+                ->choose('{"a":1}', 'Decide.', ['o1' => 'One', 'o2' => 'Two'], 1.5, 4096);
+            $this->assertSame($legacy, $transport->requests[0]->body, $case);
+        }
+    }
+
+    /**
+     * Each catalogue model and a typed-in model are sent as the connector's model; a body over the model's cap is refused.
+     */
+    public function testDecisionRequestNamesTheConnectorModelWithinItsCap(): void
+    {
+        $connector = static fn (string $model): TestLlmConnector => new TestLlmConnector(['model' => $model,
+            'url' => 'https://api.example.net/v1/decisions', 'apiBadgeId' => self::$badgeId]);
+        $send = static function (string $model, string $state) use ($connector): FakeTransport {
+            $transport = new FakeTransport([self::decisionReply($model)]);
+            LLMWrapper::forDecisionConnector($connector($model), $transport)->choose($state, 'Decide.', ['o1' => 'One', 'o2' => 'Two'], 1.5, 4096);
+
+            return $transport;
+        };
+        foreach ([...array_column(DecisionModelCatalog::all(), 'id'), 'acme/decider-2'] as $model) {
+            $this->assertSame($model, json_decode($send($model, '{"a":1}')->requests[0]->body, true)['model'], $model);
+        }
+        $this->assertSame(4096, DecisionModelCatalog::maxRequestBytes('cloudflare/clef'));
+        $this->assertSame(DecisionModelDriver::MAX_REQUEST_BYTES, DecisionModelCatalog::maxRequestBytes('acme/decider-2'));
+
+        $state = json_encode(['text' => str_repeat('x', 5000)]);
+        $this->assertCount(1, $send(DecisionModelDriver::MODEL, $state)->requests);
+        $transport = new FakeTransport([self::decisionReply('cloudflare/clef')]);
+        try {
+            LLMWrapper::forDecisionConnector($connector('cloudflare/clef'), $transport)->choose($state, 'Decide.', ['o1' => 'One', 'o2' => 'Two'], 1.5, 4096);
+            $this->fail('A state over the small model cap should not be sent.');
+        } catch (DriverRequestException $exception) {
+            $this->assertStringStartsWith(DecisionModelDriver::STATE_TOO_LARGE, $exception->getMessage());
+        }
+        $this->assertSame([], $transport->requests);
+
+        try {
+            LLMWrapper::forDecisionConnector($connector('acme decider'), new FakeTransport([]));
+            $this->fail('A model ID with a space should be refused.');
+        } catch (DriverConfigurationException $exception) {
+            $this->assertStringContainsString('model ID without spaces', $exception->getMessage());
+        }
+    }
+
+    /**
+     * Decision connectors are known models, the legacy alias or HTTPS URLs ending in /decisions; never plain HTTP chat URLs.
+     */
+    public function testDecisionOnlyTruthTable(): void
+    {
+        foreach ([
+            [DecisionModelDriver::ROUTER_MODEL, 'https://openrouter.ai/api/v1/chat/completions', true],
+            [DecisionModelDriver::MODEL, 'http://127.0.0.1:1234/v1/chat/completions', true],
+            ['Cloudflare/Clef', 'https://api.example.net/v1/chat/completions', true],
+            ['acme/decider-2', 'https://api.example.net/v1/decisions', true],
+            ['acme/decider-2', 'https://api.example.net/v1/Decisions/', true],
+            ['', 'https://api.nano-gpt.com/api/v1/decisions', true],
+            ['google/gemini-2.5-flash', 'http://openrouter.ai/api/alpha/decisions', true],
+            ['acme/decider-2', 'http://api.example.net/v1/decisions', false],
+            ['acme/decider-2', 'http://127.0.0.1:8080/v1/decisions', false],
+            ['google/gemini-2.5-flash', 'https://openrouter.ai/api/v1/chat/completions', false],
+            ['google/gemini-2.5-flash', 'https://api.example.net/v1/decisions/extra', false],
+            ['google/gemini-2.5-flash', 'https://api.example.net/v1/chat/completions?next=/decisions', false],
+            [null, '', false],
+        ] as [$model, $url, $expected]) {
+            $this->assertSame($expected, LLMWrapper::isDecisionOnly($model, parse_url($url) ?: []), "{$model} at {$url}");
+        }
+    }
+
+    /**
+     * Builds a valid one-question decision reply naming the given model.
+     */
+    private static function decisionReply(string $model): string
+    {
+        return json_encode(['model' => $model, 'answers' => ['q1' => ['type' => 'choice', 'choice' => 'o1',
+            'probabilities' => ['o1' => 0.9, 'o2' => 0.1]]]], JSON_THROW_ON_ERROR);
     }
 
     /**

@@ -13,8 +13,10 @@ use Chim\Core\Entities\System\ApiBadge;
 use Chim\Core\Entities\System\ApiKeyAdmin;
 use Chim\Core\Entities\System\ApiKeyPolicy;
 use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\Profile;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use Chim\Lib\SharedKeyStore;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Connection;
@@ -45,6 +47,59 @@ final class Quickstart
             'vision' => 'google/gemma-4-31b-it', 'visionLabel' => 'Gemma 4 31B',
         ],
     ];
+
+    // Prompt size presets, applied as Global values. A value equal to the default removes the Global row instead.
+    // Recommended is today's code defaults. A key a preset leaves out is not changed by it.
+    private const PROMPT_SIZES = ['recommended', 'reduced', 'simple'];
+    private const DEFAULT_SECTIONS = ['nearby_actors.equipment_descriptions', 'nearby_actors.power_awareness', 'nearby_actors.factions'];
+    private const PROMPT_PRESETS = [
+        'reduced' => [
+            ConfigManager::OGHMA_ENABLED => true, ConfigManager::OGHMA_MAX_ARTICLES => 1,
+            ConfigManager::CONTEXT_MAX_EVENTS => 20, ConfigManager::CONTEXT_MAX_TOKENS => 1200,
+            ConfigManager::MEMORY_COMPACT_SCENE_HISTORY => true, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT => 4,
+            ConfigManager::MEMORY_GAP_MEMORIES_LIMIT => 2, ConfigManager::MEMORY_RECALL_LIMIT => 2,
+            ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => self::DEFAULT_SECTIONS,
+        ],
+        'simple' => [
+            ConfigManager::OGHMA_ENABLED => false,
+            ConfigManager::CONTEXT_MAX_EVENTS => 10, ConfigManager::CONTEXT_MAX_TOKENS => 500,
+            ConfigManager::MEMORY_COMPACT_SCENE_HISTORY => false,
+            ConfigManager::MEMORY_GAP_MEMORIES_LIMIT => 0, ConfigManager::MEMORY_RECALL_LIMIT => 1,
+            ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [...self::DEFAULT_SECTIONS, 'character.skills', 'character.appearance',
+                'character.observed_appearance', 'character.in_sight', 'points_of_interest', 'nearby_creatures', 'ground_items',
+                'nearby_items.item_descriptions', 'nearby_actors.equipment', 'nearby_actors.basic_summary', 'nearby_actors.appearance', 'quest_journal'],
+        ],
+    ];
+    // Reply length of new Standard and Powerful connectors per prompt size. Reused connectors keep theirs.
+    private const MAX_TOKENS = ['recommended' => 500, 'reduced' => 400, 'simple' => 300];
+    // Heavy background work paused for a local model. Replies, barks, comments, summaries, Recollections and autofill stay on.
+    private const LOCAL_BUNDLE = [
+        'conversations.generations' => 1,
+        ConfigManager::BGL_LLM_ENABLED => false, ConfigManager::BGL_AUTO_ENROLL_ENABLED => false,
+        ConfigManager::RELATIONSHIP_EVALUATION_ENABLED => false,
+        ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED => false,
+        ConfigManager::MIDDLE_TERM_MIN_MEMORIES => 20,
+        ConfigManager::EVENT_COMMENTS_CHANCE => 25, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES => 2, ConfigManager::INTERJECTIONS_CHANCE => 5,
+        ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS => 45,
+    ];
+    // The groups a user keeps or replaces together. The local groups list what was paused.
+    private const GROUPS = [
+        'lore' => ['Lore', [ConfigManager::OGHMA_ENABLED, ConfigManager::OGHMA_MAX_ARTICLES]],
+        'history' => ['Recent events', [ConfigManager::CONTEXT_MAX_EVENTS, ConfigManager::CONTEXT_MAX_TOKENS]],
+        'compact' => ['Short-Term Memory (Compact)', [ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT]],
+        'memories' => ['Memories in the prompt', [ConfigManager::MEMORY_GAP_MEMORIES_LIMIT, ConfigManager::MEMORY_RECALL_LIMIT]],
+        'sections' => ['Scene details', [ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS]],
+        'bgl' => ['Background Life', [ConfigManager::BGL_LLM_ENABLED, ConfigManager::BGL_AUTO_ENROLL_ENABLED]],
+        'relationships' => ['Relationship updates', [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED]],
+        'rumors' => ['Rumors', [ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED]],
+        'recollections' => ['Recollections wait for more memories', [ConfigManager::MIDDLE_TERM_MIN_MEMORIES]],
+        'chatter' => ['Fewer unprompted NPC remarks', [ConfigManager::EVENT_COMMENTS_CHANCE, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES, ConfigManager::INTERJECTIONS_CHANCE]],
+        'pace' => ['One reply at a time, longer wait for the first words', ['conversations.generations', ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS]],
+    ];
+    // Context windows a local model may report, in thousands of tokens. Under 8K cannot hold the prompt.
+    private const CONTEXT_SIZES = ['under8k' => 0, '8k' => 8, '16k' => 16, '32k' => 32, '64k' => 64];
+    // LM Studio's richer model list. Only this fixed loopback address is read, never one the browser sends.
+    private static string $localBase = 'http://127.0.0.1:1234';
 
     /** Validate the selected provider before resolving any credential or contacting a service. */
     public static function run(EntityEditor $editor, array $body): array
@@ -77,6 +132,9 @@ final class Quickstart
                     && in_array($reply['status'] ?? null, ['ok', 'healthy'], true);
             }
             return $status;
+        }
+        if ($action === 'plan') {
+            return self::plan(new ConfigManager(), self::size($body), $local);
         }
         // Match the same provider and origin as normal dispatch. Setup only reads metadata, never the global secret.
         $badge = null;
@@ -128,15 +186,17 @@ final class Quickstart
         // A supplied model retains the existing single-model setup for custom and local choices.
         $preset = $router || ($body['model'] ?? '') === '' ? (self::PRESETS[$provider] ?? []) : [];
         $model = $preset['standard'] ?? $body['model'] ?? '';
+        // Requests go to the fixed service address. Saved local connectors keep the documented LM Studio URL.
+        $endpoint = $local ? self::$localBase . '/v1' : self::SERVICES[$provider];
         if ($action === 'models') {
-            $reply = self::request(self::SERVICES[$provider] . '/models', $local ? '' : ($secret !== '' ? $secret : (string) $resolve()));
+            $reply = self::request($endpoint . '/models', $local ? '' : ($secret !== '' ? $secret : (string) $resolve()));
             $models = [];
             foreach ($reply['data'] ?? [] as $row) {
                 if (is_string($row['id'] ?? null) && preg_match('/\A[^\x00-\x20\x7f]{1,200}\z/', $row['id'])) {
                     $models[] = $row['id'];
                 }
             }
-            return ['models' => array_slice(array_unique($models), 0, 1500)];
+            return ['models' => array_slice(array_unique($models), 0, 1500)] + ($local ? ['loaded' => self::loadedContexts()] : []);
         }
         if (!is_string($model) || !preg_match('/\A[^\x00-\x20\x7f]{1,200}\z/', $model)) {
             throw EditError::invalid('Enter a model ID without spaces.');
@@ -145,10 +205,9 @@ final class Quickstart
             throw EditError::invalid('Choose a chat model. Decision models cannot generate dialogue.');
         }
         if ($action === 'test') {
-            $reply = self::request($url, $local ? '' : ($secret !== '' ? $secret : (string) $resolve()), [
-                'model' => $model, 'max_tokens' => 120, 'stream' => false,
-                'messages' => [['role' => 'user', 'content' => 'Greet a traveler. Return only a JSON object with one short string field called "message".']],
-            ]);
+            $sample = ['model' => $model, 'max_tokens' => 120, 'stream' => false,
+                'messages' => [['role' => 'user', 'content' => 'Greet a traveler. Return only a JSON object with one short string field called "message".']]];
+            $reply = self::request($endpoint . '/chat/completions', $local ? '' : ($secret !== '' ? $secret : (string) $resolve()), $sample);
             // Match the dialogue parser's tolerance for replies enclosed in a Markdown code block.
             $content = trim((string) ($reply['choices'][0]['message']['content'] ?? ''));
             if (preg_match('/\A```(?:json)?\s*(.*?)\s*```\z/is', $content, $matches)) {
@@ -158,13 +217,49 @@ final class Quickstart
             if (!is_string($answer['message'] ?? null) || trim($answer['message']) === '') {
                 throw EditError::invalid('The model answered without the requested JSON dialogue. Try another model.');
             }
-            return ['ok' => true];
+            if (!$local) {
+                return ['ok' => true];
+            }
+            // LM Studio documents json_schema, not json_object. Send the dialogue's real schema and accept only a
+            // reply that follows it; any refusal or other answer reads as unsupported.
+            $sample['max_tokens'] = 300;
+            $schema = (new DialogueResponseParser())->getJsonSchema();
+            $sample['response_format'] = ['type' => 'json_schema', 'json_schema' => $schema];
+            try {
+                $strict = json_decode((string) (self::request($endpoint . '/chat/completions', '', $sample)['choices'][0]['message']['content'] ?? ''), true);
+            } catch (EditError) {
+                $strict = null;
+            }
+            $passed = is_array($strict) && array_diff($schema['schema']['required'], array_keys($strict)) === []
+                && is_string($strict['message'] ?? null) && trim($strict['message']) !== '';
+            return ['ok' => true, 'strict_json' => $passed];
         }
         if ($action !== 'apply') {
             throw EditError::invalid('Unknown setup step.');
         }
+        $size = self::size($body);
+        if ($local) {
+            // The context window caps the prompt size. Under 8K even Simple does not fit.
+            $window = self::CONTEXT_SIZES[$body['context'] ?? ''] ?? null;
+            if ($window === null) {
+                throw EditError::invalid('Choose the context window your model is loaded with.');
+            }
+            if ($window < 8) {
+                throw EditError::invalid('Reload the model with at least 8K context in LM Studio.');
+            }
+            if (($window === 8 && $size !== 'simple') || ($window === 16 && $size === 'recommended')) {
+                throw EditError::invalid('This prompt size does not fit your model\'s context window. Choose a smaller one.');
+            }
+        }
+        $keep = $body['keep'] ?? [];
+        if (!is_array($keep) || !array_is_list($keep) || array_diff($keep, array_keys(self::GROUPS)) !== []) {
+            throw EditError::invalid('Choose Keep or Use preset for each setting group.');
+        }
+        // Turbo races Standard and Powerful only, on the two services that can pin providers.
+        $turbo = (int) (($router || $provider === 'nanogpt') && ($body['turbo'] ?? false) === true);
+        $strict = (int) ($local && ($body['strict_json'] ?? false) === true);
         // Serialize repeated submissions. A missing voice or invalid connector must roll back the entire setup.
-        return $db->transactional(static function (Connection $db) use ($editor, $body, $provider, $label, $router, $secret, $badge, $driver, $url, $model, $preset): array {
+        return $db->transactional(static function (Connection $db) use ($editor, $body, $provider, $label, $router, $local, $secret, $badge, $driver, $url, $model, $preset, $size, $keep, $turbo, $strict): array {
             $modes = $db->fetchAllKeyValue("SELECT mode_key, id FROM core_chat_mode WHERE mode_key IN ('standard','powerful') ORDER BY id FOR UPDATE");
             if (!isset($modes['standard'])) {
                 throw EditError::conflict('Standard chat mode is missing.');
@@ -182,11 +277,13 @@ final class Quickstart
                 $badge = ApiKeyAdmin::create(['label' => $name, 'secret' => $secret])['badge']['id'];
             }
             $settings = new ConfigManager();
-            $turbo = $router ? null : (int) ($provider === 'nanogpt' && ($body['turbo'] ?? false) === true);
-            $standard = self::connector($db, $editor, $url, $driver, $model, $badge, $turbo);
+            // Refuses before any other write when a setting changed since the page read it.
+            $applied = self::applySettings($settings, $size, $local, $keep, $body['revision'] ?? null);
+            $tokens = self::MAX_TOKENS[$size];
+            $standard = self::connector($db, $editor, $url, $driver, $model, $badge, $turbo, $tokens, $strict);
             $editor->update('chat-mode', [(string) $modes['standard']], ['connector_id' => $standard]);
             $powerful = isset($preset['powerful'])
-                ? self::connector($db, $editor, $url, $driver, $preset['powerful'], $badge, $turbo)
+                ? self::connector($db, $editor, $url, $driver, $preset['powerful'], $badge, $turbo, $tokens)
                 : $standard;
             if (isset($modes['powerful'])) {
                 $editor->update('chat-mode', [(string) $modes['powerful']], ['connector_id' => $powerful]);
@@ -197,17 +294,24 @@ final class Quickstart
             $routes = [];
             foreach ([ConfigManager::LLM_BACKGROUND_SMALL => 'small', ConfigManager::LLM_BACKGROUND_LARGE => 'large'] as $setting => $role) {
                 $task = $preset[$role] ?? $model;
-                $routes[$role] = $task === $model ? $standard : self::connector($db, $editor, $url, $driver, $task, $badge, $router ? null : 0);
+                // Background rows never race, so a Turbo Standard row is not shared with them.
+                $routes[$role] = $task === $model && $turbo === 0 ? $standard : self::connector($db, $editor, $url, $driver, $task, $badge, 0);
                 $settings->set($setting, $routes[$role]);
             }
             // The small model backs up a failed NPC reply. A provider whose small model is Standard has no backup.
-            if ($routes['small'] === $standard) {
+            if (($preset['small'] ?? $model) === $model) {
                 $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, null, null, false);
             } else {
                 $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, $routes['small']);
             }
-            if ($router) {
-                $decisions = self::connector($db, $editor, 'https://openrouter.ai/api/alpha/decisions', $driver, DecisionModelDriver::MODEL, $badge);
+            // OpenRouter and NanoGPT presets get the decision model on the chat key. Custom, Ploofy and local leave it off.
+            $decisionsUrl = match (true) {
+                $router => DecisionModelDriver::DEFAULT_ENDPOINT,
+                $provider === 'nanogpt' && $preset !== [] => DecisionModelDriver::NANOGPT_ENDPOINT,
+                default => null,
+            };
+            if ($decisionsUrl !== null) {
+                $decisions = self::connector($db, $editor, $decisionsUrl, $driver, DecisionModelDriver::MODEL, $badge, 0);
                 $settings->set(ConfigManager::LLM_DECISIONS, $decisions);
             } else {
                 $settings->set(ConfigManager::LLM_DECISIONS, null, null, false);
@@ -230,7 +334,7 @@ final class Quickstart
             } else {
                 $settings->set(ConfigManager::VISION_CONNECTOR_ID, null, null, false);
             }
-            $settings->set(ConfigManager::DECISIONS_ENABLED, $router);
+            $settings->set(ConfigManager::DECISIONS_ENABLED, $decisionsUrl !== null);
             if (($body['speech'] ?? false) === true) {
                 $tts = $db->fetchOne("SELECT id FROM core_tts_connector WHERE driver = 'pockettts' AND url = 'http://127.0.0.1:8086'
                     AND metadata->>'model' = 'pocket-tts' AND metadata->>'api_format' = 'audio_cpp' ORDER BY id LIMIT 1");
@@ -243,26 +347,224 @@ final class Quickstart
                 $settings->set(ConfigManager::STT_CONNECTOR_ID, (int) $stt);
             }
             ConfigSetting::saveValue('internal.quickstart.pending', null, null, false);
-            return ['ok' => true, 'model' => $model];
+            $models = $db->fetchAllKeyValue('SELECT id, model FROM core_llm_connector WHERE id IN (?, ?, ?, ?)',
+                [$standard, $powerful, $routes['small'], $routes['large']]);
+            return ['ok' => true, 'model' => $model, 'decisions' => $decisionsUrl !== null, 'turbo' => $turbo === 1,
+                'models' => ['standard' => $models[$standard], 'powerful' => $models[$powerful],
+                    'small' => $models[$routes['small']], 'large' => $models[$routes['large']]]] + $applied;
         });
     }
 
-    /** Keep custom connectors intact. Reuse matching connections and copy the shipped sampling choices for new keys. */
-    private static function connector(Connection $db, EntityEditor $editor, string $url, string $driver, string $model, ?int $badge, ?int $turbo = null): int
+    /** Reads the chosen prompt size. Without one, Quickstart keeps the full prompt. */
+    private static function size(array $body): string
     {
-        $row = $db->fetchAssociative('SELECT * FROM core_llm_connector WHERE url = ? AND driver = ? AND model = ?
-            AND (CAST(? AS integer) IS NULL OR turbo = ?) ORDER BY (api_badge_id IS NOT DISTINCT FROM ?) DESC, id LIMIT 1', [$url, $driver, $model, $turbo, $turbo, $badge]);
-        if ($row && $row['api_badge_id'] === $badge) {
-            return (int) $row['id'];
+        $size = $body['size'] ?? 'recommended';
+        if (!in_array($size, self::PROMPT_SIZES, true)) {
+            throw EditError::invalid('Choose a prompt size.');
+        }
+        return $size;
+    }
+
+    /** Returns the Global value each managed key gets. Recommended is every preset key at its default. */
+    private static function targets(array $defaults, string $size, bool $local): array
+    {
+        $values = $size === 'recommended' ? array_intersect_key($defaults, self::PROMPT_PRESETS['reduced']) : self::PROMPT_PRESETS[$size];
+        return $values + ($local ? self::LOCAL_BUNDLE : []);
+    }
+
+    /** Reads every managed Global row, present or not, so each write can be checked against what was read. */
+    private static function stored(): array
+    {
+        $keys = [...array_merge(...array_column(self::GROUPS, 1)), ConfigManager::QUICKSTART_PROMPT_SIZE];
+        $rows = ConfigSetting::readValues($keys);
+        $stored = [];
+        foreach ($keys as $key) {
+            $stored[$key] = array_key_exists($key, $rows) ? ['present' => true, 'value' => $rows[$key]] : ['present' => false];
+        }
+        ksort($stored);
+        return $stored;
+    }
+
+    /** Tells whether a stored value is one some Quickstart preset writes, so it is not the user's own. */
+    private static function presetValue(string $key, mixed $value): bool
+    {
+        foreach ([...array_values(self::PROMPT_PRESETS), self::LOCAL_BUNDLE] as $values) {
+            if (array_key_exists($key, $values) && $values[$key] === $value) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Describes what Save would change: the active prompt size, the groups holding the user's own Global values,
+     * kept NPC exceptions on the hidden Global profile that hide a preset value, and how many named profiles and NPCs
+     * override a preset key. Nothing is written.
+     */
+    private static function plan(ConfigManager $settings, string $size, bool $local): array
+    {
+        $definitions = array_column($settings->definitions(), null, 'key');
+        $defaults = array_column($definitions, 'default', 'key');
+        $stored = self::stored();
+        $targets = self::targets($defaults, $size, $local);
+        $effective = static fn (string $key): mixed => $stored[$key]['present'] ? $stored[$key]['value'] : $defaults[$key];
+        $conflicts = [];
+        foreach (self::GROUPS as $group => [$label, $keys]) {
+            $changes = [];
+            foreach (array_intersect($keys, array_keys($targets)) as $key) {
+                $value = $effective($key);
+                if ($stored[$key]['present'] && $value !== $defaults[$key] && $value !== $targets[$key] && !self::presetValue($key, $value)) {
+                    $changes[] = ['key' => $key, 'yours' => $value, 'preset' => $targets[$key]];
+                }
+            }
+            if ($changes !== []) {
+                $conflicts[] = ['group' => $group, 'label' => $label, 'changes' => $changes];
+            }
+        }
+        // A kept NPC exception on the hidden Global profile wins over Global for every NPC without its own value.
+        $profile = Profile::findNpcDefaults();
+        $pins = [];
+        $scoped = ['profile' => [], 'npc' => []];
+        foreach (array_keys($targets) as $key) {
+            foreach ($scoped as $scope => $keys) {
+                if (in_array($scope, $definitions[$key]['scopes'], true)) {
+                    $scoped[$scope][] = $key;
+                }
+            }
+            $status = $settings->overrideStatus($key, $profile?->getMetadata());
+            if ($status['present'] && in_array('profile', $definitions[$key]['scopes'], true)) {
+                $pins[] = ['key' => $key, 'value' => $status['value'], 'revision' => $status['revision']];
+            }
+        }
+        $db = Database::getEntityManager()->getConnection();
+        $count = static fn (string $table, string $where, array $keys): int => $keys === [] ? 0 : (int) $db->fetchOne(
+            "SELECT count(*) FROM {$table} WHERE {$where} AND jsonb_typeof(metadata->'settings') = 'object'
+             AND jsonb_exists_any(metadata->'settings', CAST(? AS text[]))", ['{' . implode(',', $keys) . '}']);
+        $recorded = $stored[ConfigManager::QUICKSTART_PROMPT_SIZE]['value'] ?? 'recommended';
+        $matches = in_array($recorded, self::PROMPT_SIZES, true);
+        foreach ($matches ? self::targets($defaults, $recorded, false) : [] as $key => $value) {
+            $matches = $matches && $effective($key) === $value;
+        }
+        return [
+            'current' => $matches ? $recorded : 'custom', 'conflicts' => $conflicts, 'pins' => $pins, 'profile_id' => $profile?->getId(),
+            'overrides' => ['profiles' => $count('core_profiles', 'settings_role IS NULL', $scoped['profile']),
+                'npcs' => $count('core_npc', 'TRUE', $scoped['npc'])],
+            'revision' => hash('sha256', json_encode($stored, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)),
+        ];
+    }
+
+    /**
+     * Writes the prompt size preset, and for a local model the paused background work, as Global values.
+     * Each write names the value it replaces, so a concurrent edit is refused. A value equal to the default removes
+     * the Global row. A group holding the user's own values is kept when the user chose Keep.
+     */
+    private static function applySettings(ConfigManager $settings, string $size, bool $local, array $keep, mixed $revision): array
+    {
+        $plan = self::plan($settings, $size, $local);
+        if ($revision !== $plan['revision']) {
+            throw EditError::conflict('Settings changed since Quickstart opened. Check the choices and save again.');
+        }
+        $defaults = array_column($settings->definitions(), 'default', 'key');
+        $targets = self::targets($defaults, $size, $local);
+        $stored = self::stored();
+        $owned = array_column($plan['conflicts'], 'group');
+        $kept = $paused = [];
+        $custom = false;
+        foreach (self::GROUPS as $group => [$label, $keys]) {
+            $keys = array_values(array_intersect($keys, array_keys($targets)));
+            if ($keys === []) {
+                continue;
+            }
+            if (in_array($group, $keep, true) && in_array($group, $owned, true)) {
+                $kept[] = $label;
+                // A kept prompt group differs from the preset; a kept local group does not change the prompt size.
+                $custom = $custom || array_intersect($keys, array_keys(self::LOCAL_BUNDLE)) === [];
+                continue;
+            }
+            foreach ($keys as $key) {
+                $value = $targets[$key];
+                if ($value === $defaults[$key]) {
+                    if ($stored[$key]['present']) {
+                        $settings->set($key, null, $stored[$key], false);
+                    }
+                } elseif (!$stored[$key]['present'] || $stored[$key]['value'] !== $value) {
+                    $settings->set($key, $value, $stored[$key]);
+                }
+            }
+            if (array_intersect($keys, array_keys(self::LOCAL_BUNDLE)) !== []) {
+                $paused[] = $label;
+            }
+        }
+        $record = $custom ? 'custom' : $size;
+        $row = $stored[ConfigManager::QUICKSTART_PROMPT_SIZE];
+        if ($record === 'recommended') {
+            if ($row['present']) {
+                $settings->set(ConfigManager::QUICKSTART_PROMPT_SIZE, null, $row, false);
+            }
+        } elseif (($row['value'] ?? null) !== $record) {
+            $settings->set(ConfigManager::QUICKSTART_PROMPT_SIZE, $record, $row);
+        }
+        return ['size' => $size, 'prompt_size' => $record, 'kept' => $kept, 'paused' => $paused];
+    }
+
+    /**
+     * Reads the context window of each model loaded in LM Studio, keyed by model ID.
+     * The v1 list names loaded copies of a model; an older LM Studio answers only the v0 list.
+     */
+    private static function loadedContexts(): array
+    {
+        foreach (['/api/v1/models', '/api/v0/models'] as $path) {
+            try {
+                $reply = self::request(self::$localBase . $path, '');
+            } catch (EditError) {
+                continue;
+            }
+            $loaded = [];
+            foreach (array_slice($reply['models'] ?? $reply['data'] ?? [], 0, 200) as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $reasoning = $row['capabilities']['reasoning'] ?? false;
+                $info = ['max' => is_int($row['max_context_length'] ?? null) ? $row['max_context_length'] : null,
+                    'reasoning' => $reasoning === true || (is_array($reasoning) && ($reasoning['default'] ?? 'on') !== 'off')];
+                $instances = $row['loaded_instances'] ?? (($row['state'] ?? '') === 'loaded'
+                    ? [['id' => $row['id'] ?? null, 'config' => ['context_length' => $row['loaded_context_length'] ?? null]]] : []);
+                foreach (is_array($instances) ? $instances : [] as $instance) {
+                    $context = $instance['config']['context_length'] ?? null;
+                    foreach ([$row['key'] ?? null, $instance['id'] ?? null] as $id) {
+                        if (is_int($context) && is_string($id) && preg_match('/\A[^\x00-\x20\x7f]{1,200}\z/', $id)) {
+                            $loaded[$id] = ['context' => $context] + $info;
+                        }
+                    }
+                }
+            }
+            return $loaded;
+        }
+        return [];
+    }
+
+    /**
+     * Keep custom connectors intact. Reuse a matching connection with the requested Turbo, else add one.
+     * New OpenRouter rows copy the shipped sampling choices but never Turbo, which only the caller decides.
+     */
+    private static function connector(Connection $db, EntityEditor $editor, string $url, string $driver, string $model, ?int $badge,
+        int $turbo, int $maxTokens = 500, int $jsonSchema = 0): int
+    {
+        $reuse = $db->fetchOne('SELECT id FROM core_llm_connector WHERE url = ? AND driver = ? AND model = ? AND turbo = ?
+            AND api_badge_id IS NOT DISTINCT FROM ? ORDER BY id LIMIT 1', [$url, $driver, $model, $turbo, $badge]);
+        if ($reuse !== false) {
+            return (int) $reuse;
         }
         $values = ['label' => $model, 'driver' => $driver, 'url' => $url, 'model' => $model, 'api_badge_id' => $badge,
-            'max_tokens' => 500, 'enforce_json' => 0, 'json_schema' => 0, 'prefill_json' => 0, 'reasoning_model' => 0,
-            'turbo' => $turbo ?? 0, 'metadata' => ['disable_streaming' => false]];
+            'max_tokens' => $maxTokens, 'enforce_json' => 0, 'json_schema' => $jsonSchema, 'prefill_json' => 0, 'reasoning_model' => 0,
+            'turbo' => $turbo, 'metadata' => ['disable_streaming' => false]];
         if ($driver === 'openrouterjson') {
+            $row = $db->fetchAssociative('SELECT * FROM core_llm_connector WHERE url = ? AND driver = ? AND model = ? ORDER BY id LIMIT 1',
+                [$url, $driver, $model]);
             if (!$row) {
                 throw EditError::conflict('A default OpenRouter connector is missing. Check LLM Connectors.');
             }
-            foreach (['provider', 'service', 'reasoning_model', 'max_tokens', 'enforce_json', 'json_schema', 'turbo', 'temperature'] as $field) {
+            foreach (['provider', 'service', 'reasoning_model', 'enforce_json', 'json_schema', 'temperature'] as $field) {
                 $values[$field] = $row[$field];
             }
             $values['metadata'] = json_decode($row['metadata'] ?? '{}', true);

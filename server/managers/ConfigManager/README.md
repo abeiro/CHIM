@@ -18,6 +18,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
 | `memory` | `memory.compact_scene_history`, `memory.compact_scene_history.limit`, `memory.gap_memories.limit`, `memory.summary.enabled`, `memory.middle_term.*`, `memory.recall.enabled`, `memory.recall.limit` |
 | `minime` | `minime.enabled`, `minime.url` |
+| `quickstart` | `quickstart.prompt_size` (global only): the prompt size Quickstart last applied, `recommended` (default), `reduced`, `simple` or `custom`. A label only; see [Quickstart](../../api/v1/editing/README.md#quickstart). |
 | `stt` | `stt.connector_id` |
 | `tts` | `tts.pronunciation.rules`, `tts.pronunciation.defaults` |
 | `decisions` | `decisions.enabled`, `decisions.confidence_floor`. The time limit is fixed at 1500 ms. |

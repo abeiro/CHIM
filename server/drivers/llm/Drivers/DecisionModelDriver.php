@@ -4,7 +4,8 @@
  * Sends one or more closed-choice questions to the configured decision connector and checks the answers.
  *
  * This is not a chat driver: The decision model takes a state, questions keyed by question ID and criteria keyed by
- * option, and answers each question with a choice and a probability per option. One bounded POST, no
+ * option, and answers each question with a choice and a probability per option. Any service with an HTTPS
+ * /decisions endpoint in this format works; the request names the connector's model. One bounded POST, no
  * retry. The request log records the body and reply. The key travels only in the authorization
  * header, and no error message quotes the provider body.
  */
@@ -27,19 +28,25 @@ use JsonException;
 
 final class DecisionModelDriver
 {
-    /** The model every request names, whatever model the connector stores. */
     // The purpose decision requests carry in the LLM request log.
     public const LOG_PURPOSE = 'decision';
+    /** The pinned default model; sent when the connector stores no model or the legacy alias. */
     public const MODEL = 'typesafe/jev-1.13';
     /** The seeded OpenRouter alias of the decision model; a connector storing it is a decision connector. */
     public const ROUTER_MODEL = 'typesafe/jev-router';
+
+    /** Starts the message of a request refused before sending because it is over the model's size cap. */
+    public const STATE_TOO_LARGE = 'state_too_large';
 
     /** The ID used by single-question callers; short and stable, the model never copies it. */
     public const QUESTION_ID = 'q1';
 
     public const DEFAULT_ENDPOINT = 'https://openrouter.ai/api/alpha/decisions';
 
-    /** The longest request body sent; game state beyond this is a mistake of the caller. */
+    /** NanoGPT's documented decisions endpoint; Quickstart points NanoGPT setups here. */
+    public const NANOGPT_ENDPOINT = 'https://api.nano-gpt.com/api/v1/decisions';
+
+    /** The longest request body sent to any model; DecisionModelCatalog gives smaller caps for small-context models. */
     public const MAX_REQUEST_BYTES = 16384;
 
     /** The most a choice's probabilities may sum away from 1, for rounding by the provider. */
@@ -52,6 +59,9 @@ final class DecisionModelDriver
 
     /** The decisions endpoint the request goes to. */
     private readonly string $endpoint;
+
+    /** The model the request names. */
+    private readonly string $model;
 
     /**
      * Creates the driver for a decision connector and rejects any other.
@@ -75,6 +85,27 @@ final class DecisionModelDriver
             ?? throw new DriverConfigurationException(
                 "{$settings->describe()} needs an HTTP or HTTPS decisions endpoint without credentials or a fragment."
             );
+        $this->model = self::requestModel($settings->model);
+        if (preg_match(DecisionModelCatalog::MODEL_PATTERN, $this->model) !== 1) {
+            throw new DriverConfigurationException("{$settings->describe()} needs a model ID without spaces.");
+        }
+    }
+
+    /**
+     * Returns the model a request names: the pinned model for an empty or legacy alias model, else the stored one.
+     *
+     * Connectors that store the legacy alias keep sending exactly the request they sent before models were open.
+     * A known model is sent in its catalogue spelling; an unlisted one exactly as typed.
+     */
+    public static function requestModel(?string $stored): string
+    {
+        $model = trim((string) $stored);
+        $lower = strtolower($model);
+        if ($model === '' || $lower === self::ROUTER_MODEL) {
+            return self::MODEL;
+        }
+
+        return DecisionModelCatalog::has($model) ? $lower : $model;
     }
 
     /**
@@ -238,8 +269,10 @@ final class DecisionModelDriver
      * Checks a complete reply body and returns the probability of every key, in the order given.
      *
      * Refused: invalid JSON, a duplicate key anywhere, a field the decision model does not document, another
-     * question, another model, a missing or unknown option, a probability outside 0 to 1, a sum
-     * away from 1, and a "choice" that is not one of the most likely options.
+     * question, a model name that is not a model ID, a missing or unknown option, a probability outside 0 to 1,
+     * a sum away from 1, and a "choice" that is not one of the most likely options. The echoed model name
+     * may differ from the one sent: services resolve aliases (a "latest" name, a dated version), and the
+     * answers, not the name, are what is checked.
      *
      * @param list<string> $keys
      * @return array<string, float>
@@ -273,8 +306,8 @@ final class DecisionModelDriver
         self::refuseUnknownKeys($reply, self::TOP_LEVEL_KEYS, 'reply');
         if (array_key_exists('model', $reply)) {
             $model = $reply['model'];
-            if (!is_string($model) || ($model !== self::MODEL && preg_match('/^' . preg_quote(self::MODEL, '/') . '-[0-9]{8}$/D', $model) !== 1)) {
-                throw self::invalid('The reply comes from another model.');
+            if (!is_string($model) || preg_match(DecisionModelCatalog::MODEL_PATTERN, $model) !== 1) {
+                throw self::invalid('The reply names no valid model.');
             }
         }
         $answers = $reply['answers'] ?? null;
@@ -323,7 +356,7 @@ final class DecisionModelDriver
      * Builds the request body around the caller's state JSON, so the state is sent exactly as it was encoded.
      *
      * @param array<string, array{type: string, instructions: string, criteria: object}> $questions
-     * @throws DriverRequestException When the request is too large or cannot be encoded.
+     * @throws DriverRequestException When the request is over the model's size cap or cannot be encoded.
      */
     private function requestBody(string $stateJson, array $questions): string
     {
@@ -339,9 +372,12 @@ final class DecisionModelDriver
         } catch (JsonException) {
             throw new DriverRequestException('The decision question cannot be encoded as JSON.');
         }
-        $body = '{"model":"' . self::MODEL . '","state":' . $stateJson . ',"questions":' . $questions . ',"provider":{"allow_fallbacks":false}}';
-        if (strlen($body) > self::MAX_REQUEST_BYTES) {
-            throw new DriverRequestException('The decision request is larger than ' . self::MAX_REQUEST_BYTES . ' bytes.');
+        $model = json_encode($this->model, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $body = '{"model":' . $model . ',"state":' . $stateJson . ',"questions":' . $questions . ',"provider":{"allow_fallbacks":false}}';
+        // Never trim the state to fit: an oversized request is refused so the caller uses its fallback.
+        $cap = DecisionModelCatalog::maxRequestBytes($this->model);
+        if (strlen($body) > $cap) {
+            throw new DriverRequestException(self::STATE_TOO_LARGE . ': the decision request is ' . strlen($body) . " bytes; {$this->model} takes at most {$cap}.");
         }
 
         return $body;

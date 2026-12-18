@@ -90,13 +90,13 @@
         const result = await quiet(read(apiEdit + '/' + entity + '/' + encodeURIComponent(String(id))));
         return result?.ok && result.data?.item ? result.data.item : false;
     };
-    let llmSelected = null, outcomes = null;
+    let llmSelected = null, outcomes = null, turboNote = '';
     const paintLlm = () => {
         if (!llmSelected || !outcomes) return;
         const day = outcomes.periods?.['24h'];
         if (!day || !Number.isSafeInteger(day.total)) return;
-        if (day.total === 0) { set('llm', 'set', llmSelected, 'No requests today'); clear('llm-failures'); return; }
-        const sub = Math.round(day.completed / day.total * 100) + '% ok · ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' today';
+        if (day.total === 0) { set('llm', 'set', llmSelected, 'No requests today' + turboNote); clear('llm-failures'); return; }
+        const sub = Math.round(day.completed / day.total * 100) + '% ok · ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' today' + turboNote;
         // A few failures are normal; a high share means the model or its key is not working.
         if (day.failed > 0 && day.failed / day.total >= .2) {
             set('llm', 'warn', llmSelected, sub);
@@ -121,15 +121,21 @@
         const mode = String(settings.get('llm.conversation_mode') ?? 'standard');
         const slot = mode !== 'rotate' && conversation[mode] ? mode : 'standard';
         const route = conversation[slot] || null;
-        const [llm, tts, stt] = await Promise.all([
+        const [llm, tts, stt, powerful] = await Promise.all([
             connector('llm-connector', route?.connector_id),
             connector('tts-connector', settings.get('tts.npc_connector_id')),
             connector('stt-connector', settings.get('stt.connector_id')),
+            connector('llm-connector', conversation.powerful?.connector_id),
         ]);
         if (disposed) return;
+        // Turbo races a line across providers, so say which reply modes use it.
+        const racing = [[conversation.standard?.connector_id === route?.connector_id ? llm : await connector('llm-connector', conversation.standard?.connector_id), 'Standard'], [powerful, 'Powerful']]
+            .filter(([row]) => Number(row?.turbo) === 1).map(([, label]) => label);
+        if (disposed) return;
+        turboNote = racing.length ? ' · Turbo on · ' + racing.join(', ') : '';
         if (llm) {
             llmSelected = llm.model || llm.label || 'Connector ' + llm.id;
-            set('llm', 'set', llmSelected, (mode === 'rotate' ? 'Rotate' : route?.mode_name || slot) + ' mode');
+            set('llm', 'set', llmSelected, (mode === 'rotate' ? 'Rotate' : route?.mode_name || slot) + ' mode' + turboNote);
             paintLlm();
         } else {
             set('llm', 'warn', 'Not set up', 'NPCs cannot reply');

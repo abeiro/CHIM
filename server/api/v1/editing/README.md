@@ -1317,8 +1317,16 @@ a global `cartesia` key under the same exact-origin rule. A decision connector t
 an `openrouter` key only when the URL its driver posts to (a legacy OpenRouter
 chat URL maps to `https://openrouter.ai/api/alpha/decisions`) is on
 `https://openrouter.ai`, and the key is bound and resolved for that URL; its
-policy driver is `decision_openrouter`, which `policy` does not list. Other decision
-connectors (another host or port, local), local
+policy driver is `decision_openrouter`, which `policy` does not list. A decision
+connector whose decisions URL is on `https://api.nano-gpt.com` (Quickstart
+uses `https://api.nano-gpt.com/api/v1/decisions`) takes the `openai` or
+`custom_openai` key a NanoGPT chat connector takes there, never a `ploofy` or
+`openrouter` key, under the same exact-origin rule; its policy driver is
+`decision_nanogpt`, which `policy` does not list either. Both are rows of
+`ApiKeyPolicy::DECISION_ORIGINS` (exact HTTPS origin => policy driver and
+providers), so a future known decisions host is one row. Other decision
+connectors (any other host, port or scheme, local) use only the key on their
+own API badge, never a global or another host's key; local
 TTS services and local Whisper have no provider family: they refuse linked
 badges and keep working with local ones. A global Ploofy key (`ploofy`)
 may serve only an LLM connector whose driver is `openaijson`, and only when
@@ -1430,6 +1438,62 @@ llm_routing.profile is null both after the settings migration and when the
 configured legacy fallback profile row is missing. llm_routing.legacy_fallback_profile_id
 is the configured fallback profile ID until the migration is applied, whether or
 not its row exists, and null afterwards.
+
+### Quickstart
+
+`POST /api/v1/edit/quickstart` (`quickstart.php`, marker `X-Chim-Request: quickstart`) backs Home's
+first-run setup. It can run again from Home's Quickstart button. Actions:
+
+- `status`, `speech`, `models`, `test`, `apply`, `skip` as before. Only `models` and `test` contact a
+  service, at a fixed address the browser cannot change.
+- `plan` (`provider`, `size`) reads, writes nothing. It returns the active prompt size (`current`:
+  `recommended`, `reduced`, `simple` or `custom`), `conflicts` (setting groups holding a Global value
+  the user set: not the default and not a value any preset writes), `pins` (kept NPC exceptions on
+  the hidden Global profile for a preset key, with their `revision`, so the page can offer Use Global
+  through `PATCH /edit/profile/{id}/settings/{key}`), `overrides` (how many named profiles and NPCs
+  override a preset key; Quickstart never changes them) and a `revision` of the managed Global rows.
+- `apply` also takes `size`, `revision`, `keep` (conflict groups to keep), `turbo`, and for the local
+  provider `context` (`under8k`, `8k`, `16k`, `32k`, `64k`) and `strict_json`. A changed `revision`
+  returns 409 before any write. Every Global write names the value it replaces, so a concurrent edit
+  is refused too.
+
+Prompt size presets are Global values. A value equal to the code default removes the Global row,
+so Recommended removes every preset row. Measured on a realistic scene: Recommended about 4,930
+tokens, Reduced about 3,200 (65%), Simple about 1,715 (35%).
+
+| Setting | Recommended | Reduced | Simple |
+| --- | --- | --- | --- |
+| `oghma.enabled` | true | true | false |
+| `oghma.max_articles` | 3 | 1 | not changed |
+| `context.max_events` | 30 | 20 | 10 |
+| `context.max_tokens` | 2000 | 1200 | 500 |
+| `memory.compact_scene_history` | true | true | false |
+| `memory.compact_scene_history.limit` | 10 | 4 | not changed |
+| `memory.gap_memories.limit` | 2 | 2 | 0 |
+| `memory.recall.limit` | 3 | 2 | 1 |
+| `context.prompt_excluded_sections` | the 3 defaults | the 3 defaults | the 3 defaults plus `character.skills`, `character.appearance`, `character.observed_appearance`, `character.in_sight`, `points_of_interest`, `nearby_creatures`, `ground_items`, `nearby_items.item_descriptions`, `nearby_actors.equipment`, `nearby_actors.basic_summary`, `nearby_actors.appearance`, `quest_journal` |
+| New Standard and Powerful connectors' `max_tokens` | 500 | 400 | 300 |
+
+`context.history_mode` and `memory.middle_term.enabled` are never changed. The applied size is
+recorded in `quickstart.prompt_size`, or `custom` when the user kept a value of their own.
+
+The local provider (LM Studio) needs a context window of at least 8K: 8K allows Simple only, 16K
+Simple or Reduced, 32K and more any size. `models` also reads LM Studio's `/api/v1/models` (then
+`/api/v0/models`) and returns each loaded model's context length and whether it reasons. `test`
+also sends the dialogue's `json_schema` response format and reports `strict_json`; a new local
+connector gets `json_schema` 1 only when that probe passed. Saving with the local provider also
+writes: `conversations.generations` 1, `bgl.llm_enabled` false, `bgl.auto_enroll.enabled` false,
+`relationship.evaluation.enabled` false, `oghma.gameplay.rumors.scanner.enabled` false,
+`memory.middle_term.min_memories` 20, `dialogue.event_comments.chance` 25,
+`dialogue.unprompted.max_per_10_minutes` 2, `dialogue.interjections.chance` 5 and
+`llm.dialogue_first_text_seconds` 45, under the same Keep rule. Choosing another provider later
+does not undo them.
+
+Turbo (OpenRouter and NanoGPT only) sets `turbo` on the Standard and Powerful connectors. Small and
+Large background, decision and vision connectors always get `turbo` 0. A connector is reused only
+when its URL, driver, model, API key and `turbo` all match; otherwise a new one is added, so
+toggling Turbo back and forth reuses the earlier rows instead of adding more. Existing connectors
+are never edited.
 
 ### Event presentation
 
