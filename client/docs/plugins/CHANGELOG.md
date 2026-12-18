@@ -102,6 +102,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 
 - `php bin/plugins.php new`, `link`, `unlink` and `pack`; `build.ps1`; `PluginTestCase`
   ([author-kit.md](author-kit.md)). `pack` fails on a hook the code registers but `hooks` leaves out.
+  `new --with npc_tab` writes an NPC editor tab that saves per-NPC data through the plugin's own routes.
 - Sync: the game hashes and uploads each plugin folder on connect, and CHIM installs, updates and
   removes plugins by itself ([sync.md](sync.md)). The sync names the game (`game`) and the game
   client (`host`).

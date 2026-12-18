@@ -2,6 +2,16 @@
 
 Plugin API 1.0, game API level 1. These docs are private for now.
 
+**New here? Start with a tutorial.** Each one builds a working plugin from an empty folder to a mod in
+MO2:
+
+1. [A content-only plugin](tutorials/1-content-only.md): lore, prompt text and an automation where
+   a companion sits down when the player makes camp. No PHP.
+2. [PHP and Papyrus](tutorials/2-php-and-papyrus.md): an action with typed arguments, its Papyrus
+   handler, a settings page and a tab in the NPC editor.
+3. [A language plugin](tutorials/3-translation.md): NPCs and the narrator answer in another language,
+   with a word list for quick fixes.
+
 A CHIM 4 plugin is a normal game mod that adds behaviour to CHIM. CHIM serves Skyrim today, so a
 plugin is a Skyrim mod; the core of the API is shaped for other games later ([other-games.md](other-games.md)).
 It has two halves:
@@ -43,6 +53,8 @@ Skyrim:
 A finished example is [examples/shrine-blessings](examples/shrine-blessings/README.md): both halves,
 a prompt section, an event, a turn the game asks for, an action run in game and a page.
 [examples/riverwood-hearth](examples/riverwood-hearth/README.md) is a content-only plugin with no PHP.
+[examples/camp-rest](examples/camp-rest/README.md) is Tutorial 1's plugin: content plus a tiny Papyrus
+bridge.
 
 ## Which piece do I need?
 
@@ -59,6 +71,10 @@ a prompt section, an event, a turn the game asks for, an action run in game and 
 | Change chim's data: NPC profiles, memories, relationships, event hides and notes, a few chim switches | PHP `core()` writers | [server-api.md](server-api.md#change-chims-data) |
 | Your own data on an NPC, saved with the game | PHP `npcData()` / `setNpcData()` | [server-api.md](server-api.md#data) |
 | Oghma lore your plugin writes while it runs | PHP `core()->oghma()` | [server-api.md](server-api.md#change-chims-data) |
+| A settings page the player opens from Server Plugins | Manifest `settings` and `page`, with chim's settings form | [server-api.md](server-api.md#pages), [Tutorial 2](tutorials/2-php-and-papyrus.md#5-the-settings-page) |
+| A tab in the NPC editor, with per-NPC data | Manifest `npc_tab`, your own routes and `npcData()` | [server-api.md](server-api.md#npc-editor-tab), [author-kit.md](author-kit.md#call-your-routes-from-a-page), [Tutorial 2](tutorials/2-php-and-papyrus.md#6-the-npc-editor-tab) |
+| Rewrite NPC reply lines: translation, censoring, a speech style | PHP `dialogue.reply.text` filter | [server-api.md](server-api.md#rewrite-reply-lines), [Tutorial 3](tutorials/3-translation.md) |
+| Tell CHIM what happened in your mod, and start automations from it | Manifest `event_types` plus `CHIM_API.SendContextEvent`, and an `event` trigger | [game-api.md](game-api.md#events-and-turns), [Tutorial 1](tutorials/1-content-only.md#6-the-papyrus-bridge) |
 | Anything more: own data, routes, pages, workers, hooks | PHP (`entry` and `hooks`) | [server-api.md](server-api.md) |
 
 Content files need no PHP. Start with content, and add PHP only for what content cannot do.
@@ -92,6 +108,7 @@ wsl -d DwemerAI4Skyrim3
    ```
 
    This writes `/mnt/c/Mods/my-mod/CHIM/Plugins/my-mod/` with `plugin.json`, an entry class and a page.
+   The parts are `section`, `action`, `page`, `npc_tab`, `event`, `worker` and `papyrus`.
 
 2. **Fill in `plugin.json`.** Set `name`, `description`, `version` and `homepage`. Keep the `api`
    range the scaffold wrote. List in `hooks` every hook your code uses.
@@ -118,8 +135,10 @@ wsl -d DwemerAI4Skyrim3
    php /opt/chim/bin/plugins.php link /mnt/c/Mods/my-mod/CHIM/Plugins/my-mod
    ```
 
-   Open **Settings > Server Plugins** in chim. Your plugin is listed as **Dev (linked folder)**.
-   **Open** shows your page.
+   Open **Settings > Tools > Server Plugins** in chim (`<ApiUrl>/ui/configuration?tab=serverplugins`,
+   where `<ApiUrl>` is `ApiUrl` in `Data\SKSE\Plugins\chim.ini`). Your plugin is listed as
+   **Dev (linked folder)**. **Open** shows your page. Files under `assets/` need
+   `php /opt/chim/bin/plugins.php rebuild` after a change ([what reloads](author-kit.md#link-dev-mode)).
 
 5. **Build the mod.** From Windows, `build.ps1` checks the folder with `pack` and copies it into an
    MO2 mod folder:
@@ -143,6 +162,32 @@ wsl -d DwemerAI4Skyrim3
   remove what a loaded save made untrue on `save.loaded`.
 - **Never ship `CHIM_API.pex`.** The CHIM 4 mod ships it. Compile against
   [CHIM_API.psc](CHIM_API.psc).
+
+## Names
+
+Each kind of name has its own style. Use these, and the checks never refuse a name.
+
+| Name | Style | Rule | Example |
+|---|---|---|---|
+| Plugin id and its folder | kebab-case | Lowercase words joined by `-`, at most 56 characters. The folder is named after the id. | `camp-rest` |
+| Worker | kebab-case | At most 64 characters | `camp-rest-tidy` |
+| Setting | snake_case | Starts with a letter, at most 64 characters | `remember_hours` |
+| Event type | snake_case | At most 32 characters; sent as `plugin.<id>.<name>` | `camp_made` → `plugin.camp-rest.camp_made` |
+| Event field, event role | snake_case | At most 32 characters; a field is never `text`, a role has no digits | `seat`, `companion` |
+| Prompt section, prompt fragment | snake_case | Fragments at most 32 characters, sections 64; never a core section name | `camp_rest_road` |
+| Ask, narrator id | snake_case | Asks at most 32 characters, narrators 41 | `share_gossip` |
+| Typed action argument | snake_case | At most 32 characters, never `settings` | `duration` |
+| PHP action (manifest `actions` key) | PascalCase | Letters, digits and `_`, at most 64. The model writes this name. | `PlayTune` |
+| Content action id | snake_case | At most 41 characters. The model sees `<id with - as _>_<id>`. | `heal` → `my_mod_heal` |
+| Actor state key | `<id>.<name>` | The name is snake_case, at most 32 characters | `camp-rest.resting` |
+| Mod event from the server | `CHIM_Plugin_<snake id>_<name>` | You pass only the snake_case name, at most 32 characters | `CHIM_Plugin_camp_rest_tune_done` |
+| World rule id | `<id>.<name>` | Starts with your id and a dot | `my-mod.temple-cleansed` |
+| Saved NPC script | Words | 1 to 40 letters, digits, spaces, `_`, `'` or `-`, no dot; runs as `<id>.<name>` | `rest at camp` |
+| PHP namespace | PascalCase | From the id; never starts with `Chim\` | `CampRest\` |
+| Papyrus script | PascalCase | By custom `<PascalCase id>Chim` | `CampRestChim` |
+
+Names chim derives from the id, such as the database schema `plugin_<snake id>` and the route
+`/api/v1/plugin/<id>/`, are in [layout.md](layout.md#names-derived-from-the-id).
 
 ## Words used here
 

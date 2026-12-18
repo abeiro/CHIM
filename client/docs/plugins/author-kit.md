@@ -27,7 +27,7 @@ Below, `php bin/plugins.php` is short for `php /opt/chim/bin/plugins.php`.
 ## `new`
 
 ```text
-php bin/plugins.php new my-mod --with section,action,page,event,worker,papyrus /mnt/c/Mods
+php bin/plugins.php new my-mod --with section,action,page,npc_tab,event,worker,papyrus /mnt/c/Mods
 ```
 
 Writes `/mnt/c/Mods/my-mod/` (the current folder when no folder is given). It needs no database, and it
@@ -39,6 +39,7 @@ refuses an existing folder.
 | `section` | A prompt section with `promptSection()`: the `prompt_line` setting and the newest notes |
 | `action` | An action NPCs may pick, with a 60-second cooldown |
 | `page` | The plugin's page, `web/index.php` in chim's page shell, with the settings form and a `GET notes` route |
+| `npc_tab` | A tab in chim's NPC editor, `web/npc.php`, that loads and saves a note per NPC through `GET` and `PUT npc/{characterId}` routes into `npcData()` ([calling routes from a page](#call-your-routes-from-a-page)) |
 | `event` | Event type `noticed`, stored as a note in `game.event.recorded` |
 | `worker` | Worker `<id>-tidy`, every hour, deleting old notes |
 | `papyrus` | `Scripts/Source/<Name>Chim.psc` with `SendContextEvent` and `OnChimAction`; brings `event` along |
@@ -89,14 +90,51 @@ Give the plugin folder itself (named after the id). `link` installs it at once (
 `install()` or `upgrade()`) and enables it unless you turned it off. While linked:
 
 - chim runs it straight from your folder. Server Plugins shows it as **Dev (linked folder)**.
-- PHP and web files are read fresh on every request.
-- When the manifest changes or a migration is added, the next request links it again: new migrations
-  run, then `upgrade()`.
-- Sync never uploads over it.
+- Sync never uploads over it. Keep your mod installed in MO2 for its ESP and scripts; chim still runs
+  the linked folder.
 - `unlink` goes back to a bundled copy if there is one. Otherwise the plugin waits (`unlinked`) and
   the next game connect installs the mod's copy. Data stays.
 
-For Papyrus, recompile and reload the save as usual.
+What reloads while linked:
+
+| You change | It shows |
+|---|---|
+| A `.php` file in `src/` or `web/`, or another `web/` file | On the next request |
+| `plugin.json`, or a new file in `migrations/` | On the next request: chim links the folder again (new migrations, then `upgrade()`) |
+| A content file under `assets/`: lore, bios, world rules, content actions, prompt fragments and their `.md` files, narrators, scripts, triggers, asks and their prompts | Only after `php bin/plugins.php rebuild` (or `link` again). chim reads them once, when it links. The rebuild also brings the active playthrough's triggers up to date. |
+| A setting, on Server Plugins or your page | At once |
+| A `.psc` script | After you compile it and load a save |
+
+A prompt fragment whose wording the player changed in the Prompts Manager keeps that wording until
+they reset it there.
+
+## Call your routes from a page
+
+A page or NPC tab in `web/` calls its own routes ([server-api.md](server-api.md#routes)) with
+`fetch()`. The rules:
+
+- **The URL base** is `$web->apiBase`, such as `/chim/api/v1/plugin/my-mod/`. In a script it is also
+  `window.chimPlugin.api_base`, which chim's page shell sets. It is a path, not an address, so the
+  browser calls the server it already reached. The page then works from the game PC, a second PC or
+  a phone on the same network. Never write `localhost` or `127.0.0.1` into a page.
+- **No special headers.** Plugin routes take no `X-Chim-Request` marker and make no same-origin check.
+  Send `Content-Type: application/json` with a JSON body, which `$route->json()` reads, and
+  `Accept: application/json`.
+- **Answers** are JSON: the body of your `ApiResponse`, with its status. An unknown route answers 404
+  `{"error": "Route not found"}`; a route that throws answers 500 and counts as a plugin failure.
+
+```js
+const url = window.chimPlugin.api_base + 'npc/' + characterId;
+const data = await (await fetch(url, {headers: {Accept: 'application/json'}})).json();
+await fetch(url, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+    body: JSON.stringify({note: 'Owes me a mead.'}),
+});
+```
+
+The `npc_tab` part of `new` writes a working tab that does this. [Tutorial 2](tutorials/2-php-and-papyrus.md)
+builds a bigger one.
 
 ## Build a plugin with the assistant
 
@@ -146,12 +184,33 @@ The answer holds the draft's problems, like `check`. Enable the draft to test it
 usual. `to-library` goes the other way: it saves the draft's scripts as the assistant's own, so it
 can change them and copy them back.
 
+## Get the API files
+
+| File | What it is for | Where to get it |
+|---|---|---|
+| `CHIM_API.psc` | Compiling your Papyrus scripts | The CHIM 4 mod ships it as `Source\Scripts\CHIM_API.psc` (in MO2: `<MO2 folder>\mods\<CHIM mod>\Source\Scripts`). The same file is [CHIM_API.psc](CHIM_API.psc) here. |
+| `CHIM_API.h` | An SKSE DLL that calls the game API ([game-api.md](game-api.md#c-api)) | [CHIM_API.h](CHIM_API.h) here. The mod does not ship it. |
+| `plugin.schema.json` | Checking `plugin.json` in your editor | [plugin.schema.json](plugin.schema.json) here ([below](#schema-in-your-editor)). The mod does not ship it. |
+
+These docs live in the CHIM_4 repository under `client/docs/plugins/`. The repository is private for
+now, so outside authors get the `.h` and the schema from the CHIM team until it is public.
+
+To compile, add the folder with `CHIM_API.psc` to the compiler's imports, together with Skyrim's own
+script sources:
+
+```text
+"<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe" Scripts\Source\MyModChim.psc -f=TESV_Papyrus_Flags.flg -i="Scripts\Source;<CHIM mod folder>\Source\Scripts;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts" -o=Scripts
+```
+
+`build.ps1 -Compile` does the same with `-ImportDirs` ([below](#buildps1)). Never ship
+`CHIM_API.pex`: the CHIM 4 mod ships it.
+
 ## `build.ps1`
 
 ```text
 .\build.ps1 -ModFolder "<MO2 folder>\mods\My Mod"
     [-Compile -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe"
-              -ImportDirs "<CHIM_4>\client\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"]
+              -ImportDirs "<CHIM mod folder>\Source\Scripts;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"]
     [-Zip my-mod-1.0.0.zip] [-Distro DwemerAI4Skyrim3] [-Chim /opt/chim]
 ```
 
@@ -194,11 +253,14 @@ No new harness is needed. In order of cost:
 
 | Where | What |
 |---|---|
-| chim's log in WSL | Your `$context->log()` lines under `Plugin:<id>`, and `[Plugins]` lines: hook errors, the reason a plugin was switched off, handlers over 50 ms |
-| Server Plugins | State, last error and the problems the game found with the folder |
+| chim's log: `/opt/chim-runtime/log/php-errors.log` in WSL, also on **Server Logs** (`<ApiUrl>/ui/?section=control&tab=srvlogs`, view **Application**) | Your `$context->log()` lines under `[Plugin:<id>]`, and `[Plugins]` lines: hook errors, the reason a plugin was switched off, handlers over 50 ms. Refused game events (`plugin_event_refused plugin=<id>`) and skipped triggers (`npc_trigger_skipped`) are here too. |
+| Server Plugins: `<ApiUrl>/ui/configuration?tab=serverplugins` (**Settings > Tools > Server Plugins**) | State, last error and the problems the game found with the folder |
 | `php bin/plugins.php list` | State, source and last error |
-| `chim.dll` log (SKSE log folder) | `plugin_scanned`, `plugin_ignored`, `plugin_sync_done` |
-| Papyrus log | Your `Debug.Trace` lines |
+| `chim.dll` log: `Documents\My Games\Skyrim Special Edition\SKSE\chim.log` (`Skyrim VR` or `Skyrim Special Edition GOG` for those games) | `plugin_scanned`, `plugin_ignored`, `plugin_sync_done` |
+| Papyrus log: `Documents\My Games\Skyrim Special Edition\Logs\Script\Papyrus.0.log`, with `bEnableLogging=1` under `[Papyrus]` in `Skyrim.ini` | Your `Debug.Trace` lines and script errors |
+
+`<ApiUrl>` is `ApiUrl` under `[Connection]` in `Data\SKSE\Plugins\chim.ini`, such as
+`http://192.168.1.20:8081/chim`. Open these pages from any machine that reaches the server.
 
 ## Schema in your editor
 
