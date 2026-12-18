@@ -1913,7 +1913,7 @@ window.ChimSettings = (() => {
             return `<option value="${emptyValue}"${isEmpty ? ' selected' : ''}>${empty}</option>${missing ? `<option selected value="${escape(value)}">Missing connector</option>` : ''}` + choices.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(value) && !isEmpty ? ' selected' : ''}>${escape(connectorOption(item))}</option>`).join('');
         };
         const sourceLabel = source => ({
-            profile:'Profile override',follower_profile:'Follower profile',npc_profile:'Assigned profile',default_profile:'Default profile',npc_defaults:'Kept NPC exception',
+            profile:'Profile override',follower_profile:'Follower profile',npc_profile:'Assigned profile',default_profile:'Legacy fallback profile',npc_defaults:'Kept NPC exception',
             global:'Global setting',default:'Built-in default',fallback:'Built-in fallback connector',
             // The legacy fallback connectors are never named: a route the server resolves through one says so plainly.
             category:'Task category',llm_global:'Saved fallback',unset:'Not selected',disabled:'Disabled',

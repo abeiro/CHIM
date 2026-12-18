@@ -282,7 +282,7 @@ with a link to it, or that the configured row is missing. The four chat slots
 stay on that profile until then, as before.
 
 A fresh install reports `llm_routing.dialogue_global_only: true` (stored as
-`dialogue.connector.global_only`). Settings then hides the default profile's
+`dialogue.connector.global_only`). Settings then hides the legacy fallback profile's
 chat slot rows and edits the four Global chat connector rows directly, without
 the migration wording. Absent or false keeps the layout above. The marker has
 no row of its own.
@@ -325,7 +325,7 @@ named-profile Include Latest Diary Entry (Profiles), and the Player diary
 
 **Diary Connector.** In Profiles → Connector Selection, choose the language
 model connector and select **Save All**. NPC diaries use their assigned
-profile's connector, and player diaries use the server's default profile.
+profile's connector, and player diaries use the server's legacy fallback profile.
 Choosing **None** clears that profile's diary connector. Changing the
 connector clears the automatic NPC diary consent for NPCs assigned to the
 profile and can require fresh player diary consent.
@@ -625,7 +625,7 @@ See [`api/v1/tts/README.md`](../api/v1/tts/README.md).
 Under Chat models, Configuration shows Active chat mode and the four default
 profile slots. The profile editor uses those same fields. Choose an active
 mode for new dialogue or set a connector for one slot. Inherit clears a slot
-and lets the resolver use the matching default profile or Standard fallback.
+and lets the resolver use the matching legacy fallback profile or Standard fallback.
 
 Background models shows the Default background model and the Default model
 for Decisions and Characters & World. Task connectors also has a Size group

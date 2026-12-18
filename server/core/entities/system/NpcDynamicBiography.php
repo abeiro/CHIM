@@ -15,7 +15,7 @@
  * The NPC's metadata.dynamic_biography_fields, when present, is its
  * selection ([] or a malformed one selects none); otherwise it inherits the
  * biography.dynamic.fields setting (ConfigManager) of its profile level when
- * valid (the assigned profile; unassigned, the legacy default profile until
+ * valid (the assigned profile; unassigned, the legacy fallback profile until
  * the settings migration, then the values it kept), else of the protected NPC
  * defaults profile, else the Global value, else DEFAULT_FIELDS
  * (resolveFields()).

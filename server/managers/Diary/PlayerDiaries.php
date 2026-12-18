@@ -206,7 +206,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Writes the manual entry for the previewed sources with one call to the default profile's Diary Connector, or returns the one already written.
+     * Writes the manual entry for the previewed sources with one call to the legacy fallback profile's Diary Connector, or returns the one already written.
      *
      * The call happens only when consent is true, the Player diary is on, and
      * the sources, the destination and the settings revision still give the
@@ -285,7 +285,7 @@ final class PlayerDiaries
      * The settings belong to the playthrough: another playthrough starts with
      * every switch off and no consent, and saves and loads never change them.
      * consent_fingerprint is what the page sends back to grant the standing
-     * consent; it is null when the default profile has no Diary Connector.
+     * consent; it is null when the legacy fallback profile has no Diary Connector.
      * standing_consent.current is false when the consent was granted for a
      * destination or policy that changed since, and automatic entries are
      * then refused until it is granted again.
@@ -716,7 +716,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Returns the default profile's Diary Connector and destination, or null when it has none.
+     * Returns the legacy fallback profile's Diary Connector and destination, or null when it has none.
      *
      * @return array{profile_id: int, connector_id: int, destination: array<string, mixed>}|null
      */

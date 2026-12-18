@@ -48,9 +48,9 @@
         consent_required: 'Tick the box to allow sending these sources first.',
         disabled: 'The Player diary is switched off. Turn it on and save first.',
         no_loaded_game: 'This game is no longer the one loaded. Reload the page.',
-        no_diary_connector: 'The default profile has no Diary Connector. Choose one on the default profile first.',
-        no_destination: 'The Diary Connector of the default profile has no usable address, so nothing can be sent to it. Fix its URL or choose another one.',
-        connector_unusable: 'The Diary Connector of the default profile cannot write text. Choose another one.',
+        no_diary_connector: 'The legacy fallback profile has no Diary Connector. Choose one on it first.',
+        no_destination: 'The Diary Connector of the legacy fallback profile has no usable address, so nothing can be sent to it. Fix its URL or choose another one.',
+        connector_unusable: 'The Diary Connector of the legacy fallback profile cannot write text. Choose another one.',
         no_sources: 'Your character has no conversation a diary may use yet.',
         stale_source: 'The sources, the Diary Connector or the settings changed after the preview. Preview again before sending.',
         stale_consent: 'The Diary Connector or what automatic entries send changed. Check what is shown now, then allow again.',
@@ -339,7 +339,7 @@
     const paintSettings = (state, keepDraft = false) => {
         const { saved, view } = state;
         if (!keepDraft) state.draft = { ...saved.switches };
-        view.connector.textContent = !saved.connector ? 'None. Choose a Diary Connector on the default profile.'
+        view.connector.textContent = !saved.connector ? 'None. Choose a Diary Connector on the legacy fallback profile.'
             : saved.connector.label || 'Unnamed connector';
         view.host.textContent = !saved.connector ? '—' : saved.connector.host || HOST_UNAVAILABLE;
         show(view.destinationNote, saved.connector && !saved.connector.host ? errorText('no_destination') : '');

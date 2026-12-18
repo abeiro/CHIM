@@ -37,7 +37,7 @@ name, a profile or someone nearby. The connector is only
 `core_profiles.diary_connector_id` of the profile assigned to that NPC
 (`core_npc.profile_id`), else the global diary model: `diary.connector_id`,
 else the large background model (`ConfigManager::diaryConnectorId()`). No
-default profile or dialogue connector is used: an NPC without any of those
+legacy fallback profile or dialogue connector is used: an NPC without any of those
 gets `no_diary_connector`.
 A connector that `LLMWrapper::forDialogue()` would refuse (decision-only, not
 a full HTTP(S) URL, or with credentials or a fragment in it) is refused with
@@ -178,7 +178,7 @@ removed.
 `diary.latest_context.enabled` is off by default and counts only as the
 exact JSON `true` on the named profile the NPC is assigned to
 (`ConfigManager::isNamedProfileConsent()`); NPC overrides, NPC Defaults, the
-legacy default profile, compatibility values, Global and profile presets
+legacy fallback profile, compatibility values, Global and profile presets
 never turn it on. It never writes an entry: generation keeps its own consent.
 
 The entry is added only to the NPC's reply to the game's own ordinary

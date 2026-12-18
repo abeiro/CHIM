@@ -214,7 +214,7 @@ Undefined. No project license has been selected yet.
 ## Soulgaze
 
 Configure an image-capable chat-completions ITT connector on the NPC profile or the
-default profile. Supported drivers are `openrouter`, `openai` and `local`.
+legacy fallback profile. Supported drivers are `openrouter`, `openai` and `local`.
 Set the full chat-completions URL, a compatible vision model and the API badge
 for a provider that requires authentication. Run Composer autoload generation when
 upgrading an existing installation so the new ITT driver namespace is available.

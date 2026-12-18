@@ -375,8 +375,8 @@ COALESCE(npc.metadata.settings."memory.middle_term.enabled",
          global memory.middle_term.enabled, true)
 ```
 
-The profile is the NPC's `profile_id`, or `default_profile_id` from
-`config/config.inc.php` until the settings migration is applied, then none
+The profile is the NPC's `profile_id`, or the legacy fallback profile
+(`ConfigManager::legacyFallbackProfileId()`) until the settings migration is applied, then none
 (`ConfigManager::settingsFallbackProfileId()`). Each level is read as
 ConfigManager reads it: key spellings that trim and lowercase to the key, and
 trimmed boolean words. An NPC remembers the shared memories that list it

@@ -83,7 +83,7 @@ are what it knows about itself; its article is what others know about it.
 
 Set Oghma behavior globally, on a profile, or on an NPC in the settings editor.
 NPC overrides take precedence over the assigned profile. Unassigned NPCs use
-the default profile. With no override at either level, the global value or
+the legacy fallback profile. With no override at either level, the global value or
 built-in default applies.
 
 - **Oghma knowledge** (`oghma.enabled`) is on by default. Turning it off skips

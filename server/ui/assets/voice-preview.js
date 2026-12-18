@@ -71,7 +71,7 @@
     // Describes how the connector was chosen, in the words of the profile rules.
     const sourceText = (connector) => {
         if (connector.source === 'npc_profile') return "chosen by the NPC's profile";
-        if (connector.source === 'default_profile') return 'chosen by the default profile';
+        if (connector.source === 'default_profile') return 'chosen by the legacy fallback profile';
         if (connector.source === 'global') return 'chosen by the Global NPC voice connector';
         if (connector.source === 'fallback') return 'no profile chooses one, so the built-in fallback connector is used';
         return 'no profile or Global NPC voice connector chooses one';

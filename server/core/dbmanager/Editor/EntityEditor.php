@@ -1775,7 +1775,7 @@ final class EntityEditor
      * migration). Read for that profile, effective values have source
      * npc_defaults or Global, choices is empty and npc_defaults is true: its
      * connector summaries are read-only and show what an NPC whose profile
-     * chooses no connector uses (the legacy default profile, or Global once
+     * chooses no connector uses (the legacy fallback profile, or Global once
      * migrated), as Settings shows them.
      *
      * An NPC read also includes connectors.diary_connector_id. That summary is
@@ -1784,9 +1784,10 @@ final class EntityEditor
      * use. It does not inherit Global, a dialogue slot, NPC Defaults, or a
      * value kept only in metadata.
      *
-     * default_profile_id names the profile an NPC without one falls back to,
-     * or null when there is none: once migrated, or when the configured
-     * profile was never created (a fresh install has no profile 1).
+     * default_profile_id (a key the game plugin reads) names the legacy
+     * fallback profile an NPC without one falls back to, or null when there
+     * is none: once migrated, or on a fresh install. Without it NPCs inherit
+     * the hidden Global profile and Global.
      */
     public function readSettings(string $name, array $key): array
     {
@@ -1851,7 +1852,7 @@ final class EntityEditor
             // Preview the selection an NPC assigned to this profile would use, including inheritance.
             $connectors['Dialogue model'] = $this->activeConversationConnector($record['id']);
             $connectors += $this->conversationConnectors($record['id']);
-            // The profile's own choice, else what an NPC without one inherits (default profile, or Global once migrated).
+            // The profile's own choice, else what an NPC without one inherits (legacy fallback profile, or Global once migrated).
             foreach (['NPC voice' => ['tts', NpcVoice::forProfile($record['id'])],
                 'Vision' => ['itt', NpcVision::connectorFor($record['id'])]] as $label => [$type, $choice]) {
                 if ($choice['source'] === NpcVoice::SOURCE_NPC_PROFILE) {

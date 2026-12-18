@@ -12,7 +12,7 @@
  * profile row, which runtime reads as Global until the apply, so a read
  * without a character is unchanged. While dialogue.connector.global_only is
  * stored as true, dialogue, voice and vision already read those Global rows,
- * so the default profile columns are not copied over them. Where the default profile holds a valid
+ * so the legacy fallback profile columns are not copied over them. Where the legacy fallback profile holds a valid
  * setting value that differs from Global, an unassigned character that
  * inherits it gets a character pin with that value, or, for a profile-only
  * setting, the compatibility field ConfigManager::COMPAT_PROFILE_FIELD. Retained save
@@ -25,7 +25,7 @@
  *
  * The NPC defaults profile (ConfigManager::NPC_DEFAULTS_ROLE) is the level
  * below every profile in both models, so a pin is planned only where the
- * default profile differs from what an unassigned character would otherwise
+ * legacy fallback profile differs from what an unassigned character would otherwise
  * inherit: the defaults profile's value, else Global. The defaults row is no
  * named profile and is read into the snapshot only once it holds anything,
  * so while it is empty snapshots and digests stay v4's and a rollback of an
@@ -62,8 +62,8 @@ final class SettingsProjection
 
     // What the applied model still leaves as it was; see README.md, "Settings migration".
     public const LIMITATIONS = [
-        'global_connectors' => 'The default profile row keeps its connector columns, but once applied NPCs without a profile read the Global connector settings (source global) seeded from it; later edits of either do not follow each other. An NPC assigned to the default profile reads that profile (source npc_profile).',
-        'connector_ui' => 'The Global connector settings are plain settings in the editor; its Response Connectors panel still edits the default profile row.',
+        'global_connectors' => 'The legacy fallback profile row keeps its connector columns, but once applied NPCs without a profile read the Global connector settings (source global) seeded from it; later edits of either do not follow each other. An NPC assigned to the legacy fallback profile reads that profile (source npc_profile).',
+        'connector_ui' => 'The Global connector settings are plain settings in the editor; its Response Connectors panel still edits the legacy fallback profile row.',
         'editor' => 'The editor wire contract is unchanged: an unassigned NPC shows its pins as NPC overrides, and kept profile-only values as its profile level.',
         'retained_references' => 'Profile deletion checks core_npc and profile rules but not core_npc_history or core_narrator_definition.',
         'absent_columns' => 'A save copy without profile_id or metadata restores the live column as it is at the load. It is never rewritten; it blocks the apply when its outcome would depend on that column (snapshot_sparse_ambiguous).',
@@ -78,7 +78,7 @@ final class SettingsProjection
      */
     public static function preview(Connection $connection, ?ConfigManager $manager = null, ?int $defaultProfileId = null): array
     {
-        return self::project(self::read($connection), $manager ?? new ConfigManager(), $defaultProfileId ?? ConfigManager::defaultProfileId());
+        return self::project(self::read($connection), $manager ?? new ConfigManager(), $defaultProfileId ?? ConfigManager::legacyFallbackProfileId() ?? 0);
     }
 
     /**
@@ -226,7 +226,7 @@ final class SettingsProjection
     }
 
     /**
-     * Returns the canonical digest of the modeled inputs: version, default profile ID and snapshot.
+     * Returns the canonical digest of the modeled inputs: version, legacy fallback profile ID and snapshot.
      *
      * SettingsMigration refuses an apply whose preview digest is stale, and a
      * rollback when the data changed after the apply.
