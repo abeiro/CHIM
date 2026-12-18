@@ -266,6 +266,15 @@ sits at still chooses that end. A limit above 10 saved before the slider is
 shown as saved and sent back unchanged until the slider or field is edited;
 the stored range (0 to 1000) is unchanged.
 
+In Unprompted speech, each occasional comment has one chance slider (0 to
+100%, 0 is off) and no separate switch: After-fight comments, Overheard
+conversation remarks and Quest comments, next to Idle chatter chance. They
+show on Global, Profiles, NPC defaults and NPCs, like the switches they
+replaced. How often NPCs react to events uses the same slider but scales each
+event's own chance (50 as set per event), so its caption reads "1× each event's
+chance". In Per-event chance and wait, the overheard row has only a wait; its
+chance is the Overheard conversation remarks slider, and the row greys out at 0.
+
 Before the settings migration is applied
 (`llm_routing.legacy_fallback_profile_id`), a note at the top of the Global
 page says that NPCs without a profile still use that legacy profile first,

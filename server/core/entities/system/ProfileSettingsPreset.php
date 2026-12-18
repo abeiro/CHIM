@@ -172,6 +172,11 @@ final class ProfileSettingsPreset
             }
             $settings = $converted;
             $before = count($settings) + count($inherit);
+            // A retired comment switch saved as off becomes its chance of 0; any switch is then dropped.
+            $converted = ConfigManager::withRetiredCommentSwitches($settings);
+            $added = array_keys(array_diff_key($converted, $settings));
+            $inherit = array_values(array_filter($inherit, static fn (mixed $name): bool => !in_array($name, $added, true)));
+            $settings = $converted;
             // A key that is global again is skipped here like a retired one: a profile never held it as a live value.
             $skipped = [...ConfigManager::RETIRED_SETTING_KEYS, ...ConfigManager::GLOBAL_AGAIN_SETTING_KEYS];
             $settings = array_diff_key($settings, array_fill_keys($skipped, true));
