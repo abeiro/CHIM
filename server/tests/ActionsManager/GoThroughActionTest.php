@@ -137,6 +137,21 @@ final class GoThroughActionTest extends TestCase
         $this->assertNull(GoThroughAction::selection([], $items));
     }
 
+    public function testAnAgreedOrderNamesOneEntrance(): void
+    {
+        $doors = [
+            ['rid' => '000000A1', 'name' => 'Basement (Door)', 'distance' => 900.0],
+            ['rid' => '000000A2', 'name' => 'Outside, Elysium Estate (Door)', 'distance' => 1400.0],
+        ];
+
+        $this->assertSame(['go_through_1' => 'Basement (Door)', 'go_through_2' => 'Outside, Elysium Estate (Door)'], GoThroughAction::agreedOrders($doors));
+        $reply = GoThroughAction::agreedReply('go_through_2', $doors);
+        $this->assertSame('go_through', $reply['action']);
+        $this->assertSame(['entrance_rid' => '000000A2'], GoThroughAction::selection($reply, $doors));
+        $this->assertSame(['action' => 'take_seat'], GoThroughAction::agreedReply('take_seat', $doors));
+        $this->assertStringContainsString('Outside, Elysium Estate (Door)', GoThroughAction::rowFor(GoThroughAction::actions()[0], $doors)['summary']);
+    }
+
     public function testResultAndReceiptShape(): void
     {
         $fields = GoThroughAction::result(['entrance_rid' => 'FF000ABC']);

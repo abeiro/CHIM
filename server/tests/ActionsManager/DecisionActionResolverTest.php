@@ -143,6 +143,13 @@ final class DecisionActionResolverTest extends TestCase
         $this->assertSame('', $answering("I'll sit", true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
         $this->assertSame('', $answering('', true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
         $this->assertSame('', $answering('take a seat', false, 'take_seat')->agreedOrder($seated, 'Take a seat.', 'No.', $live));
+        // An entrance is asked about only while go_through is offered.
+        $doors = ['go_through_1' => 'Outside, Elysium Estate (Door)'];
+        $line = 'Get out there and tell Lydia.';
+        $this->assertSame('', $answering('get out there', true, 'go_through_1')->agreedOrder($seated, $line, 'Aye.', $live, $doors));
+        $offered = [...$seated, ['name' => 'go_through', 'description' => 'Go through.']];
+        $this->assertSame('go_through_1', $answering('get out there', true, 'go_through_1')->agreedOrder($offered, $line, 'Aye.', $live, $doors));
+        $this->assertStringContainsString('Outside, Elysium Estate (Door)', $sent->messages[0]['content']);
         $this->assertSame('', $answering('take a seat', true, 'none')->agreedOrder($seated, 'Take a seat.', 'Very well.', $live));
     }
 

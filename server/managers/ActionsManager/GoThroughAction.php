@@ -42,6 +42,9 @@ final class GoThroughAction
     /** The most objects one line may list. A longer list offers nothing. */
     public const MAX_TARGETS = 12;
 
+    /** The most entrances, nearest first, the agreed-order question names. */
+    private const MAX_AGREED = 6;
+
     /** Longest entrance name kept, in bytes. */
     public const MAX_NAME_BYTES = 160;
 
@@ -54,10 +57,11 @@ final class GoThroughAction
     private const ACTIONS = [
         [
             'name' => self::ACTION,
-            'summary' => 'Go in or out through one nearby door, trapdoor, cave mouth or gate, and stay there.',
+            'summary' => 'Leave this place or enter another by a door, on your own or first. Use this, not follow_player, when told to go outside, inside, down or out.',
             'description' => 'Walk to one door, trapdoor, cave mouth or gate near you, go through it and stay on the other side. '
                 . 'Use it when you agree to go in, get inside, get out, go down or leave this place now, also when you will '
                 . 'rest or wait there afterwards. Name the entrance with the exact offered name; it says where it leads. '
+                . 'To go outside, out or to leave this building, name one that starts with "Outside", never a basement or a room. '
                 . 'To lead the way to a far place use travel_to instead.',
             'arguments' => [
                 'target' => 'The exact name of one offered entrance.',
@@ -138,7 +142,12 @@ final class GoThroughAction
         if ($labels === []) {
             return $row;
         }
-        $row['description'] = rtrim((string) ($row['description'] ?? '')) . ' ' . self::listing($entrances);
+        // The first call shows only the summary, so the NPC learns from it where it can go.
+        foreach (['description', 'summary'] as $field) {
+            if (is_string($row[$field] ?? null)) {
+                $row[$field] = rtrim($row[$field]) . ' ' . self::listing($entrances);
+            }
+        }
 
         return ActionChoices::withChoices($row, $labels, 'entrances');
     }
@@ -189,6 +198,35 @@ final class GoThroughAction
         }
 
         return null;
+    }
+
+    /**
+     * The orders ActionResolver::agreedOrder() may pick for a reply that agreed in words only, one per entrance.
+     *
+     * @param list<array{rid: string, name: string, distance: float}> $entrances
+     * @return array<string, string> Order id => the entrance's name, nearest first.
+     */
+    public static function agreedOrders(array $entrances): array
+    {
+        $orders = [];
+        foreach (array_slice(self::labels($entrances), 0, self::MAX_AGREED) as $index => $label) {
+            $orders[self::ACTION . '_' . ($index + 1)] = $label;
+        }
+
+        return $orders;
+    }
+
+    /**
+     * The reply fields of an agreed order: the action and entrance for one of agreedOrders(), else the order itself.
+     *
+     * @param list<array{rid: string, name: string, distance: float}> $entrances
+     * @return array<string, string>
+     */
+    public static function agreedReply(string $order, array $entrances): array
+    {
+        $label = self::agreedOrders($entrances)[$order] ?? null;
+
+        return $label === null ? ['action' => $order] : ['action' => self::ACTION, self::TARGET_FIELD => $label];
     }
 
     /**

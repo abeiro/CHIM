@@ -7140,11 +7140,12 @@ function processDialogue(
                     $resolvable,
                     is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
                     is_string($modelData['message'] ?? null) ? $modelData['message'] : '',
-                    $pollOrder
+                    $pollOrder,
+                    GoThroughAction::agreedOrders($movementChoices[GoThroughAction::ACTION] ?? [])
                 ));
                 $pendingOrder->start();
                 if ($pendingOrder->isTerminated()) {
-                    $modelData['action'] = $pendingOrder->getReturn();
+                    $modelData = GoThroughAction::agreedReply($pendingOrder->getReturn(), $movementChoices[GoThroughAction::ACTION] ?? []) + $modelData;
                     $pendingOrder = null;
                 }
             }
@@ -7783,8 +7784,8 @@ function processDialogue(
             $order = $pendingOrder->getReturn();
             if ($resolveOrders && $order !== '' && $dialogueAction === null
                 && QueuedMessage::findById($actionMessageId)?->getStatus() === MessageStatus::Pending) {
-                $orderReply = ['action' => $order] + $replyData;
-                $dialogueAction = dialogueActionFields(
+                $orderReply = GoThroughAction::agreedReply($order, $movementChoices[GoThroughAction::ACTION] ?? []) + $replyData;
+                $dialogueAction = movementDialogueAction($orderReply, $orderReply, $movementChoices) ?? dialogueActionFields(
                     $input, $npcId, $orderReply, $companionOrderOrigin, null, null, $offersSeats, sleepOrders: $sleepBound
                 );
                 if ($dialogueAction !== null) {

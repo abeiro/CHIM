@@ -1358,7 +1358,8 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
 - **Go through** (`GoThroughAction`, no donor). The game sends `go_through: 1` and `go_through_targets`:
   at most 12 load doors within 4096 units of the NPC (house doors, trapdoors, cave mouths, city gates,
   interior exits), each exactly `{rid, name, distance}`, the name saying where it leads. Entrances that
-  share a name are offered once, as the nearest. The `dialogue.action` has `result.go_through` =
+  share a name are offered once, as the nearest. The first call's summary names them, and a reply that agrees in
+  words only may still pick one (`ActionResolver::agreedOrder()`). The `dialogue.action` has `result.go_through` =
   `{entrance_rid}` and the receipt mark. The game walks the NPC through and keeps it there; it needs no
   Background Life. Receipt reasons: `went_through` (applied), `entrance_unavailable`, `no_free_slot`,
   `out_of_reach`, `interrupted`, `actors_unavailable`, `binding_mismatch`, `superseded`, `replaced`,
