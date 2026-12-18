@@ -916,6 +916,32 @@ namespace chim {
             }
         }
 
+        // Under rechatMutex. Shows "X interrupts Y" on screen when one member's reply cuts off another's line.
+        void notifyInterruption(const RechatExchange& argExchange, const std::string& argSpeaker, const std::string& argInterrupted) {
+            const auto speaker = argExchange.audience.find(argSpeaker);
+            const auto interrupted = argExchange.audience.find(argInterrupted);
+            if (speaker == argExchange.audience.end() || interrupted == argExchange.audience.end()) {
+                return;
+            }
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                return;
+            }
+            GameTask::add(tasks, [session = argExchange.session, speakerId = speaker->second.formId,
+                                     interruptedId = interrupted->second.formId]() {
+                if (!LoadEpoch::matches(session)) {
+                    return;
+                }
+                const auto name = [](RE::FormID argId) -> std::string {
+                    auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(argId);
+                    const char* shown = reference ? reference->GetDisplayFullName() : nullptr;
+                    return shown && *shown ? shown : "Someone";
+                };
+                const auto notice = std::format("{} interrupts {}", name(speakerId), name(interruptedId));
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+            });
+        }
+
         // The speaker waits briefly for a real input-poll sample just before the line starts.
         // A grouped segment calls this again before each later part. That call only refreshes the
         // sample for the line already admitted; it does not send another start receipt.
@@ -992,6 +1018,7 @@ namespace chim {
             if (previous) {
                 if (argLine->emergency) {
                     previous->interrupted->store(true);
+                    notifyInterruption(*exchange, argLine->speaker, previous->speaker);
                 }
                 spdlog::info("multichat_handoff chain={} ordinal={} interrupt={} remaining_ms={}", argLine->chain,
                     argLine->ordinal, argLine->emergency, previous->remainingMs->load());
