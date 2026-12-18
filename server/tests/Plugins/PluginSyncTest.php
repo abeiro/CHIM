@@ -263,9 +263,13 @@ final class PluginSyncTest extends TestCase
         self::assertTrue($starters->add('nightfall', [])['reused']);
         $edited = $triggers->edit($added['trigger_id'], null, true, 30);
         self::assertSame([true, 30], [$edited['once'], $edited['cooldown_minutes']]);
-        foreach ([[['who' => 'Hulda'], null, 'no such parameter'], [null, -5, 'cooldown_minutes']] as [$args, $cooldown, $message]) {
+        // npc_trigger edit may also change the filter, checked as add checks it; the trigger stays the player's own.
+        self::assertStringContainsString('22:00', $triggers->edit($added['trigger_id'], null, null, null, ['hour' => 22])['when']);
+        $row = array_column($triggers->overview($playthrough), null, 'trigger_id')[$added['trigger_id']];
+        self::assertSame([22, true, 30, 'player'], [$row['filter']['hour'], $row['once'], $row['cooldown_minutes'], $row['added_by']]);
+        foreach ([[['who' => 'Hulda'], null, 'no such parameter', null], [null, -5, 'cooldown_minutes', null], [null, null, 'hour', ['hour' => 30]]] as [$args, $cooldown, $message, $filter]) {
             try {
-                $triggers->edit($added['trigger_id'], $args, null, $cooldown);
+                $triggers->edit($added['trigger_id'], $args, null, $cooldown, $filter);
                 self::fail("Refused: {$message}");
             } catch (\InvalidArgumentException $error) {
                 self::assertStringContainsString($message, $error->getMessage());

@@ -3003,7 +3003,8 @@ function processCompanionComment(
     } catch (GenerationCancelled) {
         return;
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment') . " {$request->requestId} failed (" . $exception::class . ').');
+        Logger::log(Logger::ERROR, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment') . " {$request->requestId} failed (" . $exception::class . '): '
+            . mb_substr($exception->getMessage(), 0, 300));
     } finally {
         $status = QueuedMessage::findById($id)?->getStatus();
         if ($status === MessageStatus::Pending) {

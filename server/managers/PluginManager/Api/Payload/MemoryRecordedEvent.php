@@ -20,7 +20,7 @@ final class MemoryRecordedEvent implements DeferredEvent
     public const MAX_TEXT_CHARACTERS = 1000;
 
     /**
-     * @param string $source Where the memories came from: "context", "individual", or a memory source's type.
+     * @param string $source Where the memories came from: "context", "individual", "script" (an NPC script's remember), or a memory source's type.
      * @param string $sourceKey The stored batch within that source, for example "120-180" for a context window.
      * @param int $gamets In-game time the batch ends at.
      * @param list<array{id: int, owner_character_id: int|null, character_ids: list<int>, type: string, text: string}> $memories

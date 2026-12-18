@@ -318,7 +318,8 @@ Run it: `npc_script run {"use": "greeter", "args": {"who": "Ysolda", "text": "Fr
 # triggers
 
 A trigger runs a saved script, with its arguments, when something happens in this save.
-`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list`; `npc_trigger remove {trigger_id}`.
+`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list`;
+`npc_trigger edit {trigger_id, args?, once?, cooldown_minutes?, filter?}`; `npc_trigger remove {trigger_id}`.
 
 | event | filter | fires when |
 |---|---|---|
@@ -329,7 +330,7 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 | `sees` | `{npc}` | that NPC gets a line of sight to the player |
 | `dialogue` | `{text}` | the player says or types a line containing the text (any case) |
 | `event` | `{type, where?, actor?}` | a context event of that type is recorded (a core type such as `location`, or a plugin's `plugin.<id>.<name>`); each `where` field of its payload equals the value (text in any case); `actor` must be among its characters |
-| `memory` | `{npc?}` | an NPC stores a new memory |
+| `memory` | `{npc?}` | an NPC stores a new memory, also from a script's `remember` (never from this trigger's own script) |
 | `diary` | `{npc?, source?}` | a diary entry is written; `npc: "player"` is the player's diary; `source` is `player`, `requested` or `wait` |
 | `relationship` | `{npc?, direction?}` | the game applies a change to how the NPC sees someone; `direction` `up` or `down` (affinity rose or fell) |
 | `script_finished` | `{script?, status?}` | a run of that saved script ends; `status` `completed`, `failed`, `cancelled` or `rewound` |
@@ -342,6 +343,9 @@ A trigger runs a saved script, with its arguments, when something happens in thi
   triggers that start each other still loop until a cooldown or the 5-script cap stops them, so give such a chain a
   cooldown.
 - `once: true` fires one time; `cooldown_minutes` (game minutes) spaces firings out.
+- To change a trigger, `npc_trigger edit` it: give only what changes. It keeps its id, fired count, recent runs and
+  on/off or spent state, and checks new values as `add` does. The event cannot change; for another event, add a new
+  trigger and remove the old one. A plugin's trigger cannot be edited, only switched off.
 - Each firing starts a normal script named `<saved name> t<trigger id start>`; follow it with `npc_script status`.
 - A firing is skipped, never queued, when 5 scripts already run, when this trigger's last script still runs, in its
   cooldown, or when the arguments no longer fit the program. `npc_trigger list` shows each trigger's last result.
