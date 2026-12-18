@@ -1431,7 +1431,12 @@ final class NarratorCheckpoints
                 $prefs['pending_parent'] = $observed['parent_token'];
                 unset($prefs['target']);
             }
-            $matches = !isset($prefs['target']) && (!isset($prefs['pending_parent']) || $prefs['pending_parent'] === $parent);
+            // A later checkpoint that continues from the one the switch was sent to takes it too, such as the welcome
+            // line that can land first on load, unless the player chose another narrator in game since.
+            $from = $prefs['pending_parent'] ?? null;
+            $followed = is_string($from) && $from !== $parent && in_array($from, $lineage, true)
+                && ($dao->manifest($from)['selected'] ?? null) === ($manifest['selected'] ?? null);
+            $matches = !isset($prefs['target']) && ($from === null || $from === $parent || $followed);
             $acknowledged = isset($manifest['selection_revision'])
                 && $manifest['selection_revision'] === ($prefs['pending_revision'] ?? null);
             if ($acknowledged || ($matches && $manifest['selected'] === $pending)) {
