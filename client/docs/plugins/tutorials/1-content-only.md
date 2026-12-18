@@ -269,14 +269,14 @@ Have a follower with you, make camp, and watch the companion sit down.
 
 | Log | Where | Look for |
 |---|---|---|
-| chim's log | `/opt/chim-runtime/log/php-errors.log` in WSL, or the **Application** view of Server Logs (`<ApiUrl>/ui/?section=control&tab=srvlogs`) | `[Plugins]` lines, `plugin_event_refused plugin=camp-rest`, `npc_trigger_skipped` with the reason |
+| chim's log | `/opt/chim-runtime/log/php-errors.log` in WSL, or the **Application** view of Server Logs (`<ApiUrl>/ui/?section=control&tab=srvlogs`) | `[Plugins]` lines, `plugin_event_refused plugin=camp-rest`, `npc_trigger_skipped` with the reason, `plugin_trigger_skipped plugin=camp-rest` (a shipped trigger that names an NPC or place this playthrough does not know yet; it is tried again at the next sync or save load) |
 | `chim.dll` log | `Documents\My Games\Skyrim Special Edition\SKSE\chim.log` (`Skyrim VR` or `Skyrim Special Edition GOG` for those games) | `plugin_scanned id=camp-rest`, `plugin_sync_done` |
 | Papyrus log | `Documents\My Games\Skyrim Special Edition\Logs\Script\Papyrus.0.log`, with `bEnableLogging=1` under `[Papyrus]` in `Skyrim.ini` | Errors in your scripts |
 
 In WSL:
 
 ```text
-grep -E 'camp-rest|npc_trigger|\[Plugins\]' /opt/chim-runtime/log/php-errors.log | tail -20
+grep -E 'camp-rest|npc_trigger|plugin_trigger|\[Plugins\]' /opt/chim-runtime/log/php-errors.log | tail -20
 ```
 
 The trigger's **Recent runs** on the Automations page also says when it started or why it was skipped.

@@ -22,6 +22,8 @@ php /opt/chim/bin/plugins.php new tavern-tunes --with action,page,npc_tab /mnt/c
 This writes `C:\Mods\tavern-tunes\` with `build.ps1`, a cover picture and a working skeleton. Replace
 the files below with this tutorial's. Delete what Tavern Tunes does not use: `migrations/`,
 `web/style.css` and `src/TavernTunesAction.php`. It keeps its data on the NPC, not in a table.
+The skeleton's `CHIM/Plugins/tavern-tunes/README.md` ships in the mod: write your own text there
+(what the plugin does for players), or delete it.
 
 ```text
 tavern-tunes/
