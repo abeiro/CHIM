@@ -6,7 +6,8 @@ opens its own HTTP connection to the server; `chim.dll` does that.
 
 - **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
   mod ships it.
-- **C++:** include [CHIM_API.h](CHIM_API.h) ([C++ API](#c-api)).
+- **C++:** include [CHIM_API.h](CHIM_API.h) ([C++ API](#c-api)). The CHIM 4 mod ships it in
+  `Source\CHIM`, next to `plugin.schema.json`.
 
 Both files are byte copies of the ones `chim.dll` is built from (`papyrus/Source/CHIM_API.psc` and
 `src/features/plugins/CHIM_API.h`).

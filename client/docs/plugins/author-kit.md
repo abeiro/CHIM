@@ -189,11 +189,11 @@ can change them and copy them back.
 | File | What it is for | Where to get it |
 |---|---|---|
 | `CHIM_API.psc` | Compiling your Papyrus scripts | The CHIM 4 mod ships it as `Source\Scripts\CHIM_API.psc` (in MO2: `<MO2 folder>\mods\<CHIM mod>\Source\Scripts`). The same file is [CHIM_API.psc](CHIM_API.psc) here. |
-| `CHIM_API.h` | An SKSE DLL that calls the game API ([game-api.md](game-api.md#c-api)) | [CHIM_API.h](CHIM_API.h) here. The mod does not ship it. |
-| `plugin.schema.json` | Checking `plugin.json` in your editor | [plugin.schema.json](plugin.schema.json) here ([below](#schema-in-your-editor)). The mod does not ship it. |
+| `CHIM_API.h` | An SKSE DLL that calls the game API ([game-api.md](game-api.md#c-api)) | The CHIM 4 mod ships it as `Source\CHIM\CHIM_API.h`. The same file is [CHIM_API.h](CHIM_API.h) here. |
+| `plugin.schema.json` | Checking `plugin.json` in your editor | The CHIM 4 mod ships it as `Source\CHIM\plugin.schema.json` ([below](#schema-in-your-editor)). The same file is [plugin.schema.json](plugin.schema.json) here. |
 
-These docs live in the CHIM_4 repository under `client/docs/plugins/`. The repository is private for
-now, so outside authors get the `.h` and the schema from the CHIM team until it is public.
+All three come with every CHIM 4 install, so you need no access to the repository. These docs live in
+the CHIM_4 repository under `client/docs/plugins/`.
 
 To compile, add the folder with `CHIM_API.psc` to the compiler's imports, together with Skyrim's own
 script sources:
@@ -266,13 +266,13 @@ No new harness is needed. In order of cost:
 
 The scaffold writes
 `"$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json"`.
-The repository is private for now, so that address answers 404 without access. Point your editor at a
-clone instead. In VS Code `settings.json`:
+The repository is private for now, so that address answers 404 without access. Point your editor at the
+copy the mod ships instead. In VS Code `settings.json`:
 
 ```json
 "json.schemas": [
   {"fileMatch": ["**/CHIM/Plugins/*/plugin.json"],
-   "url": "file:///C:/<your clone>/CHIM_4/client/docs/plugins/plugin.schema.json"}
+   "url": "file:///C:/<MO2 folder>/mods/<CHIM mod>/Source/CHIM/plugin.schema.json"}
 ]
 ```
 
