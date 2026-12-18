@@ -464,7 +464,7 @@ namespace chim {
     nlohmann::json LocationExport::worldspaceOf(RE::TESWorldSpace* argWorldspace) {
         // The server uses the parent and the map flag to compare positions across city worldspaces.
         nlohmann::json worldspace{{"rid", ReferenceResolver::toRid(argWorldspace->GetFormID())},
-            {"uses_parent_map", argWorldspace->parentWorld != nullptr && argWorldspace->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseMapData)}};
+            {"uses_parent_map", sharesParentCoordinates(*argWorldspace)}};
         if (const auto editorId = usableEditorId(argWorldspace->GetFormEditorID()); !editorId.empty()) {
             worldspace["editor_id"] = editorId;
         }
@@ -479,6 +479,19 @@ namespace chim {
             worldspace["lod"] = {{"x0", lod->x0}, {"y0", lod->y0}, {"stride", lod->stride}, {"min_level", lod->minLevel}, {"max_level", lod->maxLevel}};
         }
         return worldspace;
+    }
+
+    bool LocationExport::sharesParentCoordinates(const RE::TESWorldSpace& argWorldspace) {
+        // kUseMapData alone only means "show the parent's map". The offset tells whether positions line up too:
+        // a scale of 1 with no offset, or all zero (a worldspace without ONAM data).
+        if (!argWorldspace.parentWorld || !argWorldspace.parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseMapData)) {
+            return false;
+        }
+        const auto& offset = argWorldspace.worldMapOffsetData;
+        if (std::abs(offset.mapOffsetX) >= 1.0f || std::abs(offset.mapOffsetY) >= 1.0f) {
+            return false;
+        }
+        return std::abs(offset.mapScale - 1.0f) < 0.001f || offset.mapScale == 0.0f;
     }
 
     void LocationExport::buildDoorIndex() {

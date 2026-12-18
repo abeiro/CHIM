@@ -35,8 +35,9 @@ Answer, nearest first:
 ```
 
 `loaded` is whether the person's 3D is loaded (near the player). `guard` is `Actor::IsGuard()`;
-`merchant` is membership of any vendor faction. `truncated` says that more people were near than the
-limit, or that the scan stopped at 2048 actors. Errors: `bad_params`, `actor_not_found`, `no_cell`.
+`merchant` is the `bgl.merchant.get` rule (`BglEconomyRpc::vendorFactionOf`, see bgl-economy.md).
+`truncated` says that more people were near than the limit, or that the scan stopped at 2048 actors.
+Errors: `bad_params`, `actor_not_found`, `no_cell`.
 
 ## `bgl.npc.register`
 

@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\LocationManager;
 
+use Chim\Core\Entities\System\BglNavRoute;
 use Chim\Core\Entities\System\Location;
 use Chim\Managers\ReferenceResolver\PluginFormId;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
@@ -114,17 +115,23 @@ final class LocationManager
     /**
      * Recomputes map worldspaces, parent links, holds and positions over the whole catalog.
      *
-     * Only rows whose computed values change are written. Returns how many locations changed.
+     * Only rows whose computed values change are written. Returns how many locations changed. When a stored worldspace
+     * moves to another map, the cached Background Life routes are dropped: the route finder places navmesh frames by these maps.
      */
     public function recompute(): int
     {
         $worldspaces = Location::allWorldspaces();
         $maps = LocationPositionResolver::mapWorldspaces($worldspaces);
+        $mapsChanged = false;
         foreach ($worldspaces as $worldspace) {
             $map = $maps[$worldspace['worldspace_id']] ?? null;
             if ($map !== $worldspace['map_worldspace_id']) {
                 Location::updateMapWorldspace($worldspace['worldspace_id'], $map);
+                $mapsChanged = $mapsChanged || $worldspace['map_worldspace_id'] !== null;
             }
+        }
+        if ($mapsChanged) {
+            BglNavRoute::forgetAll();
         }
 
         $changes = LocationPositionResolver::compute(Location::allLocations(), Location::allMarkersByLocation(), $maps);

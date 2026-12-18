@@ -3,6 +3,7 @@
 #include "features/bgl/BglNearbyRpc.h"
 
 #include "core/Text.h"
+#include "features/bgl/BglEconomyRpc.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 
@@ -42,18 +43,6 @@ namespace chim {
             return std::nullopt;
         }
 
-        // True when the actor belongs to a vendor faction now. A negative rank means not a member.
-        bool isMerchant(RE::Actor& argActor) {
-            bool found = false;
-            argActor.VisitFactions([&found](RE::TESFaction* argFaction, std::int8_t argRank) {
-                if (argFaction && argRank >= 0 && argFaction->IsVendor()) {
-                    found = true;
-                }
-                return found;
-            });
-            return found;
-        }
-
         // What the server needs to describe and register one person: the npc.add identity fields, the
         // distance and two roles the game knows.
         nlohmann::json describe(RE::Actor& argActor, float argDistance) {
@@ -64,7 +53,7 @@ namespace chim {
                 {"distance", std::lround(argDistance)},
                 {"loaded", argActor.Is3DLoaded()},
                 {"guard", argActor.IsGuard()},
-                {"merchant", isMerchant(argActor)},
+                {"merchant", BglEconomyRpc::vendorFactionOf(argActor) != nullptr},
             };
             if (base) {
                 entry["base_rid"] = ReferenceResolver::toRid(base->GetFormID());

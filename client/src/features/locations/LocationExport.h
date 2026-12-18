@@ -35,8 +35,9 @@ namespace chim {
         // Raised when the records change in a way the server should see for every location. A server whose
         // last complete export used an older format gets one automatic full export, even when sync-status
         // says the catalog is current. 2: outside doors carry their cell and interior flag. 3: editor IDs from the
-        // plugin files when the game has none (PluginEditorIds).
-        static constexpr int EXPORT_FORMAT = 3;
+        // plugin files when the game has none (PluginEditorIds). 4: uses_parent_map only for worldspaces that share the
+        // parent's coordinates (sharesParentCoordinates).
+        static constexpr int EXPORT_FORMAT = 4;
         // In the SKSE log folder: the export format of the last complete export, by ApiUrl.
         static constexpr auto EXPORT_STATE_FILE = "chim_locations_export.json";
         // Records per request. The server takes at most 200; 100 keeps each request small and each
@@ -110,6 +111,11 @@ namespace chim {
         // Describes a worldspace and whether it shows its parent's map (the walled cities in Tamriel), with
         // its terrain LOD area and levels when it has LOD settings. Game thread. Also used by NamedPlaces, so a place names its worldspace the way a marker does.
         static nlohmann::json worldspaceOf(RE::TESWorldSpace* argWorldspace);
+
+        // True when the worldspace stands in its parent's coordinates (the walled cities in Tamriel): it has a parent,
+        // shows the parent's map and its world map offset (ONAM) is the identity. Sovngarde, Blackreach, the Soul Cairn
+        // and caves also show the parent's map but have their own coordinates. Game thread.
+        static bool sharesParentCoordinates(const RE::TESWorldSpace& argWorldspace);
 
     private:
         LocationExport() = default;

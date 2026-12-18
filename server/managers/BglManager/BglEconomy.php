@@ -41,6 +41,7 @@ declare(strict_types=1);
 namespace Chim\Managers\BglManager;
 
 use Chim\Core\Entities\System\BglLedger;
+use Chim\Core\Entities\System\BglMerchant;
 use Chim\Core\Entities\System\BglTask;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcActor;
@@ -471,13 +472,15 @@ final class BglEconomy
     /**
      * Reads the goods of the merchants among the given NPCs; NPCs that are not merchants, or that the game cannot read, are left out.
      *
-     * Each merchant also carries its vendor terms (see vendorTerms()).
+     * Each merchant also carries its vendor terms (see vendorTerms()). An NPC the game answers not_a_merchant for is
+     * removed from the playthrough's merchant catalog: the game no longer treats it as one (a vendor faction left, or
+     * one that never opens). Merchants the game did not list or could not read stay.
      *
      * @param list<array{character_id: int, name: string}> $people
      * @return list<array{character_id: int, name: string, actor: array{plugin: string, refid: string}, goods: array<string, mixed>,
      *     hours: ?array{start: int, end: int}, buys_stolen: bool, buys_non_stolen: bool}>
      */
-    public function readMerchants(array $people): array
+    public function readMerchants(string $playthroughId, array $people): array
     {
         $merchants = [];
         foreach ($people as $person) {
@@ -492,6 +495,14 @@ final class BglEconomy
                 if (!$exception instanceof GameCallFailedException) {
                     // The game is away: no other merchant can be read now either.
                     break;
+                }
+                if ($exception->errorCode === 'not_a_merchant') {
+                    // The catalog is auxiliary: its failure never stops the reads of the other merchants.
+                    try {
+                        BglMerchant::forget($playthroughId, strtolower($actor['plugin']), strtoupper($actor['refid']));
+                    } catch (\Throwable $forgetFailure) {
+                        Logger::log(Logger::INFO, 'BglEconomy', "The merchant catalog was not updated: {$forgetFailure->getMessage()}");
+                    }
                 }
                 continue;
             }
@@ -714,13 +725,20 @@ final class BglEconomy
     /**
      * Says whether a shop with these vendor hours is open at the given game hour (0 to 23).
      *
-     * No hours, or the same start and end (0 and 0, 0 and 24), mean always open. An end before the start runs past midnight.
+     * No hours, or a whole day (0 to 24), mean always open. A literal same start and end (0 and 0) never opens, as the
+     * game treats it. An end before the start runs past midnight.
      *
      * @param array{start: int, end: int}|null $hours
      */
     public static function isOpen(?array $hours, int $hour): bool
     {
-        if ($hours === null || $hours['start'] % 24 === $hours['end'] % 24) {
+        if ($hours === null) {
+            return true;
+        }
+        if ($hours['start'] === $hours['end']) {
+            return false;
+        }
+        if ($hours['start'] % 24 === $hours['end'] % 24) {
             return true;
         }
 

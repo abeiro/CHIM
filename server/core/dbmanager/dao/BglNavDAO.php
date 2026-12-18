@@ -114,7 +114,7 @@ final class BglNavDAO
     /**
      * Returns the cached route between two locations on one graph, or null when it was never looked for.
      *
-     * @return array{ends: list<float|int>, length: ?float, points: ?list<array{0: int, 1: int}>}|null
+     * @return array{ends: list<float|int|string>, length: ?float, points: ?list<array{0: int, 1: int}>}|null
      */
     public static function findRoute(string $signature, int $fromLocationId, int $toLocationId): ?array
     {
@@ -136,7 +136,7 @@ final class BglNavDAO
     /**
      * Stores the route between two locations on one graph, replacing the one cached before. A graph deleted meanwhile stores nothing.
      *
-     * @param list<float|int> $ends
+     * @param list<float|int|string> $ends
      * @param list<array{0: int, 1: int}>|null $points
      */
     public static function storeRoute(string $signature, int $fromLocationId, int $toLocationId, array $ends, ?float $length, ?array $points): void
@@ -156,6 +156,14 @@ final class BglNavDAO
                 'points' => $points === null ? null : json_encode($points, JSON_THROW_ON_ERROR),
             ]
         );
+    }
+
+    /**
+     * Deletes every cached route, on every graph, and returns how many there were.
+     */
+    public static function deleteRoutes(): int
+    {
+        return (int) self::getInstance()->connection()->executeStatement('DELETE FROM core_bgl_nav_route');
     }
 
     /**

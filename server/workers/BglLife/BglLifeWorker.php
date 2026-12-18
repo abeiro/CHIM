@@ -2241,6 +2241,24 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
+     * Returns the note after a merchant's name in "Merchants here": nothing while open (no hours mean always open),
+     * " (never open)" for equal start and end hours (a vendor the game never opens), else when it opens.
+     *
+     * @param array{start: int, end: int}|null $hours
+     */
+    private static function merchantOpening(?array $hours, int $hour): string
+    {
+        if ($hours === null || BglEconomy::isOpen($hours, $hour)) {
+            return '';
+        }
+        if ($hours['start'] === $hours['end']) {
+            return ' (never open)';
+        }
+
+        return " (closed now, opens at {$hours['start']}:00)";
+    }
+
+    /**
      * Writes what the NPC has for the economy: its job, gold, what it can sell and its last deals.
      *
      * @param array<string, mixed> $input
@@ -2263,8 +2281,7 @@ final class BglLifeWorker implements WorkerInterface
             $orders = array_column($input['orders'], 'text');
             $hour = BglNeeds::hour((int) $input['gamets']);
             $lines[] = "Merchants here:\n" . implode("\n", array_map(fn (array $merchant): string => "## {$merchant['name']}"
-                . (BglEconomy::isOpen($merchant['hours'] ?? null, $hour) ? '' : ' (closed now'
-                    . (($merchant['hours'] ?? null) === null ? '' : ", opens at {$merchant['hours']['start']}:00") . ')')
+                . self::merchantOpening($merchant['hours'] ?? null, $hour)
                 . ", has {$merchant['goods']['gold']} gold to buy with"
                 . "; sells\n"
                 . (($goods = $this->economy()->goodsLines($merchant, $orders)) === [] ? 'Nothing now.' : implode("\n", $goods)), $input['merchants']));
@@ -2407,7 +2424,7 @@ final class BglLifeWorker implements WorkerInterface
         if ($wanted === []) {
             return [];
         }
-        $read = $this->economy()->readMerchants($wanted);
+        $read = $this->economy()->readMerchants($playthroughId, $wanted);
         try {
             BglMerchants::remember($playthroughId, $read, $locationId, (int) ($position['gamets'] ?? 0));
         } catch (Throwable $exception) {
