@@ -26,8 +26,8 @@
 {% elseif plugins.installed == 0 %}{% set plugin_empty = 'No plugins are installed, so no plugin actions are listed.' %}
 {% elseif plugins.unreadable is not empty %}{% set plugin_empty = 'No readable plugin manifest declares actions.' %}
 {% else %}{% set plugin_empty = plugins.installed ~ ' installed ' ~ (plugins.installed == 1 ? 'plugin declares' : 'plugins declare') ~ ' no actions.' %}{% endif %}
-{% set page = {class: 'action-catalog-page', title: 'Action Catalog', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
-{% block title %}Action Catalog · CHIM{% endblock %}
+{% set page = {class: 'action-catalog-page', title: 'Actions', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
+{% block title %}Actions · CHIM{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/action-catalog.css">{% endblock %}
 {% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-content-total="{{ content|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}" data-plugin-empty="{{ plugin_empty|e('html_attr') }}"{% endblock %}
 {% block page_body %}
