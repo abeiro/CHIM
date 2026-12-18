@@ -403,6 +403,9 @@ final class PluginDataTest extends TestCase
         $characterId = $this->addNpc('Lydia');
         $this->context('other')->setNpcData($characterId, ['seen' => true]);
         $connection?->executeStatement("INSERT INTO core_oghma_custom (topic, kind, source, basic_text) VALUES ('house_rules', 'custom_only', 'manual', 'No blades.')");
+        // A row of the plugin's own content.lore: only the lore file changes it (Version20270225090000).
+        $connection?->executeStatement("INSERT INTO core_oghma_custom (topic, kind, source, plugin_id, provenance, basic_text) "
+            . "VALUES ('ledger_lore', 'custom_only', 'import', 'ledger', '{\"plugin\": \"ledger\"}', 'From the lore file.')");
         $refused = static function (callable $write, string $message): void {
             try {
                 $write();
@@ -427,11 +430,12 @@ final class PluginDataTest extends TestCase
         self::assertSame(1, $database->execute("UPDATE core_oghma_custom SET basic_text = 'Debts are owed.' WHERE topic = 'ledger_debts'"));
         self::assertSame(0, $database->execute("UPDATE core_oghma_custom SET basic_text = 'Changed.' WHERE topic = 'house_rules'"));
         self::assertSame(0, $database->execute("DELETE FROM core_oghma_custom WHERE topic = 'house_rules'"));
+        self::assertSame(0, $database->execute("UPDATE core_oghma_custom SET basic_text = 'Changed.' WHERE topic = 'ledger_lore'"));
         $refused(static fn () => $database->execute(
             "INSERT INTO core_oghma_custom (topic, kind, source, plugin_id, basic_text) VALUES ('other_debts', 'custom_only', 'import', 'other', 'Debts.')"
         ), 'row-level security');
         $refused(static fn () => $database->execute("UPDATE core_oghma_custom SET plugin_id = 'other' WHERE topic = 'ledger_debts'"), 'permission denied');
-        self::assertSame(2, (int) $database->fetchOne('SELECT COUNT(*) AS n FROM core_oghma_custom')['n']);
+        self::assertSame(3, (int) $database->fetchOne('SELECT COUNT(*) AS n FROM core_oghma_custom')['n']);
         self::assertSame('No blades.', $connection?->fetchOne("SELECT basic_text FROM core_oghma_custom WHERE topic = 'house_rules'"));
         self::assertSame(['ledger_debts'], array_column($this->context()->core()->oghma()->list(), 'topic'));
         self::assertSame(1, $database->execute("DELETE FROM core_oghma_custom WHERE topic = 'ledger_debts'"));

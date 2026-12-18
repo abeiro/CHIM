@@ -27,7 +27,7 @@ use Chim\Managers\Diary\WaitIngress;
 use Chim\Migrations\Version20261125190000;
 use Chim\Migrations\Version20261126101500;
 use Chim\Migrations\Version20261128221500;
-use Chim\Migrations\Version20270225090000;
+use Chim\Migrations\Version20270226090000;
 use Chim\Tests\Workers\Support\WorkerDatabase;
 use Closure;
 use DateTimeImmutable;
@@ -389,8 +389,8 @@ final class WaitDiaryNearbyTest extends TestCase
         RequestedDiary::grantWaitConsent(WorkerDatabase::PLAYTHROUGH, $lydia, $this->connectorId, $digest, 'Diary', '127.0.0.1', $this->uuid());
         RequestedDiary::grantWaitConsent(WorkerDatabase::PLAYTHROUGH, $faendal, $this->connectorId, $digest, 'Diary', '127.0.0.1',
             $this->uuid(), DiaryConsentScope::NearbyWait);
-        $this->apply(Version20270225090000::class);
-        $this->apply(Version20270225090000::class);
+        $this->apply(Version20270226090000::class);
+        $this->apply(Version20270226090000::class);
 
         self::assertSame(['diary.auto.enabled' => true, 'diary.auto.nearby' => false, 'diary.auto.wait' => true], $this->ownSettings($lydia));
         self::assertSame(['diary.auto.enabled' => true, 'diary.auto.nearby' => true, 'diary.auto.wait' => false], $this->ownSettings($faendal));

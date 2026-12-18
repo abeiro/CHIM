@@ -19,7 +19,7 @@
  * is one author, party first on a wait, and at most four are called.
  * The lines and the one private call per author are those of RequestedDiaries.
  * The per-playthrough grants in core_wait_diary_consent are no longer read;
- * migration Version20270225090000 turned them into these settings.
+ * migration Version20270226090000 turned them into these settings.
  * See WAIT.md in this directory.
  */
 declare(strict_types=1);
