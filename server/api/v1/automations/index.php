@@ -175,6 +175,8 @@ function automationsShownNode(array $node): array
 function automationsRefusal(string $message): string
 {
     $plain = (string) preg_replace('/\A[a-z_]+(?:\[\d+\])*(?:\.[a-z_]+(?:\[\d+\])*)*: /', '', $message);
+    // A path after an earlier part of the sentence, as in "With the defaults: program[0].actor: ...".
+    $plain = (string) preg_replace('/(?<=: )[a-z_]+(?:\[\d+\]|\.[a-z_]+)+: /', '', $plain);
 
     return $plain === $message ? $message : mb_strtoupper(mb_substr($plain, 0, 1)) . mb_substr($plain, 1);
 }
