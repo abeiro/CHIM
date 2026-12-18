@@ -31,7 +31,7 @@ namespace chim {
         static constexpr std::size_t MAX_ROUTE_BYTES = 64 * 1024;
         static constexpr std::size_t MAX_ROUTE_PATH_BYTES = 512;
         static constexpr auto ROUTE_PATH = "/api/v1/plugins/route";
-        // The longest args JSON of one ask (game API level 4); the server takes at most 2 KiB.
+        // The longest args JSON of one ask; the server takes at most 2 KiB.
         static constexpr std::size_t MAX_ASK_ARGS_BYTES = 2048;
 
         // Hears a route call's or ask's answer once, on the game thread: the HTTP status, the route's status and its

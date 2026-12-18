@@ -6,7 +6,7 @@
  * The version follows SemVer: a minor release only adds hooks, fields or
  * services; anything that breaks an existing plugin needs a new major.
  * A plugin's "api" range in plugin.json is checked against VERSION.
- * From 2.0.0 the version changes once per planned round, never per change.
+ * The version changes once per planned release, never per change.
  */
 declare(strict_types=1);
 
@@ -14,12 +14,9 @@ namespace Chim\Managers\PluginManager\Api;
 
 final class PluginApi
 {
-    // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting.
-    // 2.1.0 adds event type text templates, content.prompt_fragments and content-only plugin drafts the assistant
-    // builds (/api/v1/plugins/drafts), content.narrators, content actions on Rechat, memories()->remove(), hooks
-    // for core's own happenings, the manifest's "game_events" and content.scripts with content.triggers (saved NPC
-    // scripts and the triggers that start them), content.asks and the Papyrus CallRoute and Ask (game API level 4).
-    public const VERSION = '2.1.0';
+    // 1.0.0 is the first release: PHP hooks and services, content files (lore, bios, world rules, prompt fragments,
+    // actions, asks, narrators, NPC scripts and triggers), assistant plugin drafts and game API level 1.
+    public const VERSION = '1.0.0';
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
     public const CAPABILITIES = [

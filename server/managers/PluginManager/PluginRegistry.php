@@ -29,7 +29,7 @@ use RuntimeException;
 
 final class PluginRegistry
 {
-    // Plugin API 2 changed the compiled entries (one "page", no permissions or per-NPC settings), so an older file
+    // Format 3 changed the compiled entries (one "page", no permissions or per-NPC settings), so an older file
     // is read as empty until it is rebuilt.
     private const FORMAT = 3;
 
@@ -154,7 +154,7 @@ final class PluginRegistry
                 'suggests' => $manifest->suggests,
                 // API 1.14: workers the supervisor keeps running instead of planning bounded runs.
                 'persistent_workers' => $manifest->persistentWorkers,
-                // API 2.1: core happenings announced to the game as mod events while this plugin is enabled.
+                // Core happenings announced to the game as mod events while this plugin is enabled.
                 'game_events' => $manifest->gameEvents,
                 // API 1.8.1: the NPC biographies of "content.bios" by NPC key, read once here so a request never opens the file.
                 'npc_bios' => self::npcBios($manifest),
@@ -162,13 +162,13 @@ final class PluginRegistry
                 'world_rules' => self::readWorldRules($manifest),
                 // The data-only actions of "content.actions", checked and read once here as well.
                 'content_actions' => self::readContentActions($manifest),
-                // API 2.1: the Markdown prompt sections of "content.prompt_fragments", their text read once here as well.
+                // The Markdown prompt sections of "content.prompt_fragments", their text read once here as well.
                 'prompt_fragments' => self::readPromptFragments($manifest),
-                // API 2.1: the private narrators of "content.narrators", read once here as well.
+                // The private narrators of "content.narrators", read once here as well.
                 'narrators' => self::readNarrators($manifest),
-                // API 2.1: the saved NPC scripts and triggers of "content.scripts" and "content.triggers", read once here as well.
+                // The saved NPC scripts and triggers of "content.scripts" and "content.triggers", read once here as well.
                 'npc_scripts' => self::readNpcScripts($manifest),
-                // API 2.1: the questions of "content.asks" with their prompt text, checked and read once here as well.
+                // The questions of "content.asks" with their prompt text, checked and read once here as well.
                 'asks' => self::readAsks($manifest),
             ];
         }
@@ -296,7 +296,7 @@ final class PluginRegistry
     /**
      * Returns the prompt fragments of every enabled plugin, by plugin id, in load order, with the plugin's name.
      *
-     * A registry compiled before API 2.1 has none.
+     * An older compiled registry has none.
      *
      * @return array<string, array{name: string, fragments: list<array<string, mixed>>}>
      */
@@ -474,7 +474,7 @@ final class PluginRegistry
     /**
      * Returns the ids of the enabled plugins that listed a core happening in "game_events", in load order.
      *
-     * A registry compiled before API 2.1 has none, so nothing is announced until it is rebuilt.
+     * An older compiled registry has none, so nothing is announced until it is rebuilt.
      *
      * @return list<string>
      */

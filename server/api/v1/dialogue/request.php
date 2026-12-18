@@ -10149,7 +10149,7 @@ function buildPromptMessages(
     }
     $sections = $context->sections;
     $sections['actions'] = $offeredRows;
-    // Plugin prompt fragments (content.prompt_fragments, API 2.1) whose rules this line passes, after any filter ran.
+    // Plugin prompt fragments (content.prompt_fragments) whose rules this line passes, after any filter ran.
     $fragmentSections = PluginPromptFragments::sections($npcId, $turnContext, [
         'npc' => is_string($routing['listener_name'] ?? null) ? $routing['listener_name'] : '',
         'player' => PlayerName::forDisplay(),

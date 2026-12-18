@@ -6,7 +6,7 @@
  * Some private routes (MCP, Prompts Manager, location editor, private NPC thoughts,
  * and the local game reads, including the one-NPC position refresh) are answered
  * before the plugin host is built. After request preflight: plugin routes under plugin/<id>/, then the
- * core route from routes.php. Since plugin API 2 no plugin sees or changes another route's body or answer.
+ * core route from routes.php. No plugin sees or changes another route's body or answer.
  */
 declare(strict_types=1);
 

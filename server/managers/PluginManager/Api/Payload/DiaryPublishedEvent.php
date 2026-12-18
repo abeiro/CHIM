@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Sent with diary.published (deferred, API 2.1): a diary entry was written and stored.
+ * Sent with diary.published (deferred): a diary entry was written and stored.
  *
  * source tells which diary: "requested" (an NPC entry the player asked for), "wait" (an NPC entry written while
  * the player waited or slept) or "player" (the player's own diary; characterId is null). Entry ids are unique

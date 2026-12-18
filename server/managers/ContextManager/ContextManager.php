@@ -1286,7 +1286,7 @@ final class ContextManager
     {
         $payload = $input->payload;
         if ($input->eventType === null) {
-            // A plugin event brings its own text, or its type's text_template (API 2.1) writes it from the payload.
+            // A plugin event brings its own text, or its type's text_template writes it from the payload.
             if (!array_key_exists(EventTypeDefinition::TEXT_FIELD, $payload) && $input->pluginType?->textTemplate !== null) {
                 $names = [EventTypeDefinition::TEMPLATE_PLAYER => PlayerName::forDisplay()];
                 foreach ($input->pluginType->roles as $role) {

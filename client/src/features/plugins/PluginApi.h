@@ -1,4 +1,4 @@
-// The game API for CHIM 4 plugins (docs/plugins/game-api.md), game API version 2: the CHIM_API Papyrus natives this
+// The game API for CHIM 4 plugins (docs/plugins/game-api.md), game API level 1: the CHIM_API Papyrus natives this
 // class owns and the mod events plugins listen for. The reference script is papyrus/Source/CHIM_API.psc, a byte copy
 // of docs/plugins/CHIM_API.psc. Natives that reuse older implementations are bound by their owners: Papyrus
 // (SendContextEvent, RequestTurn, SetMouthBusy, IsMouthBusy) and InteractActions (the Interact chooser's actions).
@@ -28,11 +28,10 @@ namespace chim {
     class PluginApi {
     public:
         static constexpr auto SCRIPT_NAME = "CHIM_API";
-        // Game API version and the additive level within it (game-api.md). Version 2 started at level 0; level 1 added
-        // FindNearbyActor, action targets, actor state kept until cleared, the load hook and the argument readers; level 2
-        // added ClearActorStateForAll; level 3 added the core happening mod events below; level 4 added CallRoute and Ask.
+        // Game API interface number and the additive level within it (game-api.md). The number is 2, as in ChimApiV2, and
+        // changes only when the API breaks. Level 1 is the first release; each release that adds functions adds 1.
         static constexpr std::int32_t API_VERSION = 2;
-        static constexpr std::int32_t API_LEVEL = 4;
+        static constexpr std::int32_t API_LEVEL = 1;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
@@ -47,12 +46,12 @@ namespace chim {
         static constexpr auto PLUGIN_REMOVED_EVENT = "CHIM_PluginRemoved";
         // How a turn of CHIM_API.RequestTurn ended (PluginTurns sends it).
         static constexpr auto TURN_RESULT_EVENT = "CHIM_PluginTurnResult";
-        // chim's own happenings (level 3), sent by PluginRpc's plugin.core_event while a plugin lists them in game_events.
+        // chim's own happenings, sent by PluginRpc's plugin.core_event while a plugin lists them in game_events.
         static constexpr auto MEMORY_ADDED_EVENT = "CHIM_MemoryAdded";
         static constexpr auto DIARY_WRITTEN_EVENT = "CHIM_DiaryWritten";
         static constexpr auto RELATIONSHIP_SETTLED_EVENT = "CHIM_RelationshipSettled";
         static constexpr auto PLAN_FINISHED_EVENT = "CHIM_PlanFinished";
-        // The answers of CHIM_API.CallRoute and CHIM_API.Ask (level 4), and the most bytes their strArg JSON holds.
+        // The answers of CHIM_API.CallRoute and CHIM_API.Ask, and the most bytes their strArg JSON holds.
         static constexpr auto ROUTE_ANSWERED_EVENT = "CHIM_RouteAnswered";
         static constexpr auto ASK_ANSWERED_EVENT = "CHIM_AskAnswered";
         static constexpr std::size_t MAX_ANSWER_EVENT_BYTES = 4096;

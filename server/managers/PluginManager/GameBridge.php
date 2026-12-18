@@ -71,7 +71,7 @@ final class GameBridge
         'letter' => 'plugin.letter',
         // API 1.13: a Director scene a plugin started.
         'director' => 'plugin.director',
-        // API 2.1: one of core's own happenings, for the plugins that listed it in "game_events".
+        // One of core's own happenings, for the plugins that listed it in "game_events".
         'core_event' => 'plugin.core_event',
     ];
     // The plugin id core_event rows are stored and sent under, as NPC plans use NpcPlanRunner::PLUGIN_ID.

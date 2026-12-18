@@ -34,7 +34,7 @@ final class PluginManifest
      * @param array<string, string> $suggests Optional plugin id => version range; never blocks anything.
      * @param list<string> $persistentWorkers The workers of kind "persistent", which the supervisor keeps running.
      * @param ?int $gameApiLevel "requires.game_api_level", which only the game checks; null when none.
-     * @param list<string> $gameEvents "game_events" (API 2.1): core happenings announced to the game as mod events.
+     * @param list<string> $gameEvents "game_events": core happenings announced to the game as mod events.
      */
     public function __construct(
         public readonly string $directory,

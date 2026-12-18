@@ -24,9 +24,9 @@ final class ManifestReaderTest extends TestCase
         self::assertSame(['tts.text', 'save.created'], $manifest->hooks);
         self::assertSame(['suffix' => ' alpha'], $manifest->defaultSettings());
         self::assertSame(realpath(self::FIXTURES . '/alpha/src'), $manifest->autoload['ExtFixtures\\Alpha\\']);
-        self::assertNull($manifest->incompatibility('2.0.0', '8.3.6'));
-        self::assertNotNull($manifest->incompatibility('1.15.0', '8.3.6'));
-        self::assertNotNull($manifest->incompatibility('2.0.0', '8.2.0'));
+        self::assertNull($manifest->incompatibility('1.0.0', '8.3.6'));
+        self::assertNotNull($manifest->incompatibility('2.0.0', '8.3.6'));
+        self::assertNotNull($manifest->incompatibility('1.0.0', '8.2.0'));
         self::assertNull($manifest->page);
     }
 
@@ -45,7 +45,7 @@ final class ManifestReaderTest extends TestCase
             self::assertStringContainsString('reserved for chim', $problems);
             self::assertStringContainsString('"dialogue.made.up", which is not a hook', $problems);
             self::assertStringContainsString('Setting "limit" has a default that is not a integer', $problems);
-            // Plugin API 2 has no "provides", "permissions", "pages" or per-NPC settings.
+            // The plugin API has no "provides", "permissions", "pages" or per-NPC settings.
             self::assertStringContainsString('Unknown field "provides"', $problems);
             self::assertStringContainsString('Unknown field "pages"', $problems);
             self::assertStringContainsString('Setting "mood" has unknown field "per_profile"', $problems);
@@ -79,7 +79,7 @@ final class ManifestReaderTest extends TestCase
 
     public function testOfferedNamesComeFromTheirObjectsAndEventSwitchesAreDerived(): void
     {
-        // Plugin API 2: the actions, workers and event types are named by their objects, and chim adds a
+        // The actions, workers and event types are named by their objects, and chim adds a
         // missing include_<event> switch itself.
         $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/omens';
         mkdir($directory . '/src', 0777, true);
@@ -110,11 +110,11 @@ final class ManifestReaderTest extends TestCase
 
     public function testAsksAreCheckedAndAnsweredWithoutAModelForBadCalls(): void
     {
-        // Plugin API 2.1: content.asks needs no PHP; a broken ask refuses the manifest, and bad calls never reach a model.
+        // content.asks needs no PHP; a broken ask refuses the manifest, and bad calls never reach a model.
         $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/asker';
         mkdir($directory . '/assets', 0777, true);
         file_put_contents($directory . '/assets/worthy.md', "Is {{priest}} pleased?\n");
-        $manifest = ['id' => 'asker', 'name' => 'Asker', 'version' => '1.0.0', 'api' => '^2.1',
+        $manifest = ['id' => 'asker', 'name' => 'Asker', 'version' => '1.0.0', 'api' => '^1.0',
             'settings' => ['model' => ['type' => 'llm_connector', 'default' => 0, 'label' => 'Model']],
             'content' => ['asks' => 'assets/asks.json']];
         file_put_contents($directory . '/plugin.json', json_encode($manifest));
@@ -157,11 +157,11 @@ final class ManifestReaderTest extends TestCase
 
     public function testPromptFragmentsAreReadAndCheckedWithTheirRules(): void
     {
-        // API 2.1: a content-only plugin ships Markdown prompt sections with content action rules as their "when".
+        // A content-only plugin ships Markdown prompt sections with content action rules as their "when".
         $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/shrine-blessings';
         mkdir($directory . '/assets', 0777, true);
         file_put_contents($directory . '/plugin.json', json_encode(['id' => 'shrine-blessings', 'name' => 'Shrine blessings',
-            'version' => '1.0.0', 'api' => '^2.1', 'content' => ['prompt_fragments' => 'assets/fragments.json']]));
+            'version' => '1.0.0', 'api' => '^1.0', 'content' => ['prompt_fragments' => 'assets/fragments.json']]));
         file_put_contents($directory . '/assets/shrine.md', "{{npc}} knows the shrines of {{location}}.\n");
         $fragments = ['fragments' => [['id' => 'shrine_lore', 'anchor' => 'world', 'file' => 'assets/shrine.md',
             'when' => ['hours_from' => 6, 'hours_to' => 20, 'allow_locations' => ['Temple']]]]];
@@ -200,11 +200,11 @@ final class ManifestReaderTest extends TestCase
 
     public function testScriptsAndTriggersAreCheckedWithTheScriptRules(): void
     {
-        // API 2.1: saved NPC scripts and their triggers, checked with the script checks; names stay unresolved here.
+        // Saved NPC scripts and their triggers, checked with the script checks; names stay unresolved here.
         $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/shrine-blessings';
         mkdir($directory . '/assets', 0777, true);
         file_put_contents($directory . '/plugin.json', json_encode(['id' => 'shrine-blessings', 'name' => 'Shrine blessings',
-            'version' => '1.0.0', 'api' => '^2.1', 'content' => ['triggers' => 'assets/triggers.json', 'scripts' => 'assets/scripts.json']]));
+            'version' => '1.0.0', 'api' => '^1.0', 'content' => ['triggers' => 'assets/triggers.json', 'scripts' => 'assets/scripts.json']]));
         $scripts = ['scripts' => [['name' => 'bless', 'description' => 'A priest blesses the player.',
             'params' => [['name' => 'who', 'type' => 'actor', 'default' => 'Danica Pure-Spring']],
             'program' => [['type' => 'say', 'actor' => ['param' => 'who'], 'text' => 'Kynareth guide you.']]]]];

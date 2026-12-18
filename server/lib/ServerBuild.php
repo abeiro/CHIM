@@ -141,7 +141,7 @@ final class ServerBuild
     // This server answers dialogue/observe with input_mode "continue": the addressed NPC carries on talking
     // without a new player line (the chat's Continue Speaking). Health reports it as continue_speaking.
     public const CONTINUE_SPEAKING = true;
-    // dialogue.plugin_turn_request (plugin API 2): a turn the game asks an NPC to take for a plugin
+    // dialogue.plugin_turn_request: a turn the game asks an NPC to take for a plugin
     // (CHIM_API.RequestTurn), with the turn id the game made; it replaces dialogue.plugin_comment.
     public const PLUGIN_TURN_REQUESTS = true;
 

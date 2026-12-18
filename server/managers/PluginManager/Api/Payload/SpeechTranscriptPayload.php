@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Filtered by speech.transcript (API 2.1): the text speech-to-text heard, before it goes back to the game.
+ * Filtered by speech.transcript: the text speech-to-text heard, before it goes back to the game.
  *
  * The game then sends it like a typed line, so withText() can fix a name the speech model keeps getting wrong,
  * and drop() throws the recording away (the game gets an empty transcript). openMic tells an open mic recording

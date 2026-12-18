@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Content-only plugin drafts the assistant builds through /api/v1/plugins/drafts (API 2.1).
+ * Content-only plugin drafts the assistant builds through /api/v1/plugins/drafts.
  *
  * A draft is a plugin folder in the plugin store's "drafts" folder (<store>/drafts/<id>/). Only plugin.json and
  * JSON or Markdown files under assets/ can be written, so a draft never holds PHP: it ships "content" (lore, bios,

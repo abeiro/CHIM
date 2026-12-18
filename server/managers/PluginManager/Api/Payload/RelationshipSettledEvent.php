@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Sent with relationship.settled (deferred, API 2.1): the game applied a learned change to how an NPC sees someone.
+ * Sent with relationship.settled (deferred): the game applied a learned change to how an NPC sees someone.
  *
  * A change is first offered to the game and only counts once the game applies it after a fully spoken reply, so
  * this fires then, once per changed pair. It covers changes from dialogue evaluation (source

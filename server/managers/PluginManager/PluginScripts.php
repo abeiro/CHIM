@@ -2,7 +2,7 @@
 
 /**
  * Saved NPC scripts and the triggers that start them, shipped in a plugin's "content.scripts" and "content.triggers"
- * files (plugin API 2.1).
+ * files.
  *
  * "content.scripts" is {"scripts": [{"name", "description", "params", "program"}, ...]} in the format of the
  * assistant's npc_script save (NpcScriptLibrary). Each script is stored in the library as "<plugin id>.<name>", owned

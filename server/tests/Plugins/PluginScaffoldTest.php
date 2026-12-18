@@ -63,7 +63,7 @@ final class PluginScaffoldTest extends PluginTestCase
         $done = $this->filter(Hooks::PLUGIN_ACTION_COMPLETED, $this->actionCompleted('ScaffoldProbeAction'));
         self::assertNotNull($done->followUpInstruction);
 
-        // Plugin API 2: one page served from web/, and no permissions or provides lists.
+        // One page served from web/, and no permissions or provides lists.
         $manifest = json_decode((string) file_get_contents($this->folder . '/scaffold-probe/' . $scaffold->pluginPath() . '/plugin.json'), true);
         self::assertSame('web/index.php', $manifest['page']['url']);
         self::assertArrayNotHasKey('permissions', $manifest);

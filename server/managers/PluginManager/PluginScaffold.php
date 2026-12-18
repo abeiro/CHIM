@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Writes the skeleton of a new two-half plugin for "php bin/plugins.php new" (plugin API 2).
+ * Writes the skeleton of a new two-half plugin for "php bin/plugins.php new".
  *
  * The skeleton is a mod folder: the server half under CHIM/Plugins/<id>/ (manifest with
  * homepage and image stubs, entry class, README and a cover placeholder), an optional Papyrus game half under
@@ -334,7 +334,7 @@ final class PluginScaffold
     }
 
     /**
-     * Returns the skeleton's "api" range: the running API's major.minor, such as ^2.0.0.
+     * Returns the skeleton's "api" range: the running API's major.minor, such as ^1.0.0.
      */
     public static function apiRange(): string
     {
@@ -640,7 +640,7 @@ SQL;
 <?php
 
 /**
- * {{NAME}}'s page at /ui/plugin/{{ID}}/web/, written by "php bin/plugins.php new" (plugin API 2).
+ * {{NAME}}'s page at /ui/plugin/{{ID}}/web/, written by "php bin/plugins.php new".
  *
  * chim runs this file with $web (PluginWebRequest) and $context (the plugin's context, as its routes get),
  * and puts what it prints inside its page shell, under the page head, because the manifest "page" has the frame

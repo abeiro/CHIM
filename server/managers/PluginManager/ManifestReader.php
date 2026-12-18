@@ -7,7 +7,7 @@
  * can fix a manifest in one pass. Unknown fields are refused to catch typos;
  * a newer API that adds fields also raises the "api" range authors declare.
  *
- * Plugin API 2 has one declaration per job: the "actions", "workers" and "event_types" objects name what the
+ * The plugin API has one declaration per job: the "actions", "workers" and "event_types" objects name what the
  * plugin offers (there is no "provides" list), routes, services and prompt sections are declared by registering
  * them, and there is one optional "page" served from the plugin's web/ folder.
  */
@@ -32,7 +32,7 @@ final class ManifestReader
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
     // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
     // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
-    // "drafts" is also the plugin store folder that holds assistant drafts (API 2.1).
+    // "drafts" is also the plugin store folder that holds assistant drafts.
     private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases', 'drafts'];
     // Game files (.esm, .esp, .esl) and SKSE plugins in "requires", which only the game checks.
     private const MAX_REQUIRED_GAME_FILES = 32;
@@ -47,12 +47,11 @@ final class ManifestReader
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
         'game_events',
     ];
-    // API 2.1: core happenings a plugin asks chim to announce to the game as mod events (CoreEvents::GAME_EVENTS).
+    // Core happenings a plugin asks chim to announce to the game as mod events (CoreEvents::GAME_EVENTS).
     public const GAME_EVENTS = ['memory', 'diary', 'relationship', 'plan'];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
-    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
-    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0, "scripts" and "triggers" since 2.1.0, "asks" since 2.1.0.
+    // Content files a plugin ships under assets/, by kind.
     private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators', 'scripts', 'triggers', 'asks'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
@@ -267,14 +266,14 @@ final class ManifestReader
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
      * "bios" (API 1.8.1) names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
      * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
-     * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" (API 2.1) names
+     * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" names
      * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
-     * "narrators" (API 2.1) names {"narrators": [...]}, at most 8 private narrators, each checked here by
+     * "narrators" names {"narrators": [...]}, at most 8 private narrators, each checked here by
      * PluginNarrators::read().
-     * "scripts" (API 2.1) names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" (API 2.1) names
+     * "scripts" names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" names
      * {"triggers": [...]}, at most 20 triggers that start them; both are checked here by PluginScripts, the triggers
      * against the plugin's own scripts.
-     * "asks" (API 2.1) names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
+     * "asks" names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
      * PluginAsks::read() against the declared $settings.
      *
      * @param array<string, array<string, mixed>> $settings
@@ -952,7 +951,7 @@ final class ManifestReader
                 $problems[] = "{$where} has a setting \"{$switch}\", its switch for prompts, that is not a boolean.";
             }
             $fields = $this->eventFields($declaration['fields'] ?? [], $where, $problems);
-            // API 2.1: the Markdown line the server writes when the game sends no "text".
+            // The Markdown line the server writes when the game sends no "text".
             $template = $declaration['text_template'] ?? null;
             if ($template !== null && is_array($roles)) {
                 EventTypeDefinition::checkTextTemplate($template, array_keys($fields), $roles, $where, $problems);

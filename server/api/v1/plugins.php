@@ -24,7 +24,7 @@
  * - POST  /plugins/{id}/upgrade        runs a waiting upgrade; it stays disabled.
  * - POST  /plugins/{id}/uninstall      removes a disabled one; body {"delete_data": true} also deletes its data.
  *
- * Content-only plugin drafts the assistant builds (API 2.1, PluginDrafts):
+ * Content-only plugin drafts the assistant builds (PluginDrafts):
  * - GET    /plugins/drafts                lists the drafts.
  * - POST   /plugins/drafts                creates one from {"id", "name", "description"}.
  * - GET    /plugins/drafts/{id}           describes one, with "problems" (every manifest and content problem).
