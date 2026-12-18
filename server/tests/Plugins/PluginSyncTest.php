@@ -9,9 +9,11 @@ use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Managers\NpcPlanManager\NpcScriptStarters;
 use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
+use Chim\Managers\PluginManager\Api\Core\Automations;
 use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginScripts;
 use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\PluginSync;
 use Chim\Managers\PluginManager\PluginSyncException;
@@ -310,6 +312,46 @@ final class PluginSyncTest extends TestCase
         $db->executeStatement("UPDATE core_npc_script_trigger SET plugin_id = 'ledger' WHERE trigger_id = ?", [$added['trigger_id']]);
         $this->expectExceptionMessage('only be switched on or off');
         $triggers->edit($added['trigger_id'], null, false, null);
+    }
+
+    public function testPluginAutomationsHaveTheirOwnCapAndATypeOfPlaceAndARoleNeedNoNames(): void
+    {
+        $db = Database::getEntityManager()->getConnection();
+        $playthrough = '5c0a2e8e-0000-4000-8000-000000000003';
+        $db->executeStatement('INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (?, true, NOW(), NOW())', [$playthrough]);
+        $triggers = new NpcScriptTriggers($db);
+        // The innkeeper template: any inn, and the innkeeper near the player when it fires.
+        $added = (new NpcScriptStarters($db, $triggers))->add('inn-welcome', []);
+        $row = array_column($triggers->overview($playthrough), null, 'trigger_id')[$added['trigger_id']];
+        self::assertSame([['place_type' => 'Inn'], ['who' => ['role' => 'innkeeper']]], [$row['filter'], $row['args']]);
+        try {
+            $triggers->add('enter', ['place_type' => 'Moon base'], "Innkeeper's welcome", null, false, 0);
+            self::fail('A type no place carries is refused.');
+        } catch (\InvalidArgumentException $error) {
+            self::assertStringContainsString('Locations page knows', $error->getMessage());
+        }
+        // The player's 20 triggers leave the plugin's own cap free, and the plugin's do not count toward the player's.
+        $def = (string) $db->fetchOne('SELECT def_id FROM core_npc_script_def WHERE name = ?', ["Innkeeper's welcome"]);
+        for ($hour = 1; $hour < NpcScriptTriggers::MAX_ACTIVE; $hour++) {
+            $db->executeStatement("INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter) VALUES (gen_random_uuid(), ?, ?, 'time', ?)",
+                [$playthrough, $def, json_encode(['hour' => $hour, 'minute' => 0])]);
+        }
+        $automations = new Automations('ledger');
+        self::assertSame('ledger.nap', $automations->saveScript('nap', 'A short wait.', [], [['type' => 'wait', 'seconds' => 1]]));
+        $own = $automations->addTrigger('time', ['hour' => 6], 'nap');
+        self::assertSame([[$own['trigger_id'], true]], array_map(static fn (array $item): array => [$item['trigger_id'], $item['runtime']], $automations->triggers()));
+        try {
+            $triggers->add('time', ['hour' => 7], "Innkeeper's welcome", null, false, 0);
+            self::fail('The player has 20 active triggers.');
+        } catch (\InvalidArgumentException $error) {
+            self::assertStringContainsString('Already 20 triggers are active', $error->getMessage());
+        }
+        // A sync keeps what the plugin made at run time, though it ships neither.
+        PluginScripts::sync(['ledger' => ['scripts' => [], 'triggers' => []]]);
+        self::assertSame(1, (int) $db->fetchOne("SELECT count(*) FROM core_npc_script_trigger WHERE plugin_id = 'ledger'"));
+        self::assertTrue($automations->removeTrigger($own['trigger_id']));
+        self::assertTrue($automations->deleteScript('nap'));
+        self::assertFalse($automations->deleteScript('nap'));
     }
 
     /**

@@ -11,7 +11,7 @@
  * Fields, each optional:
  * - allow_npcs, deny_npcs: NPC names, matched whole and without case. A non-empty allow list
  *   offers the action to those NPCs only. A deny entry always wins.
- * - allow_factions, deny_factions: faction tags matched against the NPC's stored knowledge tags
+ * - allow_knowledge_tags, deny_knowledge_tags: faction tags matched against the NPC's stored knowledge tags
  *   (the NPC page's Oghma knowledge tags). A non-empty allow list needs at least one shared tag.
  * - role_check: for guard, innkeeper and trainer actions only. When true, the server also checks
  *   the role from the stored NPC name and actor class, or role_names. The game's own flag still
@@ -28,7 +28,7 @@
  *   found in the location name, without case), hours_from and hours_to (an in-game hour window,
  *   which may wrap past midnight), rechat (hide or only), require_actor_state and
  *   forbid_actor_state (keys "<plugin id>.<name>" a plugin set on the answering NPC with
- *   CHIM_API.SetActorState, see ActorStates), require_faction and forbid_faction (factions the
+ *   CHIM_API.SetActorState, see ActorStates), require_game_faction and forbid_game_faction (factions the
  *   answering NPC is in now, as "<game file>:<local form id>" from its scene_observation row), and
  *   require_player_state and forbid_player_state (the player's in_combat, weapon_drawn or sneaking, or
  *   a plugin key set on the player). An unknown NPC state, faction or player state fails a require rule
@@ -108,7 +108,7 @@ final class ActionEligibility
     /** The context rule fields every built-in and plugin content action accepts. */
     public const CONTEXT_FIELDS = [
         'available_to', 'require_state', 'forbid_state', 'location_type', 'allow_locations', 'deny_locations',
-        'hours_from', 'hours_to', 'rechat', 'require_actor_state', 'forbid_actor_state', 'require_faction', 'forbid_faction',
+        'hours_from', 'hours_to', 'rechat', 'require_actor_state', 'forbid_actor_state', 'require_game_faction', 'forbid_game_faction',
         'require_player_state', 'forbid_player_state',
     ];
 
@@ -117,12 +117,12 @@ final class ActionEligibility
      * action is offered on ordinary lines, and on Rechat turns only when it sets on_rechat, so it has no rechat rule.
      */
     public const CONTENT_FIELDS = [
-        'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', 'available_to', 'require_state', 'forbid_state',
+        'allow_npcs', 'deny_npcs', 'allow_knowledge_tags', 'deny_knowledge_tags', 'available_to', 'require_state', 'forbid_state',
         'location_type', 'allow_locations', 'deny_locations', 'hours_from', 'hours_to', 'require_actor_state',
-        'forbid_actor_state', 'require_faction', 'forbid_faction', 'require_player_state', 'forbid_player_state', 'cooldown_seconds',
+        'forbid_actor_state', 'require_game_faction', 'forbid_game_faction', 'require_player_state', 'forbid_player_state', 'cooldown_seconds',
     ];
 
-    private const LIST_FIELDS = ['allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions'];
+    private const LIST_FIELDS = ['allow_npcs', 'deny_npcs', 'allow_knowledge_tags', 'deny_knowledge_tags'];
 
     /** The role each role-bound action needs. Rides check their driver roster in their own class. */
     private const ROLES = [
@@ -408,7 +408,7 @@ final class ActionEligibility
 
             return $value === [] ? null : $value;
         }
-        if ($name === 'require_faction' || $name === 'forbid_faction') {
+        if ($name === 'require_game_faction' || $name === 'forbid_game_faction') {
             // Stored as "<game file>:<8 hex digits>", sorted without case, so the same factions store the same list.
             $valid = is_array($value) && array_is_list($value) && count($value) <= self::MAX_FACTIONS;
             $factions = [];
@@ -738,7 +738,7 @@ final class ActionEligibility
         }
         if ($subject === null) {
             // Deny lists name NPCs and tags it cannot have; an allow list or the role check needs a stored NPC.
-            $needsSubject = ($policy['allow_npcs'] ?? []) !== [] || ($policy['allow_factions'] ?? []) !== []
+            $needsSubject = ($policy['allow_npcs'] ?? []) !== [] || ($policy['allow_knowledge_tags'] ?? []) !== []
                 || ($policy['role_check'] ?? false) === true;
 
             return $needsSubject
@@ -754,11 +754,11 @@ final class ActionEligibility
             return self::verdict(false, self::NOT_ALLOWED_NPC, $subject['name'] . ' is not on the allow list.');
         }
         $tags = array_map(self::fold(...), $subject['tags']);
-        $denied = array_values(array_intersect($tags, array_map(self::fold(...), $policy['deny_factions'] ?? [])));
+        $denied = array_values(array_intersect($tags, array_map(self::fold(...), $policy['deny_knowledge_tags'] ?? [])));
         if ($denied !== []) {
             return self::verdict(false, self::DENIED_FACTION, 'Tag ' . $denied[0] . ' is a denied faction.');
         }
-        $allowFactions = array_map(self::fold(...), $policy['allow_factions'] ?? []);
+        $allowFactions = array_map(self::fold(...), $policy['allow_knowledge_tags'] ?? []);
         if ($allowFactions !== [] && array_intersect($tags, $allowFactions) === []) {
             return self::verdict(false, self::NOT_ALLOWED_FACTION, 'The NPC has none of the allowed faction tags.');
         }
@@ -895,13 +895,13 @@ final class ActionEligibility
             }
         }
         $factions = is_array($turn['factions'] ?? null) ? $turn['factions'] : null;
-        foreach ($policy['require_faction'] ?? [] as $faction) {
+        foreach ($policy['require_game_faction'] ?? [] as $faction) {
             if ($factions === null || !in_array(strtolower(self::faction($faction) ?? $faction), $factions, true)) {
                 return self::verdict(false, self::RULE_FACTION, 'Needs the NPC to be in faction ' . $faction
                     . ($factions === null ? ', and its factions were not reported.' : '.'));
             }
         }
-        foreach ($policy['forbid_faction'] ?? [] as $faction) {
+        foreach ($policy['forbid_game_faction'] ?? [] as $faction) {
             if ($factions !== null && in_array(strtolower(self::faction($faction) ?? $faction), $factions, true)) {
                 return self::verdict(false, self::RULE_FACTION, 'Hidden while the NPC is in faction ' . $faction . '.');
             }

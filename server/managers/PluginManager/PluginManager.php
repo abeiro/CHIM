@@ -768,7 +768,8 @@ final class PluginManager implements PluginFailures
                     $problems[] = "'{$name}' is not a setting of '{$id}'.";
                 } elseif (!ManifestReader::matchesType($value, $setting)) {
                     $problems[] = "'{$name}' must be of type {$setting['type']}"
-                        . (isset($setting['options']) ? ' (one of ' . implode(', ', array_map('strval', $setting['options'])) . ')' : '') . '.';
+                        . (isset($setting['options']) ? ' (one of ' . implode(', ', array_map('strval', $setting['options'])) . ')' : '')
+                        . (isset($setting['min']) ? " from {$setting['min']}" : '') . (isset($setting['max']) ? " up to {$setting['max']}" : '') . '.';
                 }
             }
             if ($problems !== []) {

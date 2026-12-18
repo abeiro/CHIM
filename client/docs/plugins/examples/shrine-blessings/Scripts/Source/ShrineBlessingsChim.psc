@@ -9,17 +9,14 @@ String[] Property DeityNames Auto
 ; Blessing spells this mod casts for GrantBlessing, in the same order as DeityNames.
 FormList Property BlessingSpells Auto
 
-; Listens for CHIM on a new game.
-Event OnInit()
-    RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
-EndEvent
+; Called by chim.dll after every game load and new game while the plugin is enabled (plugin.json "load_script").
+; Mod event registrations do not survive a load, so this is the one place that registers them.
+Function OnChimGameLoaded() Global
+    ShrineBlessingsChim handler = (Game.GetFormFromFile(0x00000D62, "ShrineBlessings.esp") as Quest).GetAliasById(0) as ShrineBlessingsChim
+    handler.RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
+EndFunction
 
-; Mod event registrations do not survive a load, so register again.
-Event OnPlayerLoadGame()
-    RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
-EndEvent
-
-; After each sync, logs whether the server half is running, so a broken install is easy to spot.
+; After each later sync, logs when the server half stopped running, so a broken install is easy to spot.
 Event OnChimPluginsReady(String eventName, String strArg, Float numArg, Form sender)
     If !CHIM_API.IsPluginEnabled("shrine-blessings", "1.0.0")
         Debug.Trace("[ShrineBlessings] server plugin not enabled, status " + CHIM_API.GetPluginStatus("shrine-blessings"))

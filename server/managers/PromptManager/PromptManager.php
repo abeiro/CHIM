@@ -2171,7 +2171,7 @@ final class PromptManager
      * and that the NPC must not claim an action happened when it did not.
      *
      * An action that happened and has a return-message template is written with that template instead of the
-     * standard wording: {npc}, {player}, {target}, {item}, {amount} and {result} are filled from $names, the
+     * standard wording: {{npc}}, {{player}}, {{target}}, {{item}}, {{amount}} and {{result}} are filled from $names, the
      * plugin content action's arguments and its script's result text; a token with no value is left empty.
      *
      * @param array{npc?: string, player?: string} $names
@@ -2296,7 +2296,7 @@ final class PromptManager
         $map = [];
         foreach (['npc', 'player', 'target', 'item', 'amount', 'result'] as $token) {
             $value = $values[$token] ?? '';
-            $map['{' . $token . '}'] = is_string($value) ? $value : '';
+            $map['{{' . $token . '}}'] = is_string($value) ? $value : '';
         }
         $filled = strtr($template, $map);
 

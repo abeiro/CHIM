@@ -176,7 +176,7 @@ The games the plugin is made for, by key:
 
 List every hook the entry class registers, and only those:
 
-- A hook the code uses but the manifest leaves out stops the plugin when it loads.
+- A hook the code uses but the manifest leaves out stops the plugin when it loads, and fails `pack`.
 - A hook listed but never used makes chim prepare its value for nothing. `pack` and `link` warn.
 - `promptSection()` and `action()` use `dialogue.context.sections`.
 
@@ -187,12 +187,11 @@ List every hook the entry class registers, and only those:
 | `requires.<id>` | Another plugin that must be enabled at a version in the range. It loads first. Needed to use its services. |
 | `requires.game_files` | Game files that must be loaded, such as `"SomeMod.esp"`. Each ends in `.esp`, `.esm` or `.esl`; matched without case. At most 32. |
 | `requires.script_extender` | Script extender plugins that must be loaded, by the names the script extender reports, not DLL file names. In Skyrim these are SKSE plugins. At most 16. |
-| `requires.skse` | The Skyrim name of `requires.script_extender`; it means the same. Both keys may be used, with at most 16 names together. |
 | `requires.game_api_level` | The lowest `CHIM_API.GetApiLevel()` the game must have, 0 to 1000. Level 1 has everything documented now, so set it only for a function a later level adds. |
 | `suggests.<id>` | An optional plugin. Missing, off or out of range never blocks this one. When present, it loads first. An id may not be in both `requires` and `suggests`. |
 | `conflicts.<id>` | While that plugin is enabled at a version in the range, this one cannot be enabled. |
 
-The game checks `game_files`, `script_extender`, `skse` and `game_api_level` when it scans. A miss is state
+The game checks `game_files`, `script_extender` and `game_api_level` when it scans. A miss is state
 `missing_game_file` or reason `needs_newer_game_api`, and the folder is not uploaded.
 
 ### settings
@@ -203,8 +202,9 @@ Each key is a setting name, lowercase snake_case, at most 64 characters.
 |---|---|
 | `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` or `secret` |
 | `default` | Required, of that type. A connector setting takes a connector id, `0` for none. An `enum` default is one of its `options`. |
-| `label`, `description` | Shown in the settings form. |
+| `label`, `description` | Shown in the settings form, as for [content action settings](actions.md#settings). |
 | `options` | For `enum`: the allowed values. |
+| `min`, `max` | For `integer` and `number`: the lowest and highest value, numbers of that type. The default must be in range; the form and the server refuse a value outside it. |
 
 Users change settings on the plugin's page, in chim's settings form
 ([server-api.md](server-api.md#pages)). PHP reads them with `$context->setting($name)`. The game reads
@@ -266,7 +266,7 @@ every default. At most 64.
     "cooldown_seconds": 1800,
     "cooldown_scope": "actor",
     "available_to": ["npc", "follower"],
-    "confirmation": "player_confirm",
+    "confirmation": "ask",
     "game": {"script": "ShrineBlessingsChim"}
   }
 }
@@ -276,8 +276,8 @@ every default. At most 64.
 |---|---|---|
 | `cooldown_seconds` | 0 | 0 to 86,400 real seconds. The action is not offered during it. |
 | `cooldown_scope` | `actor` | `actor`: per acting NPC. `all`: one use hides it from everyone. |
-| `available_to` | `["npc", "follower"]` | Who may be offered it: `npc`, `follower`, `narrator`. |
-| `confirmation` | `none` | `player_confirm`: the player sees Allow and Cancel in game first. `prisma_action` is its older name and is read as `player_confirm`. Content actions use `ask` for the same thing ([actions.md](actions.md), [skyrim.md](skyrim.md#player-confirmation)). |
+| `available_to` | `["npc", "follower"]` | Who may be offered it: `npc`, `follower`, `narrator`. Only PHP actions take `narrator`; a content action always runs for the NPC whose line picked it. |
+| `confirmation` | `none` | `ask`: the player sees Allow and Cancel in game first. The same values as content actions ([actions.md](actions.md), [skyrim.md](skyrim.md#player-confirmation)). |
 | `game.script` | none | A Papyrus script with a global `OnChimAction` ([game-api.md](game-api.md#actions-run-in-game)). The action then runs in game after its server handler. |
 
 ### workers
@@ -438,10 +438,9 @@ Answer yes only if the player has done the shrine a service.
 
 - **`scripts`:** saved NPC scripts, `{"scripts": [{"name", "description", "params",
   "program"}]}`, at most 50. Each has the format the CHIM 4 assistant's `npc_script save` takes: the
-  program is a list of script nodes and `{"param": "name"}` stands for an argument. The nodes are in
-  [script-help.md](../../../server/managers/NpcPlanManager/script-help.md); ignore the `npc_script` and
-  `npc_trigger` tool names there, the JSON shapes are the same. Its `powers` topic covers `decide`, `ask`,
-  `remember`, `event`, `narrate` and `state` (capability `script_powers`).
+  program is a list of script nodes and `{"param": "name"}` stands for an argument. Shapes, values
+  (including role actors such as `{"role": "innkeeper"}`), nodes, triggers and limits are in
+  [automations.md](automations.md).
   - `name` is 1 to 40 letters, digits, spaces, `_`, `'` or `-`, without a dot, unique in the file.
     CHIM saves it as `<plugin id>.<name>`, so it never meets a name the player or the assistant chose.
   - Each parameter needs a `default`. The program is checked with the defaults when the manifest is
@@ -460,7 +459,7 @@ Answer yes only if the player has done the shrine a service.
 - **`triggers`:** what starts your scripts, `{"triggers": [{"script", "event",
   "filter", "args", "cooldown_minutes", "once"}]}`, at most 20, in the format of `npc_trigger add`.
   - `script` names a script of your own `scripts` file by its name, without the plugin id.
-  - `event` is `enter` (`{"place"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
+  - `event` is `enter` (`{"place"}` or `{"place_type"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
     `combat_start`, `combat_end` or `sees` (`{"npc"}`). `args`, `cooldown_minutes` (game minutes, 0 to
     10080) and `once` are optional.
   - `event` can also be one of these (capability `trigger_events`):
@@ -476,10 +475,11 @@ Answer yes only if the player has done the shrine a service.
       `script_finished`, `script` names another script of your own file; a trigger that watches its
       own script refuses the manifest.
   - An argument may put in a value of the event: `"{{npc}}"` passes it with its type, and text around a
-    placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in the assistant's
-    `npc_script help` topic `triggers`.
+    placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in
+    [automations.md](automations.md#triggers).
   - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. It
-    counts toward the limits of every playthrough (20 active triggers, 6 of them combat or sees). A
+    counts toward your plugin's own limit (20 active triggers per playthrough), never the player's, and
+    toward the 6 combat or sees triggers everyone shares. A
     trigger that does not fit, or names an NPC or place that playthrough does not know, is skipped and
     logged, and tried again at the next load.
   - The assistant's `npc_trigger list` shows each one with your plugin's id. Removing one switches it

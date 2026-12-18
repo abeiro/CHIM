@@ -29,7 +29,7 @@ implemented yet.
 |---|---|---|
 | Game half | Papyrus `CHIM_API`, SKSE DLLs, ESPs | [skyrim.md](skyrim.md) |
 | `requires.game_files` | `.esp`, `.esm`, `.esl` | [layout.md](layout.md#requires-suggests-and-conflicts) |
-| `requires.script_extender` | SKSE plugins (alias `requires.skse`) | [layout.md](layout.md#requires-suggests-and-conflicts) |
+| `requires.script_extender` | SKSE plugins | [layout.md](layout.md#requires-suggests-and-conflicts) |
 | `load_script`, `game.script` | Papyrus script names | [layout.md](layout.md#load_script) |
 | Mod events | `RegisterForModEvent` | [game-api.md](game-api.md#mod-events) |
 | Player confirmation | CHIM's Prisma Allow and Cancel prompt | [skyrim.md](skyrim.md#player-confirmation) |

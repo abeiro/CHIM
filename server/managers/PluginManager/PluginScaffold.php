@@ -171,6 +171,10 @@ final class PluginScaffold
                 'label' => 'Line added to NPC prompts',
             ];
         }
+        if ($this->has('papyrus')) {
+            // chim.dll calls the script's global OnChimGameLoaded() after every load; it registers the mod events.
+            $extra['load_script'] = "{$this->pascal}Chim";
+        }
         if ($this->has('action')) {
             $action = ['cooldown_seconds' => 60, 'available_to' => ['npc', 'follower'], 'confirmation' => 'none'];
             if ($this->has('papyrus')) {
@@ -717,14 +721,17 @@ Scriptname {{PASCAL}}Chim extends Quest
 {Game half of {{NAME}}, written by "php bin/plugins.php new". Attach it to a start-game-enabled
 quest in your ESP. It tells CHIM what the player noticed and runs the {{ACTION}} action.}
 
-; Listens for CHIM on a new game.
-Event OnInit()
-    RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
-EndEvent
+; Called by chim.dll after every game load and new game while the plugin is enabled (plugin.json "load_script").
+; Mod event registrations do not survive a load, so this is the one place that registers them. Give the quest
+; the editor ID {{PASCAL}}Quest, or change the name here.
+Function OnChimGameLoaded() Global
+    {{PASCAL}}Chim handler = Quest.GetQuest("{{PASCAL}}Quest") as {{PASCAL}}Chim
+    If handler
+        handler.RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
+    EndIf
+EndFunction
 
-; After each sync, logs whether the server half runs, so a broken install is easy to spot. Mod event
-; registrations do not survive a load: call OnInit's registration again from a player alias's
-; OnPlayerLoadGame if you need it after loading.
+; After each later sync, logs when the server half stopped running, so a broken install is easy to spot.
 Event OnChimPluginsReady(String eventName, String strArg, Float numArg, Form sender)
     If !CHIM_API.IsPluginEnabled("{{ID}}", "0.1.0")
         Debug.Trace("[{{PASCAL}}] server plugin not enabled, status " + CHIM_API.GetPluginStatus("{{ID}}"))

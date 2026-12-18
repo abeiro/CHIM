@@ -89,7 +89,7 @@ final class NpcScriptStarters
             $library->save($script['name'], $script['description'], $params, $script['program'], false);
         }
         $filter = self::filled($starter['trigger']['filter'], $values);
-        $scriptArgs = array_intersect_key($values, array_flip(array_column($script['params'], 'name')));
+        $scriptArgs = array_intersect_key($values, array_flip(array_column($script['params'], 'name'))) + ($starter['trigger']['args'] ?? []);
         try {
             $trigger = $this->triggers->add($starter['trigger']['event'], $filter, $script['name'], $scriptArgs, $starter['trigger']['once'],
                 $starter['trigger']['cooldown_minutes'], true);

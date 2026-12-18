@@ -117,19 +117,22 @@ ChimUi.page('plugins', ctx => {
         (target && !target.disabled ? target : notice).focus();
     };
 
-    // Labels of the wire sources (core_plugins.source) and state reasons, as the list shows them.
+    // Labels of the wire sources (core_plugins.source) and of every state reason the server or the game can give
+    // (client/docs/plugins/sync.md, "States and reasons"), as the list shows them.
     const SOURCES = {mod:'Game mod',bundled:'Bundled',manual:'Manual',linked:'Linked',dev:'Dev (linked folder)',studio:'Assistant draft'};
     const REASONS = {user:'Switched off by you',auto_disabled:'Switched off after errors',absent:'Mod not installed',bad_manifest:'Bad manifest',
         migration_failed:'Migration failed',install_failed:'Install failed',needs_newer_server_api:'Needs a newer server',built_for_older_plugin_api:'Built for an older plugin API: update the plugin',
         missing_plugin:'Needs another plugin',conflict:'Conflicts with another plugin',cannot_downgrade:'Cannot go back to an older version',
         unlinked:'Unlinked; waiting for the game mod',bad_layout:'Bad folder layout',too_large:'Too large',missing_game_file:'Needs a game file',
-        upload_failed:'Upload failed'};
+        upload_failed:'Upload failed',wrong_game:'Made for another game',needs_newer_game_api:'Needs a newer CHIM game mod',
+        server_too_old:'This server is too old for plugins: update DwemerDistro',upload_needed:'Waiting for Skyrim to send its files'};
     // What a problem the game found means and what to do, in plain words; its own message follows.
     const PROBLEMS = {bad_manifest:'Skyrim could not read this plugin\'s plugin.json. Tell the plugin author.',
         bad_layout:'This plugin\'s mod folder has files Skyrim cannot send to the server. Tell the plugin author.',
         too_large:'This plugin\'s folder is over the size limit (64 MiB, 5,000 files, 16 MiB per file). Tell the plugin author.',
         missing_game_file:'A game file (ESP) it needs is not enabled in your mod manager.',
-        upload_failed:'Skyrim could not send this plugin to the server. Restart Skyrim to try again.'};
+        upload_failed:'Skyrim could not send this plugin to the server. Restart Skyrim to try again.',
+        needs_newer_game_api:'This plugin needs a newer CHIM game mod than the one installed. Update CHIM in your mod manager.'};
     const problemNote = problem => '<small class="plugin-error">' + escape(PROBLEMS[problem.reason] || ('Skyrim reported: ' + (problem.reason || 'a problem') + '.'))
         + (problem.message ? ' ' + escape(problem.message) : '') + '</small>';
     const reasonText = item => item.state_reason ? (REASONS[item.state_reason] || item.state_reason) : '';

@@ -241,11 +241,11 @@ A trigger runs a saved script with its arguments when something happens in one p
 table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger add {event,
 filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger list`, `npc_trigger edit {trigger_id, args?, once?,
 cooldown_minutes?, filter?}` (`NpcScriptTriggers::edit`, the Automations page's Edit), `npc_trigger remove {trigger_id}`. Adding one checks
-the filter, and the saved script with these arguments, at once. Up to 20 active triggers per playthrough, of which at most 6 `combat_start`, `combat_end` or `sees` triggers: each holds one of the game's 16 condition watches, which scripts share.
+the filter, and the saved script with these arguments, at once. Up to 20 active triggers of the player and the assistant per playthrough, and up to 20 more per plugin (`MAX_PLUGIN_ACTIVE`), of which at most 6 `combat_start`, `combat_end` or `sees` triggers in all: each holds one of the game's 16 condition watches, which scripts share.
 
 | Event | Filter | Seen from |
 |---|---|---|
-| `enter` | `{place}`, a catalogue place | A `location` context event of this playthrough at that `location_id`, or with that name. |
+| `enter` | `{place}`, a catalogue place, or `{place_type}`, a type tag (`LocationManager::allowedTags()`) | A `location` context event of this playthrough at that `location_id`, or with that name; or at a location whose tags (`core_location_custom.tags`, else `core_location.tags`) hold the type. |
 | `dialogue` | `{text}` | A `dialogue` context event the player speaks (`characters_present` holds `{player: true, role: speaker}`) whose text contains it, any case. |
 | `time` | `{hour, minute?}` | The worker's clock reading (`ScheduleBroker::clock`): the time of day passed since the last reading. The first reading and a clock that went back (a load) only remember the time. |
 | `combat_start`, `combat_end` | none | A `script.watch` in the game on the player's `Actor.IsInCombat`. |
@@ -311,8 +311,13 @@ trigger is added and each time a script runs.
   the 200 saved scripts.
 - Triggers carry `plugin_id` and `plugin_key` (which file entry they came from). `PluginScripts::sync()` runs on every
   registry rebuild (enable, disable, install) and after a load: it adds each missing trigger to the active playthrough
-  through `NpcScriptTriggers::addTo()`, so the normal checks and caps apply; one that does not fit is skipped and logged
-  (`plugin_trigger_skipped`) and tried again next time.
+  through `NpcScriptTriggers::addTo()`, so the normal checks and the plugin's own cap apply; one that does not fit is
+  skipped and logged (`plugin_trigger_skipped`) and tried again next time.
+- A plugin's PHP makes its own at run time through `core()->automations()` (`Api/Core/Automations.php`): scripts with
+  `plugin_runtime` true and triggers whose `plugin_key` starts with `rt:`. Sync keeps them, hides and shows them with
+  the plugin, and `forget()` deletes them.
+- Role actors (`NpcRoles`): `{"role": "innkeeper"}` passes saving and trigger checks as a stand-in NPC; `NpcScripts::run`
+  replaces it with the nearest NPC of that role around the player (`bgl.nearby.get`) before it checks the program.
 - A disabled plugin's scripts and triggers get `plugin_hidden`: left out of the lists, the worker pass and the caps, and
   restored as they were on enable. A plugin that no longer ships one deletes it. Uninstall with delete-data deletes them.
 - `npc_trigger list` shows `plugin`. `npc_trigger remove` on a plugin trigger sets status `off` instead of deleting it,

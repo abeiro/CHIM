@@ -77,7 +77,7 @@
         { name: 'cost_gold', label: 'Room fee', type: 'integer', unit: 'gold' },
         // hire_carriage's and hire_ferry's driver roster: one exact name per line. The only field whose text keeps line breaks.
         { name: 'allowed_npc_names', label: 'Allowed drivers', type: 'string', rows: 6, multiline: true, note: 'One exact driver name per line.' },
-        { name: 'return_message', label: 'Result message', type: 'string', rows: 1, optional: true, note: 'Told to the NPC after the action happens. Tokens: {npc} {player} {target} {item} {amount} {result}. Empty uses the standard wording.' },
+        { name: 'return_message', label: 'Result message', type: 'string', rows: 1, optional: true, note: 'Told to the NPC after the action happens. Tokens: {{npc}} {{player}} {{target}} {{item}} {{amount}} {{result}}. Empty uses the standard wording.' },
         { name: 'confirmation', label: 'Ask before doing this', type: 'string', note: 'Ask shows Allow and Cancel in game first. Cancel stops it, and the NPC is told it did not happen.' },
         { name: 'category', label: 'Category', type: 'string' },
     ];
@@ -1074,8 +1074,8 @@
     const POLICY_LISTS = [
         { name: 'allow_npcs', label: 'Only these NPCs', note: 'One name per line. Every other NPC loses this action.' },
         { name: 'deny_npcs', label: 'Never these NPCs', note: 'One name per line. Always wins.' },
-        { name: 'allow_factions', label: 'Only NPCs with these faction tags', note: 'One tag per line, matched against the NPC\'s Oghma knowledge tags.' },
-        { name: 'deny_factions', label: 'Never NPCs with these faction tags', note: 'One tag per line. Always wins.' },
+        { name: 'allow_knowledge_tags', label: 'Only NPCs with these knowledge tags', note: 'One tag per line, matched against the NPC\'s Oghma knowledge tags.' },
+        { name: 'deny_knowledge_tags', label: 'Never NPCs with these knowledge tags', note: 'One tag per line. Always wins.' },
     ];
     const POLICY_NAME_MAX = 64;
     const POLICY_NAMES_MAX = 32;
@@ -1088,7 +1088,7 @@
     const STATE_KEYS_MAX = 8;
     // Factions the answering NPC is in (ActionEligibility::FACTION_PATTERN, MAX_FACTIONS) and the player's state
     // (ActionEligibility::PLAYER_FLAGS or a plugin key set on the player).
-    const RULE_FACTIONS = [{ name: 'require_faction', label: 'Only when the NPC is in' }, { name: 'forbid_faction', label: 'Hide when the NPC is in' }];
+    const RULE_FACTIONS = [{ name: 'require_game_faction', label: 'Only when the NPC is in' }, { name: 'forbid_game_faction', label: 'Hide when the NPC is in' }];
     const FACTION_PATTERN = /^[^\/:*?"<>|\u0000-\u001f]{1,250}\.es[mpl]:[0-9A-Fa-f]{1,8}$/;
     const FACTIONS_MAX = 16;
     const RULE_PLAYER_STATES = [{ name: 'require_player_state', label: 'Only when the player has' }, { name: 'forbid_player_state', label: 'Hide when the player has' }];

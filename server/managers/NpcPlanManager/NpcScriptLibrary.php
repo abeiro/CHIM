@@ -9,6 +9,9 @@
  * text where a name or form text is expected (the keys actor, target, actor_name, form and place) and as {actor: name}
  * or {form: text} anywhere else, so {param: "who"} works both as a step's actor and as a Papyrus argument.
  *
+ * An actor parameter also takes {"role": "innkeeper"} as its argument or default: the nearest NPC with that role
+ * around the player when the script starts (NpcRoles).
+ *
  * Saving checks the whole program with the defaults (NpcScriptValidator against the active playthrough's NPCs and
  * places); each run checks it again with its own arguments. Every refusal is an InvalidArgumentException written for
  * the assistant to read.
@@ -306,9 +309,18 @@ final class NpcScriptLibrary
         return $values;
     }
 
-    /** A value of a parameter type; an int is taken as a float where a float is wanted. */
+    /** A value of a parameter type; an int is taken as a float where a float is wanted, and an actor may be a role. */
     private static function typed(mixed $value, string $type, string $label): mixed
     {
+        if ($type === 'actor' && is_array($value)) {
+            try {
+                if (NpcRoles::of($value) !== null) {
+                    return $value;
+                }
+            } catch (InvalidArgumentException $error) {
+                throw new InvalidArgumentException("{$label}.{$error->getMessage()}");
+            }
+        }
         $ok = match ($type) {
             'int' => is_int($value),
             'float' => is_int($value) || is_float($value),
@@ -319,7 +331,7 @@ final class NpcScriptLibrary
         if (!$ok) {
             throw new InvalidArgumentException("{$label} must be " . match ($type) {
                 'int' => 'a whole number', 'float' => 'a number', 'bool' => 'true or false', 'string' => 'text',
-                'actor' => 'an NPC\'s name', 'form' => 'a form such as "' . GameProfile::current()->formExample() . '"', default => 'a place name',
+                'actor' => 'an NPC\'s name, or {"role": "' . implode('" | "', NpcRoles::ROLES) . '"}', 'form' => 'a form such as "' . GameProfile::current()->formExample() . '"', default => 'a place name',
             } . '.');
         }
 

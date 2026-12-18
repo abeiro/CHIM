@@ -1,5 +1,5 @@
 {
-  "_comment": "Templates for New automation on the Automations page (NpcScriptStarters). fields are what the player fills in (an NPC or place field has no default); a script param of the same name, and {\"field\": name} in the trigger filter, take the value.",
+  "_comment": "Templates for New automation on the Automations page (NpcScriptStarters). fields are what the player fills in (an NPC or place field has no default); a script param of the same name, and {\"field\": name} in the trigger filter, take the value. trigger.args are fixed arguments, such as a role actor {\"role\": \"innkeeper\"}.",
   "starters": [
     {
       "id": "after-fight-check",
@@ -35,21 +35,18 @@
     {
       "id": "inn-welcome",
       "title": "Innkeeper's welcome",
-      "description": "When you walk into an inn, the innkeeper comes over and welcomes you. Once every half day at most.",
-      "fields": [
-        {"name": "place", "type": "place", "label": "Inn"},
-        {"name": "who", "type": "actor", "label": "Innkeeper"}
-      ],
+      "description": "When you walk into any inn, its innkeeper comes over and welcomes you. Once every half day at most.",
+      "fields": [],
       "script": {
         "name": "Innkeeper's welcome",
         "description": "An innkeeper walks up to the player and welcomes them in.",
-        "params": [{"name": "who", "type": "actor", "description": "The innkeeper"}],
+        "params": [{"name": "who", "type": "actor", "default": {"role": "innkeeper"}, "description": "The innkeeper"}],
         "program": [
           {"type": "approach", "actor": {"param": "who"}, "target": "player", "on_fail": "skip", "retries": 0},
           {"type": "say", "actor": {"param": "who"}, "mode": "improvise", "text": "Welcome the player into the inn and offer them a drink, a meal or a room."}
         ]
       },
-      "trigger": {"event": "enter", "filter": {"place": {"field": "place"}}, "once": false, "cooldown_minutes": 720}
+      "trigger": {"event": "enter", "filter": {"place_type": "Inn"}, "args": {"who": {"role": "innkeeper"}}, "once": false, "cooldown_minutes": 720}
     },
     {
       "id": "morning-market",

@@ -31,15 +31,13 @@ final class ManifestReader
     private const ID_PATTERN = PluginApi::ID_PATTERN;
     private const MAX_ID_LENGTH = PluginApi::MAX_ID_LENGTH;
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
-    // "skse" is a key of "requires" ("game_files" and "script_extender" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
+    // "skse" would read as the script extender list in "requires" ("game_files" and "script_extender" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
     // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
     // "drafts" is also the plugin store folder that holds assistant drafts.
     private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases', 'drafts'];
     // Game files (.esm, .esp, .esl) and script extender plugins in "requires", which only the game checks.
     private const MAX_REQUIRED_GAME_FILES = 32;
     private const MAX_REQUIRED_SCRIPT_EXTENDER = 16;
-    // "requires.skse" is the Skyrim name of "requires.script_extender"; both mean the same and may be combined.
-    private const SCRIPT_EXTENDER_KEYS = ['script_extender', 'skse'];
     private const SETTING_NAME_PATTERN = '/^[a-z][a-z0-9_]{0,63}$/';
     public const ROUTE_PATTERN = '#^(GET|POST|PUT|PATCH|DELETE) (?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\})(?:/(?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\}))*$#';
 
@@ -74,7 +72,8 @@ final class ManifestReader
     private const SETTING_TYPES = [
         'string', 'text', 'integer', 'number', 'boolean', 'enum', 'llm_connector', 'tts_connector', 'secret',
     ];
-    private const SETTING_FIELDS = ['type', 'default', 'label', 'description', 'options'];
+    // "min" and "max" are for integer and number settings only.
+    private const SETTING_FIELDS = ['type', 'default', 'label', 'description', 'options', 'min', 'max'];
 
     // The plugin's web folder, served at /ui/plugin/<id>/web/<path> when it exists. The one "page" opens a file in it.
     public const WEB_FOLDER = 'web';
@@ -100,10 +99,8 @@ final class ManifestReader
     // Whether an action's cooldown counts per acting NPC or across every NPC.
     public const ACTION_COOLDOWN_SCOPES = ['actor', 'all'];
     public const ACTION_AUDIENCES = ['npc', 'follower', 'narrator'];
-    // "player_confirm" asks the player first; "prisma_action" is its older name and is read as "player_confirm".
-    public const ACTION_CONFIRMATIONS = ['none', 'player_confirm', 'prisma_action'];
-    public const CONFIRM_PLAYER = 'player_confirm';
-    private const CONFIRM_ALIAS = 'prisma_action';
+    // "ask" shows the player Allow and Cancel first, as for content actions (ActionMetadata::CONFIRM_ASK).
+    public const ACTION_CONFIRMATIONS = ['none', 'ask'];
     public const MAX_ACTIONS = 64;
     private const MAX_ACTION_COOLDOWN = 86400;
     private const SCRIPT_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,63}$/';
@@ -576,17 +573,11 @@ final class ManifestReader
             // Game files, script extender plugins and the game API level are checked by the game during its scan;
             // chim only checks their form (game_api_level in gameApiLevel()).
             $this->gameRequirements($value['game_files'] ?? null, 'game_files', self::MAX_REQUIRED_GAME_FILES, $problems);
-            $extender = 0;
-            foreach (self::SCRIPT_EXTENDER_KEYS as $key) {
-                $this->gameRequirements($value[$key] ?? null, $key, self::MAX_REQUIRED_SCRIPT_EXTENDER, $problems);
-                $extender += is_array($value[$key] ?? null) ? count($value[$key]) : 0;
-                unset($value[$key]);
+            $this->gameRequirements($value['script_extender'] ?? null, 'script_extender', self::MAX_REQUIRED_SCRIPT_EXTENDER, $problems);
+            if (array_key_exists('skse', $value)) {
+                $problems[] = '"requires.skse" is not a field; list SKSE plugins in "requires.script_extender".';
             }
-            if ($extender > self::MAX_REQUIRED_SCRIPT_EXTENDER) {
-                $problems[] = '"requires.script_extender" and "requires.skse" together may name at most '
-                    . self::MAX_REQUIRED_SCRIPT_EXTENDER . ' plugins.';
-            }
-            unset($value['game_files'], $value['game_api_level']);
+            unset($value['game_files'], $value['script_extender'], $value['skse'], $value['game_api_level']);
         }
         foreach ($value as $id => $range) {
             $id = (string) $id;
@@ -604,8 +595,7 @@ final class ManifestReader
     }
 
     /**
-     * Checks "requires.game_files", "requires.script_extender" or its Skyrim alias "requires.skse": a list of names the
-     * game must have loaded.
+     * Checks "requires.game_files" or "requires.script_extender": a list of names the game must have loaded.
      *
      * @param list<string> $problems
      */
@@ -666,6 +656,16 @@ final class ManifestReader
             if (!array_key_exists('default', $setting)) {
                 $problems[] = "{$where} needs a \"default\".";
                 continue;
+            }
+            if (array_key_exists('min', $setting) || array_key_exists('max', $setting)) {
+                $bound = $setting['type'] === 'integer' ? 'is_int' : 'is_numeric';
+                $numeric = in_array($setting['type'], ['integer', 'number'], true);
+                if (!$numeric || (array_key_exists('min', $setting) && (!$bound($setting['min']) || is_string($setting['min'])))
+                    || (array_key_exists('max', $setting) && (!$bound($setting['max']) || is_string($setting['max'])))
+                    || (isset($setting['min'], $setting['max']) && $setting['min'] > $setting['max'])) {
+                    $problems[] = "{$where}: \"min\" and \"max\" are for integer and number settings, as numbers of that type with min at most max.";
+                    continue;
+                }
             }
             if (!self::matchesType($setting['default'], $setting)) {
                 $problems[] = "{$where} has a default that is not a {$setting['type']}.";
@@ -796,8 +796,7 @@ final class ManifestReader
      *
      * An action registered with action() must have an entry here; {} keeps every default. cooldown_seconds is 0 to
      * 86,400, cooldown_scope actor (the default) or all, available_to a non-empty list of npc, follower and narrator,
-     * confirmation none or player_confirm (its older name prisma_action is read as player_confirm), and game.script a
-     * game script name.
+     * confirmation none or ask, and game.script a game script name.
      *
      * @param list<string> $problems
      * @return array<string, array{cooldown_seconds: int, cooldown_scope: string, available_to: list<string>, confirmation: string, script: ?string}>
@@ -861,8 +860,7 @@ final class ManifestReader
                 'cooldown_seconds' => is_int($cooldown) ? $cooldown : 0,
                 'cooldown_scope' => is_string($scope) && in_array($scope, self::ACTION_COOLDOWN_SCOPES, true) ? $scope : 'actor',
                 'available_to' => array_values($audience),
-                'confirmation' => !is_string($confirmation) ? 'none'
-                    : ($confirmation === self::CONFIRM_ALIAS ? self::CONFIRM_PLAYER : $confirmation),
+                'confirmation' => is_string($confirmation) ? $confirmation : 'none',
                 'script' => $script,
             ];
         }
@@ -1081,12 +1079,18 @@ final class ManifestReader
     {
         return match ($setting['type']) {
             'string', 'text', 'secret' => is_string($value),
-            'integer' => is_int($value),
-            'number' => is_int($value) || is_float($value),
+            'integer' => is_int($value) && self::inRange($value, $setting),
+            'number' => (is_int($value) || is_float($value)) && self::inRange($value, $setting),
             'boolean' => is_bool($value),
             'llm_connector', 'tts_connector' => is_int($value) && $value >= 0,
             'enum' => is_array($setting['options'] ?? null) && in_array($value, $setting['options'], true),
             default => false,
         };
+    }
+
+    // True when a number is within the setting's optional "min" and "max".
+    private static function inRange(int|float $value, array $setting): bool
+    {
+        return (!isset($setting['min']) || $value >= $setting['min']) && (!isset($setting['max']) || $value <= $setting['max']);
     }
 }

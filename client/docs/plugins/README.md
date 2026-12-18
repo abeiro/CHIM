@@ -26,6 +26,7 @@ Core (any game):
 | This page | What a plugin is, the version numbers and a quick start |
 | [layout.md](layout.md) | The plugin folder and every field of `plugin.json` ([plugin.schema.json](plugin.schema.json)), including content and automations |
 | [server-api.md](server-api.md) | The PHP API: one way per job, hooks and services |
+| [automations.md](automations.md) | NPC scripts and triggers: shapes, nodes, triggers, roles and limits |
 | [sync.md](sync.md) | How CHIM installs, updates and removes plugins, and what the player sees |
 | [author-kit.md](author-kit.md) | `new`, `link`, `pack`, tests and publishing |
 | [other-games.md](other-games.md) | What is game-neutral, and what a new game would need |
