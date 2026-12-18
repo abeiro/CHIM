@@ -2,7 +2,9 @@
 
 Plugin API 1.0, game API level 1. These docs are private for now.
 
-A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two halves:
+A CHIM 4 plugin is a normal game mod that adds behaviour to CHIM. CHIM serves Skyrim today, so a
+plugin is a Skyrim mod; the core of the API is shaped for other games later ([other-games.md](other-games.md)).
+It has two halves:
 
 - **Server half (required):** a folder in `Data/CHIM/Plugins/<id>/` with `plugin.json` plus PHP
   and/or content files under `assets/`. A content-only plugin needs no PHP. When Skyrim connects, CHIM
@@ -17,16 +19,25 @@ A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two h
 
 ## Read these
 
+Core (any game):
+
 | Doc | What it covers |
 |---|---|
 | This page | What a plugin is, the version numbers and a quick start |
-| [layout.md](layout.md) | The mod's folders and every field of `plugin.json` ([plugin.schema.json](plugin.schema.json)) |
+| [layout.md](layout.md) | The plugin folder and every field of `plugin.json` ([plugin.schema.json](plugin.schema.json)), including content and automations |
 | [server-api.md](server-api.md) | The PHP API: one way per job, hooks and services |
+| [sync.md](sync.md) | How CHIM installs, updates and removes plugins, and what the player sees |
+| [author-kit.md](author-kit.md) | `new`, `link`, `pack`, tests and publishing |
+| [other-games.md](other-games.md) | What is game-neutral, and what a new game would need |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each plugin API version |
+
+Skyrim:
+
+| Doc | What it covers |
+|---|---|
+| [skyrim.md](skyrim.md) | The Skyrim mod: ESP, Papyrus, SKSE, requirements and player confirmation |
 | [game-api.md](game-api.md) | `CHIM_API` for Papyrus and C++, mod events and the Interact chooser |
 | [actions.md](actions.md) | NPC actions from `content.actions`, run by your own Papyrus script, without PHP |
-| [sync.md](sync.md) | How CHIM installs, updates and removes plugins, and what the player sees |
-| [author-kit.md](author-kit.md) | `new`, `link`, `pack`, `build.ps1`, tests and publishing |
-| [CHANGELOG.md](CHANGELOG.md) | What changed in each plugin API version |
 
 A finished example is [examples/shrine-blessings](examples/shrine-blessings/README.md): both halves,
 a prompt section, an event, a turn the game asks for, an action run in game and a page.
@@ -39,6 +50,7 @@ a prompt section, an event, a turn the game asks for, an action run in game and 
 | Lore, NPC biographies or world rules | `content.lore`, `content.bios`, `content.world_rules` | [layout.md](layout.md#content) |
 | Prompt text | `content.prompt_fragments` | [layout.md](layout.md#prompt-fragments) |
 | NPC actions | `content.actions` plus your Papyrus script | [actions.md](actions.md) |
+| A game half in Skyrim (Papyrus, SKSE, ESP) | `CHIM_API` | [skyrim.md](skyrim.md), [game-api.md](game-api.md) |
 | A model's answer for your game script | `content.asks` plus `CHIM_API.Ask` | [layout.md](layout.md#content), [game-api.md](game-api.md#plugin-routes-and-asks) |
 | Private narrators | `content.narrators` | [layout.md](layout.md#content) |
 | Automations (NPC scripts and the triggers that start them) | `content.scripts`, `content.triggers` | [layout.md](layout.md#content) |
@@ -132,6 +144,7 @@ wsl -d DwemerAI4Skyrim3
 | Word | Meaning |
 |---|---|
 | CHIM | The Skyrim mod: `chim.dll`, its ESP, scripts and in-game windows. |
+| Game client | The mod in the game that talks to chim. CHIM 4's `chim.dll` is `chim4`. |
 | `chim.dll` | CHIM's SKSE plugin. It hosts `CHIM_API` and talks to the server. |
 | chim | The CHIM server, where server halves run. |
 | rid | An actor's in-game reference id. The server API uses chim character ids instead. |
