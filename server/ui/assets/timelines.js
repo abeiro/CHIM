@@ -31,10 +31,10 @@
     };
     const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     const validBranch = item => isObject(item) && typeof item.branch_id === 'string' && typeof item.playthrough_id === 'string'
-        && ['pending', 'kept', 'discarded'].includes(item.status) && Number.isFinite(item.days)
+        && ['pending', 'kept', 'discarded', 'restored'].includes(item.status) && Number.isFinite(item.days)
         && Number.isInteger(item.events) && Number.isInteger(item.memories) && Number.isInteger(item.rows);
     const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
-    const STATUS = {pending: 'Not answered', kept: 'Kept', discarded: 'Deleted'};
+    const STATUS = {pending: 'Not answered', kept: 'Kept', discarded: 'Deleted', restored: 'Back in play'};
 
     let busy = false;
 
@@ -58,6 +58,7 @@
             const code = isObject(value) && typeof value.error === 'string' ? value.error : '';
             if (reply.status === 403) throw new Error('This server manages timelines only from a browser on its own machine.');
             if (code === 'discarded') throw new Error('That timeline was already deleted, so it cannot be kept.');
+            if (code === 'restored') throw new Error('You loaded a save from that timeline, so it is in play again.');
             if (code === 'not_found') throw new Error('That timeline no longer exists.');
             throw new Error('The server answered HTTP ' + reply.status + '.');
         }
@@ -89,7 +90,7 @@
                 keep.addEventListener('click', () => decide(branch, 'keep'));
                 actions.append(keep);
             }
-            if (branch.status !== 'discarded') {
+            if (branch.status === 'pending' || branch.status === 'kept') {
                 const remove = el('button', {type: 'button', className: 'btn-base pt-copy-danger-quiet', text: 'Delete…'});
                 remove.addEventListener('click', () => decide(branch, 'delete'));
                 actions.append(remove);

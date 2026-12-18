@@ -17,7 +17,8 @@
  *   200  {outcome: "accepted", changed, branch}
  *   400  malformed request
  *   404  not_found: no such branch for that playthrough
- *   409  discarded: the branch was already deleted, so it cannot be kept
+ *   409  discarded: the branch was already deleted, so it cannot be kept;
+ *        restored: a later load put the branch back in play
  *   503  server failure
  */
 declare(strict_types=1);

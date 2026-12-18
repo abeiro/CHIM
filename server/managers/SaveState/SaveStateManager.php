@@ -23,7 +23,9 @@
  * A rollback of at least "timeline.rollback_prompt_days" in-game days is
  * still applied at once, but what it removes is archived as a pending
  * timeline branch; the answer carries it under "rollback" so the player can
- * keep or delete it. Nothing waits for that answer.
+ * keep or delete it. Nothing waits for that answer. Loading a save that a
+ * kept or unanswered branch holds later puts that branch back first; the
+ * answer then names it under "timeline_returned".
  */
 declare(strict_types=1);
 
@@ -224,6 +226,13 @@ final class SaveStateManager
         if (($result['branch'] ?? null) !== null) {
             $answer['rollback'] = self::rollbackField($result['branch']);
         }
+        if (($result['returned'] ?? null) !== null) {
+            $answer['timeline_returned'] = [
+                'branch_id' => $result['returned']['branch_id'],
+                'events' => $result['returned']['events'],
+                'memories' => $result['returned']['memories'],
+            ];
+        }
 
         return $answer;
     }
@@ -259,6 +268,18 @@ final class SaveStateManager
             Logger::log(Logger::INFO, self::LOG_CLASSIFIER, sprintf(
                 'Playthrough %s is now active; the previous playthrough\'s NPC history was kept and this playthrough\'s runtime was applied.',
                 $signal->playthroughId
+            ));
+        }
+
+        if (($result['returned'] ?? null) !== null) {
+            Logger::log(Logger::INFO, self::LOG_CLASSIFIER, sprintf(
+                'Load at gamets %d of %s returned to timeline branch %s: %d event(s), %d memory(ies), %d row(s) put back.',
+                $signal->gamets,
+                $signal->playthroughId,
+                $result['returned']['branch_id'],
+                $result['returned']['events'],
+                $result['returned']['memories'],
+                $result['returned']['rows']
             ));
         }
 

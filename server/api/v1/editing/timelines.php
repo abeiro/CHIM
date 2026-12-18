@@ -9,7 +9,7 @@
  *        Newest first, at most 100.
  * - POST /edit/timelines/{branch_id}/keep    {} → {"outcome":"accepted","changed","branch"}
  * - POST /edit/timelines/{branch_id}/delete  {} → the same; the branch's archived rows are purged.
- *        404 not_found, 409 discarded (a deleted branch cannot be kept).
+ *        404 not_found, 409 discarded (a deleted branch cannot be kept) or restored (a load put it back in play).
  *
  * Only the archive changes; the live timeline is always the loaded save's.
  * Checks run before any database work: LocalAccess and SameOriginRequest with
