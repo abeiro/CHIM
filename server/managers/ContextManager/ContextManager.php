@@ -113,6 +113,8 @@ final class ContextManager
         'time.skip' => ConfigManager::CONTEXT_INCLUDE_TIME_SKIP,
         // Private: stored with the NPC as its only character and no party, so only that NPC's history matches it.
         'bgl.thought' => ConfigManager::CONTEXT_INCLUDE_BGL_THOUGHT,
+        'bgl.travel' => ConfigManager::CONTEXT_INCLUDE_BGL_TRAVEL,
+        'bgl.diary' => ConfigManager::CONTEXT_INCLUDE_BGL_DIARY,
         // Stored with the NPCs who talked as its characters and no party, so only their histories match it.
         'bgl.conversation' => ConfigManager::CONTEXT_INCLUDE_BGL_CONVERSATION,
         // Named recipients only. The editor stores an empty party, so a follower who was not named does not see it.
@@ -126,7 +128,8 @@ final class ContextManager
     public const EVERYONE_EVENT_TYPES = ['time.skip'];
 
     // Events that belong to one NPC's mind, or to the player alone, never to a scene without a target NPC.
-    public const PRIVATE_EVENT_TYPES = [ContextEventType::MemoryRecall, ContextEventType::BglThought, ContextEventType::QuestJournal, ContextEventType::EditorEvent];
+    public const PRIVATE_EVENT_TYPES = [ContextEventType::MemoryRecall, ContextEventType::BglThought, ContextEventType::BglTravel, ContextEventType::BglDiary,
+        ContextEventType::QuestJournal, ContextEventType::EditorEvent];
 
     /** @var array<string, ContextEventNormalizer> Normalizers by event type value. */
     private array $normalizers = [];

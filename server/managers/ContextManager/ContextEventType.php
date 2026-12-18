@@ -17,6 +17,9 @@
  * bgl.thought has no normalizer either: only the bgl-life worker records it,
  * it is in its own NPC's history only, and it is never summarized into
  * memories (the diary is).
+ * bgl.travel (a trip Background Life sent an NPC on: setting out, arriving,
+ * giving up) and bgl.diary (the diary entry of a run) follow the same rules as
+ * bgl.thought: recorded by Background Life, in their own NPC's history only.
  * bgl.conversation has no normalizer either: only Background Life records it,
  * a conversation it simulated between two NPCs while the player was away. It is
  * in the history of the NPCs who took part (characters_present, never the party)
@@ -56,6 +59,10 @@ enum ContextEventType: string
     case MemoryRecall = 'memory.recall';
     // An inner thought Background Life gave an NPC while the player was away; private to that NPC, the server writes it.
     case BglThought = 'bgl.thought';
+    // An NPC set out on, finished or gave up a trip Background Life sent it on; private to that NPC, the server writes it.
+    case BglTravel = 'bgl.travel';
+    // The diary entry of a Background Life run; private to its author, the server writes it.
+    case BglDiary = 'bgl.diary';
     // A conversation Background Life simulated between two NPCs while the player was away; only they have it, the server writes it.
     case BglConversation = 'bgl.conversation';
     // The game showed the player a quest objective; the followers with the player may learn its wording.
@@ -66,7 +73,7 @@ enum ContextEventType: string
     case EditorEvent = 'editor.event';
 
     // These events must never contribute to a stored scene summary.
-    public const NEVER_SUMMARIZED = [self::MemoryRecall, self::BglThought, self::QuestJournal, self::EditorEvent];
+    public const NEVER_SUMMARIZED = [self::MemoryRecall, self::BglThought, self::BglTravel, self::BglDiary, self::QuestJournal, self::EditorEvent];
 
     // Quest text from the player's journal: only QuestObjectiveIngress records it. Only the objective reaches game.event.recorded.
     public const QUEST_EVENTS = [self::QuestObjectiveDisplayed, self::QuestJournal];

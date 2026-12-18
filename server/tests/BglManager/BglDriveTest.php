@@ -27,6 +27,8 @@ use Chim\Managers\BglManager\BglGameState;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\BglManager\BglPositionResolver;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameTimeoutException;
 use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
@@ -218,6 +220,34 @@ final class BglDriveTest extends TestCase
             'run_id' => null, 'location_id' => null, 'text' => 'Still here.']);
 
         self::assertSame($gamets, (int) $this->database->connection->fetchOne('SELECT gamets FROM core_npc_diary'));
+    }
+
+    /**
+     * The trip and the diary of the run are in the traveller's own history, once each, and in nobody else's.
+     */
+    public function testTheTravellerRemembersTheTrip(): void
+    {
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($this->npcs['Lydia'], 9 * self::HOUR, self::DRAGONSREACH);
+        $this->lifeWorker(FakeTextCompletion::always('{"thought": "Time to go.", "diary": "I leave for Riverwood today.", '
+            . '"action": {"name": "travel", "place": "Riverwood", "reason": "to trade."}}'))->run(new WorkerLimits(5, 60));
+        $this->recordGameTime(11 * self::HOUR);
+        $this->addPosition($this->npcs['Lydia'], 11 * self::HOUR, self::RIVERWOOD);
+        foreach ([1, 2] as $pass) {
+            (new BglTrackWorker(BglManager::createDefault(), $this->game(...)))->run(new WorkerLimits(1, 60));
+        }
+        $history = static fn (int $npc): array => array_values(array_filter(array_map(
+            static fn (array $line): ?string => in_array($line['event_type'], ['bgl.travel', 'bgl.diary'], true) ? $line['text'] : null,
+            ContextManager::createDefault()->recentHistory(new DialogueContextRequest(self::PLAYTHROUGH, 12 * self::HOUR, PHP_INT_MAX, npcCharacterId: $npc))
+        )));
+
+        self::assertSame([
+            'Lydia wrote in their diary: "I leave for Riverwood today."',
+            'Lydia set out for Riverwood from Dragonsreach (reason: to trade).',
+            'Lydia arrived at Riverwood after travelling from Dragonsreach.',
+        ], $history($this->npcs['Lydia']));
+        self::assertSame([], $history($this->npcs['Farengar']));
     }
 
     /** Automatic movement must use the guarded mode and release only automatic slots when disabled. */

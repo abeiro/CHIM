@@ -362,7 +362,7 @@ final class ConfigManager
     /** The built-in types a dialogue history admits that may be excluded; dialogue itself is protected. */
     public const HISTORY_EXCLUDABLE_EVENT_TYPES = [
         'ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'book.read', 'time.skip', 'bgl.thought',
-        'bgl.conversation', 'editor.event',
+        'bgl.travel', 'bgl.diary', 'bgl.conversation', 'editor.event',
     ];
     // A plugin's type is plugin.<plugin id>.<event name>, with ManifestReader's id (at most 64 characters) and
     // event-name grammar. One ASCII expression serves PHP and the JSON Schema: the lookahead bounds the id alone,
@@ -467,6 +467,8 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_LOCATION = 'context.include.location';
     public const CONTEXT_INCLUDE_TIME_SKIP = 'context.include.time_skip';
     public const CONTEXT_INCLUDE_BGL_THOUGHT = 'context.include.bgl_thought';
+    public const CONTEXT_INCLUDE_BGL_TRAVEL = 'context.include.bgl_travel';
+    public const CONTEXT_INCLUDE_BGL_DIARY = 'context.include.bgl_diary';
     public const CONTEXT_INCLUDE_BGL_CONVERSATION = 'context.include.bgl_conversation';
     public const CONTEXT_INCLUDE_EDITOR_EVENT = 'context.include.editor_event';
     // Quest text from the player's journal, for the followers who were with the player and nobody else.
@@ -1989,6 +1991,14 @@ final class ConfigManager
         self::CONTEXT_INCLUDE_BGL_THOUGHT => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Puts the inner thoughts Background Life gave an NPC while the player was away (bgl.thought) in that NPC\'s own context.',
+        ],
+        self::CONTEXT_INCLUDE_BGL_TRAVEL => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Puts the trips Background Life sent an NPC on (bgl.travel: setting out, arriving) in that NPC's own context.",
+        ],
+        self::CONTEXT_INCLUDE_BGL_DIARY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Puts the diary entries an NPC wrote in Background Life (bgl.diary) in that NPC's own context.",
         ],
         self::CONTEXT_INCLUDE_BGL_CONVERSATION => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,

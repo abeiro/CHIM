@@ -161,6 +161,28 @@ final class EventTypeRegistry
             'required' => ['text', 'thought', 'run_id'],
             'roles' => ['actor'],
         ],
+        'bgl.travel' => [
+            'description' => 'An NPC set out on, finished or gave up a trip Background Life sent it on. Only Background Life writes it, '
+                . 'and only that NPC ever sees it.',
+            'recorded_by' => EventTypeDefinition::RECORDED_BY_SERVER,
+            'fields' => [
+                'text' => ['type' => 'string', 'description' => 'The line the prompt shows.'],
+                'phase' => ['type' => 'string', 'description' => 'departed, arrived, home, stuck or not_started.'],
+                'history_id' => ['type' => 'integer', 'description' => 'The core_bgl_history row of the trip.'],
+            ],
+            'required' => ['text', 'phase', 'history_id'],
+            'roles' => ['actor'],
+        ],
+        'bgl.diary' => [
+            'description' => 'The diary entry of a Background Life run. Only the bgl-life worker writes it, and only its author ever sees it.',
+            'recorded_by' => EventTypeDefinition::RECORDED_BY_SERVER,
+            'fields' => [
+                'text' => ['type' => 'string', 'description' => 'The line the prompt shows.'],
+                'run_id' => ['type' => 'integer', 'description' => 'The Background Life run that wrote it.'],
+            ],
+            'required' => ['text', 'run_id'],
+            'roles' => ['actor'],
+        ],
         'bgl.conversation' => [
             'description' => 'A conversation Background Life simulated between an NPC and someone near it, or a merchant it traded with, '
                 . 'while the player was away. Only the bgl-life worker writes it, and only the NPCs who talked have it.',

@@ -65,6 +65,7 @@ namespace Chim\Managers\BglManager;
 use Chim\Core\Entities\System\BglHistory;
 use Chim\Core\Entities\System\BglMerchant;
 use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\BglTask;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Dao\NpcScheduleDAO;
@@ -76,6 +77,7 @@ use Chim\Core\Entities\System\NpcActor;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
@@ -83,6 +85,8 @@ use Chim\Managers\LocationManager\LocationTags;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
 
 final class BglDrive
 {
@@ -948,18 +952,18 @@ final class BglDrive
             } else {
                 unset($args['assignment']);
             }
-            $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): bool => BglHistory::finishCurrentDrive(
+            $published = Playthrough::withCurrentWorkerCapture($capture, fn (): bool => BglHistory::finishCurrentDrive(
                 (int) $row['id'], (string) $row['playthrough_id'], (int) $row['character_id'], $status, $failure, $args,
                 BglHistory::PROPOSED, $offer['replaces'] ?? null
-            ));
+            ) && $this->recordDeparture(['status' => $status, 'args' => $args] + $row));
             if (($published['result'] ?? false) !== true) {
                 return $row;
             }
 
             return ['status' => $status, 'rejection_reason' => $failure, 'args' => $args] + $row;
         }
-        $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): bool => BglHistory::finish((int) $row['id'], $status, $failure, $args,
-            BglHistory::PROPOSED));
+        $published = Playthrough::withCurrentWorkerCapture($capture, fn (): bool => BglHistory::finish((int) $row['id'], $status, $failure, $args,
+            BglHistory::PROPOSED) && $this->recordDeparture(['status' => $status, 'args' => $args] + $row));
         if (($published['result'] ?? false) !== true) {
             return $row;
         }
@@ -1090,7 +1094,12 @@ final class BglDrive
 
             return;
         }
+        $capture = Playthrough::captureWorkerControl();
         $row = $this->propose($playthroughId, $characterId, $now, ['name' => self::STAY, 'reason' => 'arrived'], $target, []);
+        // The stay is now the NPC's state, so this trip arrives once, whatever the game says to the stay.
+        if ($row['status'] === BglHistory::PROPOSED) {
+            Playthrough::withCurrentWorkerCapture($capture, fn () => $this->recordTravel($playthroughId, $characterId, $state, 'arrived'));
+        }
         // A trip to find someone keeps whom it came for, so the stay there still deals with that person (a merchant's shop).
         // execute() stores the row's args with its outcome.
         if ($row['status'] === BglHistory::PROPOSED && !empty($state['args']['find'])) {
@@ -1307,6 +1316,61 @@ final class BglDrive
         $package = is_array($position['package'] ?? null) ? $position['package'] : [];
 
         return strtolower((string) ($package['plugin'] ?? '')) === self::PLUGIN;
+    }
+
+    /**
+     * Records the start of a trip the game took, unless it only sends the same trip again; always true.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function recordDeparture(array $row): bool
+    {
+        if ($row['action'] === self::TRAVEL && $row['status'] === BglHistory::EXECUTED && empty($row['args']['repeat'])) {
+            $this->recordTravel((string) $row['playthrough_id'], (int) $row['character_id'], $row, 'departed');
+        }
+
+        return true;
+    }
+
+    /**
+     * Records one step of a trip as a private bgl.travel event, so the NPC knows where it has been when it next talks.
+     *
+     * Call it inside the same save/load guard as the history row it belongs to.
+     *
+     * @param array<string, mixed> $trip The travel row.
+     * @param string $phase departed, arrived, home, stuck or not_started.
+     */
+    private function recordTravel(string $playthroughId, int $characterId, array $trip, string $phase): void
+    {
+        $name = Npc::findByCharacterId($characterId)?->getCanonicalName();
+        $moment = BglRun::findNewestMoment($playthroughId);
+        if ($name === null || $moment === null) {
+            return;
+        }
+        $from = $trip['args']['from_location_id'] ?? $trip['args']['route_from_location_id'] ?? null;
+        $origin = $from === null || !empty($this->locations()[(int) $from]['hidden']) ? null : $this->placeName((int) $from);
+        $departed = $phase === 'departed';
+        $text = rtrim(self::describe($departed ? $trip : ['action' => self::RELEASE, 'reason' => $phase] + $trip, $name), '.');
+        if ($origin !== null && in_array($phase, ['departed', 'arrived', 'home'], true)) {
+            $text .= $departed ? " from {$origin}" : " after travelling from {$origin}";
+        }
+        $reason = $departed && is_string($trip['reason'] ?? null) ? rtrim(trim($trip['reason']), '.') : '';
+        $there = in_array($phase, ['arrived', 'home'], true);
+        ContextEvent::record(
+            $playthroughId,
+            ContextEventType::BglTravel->value,
+            $moment['gamets'],
+            $moment['gametm'],
+            null,
+            [['character_id' => $characterId, 'role' => 'actor']],
+            $there ? (int) $trip['args']['location_id'] : ($departed && $from !== null ? (int) $from : null),
+            [],
+            ['text' => $text . ($reason === '' ? '.' : " (reason: {$reason})."), 'phase' => $phase, 'history_id' => (int) $trip['id']],
+            ['source' => 'bgl-drive'],
+            null,
+            null,
+            new DateTimeImmutable('now', new DateTimeZone('UTC'))
+        );
     }
 
     /**
@@ -1639,6 +1703,9 @@ final class BglDrive
         Playthrough::withCurrentWorkerCapture($capture, function () use ($playthroughId, $characterId, $now, $reason, $args, $checkRow, $state): ?int {
             if ($checkRow && ($this->state($playthroughId, $characterId)['id'] ?? null) !== $state['id']) {
                 return null;
+            }
+            if ($state !== null && $state['action'] === self::TRAVEL && in_array($reason, ['arrived', 'home', 'stuck', 'not_started'], true)) {
+                $this->recordTravel($playthroughId, $characterId, $state, $reason);
             }
 
             return BglHistory::insert([

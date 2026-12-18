@@ -1063,6 +1063,10 @@ final class BglLifeWorker implements WorkerInterface
             if (!is_string($line['text'] ?? null) || trim($line['text']) === '') {
                 continue;
             }
+            // The run's prompt has the diary and the last moves in sections of their own.
+            if (in_array($line['event_type'], [ContextEventType::BglDiary->value, ContextEventType::BglTravel->value], true)) {
+                continue;
+            }
             $clock = WorldManager::clock((int) $line['gamets']);
             $said = in_array($line['event_type'], ['dialogue', 'ambient_dialogue', 'menu_dialogue'], true)
                 ? ($line['speaker'] ?? 'Someone') . ($line['listener'] !== null ? " (to {$line['listener']})" : '') . ': ' . trim($line['text'])
@@ -1649,6 +1653,21 @@ final class BglLifeWorker implements WorkerInterface
                 'location_id' => $input['location_id'],
                 'text' => $result['diary'],
             ]);
+            ContextEvent::record(
+                $run['playthrough_id'],
+                ContextEventType::BglDiary->value,
+                $run['gamets'],
+                $input['gametm'],
+                null,
+                [['character_id' => $run['character_id'], 'role' => 'actor']],
+                $input['location_id'],
+                [],
+                ['text' => "{$input['name']} wrote in their diary: \"{$result['diary']}\"", 'run_id' => $runId],
+                ['source' => self::NAME],
+                null,
+                null,
+                new DateTimeImmutable('now', new DateTimeZone('UTC'))
+            );
         }
         $letterId = null;
         if ($result['letter'] !== null) {

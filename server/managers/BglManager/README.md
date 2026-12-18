@@ -392,7 +392,7 @@ What a run stores:
 | Table or place | What |
 | --- | --- |
 | `core_bgl_run` | One row per run: slot, mode, trigger (`schedule` or `manual`), status (`done` or `invalid`), the thought or the error. |
-| `core_context_event` | The thought as `bgl.thought`, with the NPC as its only character (`actor`) and no party, so only that NPC's history has it. Payload: `text` ("Lydia thought, alone at Whiterun: ..."), `thought`, `run_id`. |
+| `core_context_event` | The thought as `bgl.thought`, with the NPC as its only character (`actor`) and no party, so only that NPC's history has it. Payload: `text` ("Lydia thought, alone at Whiterun: ..."), `thought`, `run_id`. The diary entry is also there as `bgl.diary`, and `BglDrive` adds a `bgl.travel` line when a trip starts, arrives or is given up; both are just as private. |
 | `core_npc_diary` | The diary entry, as a row of source `background_life`, with the NPC's location. The table also holds the NPC's other diary entries (see `managers/Diary/README.md`). |
 | `core_bgl_letter` | The letter; `recipient_character_id` null is the player (an author of null will be the player too). `delivery` stays `stored`. Courier handoff is a row in `core_bgl_letter_courier_receipt`, not a change to this row. |
 
