@@ -101,6 +101,9 @@ namespace chim {
         // Set only for an NPC plan's walk order (queuePlanFollow with argWalk, queuePlanFollowActor): the plan
         // ends it (endPlanOrder), a refusal is not told to the player, and a save does not keep it.
         bool planOwned = false;
+        // Set only for come_closer's Follow (queueApproach): an active follower also gets the CHIM Follow package,
+        // since its own package may keep it where it is. ComeCloser ends it with Wait; a save does not keep it.
+        bool approach = false;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -287,6 +290,14 @@ namespace chim {
         // Returns false, with nothing queued, when the actor does not qualify; the reason is logged.
         bool queuePlayerOrder(RE::Actor& argActor, CompanionOrderCommand::Verb argVerb, const LoadSession& argSession);
 
+        // Game thread, from come_closer: queues the CHIM Follow order that brings argActor to the player, with the
+        // checks of queuePlayerOrder. An active follower gets it too, in place of its own follow package.
+        bool queueApproach(RE::Actor& argActor, const LoadSession& argSession);
+
+        // Game thread: true while argActor's order, waiting, changing or applied, is that approach. False once the
+        // player gave it another order or the approach ended.
+        bool isApproaching(RE::Actor& argActor);
+
         // Game thread, from an NPC plan: queues Follow for an NPC up to PLAN_FOLLOW_DISTANCE from the player instead of
         // talking distance. Without argWalk (the follow_player step) it is the player's own order, like queuePlayerOrder:
         // a refusal is told to the player once and a save keeps it. With argWalk (an approach or give walk, a stand-up)
@@ -402,6 +413,8 @@ namespace chim {
             RE::FormID bedFormId = 0;
             // Given by an NPC plan walk (CompanionOrderCommand::planOwned); write() leaves it out of the save.
             bool planOwned = false;
+            // Given by come_closer (CompanionOrderCommand::approach); write() leaves it out of the save.
+            bool approach = false;
         };
 
         // One order as the co-save holds it. FormIDs are load-order IDs; the point is alias 1's reference.
@@ -471,6 +484,8 @@ namespace chim {
             bool followerHeld = false;
             RE::ObjectRefHandle heldActor;
             RE::FormID heldFormId = 0;
+            // The last reason supervise() logged for a cleanup that is not finished; a string literal.
+            const char* cleanupHold = "";
 
             // True while the slot holds, changes or cleans up an order, or cannot be used.
             bool busy() const { return active || transition || cleanup || blocked; }
@@ -491,6 +506,9 @@ namespace chim {
 
         // True when a slot other than argExcept has argActor in its alias or running its package.
         bool heldElsewhere(RE::Actor& argActor, const Slot* argExcept) const;
+
+        // Logs what every slot is doing, for a line that found none free.
+        void logBusySlots() const;
 
         // Applies one taken order after checking it is still current and the NPC may take it now.
         void apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer);

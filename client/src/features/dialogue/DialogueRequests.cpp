@@ -2415,13 +2415,13 @@ namespace chim {
                         continue;
                     }
                 }
-                const auto limit = ConversationRegistry::enabled() ? static_cast<std::size_t>(ServerHandshake::get().conversations().orders) : OrderQuest::SLOTS;
+                const auto limit = ConversationRegistry::enabled() ? static_cast<std::size_t>(ServerHandshake::get().conversations().orders) : OrderQuest::GROUP_LIMIT;
                 // With group orders limited to one, still send two names for scope detection. Overflow
                 // disables the entire actionable roster, so a collective order asks for clarification.
                 if (members.size() >= limit) {
                     overflow = true;
                 }
-                if (members.size() >= std::clamp<std::size_t>(limit, 2, OrderQuest::SLOTS) || !std::ranges::any_of(present, [&](const auto& row) {
+                if (members.size() >= std::clamp<std::size_t>(limit, 2, OrderQuest::GROUP_LIMIT) || !std::ranges::any_of(present, [&](const auto& row) {
                         return row.contains("rid") && row.at("rid") == member.rid;
                     })) {
                     overflow = true;

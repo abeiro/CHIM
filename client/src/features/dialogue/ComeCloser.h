@@ -1,6 +1,6 @@
 // Come closer: a direct line may offer come_closer for the managed listener when that actor is loaded,
 // awake and out of combat. The dialogue.action walks that NPC toward the player with the same bounded
-// KeepOffsetFromActor Inspect uses. The slot is actor-scoped and shared; this action does not clear
+// KeepOffsetFromActor Inspect uses, or, when an order slot takes it, with the CHIM Follow order. The slot is actor-scoped and shared; this action does not clear
 // an offset Inspect still owns, and it does not add, remove or evaluate a package itself. Arrival is
 // reported only after a fresh distance read. Nothing is saved.
 // Move to (move_to) is the same walk toward one other nearby actor the line froze (move_to_targets): the
@@ -40,9 +40,9 @@ namespace chim {
         // Farther than this the NPC walks. CHIM_Helpers.ComeCloser uses the same number. Once the NPC
         // is close (arrived), it gets a CHIM Wait order where it stands.
         static constexpr float WALK_DISTANCE = 250.0f;
-        // A seated NPC on the Follow route gets the Wait order once it stands this close.
+        // An NPC on the Follow route gets the Wait order once it stands this close.
         static constexpr float WAIT_DISTANCE = 220.0f;
-        // The longest a seated NPC follows before it is told to wait wherever it is.
+        // The longest an NPC follows before it is told to wait wherever it is.
         static constexpr auto FOLLOW_LIMIT = std::chrono::seconds(30);
 
         // The one ComeCloser of the plugin.
@@ -95,8 +95,8 @@ namespace chim {
         // Game thread. Checks the exact walk after a Papyrus wait and before it issues movement.
         bool isCurrent(RE::Actor* actor, const std::string& token);
 
-        // Game thread, every player update: a seated NPC that was given the CHIM Follow order to get up
-        // and come is switched to the Wait order once it stands within WAIT_DISTANCE, or after
+        // Game thread, every player update: an NPC that was given the CHIM Follow order to come
+        // is switched to the Wait order once it stands within WAIT_DISTANCE, or after
         // FOLLOW_LIMIT. Returns at once when no NPC is on that route.
         void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
@@ -196,7 +196,8 @@ namespace chim {
         std::optional<MoveOffer> capturedMoveOffer;
         std::unordered_map<RE::FormID, Walk> walks;
 
-        // A seated NPC given the Follow order. A new line does not end it: the NPC still has to stop.
+        // An NPC given the Follow order. A new line does not end it: the NPC still has to stop. Another
+        // order given to that NPC does.
         struct FollowRoute {
             Walk walk;
             std::chrono::steady_clock::time_point deadline;

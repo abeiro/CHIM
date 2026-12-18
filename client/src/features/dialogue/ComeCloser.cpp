@@ -551,16 +551,20 @@ namespace chim {
         }
         const bool willWalk = gap > WALK_DISTANCE;
         // A seated NPC does not get up for KeepOffsetFromActor (it slides out of the furniture) or for
-        // PathToReference (the call never returned in game). The CHIM Follow order changes its package,
-        // so it stands up with the animation and walks over; onPlayerUpdate switches it to Wait.
+        // PathToReference (the call never returned in game), and a standing one can stay on its own
+        // package through both. The CHIM Follow order changes its package, so it stands up if needed
+        // and walks over; onPlayerUpdate switches it to Wait.
         // The Follow order goes to the player, so a move_to walk never takes this route.
-        const bool sitting = !moving && willWalk && seated(*npc);
-        const bool followQueued = sitting && CompanionOrders::get().queuePlayerOrder(*npc, CompanionOrderCommand::Verb::FOLLOW, argPending.session);
-        if (sitting && !followQueued) {
+        const bool approach = !moving && willWalk;
+        const bool sitting = approach && seated(*npc);
+        const bool followQueued = approach && CompanionOrders::get().queueApproach(*npc, argPending.session);
+        if (approach && !followQueued) {
             // The order slots refused this NPC (see companion_order_not_queued). The Papyrus walk still tries.
             spdlog::info("come_closer_follow_refused message_id={} npc={:08X}", argPending.messageId, argPending.actorId);
         }
         if (followQueued) {
+            // A second request while the NPC is still on its way: one route reports, the newer one.
+            std::optional<Walk> earlier;
             {
                 std::lock_guard lock(mutex);
                 const auto found = walks.find(argPending.actorId);
@@ -569,9 +573,18 @@ namespace chim {
                 }
                 mine = std::move(found->second);
                 walks.erase(found);
+                const auto same = std::find_if(follows.begin(), follows.end(),
+                    [&argPending](const FollowRoute& argRoute) { return argRoute.walk.actorId == argPending.actorId; });
+                if (same != follows.end()) {
+                    earlier = std::move(same->walk);
+                    follows.erase(same);
+                }
                 follows.push_back(FollowRoute{std::move(mine), std::chrono::steady_clock::now() + FOLLOW_LIMIT});
             }
-            spdlog::info("come_closer_started message_id={} npc={:08X} walk=follow_order seated=true", argPending.messageId, argPending.actorId);
+            if (earlier) {
+                finish(std::move(*earlier), "replaced", false);
+            }
+            spdlog::info("come_closer_started message_id={} npc={:08X} walk=follow_order seated={}", argPending.messageId, argPending.actorId, sitting);
             return;
         }
         const auto granted = ActorApproach::grant(ActorApproach::Request{argPending.token, ActorApproach::Purpose::ComeCloser,
@@ -753,6 +766,10 @@ namespace chim {
                     reason = "load";
                 } else if (!npc || npc->IsDead() || npc->IsInCombat() || npc->GetHandle().native_handle() != entry->walk.nativeHandle) {
                     reason = "interrupted";
+                } else if (!CompanionOrders::get().isApproaching(*npc)) {
+                    // The player gave another order meanwhile, or this one was refused or ended. A Wait now
+                    // would undo that other order.
+                    reason = "replaced";
                 } else {
                     const float gap = ActorApproach::distance(npc, &argPlayer);
                     if (gap >= 0.0f && gap <= WAIT_DISTANCE && !seated(*npc)) {
