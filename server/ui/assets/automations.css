@@ -112,6 +112,28 @@
 .automations-page .auto-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .automations-page .auto-dialog-actions .btn-base { margin: 0 !important; }
 
+/* ⋯ menu items that are not destructive ("Change with assistant"), above the red one. */
+.automations-page .auto-menu-item { display: block; width: 100%; margin: 0 !important; padding: 6px 10px !important; border-radius: 4px; color: #e6e6e6 !important; font-size: 13px; text-align: left; }
+.automations-page .auto-menu-item:hover, .automations-page .auto-menu-item:focus-visible { background: #2e2e2e; }
+
+/* New automation: a When / Who / What form and the request it will send. */
+.automations-page .auto-dialog:has(.auto-new) { width: min(560px, 94vw); }
+.automations-page .auto-new .auto-dialog-body { display: grid; gap: 12px; }
+.automations-page .auto-new .auto-lead, .automations-page .auto-new h3, .automations-page .auto-new .auto-dialog-actions { margin: 0; }
+.automations-page .auto-new-when { display: grid; gap: 10px; margin: 0; padding: 10px 12px 12px; border: 1px solid #3a3a3a; border-radius: 6px; }
+.automations-page .auto-new-when legend { padding: 0 4px; color: #ddd; font-weight: 600; }
+.automations-page .auto-new-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.automations-page .auto-new-fields:empty { display: none; }
+.automations-page .auto-field { display: grid; gap: 4px; min-width: 0; margin: 0; color: #ccc; font-size: .9em; }
+.automations-page .auto-field :is(input, select, textarea) { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; font-size: 1rem; }
+.automations-page .auto-field textarea { resize: vertical; }
+.automations-page .auto-new-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
+.automations-page .auto-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: #ddd; }
+.automations-page .auto-check input { width: 18px; height: 18px; margin: 0; }
+.automations-page .auto-rest-input { display: inline-flex; align-items: center; gap: 6px; color: #aaa; }
+.automations-page .auto-rest-input input { width: 90px; }
+.automations-page .auto-new-preview { margin: 0; padding: 10px 12px; border-left: 3px solid var(--chim-accent, #f27c11); border-radius: 4px; background: #141414; color: #eee; font-style: italic; overflow-wrap: anywhere; }
+
 /* A step list: numbered sentences, blocks indented under a small label. */
 .automations-page .auto-steps { margin: 0; padding-left: 1.6em; }
 .automations-page .auto-steps li { margin: 4px 0; padding-left: 2px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -125,8 +147,6 @@
 
 /* Run now, Edit, Recent runs and the starter gallery: tools that need no chat. */
 .automations-page .auto-script-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.automations-page .auto-menu-item { display: block; width: 100%; margin: 0 !important; padding: 6px 10px !important; border-radius: 4px; color: #e6e6e6 !important; font-size: 13px; text-align: left; }
-.automations-page .auto-menu-item:hover, .automations-page .auto-menu-item:focus-visible { background: #2e2e2e; }
 .automations-page .auto-history { margin-top: 6px; font-size: .85em; }
 .automations-page .auto-history summary { color: #bbb; cursor: pointer; }
 .automations-page .auto-history summary:hover { color: #eee; }

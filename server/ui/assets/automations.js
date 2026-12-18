@@ -2,7 +2,8 @@
  * Automations (Configuration → Settings): what runs by itself in the active playthrough, through /api/v1/automations.
  * Triggers read as sentences, saved scripts as cards with their steps in words, and a live "Running now" strip that
  * refreshes only while the page is visible. Owner rules stay the server's: a plugin's trigger switches off but is not
- * removed, and only the assistant's own scripts can be deleted.
+ * removed, and only the assistant's own scripts can be deleted. Making and changing automations stays the assistant's
+ * job: "New automation" and "Change with assistant" only write the request into its chat.
  */
 ChimUi.page('automations', ctx => {
     'use strict';
@@ -203,7 +204,7 @@ ChimUi.page('automations', ctx => {
         <section class="auto-empty" data-empty hidden aria-labelledby="auto-empty-title">
             <h2 id="auto-empty-title">No automations yet</h2>
             <p>Automations let your game react on its own. Tell the assistant what should happen and when: it writes the steps and sets the trigger for you, and they show up here.</p>
-            <p class="auto-dim">Try one of these:</p>
+            <p class="auto-dim">Try one of these, or <button type="button" class="btn-linklike" data-auto-new>describe your own</button>.</p>
             <ul class="auto-examples">${EXAMPLES.map(text => `<li><p>“${escape(text)}”</p><button type="button" class="btn-base btn-secondary" data-ask="${escape(text)}">Ask the assistant</button></li>`).join('')}</ul>
         </section>
         <p class="error" data-error role="alert" hidden></p>`;
@@ -250,8 +251,11 @@ ChimUi.page('automations', ctx => {
             <button type="button" class="btn-base btn-secondary auto-stop" data-stop="${escape(item.id)}" data-kind="${escape(item.kind)}" title="Stop it now and let its NPCs go back to what they were doing">Stop</button></li>`;
     };
 
-    // A ⋯ button holding a card's one destructive action, so it never sits on the card as a stray red word.
+    // A ⋯ button holding a card's rarer actions (change, remove), so they never sit on the card as stray words.
     const moreMenu = (label, button) => `<details class="auto-more"><summary title="More" aria-label="More for ${escape(label)}">⋯</summary><div class="auto-menu">${button}</div></details>`;
+    // The ⋯ menu item that asks the assistant to change a trigger or script; for a plugin's, the player's own copy.
+    const changeButton = (kind, key, mine) => `<button type="button" class="btn-linklike auto-menu-item" data-change="${kind}" data-key="${escape(key)}"`
+        + ` title="${mine ? 'Write a change request into the assistant chat' : 'The plugin keeps its own; the assistant makes you a copy to change'}">${mine ? 'Change with assistant' : 'Change a copy with assistant'}</button>`;
 
     // ---- run now, quick edits, recent runs, starters (no assistant needed) ----------------------------------------
 
@@ -426,7 +430,7 @@ ChimUi.page('automations', ctx => {
             </div>
             <div class="auto-card-side">
                 <label class="chim-switch auto-switch" title="${on ? 'Switch off: it stops waiting, and you can switch it on again later' : 'Switch on: it starts waiting from now'}"><input type="checkbox" role="switch" data-toggle="${escape(item.trigger_id)}"${on ? ' checked' : ''} aria-label="${escape(plain(text))}"><span aria-hidden="true"></span><b>${on ? 'On' : 'Off'}</b></label>
-                ${mine ? moreMenu(plain(text), `<button type="button" class="btn-linklike auto-menu-item" data-edit="${escape(item.trigger_id)}">Edit</button><button type="button" class="btn-linklike auto-remove" data-remove="${escape(item.trigger_id)}" data-label="${escape(plain(text))}">Remove trigger</button>`) : ''}
+                ${moreMenu(plain(text), changeButton('trigger', item.trigger_id, mine) + (mine ? `<button type="button" class="btn-linklike auto-menu-item" data-edit="${escape(item.trigger_id)}">Edit</button><button type="button" class="btn-linklike auto-remove" data-remove="${escape(item.trigger_id)}" data-label="${escape(plain(text))}">Remove trigger</button>` : ''))}
             </div></li>`;
     };
 
@@ -442,7 +446,7 @@ ChimUi.page('automations', ctx => {
             </div>
             <div class="auto-card-side">
                 <div class="auto-script-buttons">${runButton(item)}<button type="button" class="btn-base btn-secondary" data-steps="${escape(item.name)}">View steps</button></div>
-                ${item.plugin === null ? moreMenu(item.name, `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete script</button>`) : ''}
+                ${moreMenu(item.name, changeButton('script', item.name, item.plugin === null) + (item.plugin === null ? `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete script</button>` : ''))}
             </div></li>`;
     };
 
@@ -608,7 +612,8 @@ ChimUi.page('automations', ctx => {
         let copied = false;
         try { await navigator.clipboard.writeText(text); copied = true; } catch { /* clipboard blocked: the chat box still gets the text */ }
         const widget = document.getElementById('chim-assistant');
-        const bubble = widget && !widget.hidden ? widget.querySelector('.da-bubble') : null;
+        // The chat button sits in the top bar's slot on most pages, outside the widget.
+        const bubble = widget && !widget.hidden ? document.querySelector('.da-bubble[aria-controls="chim-assistant-panel"]') : null;
         if (!bubble) {
             ctx.toast(copied ? 'Copied. Paste it into the assistant chat.' : `Ask the assistant: ${text}`, {duration: 6000});
             return;
@@ -624,6 +629,124 @@ ChimUi.page('automations', ctx => {
             ctx.toast(copied ? 'Copied. Paste it into the assistant chat.' : 'The assistant chat is open.', {duration: 4000});
         }
     };
+
+    // ---- making and changing with the assistant -------------------------------------------------------------------
+
+    const clock = value => { const [hour, minute] = String(value || '0:0').split(':').map(Number); return new Date(2000, 0, 1, hour || 0, minute || 0).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); };
+    const isMe = value => /^(me|my|mine|myself|you|player)$/i.test(String(value ?? '').trim());
+    // The trigger events of npc_trigger add (script-help.md, topic triggers) in plain words: the fields each asks for
+    // (key, label, hint, required, choices or a list of saved scripts) and the "when" part of the request sentence.
+    const KINDS = [
+        {label: 'I arrive at a place', fields: [{key: 'place', label: 'Place', hint: 'Such as The Bannered Mare or Whiterun', required: true}],
+            when: f => `when I arrive at ${f.place}`},
+        {label: 'It is a time of day', fields: [{key: 'time', label: 'Game time', type: 'time', value: '08:00', required: true}],
+            when: f => `every day at ${clock(f.time)} game time`},
+        {label: 'A fight starts', fields: [], when: () => 'when I get into a fight'},
+        {label: 'A fight ends', fields: [], when: () => 'when my fight ends'},
+        {label: 'An NPC sees me', fields: [{key: 'npc', label: 'NPC', hint: 'Such as Lydia', required: true}], when: f => `when ${f.npc} sees me`},
+        {label: 'I say certain words', fields: [{key: 'text', label: 'Words', hint: 'Such as good morning', required: true}],
+            when: f => `when I say something with "${f.text}" in it`},
+        {label: 'An NPC makes a new memory', fields: [{key: 'npc', label: 'NPC', hint: 'Empty for any NPC'}], when: f => `when ${f.npc || 'any NPC'} makes a new memory`},
+        {label: 'Someone writes in a diary', fields: [{key: 'npc', label: 'Whose diary', hint: 'An NPC, "me", or empty for anyone'}],
+            when: f => isMe(f.npc) ? 'when my diary gets an entry' : `when ${f.npc || 'anyone'} writes in a diary`},
+        {label: "An NPC's feelings change", fields: [{key: 'npc', label: 'NPC', hint: 'Empty for any NPC'},
+            {key: 'direction', label: 'Which way', choices: {'': 'Either way', up: 'They like someone more', down: 'They like someone less'}}],
+            when: f => `when ${f.npc ? `${f.npc}'s` : "an NPC's"} feelings toward someone ${f.direction === 'up' ? 'improve' : f.direction === 'down' ? 'worsen' : 'change'}`},
+        {label: 'Another script ends', fields: [{key: 'script', label: 'Script', hint: 'Empty for any script', scripts: true},
+            {key: 'status', label: 'How it ends', choices: {'': 'Any way', completed: 'It finishes', failed: 'It fails', cancelled: 'It is stopped'}}],
+            when: f => `when ${f.script ? `the script "${f.script}"` : 'another script'} ${ENDS[f.status] ?? 'ends'}`},
+        {label: 'A plugin reports an event', fields: [{key: 'type', label: 'Event', hint: 'Such as plugin.shrines.prayed', required: true}],
+            when: f => `when the plugin event ${f.type} happens`},
+    ];
+
+    // The request the form sends: one plain paragraph the assistant turns into a saved script and a trigger.
+    const requestText = (kind, f, who, what, once, rest) => [
+        `Make an automation that runs ${kind.when(f)}.`,
+        who ? `The NPC is ${who}.` : '',
+        `What should happen: ${what.replace(/[\s.]+$/, '')}.`,
+        once ? 'Run it only once.' : '',
+        rest > 0 ? `Rest at least ${rest} game minutes between runs.` : '',
+    ].filter(Boolean).join(' ');
+
+    // "New automation": a When / Who / What form with a live preview of the request, handed to the assistant chat.
+    const newAutomation = opener => {
+        const scripts = (data?.scripts ?? []).map(item => `<option value="${escape(item.name)}">`).join('');
+        const {dialog, close} = openDialog(`<form class="auto-new">
+            <div class="auto-dialog-head"><h2 id="auto-new-title">New automation</h2></div>
+            <div class="auto-dialog-body">
+                <p class="auto-lead">Say what should happen and when. The assistant writes the steps and sets it up. Check its reply in the chat.</p>
+                <fieldset class="auto-new-when"><legend>When…</legend>
+                    <label class="auto-field"><span>What starts it</span><select data-new-kind>${KINDS.map((kind, index) => `<option value="${index}">${escape(kind.label)}</option>`).join('')}</select></label>
+                    <div class="auto-new-fields" data-new-fields></div>
+                </fieldset>
+                <label class="auto-field"><span>Who <span class="auto-dim">(optional)</span></span><input type="text" data-new-who autocomplete="off" maxlength="80" placeholder="An NPC's name, such as Hulda"></label>
+                <label class="auto-field"><span>What should happen</span><textarea data-new-what rows="3" required maxlength="600" placeholder="Hulda raises a toast to me and tells the room about my last adventure."></textarea></label>
+                <div class="auto-new-options">
+                    <label class="auto-check"><input type="checkbox" data-new-once> Only once</label>
+                    <label class="auto-field auto-rest"><span>Rest between runs</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"> game minutes</span></label>
+                </div>
+                <h3>The assistant will get</h3>
+                <p class="auto-new-preview" data-new-preview></p>
+                <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="submit" class="btn-base btn-primary">Send to assistant</button></div>
+            </div><datalist id="auto-new-scripts">${scripts}</datalist></form>`, 'auto-new-title', opener);
+        const form = dialog.querySelector('form');
+        const pick = selector => form.querySelector(selector);
+        const kind = () => KINDS[Number(pick('[data-new-kind]').value)] ?? KINDS[0];
+        const drawFields = () => {
+            pick('[data-new-fields]').innerHTML = kind().fields.map(field => `<label class="auto-field"><span>${escape(field.label)}${field.required ? '' : ' <span class="auto-dim">(optional)</span>'}</span>${field.choices
+                ? `<select data-new-field="${field.key}">${Object.entries(field.choices).map(([value, label]) => `<option value="${value}">${escape(label)}</option>`).join('')}</select>`
+                : `<input type="${field.type ?? 'text'}" data-new-field="${field.key}" autocomplete="off" maxlength="120"${field.value ? ` value="${field.value}"` : ''}${field.hint ? ` placeholder="${escape(field.hint)}"` : ''}${field.scripts ? ' list="auto-new-scripts"' : ''}${field.required ? ' required' : ''}>`}</label>`).join('');
+        };
+        // Missing required values show as "…" in the preview until filled in.
+        const values = () => Object.fromEntries(kind().fields.map(field => {
+            const value = pick(`[data-new-field="${field.key}"]`)?.value.trim() ?? '';
+            return [field.key, value || (field.required ? '…' : '')];
+        }));
+        const text = () => requestText(kind(), values(), pick('[data-new-who]').value.trim(), pick('[data-new-what]').value.trim() || '…',
+            pick('[data-new-once]').checked, Math.trunc(Number(pick('[data-new-rest]').value) || 0));
+        const preview = () => { pick('[data-new-preview]').textContent = text(); };
+        drawFields();
+        preview();
+        pick('[data-new-kind]').addEventListener('change', drawFields);
+        form.addEventListener('input', preview);
+        form.addEventListener('change', preview);
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!form.reportValidity()) return;
+            const request = text();
+            close();
+            askAssistant(request);
+        });
+        pick('[data-new-kind]').focus();
+    };
+
+    // The chat line that asks the assistant to change one trigger or script in place. A plugin's items cannot be
+    // changed, so for those it asks for the player's own copy and the plugin's trigger switched off.
+    const changeRequest = (kind, key) => {
+        if (kind === 'trigger') {
+            const item = (data?.triggers ?? []).find(trigger => trigger.trigger_id === key);
+            if (!item) return '';
+            const sentence = plain(triggerSentence(item).replace('<span class="visually-hidden">, then</span>', ' →'));
+            return triggerOwner(item) === 'assistant'
+                ? `Change my trigger "${sentence}" (trigger id ${item.trigger_id}): `
+                : `Make my own copy of the ${item.owner} plugin's trigger "${sentence}" (trigger id ${item.trigger_id}), switch the plugin's one off, and change the copy like this: `;
+        }
+        const item = (data?.scripts ?? []).find(script => script.name === key);
+        if (!item) return '';
+        return item.plugin === null
+            ? `Change my saved script "${item.name}": `
+            : `Make my own copy of the ${item.plugin} plugin's saved script "${item.name}" and change the copy like this: `;
+    };
+
+    box.addEventListener('click', event => {
+        const button = event.target.closest('[data-change]');
+        if (!button) return;
+        const menu = button.closest('details');
+        if (menu) menu.open = false;
+        const text = changeRequest(button.dataset.change, button.dataset.key);
+        if (text) askAssistant(text);
+    });
+    root.addEventListener('click', event => { const button = event.target.closest('[data-auto-new]'); if (button) newAutomation(button); });
 
     // ---- events -------------------------------------------------------------------------------------------------
 
