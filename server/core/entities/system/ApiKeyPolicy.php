@@ -11,11 +11,11 @@
  * vision and the other drivers keep their own families. Labels are never
  * read, no provider is guessed from a URL, and a refused key is never
  * retried under another provider. A decision
- * connector whose effective decisions endpoint is on OpenRouter's official
- * HTTPS origin may use OpenRouter keys there, and one on NanoGPT's official
- * HTTPS origin may use the keys NanoGPT chat connectors use there; drivers
- * without a family (other decision connectors, local TTS services and local
- * Whisper) keep working with local badges only.
+ * connector whose effective decisions endpoint is on a known decisions
+ * origin (DECISION_ORIGINS: OpenRouter, NanoGPT) may use that service's keys
+ * there; drivers without a family (decision connectors on any other host,
+ * local TTS services and local Whisper) keep working with the key on their
+ * own badge only.
  */
 declare(strict_types=1);
 
@@ -29,23 +29,26 @@ final class ApiKeyPolicy
 {
     public const KINDS = ['llm', 'tts', 'stt', 'itt'];
 
-    /** The driver name policy uses for LLM decision connectors off the OpenRouter and NanoGPT origins, which never take a global key. */
+    /** The driver name policy uses for LLM decision connectors off the known decisions origins, which never take a global key. */
     public const DECISION_DRIVER = 'decision';
 
     /** The driver name policy uses for LLM decision connectors whose decisions endpoint is on OpenRouter's official origin. */
     public const OPENROUTER_DECISION_DRIVER = 'decision_openrouter';
 
-    /** The only providers an OpenRouter decision connector may use; kept out of table() so clients offer no new choice. */
-    private const OPENROUTER_DECISION_PROVIDERS = ['openrouter'];
-
     /** The driver name policy uses for LLM decision connectors whose decisions endpoint is on NanoGPT's official origin. */
     public const NANOGPT_DECISION_DRIVER = 'decision_nanogpt';
 
     /**
-     * The providers a NanoGPT decision connector may use: those of the openaijson NanoGPT chat connectors, without Ploofy.
-     * The key's origin must still be exactly NanoGPT's, so no other host receives it. Kept out of table() like OpenRouter's.
+     * Exact HTTPS decisions origin => [policy driver, providers whose global keys it may use]. A new known host is one row.
+     *
+     * The key's origin must still be exactly the row's origin, so no other host receives it. OpenRouter takes only
+     * OpenRouter keys; NanoGPT takes the keys of the openaijson NanoGPT chat connectors, without Ploofy. Kept out of
+     * table() so clients offer no new choice.
      */
-    private const NANOGPT_DECISION_PROVIDERS = ['openai', 'custom_openai'];
+    private const DECISION_ORIGINS = [
+        'https://openrouter.ai' => [self::OPENROUTER_DECISION_DRIVER, ['openrouter']],
+        'https://api.nano-gpt.com' => [self::NANOGPT_DECISION_DRIVER, ['openai', 'custom_openai']],
+    ];
 
     /** Kind => connector driver => the Core provider IDs whose global keys it may use. */
     private const PROVIDERS = [
@@ -86,11 +89,12 @@ final class ApiKeyPolicy
                 default => [],
             };
         }
-        if ($kind === 'llm' && $driver === self::OPENROUTER_DECISION_DRIVER) {
-            return self::OPENROUTER_DECISION_PROVIDERS;
-        }
-        if ($kind === 'llm' && $driver === self::NANOGPT_DECISION_DRIVER) {
-            return self::NANOGPT_DECISION_PROVIDERS;
+        if ($kind === 'llm') {
+            foreach (self::DECISION_ORIGINS as [$decisionDriver, $providers]) {
+                if ($driver === $decisionDriver) {
+                    return $providers;
+                }
+            }
         }
 
         return self::PROVIDERS[$kind][$driver] ?? [];
@@ -122,8 +126,8 @@ final class ApiKeyPolicy
      * resolved and bound for the actual call, never for a URL a client typed.
      * A decision connector's endpoint is DecisionModelDriver's effective URL
      * (a legacy OpenRouter chat URL maps to the decisions URL); only when that
-     * URL is on OpenRouter's official HTTPS origin may it take an OpenRouter key,
-     * and only on NanoGPT's official HTTPS origin may it take a NanoGPT chat key.
+     * URL is exactly on a DECISION_ORIGINS origin may it take that service's
+     * keys. On any other host it takes only the key on its own badge.
      *
      * @param array<string, mixed> $row
      * @return array{kind: string, driver: string, endpoint: string, origin: ?string, providers: list<string>}
@@ -136,11 +140,7 @@ final class ApiKeyPolicy
             $effective = DecisionModelDriver::effectiveEndpoint($url);
             $url = $effective ?? $url;
             $origin = $effective === null ? null : self::origin($effective);
-            $driver = match ($origin) {
-                self::origin(DecisionModelDriver::DEFAULT_ENDPOINT) => self::OPENROUTER_DECISION_DRIVER,
-                self::origin(DecisionModelDriver::NANOGPT_ENDPOINT) => self::NANOGPT_DECISION_DRIVER,
-                default => self::DECISION_DRIVER,
-            };
+            $driver = self::DECISION_ORIGINS[$origin ?? ''][0] ?? self::DECISION_DRIVER;
         }
         if ($kind === 'tts') {
             $url = TTSWrapper::effectiveUrl($driver, $url);

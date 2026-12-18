@@ -10,6 +10,7 @@ namespace Chim\Drivers\Llm;
 use Chim\Core\Entities\System\ApiBadge;
 use Chim\Lib\SharedKeyUnavailableException;
 use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Llm\Drivers\DecisionModelCatalog;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\Drivers\OpenAiJsonDriver;
 use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
@@ -100,11 +101,24 @@ final class LLMWrapper
         return self::fromConnector($connector, $transport, $recorder);
     }
 
-    /** Identifies the known decision models and legacy OpenRouter decision endpoint. */
+    /**
+     * Identifies decision connectors: a known decision model or the legacy alias, any HTTPS URL whose path ends in
+     * /decisions, or the legacy OpenRouter decisions endpoint.
+     *
+     * A plain HTTP URL makes a connector a decision connector only through its model, so a chat connector on a local
+     * server is never sent to the decision driver, and a decision connector is never asked for dialogue.
+     */
     public static function isDecisionOnly(?string $model, array $endpoint): bool
     {
-        return in_array(strtolower(trim((string) $model)), [DecisionModelDriver::ROUTER_MODEL, DecisionModelDriver::MODEL], true)
-            || (strtolower($endpoint['host'] ?? '') === 'openrouter.ai' && ($endpoint['path'] ?? '') === '/api/alpha/decisions');
+        $model = strtolower(trim((string) $model));
+        if ($model === DecisionModelDriver::ROUTER_MODEL || DecisionModelCatalog::has($model)) {
+            return true;
+        }
+        $path = (string) ($endpoint['path'] ?? '');
+
+        return (strtolower((string) ($endpoint['scheme'] ?? '')) === 'https' && ($endpoint['host'] ?? '') !== ''
+                && preg_match('#/decisions/?$#i', $path) === 1)
+            || (strtolower($endpoint['host'] ?? '') === 'openrouter.ai' && $path === '/api/alpha/decisions');
     }
 
     /**

@@ -160,12 +160,46 @@
         turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On NanoGPT, choosing providers bills pay-as-you-go, outside a subscription.'};
     const flagLabels = {reasoning_model:'Reasoning Model Fix',enforce_json:'Enforce JSON',json_schema:'JSON Schema',prefill_json:'Prefill JSON',turbo:'Turbo'};
     const advancedNames = ['presence_penalty','frequency_penalty','repetition_penalty','top_p','top_k','min_p','top_a'];
-    // Same rule as LLMWrapper::isDecisionOnly(): the decision models and the legacy OpenRouter decisions endpoint.
+    // Known decision models from the server (DecisionModelCatalog) and the legacy alias, filled by render() from /_setup.
+    let decisionModels = [];
+    let decisionAlias = '';
+    // Same rule as LLMWrapper::isDecisionOnly(): a known decision model or the legacy alias, any HTTPS URL ending in
+    // /decisions, or the legacy OpenRouter decisions endpoint.
     const decisionOnly = (model,endpoint) => {
-        if (['typesafe/jev-router','typesafe/jev-1.13'].includes(String(model || '').trim().toLowerCase())) return true;
-        try { const parts = new URL(String(endpoint || '').trim()); return parts.hostname.toLowerCase() === 'openrouter.ai' && parts.pathname === '/api/alpha/decisions'; }
-        catch { return false; }
+        const id = String(model || '').trim().toLowerCase();
+        if ((decisionAlias !== '' && id === decisionAlias) || decisionModels.some((entry) => entry.id === id)) return true;
+        try {
+            const parts = new URL(String(endpoint || '').trim());
+            return (parts.protocol === 'https:' && /\/decisions\/?$/i.test(parts.pathname))
+                || (parts.hostname.toLowerCase() === 'openrouter.ai' && parts.pathname === '/api/alpha/decisions');
+        } catch { return false; }
     };
+    // Plain-English problem with a decision connector's URL or model, or '' (same rules as DecisionModelDriver).
+    const decisionProblem = (model,endpoint) => {
+        let parts;
+        try { parts = new URL(String(endpoint || '').trim()); } catch { return 'Enter the service’s decisions URL. It must start with https:// and end in /decisions.'; }
+        const loopback = parts.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(parts.hostname);
+        const https = parts.protocol === 'https:';
+        if ((!https && !loopback) || parts.username || parts.password || parts.hash) return 'The decisions URL must start with https:// and end in /decisions, without a password or #part.';
+        if (!/\/decisions\/?$/i.test(parts.pathname) && !(https && parts.hostname.toLowerCase() === 'openrouter.ai')) return 'The decisions URL must end in /decisions.';
+        const id = String(model || '').trim();
+        if (id !== '' && !/^[^\x00-\x20\x7f]{1,200}$/.test(id)) return 'Model IDs have no spaces and are at most 200 characters.';
+        return '';
+    };
+    // The editor's note on a decision model: its context size, or that an unlisted model is sent as typed.
+    const decisionModelNote = (model) => {
+        const id = String(model || '').trim().toLowerCase();
+        if (id === '' || (decisionAlias !== '' && id === decisionAlias)) return 'No model chosen: the default decision model is used.';
+        const known = decisionModels.find((entry) => entry.id === id);
+        if (!known) return 'Not a model CHIM knows: it is sent exactly as typed. Requests over 16 KB are refused.';
+        return known.small_context ? `${known.label} reads only about 1,800 tokens. A larger game state is refused and the usual fallback is used.` : known.label + '.';
+    };
+    // Decision services with a known decisions URL; the key is the badge chosen on the connector.
+    const decisionPresets = [
+        {id:'openrouter',name:'OpenRouter',values:{label:'OpenRouter decisions',url:'https://openrouter.ai/api/alpha/decisions',driver:'openrouterjson',service:'openrouter'}},
+        {id:'nanogpt',name:'NanoGPT',values:{label:'NanoGPT decisions',url:'https://api.nano-gpt.com/api/v1/decisions',driver:'openaijson',service:'nanogpt'}},
+        {id:'other',name:'Other service',values:{label:'Decisions',url:'https://',driver:'openaijson',service:'custom'}},
+    ];
     // The donor dwemerdistro_connector.js "Open LLM Studio" link: the DwemerDistro dashboard on port 8081 of this host.
     const studioUrl = () => { const link = new URL(window.location.href); link.port = '8081'; link.pathname = '/Dwemer-Dashboard/lmstudio.php'; link.search = ''; link.hash = ''; return link.href; };
 
@@ -394,6 +428,8 @@
         ]);
         schemaCache = schema;
         serverDrivers = Array.isArray(setup.drivers) ? setup.drivers : [];
+        decisionModels = Array.isArray(setup.decision_models) ? setup.decision_models.filter((entry) => typeof entry?.id === 'string') : [];
+        decisionAlias = typeof setup.decision_alias === 'string' ? setup.decision_alias : '';
         root.connectorDrivers = serverDrivers;
         const search = root.querySelector('.list-filters input[name=q]');
         if (search) search.value = query;
@@ -561,10 +597,14 @@
                     <div id="service_tos_warning" class="orm-note" hidden>Please be warned that OpenAI, Anthropic and Google have started to enforce stricter terms of service regarding NSFW activities. <a href="https://openrouter.ai/terms#_6_-prohibited-conduct_" target="_blank" rel="noopener noreferrer">More info here</a>.</div>
                     <div class="orm-note" data-service-note hidden><span data-service-note-text></span><a data-studio-link href="${escape(studioUrl())}" target="_blank" rel="noopener noreferrer" hidden> Open LLM Studio</a></div>
                     <div id="custom_note" class="orm-muted" style="font-size:12px;margin:-6px 0 8px 0;" hidden>Custom allows you to build your own connector setting using one of our API drivers to use non-supported services with CHIM. Depending on the service you may not need to fill out all fields. For advanced users only</div>
+                    ${!id && has('url') && has('model') ? `<div class="decision-presets btn-row" role="group" aria-labelledby="decision-presets-label"><span id="decision-presets-label">Decision connector:</span>${decisionPresets.map((preset) => `<button type="button" class="btn-secondary" data-decision-preset="${preset.id}">${escape(preset.name)}</button>`).join('')}</div>` : ''}
                     ${has('url') ? `<div id="url_row"><label for="c-url">URL</label>${text('url')}</div>` : ''}
                     ${has('model') ? `<div id="model_row"><label for="c-model">Model</label>${text('model','text',' autocomplete="off"')}
+                        <datalist id="decision-models">${decisionModels.map((entry) => `<option value="${escape(entry.id)}">${escape(entry.label)}</option>`).join('')}</datalist>
                         <div id="orm_model_info" class="orm-info-box" hidden></div>
-                        <div class="orm-muted decision-note" data-decision-note hidden>Decision model: used only by the Decision Connector setting. It answers fixed choices and cannot generate dialogue, so do not assign it to profiles. Max tokens, temperature and JSON options are ignored.</div></div>` : ''}
+                        <div class="orm-muted decision-note" data-decision-note hidden>Decision model: used only by the Decision Connector setting. It answers fixed choices and cannot generate dialogue, so do not assign it to profiles. Max tokens, temperature and JSON options are ignored.
+                            <span data-decision-model-note></span> The key is the API badge chosen below; a global key is used only on OpenRouter’s and NanoGPT’s own decisions URLs.</div>
+                        <div class="api-key-notice warn" data-decision-problem role="alert" hidden></div></div>` : ''}
                     ${has('provider') ? `<div id="provider_row"><label for="c-provider">Provider</label>${text('provider','text',' placeholder="(Optional) leave empty to use recommended provider" autocomplete="off"')}</div>` : ''}
                     ${has('driver') ? `<div id="driver_row"><label for="c-driver">Driver</label>${driverSelect(false)}</div>` : ''}
                     ${has('api_badge_id') ? `<div id="api_key_row"><label for="api_badge_id">API Key</label>${keySelect()}</div>` : ''}
@@ -604,6 +644,8 @@
         const controls = fields.map((field) => form.elements.namedItem(field.name)).filter(Boolean);
         let original = new Map(controls.map((control) => [control.name,control.value]));
         const invalidProviderValues = new Set();
+        // Set by a decision preset: the draft is checked as a decision connector even before its URL qualifies.
+        let decisionIntent = false;
         const feedback = form.querySelector('[data-save-status]');
         const button = form.querySelector('button[type=submit]');
         const refresh = () => {
@@ -628,7 +670,11 @@
             if (!key) return;
             const notice = form.querySelector('#api_key_notice');
             const badge = setup.badges.find((entry) => String(entry.id) === key.value);
-            if (key.value === '') { notice.className = 'api-key-notice'; notice.textContent = 'Uses the matching Global key when available.'; }
+            // A decision connector takes a global key only on OpenRouter's and NanoGPT's decisions URLs (ApiKeyPolicy).
+            const decision = isLlm && (decisionIntent || decisionOnly(form.elements.namedItem('model')?.value,form.elements.namedItem('url')?.value));
+            if (key.value === '') { notice.className = 'api-key-notice'; notice.textContent = decision
+                ? 'Global keys reach only OpenRouter’s and NanoGPT’s decisions URLs. Any other service needs a badge with its own key.'
+                : 'Uses the matching Global key when available.'; }
             else if (!badge) { notice.className = 'api-key-notice warn'; notice.textContent = 'This key record is missing. Choose another key to replace it.'; }
             else if (!badge.configured) { notice.className = 'api-key-notice warn'; notice.textContent = 'Selected API badge does not have a configured key yet.'; }
             else { notice.className = 'api-key-notice ok'; notice.textContent = 'Selected API badge is configured.'; }
@@ -731,7 +777,16 @@
                     note.querySelector('[data-studio-link]').hidden = !definition?.manager;
                 }
                 show('#service_tos_warning',Boolean(definition?.tos));
-                show('[data-decision-note]',decisionOnly(form.elements.namedItem('model')?.value,urlInput?.value));
+                const modelInput = form.elements.namedItem('model');
+                const decision = decisionIntent || decisionOnly(modelInput?.value,urlInput?.value);
+                show('[data-decision-note]',decision);
+                // Suggest decision models only on a decision connector, so chat connectors never get them offered.
+                if (decision) modelInput?.setAttribute('list','decision-models'); else modelInput?.removeAttribute('list');
+                const modelNote = form.querySelector('[data-decision-model-note]');
+                if (modelNote) modelNote.textContent = decision ? decisionModelNote(modelInput?.value) : '';
+                const problemBox = form.querySelector('[data-decision-problem]');
+                if (problemBox) { problemBox.textContent = decision ? decisionProblem(modelInput?.value,urlInput?.value) : ''; problemBox.hidden = !problemBox.textContent; }
+                updateKeyState();
                 // Turbo needs a service that can pin providers; a stored On stays visible so it can be turned off.
                 show('#turbo_row',(['openrouter','nanogpt'].includes(current) && !decisionOnly(form.elements.namedItem('model')?.value,urlInput?.value))
                     || form.elements.namedItem('turbo')?.value === '1');
@@ -768,6 +823,23 @@
                     if (!currentId && label && (label.value === '' || label.value === autoLabel)) { autoLabel = definition.name; setControl('label',definition.name); }
                 }
                 sync();
+            });
+            // Decision presets fill the decisions URL, driver and name; the model and key stay the user's choice.
+            for (const button of form.querySelectorAll('[data-decision-preset]')) button.addEventListener('click',() => {
+                const preset = decisionPresets.find((entry) => entry.id === button.dataset.decisionPreset);
+                decisionIntent = true;
+                const label = form.elements.namedItem('label');
+                if (label && (label.value === '' || label.value === autoLabel)) { autoLabel = preset.values.label; setControl('label',preset.values.label); }
+                setControl('service',preset.values.service);
+                if (setControl('url',preset.values.url) && key) setControl('api_badge_id','');
+                if (driver && [...driver.options].some((option) => option.value === preset.values.driver)) setControl('driver',preset.values.driver);
+                sync();
+                // The URL row stays visible: it is what makes this a decision connector.
+                form.querySelector('#url_row').hidden = false;
+                (preset.id === 'other' ? urlInput : form.elements.namedItem('model'))?.focus();
+                feedback.textContent = preset.id === 'other'
+                    ? 'Enter the service’s HTTPS URL ending in /decisions, a model ID and the badge with that service’s key.'
+                    : 'Filled the ' + preset.name + ' decisions URL. Choose a model and the badge with your ' + preset.name + ' key.';
             });
             form.addEventListener('input',sync);
             sync();
@@ -941,6 +1013,10 @@
             event.preventDefault();
             if (pending || uncertain || (currentId && !dirty)) return;
             if (invalidProviderValues.size) { feedback.textContent = 'Correct the provider value before saving.'; return; }
+            const decisionModel = form.elements.namedItem('model')?.value;
+            const decisionUrl = form.elements.namedItem('url')?.value;
+            const decisionIssue = isLlm && (decisionIntent || decisionOnly(decisionModel,decisionUrl)) ? decisionProblem(decisionModel,decisionUrl) : '';
+            if (decisionIssue) { feedback.textContent = decisionIssue; form.elements.namedItem('url')?.focus(); return; }
             const outOfRange = isLlm ? llmRangeProblem() : null;
             if (outOfRange) { feedback.textContent = outOfRange.message; outOfRange.control.closest('details')?.setAttribute('open',''); outOfRange.control.focus(); return; }
             const values = {};

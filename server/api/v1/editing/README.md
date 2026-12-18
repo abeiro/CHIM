@@ -1322,8 +1322,11 @@ connector whose decisions URL is on `https://api.nano-gpt.com` (Quickstart
 uses `https://api.nano-gpt.com/api/v1/decisions`) takes the `openai` or
 `custom_openai` key a NanoGPT chat connector takes there, never a `ploofy` or
 `openrouter` key, under the same exact-origin rule; its policy driver is
-`decision_nanogpt`, which `policy` does not list either. Other decision
-connectors (another host or port, local), local
+`decision_nanogpt`, which `policy` does not list either. Both are rows of
+`ApiKeyPolicy::DECISION_ORIGINS` (exact HTTPS origin => policy driver and
+providers), so a future known decisions host is one row. Other decision
+connectors (any other host, port or scheme, local) use only the key on their
+own API badge, never a global or another host's key; local
 TTS services and local Whisper have no provider family: they refuse linked
 badges and keep working with local ones. A global Ploofy key (`ploofy`)
 may serve only an LLM connector whose driver is `openaijson`, and only when

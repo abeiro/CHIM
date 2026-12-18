@@ -1017,6 +1017,11 @@ final class EntityEditorTest extends TestCase
         $this->chatMode('quick_again', 'Quick again', $quick);
         $this->chatMode('resting', 'Resting', $makeConnector('resting'), false);
         $this->chatMode('router', 'Router', $makeConnector(DecisionModelDriver::ROUTER_MODEL));
+        // Any known decision model, or a chat model on an HTTPS decisions URL, is a decision connector too.
+        $this->chatMode('decider', 'Decider', $makeConnector('liquid/d1'));
+        $this->chatMode('decisions_url', 'Decisions URL', $this->editor->create('llm-connector', [
+            'driver' => 'openaijson', 'url' => 'https://api.example.net/v1/decisions', 'model' => 'acme/chat',
+        ])['id']);
         $npc = $this->editor->create('npc', ['canonical_name' => 'Registered NPC']);
         $id = $npc['character_id'];
         $manager = new ConfigManager();

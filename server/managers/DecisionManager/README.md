@@ -104,33 +104,93 @@ the choice runs passes `false`, so that switch cannot turn the call into the
 fallback. The time limit and the confidence floor still apply either way.
 
 - The connector must pass `LLMWrapper::isDecisionOnly()` and have an API badge.
-  A configured URL ending in `/decisions` is used as supplied. OpenRouter's
-  HTTPS chat URL maps to `https://openrouter.ai/api/alpha/decisions`. HTTP is
-  accepted only on loopback for local fixtures.
+  A connector is a decision connector when its model is in
+  `DecisionModelCatalog` or is the legacy alias `DecisionModelDriver::ROUTER_MODEL`,
+  or when its URL is HTTPS with a path ending in `/decisions` (any host), or
+  is OpenRouter's legacy decisions URL. A plain HTTP URL never makes a chat
+  connector a decision connector, and a decision connector is never asked
+  for dialogue. A configured URL ending in `/decisions` is used as supplied.
+  OpenRouter's HTTPS chat URL maps to `https://openrouter.ai/api/alpha/decisions`.
+  HTTP is accepted only on loopback for local fixtures.
 - Quickstart points OpenRouter setups at OpenRouter's decisions endpoint and
   NanoGPT setups at `https://api.nano-gpt.com/api/v1/decisions`
   (`DecisionModelDriver::NANOGPT_ENDPOINT`), with the chat connectors' key, and
-  turns `decisions.enabled` on. "Use one custom model", Ploofy and local leave
-  Decisions off. NanoGPT documents the same request and reply shape, and its
-  reply passes the checks below. NanoGPT lists other decision models too; the
-  driver still always sends the one pinned model, so offering them is a
-  possible follow-up.
-- One POST with provider fallback disabled. `model` is always `DecisionModelDriver::MODEL`, `state` is
-  the question's `contextJson`, and `questions` holds one question `q1` of
-  type `choice` whose `criteria` use the same short keys (`o1`, `o2`, ...,
-  `none`). The body is at most 16384 bytes, the reply at most 4096; the time
-  limit and the cancel check are the question's. The connector is loaded
+  turns `decisions.enabled` on, with the default model. "Use one custom model",
+  Ploofy and local leave Decisions off. NanoGPT documents the same request and
+  reply shape, and its reply passes the checks below.
+- One POST with provider fallback disabled. `model` is the connector's model
+  (`DecisionModelDriver::requestModel()`): a connector that stores no model or
+  the legacy alias `DecisionModelDriver::ROUTER_MODEL` sends `DecisionModelDriver::MODEL`,
+  byte for byte the request it sent before models were open; a catalogue
+  model is sent in its catalogue spelling; any other model ID (no spaces, up
+  to 200 bytes) is sent as typed. `state` is the question's `contextJson`, and
+  `questions` holds one question `q1` of type `choice` whose `criteria` use
+  the same short keys (`o1`, `o2`, ..., `none`). The body is at most the
+  model's cap (`DecisionModelCatalog::maxRequestBytes()`: 16384 bytes, 4096
+  for the small-context models), the reply at most 4096; the time limit and
+  the cancel check are the question's. A body over the cap is never trimmed:
+  it fails before sending with a message starting `state_too_large`, and the
+  caller takes its usual fallback (`call_failed`). The connector is loaded
   before the HTTP deadline starts.
 - The reply must answer exactly `q1` with `type` `choice`, a `choice` that is
   one of the most likely keys, and a probability from 0 to 1 for every key and
   no other, summing to 1 (within 0.01). A duplicate key anywhere, a field the decision model
-  does not document, another model or an invalid `confidence` is
-  `invalid_answer`.
+  does not document, a `model` that is not a model ID string or an invalid
+  `confidence` is `invalid_answer`. The echoed `model` need not equal the one
+  sent: services resolve aliases (a `latest` name to a version, a dated
+  suffix), and the answers, not the name, decide whether a reply is usable.
 - The probabilities are kept as sent, not rounded. The floor, the tie rule and
   `none` work as above, on the top probability; the decision model's own `confidence` is
   checked but not used.
 - Nothing of the request or reply is logged or stored in
   `core_llm_request_log`; only the usual INFO line is written.
+
+## Decision models and services
+
+`DecisionModelCatalog` lists the decision models CHIM knows: their ID, a short
+label, the request cap and whether the context is small. It feeds the model
+suggestions in the LLM connector editor and the driver's size cap. A model
+that is not listed may be typed in and gets the default 16384-byte cap.
+
+| Model | Context | Request cap |
+| --- | --- | --- |
+| `DecisionModelDriver::MODEL` (default), the `latest` and `1.14` versions | — | 16384 |
+| `liquid/d1` | 64K tokens | 16384 |
+| `perplexity/pplx-decider-v1.2` | 262K | 16384 |
+| `cloudflare/clef`, `cloudflare/clef-flash` | about 1,800 tokens | 4096 (small context) |
+| `inception/mercury-decide` | 65K | 16384 |
+| `baselabs/bison-1` | 32K | 16384 |
+| `baselabs/groundhog-1` | 16K | 16384 |
+
+Caps come from the documented context at about 3 bytes per token, never above
+16384. Small-context models refuse most game states (scene, who answers,
+willingness batches); those calls then use their usual fallback. Choose them
+only for short questions.
+
+### Using another decisions service
+
+Any service that hosts decision models in this request and reply format works.
+In the LLM connector editor, choose **Decision connector: Other service** and
+check:
+
+1. **URL**: HTTPS, with a path ending in `/decisions` (for example a service's
+   `https://…/v1/decisions`). No password in the URL and no `#` part.
+2. **Model**: the service's model ID, picked from the list or typed in.
+3. **API key**: an API badge holding that service's own key. A decision
+   connector on any host other than OpenRouter's and NanoGPT's decisions
+   origins never receives a DwemerDistro global key or another service's key.
+4. **Reply**: a JSON object with only `model`, `answers`, `usage`, `id`,
+   `provider` or `annotations`; `answers.q1` with `type` `choice`, a `choice`
+   among the most likely keys, and `probabilities` for exactly the requested
+   keys, each 0 to 1 and summing to 1. Any other shape uses the fallback.
+
+Then use **Run test** on the connector's Test tab: it sends one fixed
+two-option question through the driver, only when chosen. The request also
+carries `"provider":{"allow_fallbacks":false}`; a service that refuses that
+field fails the test.
+
+TypeSafe's own `/v1/systemone` endpoint uses a different format and is not
+supported.
 
 ## Rechat next speaker
 

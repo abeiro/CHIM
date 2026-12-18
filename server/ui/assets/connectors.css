@@ -185,6 +185,8 @@
 .connectors-llm .orm-info-box { margin: 0 0 8px; overflow-wrap: anywhere; }
 .connectors-llm .orm-info-title { font-weight: 600; margin-bottom: 4px; }
 .connectors-llm .decision-note { margin: -4px 0 8px; font-size: 12px; }
+.connectors-llm .decision-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 13px; }
+.connectors-llm [data-decision-problem] { margin: -4px 0 8px; }
 .connectors-llm #service_tos_warning { color: #ffd2a6; }
 .connectors-llm #service_tos_warning a { color: #ffb862; text-decoration: underline; }
 
