@@ -28,21 +28,21 @@ final class Quickstart
         'local' => 'http://127.0.0.1:1234/v1',
     ];
 
-    // Keep the tested Standard model and the saved routes together. Local models come from LLM Studio.
+    // The community's recommended CHIM models; OpenRouter's must have catalog rows. Local models come from LLM Studio.
     private const PRESETS = [
         'openrouter' => [
-            'standard' => 'deepseek/deepseek-v4-flash', 'powerful' => 'z-ai/glm-5.2',
-            'small' => 'google/gemini-3.1-flash-lite', 'large' => 'deepseek/deepseek-v4-pro',
-            'vision' => 'google/gemini-3.5-flash-lite', 'visionLabel' => 'Gemini 3.5 Flash Lite',
+            'standard' => 'deepseek/deepseek-v4.1-flash', 'powerful' => 'minimax/minimax-m3',
+            'small' => 'google/gemma-4-31b-it', 'large' => 'xiaomi/mimo-v2.6-pro',
+            'vision' => 'google/gemma-4-31b-it', 'visionLabel' => 'Gemma 4 31B',
         ],
         'ploofy' => [
             'standard' => 'swift', 'powerful' => 'sage', 'director' => 'powerful',
             'small' => 'swift', 'large' => 'novelist',
         ],
         'nanogpt' => [
-            'standard' => 'deepseek/deepseek-v4-flash-0423', 'powerful' => 'z-ai/glm-5.2',
-            'small' => 'z-ai/glm-5.3-flash', 'large' => 'deepseek/deepseek-v4-pro-20260423',
-            'vision' => 'z-ai/glm-5.3-flash', 'visionLabel' => 'GLM 5.3 Flash',
+            'standard' => 'deepseek/deepseek-v4.1-flash', 'powerful' => 'minimax/minimax-m3',
+            'small' => 'google/gemma-4-31b-it', 'large' => 'xiaomi/mimo-v2.6-pro',
+            'vision' => 'google/gemma-4-31b-it', 'visionLabel' => 'Gemma 4 31B',
         ],
     ];
 
