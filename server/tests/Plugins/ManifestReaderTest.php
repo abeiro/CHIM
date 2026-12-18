@@ -55,6 +55,7 @@ final class ManifestReaderTest extends TestCase
             self::assertStringContainsString('"requires.game_api_level" must be a whole number', $problems);
             self::assertStringContainsString('"game_events" lists "weather"', $problems);
             self::assertStringNotContainsString('lists "memory"', $problems);
+            self::assertStringContainsString('"games" lists "morrowind"', $problems);
         }
     }
 
@@ -85,9 +86,10 @@ final class ManifestReaderTest extends TestCase
         mkdir($directory . '/src', 0777, true);
         $data = json_decode((string) file_get_contents(self::FIXTURES . '/omens/plugin.json'), true);
         unset($data['settings']['include_omen_noted']);
-        $data['actions'] = ['ReadOmen' => ['cooldown_seconds' => 5]];
+        $data['actions'] = ['ReadOmen' => ['cooldown_seconds' => 5, 'confirmation' => 'prisma_action']];
         $data['workers'] = ['omens-tidy' => ['interval_seconds' => 60]];
-        $data['requires'] = ['game_api_level' => 0];
+        // "skse" is the Skyrim name of "script_extender"; both are accepted and are not plugin ids.
+        $data['requires'] = ['game_api_level' => 0, 'script_extender' => ['OmenWatch'], 'skse' => ['OldOmens']];
         file_put_contents($directory . '/plugin.json', json_encode($data));
 
         try {
@@ -100,6 +102,10 @@ final class ManifestReaderTest extends TestCase
                 ['type' => true, 'default' => true]
             ));
             self::assertSame(0, $manifest->gameApiLevel);
+            self::assertSame([], $manifest->requires);
+            // The older confirmation name is read as player_confirm, and a manifest without "games" is for Skyrim.
+            self::assertSame('player_confirm', $manifest->actions['ReadOmen']['confirmation']);
+            self::assertSame(['skyrim'], $manifest->games);
         } finally {
             unlink($directory . '/plugin.json');
             rmdir($directory . '/src');

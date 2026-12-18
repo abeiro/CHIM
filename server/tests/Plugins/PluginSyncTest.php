@@ -14,6 +14,7 @@ use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\PluginSync;
+use Chim\Managers\PluginManager\PluginSyncException;
 use Chim\Managers\PluginManager\ManifestReader;
 use Chim\Tests\Plugins\Support\FixtureLog;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
@@ -144,6 +145,26 @@ final class PluginSyncTest extends TestCase
 
         $this->deliver($this->modCopy('1.0.0'));
         self::assertSame([], $this->manager->problems()->gameProblems());
+    }
+
+    public function testAPluginForAnotherGameAndASyncFromAnotherGameAreRefused(): void
+    {
+        $mod = $this->modCopy('1.2.0');
+        $manifest = json_decode((string) file_get_contents($mod . '/plugin.json'), true);
+        $manifest['games'] = ['fallout4'];
+        file_put_contents($mod . '/plugin.json', json_encode($manifest));
+
+        $status = $this->deliver($mod);
+
+        self::assertSame(['state' => 'incompatible', 'reason' => 'wrong_game'], array_intersect_key($status, ['state' => 0, 'reason' => 0]));
+        $request = $this->request([]) + ['game' => 'fallout4', 'host' => 'synth'];
+        try {
+            $this->sync->sync($request);
+            self::fail('A sync from a game this chim does not serve should be refused.');
+        } catch (PluginSyncException $exception) {
+            self::assertSame([409, 'wrong_game'], [$exception->status, $exception->error]);
+        }
+        self::assertSame([], $this->sync->sync($this->request([]) + ['game' => 'skyrim', 'host' => 'chim4'])['need']);
     }
 
     public function testAnAssistantDraftChecksRunsInPlaceOutlivesASyncAndExports(): void

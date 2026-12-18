@@ -35,6 +35,9 @@
     "memory",
     "weather"
   ],
+  "games": [
+    "morrowind"
+  ],
   "page": {
     "title": "",
     "url": "../outside",

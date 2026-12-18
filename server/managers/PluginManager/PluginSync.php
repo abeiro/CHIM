@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Chim\Managers\PluginManager;
 
 use Chim\Core\Entities\System\Plugin;
+use Chim\Lib\GameProfile;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -45,6 +46,8 @@ final class PluginSync
     public const LIST_PATH = 'checksums.sha256';
     public const MAX_SYNC_BYTES = 65536;
     public const CHUNK_BYTES = 1048576;
+    // The game client a sync without "host" comes from: CHIM 4's chim.dll for Skyrim.
+    public const DEFAULT_HOST = 'chim4';
 
     private const MAX_PLUGINS = 128;
     private const MAX_FILES = 5000;
@@ -481,6 +484,20 @@ final class PluginSync
         }
         if (isset($request['profile_name']) && !is_string($request['profile_name'])) {
             throw $refuse('"profile_name" must be text.');
+        }
+        // The game and the game client ("host") that sync; a game client from before these fields is Skyrim's chim4.
+        $game = $request['game'] ?? GameProfile::DEFAULT_GAME;
+        $host = $request['host'] ?? self::DEFAULT_HOST;
+        if (!is_string($game) || !in_array($game, GameProfile::KNOWN_GAMES, true)) {
+            throw $refuse('"game" must be one of ' . implode(', ', GameProfile::KNOWN_GAMES) . '.');
+        }
+        if (!is_string($host) || preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $host) !== 1) {
+            throw $refuse('"host" must be a short lowercase game client id, such as "' . self::DEFAULT_HOST . '".');
+        }
+        $served = GameProfile::current();
+        if ($game !== $served->key()) {
+            throw new PluginSyncException(409, 'wrong_game', "This chim serves {$served->name()} ({$served->key()}); the game that "
+                . "connected is {$game}. Point that game at a chim set up for it.");
         }
         $plugins = $request['plugins'] ?? null;
         if (!is_array($plugins) || !array_is_list($plugins) || count($plugins) > self::MAX_PLUGINS) {

@@ -126,6 +126,9 @@ namespace chim {
                 if (reason == "conflict") {
                     return std::format("{} — Plugin conflict.", argName);
                 }
+                if (reason == "wrong_game") {
+                    return std::format("{} — Made for another game.", argName);
+                }
                 return std::format("{} — Incompatible with this server.", argName);
             }
             if (state == "failed") {
@@ -625,6 +628,9 @@ namespace chim {
             // The game API this chim.dll offers; manifests check requires.game_api_level against it in the scan.
             {"game_api", PluginApi::API_VERSION},
             {"game_api_level", PluginApi::API_LEVEL},
+            // The game and this game client; the server refuses a game it does not serve and plugins made for another.
+            {"game", PluginApi::GAME_ID},
+            {"host", PluginApi::HOST_ID},
             // The mod manager profile is not known to the plugin; the field is display only.
             {"profile_name", ""},
             {"plugins", std::move(entries)},

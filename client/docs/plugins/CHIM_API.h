@@ -155,5 +155,44 @@ namespace ChimApi {
         // {"ask", "kind": "decide", "choice", "source", "reason", "probability"}; otherwise {"error": "..."}. Counts
         // against the same 16 waiting calls as callRoute. Any thread. False when refused, with no callback.
         bool (*ask)(const char* pluginId, const char* askName, const char* argsJson, RouteCallback callback, void* context);
+
+        // Form-id entries: the same calls as the RE::Actor* and RE::TESForm* entries above, for callers that do not use
+        // CommonLibSSE. A form id is the game's runtime id, load order included. An id that is 0 or not a loaded actor
+        // (or, for a handler, not a loaded form) counts as nullptr. Same threads as the entry each one names.
+
+        // The runtime form id of localId (the id within plugin, without the load order byte) in the game file plugin,
+        // such as "Skyrim.esm" and 0x14; 0 when that file is not loaded. Any thread after the game data loaded.
+        std::uint32_t (*formIdOf)(const char* plugin, std::uint32_t localId);
+
+        // sendContextEvent with actorFormIds in place of actors.
+        bool (*sendContextEventById)(const char* eventType, const std::uint32_t* actorFormIds, const char* const* roles,
+                                     std::uint32_t count, const char* payloadJson);
+
+        // requestTurn, setMouthBusy and isMouthBusy by the actor's form id.
+        bool (*requestTurnById)(std::uint32_t speakerFormId, const char* eventType, const char* detailsJson, bool inCombat,
+                                TurnResultCallback callback, void* context);
+        bool (*setMouthBusyById)(std::uint32_t actorFormId, bool busy);
+        bool (*isMouthBusyById)(std::uint32_t actorFormId);
+
+        // beginOverride, releaseActor and confirm by the actor's form id.
+        bool (*beginOverrideById)(std::uint32_t actorFormId, const char* key, const char* value, const char* scopeId);
+        bool (*releaseActorById)(std::uint32_t actorFormId, const char* scopeId);
+        bool (*confirmById)(std::uint32_t actorFormId, const char* text, const char* token, ConfirmCallback callback, void* context);
+
+        // setActorState and clearActorState by the actor's form id.
+        bool (*setActorStateById)(std::uint32_t actorFormId, const char* key, const char* text, std::uint32_t ttlSeconds);
+        bool (*clearActorStateById)(std::uint32_t actorFormId, const char* key);
+
+        // findNearbyActor, answering the actor's form id, 0 for none. Game thread only; 0 on any other thread.
+        std::uint32_t (*findNearbyActorId)(const char* name, float radius);
+
+        // The four Interact chooser entries by the handler form's id.
+        std::int32_t (*registerInteractActionById)(std::uint32_t handlerFormId, const char* actionId, const char* description,
+                                                   std::int32_t targetFlags, std::int32_t itemRequirement, float minValue, float maxValue,
+                                                   bool wholeNumber);
+        bool (*unregisterInteractActionById)(std::uint32_t handlerFormId, const char* actionId);
+        bool (*isInteractActionPendingById)(std::uint32_t handlerFormId, const char* requestId, std::int32_t step);
+        bool (*completeInteractActionById)(std::uint32_t handlerFormId, const char* requestId, std::int32_t step, const char* status,
+                                           const char* detail);
     };
 }
