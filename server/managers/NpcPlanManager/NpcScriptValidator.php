@@ -4,7 +4,9 @@
  * Checks an NPC script the assistant wrote and turns it into the stored program.
  *
  * A script is a list of nodes. Leaves: the plan steps (travel, stay, wait, say, approach, give, follow_player) for a
- * named NPC, papyrus (any Papyrus function, global or on a form), console, set, log, and wait with seconds. Blocks:
+ * named NPC, sit (the NPC uses one piece of furniture and stays until stand or the script's end), stand, papyrus (any
+ * Papyrus function, global or on a form), console, set, log, and wait with seconds. approach also walks to a world
+ * object ({form} or {var}) instead of an actor. Blocks:
  * if/else, repeat (times or until), wait_until and parallel. Power leaves use CHIM's own services: decide (a decision
  * model picks one option), ask (a short model answer), remember (a memory for an NPC), event (a context event),
  * narrate (a narrator line) and state (an actor state fact). Conditions compare values (literals, variables or Papyrus
@@ -49,9 +51,11 @@ final class NpcScriptValidator
     public const MIN_POLL_MS = 250;
     public const MAX_WATCH_SECONDS = 3600;
     public const MAX_TEXT = 2000;
-    public const PLAN_LEAVES = ['travel', 'stay', 'wait', 'say', 'approach', 'give', 'follow_player'];
+    public const PLAN_LEAVES = ['travel', 'stay', 'wait', 'say', 'approach', 'give', 'follow_player', 'sit'];
     public const POWER_LEAVES = ['decide', 'ask', 'remember', 'event', 'narrate', 'state'];
-    public const TYPES = [...self::PLAN_LEAVES, 'papyrus', 'console', 'set', 'log', 'if', 'repeat', 'wait_until', 'parallel', ...self::POWER_LEAVES];
+    public const TYPES = [...self::PLAN_LEAVES, 'stand', 'papyrus', 'console', 'set', 'log', 'if', 'repeat', 'wait_until', 'parallel', ...self::POWER_LEAVES];
+    // Nodes whose NPC may be one the script holds in a variable ({actor: {var}}).
+    private const VAR_ACTOR_NODES = ['approach', 'follow_player', 'sit', 'stand'];
     public const MIN_OPTIONS = 2;
     public const MAX_OPTIONS = 8;
     public const MAX_PROMPT = 1000;
@@ -220,6 +224,7 @@ final class NpcScriptValidator
             'event' => $this->event($node, $path),
             'narrate' => $this->narrate($node, $path),
             'state' => $this->state($node, $path),
+            'stand' => ['actor' => $this->stepActor($node, $path)],
             default => $this->planLeaf($node, $path),
         };
         $onFail = $node['on_fail'] ?? ($type === 'wait_until' ? 'skip' : 'abort');
@@ -242,15 +247,18 @@ final class NpcScriptValidator
      */
     private function planLeaf(array $node, string $path): array
     {
-        $fields = ['step' => null, 'actor' => null];
-        if (in_array($node['type'], ['approach', 'follow_player'], true) && is_array($node['actor'] ?? null) && array_key_exists('var', $node['actor'])) {
-            // An NPC the script placed, or any other actor a variable holds, read when the step starts.
-            $fields['actor'] = ['var' => $this->varName($node['actor']['var'], "{$path}.actor.var", false)];
-        } elseif ($node['type'] !== 'wait') {
-            $fields['actor'] = $this->npc($node['actor'] ?? null, "{$path}.actor");
-        }
-        $step = array_diff_key($node, ['actor' => true, 'target' => true]);
-        if (isset($node['target']) && !isset($node['actor_name'])) {
+        $fields = ['step' => null, 'actor' => $node['type'] === 'wait' ? null : $this->stepActor($node, $path)];
+        $step = array_diff_key($node, ['actor' => true, 'target' => true, 'furniture' => true]);
+        // A world object to walk to, or the furniture to sit on: {form} or {var}, read when the step starts. sit runs as
+        // an approach for the plan's own rules (on_fail, retries, timeout), then takes its own type back.
+        $object = match (true) {
+            $node['type'] === 'sit' => $this->objectRef($node['furniture'] ?? null, "{$path}.furniture"),
+            $node['type'] === 'approach' && is_array($node['target'] ?? null) => $this->objectRef($node['target'], "{$path}.target"),
+            default => null,
+        };
+        if ($object !== null) {
+            $step = ['type' => 'approach', 'actor_name' => 'object'] + $step;
+        } elseif (isset($node['target']) && !isset($node['actor_name'])) {
             $step['actor_name'] = $node['target'];
         }
         try {
@@ -258,8 +266,43 @@ final class NpcScriptValidator
         } catch (InvalidArgumentException $error) {
             throw new InvalidArgumentException(preg_replace('/^Step 1:/', "{$path}:", $error->getMessage()) ?? $error->getMessage());
         }
+        if ($object !== null) {
+            unset($fields['step']['actor_name']);
+            $fields['step'] = ['type' => $node['type'], 'target' => $object] + $fields['step'];
+        }
 
         return $fields;
+    }
+
+    /**
+     * The NPC who does a plan step, sit or stand: a named NPC (claimed), or for approach, follow_player, sit and stand
+     * any actor a variable holds, such as an NPC the script placed, read when the node runs.
+     *
+     * @param array<mixed> $node
+     * @return array<string, mixed>
+     */
+    private function stepActor(array $node, string $path): array
+    {
+        if (in_array($node['type'], self::VAR_ACTOR_NODES, true) && is_array($node['actor'] ?? null) && array_key_exists('var', $node['actor'])) {
+            return ['var' => $this->varName($node['actor']['var'], "{$path}.actor.var", false)];
+        }
+
+        return $this->npc($node['actor'] ?? null, "{$path}.actor");
+    }
+
+    /**
+     * A placed world object a step walks to or sits on: {form: "Plugin.esp:0xID"} or "0xFF..." for one made in game, or
+     * {var} holding a reference (one PlaceAtMe or another call returned).
+     *
+     * @return array<string, mixed>
+     */
+    private function objectRef(mixed $value, string $path): array
+    {
+        if (is_array($value) && (array_key_exists('form', $value) || array_key_exists('var', $value)) && count($value) === 1) {
+            return $this->value($value, $path);
+        }
+        throw new InvalidArgumentException("{$path} must be a placed object: {form: \"" . GameProfile::current()->formExample()
+            . '"} or {form: "0xFF000ABC"} for one made in game, or {var: name} holding a reference.');
     }
 
     /**

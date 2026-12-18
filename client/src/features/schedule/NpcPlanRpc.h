@@ -21,7 +21,14 @@
 // Follow carries a walk to the player as it is.
 // Limit: a PathToReference that PlanApproach already started (to the marker beside the target, or to the target)
 // cannot be stopped; release clears the offset, and the path runs until it arrives or fails.
-// A player follower is refused (player_teammate). Steps live only in
+// An NPC script's approach may name a world object instead (target_ref, a form): the NPC is stood up as above and
+// walked there by CHIM_Helpers.PlanWalkTo (PathToReference), done within APPROACH_DISTANCE; that path cannot be stopped
+// either. An NPC script's sit (target_ref, furniture with a free sitting marker) queues a plan-owned Sit order on that
+// one seat (CompanionOrders::queuePlanSit) and is done once the NPC sits there; it fails when the order was refused or
+// ended first (not_seated). The NPC stays seated after done, until the server releases the step: the order ends and
+// the NPC gets up. A newer sit of the same NPC takes the order over, so releasing the older one changes nothing.
+// A player follower is refused (player_teammate), except for a sit, an approach to an object, and an approach to the
+// player, which its own follow package carries out: no walk is issued, and it is done once near. Steps live only in
 // memory, one per token, and a load drops them all. Everything runs on the game thread.
 // See server/managers/NpcPlanManager/README.md.
 
@@ -77,7 +84,7 @@ namespace chim {
         void onGameStarted();
 
     private:
-        enum class Kind : std::uint8_t { FOLLOW_PLAYER, APPROACH, GIVE };
+        enum class Kind : std::uint8_t { FOLLOW_PLAYER, APPROACH, GIVE, SIT };
         enum class State : std::uint8_t { WALKING, HANDING_OVER, QUEUED, DONE, FAILED, FOLLOWING };
 
         // One step the server applied: its token, load, NPC, target and what it hands over.
@@ -89,6 +96,10 @@ namespace chim {
             RE::FormID actorId = 0;
             RE::ObjectRefHandle target;
             RE::FormID targetId = 0;
+            // The target is a world object (an approach to an object, or a sit's seat), not an actor.
+            bool object = false;
+            // A follower's approach to the player: its own follow package walks it, so no walk is issued.
+            bool ownFollow = false;
             std::string itemName;
             RE::FormID itemId = 0;
             std::int32_t count = 0;
@@ -119,8 +130,9 @@ namespace chim {
 
         NpcPlanRpc() = default;
 
-        // params: playthrough_id, session_id, operation_token, actor, kind, and for approach and give target_name,
-        // for give item {name, count} or note {title, body}. The same token answers its step unchanged.
+        // params: playthrough_id, session_id, operation_token, actor, kind, and for approach and give target_name (or for
+        // approach target_ref, a form), for sit target_ref, for give item {name, count} or note {title, body}. The same
+        // token answers its step unchanged.
         static RpcOutcome apply(const nlohmann::json& argParams);
 
         // params: playthrough_id, session_id, operation_token. Moves the step on and answers its state.
@@ -150,6 +162,13 @@ namespace chim {
         // Asks for the approach offset and queues the walk, at most once per REISSUE_INTERVAL and never while the
         // previous helper is still running.
         void issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget);
+
+        // advance() for an approach to a world object: stands the NPC up, walks it there with PlanWalkTo (again once
+        // the helper returned short), and is done within APPROACH_DISTANCE. Returns why the step fails, or nullptr.
+        const char* advanceToObject(Step& argStep, RE::Actor& argActor);
+
+        // advance() for a sit: done once the plan-owned Sit order holds the NPC on its seat, failed once that order is gone.
+        void advanceSit(Step& argStep, RE::Actor& argActor);
 
         // Hands the item or note over; the step is done once the recipient holds it.
         void handOver(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget);

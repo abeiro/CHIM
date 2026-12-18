@@ -10,8 +10,8 @@ CHIM/Plugins/riverwood-hearth/
   assets/prompt/riverwood_life.md  its text
   assets/asks.json                 one question for the decision model
   assets/asks/share_gossip.md      its prompt
-  assets/scripts.json              one NPC script
-  assets/triggers.json             the trigger that starts it
+  assets/scripts.json              two NPC scripts
+  assets/triggers.json             the triggers that start them
 ```
 
 ## What it does
@@ -27,9 +27,11 @@ CHIM/Plugins/riverwood-hearth/
 
   The answer comes back as the mod event `CHIM_AskAnswered`
   ([game-api.md](../../game-api.md#plugin-routes-and-asks)).
-- **Automation:** the trigger runs the `welcome` script when the player enters Riverwood, at most once
-  a game day. Gerdur greets the player. Players see both on **Settings > Tools > Automations** (filter
-  **From plugins**), where they can switch the trigger off or run the script.
+- **Automations:** when the player enters Riverwood, at most once a game day, the `welcome` script has
+  Gerdur greet the player, and `home again` has the player's follower (`{"role": "follower"}`) walk up
+  and say a word about the village. Without a follower nearby that run is skipped. Players see them on
+  **Settings > Tools > Automations** (filter **From plugins**), where they can switch a trigger off or
+  run a script.
 
 ## Install
 

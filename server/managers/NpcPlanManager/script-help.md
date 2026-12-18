@@ -12,8 +12,9 @@ Wherever a value goes (arguments, `self`, `set`, conditions):
 - a number, text, `true` or `false`, or a list of values;
 - `{"actor": "Ysolda"}`: an NPC CHIM knows, by name (one placed NPC); `{"actor": "player"}` is the player;
 - `{"role": "innkeeper"}`: the nearest NPC with that role around the player when the script starts (`innkeeper`,
-  `merchant`, `guard` or `trainer`), as a step's `actor`, a power's NPC, a value, or an `actor` parameter's argument or
-  default. With no one of that role near, the run is refused. Not as a step's `target`;
+  `merchant`, `guard`, `trainer` or `follower`), as a step's `actor`, a power's NPC, a value, or an `actor` parameter's
+  argument or default. `follower` is the player's current follower; with several, the one nearest the player. With no
+  one of that role near, the run is refused. Not as a step's `target`;
 - `{"ref": "player"}`: the player;
 - `{"form": "Skyrim.esm:0x0001A66E"}`: any form by plugin and form id (look ids up with `sql_read`: `core_npc_actor`
   has `plugin, refid, base_plugin, base_formid` of known NPCs, `core_item_description` has `plugin, baseid, name`);
@@ -42,6 +43,16 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   `approach` and `follow_player` also take `{"actor": {"var": "guard"}}` for an NPC the script placed. Give it a few
   seconds (`wait {seconds: 5}`) first, so CHIM has picked it up. For a named NPC, use its name, so the script
   claims it and its daily schedule waits.
+- `approach {actor, target: {"form": ...}}` or `target: {"var": ...}` walks the NPC to a placed object (a fire pit, a
+  marker a `papyrus` node placed) instead of an actor; done within about 4 metres.
+- `sit {actor, furniture}`: the NPC sits on that furniture (`{"form": ...}` or `{"var": ...}`, loaded, with a free
+  sitting marker: a chair, bench, stool or camp seat; not a bedroll). Done once it sits; it stays seated, also while it
+  speaks, until `stand {actor}` or the script's end (also when it fails or is stopped), then it gets up. Takes
+  `on_fail`, `retries`, `timeout_minutes` like a plan step, and `{"actor": {"var": ...}}`. A taken or unreachable seat
+  fails the step (`not_seated`); no other seat is tried.
+- A follower (`{"role": "follower"}`) can `sit` and `approach` an object (it waits there and follows again after), and
+  `approach` the player (its own follow package brings it; done once near). `approach` to another actor, `give` and
+  `follow_player` refuse a follower (`player_teammate`), which ends the script.
 - CHIM powers: `decide`, `ask`, `remember`, `event`, `narrate` and `state` (topic `powers`).
 
 ## Blocks
@@ -298,10 +309,11 @@ A saved script is a program with a name and parameters that runs again, with oth
   `{name, type, default, description?}`; `type` is `string`, `int`, `float`, `bool`, `actor` (an NPC's name), `form`
   (`"Plugin.esp:0xID"`) or `place` (a place name). Every parameter needs a `default`: saving checks the whole program
   with the defaults, and a run that leaves a parameter out uses it. Up to 10 parameters.
-- In the program, `{"param": "name"}` stands for the argument anywhere a value goes. An `actor` or `form` parameter is
-  the name or form text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` or
-  `{form: text}` everywhere else, so the same parameter works as a step's actor and as a Papyrus argument. Text is
-  replaced whole; there is no `{x}` inside a sentence.
+- In the program, `{"param": "name"}` stands for the argument anywhere a value goes. An `actor` parameter is the name
+  under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` everywhere else, so the same
+  parameter works as a step's actor and as a Papyrus argument. A `form` parameter is the form text under `form` and
+  `{form: text}` everywhere else (`"furniture": {"param": "seat"}`); its argument may also be a whole form id number.
+  Text is replaced whole; there is no `{x}` inside a sentence.
 - `npc_script run {use: name, args: {param: value}}` runs it (with `name`, `actors`, `cleanup`, `replace` as usual; the
   script is named after the saved one unless `name` is given). Each run checks the program again with its arguments.
 - `npc_script list`, `npc_script show {name}`, `npc_script delete {name}` (also removes the triggers that run it, in
@@ -339,9 +351,14 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 | `script_finished` | `{script?, status?}` | a run of that saved script ends; `status` `completed`, `failed`, `cancelled` or `rewound` |
 
 - An argument can take a value of the event: `"{{field}}"` puts it in with its type, text around it is kept
-  (`"Hello {{npc}}"`). Values: `enter` place (and place_type); `dialogue` text; `event` type and the payload's fields; `memory` npc,
+  (`"Hello {{npc}}"`). Values: `enter` place (and place_type); `dialogue` text; `event` type, the payload's fields and
+  `actor.<role>` (below); `memory` npc,
   type, text, source; `diary` npc, source, text; `relationship` npc, target, direction, before, after, change, type;
   `script_finished` script, status, reason. An unknown field or `where` field is refused and the valid ones listed.
+- An `event` trigger gives the event's characters as `{{actor.<role>}}` by the role the event names (a plugin's
+  `"camper"` is `{{actor.camper}}`) and its witnesses as `{{actor.present}}`: the first NPC with that role, or
+  `"player"` when only the player has it. Alone in an `actor` argument it is that exact NPC by character id (two NPCs of
+  one name stay apart); in text it is the name.
 - A `script_finished` trigger cannot watch its own script; without `script` it ignores its own script's end. Two
   triggers that start each other still loop until a cooldown or the 5-script cap stops them, so give such a chain a
   cooldown.

@@ -34,7 +34,10 @@
  *
  * Firing starts the script through NpcScripts::run as a normal script row, named after the saved script and the
  * trigger. An argument may hold {{field}} placeholders filled from the event's values (the third item filter()
- * returns); one that is a single placeholder takes the value with its type. A script_finished trigger never watches
+ * returns); one that is a single placeholder takes the value with its type. An event trigger also gives the event's
+ * characters as {{actor.<role>}} (witnesses are role present): the first NPC with that role, or the player when only the
+ * player has it. Alone in an actor argument it is that NPC by character id, so two NPCs of one name stay apart; in
+ * text it is the name. A script_finished trigger never watches
  * its own script, and without a script filter it does not hear its own script end; a memory trigger does not hear
  * memories its own script stored. A firing the caps refuse (5 active scripts, or the same trigger's script still running), a cooldown that has
  * not passed, or arguments the program no longer accepts is skipped and logged (npc_trigger_skipped) and kept as the
@@ -101,7 +104,10 @@ final class NpcScriptTriggers
     private const HAPPENING_TEXT = 500;
     // One empty file per happening with an active trigger (countActive keeps them).
     private const MARKERS = __DIR__ . '/../../cache/npc-triggers';
-    private const PLACEHOLDER = '/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/';
+    private const PLACEHOLDER = '/\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*\}\}/';
+    // An event's character placeholders: {{actor.<role>}}; witnesses have the role present.
+    private const ACTOR_PREFIX = 'actor.';
+    private const WITNESS_ROLE = 'present';
     // Firings each trigger keeps in its history, newest first (the Automations page shows them).
     public const HISTORY_KEEP = 10;
 
@@ -628,7 +634,10 @@ final class NpcScriptTriggers
             $when .= " involving {$actor['npc']}";
         }
 
-        return [$checked, $when, $fields === null ? null : ['type', ...array_keys($fields)]];
+        $actors = $definition === null ? [] : array_map(static fn (string $role): string => self::ACTOR_PREFIX . $role,
+            array_values(array_unique([...array_filter($definition->roles, 'is_string'), self::WITNESS_ROLE])));
+
+        return [$checked, $when, $fields === null ? null : ['type', ...array_keys($fields), ...$actors]];
     }
 
     /**
@@ -731,34 +740,70 @@ final class NpcScriptTriggers
 
     /**
      * A trigger's arguments with each {{field}} put in from the event's values; an argument that is one placeholder
-     * takes the value as it is, and is left out (its default) when the event has no value for it.
+     * takes the value as it is, and is left out (its default) when the event has no value for it. A character value
+     * ({id, name}) is its character id as text for an actor parameter ($types), so the script names that exact NPC,
+     * and its name anywhere else.
      *
      * @param array<string, mixed> $args
      * @param array<string, mixed> $values
+     * @param array<string, string> $types Parameter name => type.
      * @return array<string, mixed>
      */
-    private static function filledArgs(array $args, array $values): array
+    private static function filledArgs(array $args, array $values, array $types = []): array
     {
         foreach ($args as $name => $value) {
             if (!is_string($value)) {
                 continue;
             }
             if (preg_match(self::PLACEHOLDER, $value, $match) === 1 && $match[0] === trim($value)) {
-                if (($values[$match[1]] ?? null) === null) {
+                $found = $values[$match[1]] ?? null;
+                if ($found === null) {
                     unset($args[$name]);
+                } elseif (is_array($found)) {
+                    $args[$name] = ($types[strtolower((string) $name)] ?? null) === 'actor' ? $found['id'] : $found['name'];
                 } else {
-                    $args[$name] = $values[$match[1]];
+                    $args[$name] = $found;
                 }
                 continue;
             }
             $args[$name] = preg_replace_callback(self::PLACEHOLDER, static fn (array $found): string => match (true) {
                 is_bool($values[$found[1]] ?? null) => $values[$found[1]] ? 'true' : 'false',
                 is_scalar($values[$found[1]] ?? null) => (string) $values[$found[1]],
+                is_array($values[$found[1]] ?? null) => $values[$found[1]]['name'],
                 default => '',
             }, $value);
         }
 
         return $args;
+    }
+
+    /**
+     * An event's characters as {{actor.<role>}} values: per role the first NPC with it ({id: character id as text,
+     * name}), or the player ({id: "player", name: "player"}) when only the player has it. An NPC CHIM has no record
+     * of is left out.
+     *
+     * @param mixed $characters core_context_event.characters_present, decoded.
+     * @return array<string, array{id: string, name: string}>
+     */
+    private static function actorValues(mixed $characters): array
+    {
+        $values = [];
+        foreach (is_array($characters) ? $characters : [] as $character) {
+            $key = is_array($character) && is_string($character['role'] ?? null) ? self::ACTOR_PREFIX . $character['role'] : null;
+            if ($key === null || (isset($values[$key]) && $values[$key]['id'] !== 'player')) {
+                continue;
+            }
+            if (($character['player'] ?? false) === true) {
+                $values[$key] ??= ['id' => 'player', 'name' => 'player'];
+                continue;
+            }
+            $npc = is_int($character['character_id'] ?? null) ? Npc::findByCharacterId($character['character_id']) : null;
+            if ($npc !== null) {
+                $values[$key] = ['id' => (string) $npc->getCharacterId(), 'name' => $npc->getCanonicalName()];
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -796,7 +841,8 @@ final class NpcScriptTriggers
             );
         } else {
             // event: text values compare without case, others as JSON (so 3 and 3.0 are equal).
-            $sql = 'SELECT id, payload FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) AND playthrough_id = ? AND event_type = ?';
+            $sql = 'SELECT id, payload, characters_present FROM core_context_event WHERE id > ? AND id <= ? AND id <> ALL(?::bigint[]) '
+                . 'AND playthrough_id = ? AND event_type = ?';
             $params = [$from, $newest, $skip, $row['playthrough_id'], $row['filter']['type']];
             foreach ($row['filter']['where'] ?? [] as $field => $value) {
                 $sql .= is_string($value) ? ' AND lower(payload->>CAST(? AS text)) = lower(?)' : ' AND payload->CAST(? AS text) = CAST(? AS jsonb)';
@@ -823,7 +869,8 @@ final class NpcScriptTriggers
             return ['the player said "' . mb_substr((string) $match['what'], 0, 80) . '"', ['text' => (string) $match['what']]];
         }
         $payload = json_decode((string) $match['payload'], true) ?: [];
-        $values = ['type' => $row['filter']['type']] + array_filter($payload, 'is_scalar');
+        $values = ['type' => $row['filter']['type']] + array_filter($payload, 'is_scalar')
+            + self::actorValues(json_decode((string) ($match['characters_present'] ?? '[]'), true));
 
         return ["a {$row['filter']['type']} event" . (is_string($payload['text'] ?? null) ? ': ' . mb_substr($payload['text'], 0, 80) : ''), $values];
     }
@@ -1053,7 +1100,9 @@ final class NpcScriptTriggers
             return $this->skipped($row, $scope, $what, 'cooldown');
         }
         try {
-            $bound = (new NpcScriptLibrary($this->connection))->program($row['name'], self::filledArgs(json_decode((string) $row['args'], true) ?: [], $values));
+            $library = new NpcScriptLibrary($this->connection);
+            $types = array_column($library->show($row['name'])['params'], 'type', 'name');
+            $bound = $library->program($row['name'], self::filledArgs(json_decode((string) $row['args'], true) ?: [], $values, $types));
             $script = (new NpcScripts($this->connection))->run($bound['program'], null, mb_substr($bound['name'], 0, 40) . " t{$label}", false, false, "trigger:{$label}");
         } catch (InvalidArgumentException $error) {
             return $this->skipped($row, $scope, $what, $error->getMessage());

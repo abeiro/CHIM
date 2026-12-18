@@ -1344,6 +1344,52 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::queuePlanSit(RE::Actor& argActor, RE::TESObjectREFR& argSeat, const LoadSession& argSession) {
+        // queuePlanFollow's checks; apply() and start() check the Sit package, the NPC and the seat again.
+        if (!sitAvailable.load() || !sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+            spdlog::info("companion_order_not_queued source=npc_plan verb=sit npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::SIT;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.fence = fence.load();
+        command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        command.planOwned = true;
+        command.seat = RE::ObjectRefHandle(&argSeat);
+        command.seatFormId = argSeat.GetFormID();
+        queue(std::move(command));
+        return true;
+    }
+
+    CompanionOrders::PlanSeat CompanionOrders::planSeat(RE::Actor& argActor, RE::FormID argSeatId) {
+        // Queued or waiting on a release counts as pending; a held order is seated once SeatOrder sees the NPC on that seat.
+        const auto formId = argActor.GetFormID();
+        const auto matches = [&](const CompanionOrderCommand& argCommand) {
+            return argCommand.planOwned && argCommand.formId == formId && argCommand.seatFormId == argSeatId;
+        };
+        {
+            std::lock_guard lock(mutex);
+            if (std::any_of(queued.begin(), queued.end(), matches)) {
+                return PlanSeat::PENDING;
+            }
+        }
+        for (auto& slot : slots) {
+            if (slot.transition && matches(slot.transition->command)) {
+                return PlanSeat::PENDING;
+            }
+            const auto seat = slot.seatOrder.seat().get();
+            if (slot.active && slot.active->planOwned && slot.active->seat && slot.active->formId == formId && slot.seatOrder.pinned() && seat &&
+                seat->GetFormID() == argSeatId) {
+                return slot.seatOrder.currentlySeated(argActor) ? PlanSeat::SEATED : PlanSeat::PENDING;
+            }
+        }
+        return PlanSeat::NONE;
+    }
+
     void CompanionOrders::endPlanOrder(const RE::ObjectRefHandle& argActor, RE::FormID argFormId) {
         // A queued plan order would bind the NPC again after this, so it goes first. A pending change to an order
         // the player gave is left to run; that order replaces the plan's anyway.
@@ -1564,7 +1610,7 @@ namespace chim {
         // reached before, since an NPC stands for a moment to talk and its package seats it again. It
         // changes seat when a free one is nearer to the player; the order then starts again below.
         if (target.active && target.active->seat && target.active->mode == OrderQuest::Mode::SIT &&
-            argCommand.verb == CompanionOrderCommand::Verb::SIT) {
+            argCommand.verb == CompanionOrderCommand::Verb::SIT && argCommand.seatFormId == 0) {
             if (!target.seatOrder.currentlySeated(*actor) && (target.seatReceipt || !target.seatOrder.reachedSeat())) {
                 const auto* reason = target.seatReceipt ? "pending" : "not_seated";
                 spdlog::info("companion_order_unchanged verb=sit reason={} chain_id={}", reason, argCommand.chainId);
@@ -1594,8 +1640,9 @@ namespace chim {
             }
         }
         // Sitting down interrupts a Follow order; it resumes when the NPC stands up again. A Sit that
-        // replaces another Sit keeps what that one was going to resume.
-        target.sitResumesFollow = argCommand.verb == CompanionOrderCommand::Verb::SIT && target.active &&
+        // replaces another Sit keeps what that one was going to resume. A script's sit resumes nothing: it never
+        // replaces an order the player gave, and a plan walk it replaces is over.
+        target.sitResumesFollow = argCommand.verb == CompanionOrderCommand::Verb::SIT && !argCommand.planOwned && target.active &&
             (target.active->mode == OrderQuest::Mode::FOLLOW || (target.active->seat && target.seatOrder.resumesFollow()));
         if (revokedScene()) {
             return;
@@ -1756,6 +1803,16 @@ namespace chim {
         if (applied && followActor && !argCommand.playerTarget) {
             auto* targetActor = resolve(argCommand.target, argCommand.targetFormId);
             applied = targetActor && argSlot.quest.followActor(argActor, *targetActor);
+        } else if (applied && sit && argCommand.seatFormId != 0) {
+            // A script's sit uses its own seat only; it may have gone since it was queued.
+            argSlot.seatOrder.begin(argSlot.sitResumesFollow);
+            const auto seat = argCommand.seat.get();
+            applied = seat && seat->GetFormID() == argCommand.seatFormId && !seat->IsDisabled() && !seat->IsDeleted() && argSlot.quest.sit(argActor, *seat);
+            wanted = OrderQuest::Mode::SIT;
+            if (applied) {
+                argSlot.seatOrder.target(SeatOrder::Kind::FURNITURE, argCommand.seat, argCommand.seatFormId, argActor);
+                argSlot.seatOrder.pin();
+            }
         } else if (applied && sit) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             argSlot.seatOrder.begin(argSlot.sitResumesFollow);
@@ -2299,7 +2356,11 @@ namespace chim {
         // KEEP costs one check; RETRY and FINISH change alias 1 through OrderQuest, never alias 0.
         auto& seatOrder = argSlot.seatOrder;
         const char* reason = "";
-        const auto step = seatOrder.check(argActor, argPlayer, reason);
+        auto step = seatOrder.check(argActor, argPlayer, reason);
+        // A script's seat is the only one it may use: a seat that failed ends the order, and the script's step fails.
+        if (step == SeatOrder::Step::RETRY && seatOrder.pinned()) {
+            step = SeatOrder::Step::FINISH;
+        }
         if (step == SeatOrder::Step::KEEP) {
             // Wait is the exhausted fallback, never a successful seat. Proof is the occupied target only.
             if (seatOrder.kind() == SeatOrder::Kind::WAIT) {

@@ -23,9 +23,11 @@ automations the player and the CHIM 4 assistant make, and they show on the Autom
 | `params` | Up to 10 `{name, type, default, description?}`. `type` is `string`, `int`, `float`, `bool`, `actor`, `form` or `place`. Every parameter needs a `default`. |
 | `program` | A list of nodes, run in order. At most 200 nodes. |
 
-`{"param": "who"}` stands for an argument wherever a value goes. An `actor`, `form` or `place`
-parameter goes in as its text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and
-as `{"actor": ...}` or `{"form": ...}` anywhere else. Text is replaced whole.
+`{"param": "who"}` stands for an argument wherever a value goes. An `actor` or `place` parameter goes
+in as its text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and an `actor` one as
+`{"actor": ...}` anywhere else. A `form` parameter goes in as its text under `form` and as
+`{"form": ...}` anywhere else, so `"furniture": {"param": "seat"}` works. A `form` argument may also be
+a whole form id, as Papyrus `GetFormID()` gives it. Text is replaced whole.
 
 ## Values
 
@@ -33,7 +35,7 @@ as `{"actor": ...}` or `{"form": ...}` anywhere else. Text is replaced whole.
 |---|---|
 | A number, text, `true`, `false`, a list | Itself |
 | `{"actor": "Hulda"}` | An NPC CHIM knows, by name. `"player"` is the player. |
-| `{"role": "innkeeper"}` | The nearest NPC with that role around the player when the script starts: `innkeeper`, `merchant`, `guard` or `trainer` (below) |
+| `{"role": "innkeeper"}` | The nearest NPC with that role around the player when the script starts: `innkeeper`, `merchant`, `guard`, `trainer` or `follower` (below) |
 | `{"ref": "player"}` | The player |
 | `{"form": "Skyrim.esm:0x0001A66E"}` | Any form by game file and form id; `"0xFF000ABC"` for one made in game |
 | `{"var": "name"}` | A variable's value |
@@ -43,8 +45,10 @@ as `{"actor": ...}` or `{"form": ...}` anywhere else. Text is replaced whole.
 value goes, and as the argument or default of an `actor` parameter. When the script starts, CHIM asks
 the game who is near the player (the same interior cell, or about 60 metres outdoors) and takes the
 nearest one whose class or name gives the role; for `guard` and `merchant` the game's own flag counts
-too. Someone CHIM does not know yet is registered first. With no one of that role near, the run is
-refused, and a trigger records it as skipped. A role cannot be a step's `target`.
+too. `follower` is the player's current follower, by the game's own follower check. With several
+followers, the one nearest the player acts; with none near, the run is refused. Someone CHIM does not
+know yet is registered first. With no one of that role near, the run is refused, and a trigger records
+it as skipped. A role cannot be a step's `target`.
 
 ## Nodes
 
@@ -53,9 +57,17 @@ refused, and a trigger records it as skipped. A role cannot be a step's `target`
 | Game calls | `papyrus {script, function, self?, args?, into?, timeout_s?}`, `console {command, self?}` |
 | Variables and log | `set {var, value}` or `set {var, add}`, `log {text}` |
 | Waiting | `wait {seconds}` (1 to 3,600 real seconds) or `wait {minutes}` (game minutes), `wait_until {cond, timeout_s, poll_ms?}` |
-| NPC steps | `travel {actor, place}`, `stay {actor, place, minutes}`, `say {actor, text, mode}`, `approach {actor, target}`, `give {actor, target, item, count}`, `follow_player {actor}` |
+| NPC steps | `travel {actor, place}`, `stay {actor, place, minutes}`, `say {actor, text, mode}`, `approach {actor, target}`, `give {actor, target, item, count}`, `follow_player {actor}`, `sit {actor, furniture}`, `stand {actor}` |
 | CHIM powers | `decide`, `ask`, `remember`, `event`, `narrate`, `state` |
 | Blocks | `if {cond, then, else?}`, `repeat {times or until, body}`, `parallel {branches, join?}` |
+
+`approach` walks to an actor by name, or to a placed object: `"target": {"form": ...}` or
+`{"var": ...}` (a reference a `papyrus` node returned, such as one it placed). `sit` makes the NPC use
+one piece of furniture (`{"form": ...}` or `{"var": ...}` with a free sitting marker, such as a chair,
+bench or camp stool) and is done once it sits. The NPC stays seated, also while it speaks, until a
+`stand` for it or the end of the script, however it ends: then it gets up. A follower can `sit`,
+`approach` an object (it waits there and follows again after) and `approach` the player; `give`,
+`follow_player` and `approach` to another actor refuse a follower. A bedroll is not a seat.
 
 Every node takes `on_fail`: `abort` (the default: the script ends failed) or `skip`. NPC steps also
 take `retries` and `timeout_minutes`. Conditions are `{"left", "op", "right"}` with `==`, `!=`, `<`,
@@ -101,11 +113,17 @@ placeholder is kept (`"Welcome back, {{npc}}"`). The values per event:
 |---|---|
 | `enter` | `place`, and `place_type` with a type filter |
 | `dialogue` | `text` |
-| `event` | `type` and the payload's fields |
+| `event` | `type`, the payload's fields, and `actor.<role>` for each role your event type declares and `actor.present` for a witness |
 | `memory` | `npc`, `type`, `text`, `source` |
 | `diary` | `npc`, `source`, `text` |
 | `relationship` | `npc`, `target`, `direction`, `before`, `after`, `change`, `type` |
 | `script_finished` | `script`, `status`, `reason` |
+
+`{{actor.<role>}}` is the event's character with that role, as `SendContextEvent` sent it (`"camper"`
+gives `{{actor.camper}}`); witnesses, the NPCs the game added nearby, are `{{actor.present}}`. It is the
+first NPC with that role, or `"player"` when only the player has it. Alone in an `actor` argument it is
+that exact NPC, found by its character id, so two NPCs with one name are not mixed up; anywhere else it
+is the NPC's name.
 
 A trigger fires only while the game is loaded, and only for what happens after it was added. A firing
 is skipped, never queued, when 5 scripts already run, its own last run still runs, it is in its

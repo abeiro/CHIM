@@ -30,12 +30,14 @@ Answer, nearest first:
 {"actor": {"rid": "0001A694", "interior": true, "cell_rid": "000165A3", "worldspace_rid": null},
  "radius": 4800,
  "nearby": [{"rid": "00013BBB", "base_rid": "00013BBA", "name": "Farengar Secret-Fire", "race": "NordRace",
-             "gender": "male", "class": "Farengar", "distance": 312, "loaded": false, "guard": false, "merchant": false}],
+             "gender": "male", "class": "Farengar", "distance": 312, "loaded": false, "guard": false, "merchant": false,
+             "follower": false}],
  "truncated": false}
 ```
 
 `loaded` is whether the person's 3D is loaded (near the player). `guard` is `Actor::IsGuard()`;
 `merchant` is the `bgl.merchant.get` rule (`BglEconomyRpc::vendorFactionOf`, see bgl-economy.md).
+`follower` is `PlayerFollowers::isFollower()`: the person follows the player now.
 `truncated` says that more people were near than the limit, or that the scan stopped at 2048 actors.
 Errors: `bad_params`, `actor_not_found`, `no_cell`.
 

@@ -171,33 +171,6 @@ namespace chim {
             return text;
         }
 
-        // The form a JSON form value names: {"plugin": file, "id": local id} or {"plugin": "", "id": full runtime id}.
-        RE::TESForm* formOf(const nlohmann::json& argValue) {
-            if (!argValue.is_object()) {
-                return nullptr;
-            }
-            const auto plugin = argValue.value("plugin", nlohmann::json());
-            const auto id = argValue.value("id", nlohmann::json());
-            if (!plugin.is_string() || !id.is_string()) {
-                return nullptr;
-            }
-            const auto formId = ReferenceResolver::parseRid(id.get_ref<const std::string&>());
-            if (!formId) {
-                return nullptr;
-            }
-            if (plugin.get_ref<const std::string&>().empty()) {
-                return RE::TESForm::LookupByID(*formId);
-            }
-            // A load order prefix in the id is dropped: a light plugin keeps its last three digits, any other six.
-            auto* data = RE::TESDataHandler::GetSingleton();
-            const auto* file = data ? PluginForms::loadedFile(*data, plugin.get_ref<const std::string&>()) : nullptr;
-            if (!file) {
-                return nullptr;
-            }
-            const auto localId = *formId & (file->GetCompileIndex() == 0xFE ? 0xFFFu : 0xFFFFFFu);
-            return PluginForms::lookup(*data, localId, plugin.get_ref<const std::string&>());
-        }
-
         // A form's plugin and local id (runtime forms: plugin "" and the full id), as formOf reads them.
         nlohmann::json formIdJson(const RE::TESForm& argForm) {
             const auto formId = argForm.GetFormID();
@@ -356,7 +329,7 @@ namespace chim {
                         argOut = Variable(argType);
                         return {};
                     }
-                    auto* form = formOf(argValue);
+                    auto* form = ScriptRpc::formOf(argValue);
                     if (!type) {
                         return "has a type the game cannot fill";
                     }
@@ -474,7 +447,7 @@ namespace chim {
                 call.args.push_back(std::move(value));
             }
             if (!isStatic) {
-                auto* form = formOf(selfValue);
+                auto* form = ScriptRpc::formOf(selfValue);
                 if (!form) {
                     call.code = "bad_self";
                     call.message = "self must be a form loaded in this game ({plugin, id}).";
@@ -616,6 +589,32 @@ namespace chim {
             static constexpr const char* NAMES[] = {"running", "done", "failed"};
             return NAMES[argState];
         }
+    }
+
+    RE::TESForm* ScriptRpc::formOf(const nlohmann::json& argValue) {
+        if (!argValue.is_object()) {
+            return nullptr;
+        }
+        const auto plugin = argValue.value("plugin", nlohmann::json());
+        const auto id = argValue.value("id", nlohmann::json());
+        if (!plugin.is_string() || !id.is_string()) {
+            return nullptr;
+        }
+        const auto formId = ReferenceResolver::parseRid(id.get_ref<const std::string&>());
+        if (!formId) {
+            return nullptr;
+        }
+        if (plugin.get_ref<const std::string&>().empty()) {
+            return RE::TESForm::LookupByID(*formId);
+        }
+        // A load order prefix in the id is dropped: a light plugin keeps its last three digits, any other six.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const auto* file = data ? PluginForms::loadedFile(*data, plugin.get_ref<const std::string&>()) : nullptr;
+        if (!file) {
+            return nullptr;
+        }
+        const auto localId = *formId & (file->GetCompileIndex() == 0xFE ? 0xFFFu : 0xFFFFFFu);
+        return PluginForms::lookup(*data, localId, plugin.get_ref<const std::string&>());
     }
 
     ScriptRpc& ScriptRpc::get() {
@@ -772,7 +771,7 @@ namespace chim {
         }
         RE::TESObjectREFR* selected = nullptr;
         if (const auto& selfValue = argParams.at("self"); !selfValue.is_null()) {
-            auto* form = formOf(selfValue);
+            auto* form = ScriptRpc::formOf(selfValue);
             selected = form ? form->AsReference() : nullptr;
             if (!selected) {
                 return RpcOutcome::failure("bad_self", "self must be a placed reference loaded in this game ({plugin, id}).");
@@ -1043,7 +1042,7 @@ namespace chim {
         }
         auto states = nlohmann::json::array();
         for (const auto& entry : refs) {
-            auto* form = formOf(entry);
+            auto* form = ScriptRpc::formOf(entry);
             auto* reference = form ? form->AsReference() : nullptr;
             std::string state = "ok";
             if (!form) {
@@ -1052,7 +1051,7 @@ namespace chim {
                 state = "deleted";
             } else if (entry.contains("base")) {
                 // The id was a reference of that base; after a load it may name another form, even of another type.
-                auto* base = formOf(entry.at("base"));
+                auto* base = ScriptRpc::formOf(entry.at("base"));
                 if (!reference || !base || reference->GetBaseObject() != base) {
                     state = "replaced";
                 }
