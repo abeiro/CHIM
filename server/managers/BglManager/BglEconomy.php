@@ -98,9 +98,11 @@ final class BglEconomy
     /**
      * Returns an inventory the game answered in the shape the economy uses, or null when it is not usable.
      *
-     * Items keep name, rid, count, value, equipped and type; nameless items and empty stacks are left out.
+     * Items keep name, rid, plugin (the file that owns the object, lower-cased; empty when unknown), count, value,
+     * equipped and type; nameless items and empty stacks are left out.
      *
-     * @return array{gold: int, items: list<array{name: string, rid: string, count: int, value: int, equipped: bool, type: string}>, truncated: bool}|null
+     * @return array{gold: int, items: list<array{name: string, rid: string, plugin: string, count: int, value: int, equipped: bool, type: string}>,
+     *     truncated: bool}|null
      */
     public static function inventory(mixed $answer): ?array
     {
@@ -117,6 +119,7 @@ final class BglEconomy
             $items[] = [
                 'name' => $name,
                 'rid' => is_string($item['rid'] ?? null) ? $item['rid'] : '',
+                'plugin' => is_string($item['plugin'] ?? null) ? strtolower(trim($item['plugin'])) : '',
                 'count' => $count,
                 'value' => is_int($item['value'] ?? null) ? max(0, $item['value']) : 0,
                 'equipped' => ($item['equipped'] ?? false) === true,
@@ -150,15 +153,17 @@ final class BglEconomy
      * Goods whose name shares a word with the given texts (the NPC's open orders) come first, so an order to buy
      * iron ingots shows them even at a large merchant; the rest follow, the most valuable first.
      *
+     * A good without a known count (an older catalog row) is shown without one.
+     *
      * @param array{goods: array{items: list<array<string, mixed>>}} $merchant
      * @param list<string> $texts
      * @return list<string>
      */
-    public function goodsLines(array $merchant, array $texts): array
+    public function goodsLines(array $merchant, array $texts, int $limit = self::PROMPT_GOODS): array
     {
         $words = preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $texts)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $words = array_filter($words, static fn (string $word): bool => mb_strlen($word) >= 4);
-        $items = array_values(array_filter($merchant['goods']['items'], static fn (array $item): bool => $item['value'] > 0));
+        $items = array_values(array_filter($merchant['goods']['items'], static fn (array $item): bool => ($item['value'] ?? 0) > 0));
         // The more order words a name holds, the earlier it comes: "iron ingots" puts Iron Ingot before Steel Ingot.
         $wanted = static function (array $item) use ($words): int {
             $name = mb_strtolower($item['name']);
@@ -172,8 +177,9 @@ final class BglEconomy
         usort($items, static fn (array $a, array $b): int => [$wanted($a), $b['value'], $a['name']] <=> [$wanted($b), $a['value'], $b['name']]);
 
         return array_map(
-            fn (array $item): string => "- {$item['name']} x{$item['count']}, {$this->buyPrice($item['value'])} gold each",
-            array_slice($items, 0, self::PROMPT_GOODS)
+            fn (array $item): string => "- {$item['name']}" . (($item['count'] ?? null) === null ? '' : " x{$item['count']}")
+                . ", {$this->buyPrice($item['value'])} gold each",
+            array_slice($items, 0, $limit)
         );
     }
 
@@ -726,7 +732,7 @@ final class BglEconomy
     /**
      * Returns what one unit of an item of this base value costs the NPC: base value times bgl.trade.buy_factor, rounded up, at least 1.
      */
-    private function buyPrice(int $value): int
+    public function buyPrice(int $value): int
     {
         return max(1, (int) ceil($value * (float) $this->config->get(ConfigManager::BGL_TRADE_BUY_FACTOR)));
     }

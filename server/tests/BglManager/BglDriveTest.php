@@ -675,7 +675,8 @@ final class BglDriveTest extends TestCase
             ], 'next_offset' => null],
         ];
         $goods = ['gold' => 500, 'truncated' => false, 'hours' => ['start' => 8, 'end' => 20], 'buys_stolen' => false, 'buys_non_stolen' => true,
-            'items' => [['name' => 'Iron Ingot', 'rid' => '0005ACE4', 'count' => 20, 'value' => 7], ['name' => 'Steel Ingot', 'rid' => '0005ACE5', 'count' => 5, 'value' => 8]]];
+            'items' => [['name' => 'Iron Ingot', 'rid' => '0005ACE4', 'plugin' => 'Skyrim.esm', 'count' => 20, 'value' => 7],
+                ['name' => 'Steel Ingot', 'rid' => '0005ACE5', 'count' => 5, 'value' => 8]]];
         $calls = [];
         $game = static function (string $method, array $params) use (&$calls, $pages, $goods): array {
             $calls[] = [$method, $params];
@@ -726,7 +727,11 @@ final class BglDriveTest extends TestCase
         self::assertSame([['0005ACE4', 2], ['0005ACE5', 1]], array_map(static fn (array $transfer): array => [$transfer['take']['item']['rid'], $transfer['take']['count']], $transfers),
             'both items of one action are bought, each as its own deal');
         $row = $this->database->connection->fetchAssociative("SELECT character_id, goods, gold FROM core_bgl_merchant WHERE refid = '0001A67C'");
-        self::assertSame(['["Steel Ingot", "Iron Ingot"]', 500], [$row['goods'], (int) $row['gold']]);
+        self::assertSame([[['name' => 'Steel Ingot', 'count' => 5, 'value' => 8],
+            ['name' => 'Iron Ingot', 'count' => 20, 'value' => 7, 'baseid' => '0005ACE4', 'plugin' => 'skyrim.esm']], 500],
+            [json_decode($row['goods'], true), (int) $row['gold']], 'each good keeps its count and value, and its key when the plugin is known');
+        self::assertSame([['skyrim.esm', '0005ACE4', 'Iron Ingot', 7]], array_map('array_values', $this->database->connection->fetchAllAssociative(
+            'SELECT plugin, baseid, name, value FROM core_bgl_item_price')), 'the price cache keeps only items with a stable key');
         self::assertNotNull($row['character_id']);
 
         // Known now: a later run at the shop reads her without registering her again.
@@ -947,6 +952,14 @@ final class BglDriveTest extends TestCase
             ['I should sell the remaining gems to Belethor.']), 'name'), 'a merchant the plans name comes first');
         self::assertSame(['Belethor'], $merchants->othersHere(self::PLAYTHROUGH, self::WHITERUN, $drive, []));
 
+        // An older row stored goods names only: the price cache prices them by name, and a name it does not know stays unpriced.
+        $this->database->connection->executeStatement('UPDATE core_bgl_merchant SET goods = :goods WHERE name = \'Belethor\'',
+            ['goods' => '["Garnet", "Ruby"]']);
+        BglMerchants::rememberPrices(self::PLAYTHROUGH, [['name' => 'Garnet', 'rid' => '00063B45', 'plugin' => 'Skyrim.esm', 'value' => 100]], 9 * self::HOUR);
+        $belethor = array_values(array_filter($merchants->elsewhere(self::PLAYTHROUGH, self::BARROW, $drive, []),
+            static fn (array $merchant): bool => $merchant['name'] === 'Belethor'))[0];
+        self::assertStringContainsString(', sells Garnet (150 gold), Ruby, open 8:00', BglMerchants::line($belethor, (new BglEconomy())->buyPrice(...)));
+
         // In his shop, Belethor comes before a merchant of the same town whose name sorts first.
         $this->database->connection->executeStatement('UPDATE core_bgl_merchant SET location_id = :town WHERE name = \'Abigail\'', ['town' => self::WHITERUN]);
         $ids = ['0001A672' => 501, '0001A673' => 502];
@@ -1156,6 +1169,8 @@ final class BglDriveTest extends TestCase
         $deal = BglLedger::findRecent(self::PLAYTHROUGH, $lydia, 1)[0];
         self::assertSame('executed', $deal['status']);
         self::assertStringContainsString('They have just made a deal: Lydia bought 2 Iron Ingot from Farengar', $completion->promptText(1));
+        self::assertStringContainsString("Farengar has these goods for sale (when last seen, with the price of one):\n- Iron Ingot x18, 11 gold each",
+            $completion->promptText(1), 'the stored stock of the merchant is part of the scene, less the 2 just bought');
         $row = $this->database->connection->fetchAssociative('SELECT * FROM core_bgl_conversation');
         self::assertSame(['trade', (int) $deal['id'], $this->npcs['Farengar']], [$row['kind'], (int) $row['ledger_id'], (int) $row['partner_character_id']]);
         self::assertSame([], array_filter($this->calls, static fn (array $call): bool => $call[0] === BglConversation::NEARBY_METHOD),

@@ -50,6 +50,8 @@ final class BglConversation
     public const PURPOSE = 'worker.bgl-conversation';
     public const MIN_LINES = 2;
     public const MAX_LINES = 8;
+    // Goods of a merchant taking part that the scene lists at most.
+    public const STOCK_GOODS = 15;
     private const MAX_LINE_LENGTH = 400;
     private const MAX_SUMMARY_LENGTH = 400;
     // Longest context event text; the lines that do not fit are left out of it, never out of the row.
@@ -163,9 +165,12 @@ final class BglConversation
     /**
      * Builds the model request for one conversation.
      *
+     * The scene's stock lists, for a merchant among the two, the goods it held when last read with the price of one.
+     *
      * @param array<string, mixed> $first The roster NPC, who speaks first.
      * @param array<string, mixed> $second Its partner.
-     * @param array{gamets: int, place: ?string, first_doing: ?string, second_doing: ?string, deal: ?string} $scene
+     * @param array{gamets: int, place: ?string, first_doing: ?string, second_doing: ?string, deal: ?string,
+     *     stock?: list<array{name: string, lines: list<string>}>} $scene
      * @return list<array{role: string, content: string}>
      */
     public static function prompt(array $first, array $second, array $scene, string $template, string $player, string $language): array
@@ -191,6 +196,10 @@ final class BglConversation
         }
         if (is_string($scene['deal']) && $scene['deal'] !== '') {
             $lines[] = "They have just made a deal: {$scene['deal']} The conversation is about this deal.";
+        }
+        foreach ($scene['stock'] ?? [] as $stock) {
+            $lines[] = "{$stock['name']} has these goods for sale (when last seen, with the price of one):\n"
+                . implode("\n", array_slice($stock['lines'], 0, self::STOCK_GOODS));
         }
         $messages[] = ['role' => 'user', 'content' => "# The scene\n" . implode("\n", $lines)];
 
