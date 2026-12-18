@@ -22,8 +22,6 @@
  * - party: two NPCs in your party on party_days game days know each other well;
  * - relationship: a settled change between two NPCs with |affinity| at the
  *   setting, or a relationship type other than neutral, makes it advanced;
- * - heard of: a line that names an NPC with an article gives the listener and
- *   the NPCs nearby that NPC's basic level;
  * - death: killed or died of an NPC with an article writes facts on the
  *   victim's, the killer's and the place's (or hold's) article, read first by
  *   the killer and the NPCs there; a death the game reported only as a
