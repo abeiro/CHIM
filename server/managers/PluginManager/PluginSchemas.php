@@ -7,8 +7,9 @@
  * Every plugin owns the schema plugin_<id in snake_case>. Its SQL (database() calls, migrations and undo files)
  * runs through PluginData::asPlugin(): its schema first on the search path, a statement timeout, and the role
  * chim_plugins when the login can switch to it. That role may do anything in plugin schemas and only read the core
- * schema, so a plugin's SQL mistake cannot change or drop CHIM's own tables. Core API writes (core(), stores, NPC
- * data, memories, events) keep running as the login.
+ * schema, apart from a short write allowlist guarded per plugin (its own key of core_npc.plugins_data and its own
+ * core_oghma_custom rows, Version20270224090000), so a plugin's SQL mistake cannot change or drop CHIM's own data.
+ * Core API writes (core(), stores, NPC data, memories, events) keep running as the login.
  *
  * This guards against mistakes. It is not a security sandbox: plugin PHP runs inside CHIM and is trusted.
  *

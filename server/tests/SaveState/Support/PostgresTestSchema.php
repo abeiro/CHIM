@@ -238,6 +238,8 @@ final class PostgresTestSchema
         'Version20270222173500' => ['core_bgl_item_price'],
         // Plugin event marks and change records, written with raw SQL; their checks and cascade have no mapping.
         'Version20270223120000' => ['core_plugin_event_mark', 'core_plugin_change'],
+        // The plugin write allowlist: Oghma row-level security and the plugins_data trigger; no mapping covers them.
+        'Version20270224090000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

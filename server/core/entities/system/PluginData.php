@@ -182,9 +182,9 @@ final class PluginData
      * @param callable(): T $work
      * @return T
      */
-    public static function asPlugin(string $schema, ?string $role, int $timeoutMs, callable $work): mixed
+    public static function asPlugin(string $pluginId, string $schema, ?string $role, int $timeoutMs, callable $work): mixed
     {
-        return PluginDataDAO::asPlugin($schema, $role, $timeoutMs, $work);
+        return PluginDataDAO::asPlugin($pluginId, $schema, $role, $timeoutMs, $work);
     }
 
     /**

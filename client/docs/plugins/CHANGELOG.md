@@ -46,8 +46,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `diary.published`, `relationship.settled`, `npc.plan.finished`), and filters `speech.transcript`,
   `dialogue.reply.checked` and `tts.voice`.
 - Services: `core()` readers and writers (NPCs, party, memories including `remove()`, relationships,
-  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, and a short list
-  of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
+  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
+  (`core()->oghma()`), and a short list of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
@@ -56,7 +56,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `tts()->synthesize()` refuse to run inside one.
 - Own tables live in the plugin's own schema, `plugin_<snake>`; plugin ids are at most 56 characters.
   Plugin SQL runs as the role `chim_plugins` when the server can set it up (read-only on chim's own
-  tables), with statement timeouts that count as failures. Migrations back up the schema first.
+  tables, except its own key of `core_npc.plugins_data` and its own rows of `core_oghma_custom`), with
+  statement timeouts that count as failures. Migrations back up the schema first.
 - Worker types under the API namespace: `Api\WorkerInterface`, `Api\WorkerLimits` and `Api\WorkerReport`.
 - A [compatibility policy](server-api.md#compatibility-policy) says what stays stable in 1.x.
 
