@@ -480,7 +480,7 @@ namespace chim {
         }
 
         // A line to an NPC the player aims at or picked (routing reason "crosshair" or "chosen") is for that NPC alone. It
-        // never joins or extends the player's group, carries no group roster and opens no Rechat. See
+        // never joins or extends the player's group, and carries no group roster: its Rechat is open to whoever heard it. See
         // docs/design/group-conversations.md, "Who answers".
         bool targetedReason(std::string_view argReason) {
             return argReason == "crosshair" || argReason == "chosen";
@@ -2347,9 +2347,9 @@ namespace chim {
             MakeFollower::get().cancel("new_line");
         }
         // A plugin turn started with rechat false carries no Rechat fields, so it opens no exchange.
-        // A direct line (an NPC aimed at or picked) opens no Rechat: only its listener answers, and the server makes
-        // no next-speaker decision for it.
-        if (directPlayerLine && !targeted && (!argPluginTurn || argPluginTurn->rechat)) {
+        // Every player line can open Rechat. A direct line (an NPC aimed at or picked) captured no group, so its
+        // follow-ups are open to the NPCs who heard it, as with no group chosen.
+        if (directPlayerLine && (!argPluginTurn || argPluginTurn->rechat)) {
             DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
         } else {
             DialogueResults::resetRechat(false, ConversationRegistry::enabled());
