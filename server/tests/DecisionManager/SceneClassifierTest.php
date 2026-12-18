@@ -169,7 +169,7 @@ final class SceneClassifierTest extends TestCase
             $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 8);
             $this->fail('A chat connector was stored for the Quest Engine.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString('the decision model', $exception->getMessage());
+            $this->assertStringContainsString('decision connector', $exception->getMessage());
         }
         $this->assertSame(7, $config->get(ConfigManager::QUEST_ENGINE_CONNECTOR_ID));
         $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, null, null, false);
@@ -357,7 +357,7 @@ final class SceneClassifierTest extends TestCase
             $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, 6);
             $this->fail('A chat connector was stored for scene classification.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString('the decision model', $exception->getMessage());
+            $this->assertStringContainsString('decision connector', $exception->getMessage());
         }
         $this->assertSame(5, $config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
     }

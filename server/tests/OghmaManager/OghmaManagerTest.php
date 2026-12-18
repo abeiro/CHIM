@@ -405,7 +405,7 @@ final class OghmaManagerTest extends TestCase
             $stored->set(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, 9004);
             self::fail('A chat connector was stored for Oghma routing.');
         } catch (InvalidArgumentException $exception) {
-            self::assertStringContainsString('the decision model', $exception->getMessage());
+            self::assertStringContainsString('decision connector', $exception->getMessage());
         }
         self::assertSame(9004, $stored->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID));
     }
