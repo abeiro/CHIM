@@ -34,8 +34,9 @@ namespace chim {
         static constexpr auto VISITED_PATH = "/api/v1/locations/visited";
         // Raised when the records change in a way the server should see for every location. A server whose
         // last complete export used an older format gets one automatic full export, even when sync-status
-        // says the catalog is current. 2: outside doors carry their cell and interior flag.
-        static constexpr int EXPORT_FORMAT = 2;
+        // says the catalog is current. 2: outside doors carry their cell and interior flag. 3: editor IDs from the
+        // plugin files when the game has none (PluginEditorIds).
+        static constexpr int EXPORT_FORMAT = 3;
         // In the SKSE log folder: the export format of the last complete export, by ApiUrl.
         static constexpr auto EXPORT_STATE_FILE = "chim_locations_export.json";
         // Records per request. The server takes at most 200; 100 keeps each request small and each
@@ -153,7 +154,8 @@ namespace chim {
         // Game thread: records that a complete export in EXPORT_FORMAT reached argServer.
         static void saveExportedFormat(const std::string& argServer);
 
-        // Game thread: sync-status of argEpoch said the catalog needs an export for argReason.
+        // Game thread: sync-status of argEpoch said the catalog needs an export for argReason. Waits for the
+        // plugin files' editor IDs (PluginEditorIds) first, so the export sends them.
         void onSyncNeeded(std::uint64_t argEpoch, const std::string& argReason);
 
         // Game thread: builds the next batch and queues it, or ends the export when none is left.
@@ -177,6 +179,8 @@ namespace chim {
         std::string                   exportId;
         // The ApiUrl the running export sends to, so its completion is recorded for that server.
         std::string                   exportServer;
+        // True when the plugin files' editor IDs were known as the running export began, so it counts for EXPORT_FORMAT.
+        bool                          editorIdsKnown = false;
         std::size_t                   sequence = 0;
         // Changes with every start, so late answers of an older export are ignored.
         std::uint64_t                 runId = 0;
