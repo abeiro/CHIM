@@ -2,8 +2,9 @@
   Automations (Configuration → Settings, after Server Plugins): what runs by itself in the active playthrough, for
   players who never read a program. automations.js fills it from /api/v1/automations: a live "Running now" strip with
   Stop, a search box and filter chips, each trigger as a plain sentence card with an on/off switch, and each saved
-  script as a card whose steps open as sentences (raw JSON on request). With nothing set up it teaches by example.
-  "New automation" opens a When/Who/What form whose request goes to the assistant chat, which builds the script.
+  script as a card whose steps open as sentences (raw JSON on request). With nothing set up it points to New automation.
+  "New automation" opens a template list and a When/Who/What form: a filled-in template is added as it is, without
+  the assistant; anything else goes to the assistant chat as a request, and the assistant builds the script.
   It moved here from the Control Panel (UX4); ui/public/index.php redirects the old tab link.
 #}
 {% extends 'herika-shell.twig' %}
@@ -12,7 +13,7 @@
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/automations.css">{% endblock %}
 {% block content %}
 <div class="herika-embed-main automations-page" data-page="automations" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}">
-    {% set actions %}<div class="chim-page-head-actions"><button type="button" class="btn-base btn-primary" data-auto-new title="Describe what should happen and when; the assistant sets it up">New automation</button><button type="button" class="btn-base btn-secondary" data-auto-refresh title="Read the lists again now">Refresh</button></div>{% endset %}
+    {% set actions %}<div class="chim-page-head-actions"><button type="button" class="btn-base btn-primary" data-auto-new title="Start from a template or describe what should happen and when">New automation</button><button type="button" class="btn-base btn-secondary" data-auto-refresh title="Read the lists again now">Refresh</button></div>{% endset %}
     {{ ui.page_head('Automations', 'Things your game does by itself: when something happens, an NPC follows a saved script', {actions_html: actions}) }}
     <div class="auto-root" data-auto-root>
         <p role="status">Loading automations…</p>

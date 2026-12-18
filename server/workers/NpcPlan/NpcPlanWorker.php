@@ -14,6 +14,7 @@ use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\NpcPlanManager\NpcPlanRunner;
 use Chim\Managers\NpcPlanManager\NpcPlanStore;
 use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PluginManager\HostGameService;
 use Chim\Workers\WorkerInterface;
 use Chim\Workers\WorkerLimits;
@@ -51,7 +52,10 @@ final class NpcPlanWorker implements WorkerInterface
             + (new NpcScriptTriggers($connection))->countActive($session['playthrough_id']);
     }
 
-    /** Reads the game clock once, lets the script triggers look for their events, then advances each pending plan against it. */
+    /**
+     * Reads the game clock once (a closed game or the main menu does not answer, so nothing below runs then), ends the
+     * runs the game closed on, lets the script triggers look for their events, then advances each pending plan.
+     */
     public function run(WorkerLimits $limits): WorkerReport
     {
         $session = Playthrough::findActiveSession();
@@ -71,6 +75,11 @@ final class NpcPlanWorker implements WorkerInterface
             $scope = $broker->clock($session['playthrough_id'], $session['session_id'], 2000);
         } catch (GameRpcException) {
             return WorkerReport::idle(self::NAME, 'game_unavailable');
+        }
+        // Runs left active when the game closed end before the triggers look, so their caps are free again.
+        foreach ($store->endStale($session['playthrough_id'], $session['session_id']) as $ended) {
+            Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_ended plan={$ended['plan_id']} status=cancelled reason=" . NpcPlanStore::GAME_CLOSED);
+            CoreEvents::planFinished($ended);
         }
         $game = GameRpcClient::fromConfig($config);
         if ($triggers > 0 && (new NpcScriptTriggers($connection, $game))->check($scope) > 0) {

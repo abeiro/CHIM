@@ -19,7 +19,10 @@
  *        off and on: NpcScriptTriggers::switchTo(); remove: NpcScriptTriggers::remove(), which deletes an assistant
  *        trigger and switches a plugin's off.
  *   GET  /api/v1/automations/starters
- *        {"type": "automations.starters", "starters": NpcScriptStarters::list()}: ready-made automations to add.
+ *        {"type": "automations.starters", "starters": NpcScriptStarters::list()}: the templates New automation offers.
+ *   GET  /api/v1/automations/plugin-events
+ *        {"type": "automations.plugin_events", "events": [{name, description, plugin_id}]}: the event types the enabled
+ *        plugins declare (EventTypeRegistry), which a trigger of event "event" can wait for.
  *   POST /api/v1/automations/script/delete {"name": string}                         NpcScriptLibrary::delete()
  *   POST /api/v1/automations/script/run {"name": string, "args"?: object}
  *        Runs a saved script now, as npc_script run with use does: its arguments, the program and the caps (5 running,
@@ -28,6 +31,7 @@
  *   POST /api/v1/automations/trigger/edit {"trigger_id": uuid, "args"?: object, "once"?: bool, "cooldown_minutes"?: int}
  *        NpcScriptTriggers::edit(): the player's own triggers only; a plugin's can only be switched.
  *   POST /api/v1/automations/starter {"id": string, "args"?: {field: value}}             NpcScriptStarters::add()
+ *        Adds a template as filled in, without the assistant; every NPC and place field must be filled.
  *
  * Every POST needs a page of this server (SameOriginRequest, X-Chim-Request: automations). Like the edit API the
  * other configuration pages read, nothing needs a login, so the page works from any machine that reaches the server.
@@ -49,6 +53,7 @@ use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\BglManager\BglGameState;
+use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\NpcPlanManager\NpcPlans;
 use Chim\Managers\NpcPlanManager\NpcPlanStore;
 use Chim\Managers\NpcPlanManager\NpcPlanValidator;
@@ -234,12 +239,19 @@ try {
         sendJsonResponse(200, ['type' => 'automations.starters', 'starters' => NpcScriptStarters::list()]);
         return;
     }
-    if (!in_array($route, ['automations', 'automations/script', 'automations/starters', 'automations/stop', 'automations/trigger', 'automations/script/delete',
+    if ($method === 'GET' && $route === 'automations/plugin-events') {
+        Database::boot();
+        $events = array_values(array_filter(EventTypeRegistry::createDefault()->toArray(), static fn (array $type): bool => $type['source'] === 'plugin'));
+        sendJsonResponse(200, ['type' => 'automations.plugin_events', 'events' => array_map(static fn (array $type): array => [
+            'name' => $type['name'], 'description' => $type['description'], 'plugin_id' => $type['plugin_id']], $events)]);
+        return;
+    }
+    if (!in_array($route, ['automations', 'automations/script', 'automations/starters', 'automations/plugin-events', 'automations/stop', 'automations/trigger', 'automations/script/delete',
         'automations/script/run', 'automations/trigger/edit', 'automations/starter'], true)) {
         sendJsonResponse(404, ['error' => 'Route not found']);
         return;
     }
-    if ($method !== 'POST' || in_array($route, ['automations', 'automations/script', 'automations/starters'], true)) {
+    if ($method !== 'POST' || in_array($route, ['automations', 'automations/script', 'automations/starters', 'automations/plugin-events'], true)) {
         sendJsonResponse(405, ['error' => 'Method not allowed']);
         return;
     }

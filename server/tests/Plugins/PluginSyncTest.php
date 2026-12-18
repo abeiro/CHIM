@@ -257,6 +257,12 @@ final class PluginSyncTest extends TestCase
         $triggers = new NpcScriptTriggers($db);
         $starters = new NpcScriptStarters($db, $triggers);
 
+        try {
+            $starters->add('battle-cry', ['who' => ' ']);
+            self::fail('A template names no NPC of its own.');
+        } catch (\InvalidArgumentException $error) {
+            self::assertSame('Fill in Follower.', $error->getMessage());
+        }
         $added = $starters->add('nightfall', []);
         self::assertFalse($added['reused']);
         // Adding it again reuses the same saved script for a second trigger.
