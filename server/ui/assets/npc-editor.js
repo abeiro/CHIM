@@ -2047,8 +2047,19 @@
                 cancelButton.before(generate);
             } else panels.get('roleplay').append(generate);
             summary.append(status);
+            // A note left by a rewrite for after the reload, such as fields a Dynamic Profile still shows its own text for.
+            const NOTE_KEY = 'chim.npcBiographyNote.'+saved.character_id;
+            try {
+                const note = sessionStorage.getItem(NOTE_KEY);
+                if (note) { sessionStorage.removeItem(NOTE_KEY); status.textContent = note; }
+            } catch { /* storage off */ }
             const INSTRUCTIONS_MAX = 1000;
-            let running = false, dialog = null, instructions = '';
+            // Overwrite: the fields the server may rewrite even when they have text (BiographyRewrite), in storage order.
+            const OVERWRITE_FIELDS = ['core','npc_static_bio','personality','occupation','speechstyle'];
+            let running = false, dialog = null, instructions = '', force = false, useDialogue = false;
+            const overwrite = new Set();
+            // The fields sent as overwrite, or none for a first biography.
+            const chosen = () => force ? OVERWRITE_FIELDS.filter(name => overwrite.has(name)) : [];
             // Why a biography may not be generated now, or '' when it may.
             const blocked = () => {
                 if (versionsHeld()) return 'Check the profile restore or reload the NPC first.';
@@ -2064,8 +2075,13 @@
                 const reason = blocked();
                 if (reason) { block(reason); return; }
                 delete status.dataset.blocked;
-                running = true; generate.disabled = true; status.textContent = 'Writing the biography… This can take a minute.';
+                const fields = chosen();
+                running = true; generate.disabled = true;
+                status.textContent = fields.length ? 'Rewriting '+fields.map(name => labels[name] || name).join(', ')+'… This can take a minute.' : 'Writing the biography… This can take a minute.';
                 const body = instructions.trim() ? {instructions:instructions.trim()} : {};
+                if (fields.length) body.overwrite = fields;
+                // The server reads the recent dialogue again itself; the browser only asks for it.
+                if (useDialogue) body.dialogue = true;
                 let response = null, result = null;
                 try {
                     response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:JSON.stringify(body)});
@@ -2078,11 +2094,21 @@
                 if (!page.isConnected || (reload && !form.isConnected)) return;
                 const item = result?.item;
                 if (response?.ok && item && typeof item === 'object' && !Array.isArray(item)) {
+                    const done = fields.length ? 'Biography rewritten; the profile from before is in Profile versions.' : 'Biography written.';
+                    // A dynamic profile shows its own evolved text for these fields, so the new text does not reach dialogue yet.
+                    const shadowed = Array.isArray(item.shadowed) ? item.shadowed.filter(name => typeof name === 'string') : [];
                     // Edits made while waiting are kept: the page is reloaded only when nothing would be lost.
                     if (last.changed.length || last.phase === 'saving' || last.phase === 'unknown' || memoryDirty()) {
-                        status.textContent = 'Biography written. You edited this NPC meanwhile, so the page was not reloaded. Save or discard your edits, then reload to check the biography.';
+                        status.textContent = done+' You edited this NPC meanwhile, so the page was not reloaded. Save or discard your edits, then reload to check the biography.';
                     } else {
-                        status.textContent = 'Biography written. Reloading the NPC…';
+                        status.textContent = done+' Reloading the NPC…';
+                        // Shown again under the header once the NPC is read again (see NOTE_KEY above).
+                        if (shadowed.length) {
+                            try {
+                                sessionStorage.setItem(NOTE_KEY,done+' Its Dynamic Profile still shows its own evolved '+shadowed.map(name => labels[name] || name).join(', ')
+                                    +' in dialogue, so the new text there is not used while that evolved text stays.');
+                            } catch { /* storage off: the note is only lost */ }
+                        }
                         if (reload) reload(); else window.location.reload();
                     }
                     return;
@@ -2106,13 +2132,78 @@
                     +'<label for="npc-bio-generate-instructions">Custom instructions (optional)</label>'
                     +'<textarea id="npc-bio-generate-instructions" rows="5" maxlength="'+INSTRUCTIONS_MAX+'" aria-describedby="npc-bio-generate-count" placeholder="Make her a former Thalmor spy who hates magic"></textarea>'
                     +'<p class="muted npc-bio-generate-count" id="npc-bio-generate-count"></p>'
-                    +'<p class="muted" id="npc-bio-generate-note">This sends one model request. It only fills an empty biography.</p>'
+                    +'<fieldset class="npc-bio-generate-overwrite"><legend>Overwrite</legend>'
+                    +'<label class="npc-bio-generate-check"><input type="checkbox" data-force> Force update: rewrite the chosen fields even if they have text</label>'
+                    +'<div class="npc-bio-generate-fields" data-fields></div></fieldset>'
+                    +'<fieldset class="npc-bio-generate-overwrite"><legend>Game context</legend>'
+                    +'<label class="npc-bio-generate-check"><input type="checkbox" data-dialogue> Include recent dialogue of this NPC in the loaded game</label>'
+                    +'<p class="muted" data-dialogue-status hidden></p><ol class="npc-bio-generate-dialogue" data-dialogue-lines hidden></ol></fieldset>'
+                    +'<p class="muted" id="npc-bio-generate-note"></p>'
                     +'<div class="npc-bio-generate-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
                 dialog.querySelector('[data-name]').textContent = 'For '+literal(saved.canonical_name)+'.';
                 const text = dialog.querySelector('textarea'), counter = dialog.querySelector('#npc-bio-generate-count');
                 const count = () => { counter.textContent = [...text.value].length.toLocaleString('en-US')+' / '+INSTRUCTIONS_MAX.toLocaleString('en-US')+' characters'; };
                 text.value = instructions; count();
                 text.addEventListener('input',() => { instructions = text.value; count(); });
+                // Force update shows which fields to rewrite; the choice is kept for the next try while the editor stays open.
+                const forceBox = dialog.querySelector('[data-force]'), fieldList = dialog.querySelector('[data-fields]');
+                const note = dialog.querySelector('#npc-bio-generate-note'), submit = dialog.querySelector('[data-generate]');
+                const boxes = OVERWRITE_FIELDS.map(name => {
+                    const label = document.createElement('label'); label.className = 'npc-bio-generate-check';
+                    const box = document.createElement('input'); box.type = 'checkbox'; box.value = name; box.checked = overwrite.has(name);
+                    box.dataset.overwriteField = name;
+                    box.addEventListener('change',() => { if (box.checked) overwrite.add(name); else overwrite.delete(name); sync(); });
+                    label.append(box,' '+(labels[name] || name)); fieldList.append(label);
+                    return box;
+                });
+                const sync = () => {
+                    fieldList.hidden = !force;
+                    for (const box of boxes) box.disabled = !force;
+                    const fields = chosen();
+                    submit.textContent = force ? 'Rewrite' : 'Generate';
+                    submit.disabled = force && !fields.length;
+                    note.textContent = !force ? 'This sends one model request. It only fills an empty biography.'
+                        : fields.length ? 'This sends one model request. It replaces '+fields.map(name => labels[name] || name).join(', ')
+                            +' using the current profile and your instructions as context. The profile from before is kept in Profile versions.'
+                        : 'Choose at least one field to rewrite.';
+                };
+                forceBox.checked = force;
+                forceBox.addEventListener('change',() => { force = forceBox.checked; sync(); });
+                sync();
+                // Recent dialogue: shown here before the request, the lines the server adds to the prompt.
+                const dialogueBox = dialog.querySelector('[data-dialogue]'), dialogueStatus = dialog.querySelector('[data-dialogue-status]');
+                const dialogueList = dialog.querySelector('[data-dialogue-lines]');
+                let dialogueRead = 0;
+                const showDialogue = async () => {
+                    const read = ++dialogueRead;
+                    dialogueList.replaceChildren(); dialogueList.hidden = true;
+                    dialogueStatus.hidden = !useDialogue;
+                    if (!useDialogue) return;
+                    dialogueStatus.textContent = 'Reading the recent dialogue…';
+                    let lines = null;
+                    try {
+                        const response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/dialogue',{cache:'no-store',headers:{Accept:'application/json'}});
+                        const result = await response.json();
+                        if (response.ok && Array.isArray(result?.item?.lines)) lines = result.item.lines;
+                    } catch { lines = null; }
+                    if (read !== dialogueRead || !dialog) return;
+                    if (lines === null) { dialogueStatus.textContent = 'The recent dialogue could not be read. If you generate now, the server tries again.'; return; }
+                    if (!lines.length) { dialogueStatus.textContent = 'No dialogue of this NPC is recorded in the loaded game, so none is sent.'; return; }
+                    dialogueStatus.textContent = lines.length.toLocaleString('en-US')+' recent line'+(lines.length === 1 ? '' : 's')+', oldest first. They are sent with the request (with any said since).';
+                    for (const line of lines) {
+                        if (!line || typeof line.text !== 'string') continue;
+                        const item = document.createElement('li');
+                        const when = document.createElement('span'); when.className = 'muted';
+                        when.textContent = [line.date,line.time].filter(part => typeof part === 'string' && part).join(', ')+' ';
+                        const who = document.createElement('strong');
+                        who.textContent = (typeof line.speaker === 'string' ? line.speaker : 'Someone')+(typeof line.listener === 'string' ? ' (to '+line.listener+')' : '')+': ';
+                        item.append(when,who,line.text); dialogueList.append(item);
+                    }
+                    dialogueList.hidden = false;
+                };
+                dialogueBox.checked = useDialogue;
+                dialogueBox.addEventListener('change',() => { useDialogue = dialogueBox.checked; showDialogue(); });
+                showDialogue();
                 const close = () => {
                     if (!dialog) return;
                     const closing = dialog; dialog = null; observer.disconnect(); window.removeEventListener('pagehide',close);
@@ -2127,7 +2218,7 @@
                 dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
                 // Escape closes only this dialog, never the editor around it.
                 dialog.addEventListener('keydown',event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
-                dialog.querySelector('form').addEventListener('submit',event => { event.preventDefault(); close(); run(); });
+                dialog.querySelector('form').addEventListener('submit',event => { event.preventDefault(); if (submit.disabled) return; close(); run(); });
                 page.append(dialog); dialog.showModal(); text.focus();
             });
         }

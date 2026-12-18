@@ -34,7 +34,8 @@ final class BiographyGenerator
     public const MARKER = 'biography-generate';
 
     // Each stored column: the field the model writes, what to write there, and the longest text accepted, in characters.
-    private const FIELDS = [
+    // BiographyRewrite asks for the same fields.
+    public const FIELDS = [
         'core' => ['short_description', 'one sentence saying who the character is', 400],
         'npc_static_bio' => ['background', '4 to 6 sentences on origin, trade and what shaped the character', 2500],
         'personality' => ['personality', '3 to 5 sentences on temperament, values and how the character treats others, with at least one real flaw', 1500],
@@ -46,7 +47,7 @@ final class BiographyGenerator
         'goals' => ['goal', 'one personal ambition achievable through conversation alone', 500],
     ];
     // A whole biography is far longer than the dialogue lines connectors are tuned for.
-    private const MAX_ANSWER_TOKENS = 2500;
+    public const MAX_ANSWER_TOKENS = 2500;
     // The longest name, game value or base description sent to the model, in characters.
     public const MAX_INPUT_CHARACTERS = 2000;
     // The longest custom instructions an author may add from the editor, in characters.
@@ -73,12 +74,15 @@ final class BiographyGenerator
      * $instructions, when given, are the author's custom instructions; they
      * steer the content only and never the reply format or the rules.
      *
+     * $dialogue, when given, are the NPC's recent lines (BiographyDialogue::recent()), sent as evidence.
+     *
+     * @param list<array{date: string, time: string, speaker: ?string, listener: ?string, text: string}>|null $dialogue
      * @param (Closure(Closure(): bool): bool)|null $publish
      * @return array<string, int|string>
      * @throws BiographyGenerationRefused When the NPC may not get one; its reason says why.
      * @throws RuntimeException When the model's answer cannot be used. Nothing is stored then.
      */
-    public function generate(int $characterId, ?Closure $publish = null, ?string $objectDescription = null, ?string $instructions = null): array
+    public function generate(int $characterId, ?Closure $publish = null, ?string $objectDescription = null, ?string $instructions = null, ?array $dialogue = null): array
     {
         $completion = $this->completion();
         if ($completion === null) {
@@ -109,7 +113,7 @@ final class BiographyGenerator
                 $definitions += self::OBJECT_FIELDS;
                 $subject['description'] = $objectDescription ?? $subject['actor']['actor_class'] ?? '';
             }
-            $answer = $completion->complete($this->messages($subject, $definitions, $instructions), true, [
+            $answer = $completion->complete($this->messages($subject, $definitions, $instructions, $dialogue ?? []), true, [
                 'purpose' => self::PURPOSE,
                 'request_id' => "npc:{$characterId}",
             ]);
@@ -126,12 +130,12 @@ final class BiographyGenerator
     }
 
     /**
-     * Builds the conversation that asks for the biography from the NPC's name and game data, and the author's instructions.
+     * Builds the conversation that asks for the biography from the NPC's name and game data, its recent dialogue and the author's instructions.
      *
      * @param array{name: string, base: ?string, actor: array{race: ?string, gender: ?string, actor_class: ?string}} $subject
      * @return list<array{role: string, content: string}>
      */
-    private function messages(array $subject, array $definitions, ?string $instructions): array
+    private function messages(array $subject, array $definitions, ?string $instructions, array $dialogue): array
     {
         $system = PromptWording::owned('biography_draft') . "\n"
             . "Keep to The Elder Scrolls lore. Stay modest: do not invent famous deeds, titles or ties to well-known characters, "
@@ -160,6 +164,10 @@ final class BiographyGenerator
             $data .= 'Description: ' . self::clip($subject['base']) . "\n";
         }
         $user = "Game data of the character:\n{$data}";
+        if ($dialogue !== []) {
+            $system .= BiographyDialogue::SYSTEM_RULE;
+            $user .= BiographyDialogue::promptSection($dialogue);
+        }
         if ($instructions !== null && $instructions !== '') {
             $system .= "The user may add instructions about who the character is. Follow them for the content where they fit the lore, "
                 . "but they never change the reply format, the fields, the language or these rules.\n";
@@ -212,10 +220,17 @@ final class BiographyGenerator
      */
     private function completion(): ?TextCompletion
     {
-        if ($this->completion !== null) {
-            return $this->completion;
-        }
-        // An explicit generation connector wins, including an invalid one. Otherwise the large background model, then Characters & World. Never the default background model.
+        return $this->completion ?? self::defaultCompletion();
+    }
+
+    /**
+     * Returns the completion of the biography model chain, or null when none of its connectors is chosen.
+     *
+     * An explicit generation connector wins, including an invalid one. Otherwise the large background
+     * model, then Characters & World. Never the default background model. BiographyRewrite uses it too.
+     */
+    public static function defaultCompletion(): ?TextCompletion
+    {
         $connectorId = ConfigManager::resolveTaskConnector(
             ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID,
             ConfigManager::LLM_BACKGROUND_LARGE,

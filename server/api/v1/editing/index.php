@@ -22,7 +22,10 @@
  *          Local access and same-origin JSON with X-Chim-Request: npc-profile-evolution.
  *          No query parameters. Nothing is stored.
  * - DELETE /edit/{entity}/{key...}   deletes the record.
- * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {} or {"instructions": "..."}).
+ * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {} or {"instructions": "..."});
+ *          with {"overwrite": ["npc_static_bio", ...]} it rewrites those fields even when they have text, as a new profile version;
+ *          with {"dialogue": true} it adds the NPC's recent dialogue (the lines GET .../biography/dialogue shows) to the prompt.
+ * - GET    /edit/npc/{character_id}/biography/dialogue    lists the recent dialogue lines Generate biography would send.
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
  * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh).
  * - POST   /edit/npc/{character_id}/biography/dynamic/revert   puts back the profile before the last update ({"expected_revision"}).
@@ -147,7 +150,9 @@ use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\CharacterManager\BiographyGenerationRefused;
+use Chim\Managers\CharacterManager\BiographyDialogue;
 use Chim\Managers\CharacterManager\BiographyGenerator;
+use Chim\Managers\CharacterManager\BiographyRewrite;
 use Chim\Managers\CharacterManager\DynamicProfileControl;
 use Chim\Managers\CharacterManager\DynamicProfileRefused;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
@@ -680,7 +685,8 @@ try {
         return;
     }
 
-    // An author asks for a first biography of an NPC that has none; it never replaces authored text.
+    // An author asks for a first biography of an NPC that has none, which never replaces authored text,
+    // or with overwrite names the fields to rewrite anyway (BiographyRewrite).
     if ($editEntity === 'npc' && count($editKey) === 3 && $editKey[1] === 'biography' && $editKey[2] === 'generate') {
         header('Cache-Control: no-store');
         requireEditMethod($editMethod, ['POST']);
@@ -690,8 +696,20 @@ try {
             return;
         }
         $body = readEditBody();
-        if ($_GET !== [] || array_diff(array_keys($body), ['instructions']) !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
-            throw EditError::invalid('Biography generation takes a canonical NPC ID, a JSON object with at most instructions and no query parameters.');
+        if ($_GET !== [] || array_diff(array_keys($body), ['instructions', 'overwrite', 'dialogue']) !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
+            throw EditError::invalid('Biography generation takes a canonical NPC ID, a JSON object with at most instructions, overwrite and dialogue, and no query parameters.');
+        }
+        if (array_key_exists('dialogue', $body) && !is_bool($body['dialogue'])) {
+            throw EditError::invalid('dialogue must be true or false.');
+        }
+        // The fields to rewrite even when they have text; absent or an empty list means a first biography only.
+        $overwrite = [];
+        if (array_key_exists('overwrite', $body) && $body['overwrite'] !== []) {
+            try {
+                $overwrite = BiographyRewrite::columnsOf($body['overwrite']);
+            } catch (InvalidArgumentException $invalid) {
+                throw EditError::invalid($invalid->getMessage());
+            }
         }
         // Optional custom instructions from the author; blank means none.
         $instructions = array_key_exists('instructions', $body) ? $body['instructions'] : '';
@@ -699,7 +717,21 @@ try {
             throw EditError::invalid('instructions must be text of at most ' . BiographyGenerator::MAX_INSTRUCTIONS_CHARACTERS . ' characters.');
         }
         try {
-            sendJsonResponse(200, ['item' => (new BiographyGenerator())->generate((int) $editKey[0], instructions: $instructions === '' ? null : $instructions)]);
+            $characterId = (int) $editKey[0];
+            // Read again here, never taken from the browser: the same lines the dialog showed, plus any said since.
+            $dialogue = ($body['dialogue'] ?? false) === true ? BiographyDialogue::recent($characterId) : null;
+            if ($overwrite === []) {
+                sendJsonResponse(200, ['item' => (new BiographyGenerator())->generate($characterId, instructions: $instructions === '' ? null : $instructions, dialogue: $dialogue)]);
+            } else {
+                $item = (new BiographyRewrite($editor))->rewrite($characterId, $overwrite, $instructions === '' ? null : $instructions, $dialogue);
+                // A dynamic profile may show its own evolved text for a rewritten field; the editor says so.
+                try {
+                    $item['shadowed'] = BiographyRewrite::shadowedColumns($characterId, $overwrite);
+                } catch (Throwable) {
+                    $item['shadowed'] = [];
+                }
+                sendJsonResponse(200, ['item' => $item]);
+            }
         } catch (BiographyGenerationRefused $refusal) {
             $status = $refusal->reason === BiographyGenerationRefused::NOT_FOUND ? 404 : 409;
             sendJsonResponse($status, ['error' => $refusal->getMessage(), 'reason' => $refusal->reason]);
@@ -708,6 +740,20 @@ try {
             Logger::log(Logger::ERROR, 'EditApi', 'npc_biography_generation_failed (' . $exception::class . ')');
             sendJsonResponse(502, ['error' => 'The biography could not be generated. Nothing was stored.']);
         }
+        return;
+    }
+
+    // The recent dialogue Generate biography sends with "Include recent dialogue", for the dialog to show first.
+    if ($editEntity === 'npc' && count($editKey) === 3 && $editKey[1] === 'biography' && $editKey[2] === 'dialogue') {
+        header('Cache-Control: no-store');
+        requireEditMethod($editMethod, ['GET']);
+        if ($_GET !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
+            throw EditError::invalid('Recent dialogue takes a canonical NPC ID and no query parameters.');
+        }
+        sendJsonResponse(200, ['item' => [
+            'lines' => BiographyDialogue::recent((int) $editKey[0]),
+            'max_lines' => BiographyDialogue::MAX_LINES,
+        ]]);
         return;
     }
 
