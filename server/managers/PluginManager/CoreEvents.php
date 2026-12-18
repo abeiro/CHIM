@@ -259,8 +259,9 @@ final class CoreEvents
         if (in_array('voice_filter_preset', $sent, true)) {
             $sent[] = 'voicefilter';
         }
-        $fields = array_values(array_filter(array_unique($sent), static fn (string $field): bool => array_key_exists($field, $after)
-            && ($before[$field] ?? null) !== $after[$field]));
+        // metadata_revision and expected_* only guard the save; they are not NPC fields.
+        $fields = array_values(array_filter(array_unique($sent), static fn (string $field): bool => $field !== 'metadata_revision'
+            && !str_starts_with($field, 'expected_') && array_key_exists($field, $after) && ($before[$field] ?? null) !== $after[$field]));
         if ($fields === [] || !is_int($after['character_id'] ?? null)) {
             return;
         }

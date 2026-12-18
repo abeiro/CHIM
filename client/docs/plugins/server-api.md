@@ -119,7 +119,7 @@ final class MyModPlugin implements PluginInterface {
 | `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. Private narrator speech never reaches it. |
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
 | `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. |
-| `npc.saved` | deferred | `NpcSavedEvent` | An NPC record was saved and some fields changed: `characterId`, `name` and `fields`, the changed fields by their NPC editor names (`npc_static_bio`, `appearance`, `speechstyle`, `plugins_data`, ...). The NPC editor's Save, the edit API, MCP edits and `profiles()->update()` fire it; imports, biography generation, restoring a version and the game's registration do not. |
+| `npc.saved` | deferred | `NpcSavedEvent` | An NPC record was saved and some fields changed: `characterId`, `name` and `fields`, the changed fields by their NPC editor names (`npc_static_bio`, `appearance`, `speechstyle`, `plugins_data`, ...). The NPC editor's Save, the edit API, MCP edits and `profiles()->update()` fire it; imports, biography generation, restoring a version and the game's registration do not. It also fires for your own `profiles()->update()`, so write only when a field you watch changed, or your handler saves again on every save. |
 
 The plugin's game half can hear memory, diary, relationship and plan happenings too, through the
 manifest's [`game_events`](layout.md#game_events).

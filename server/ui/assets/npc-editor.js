@@ -2126,7 +2126,7 @@
             if (!characterId || mode === 'create') { panel.append(make('p',{class:'muted npc-tab-note',text:'Create the NPC first.'})); continue; }
             pluginFrames.set('plugin-'+tab.id,() => {
                 if (panel.querySelector('iframe')) return;
-                const frame = make('iframe',{class:'npc-plugin-frame',title:tab.title+' ('+(tab.plugin || tab.id)+')',src:tab.url+'?'+new URLSearchParams({character_id:String(characterId)})});
+                const frame = make('iframe',{class:'npc-plugin-frame',title:tab.title+' ('+(tab.plugin || tab.id)+')',src:tab.url+'?'+new URLSearchParams({character_id:String(characterId),chim_embed:'1'})});
                 // The shell scrolls inside its own box (.herika-embed), so the frame gets what lies around that box plus
                 // the page's content (.plugin-web-page) and the box's padding. Any other page gives its document height.
                 const fit = () => {
