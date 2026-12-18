@@ -58,12 +58,13 @@
                 </div>
                 <fieldset class="qs-size" data-sizes>
                     <legend>Prompt size <small data-size-current></small></legend>
+                    {# Each card shows a short size line; the full description stays in the tooltip and the radio's description. #}
                     {% for id, item in {
-                        recommended: ['Recommended', 'Full context for the best roleplay. About 4,900 tokens on a typical scene.'],
-                        reduced: ['Reduced', 'About 65% of Recommended, with lighter lore and history.'],
-                        simple: ['Simple', 'About 35% of Recommended. No lore, short history, fewer scene details.']
+                        recommended: ['Recommended', 'About 4,900 tokens', 'Full context for the best roleplay. About 4,900 tokens on a typical scene.'],
+                        reduced: ['Reduced', '65% of Recommended', 'About 65% of Recommended, with lighter lore and history.'],
+                        simple: ['Simple', '35% of Recommended', 'About 35% of Recommended. No lore, short history, fewer scene details.']
                     } %}
-                        <label><input type="radio" name="qs-size" value="{{ id }}" {{ loop.first ? 'checked' }}> <span><b data-size-name="{{ id }}">{{ item[0] }}</b> <small>{{ item[1] }}</small></span></label>
+                        <label title="{{ item[2] }}"><input type="radio" name="qs-size" value="{{ id }}" aria-describedby="qs-size-{{ id }}" {{ loop.first ? 'checked' }}> <span><b data-size-name="{{ id }}">{{ item[0] }}</b> <small aria-hidden="true">{{ item[1] }}</small><span id="qs-size-{{ id }}" hidden>{{ item[2] }}</span></span></label>
                     {% endfor %}
                     <p class="qs-warn" data-size-warn hidden>Larger prompts make local replies slower and can exceed your model's context.</p>
                     <details data-simple-list hidden>
@@ -91,9 +92,9 @@
                         </ul>
                     </details>
                 </div>
-                <div data-turbo-box hidden>
+                <div class="qs-turbo" data-turbo-box hidden>
                     <label><input type="checkbox" data-turbo> Turbo replies</label>
-                    <div data-turbo-warn hidden>
+                    <div class="qs-note" data-turbo-warn hidden>
                         <p class="qs-warn">Turbo sends each NPC line to up to three providers at once and uses the fastest. Every provider asked may bill you, so a line can cost up to 3x the prompt cost, sometimes more. Applies to Standard and Powerful dialogue only.</p>
                         <p class="qs-warn" data-turbo-nano hidden>Turbo picks providers directly, so NanoGPT bills these replies pay-as-you-go, outside any subscription.</p>
                         <p>To turn it off later, open <a href="{{ ui_base_path|e }}/configuration?tab=llm" target="_blank" rel="noopener">LLM Connectors ↗</a>, edit the Standard or Powerful connector and clear Turbo.</p>

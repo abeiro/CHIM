@@ -51,12 +51,17 @@ Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, B
 
 - `actors` and `roles` have the same length, at most 16. Each role should be one your event type
   declares. NPCs near the player are added as witnesses with role `present`.
+- Every role your event type declares needs at least one actor in each event. A missing role refuses
+  the event on the server (`plugin_event_refused`, reason `A plugin.<id>.<name> event needs a character
+  with the role <role>.`). A `None` actor, or one no longer loaded when `chim.dll` sends the event, is
+  left out, so its role can go missing too.
 - `payloadJson` is a JSON object of at most 16 KiB with a `text` (the line the prompt shows) and the
   fields your event type declares. The server refuses anything else. `text` may be left out when the
   event type has a `text_template`.
 - `True` means sent, not stored. The server half hears it in `game.event.received` and `game.event.recorded`.
   The server checks the payload later; when it refuses one (a missing `text`, a field the type does not
-  declare), its log has a warning `plugin_event_refused plugin=<id>` with the reason.
+  declare, a declared role no actor has), its log has a warning `plugin_event_refused plugin=<id>` with
+  the reason.
 
 **`RequestTurn`** asks `speaker` to take one turn about one of your event types. Your server half
 answers in `plugin.turn.requested` with a short line, a full turn or a skip
@@ -372,6 +377,37 @@ The `game_events` events are sent once per happening, only while an enabled plug
 [`game_events`](layout.md#game_events), at most 8 every 10 seconds. `strArg` is a JSON object of at most
 4 KiB; long texts are cut to fit. `sender` is `None` when the NPC is not loaded.
 
+### Pass another mod's events to CHIM
+
+CHIM hears only `CHIM_API` calls, not other mods' SKSE mod events. To use one, register for it in your
+own script and send it on as one of your event types. An `event` trigger then turns it into an
+automation ([automations.md](automations.md#triggers)).
+
+```papyrus
+Scriptname MyModBridge extends Quest
+
+; plugin.json: "load_script": "MyModBridge", and an event type "object_placed" with the role "placer".
+Function OnChimGameLoaded() Global
+    MyModBridge bridge = Quest.GetQuest("MyModBridgeQuest") as MyModBridge
+    bridge.RegisterForModEvent("OtherMod_OnObjectPlaced", "OnObjectPlaced")
+EndFunction
+
+; The arguments must match what the other mod sends; this is the plain mod event form.
+Event OnObjectPlaced(String eventName, String strArg, Float numArg, Form sender)
+    If !sender
+        Return
+    EndIf
+    Actor[] actors = new Actor[1]
+    actors[0] = Game.GetPlayer()
+    String[] roles = new String[1]
+    roles[0] = "placer"
+    CHIM_API.SendContextEvent("plugin.my-mod.object_placed", actors, roles, "{\"text\": \"The player set up a " + sender.GetName() + ".\"}")
+EndEvent
+```
+
+- Register in the load hook: registrations do not survive a load.
+- Without the other mod nothing is sent, so the bridge needs no hard dependency.
+
 ## Testing
 
 For automated testing only. Off by default; never ship a `chim.ini` with it set.
@@ -442,6 +478,51 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 - The table starts with `size` (the `sizeof` the struct `chim.dll` built) and `level` (the same value as
   `GetApiLevel()`). It only gains fields at the end: check `size` before you read a field added after
   level 1.
+
+### Ask for a turn or call a route from C++
+
+```cpp
+// Hears how the turn ended: 1 spoken, 0 skipped, -1 failed.
+void onTurnResult(int argResult, const char* argReason, void*) {
+    SKSE::log::info("wound turn: {} {}", argResult, argReason);
+}
+
+// Hears the route's answer; bodyJson is valid only during the call.
+void onRouteAnswer(int argHttpStatus, int argRouteStatus, const char* argBodyJson, void*) {
+    SKSE::log::info("say route: {} {} {}", argHttpStatus, argRouteStatus, argBodyJson);
+}
+
+// An AI line about plugin.my-mod.wound, also during a fight.
+void cryOut(RE::Actor* argNpc) {
+    if (g_chim && !g_chim->requestTurn(argNpc, "plugin.my-mod.wound", R"({"part":"arm"})", true, onTurnResult, nullptr)) {
+        SKSE::log::info("wound turn refused; chim.log says why");
+    }
+}
+
+// A fixed line through the server half's POST route "say".
+void sayFixedLine(const char* argNpcName) {
+    const auto body = std::string(R"({"npc":")") + argNpcName + R"("})";
+    if (g_chim) {
+        g_chim->callRoute("my-mod", "POST", "say", "", body.c_str(), onRouteAnswer, nullptr);
+    }
+}
+```
+
+The server half for both, in `plugin.json` and the entry class:
+
+```json
+"event_types": {"wound": {"description": "An NPC was wounded.", "fields": {"part": {"type": "string", "description": "Where."}}}},
+"hooks": ["plugin.turn.requested"]
+```
+
+```php
+$registrar->filter(Hooks::PLUGIN_TURN_REQUESTED, static fn (TurnRequestedPayload $turn): TurnRequestedPayload =>
+    $turn->name() === 'wound' ? $turn->speak('Cry out in pain.', ['max_words' => 8]) : $turn->skip('not_mine'));
+$registrar->route('POST', 'say', $sayHandler);  // as in server-api.md, "Make an NPC speak from the game"
+```
+
+`requestTurn` needs that filter: without it the turn is skipped as `unsupported`. The route is in
+[server-api.md](server-api.md#make-an-npc-speak-from-the-game).
 
 ### Form-id entries
 
