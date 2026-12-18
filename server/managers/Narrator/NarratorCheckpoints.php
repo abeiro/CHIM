@@ -1208,8 +1208,18 @@ final class NarratorCheckpoints
             return ['lead' => $manifest['selected'], 'members' => $members];
         });
         $chorus = $read['result'] ?? throw new DomainException();
-        $named = SpeechTarget::candidatesNamedAtStart(['text' => $text,
-            'candidates' => array_map(static fn (array $member): array => ['id' => $member['id'], 'name' => $member['name']], $chorus['members'])]);
+        // A narrator's name often carries a title ("Brother Ivo", "Old Tam"), so each capitalised word of it also
+        // counts as its name; several members answering to one word stay ambiguous.
+        $candidates = [];
+        foreach ($chorus['members'] as $member) {
+            $candidates[] = ['id' => $member['id'], 'name' => $member['name']];
+            foreach (preg_split('/\s+/u', trim($member['name']), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+                if (mb_strlen($word) >= 3 && preg_match('/^\p{Lu}/u', $word) === 1 && $word !== $member['name']) {
+                    $candidates[] = ['id' => $member['id'], 'name' => $word];
+                }
+            }
+        }
+        $named = array_values(array_unique(SpeechTarget::candidatesNamedAtStart(['text' => $text, 'candidates' => $candidates])));
         if (count($named) === 1) {
             return ['narrator_id' => $named[0], 'via' => 'named'];
         }
