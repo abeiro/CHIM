@@ -164,14 +164,7 @@
 .npc-divider { height:1px; background: linear-gradient(90deg, transparent, rgba(242, 124, 17, 0.3) 50%, transparent); margin:0; }
 .npc-fields { display:flex; flex-direction:column; gap:8px; }
 .npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; overflow-wrap:anywhere; }
-.npc-catalog-tags span { padding:2px 9px; border:1px solid #725339; border-radius:999px; color:#ffb570; font-size:.9em; }
-.npc-knowledge-dialog { width:min(850px,calc(100vw - 2rem)); max-height:85vh; overflow-wrap:anywhere; }
-.npc-knowledge-dialog form, .npc-knowledge-dialog nav { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin:1rem 0; }
-.npc-knowledge-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; }
-.npc-knowledge-dialog .npc-knowledge-head { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
-.npc-knowledge-dialog .npc-knowledge-head h2 { margin:0; }
-.npc-knowledge-dialog input, .npc-knowledge-dialog select { max-width:100%; }
-.npc-knowledge-dialog label { min-width:0; max-width:100%; }
+.npc-catalog-tags span:not(.npc-label-icon) { padding:2px 9px; border:1px solid #725339; border-radius:999px; color:#ffb570; font-size:.9em; }
 .npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); overflow-wrap:anywhere; }
 .npc-bio-generate-dialog h2 { margin:0 0 .25rem; }
 .npc-bio-generate-dialog p { margin:.35rem 0; }
@@ -325,7 +318,6 @@
 .npc-saved-values h3 { margin:0 0 4px; color:#f2bd7f; font-size:15px; font-weight:600; }
 .npc-field-cell { min-width:0; }
 .npc-field-cell > label { margin-top:.9rem; }
-.npc-field-cell > [data-npc-knowledge-preview] { margin:6px 0 0; padding:4px 10px; font-size:13px; }
 /* General Gender | Race and Ref ID: the registered actor's values, read-only, in the editor's label and control look. */
 .npc-actor-cell > .npc-actor-fact { margin:0; }
 .npc-actor-fact > dt { margin:.9rem 0 .3rem; color:#e6e6e6; font-weight:600; font-size:.85rem; }
@@ -1464,11 +1456,13 @@ button.npc-tip:focus-visible { outline:2px solid #f27c11 !important; outline-off
 .npc-sec label.npc-row textarea:not(.npc-name-input) { field-sizing:content; min-height:4.5em; max-height:420px; }
 /* Visible lines under a row (unsaved values, the voice filter's effect, statuses) line up with the control. */
 .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note { margin:2px 0 6px calc(var(--npc-labw) + 14px) !important; font-size:12px; }
-.npc-sec .npc-field-cell > [data-npc-knowledge-preview] { margin:4px 8px 4px calc(var(--npc-labw) + 14px); }
 .npc-sec [data-npc-dynamic-choice].npc-flag-raw { display:none !important; }
 .npc-sec [data-npc-dynamic-disclosure] { margin:2px 0 4px calc(var(--npc-labw) + 14px); }
-/* The decorative glyphs before some names are left out of the cards, so the names fit their column. */
+/* The decorative glyphs before some names are left out of the cards, so the names fit their column. General's cards
+   (not Advanced) show one per row, in a fixed-width slot right before the name; the per-playthrough diary rows keep
+   theirs hidden. */
 .npc-sec .npc-label-icon { display:none; }
+[data-npc-editor-panel="general"] .npc-sec-layout :is(.npc-row-text, .npc-memory-title, .npc-llm-title, .npc-catalog-tags) > .npc-label-icon { display:inline-block; flex:none; width:1.35em; margin:0 .3em 0 0; padding:0; border:0; color:inherit; font-size:13px; font-weight:400; text-align:center; white-space:nowrap; }
 /* Switches: Lock this NPC and Individual Memory Bank keep their checkbox, drawn as a switch with its word beside it. */
 .npc-sec input.npc-flag-switch[type="checkbox"] { appearance:none !important; position:relative; flex:none; grid-row:1; justify-self:start; width:36px !important; height:20px !important; margin:0 !important; padding:0 !important; border:1px solid #5a5a5a !important; border-radius:999px !important; background:#454545 !important; cursor:pointer; }
 .npc-sec input.npc-flag-switch[type="checkbox"]::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#bdb8ae; transition:left .15s; }
@@ -1507,10 +1501,6 @@ button.npc-segment:disabled { opacity:.6; cursor:not-allowed; }
 .npc-sec .npc-llm-row > .npc-llm-status { grid-column:2; margin:0; font-size:12px; }
 .npc-sec .npc-llm-item { font-size:12px; }
 .npc-sec .npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:5px 0; color:#ddd8cf; font-size:13px; font-weight:600; }
-/* Oghma knowledge: the Oghma map link beside Preview. */
-button.npc-link-button { width:auto !important; min-width:0 !important; min-height:0 !important; margin:0 !important; padding:2px 0 !important; border:0 !important; background:none !important; box-shadow:none !important; color:#ff9738 !important; font-size:12.5px !important; font-weight:600 !important; cursor:pointer; }
-button.npc-link-button:hover { text-decoration:underline; }
-button.npc-link-button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
 /* Advanced: one closed block at the bottom of a tab; its summary names what is inside. */
 .npc-advanced { min-width:0; margin:14px 0 0; border:1px dashed #4a4a4a; border-radius:10px; }
 .npc-advanced > summary { display:flex; align-items:center; gap:12px; padding:11px 14px; list-style:none; cursor:pointer; }
@@ -1564,6 +1554,6 @@ button.npc-link-button:focus-visible { outline:2px solid #f27c11 !important; out
     .npc-sec label.npc-row, .npc-sec :is(.npc-memory-row, .npc-llm-row, .npc-actor-line, .npc-bgl-rules > .npc-bgl-item, .npc-bgl-home) { grid-template-columns:minmax(0, 1fr) !important; }
     .npc-sec :is(label.npc-row > :not(.npc-row-name), .npc-memory-row > .npc-memory-status, .npc-llm-row > .npc-llm-status, .npc-bgl-rules > .npc-bgl-item > dd, .npc-bgl-home > *) { grid-column:1; }
     .npc-sec .npc-bgl-rules > .npc-bgl-item > dt { grid-row:auto; }
-    .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > :is(.npc-actor-note, [data-npc-knowledge-preview]) { margin-left:0 !important; }
+    .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note { margin-left:0 !important; }
     .npc-sec label.npc-row:has(> input.npc-flag-switch)::after, .npc-sec label.npc-row > input.npc-flag-switch[type="checkbox"] { grid-row:2; }
 }

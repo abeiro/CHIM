@@ -1736,7 +1736,7 @@ final class EntityEditor
         }
     }
 
-    /** Return only the four wheel choices, without the full settings catalog or NPC profile. */
+    /** Return only the wheel's eight choices, without the full settings catalog or NPC profile. */
     public function npcWheelSettings(array $key): array
     {
         $npc = $this->read(self::NPC, $key);
@@ -1747,11 +1747,13 @@ final class EntityEditor
         $manager = new ConfigManager();
         $id = $npc['character_id'];
         $wheel = [];
-        // Diary and thoughts inherit defaults, which do not veto a character's own choice.
-        foreach ([ConfigManager::BGL_ENABLED, ConfigManager::DIARY_AUTO_ENABLED, ConfigManager::DIALOGUE_PRIVATE_THOUGHTS_ENABLED] as $setting) {
+        // Inherited defaults do not veto a character's own choice. A switch press stores the NPC's own on or off.
+        foreach ([ConfigManager::BGL_ENABLED, ConfigManager::DIARY_AUTO_ENABLED, ConfigManager::DIALOGUE_PRIVATE_THOUGHTS_ENABLED,
+            ConfigManager::MIDDLE_TERM_ENABLED, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, ConfigManager::AUTO_GREETING_ENABLED] as $setting) {
             $override = $manager->overrideStatus($setting, $npc['metadata']);
             $wheel[$setting] = [
                 'on' => $manager->isOn($setting, $id),
+                'inherited' => !$override['present'],
                 'expected' => $override['revision'],
                 'reason' => $override['valid'] ? '' : 'Check settings',
             ];
@@ -1760,9 +1762,17 @@ final class EntityEditor
             'on' => $npc['dynamic_profile'] === null
                 ? $manager->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT, $id)
                 : $npc['dynamic_profile'] === 1,
+            'inherited' => $npc['dynamic_profile'] === null,
             'expected' => $npc['dynamic_profile'],
             'reason' => !$manager->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED)
                 ? 'Off globally' : ($npc['lock_profile'] ? 'Profile locked' : ''),
+        ];
+        // The NPC's own boolean: never inherited, so the current value is its revision.
+        $wheel[self::INDIVIDUAL_MEMORY] = [
+            'on' => $npc[self::INDIVIDUAL_MEMORY],
+            'inherited' => false,
+            'expected' => $npc[self::INDIVIDUAL_MEMORY],
+            'reason' => '',
         ];
 
         return ['wheel' => $wheel];
@@ -2455,6 +2465,14 @@ final class EntityEditor
                 throw EditError::conflict('Dynamic profile changed or is unavailable.');
             }
             unset($values['expected_dynamic_profile']);
+        }
+        if ($name === self::NPC && array_key_exists('expected_individual_memory_enabled', $values)) {
+            // Read the locked row, as only the stored number 1 is on.
+            $document = $this->lockedExtendedDocument((int) $current['character_id']);
+            if ($values['expected_individual_memory_enabled'] !== (is_array($document) && ($document[self::INDIVIDUAL_MEMORY] ?? null) === 1)) {
+                throw EditError::conflict('Individual memory bank changed.');
+            }
+            unset($values['expected_individual_memory_enabled']);
         }
         if ($name === self::NPC && array_key_exists('expected_profile_hash', $values)) {
             $expected = $values['expected_profile_hash'];
