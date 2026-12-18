@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Compares the hooks a plugin's manifest declares with the hooks its entry class registers (API 1.10).
+ * Compares the hooks a plugin's manifest declares with the hooks its entry class registers.
  *
  * "pack" and "link" print the result as warnings and never fail on it. A declared hook acts even when no handler
  * is registered: core reads the manifest to decide whether to prepare a hook's value and which plugins to load

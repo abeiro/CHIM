@@ -298,7 +298,7 @@ final class ContextManager
             $input->gametm,
             $fact->detailPayload()
         );
-        // A displayed quest objective reaches plugins (owner decision, API 1.5); the journal is a prompt section, never an event line.
+        // A displayed quest objective reaches plugins (owner decision); the journal is a prompt section, never an event line.
         if ($input->eventType === ContextEventType::QuestJournal) {
             return $event;
         }
@@ -306,7 +306,7 @@ final class ContextManager
         if (!$host->isUsed(Hooks::GAME_EVENT_RECORDED)) {
             return $event;
         }
-        // API 1.14: a location change also tells plugins the parent, town and hold chim's catalog knows.
+        // A location change also tells plugins the parent, town and hold chim's catalog knows.
         $place = $event->getEventType() === ContextEventType::Location->value && $event->getLocationId() !== null
             ? Location::placeOf($event->getLocationId())
             : null;
@@ -355,7 +355,7 @@ final class ContextManager
     }
 
     /**
-     * Hands a dialogue line the game confirmed as heard to the plugins that declared dialogue.line.spoken (API 1.14).
+     * Hands a dialogue line the game confirmed as heard to the plugins that declared dialogue.line.spoken.
      *
      * The payload is the stored line, as game.event.recorded gives it. A failure is logged and never undoes the line.
      */

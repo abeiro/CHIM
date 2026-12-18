@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Lets core_extension_request hold extension API 1.12's letter push (game()->giveLetter(), ext.letter).
+ * Lets core_extension_request hold the extension letter push (game()->giveLetter(), ext.letter).
  *
  * Running it again changes nothing.
  */

@@ -37,16 +37,16 @@ final class NpcReader
      * are the game's own words for the first registered actor. isFollower means the NPC is in party(). isDead means
      * the game reported its death in the active playthrough.
      *
-     * API 1.8 adds the authored profile texts personality, occupation and skills ('' when none is stored), plugin
+     * It also gives the authored profile texts personality, occupation and skills ('' when none is stored), plugin
      * and basePlugin (the plugin of the placed reference and of the NPC's base record, the mod it comes from; null
      * when the game never sent them), tasks (the open reminder tasks the NPC holds in the active playthrough, oldest
      * first) and relationshipToPlayer ({affinity, type} from relationship()->get(), or null). chim stores no
      * relationship tier label and no in-game AI package task, so neither is given.
      *
-     * API 1.12 adds isChild: true when the race the game sent at registration is a child race (its editor ID holds
+     * isChild is true when the race the game sent at registration is a child race (its editor ID holds
      * "Child", as every Skyrim child race's does), false for another race, and null when the game sent no race.
      *
-     * API 1.15 adds isEssential: whether the game marked the first registered actor essential when it last
+     * isEssential tells whether the game marked the first registered actor essential when it last
      * registered it, or null when the game never said (an older game, or an NPC not registered since the upgrade).
      *
      * @return array{characterId: int, name: string, rid: string|null, race: string|null, gender: string|null,

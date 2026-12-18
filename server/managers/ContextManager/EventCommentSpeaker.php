@@ -77,7 +77,7 @@ final class EventCommentSpeaker
      * @param Closure(string): array{chance: int, cooldown_seconds: int} $rule The event's chance and cooldown.
      * @param (Closure(int, int): int)|null $random Draws a whole number between its two bounds, both included.
      * @param Closure(int): ?int|null $npcCooldown An NPC's own comment cooldown in seconds from a comment_cooldown
-     *     override (API 1.6), or null for the global setting.
+     *     override, or null for the global setting.
      */
     public function __construct(
         private readonly Closure $npcSetting,

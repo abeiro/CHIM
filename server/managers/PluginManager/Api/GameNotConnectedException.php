@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Thrown by GameService::startTurn() and runAction() when no game is connected to chim (API 1.6).
+ * Thrown by GameService::startTurn() and runAction() when no game is connected to chim.
  */
 declare(strict_types=1);
 

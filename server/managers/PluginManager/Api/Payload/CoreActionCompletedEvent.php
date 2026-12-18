@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Sent with core.action.completed (deferred, API 1.7.2): the game reported what it did with one of core's own
+ * Sent with core.action.completed (deferred): the game reported what it did with one of core's own
  * dialogue actions, such as consume, give_item_to or give_gold_to.
  *
  * It is sent once, when core first stores the game's action receipt; a repeated report sends nothing. Every

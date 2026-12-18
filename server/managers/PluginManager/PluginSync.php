@@ -20,7 +20,7 @@
  * the HTTP status and wire error code. The API script holds a database
  * advisory lock around sync(), install() and reportProblem(), so one runs at a time.
  *
- * Problems (API 1.9.2, PluginProblems): a problem the game found, in the
+ * Problems (PluginProblems): a problem the game found, in the
  * sync request or sent later with reportProblem(), is saved so Server Plugins
  * shows it. A folder refused while another copy stays active is remembered by
  * its folder hash, so later syncs answer the same status instead of asking for
@@ -113,7 +113,7 @@ final class PluginSync
                 $refused = null;
             }
             if ($row !== null && in_array($row->getSource(), PluginManager::LINKED_SOURCES, true)) {
-                // A folder linked in dev mode (API 1.8.2) or an assistant draft runs instead of the game's copy.
+                // A folder linked in dev mode or an assistant draft runs instead of the game's copy.
                 $status[$id] = PluginStatus::of($row);
                 continue;
             }
@@ -154,7 +154,7 @@ final class PluginSync
         foreach (Plugin::findAll() as $row) {
             $id = $row->getId();
             $enabled = $row->getState() === PluginState::Enabled->value;
-            // API 1.8: mod plugins switched off because the game no longer has them, so the game can send
+            // Mod plugins switched off because the game no longer has them, so the game can send
             // CHIM_PluginRemoved once per id and time; their data stays until the user deletes it.
             if ($row->getSource() === PluginManager::SOURCE_MOD && $row->getState() === PluginState::Disabled->value
                 && $row->getStateReason() === 'absent') {
@@ -164,7 +164,7 @@ final class PluginSync
                 $status[$id] = PluginStatus::of($row);
             }
             if ($enabled) {
-                // API 1.14: "secret" settings never reach the game.
+                // "Secret" settings never reach the game.
                 $settings[$id] = (object) $this->manager->publicSettingsOf($id);
             }
         }
@@ -297,7 +297,7 @@ final class PluginSync
     }
 
     /**
-     * Saves a problem the game found with one plugin folder after the sync, such as a failed upload (API 1.9.2).
+     * Saves a problem the game found with one plugin folder after the sync, such as a failed upload.
      *
      * Problems found while scanning travel in the sync request and are saved
      * there; this covers the rest. The problem shows on Server Plugins until

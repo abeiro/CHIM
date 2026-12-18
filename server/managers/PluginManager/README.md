@@ -23,7 +23,7 @@ describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
 | `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL on its `plugin_<snake>_*` tables. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
 | `PluginMigrator` | Checks and runs a plugin's `migrations/*.sql` (recorded in `core_plugin_migrations`) and undoes them on a full uninstall. |
 | `PluginLoader` | Registers a plugin's PSR-4 autoloader and creates its entry class. |
-| `PluginWebFolder` | API 1.9: serves a plugin's `web` folder at `/ui/plugin/<id>/web/` for `ui/public/index.php`: keeps each path inside the folder, sends static files and runs PHP files with `Api\PluginWebRequest` and the context `PluginHost::contextOf()` returns. |
+| `PluginWebFolder` | Serves a plugin's `web` folder at `/ui/plugin/<id>/web/` for `ui/public/index.php`: keeps each path inside the folder, sends static files and runs PHP files with `Api\PluginWebRequest` and the context `PluginHost::contextOf()` returns. |
 | `HostRegistrar`, `HostContext` | What one plugin receives while it registers. |
 | `Api\Payload\*` | The immutable value of each hook. |
 

@@ -49,7 +49,7 @@ const RPC_METHODS = ['character.menu', 'character.items', 'character.spawn', 'pi
     // NPC script calls (managers/NpcPlanManager/NpcScriptInterpreter.php).
     'script.call.apply', 'script.call.status', 'script.call.release', 'script.console', 'script.describe', 'script.watch.start',
     'script.watch.status', 'script.watch.release', 'script.refs.check',
-    // Plugin API 1.6 pushes (managers/PluginManager/GameBridge.php); each only queues work in game and answers at once.
+    // Plugin pushes (managers/PluginManager/GameBridge.php); each only queues work in game and answers at once.
     'plugin.notify', 'plugin.turn', 'plugin.action', 'plugin.mod_event', 'plugin.override', 'plugin.say', 'plugin.interrupt', 'plugin.letter', 'plugin.director', 'plugin.core_event'];
 const DIALOGUE_OBSERVATION_METHODS = ['dialogue.factions.get', 'dialogue.nearby_items.get', 'dialogue.journal.get'];
 // Scoped calls, and the fields of their params a successful answer must echo unchanged: an AI quest batch read its

@@ -178,7 +178,7 @@ final class CoreService
     /**
      * Records plugin.<id>.<name> of this plugin from PHP, with the checks of the game's SendContextEvent, and returns its event id.
      *
-     * $actors and $roles are parallel lists: each actor's character id, or self::PLAYER for the player (API 1.12), and
+     * $actors and $roles are parallel lists: each actor's character id, or self::PLAYER for the player, and
      * its role (a declared role or "present"). The event takes the playthrough's newest game time.
      *
      * @param list<int|string> $actors

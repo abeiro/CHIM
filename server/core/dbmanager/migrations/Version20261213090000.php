@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Lets core_extension_request hold the two pushes of extension API 1.8: say (a fixed line) and interrupt (a speech stop).
+ * Lets core_extension_request hold the extension pushes: say (a fixed line) and interrupt (a speech stop).
  *
  * Running it again changes nothing.
  */

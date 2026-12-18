@@ -154,7 +154,7 @@ namespace chim {
         void setCompletionHandler(CompletionHandler argHandler);
 
     private:
-        // The C++ interface table calls the same natives (ChimApiV2).
+        // The C++ interface table calls the same natives (ChimApiV1).
         friend class ChimCppApi;
 
         struct Entry {

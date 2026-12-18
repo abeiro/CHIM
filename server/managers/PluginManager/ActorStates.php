@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The short public facts the game sets about actors with CHIM_API.SetActorState (API 1.6), for one load session.
+ * The short public facts the game sets about actors with CHIM_API.SetActorState, for one load session.
  *
  * The game posts each fact on /api/v1/plugins/actor-state, keyed by the
  * actor's runtime id and <plugin id>.<name>, with a lifetime of 1 to 3600
@@ -10,7 +10,7 @@
  * state, exactly as a plugin's withNearbyActorCustomState() would set
  * them, so the same bounds, exclusions and hook rules apply.
  *
- * Since API 1.12 the player takes facts too (rid 00000014, or "player"). They
+ * The player takes facts too (rid 00000014, or "player"). They
  * are not a nearby actors row: playerFacts() hands them to the answering NPC's
  * prompt as the player_state section, after player_identity.
  *
@@ -42,7 +42,7 @@ final class ActorStates
     public const MAX_TTL_SECONDS = 3600;
     // Facts of one actor under several keys are joined with this, while the line still fits.
     private const JOIN = ' ';
-    // The prompt section of the player's facts (API 1.12), the core section it follows, and its first line.
+    // The prompt section of the player's facts, the core section it follows, and its first line.
     public const PLAYER_SECTION = 'player_state';
     public const PLAYER_SECTION_AFTER = 'player_identity';
     private const PLAYER_SECTION_HEAD = 'Short public facts about the player right now, as the game sees them:';

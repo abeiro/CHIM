@@ -36,7 +36,7 @@
  * also shows where each plugin came from (mod, bundled, dev) and why it
  * is in its state.
  *
- * The author kit (API 1.8.2): "new" writes a working two-half plugin
+ * The author kit: "new" writes a working two-half plugin
  * skeleton into <target folder>/<id>/ (the current folder by default), never
  * into chim's plugins/ folder or the plugin store. "link" runs an
  * plugin straight from an author's folder, such as one under /mnt/c
@@ -138,7 +138,7 @@ try {
             'folder_hash' => $folder['folder_hash'],
             'files' => $folder['files'],
             'size' => $folder['size'],
-            // API 1.10: hooks declared but never registered, or registered but not declared. They never fail pack.
+            // Hooks declared but never registered, or registered but not declared. They never fail pack.
             'warnings' => PluginHookCheck::warnings($manifest),
         ]);
         exit(0);
@@ -253,7 +253,7 @@ try {
             if ($values !== []) {
                 $manager->changeSettings($id, $values);
             }
-            // API 1.14: a secret is never printed; only whether one is saved.
+            // A secret is never printed; only whether one is saved.
             $print(['id' => $id, 'settings' => $manager->publicSettingsOf($id), 'secrets_set' => (object) $manager->secretsSetOf($id)]);
             break;
         case 'link':

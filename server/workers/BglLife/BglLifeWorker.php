@@ -1471,7 +1471,7 @@ final class BglLifeWorker implements WorkerInterface
             if ($second === null) {
                 return;
             }
-            // Overrides and dialogue.unprompted.decide may skip or claim the conversation (API 1.6).
+            // Overrides and dialogue.unprompted.decide may skip or claim the conversation.
             $partnerId = is_int($second['character_id'] ?? null) ? $second['character_id'] : null;
             $decision = UnpromptedSpeech::decide('bgl', $playthroughId, $input['gamets'], array_values(array_filter([$characterId, $partnerId], 'is_int')), $characterId);
             if ($decision['outcome'] !== UnpromptedSpeech::SPEAK || ($partnerId !== null && !in_array($partnerId, $decision['candidates'], true))) {

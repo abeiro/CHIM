@@ -5,8 +5,8 @@ Spec: docs/plugins/game-api.md}
 
 ; ----- Host -----
 
-; Returns 2, or 0 when chim.dll is not loaded. 2 is the interface number (as in the C++ ChimApiV2), not the
-; API version; it changes only when the game API breaks.
+; Returns 1, or 0 when chim.dll is not loaded. 1 is the interface number (as in the C++ ChimApiV1); it changes
+; only when the game API breaks.
 Int Function GetApiVersion() Global Native
 
 ; Returns the game API level, 1 now. Level 1 is the first release and has every function in this file. Each

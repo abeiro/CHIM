@@ -120,7 +120,7 @@ final class PluginSyncTest extends TestCase
         self::assertSame(['state' => 'incompatible', 'reason' => 'cannot_downgrade'], array_intersect_key($status, ['state' => 0, 'reason' => 0]));
         self::assertSame(['0001_create_entries', '0002_add_seen'], PluginData::appliedMigrations('ledger'));
         self::assertSame('1.1.0', Plugin::find('ledger')?->getVersion());
-        // API 1.9.2: the newer copy keeps running, and the refused folder is not asked for again.
+        // The newer copy keeps running, and the refused folder is not asked for again.
         self::assertSame(PluginState::Enabled->value, Plugin::find('ledger')?->getState());
         $again = $this->sync->sync($this->request([$this->modCopy('1.0.0')]));
         self::assertSame([], $again['need']);

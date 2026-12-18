@@ -57,8 +57,8 @@ You need two numbers:
 
 Your own `version` in `plugin.json` is your release number. Raise it for every release.
 
-`CHIM_API.GetApiVersion()` returns 2. Like the C++ struct name `ChimApiV2`, it is the interface
-number, not the API version; it changes only when the game API breaks.
+`CHIM_API.GetApiVersion()` returns 1, as in the C++ struct name `ChimApiV1`. It is the interface
+number and changes only when the game API breaks.
 
 ## Quick start
 
