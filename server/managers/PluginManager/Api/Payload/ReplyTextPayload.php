@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Filtered by dialogue.reply.text: one line of an NPC's reply, before core shows, voices and stores it.
+ * Filtered by dialogue.reply.text: one line of an NPC's or the narrator's reply, before core shows, voices and stores it.
  *
  * The filter runs once for every line, with the line's text after core cut the reply into lines and took out any
  * stage directions it removes. What withText() sets is the line everywhere: the subtitle, the voice (tts.text still
@@ -30,7 +30,7 @@ final class ReplyTextPayload
     public const MAX_LENGTH = 2000;
 
     /**
-     * @param int|null $npcCharacterId The NPC that speaks the line, when it is registered.
+     * @param int|null $npcCharacterId The NPC that speaks the line, when it is registered; null for the narrator.
      * @param string $turnKind One of TurnKind's kinds.
      * @param int $index The line's place in the reply, from 0.
      */

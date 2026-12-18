@@ -69,8 +69,18 @@ final class NarratorReply
             || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $text) !== 0) {
             throw new RuntimeException('The narrator reply is unavailable.');
         }
+        if ($turnHooks === null) {
+            return $text;
+        }
+        // The line goes once through dialogue.reply.text; a rewrite that breaks the narrator line rules keeps the original.
+        $said = $turnHooks->replyText($requestId, $text);
+        if ($said !== $text && (strlen($said) > 1024 || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $said) !== 0)) {
+            Logger::log(Logger::WARN, 'NarratorReply', 'narrator_rewrite_dropped: a dialogue.reply.text rewrite broke the narrator line rules.');
 
-        return $text;
+            return $text;
+        }
+
+        return $said;
     }
 
     /**

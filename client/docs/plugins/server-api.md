@@ -199,7 +199,8 @@ $registrar->filter(Hooks::DIALOGUE_REPLY_TEXT, fn (ReplyTextPayload $line): Repl
   place in the reply, from 0. Short turns (comments, barks, greetings, Director lines) are one line.
 - It runs on the player and Rechat replies, plugin turns, comments, quest comments, barks, greetings,
   Director lines and each line of a Background Life conversation (`bgl_conversation`, so only when
-  you name that kind). Narrator lines are not rewritten.
+  you name that kind), and each narrator line (`narrator`). A book the narrator reads aloud word for
+  word is not rewritten.
 - With inline narration on, a line may hold `*stage directions*` between asterisks. Keep the
   asterisks.
 - `withText()` takes 1 to 2,000 characters. A handler that throws, returns another type or runs past

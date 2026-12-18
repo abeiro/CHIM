@@ -51,7 +51,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   routes, workers, a page, settings, stores, deferred events and filters.
 - Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
   `diary.published`, `relationship.settled`, `npc.plan.finished`), and filters `speech.transcript`,
-  `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC reply line once:
+  `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC and narrator reply line once:
   subtitle, voice, history and memories all use the new text).
 - Turn kinds ([server-api.md](server-api.md#turn-kinds)) on every AI turn, including the background
   kinds `bgl_conversation`, `diary`, `memory_summary` and `profile_update`. `promptSection()`, prompt
