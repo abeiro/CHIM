@@ -3932,7 +3932,6 @@ window.ChimSettings = (() => {
                         <div class="connector-card profile-slots"><h2 class="connector-title" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Profile Slots</h2>${[1,2,3,4].map((slot) => `<div class="slot-row"><span class="slot-key">Slot ${slot}</span><span class="slot-val" data-profile-slot="${slot}">Loading…</span></div>`).join('')}</div>
                         <p data-profile-page role="status"></p><div class="conn-list" data-profile-list></div>
                         <nav class="profile-page-actions" aria-label="Profile pages"><button type="button" class="btn-secondary" data-profile-prev>Previous</button><button type="button" class="btn-secondary" data-profile-next>Next</button><button type="button" class="btn-secondary" data-profile-refresh>Refresh list</button></nav>
-                        <a class="profile-generic-link" href="${escape(uiBase)}/entity/profile">Open existing editor</a>
                         </div>
                     </details>
                     <div class="llm-right">
@@ -3986,7 +3985,7 @@ window.ChimSettings = (() => {
                     if (saved.id === defaultsId) return '';
                     return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div>${flag ? `<div class="pf-badges"><div class="pf-badges-row">${flag}</div></div>` : ''}</div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
                 }).join('') || '<p>No profiles.</p>';
-                pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : 'No matching profiles.')
+                pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : (search ? 'No matching profiles.' : ''))
                     + (selected && !profiles.items.some(item=>item.id===selected) ? ' Editing ' + (record ? '“' + profileTitle(record) + '”' : 'a profile') + ' from another list page.' : '');
                 try {
                     const destination = new URL(window.location.href);
