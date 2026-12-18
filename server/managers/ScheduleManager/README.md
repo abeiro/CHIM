@@ -70,7 +70,8 @@ There is no extra cap: travel plus waiting is at most 1440 minutes, as for every
 - **Met as soon as seen.** The schedule runner records `met` when the waiting NPC is loaded at its
   marker inside the window and, for a game location, the player's newest location is that place or a
   place inside it (one way up the parents; a city does not count for its inn). Curated and player places
-  have no location events, so the loaded NPC at its marker is enough there. A follower (the game refuses
+  have no location events, so the loaded NPC at its marker is enough there, and also while the player's
+  location is unknown (a save loaded inside the place sends no location until the player moves). A follower (the game refuses
   the Stay as `player_teammate`, or preempts it as `player_follower`) is with the player, so that is
   `met` too, but only from the arrival time on: a follower dismissed before then still has to go. When
   the game preempts the Stay as `player_follower`, the time is kept on the occurrence (`follower_at`),

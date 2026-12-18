@@ -420,12 +420,13 @@ final class ScheduleWorker
             $next['stay_seen'] = $now;
         }
         // A meeting is met once the waiting NPC is loaded at its marker, so near the player, and the player is inside a
-        // game place (one way up its parents). A curated or player place has no location events, so loaded there counts.
+        // game place (one way up its parents). A curated or player place has no location events, so loaded there counts,
+        // and so it does while the player's place is unknown: a load into the place sends no location until they move.
         if (($schedule['meeting'] ?? null) === NpcScheduleDAO::MEETING_PLAYER && $schedule['meeting_outcome'] === null && $reply['mode'] === 'stay'
             && $next['present'] && ($reply['actor_loaded'] ?? false) === true && $now >= $o['arrives_at'] && $now < $o['ends_at']) {
             $game = str_starts_with($schedule['destination_key'], 'game:');
             $player = $game ? ContextEvent::findLocationIdAt($playthrough, $now, PHP_INT_MAX) : null;
-            if (!$game || ($player !== null && Location::isWithin($player, $o['destination_location_id']))) {
+            if (!$game || $player === null || Location::isWithin($player, $o['destination_location_id'])) {
                 $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_SEEN);
             }
         }
