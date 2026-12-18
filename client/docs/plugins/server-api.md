@@ -52,7 +52,10 @@ final class MyModPlugin implements PluginInterface {
   is used. Only attach handlers there. Do not read the database or call services.
 - Optional `InstallablePlugin` adds `install($context)`, `upgrade($context, $fromVersion)` and
   `uninstall($context, $deleteData)`. They run on install, upgrade and uninstall, never during a game
-  request.
+  request. `install()` and `upgrade()` run inside the install transaction with your migrations, which is
+  for database work only: `llm()`, `tts()` and `game()` throw `\LogicException` there.
+- While an install or upgrade migrates an enabled plugin, its hooks may wait on its locked tables. Their
+  failures are not counted until the migrations end.
 - Handlers run by priority (lower first), then load order (required plugins first), then
   registration order.
 - Each handler runs in its own `try`/`catch`. A throw is one failure. A filter, event or action that
@@ -316,16 +319,23 @@ works anywhere; `fetchAll()`, `fetchOne()` and `execute()` take SQL with `?` par
 values into SQL); `transactional($work)` runs one transaction.
 
 - Migrations are `migrations/NNNN_name.sql`, with an optional `NNNN_name.down.sql`. They run in order
-  on install and upgrade, inside your schema, each in a transaction. `CREATE TABLE log (...)` makes
-  `plugin_<snake>.log`. A failure rolls back the whole install or upgrade and the plugin is `failed`
-  (`migration_failed`).
+  on install and upgrade, inside your schema, all in one transaction with your `install()` or `upgrade()`
+  step (each file in a savepoint). `CREATE TABLE log (...)` makes `plugin_<snake>.log`. A failure rolls
+  back the whole install or upgrade and the plugin is `failed` (`migration_failed`). A migration that
+  waits more than 10 s for a lock fails, so it never holds up chim's own queries for long.
 - Before migrations change a schema that holds tables, chim saves it to
   `<backup folder>/plugins/<id>/<id>-<installed version>-<UTC time>.dump` (restore with `pg_restore`).
   The backup folder is `CHIM_PLUGIN_BACKUPS`, or `plugins/` in the Control Panel backup folder
   (`database_backup_directory`, default `/var/lib/chim/db-backups`). The newest 5 per plugin are kept.
-  Without `pg_dump` the file is `.sql` with only the rows, as `COPY` blocks. A failed migration leaves the
-  file for a manual restore.
-- Uninstall with "also delete its data" runs your `.down.sql` files and drops the whole schema.
+  Without `pg_dump`, or when it takes over 2 minutes, the file is `.sql` with only the rows, as `COPY`
+  blocks. A failed migration leaves the file for a manual restore. When no backup could be made, the
+  update goes on and Server Plugins says so on the plugin's card.
+- Uninstall with "also delete its data" runs your `.down.sql` files and drops the whole schema. The
+  schema backups stay in the backup folder unless the user also ticks "delete the backups"
+  (`delete_backups`, `bin/plugins.php uninstall <id> --delete-data --delete-backups`).
+- chim's own database backups include plugin schemas, and a restore loads them back.
+- A factory reset (Control Panel) deletes every playthrough, then sends `playthrough.deleted` for each,
+  as a single save delete does. Delete your rows of those playthroughs there.
 - Ship a `.down.sql` for every migration if you want users to be able to go back to an older version.
 - Tables do not follow saves. Store `playthrough_id` and `gamets` in rows that depend on the game, and
   delete the rows a loaded save made untrue on `save.loaded`.
@@ -342,9 +352,9 @@ services keep chim's full rights. When the account cannot create or join that ro
 schema is still your own. This guards against mistakes. It is not a security sandbox: your PHP runs
 inside chim and is trusted.
 
-**Statement timeouts.** Each plugin statement may run 2 s in hooks the game waits on, routes and pages,
-30 s in deferred events, workers and `install()`, `upgrade()` and `uninstall()`, and 5 minutes in a
-migration. A statement stopped at its timeout throws and counts as a plugin failure, even when you
+**Statement timeouts.** Each plugin statement may run 2 s in routes and pages, 30 s in deferred events,
+workers and `install()`, `upgrade()` and `uninstall()`, and 5 minutes in a migration. In a hook the game
+waits on it may run only what is left of the hook's 500 ms (at least 50 ms). A statement stopped at its timeout throws and counts as a plugin failure, even when you
 catch the error. Move slow queries to a deferred event or a worker, or add an index.
 
 ### Core data
@@ -455,7 +465,7 @@ When the `chim_plugins` role is in use, your SQL may write exactly this in chim'
 | Table | Your SQL may | Only |
 |---|---|---|
 | `core_npc` | `UPDATE` the column `plugins_data` | Your own key, `plugins_data -> '<your id>'`. Changing any other key, or any other column, is refused. |
-| `core_oghma_custom` | `INSERT`, `UPDATE`, `DELETE` | Rows with `plugin_id` = your id. Insert `topic`, `kind`, `source` (`'import'`), `plugin_id` and the four text and tag columns; `kind` must be `addition` when `core_oghma_article` has the topic, else `custom_only`. Update only the text and tag columns and `updated_at`. Other rows are invisible to `UPDATE` and `DELETE` (0 rows). |
+| `core_oghma_custom` | `INSERT`, `UPDATE`, `DELETE` | Rows with `plugin_id` = your id. Insert `topic`, `kind`, `source` (`'import'`), `plugin_id` and the four text and tag columns; `kind` must be `addition` when `core_oghma_article` has the topic, else `custom_only`. Update only the text and tag columns and `updated_at`. Other rows, and the rows your `content.lore` made, are invisible to `UPDATE` and `DELETE` (0 rows): change those in the lore file, or the next lore sync writes them back. |
 
 ```sql
 UPDATE core_npc SET plugins_data = jsonb_set(COALESCE(plugins_data, '{}'), '{shrine-blessings}', '{"blessed": true}')
@@ -472,7 +482,8 @@ guards do not apply.
 
 **Uninstall.** Uninstalling your plugin puts back each NPC profile and setting you changed, as it was
 before your first change, unless the user (or anyone) changed it since; then it stays and chim's log
-says so. "Also delete its data" also deletes your event hides and notes, your NPC data (in saves too)
+says so. A setting another installed plugin changed after yours keeps that plugin's value; when that
+plugin is removed later, the value from before both comes back. "Also delete its data" also deletes your event hides and notes, your NPC data (in saves too)
 and your Oghma topics. Without it they stay, unused, for a later install.
 
 ### LLM and TTS
@@ -563,7 +574,7 @@ object's methods small and stable: they are your public API.
 | Exception | When |
 |---|---|
 | `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare, a chim setting not on the `core()->config()` lists |
-| `\LogicException` | `saveStore()->set()` before a save is loaded; `llm()->chat()`, `tts()->synthesize()` or a voiced `say()` in a filter, event or action |
+| `\LogicException` | `saveStore()->set()` before a save is loaded; `llm()->chat()`, `tts()->synthesize()` or a voiced `say()` in a filter, event or action; `llm()`, `tts()` or `game()` in `install()` or `upgrade()` |
 | `GameNotConnectedException` | `startTurn()`, `runAction()` or `director()` with no game connected |
 | `LlmCallFailedException` | Every model route failed |
 

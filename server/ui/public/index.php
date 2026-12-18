@@ -328,8 +328,6 @@ $dataLoaders = [
                 $npcDiary = ['state' => 'unavailable'];
             }
         }
-        // Production capability: this build reads and writes the nearby_wait and nearby_sleep consent scopes.
-        $npcDiary['time_skip_nearby'] = \Chim\Lib\ServerBuild::TIME_SKIP_NEARBY === true;
         return ['vars' => ['npc_diary' => $npcDiary], 'no_store' => true];
     },
     // Animations (World & Behavior): one bounded read of the global gesture catalog, only for this page. The page is

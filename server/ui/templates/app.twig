@@ -60,7 +60,7 @@
 <script src="{{ ui_base_path|e }}/assets/npc-favorites.js"></script>
 <script src="{{ ui_base_path|e }}/assets/npc-bulk.js"></script>
 {% set nd = npc_diary|default({}) %}
-<script src="{{ ui_base_path|e }}/assets/npc-editor.js" data-diary-state="{{ nd.state|default('remote')|e }}"{% if nd.time_skip_nearby|default(false) is same as(true) %} data-diary-nearby-consent="1"{% endif %}{% if nd.state|default('') == 'local-active' %} data-diary-playthrough-id="{{ nd.playthrough_id|e }}" data-diary-session-id="{{ nd.session_id|e }}"{% endif %}></script>
+<script src="{{ ui_base_path|e }}/assets/npc-editor.js" data-diary-state="{{ nd.state|default('remote')|e }}"{% if nd.state|default('') == 'local-active' %} data-diary-playthrough-id="{{ nd.playthrough_id|e }}" data-diary-session-id="{{ nd.session_id|e }}"{% endif %}></script>
 <script src="{{ ui_base_path|e }}/assets/npc-goals.js"></script>
 {# Schedules names saves with window.SaveLabel; herika-shell.twig already loads it on player pages. #}
 {% if not player_page %}<script src="{{ ui_base_path|e }}/assets/save-label.js"></script>{% endif %}

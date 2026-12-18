@@ -657,7 +657,7 @@ final class RequestedDiaryDAO
     /**
      * Returns one scope of an author's standing consent, or null when that scope was not given or was revoked.
      *
-     * The default scope is party_wait, which is the only grant the current wait writer reads.
+     * The default scope is party_wait. The wait writer no longer reads grants: the Auto Diary settings allow it (WaitDiaries).
      * A nearby_wait or nearby_sleep grant is never returned in its place, and the stored digest is not rewritten.
      * Connector, author and profile triggers still delete every scope of a changed grant; this read does not.
      *

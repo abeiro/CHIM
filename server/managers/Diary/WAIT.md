@@ -15,7 +15,7 @@ A sleep queued by this path can write only the [Player diary](PLAYER.md). A skip
 
 ## Writing
 
-The `wait-diary` worker (`workers/WaitDiary`, run by the supervisor) takes open jobs of the active playthrough, oldest first. Each job is one unit locked with `WorkerUnit::tryLock()`. `WaitDiaries::runJob()` checks again that the wait is a finished, natively identified wait of the current load. The authors are the party members the game named by runtime ID and the server resolved to a `core_npc` row, at most four. An unresolved actor, a bystander, the player or the narrator never writes. Each author makes at most one call per wait and only while its standing consent holds. A job is closed with each author's outcome and never with entry text. A run that throws leaves the job open, and it is retried after 1, 2, 4… minutes. No transaction or row lock is held during a provider call. The consent and the load are checked before the call, every 0.25 s during it and when it is published. Revoking or loading during the call cancels it and keeps nothing.
+The `wait-diary` worker (`workers/WaitDiary`, run by the supervisor) takes open jobs of the active playthrough, oldest first. Each job is one unit locked with `WorkerUnit::tryLock()`. `WaitDiaries::runJob()` checks again that the wait is a finished, natively identified wait of the current load. The authors are the party members the game named by runtime ID and the server resolved to a `core_npc` row, at most four. An unresolved actor, a bystander, the player or the narrator never writes. Each author makes at most one call per wait and only while its Auto Diary settings allow it. A job is closed with each author's outcome and never with entry text. A run that throws leaves the job open, and it is retried after 1, 2, 4… minutes. No transaction or row lock is held during a provider call. The settings and the load are checked before the call, every 0.25 s during it and when it is published. Turning a setting Off or loading during the call cancels it and keeps nothing.
 
 Settings (ConfigManager), as the old server's `DIARY_COOLDOWN` and `DIARY_PROMPT`:
 
@@ -26,22 +26,21 @@ Each author reads its own confirmed lines to the player with the requested diary
 
 The requested (manual) diary keeps its fixed instructions and limits and its own per-request preview and consent.
 
-## Consent
+## Auto Diary settings
 
-Standing consent starts disabled for each character and playthrough. Its routes are same-origin like the other diary routes (`X-Chim-Request: requested-diary`):
+Three ConfigManager booleans decide who writes. Each is a standing choice for every playthrough and resolves for the author as other scoped settings do: the NPC's own value, then its profile, then NPC Defaults, then Global.
 
-- `POST /api/v1/diary/wait-consent` `{playthrough_id, session_id, character_id}` returns the connector label and host, the `consent_fingerprint` and whether consent is `granted`.
-- `POST /api/v1/diary/wait-consent/grant` `{…, consent_fingerprint, consent: true}`
-- `POST /api/v1/diary/wait-consent/revoke` `{playthrough_id, character_id}`
-- `POST /api/v1/diary/wait-entries` `{playthrough_id, session_id, character_id, limit?}` lists the written entries of the loaded game.
+| Key | Name | Default | Allows |
+| --- | --- | --- | --- |
+| `diary.auto.enabled` | Auto Diary | Off | Nothing on its own: the master switch the other two need. |
+| `diary.auto.wait` | Auto Diary Wait | On | `party_wait`: a wait with the NPC in the party. |
+| `diary.auto.nearby` | Nearby waits & sleeps | On | `nearby_wait` and `nearby_sleep`: a wait or sleep the NPC is near (named in `diary_nearby`) but not in the party. |
 
-A grant names the author (ID and name) and the exact destination (connector, label, driver, URL, model, provider, API badge). Triggers in the migration delete the consent as soon as any of these changes on `core_llm_connector`, `core_npc` (name, profile) or `core_profiles` (Diary Connector). Changing a value back does not revive it; only a fresh grant does. Rewriting the same values keeps it. The grant must predate the queued wait.
+Turning Auto Diary On is the consent: the NPC's name and up to 30 of its lines to the player go to its profile's Diary Connector (or the global `diary.connector_id` when the profile has none). Since Auto Diary is Off by default, nothing is sent until someone turns it On; the two kinds default to On so that Auto Diary On alone means what it always did. Edit NPC → General → Auto diary, the profile editor (Settings → Profiles → Memory → NPC diaries) and Global Settings edit all three.
 
-## Auto Diary setting
+`WaitDiaries::settingConsent()` builds the consent of one author and scope from the author's current subject: its digest is the playthrough, author ID and name and the exact destination (connector, label, driver, URL, model, provider, API badge), and its `consent_id` is derived from that digest, so each stored entry says which destination allowed it. Nothing is stored for it. The writer rechecks both settings (fresh read) and the destination before the call, every 0.25 s during it and at publication, so turning either Off or changing the NPC's name, profile or Diary Connector stops a call in flight. The Diary Connector, cooldown, author limit and source rules are unchanged.
 
-`diary.auto.enabled` (ConfigManager, bool, Off by default) is a standing choice for every playthrough. It resolves for the author as other scoped settings do: the NPC's own value, then its profile, then NPC Defaults, then Global. The profile editor (Settings → Profiles → Memory → NPC diaries), Global Settings and Edit NPC → General → Auto Diary (all playthroughs) edit it.
-
-Without a grant of the scope it needs, an author whose setting resolves to `true` writes as if granted, for every scope (party wait, nearby wait, nearby sleep). `WaitDiaries::settingConsent()` builds that consent from the author's current subject: its digest is the one a fresh grant would name, and its `consent_id` is derived from that digest, so the stored entry says which destination allowed it. Nothing is stored for it, and it never goes stale: the writer rechecks the setting (fresh read) and the destination before the call, during it and at publication, so turning it Off or changing the NPC's name, profile or Diary Connector stops a call in flight. An explicit grant is read first and still counts on its own, so an NPC set to Off writes only where it was allowed on its page. The consent preview reports `auto_diary: true` while the setting covers the NPC. The Diary Connector, cooldown, author limit and source rules are unchanged.
+The per-playthrough grants this replaced (`core_wait_diary_consent`, once written by `/api/v1/diary/wait-consent`, `/grant` and `/revoke`) are no longer read, and those routes are gone; `/api/v1/diary/wait-entries` stays. Migration `Version20270226090000` turned each NPC's grants into its own settings: Auto Diary On, and, unless its Auto Diary may have been On already through a profile or Global, Auto Diary Wait and Nearby waits & sleeps set to the kinds it had grants for. The table and its triggers are kept, unread.
 
 Loading a save from before a wait deletes the wait, its job and its entries, even when the source lines survive. Physical diaries, the Player diary and dialogue context projection have separate owners.
 

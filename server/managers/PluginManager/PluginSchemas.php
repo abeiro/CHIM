@@ -21,9 +21,11 @@ declare(strict_types=1);
 namespace Chim\Managers\PluginManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Lib\Logger;
 use Chim\Managers\DatabaseBackups\PgTools;
+use Chim\Managers\PluginManager\Api\PluginApi;
 use RuntimeException;
 use Throwable;
 
@@ -36,12 +38,29 @@ final class PluginSchemas
     public const SYNC_TIMEOUT_MS = 2000;
     public const BACKGROUND_TIMEOUT_MS = 30000;
     public const MIGRATION_TIMEOUT_MS = 300000;
+    // Inside a hook the game waits on, SQL gets what is left of PluginHost::SYNC_BUDGET_MS, but at least this.
+    public const MIN_HOOK_TIMEOUT_MS = 50;
+    // How long migration and undo SQL waits for a lock before it fails, instead of queueing other queries behind it.
+    public const MIGRATION_LOCK_TIMEOUT_MS = 10000;
 
     // Schema backups kept per plugin; older ones are deleted after a new one is written.
     public const KEEP_BACKUPS = 5;
+    // pg_dump of one plugin schema runs under the plugin sync lock, so it stops well before PgTools' own limit.
+    public const BACKUP_TIMEOUT_SECONDS = 120;
+    // In the backup folder: the plugins whose last backup failed, for Server Plugins.
+    private const FAILED_BACKUPS_FILE = '.failed.json';
+
+    // Long-lived workers ask again after this many seconds, so a role a database admin set up later is used.
+    private const ROLE_CHECK_SECONDS = 300;
 
     // Whether this process can use ROLE; null until first asked.
     private static ?bool $roleUsable = null;
+
+    // When $roleUsable was last checked (Unix time).
+    private static int $roleCheckedAt = 0;
+
+    // The hrtime() by which the hook the game waits on that runs now must finish, or null outside one.
+    private static ?int $hookDeadlineNs = null;
 
     // The timeout withTimeout() set for the plugin code running now, or null for SYNC_TIMEOUT_MS.
     private static ?int $timeoutMs = null;
@@ -58,11 +77,12 @@ final class PluginSchemas
     }
 
     /**
-     * Returns the role plugin SQL runs as, or null when the login cannot use it. Checked once per process.
+     * Returns the role plugin SQL runs as, or null when the login cannot use it. Checked again every few minutes.
      */
     public static function role(): ?string
     {
-        if (self::$roleUsable === null) {
+        if (self::$roleUsable === null || time() - self::$roleCheckedAt >= self::ROLE_CHECK_SECONDS) {
+            self::$roleCheckedAt = time();
             Database::boot();
             try {
                 self::$roleUsable = PluginData::usableRole(self::ROLE);
@@ -93,6 +113,19 @@ final class PluginSchemas
         foreach ($pluginIds as $pluginId) {
             self::prepare($pluginId);
         }
+    }
+
+    /**
+     * Runs setUp() for every installed plugin: on Scan, and after a database restore, which loads the schemas without
+     * their owner and grants.
+     */
+    public static function setUpInstalled(): void
+    {
+        Database::boot();
+        self::setUp(array_values(array_filter(
+            array_map(static fn (Plugin $row): string => $row->getId(), Plugin::findAll()),
+            static fn (string $id): bool => preg_match(PluginApi::ID_PATTERN, $id) === 1
+        )));
     }
 
     /**
@@ -139,27 +172,44 @@ final class PluginSchemas
 
     /**
      * Returns the statement timeout of plugin SQL running now, in milliseconds.
+     *
+     * In a hook the game waits on it is what is left of the hook's budget, at least MIN_HOOK_TIMEOUT_MS.
      */
     public static function timeoutMs(): int
     {
-        return PluginHost::inSynchronousHook() ? self::SYNC_TIMEOUT_MS : (self::$timeoutMs ?? self::SYNC_TIMEOUT_MS);
+        if (!PluginHost::inSynchronousHook()) {
+            return self::$timeoutMs ?? self::SYNC_TIMEOUT_MS;
+        }
+        if (self::$hookDeadlineNs === null) {
+            return self::SYNC_TIMEOUT_MS;
+        }
+
+        return max(self::MIN_HOOK_TIMEOUT_MS, min(self::SYNC_TIMEOUT_MS, (int) ceil((self::$hookDeadlineNs - hrtime(true)) / 1e6)));
     }
 
     /**
      * Runs plugin code with another statement timeout for its SQL, such as BACKGROUND_TIMEOUT_MS for a worker.
      *
+     * $deadlineNs, an hrtime() value, marks a hook the game waits on: its SQL then gets only the time left until then.
+     *
      * @template T
      * @param callable(): T $work
      * @return T
      */
-    public static function withTimeout(int $timeoutMs, callable $work): mixed
+    public static function withTimeout(int $timeoutMs, callable $work, ?int $deadlineNs = null): mixed
     {
         $previous = self::$timeoutMs;
+        $previousDeadline = self::$hookDeadlineNs;
         self::$timeoutMs = $timeoutMs;
+        if ($deadlineNs !== null) {
+            // A hook that runs inside another keeps the earlier deadline.
+            self::$hookDeadlineNs = $previousDeadline === null ? $deadlineNs : min($previousDeadline, $deadlineNs);
+        }
         try {
             return $work();
         } finally {
             self::$timeoutMs = $previous;
+            self::$hookDeadlineNs = $previousDeadline;
         }
     }
 
@@ -186,9 +236,9 @@ final class PluginSchemas
      * Saves a copy of a plugin's schema before migrations change it; returns the file, or null when nothing was saved.
      *
      * The file is <directory>/<id>/<id>-<version>-<UTC time>.dump, a pg_dump archive of the schema that
-     * pg_restore loads back, or .sql with only the rows as COPY blocks when pg_dump cannot run. A schema without
-     * tables is not saved. The newest KEEP_BACKUPS files of each plugin stay. A backup that fails is logged and the
-     * install goes on.
+     * pg_restore loads back, or .sql with only the rows as COPY blocks when pg_dump cannot run or takes longer than
+     * BACKUP_TIMEOUT_SECONDS. A schema without tables is not saved. The newest KEEP_BACKUPS files of each plugin stay.
+     * A backup that fails is logged and noted for Server Plugins (failedBackups()), and the install goes on.
      */
     public static function backup(string $directory, string $pluginId, string $version): ?string
     {
@@ -209,7 +259,7 @@ final class PluginSchemas
                     PgTools::program('pg_dump'), '--format=custom', '--no-password', '--schema=' . $schema,
                     '--host=' . $settings['host'], '--port=' . $settings['port'], '--username=' . $settings['user'],
                     '--dbname=' . $settings['dbname'], '--file=' . $base . '.dump',
-                ], 'pg_dump', $settings['password']);
+                ], 'pg_dump', $settings['password'], false, self::BACKUP_TIMEOUT_SECONDS);
                 $file = $base . '.dump';
             } catch (Throwable $dumpError) {
                 @unlink($base . '.dump');
@@ -227,13 +277,67 @@ final class PluginSchemas
                 Logger::log(Logger::WARN, 'Plugins', "pg_dump could not back up {$schema} (" . $dumpError->getMessage() . '); saved its rows instead.');
             }
             self::prune($folder, $pluginId);
+            self::noteFailedBackup($directory, $pluginId, null);
             Logger::log(Logger::INFO, 'Plugins', "Backed up schema {$schema} of '{$pluginId}' {$version} to {$file} before its migrations.");
 
             return $file;
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'Plugins', "Could not back up schema {$schema} of '{$pluginId}' before its migrations: " . $exception->getMessage());
+            self::noteFailedBackup($directory, $pluginId, [
+                'version' => $version, 'at' => gmdate(DATE_ATOM), 'message' => mb_substr($exception->getMessage(), 0, 500),
+            ]);
 
             return null;
+        }
+    }
+
+    /**
+     * Returns the plugins whose last schema backup failed, as id => {version, at, message}.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public static function failedBackups(string $directory): array
+    {
+        $saved = @file_get_contents(rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . self::FAILED_BACKUPS_FILE);
+        $records = is_string($saved) ? json_decode($saved, true) : null;
+
+        return is_array($records) ? array_filter($records, 'is_array') : [];
+    }
+
+    /**
+     * Deletes a plugin's schema backups; uninstall does it only when asked (delete_backups).
+     */
+    public static function deleteBackups(string $directory, string $pluginId): void
+    {
+        $folder = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . $pluginId;
+        $files = array_merge(glob($folder . DIRECTORY_SEPARATOR . $pluginId . '-*.dump') ?: [], glob($folder . DIRECTORY_SEPARATOR . $pluginId . '-*.sql') ?: []);
+        foreach ($files as $file) {
+            @unlink($file);
+        }
+        @rmdir($folder);
+        self::noteFailedBackup($directory, $pluginId, null);
+        Logger::log(Logger::INFO, 'Plugins', 'Deleted ' . count($files) . " schema backups of '{$pluginId}'.");
+    }
+
+    /**
+     * Saves, or with null forgets, a plugin's failed backup. Callers hold the plugin sync lock.
+     *
+     * @param array<string, string>|null $failure
+     */
+    private static function noteFailedBackup(string $directory, string $pluginId, ?array $failure): void
+    {
+        $records = self::failedBackups($directory);
+        if ($failure === null && !isset($records[$pluginId])) {
+            return;
+        }
+        if ($failure === null) {
+            unset($records[$pluginId]);
+        } else {
+            $records[$pluginId] = $failure;
+        }
+        $file = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . self::FAILED_BACKUPS_FILE;
+        if (@file_put_contents($file, json_encode((object) $records, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), LOCK_EX) === false) {
+            Logger::log(Logger::WARN, 'Plugins', "Could not write {$file}.");
         }
     }
 

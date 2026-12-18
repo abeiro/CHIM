@@ -981,10 +981,13 @@ final class ConfigManager
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
     // Standing Auto Diary for every playthrough: the NPC, then its profile, then NPC Defaults, then Global, Off by default.
-    // On lets the NPC write the automatic diaries a per-playthrough grant would allow (after a wait in the party, and
-    // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
-    // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
+    // Auto Diary, the master switch: On lets the NPC write automatic diaries, in every playthrough, through its
+    // profile's Diary Connector; DIARY_AUTO_WAIT and DIARY_AUTO_NEARBY choose when. Off writes none. See managers/Diary/WAIT.md.
     public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
+    // While Auto Diary is On: a diary after a finished wait with the NPC in the player's party.
+    public const DIARY_AUTO_WAIT = 'diary.auto.wait';
+    // While Auto Diary is On: a diary after a finished wait or sleep the NPC is near but not in the party.
+    public const DIARY_AUTO_NEARBY = 'diary.auto.nearby';
     // A named profile that applies to an NPC in place of its own profile while it is in the player's party (ownerOf()).
     public const FOLLOWER_PROFILE_ID = 'profiles.follower_profile_id';
     // explain()'s source for a value the follower profile gave.
@@ -2682,7 +2685,15 @@ final class ConfigManager
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => "Auto Diary: after a finished wait (in your party) or a wait or sleep it is near, the NPC writes an automatic diary entry through its profile's Diary Connector, in every playthrough, without allowing it on each NPC page. The NPC's own value comes first, then its profile, then NPC Defaults, then Global. Off by default. An NPC set to Off writes only where you allowed it on its page.",
+            'description' => "Auto Diary: lets the NPC write automatic diary entries, in every playthrough. Turning it On allows CHIM to send the NPC's name and up to 30 of its lines to you to the Diary Connector of its profile (Settings, Profiles), or the global Diary model when the profile has none. Auto Diary Wait and Nearby waits & sleeps choose when. Off by default.",
+        ],
+        self::DIARY_AUTO_WAIT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Auto Diary Wait: while Auto Diary is On, the NPC writes a diary entry after a finished wait with it in your party. On by default.',
+        ],
+        self::DIARY_AUTO_NEARBY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Nearby waits & sleeps: while Auto Diary is On, the NPC writes a diary entry after a finished wait or sleep with it near you but not in your party. On by default.',
         ],
         self::DIARY_PROMPT => [
             'type' => 'multiline_text', 'default' => self::DIARY_PROMPT_DEFAULT, 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],

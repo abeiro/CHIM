@@ -34,12 +34,19 @@ final class PgTools
     }
 
     /**
-     * Runs one program and returns its standard output (at most 8 MiB) when $captureOutput is set.
+     * Runs one program and returns its standard output (at most 8 MiB) when $captureOutput is set. It is stopped after
+     * $timeoutSeconds.
      *
      * @param list<string> $command
      * @throws RuntimeException When it cannot start, times out or exits non-zero.
      */
-    public static function execute(array $command, string $name, ?string $password = null, bool $captureOutput = false): string
+    public static function execute(
+        array $command,
+        string $name,
+        ?string $password = null,
+        bool $captureOutput = false,
+        int $timeoutSeconds = self::TIMEOUT_SECONDS,
+    ): string
     {
         $environment = ['PATH' => implode(':', self::PROGRAM_DIRECTORIES) . ':/bin', 'LANG' => 'C', 'PGCONNECT_TIMEOUT' => '10'];
         if ($password !== null) {
@@ -56,7 +63,7 @@ final class PgTools
         if (!is_resource($process)) {
             throw new RuntimeException("{$name} could not be started.");
         }
-        $deadline = microtime(true) + self::TIMEOUT_SECONDS;
+        $deadline = microtime(true) + $timeoutSeconds;
         do {
             $status = proc_get_status($process);
             if (!$status['running']) {
@@ -67,7 +74,7 @@ final class PgTools
         if ($status['running']) {
             proc_terminate($process);
             proc_close($process);
-            throw new RuntimeException("{$name} took longer than " . self::TIMEOUT_SECONDS . ' seconds.');
+            throw new RuntimeException("{$name} took longer than {$timeoutSeconds} seconds.");
         }
         proc_close($process);
         rewind($errorStream);

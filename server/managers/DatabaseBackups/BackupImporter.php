@@ -5,9 +5,9 @@
  *
  * The file must be a .chim-backup archive this or another chim server made: exactly manifest.json and
  * database.dump, a format-1 manifest, a dump whose SHA-256 matches the manifest, a table of contents pg_restore can
- * read in full, the chim migration table, no schema other than public, no extension outside a short list and none of
- * the cluster-level object types a chim backup never holds. A backup from a newer chim than this server is refused,
- * because this server could not restore it. Nothing is restored here.
+ * read in full, the chim migration table, no schema other than public and the plugin schemas (plugin_<id>), no
+ * extension outside a short list and none of the cluster-level object types a chim backup never holds. A backup from
+ * a newer chim than this server is refused, because this server could not restore it. Nothing is restored here.
  *
  * These checks reject wrong and damaged files; they do not make a hostile archive safe. An uploaded dump is untrusted
  * input, so a restore must replay it as the application role, never as a superuser.
@@ -31,6 +31,9 @@ final class BackupImporter
     private const MIGRATIONS_DIRECTORY = __DIR__ . '/../../core/dbmanager/migrations';
 
     private const MANIFEST_MAX_BYTES = 65536;
+
+    // The schema of each plugin (PluginSchemas::schemaOf()); chim-dbadmin accepts the same pattern.
+    private const PLUGIN_SCHEMA = '/\Aplugin_[a-z][a-z0-9_]*\z/';
 
     public function __construct(private readonly BackupStore $store)
     {
@@ -160,10 +163,11 @@ final class BackupImporter
                 }
             }
             // A downloaded pre-update backup is a whole-database dump: its CREATE DATABASE entry and leftover test or
-            // retired schemas are accepted here and left out when it is restored.
+            // retired schemas are accepted here and left out when it is restored. Plugin schemas are restored.
             if (preg_match('/\ASCHEMA - (\S+)/', $entry, $schema) === 1 && $schema[1] !== 'public'
+                && preg_match(self::PLUGIN_SCHEMA, $schema[1]) !== 1
                 && preg_match('/\Achim_(?:test|retired)_[a-z0-9_]+\z/', $schema[1]) !== 1) {
-                throw new InvalidArgumentException('The dump holds the schema "' . $schema[1] . '"; a chim backup holds only public.');
+                throw new InvalidArgumentException('The dump holds the schema "' . $schema[1] . '"; a chim backup holds only public and plugin schemas.');
             }
             if (preg_match('/\AEXTENSION - (\S+)/', $entry, $extension) === 1 && !in_array($extension[1], self::ALLOWED_EXTENSIONS, true)) {
                 throw new InvalidArgumentException('The dump needs the extension "' . $extension[1] . '", which chim does not use.');

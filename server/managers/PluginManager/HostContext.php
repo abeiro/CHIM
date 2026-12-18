@@ -21,6 +21,7 @@ use Chim\Managers\PluginManager\Api\TtsService;
 use Chim\Workers\Supervisor\WorkerWake;
 use Closure;
 use InvalidArgumentException;
+use LogicException;
 
 final class HostContext implements PluginContext
 {
@@ -192,6 +193,8 @@ final class HostContext implements PluginContext
      */
     public function llm(): LlmService
     {
+        self::refuseInInstallStep('llm()');
+
         return $this->llm ??= new LlmService($this->id, function (string $name): int {
             $value = $this->setting($name);
             if (($this->settingTypes[$name] ?? 'llm_connector') !== 'llm_connector' || !is_int($value) || $value < 0) {
@@ -207,6 +210,8 @@ final class HostContext implements PluginContext
      */
     public function game(): GameService
     {
+        self::refuseInInstallStep('game()');
+
         return $this->game ??= new HostGameService($this->id, $this->actions);
     }
 
@@ -216,6 +221,8 @@ final class HostContext implements PluginContext
      */
     public function tts(): TtsService
     {
+        self::refuseInInstallStep('tts()');
+
         return $this->tts ??= new HostTtsService($this->id, fn (): GameService => $this->game());
     }
 
@@ -241,5 +248,17 @@ final class HostContext implements PluginContext
     public function service(string $pluginId, string $name): ?object
     {
         return $this->services === null ? null : ($this->services)($pluginId, $name);
+    }
+
+    /**
+     * Refuses a model, voice or game call in install() or upgrade(): they run inside the install transaction, which is
+     * for database work only.
+     */
+    private static function refuseInInstallStep(string $service): void
+    {
+        if (PluginManager::inInstallStep()) {
+            throw new LogicException("{$service} cannot run in install() or upgrade(): they run inside the install transaction,"
+                . ' which is for database work only. Call it from a deferred event, a worker or a route.');
+        }
     }
 }
