@@ -317,6 +317,7 @@ namespace chim {
             result.narratorRetire = narratorFlag("narrator_retire");
             result.narratorTriggers = narratorFlag("narrator_triggers");
             result.narratorBooks = narratorFlag("narrator_books");
+            result.narratorGroup = narratorFlag("narrator_group");
             result.narratorPromptTexts = narratorFlag("narrator_prompt_texts");
             result.distroAssistant = narratorFlag("distro_assistant");
             result.assistantGameActions = narratorFlag("assistant_game_actions");
@@ -811,6 +812,11 @@ namespace chim {
     bool ServerHandshake::narratorBooks() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.narratorBooks;
+    }
+
+    bool ServerHandshake::narratorGroup() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorGroup;
     }
 
     bool ServerHandshake::narratorPromptTexts() const {
@@ -1534,6 +1540,7 @@ namespace chim {
             && logged.narratorTriggers == argResult.narratorTriggers
             && logged.narratorBooks == argResult.narratorBooks
             && logged.narratorPromptTexts == argResult.narratorPromptTexts
+            && logged.narratorGroup == argResult.narratorGroup
             && logged.narratorActions == argResult.narratorActions
             && logged.distroAssistant == argResult.distroAssistant
             && logged.assistantName == argResult.assistantName
@@ -1550,7 +1557,7 @@ namespace chim {
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
                              "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
-                             "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} narrator_actions={} "
+                             "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} narrator_actions={} narrator_group={} "
                              "distro_assistant={} assistant_named={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
@@ -1562,7 +1569,7 @@ namespace chim {
                     argResult.acceptGift, argResult.training,
                     argResult.useSoulGaze, argResult.timeSkipNearby, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
                     argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
-                    argResult.narratorPromptTexts, argResult.narratorActions, argResult.distroAssistant, !argResult.assistantName.empty());
+                    argResult.narratorPromptTexts, argResult.narratorActions, argResult.narratorGroup, argResult.distroAssistant, !argResult.assistantName.empty());
                 spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={}", argResult.travelTo, argResult.moveTo,
                     argResult.setPace);
                 break;

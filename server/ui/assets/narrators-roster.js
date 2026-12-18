@@ -93,7 +93,7 @@
         random_cooldown: {label: 'Random cooldown (turns)', tab: 'behaviour', min: 0, max: 10, hint: 'Conversation turns between random lines.'},
         bored_chance: {label: 'Bored chance (%)', tab: 'behaviour', min: 1, max: 100, hint: 'Rolled by the game once it has been quiet; the NPC idle speech chance does not apply.'},
         quest_comment_chance: {label: 'Quest fallback chance (%)', tab: 'behaviour', min: 0, max: 100, hint: 'Chance this narrator comments when no NPC does. 0 never comments.'},
-        quest_comment_cooldown: {label: 'Shared quest comment cooldown (minutes)', tab: 'behaviour', min: 1, max: 60, hint: 'One cooldown for NPC and narrator quest comments. The active narrator’s value is the one used.'},
+        quest_comment_cooldown: {label: 'Shared quest comment cooldown (minutes)', tab: 'behaviour', min: 1, max: 60, hint: 'One cooldown for NPC and narrator quest comments. The lead voice’s value is the one used.'},
         book_lines_per_batch: {label: 'Book lines per comment', tab: 'behaviour', min: 1, max: Number.MAX_SAFE_INTEGER, hint: 'Lines read aloud before each short comment.'},
     };
     const BOOK_MODES = [['auto', 'Keep reading'], ['stop', 'Stop after each batch']];
@@ -451,7 +451,7 @@
 
     const firstUse = (shipped, focus) => {
         const head = el('header', {class: 'page-header chim-page-head narration-head narrators-head'}, el('h1', {class: 'chim-page-head-title narration-head-title', tabindex: '-1', text: 'Narrators'}),
-            shipped ? el('p', {class: 'chim-page-head-note narration-head-note', text: 'Load a Skyrim save with CHIM running to edit your active narrator and invite others to join the conversation'}) : null);
+            shipped ? el('p', {class: 'chim-page-head-note narration-head-note', text: 'Load a Skyrim save with CHIM running to edit your lead voice and invite others into the chorus'}) : null);
         if (!shipped) {
             return show('first-use', 'Narrators', [head,
                 el('section', {class: 'connector-card narrators-empty', 'aria-labelledby': 'narrators-empty-title'},
@@ -508,7 +508,7 @@
 
     // ---- Directory
     // The letter, Show filters, search and selection live in state, so a redraw after a save keeps them.
-    const SHOW_FILTERS = [['active', '★', 'Active'], ['conversation', '💬', 'In conversation'], ['builtIn', '🏛', 'Built-in'],
+    const SHOW_FILTERS = [['active', '★', 'Lead voice'], ['conversation', '💬', 'In the chorus'], ['builtIn', '🏛', 'Built-in'],
         ['created', '✍', 'Created here'], ['voice', '🔊', 'Own voice'], ['objects', '🗿', 'Talking objects'], ['retired', '🗄', 'Retired']];
     const EXPORT_FORMAT = 'chim-narrators';
     const IMPORT_BYTES_MAX = 1024 * 1024;
@@ -610,7 +610,7 @@
         tools.append(importInput, el('button', {type: 'button', text: 'Import', title: 'Add narrators from a file exported on this or another server', onClick: () => importInput.click()}), newLink());
         const head = el('header', {class: 'page-header chim-page-head narration-head narrators-head'},
             el('h1', {class: 'chim-page-head-title narration-head-title', tabindex: '-1', text: 'Narrators'}),
-            el('p', {class: 'chim-page-head-note narration-head-note', text: 'Your active narrator answers you, reads books and comments on events. Others can join in after a reply'}),
+            el('p', {class: 'chim-page-head-note narration-head-note', text: 'Your lead voice answers you, reads books and comments on events. Others in the chorus can join in after a reply'}),
             tools);
         const active = data.items.filter((n) => !n.retired);
         const prefs = data.prefs;
@@ -701,13 +701,13 @@
             if (item.retired) {
                 foot.append(el('span', {class: 'narrators-card-state is-muted', text: 'Retired'}), navLink(url, 'View', {class: 'button'}));
             } else if (selected) {
-                foot.append(el('span', {class: 'narrators-card-state', text: '★ Active narrator'}), navLink(url, 'Edit', {class: 'button'}));
+                foot.append(el('span', {class: 'narrators-card-state', text: '★ Lead voice'}), navLink(url, 'Edit', {class: 'button'}));
             } else {
                 foot.append(
                     el('label', {class: 'narrators-include'},
                         el('input', {type: 'checkbox', 'data-included': item.id, checked: included.includes(item.id),
                             onChange: (e) => saveGroup({included: e.target.checked ? [...included, item.id] : included.filter((id) => id !== item.id)})}),
-                        'In conversation'),
+                        'In the chorus'),
                     el('button', {type: 'button', text: 'Make active', onClick: () => saveGroup({active: item.id})}),
                     navLink(url, 'Edit', {class: 'button'}));
             }
@@ -807,9 +807,9 @@
         const joinable = picked.filter((n) => n !== primary).map((n) => n.id);
         const bulk = picked.length ? el('div', {class: 'narrators-bulk', role: 'group', 'aria-label': 'Selected narrators'},
             el('strong', {text: picked.length + ' selected'}),
-            el('button', {type: 'button', text: 'Include in conversation', disabled: joinable.every((id) => included.includes(id)),
+            el('button', {type: 'button', text: 'Add to the chorus', disabled: joinable.every((id) => included.includes(id)),
                 onClick: () => saveGroup({included: [...new Set([...included, ...joinable])]})}),
-            el('button', {type: 'button', text: 'Leave conversation', disabled: !joinable.some((id) => included.includes(id)),
+            el('button', {type: 'button', text: 'Leave the chorus', disabled: !joinable.some((id) => included.includes(id)),
                 onClick: () => saveGroup({included: included.filter((id) => !joinable.includes(id))})}),
             el('button', {type: 'button', text: 'Export', onClick: () => exportNarrators(picked)}),
             el('button', {type: 'button', class: 'btn-danger', text: 'Retire…', disabled: picked.every((n) => n.builtIn), onClick: retireMany}),
@@ -844,7 +844,7 @@
                 sections.push(el('p', {class: 'hint narrators-none', text: 'No talking objects match these filters.'}));
             }
         }
-        sections.push(el('p', {class: 'hint', text: 'The active narrator and anyone you include share recent dialogue with their AI providers. Context History limits apply. Open a narrator to change how often it speaks. Load your save to sync changes.'}));
+        sections.push(el('p', {class: 'hint', text: 'The lead voice and the narrators in the chorus share recent dialogue with their AI providers. Context History limits apply. Open a narrator to change how often it speaks. Load your save to sync changes.'}));
         show('directory', 'Narrators', sections, {
             focus,
             profilesChanged: refreshProfileLabels,
@@ -1414,11 +1414,11 @@
             tabList.append(tabs[key]);
         }
         const panel = (key, ...nodes) => panels[key] = el('div', {role: 'tabpanel', id: 'narrators-panel-' + key, 'aria-labelledby': 'narrators-tab-' + key, class: 'npc-sec-layout'}, ...nodes);
-        // Group conversation: one chance and reply limit for every narrator in this playthrough. It saves on change,
-        // apart from this narrator's Save, like the In conversation switch on the cards.
+        // The chorus: one chance and reply limit for every narrator in this playthrough. It saves on change,
+        // apart from this narrator's Save, like the In the chorus switch on the cards.
         const group = {
             chance: el('input', {id: 'narrators-g-chance', type: 'number', inputmode: 'numeric', min: 0, max: 100, step: 1, class: 'narrators-number', 'aria-describedby': 'narrators-g-chance-hint'}),
-            limit: el('select', {id: 'narrators-g-limit', 'aria-describedby': 'narrators-g-limit-hint'}, el('option', {value: '1', text: '1'}), el('option', {value: '2', text: '2'})),
+            limit: el('select', {id: 'narrators-g-limit', 'aria-describedby': 'narrators-g-limit-hint'}, el('option', {value: '1', text: '1'}), el('option', {value: '2', text: '2'}), el('option', {value: '3', text: '3'})),
             status: el('p', {class: 'hint narrators-group-status', role: 'status'}),
             busy: false,
         };
@@ -1452,11 +1452,11 @@
         }
         // Enter in the chance saves it, never the narrator.
         group.chance.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); group.chance.blur(); } });
-        group.card = section('Group conversation',
-            el('p', {class: 'hint', text: 'Applies to every narrator in this playthrough. After the active narrator replies, narrators marked In conversation may add a line.'}),
+        group.card = section('Chorus',
+            el('p', {class: 'hint', text: 'Applies to every narrator in this playthrough. After a narrator replies, another narrator in the chorus may add a line.'}),
             el('div', {class: 'npc-field-cell narrators-behaviour-row'},
                 el('label', {class: 'npc-row', for: 'narrators-g-chance'}, el('span', {class: 'npc-row-name'}, 'Chance to join (%)',
-                    tip('Chance to join', 'The chance that a narrator in the conversation adds a line after a reply. 0 never.', 'narrators-g-chance-hint')), group.chance)),
+                    tip('Chance to join', 'The chance that another narrator in the chorus may add a line after a reply. 0 never.', 'narrators-g-chance-hint')), group.chance)),
             el('div', {class: 'npc-field-cell narrators-behaviour-row'},
                 el('label', {class: 'npc-row', for: 'narrators-g-limit'}, el('span', {class: 'npc-row-name'}, 'Extra replies',
                     tip('Extra replies', 'The most extra narrator lines after one reply.', 'narrators-g-limit-hint')), group.limit)),
@@ -1481,14 +1481,14 @@
                 section('In this playthrough',
                     el('div', {class: 'npc-field-cell', 'data-field': 'read_all_history'},
                         el('label', {class: 'npc-row', for: 'narrators-f-history'},
-                            el('span', {class: 'npc-row-name'}, 'Reads all narrators', tip('Reads all narrators', 'Sends recent dialogue from all ordinary narrators in this save to this profile’s AI provider, including those outside the conversation. Context History limits apply.', 'narrators-f-history-hint')),
+                            el('span', {class: 'npc-row-name'}, 'Reads all narrators', tip('Reads all narrators', 'Sends recent dialogue from all ordinary narrators in this save to this profile’s AI provider, including those outside the chorus. Context History limits apply.', 'narrators-f-history-hint')),
                             fields.history))),
                 target.card)));
         panel('roleplay', section('Character', text('personality'), text('background'), text('style')));
         panel('behaviour', el('div', {class: 'npc-sec-cols'},
             el('div', {class: 'npc-sec-col'},
                 section('Automatic comments',
-                    el('p', {class: 'hint', text: 'Only the active narrator speaks on its own. These apply while this narrator is active.'}),
+                    el('p', {class: 'hint', text: 'Only the lead voice speaks on its own. These apply while this narrator is the lead voice.'}),
                     behaviour('welcome_enabled'), behaviour('welcome_cooldown'),
                     behaviour('random_enabled'), behaviour('random_chance'), behaviour('random_cooldown'),
                     behaviour('bored_enabled'), behaviour('bored_chance'),
