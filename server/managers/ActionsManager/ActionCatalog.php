@@ -1448,7 +1448,7 @@ final class ActionCatalog
                 'The NPC needs no Background Life setting; it must not be on its way home. One dialogue drive per in-game minute, shared with Return home.',
                 'Nothing is published as a dialogue.action. The chosen place becomes a Background Life dialogue drive bound to the closing line, carried out with bgl.drive.for_dialogue once that line has played.',
             ],
-            'limitation' => 'A player follower is refused by the game (player_teammate), and so is an NPC holding a CHIM order such as sit or wait (has_order). The outcome is the drive\'s history row, not an action receipt. Not verified in game.',
+            'limitation' => 'The trip replaces whatever the NPC was doing by order (sit, wait, sleep, follow), also for a player follower, who follows again after arriving. The outcome is the drive\'s history row, not an action receipt. Not verified in game.',
             'tech' => [
                 ['Game flag', TravelToAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1'],
                 ['Health capability', 'server.capabilities.' . TravelToAction::CAPABILITY . ' = true'],

@@ -1371,6 +1371,22 @@ namespace chim {
         }
     }
 
+    void CompanionOrders::endForTravel(RE::Actor& argActor) {
+        if (!available.load() || !ActorCondition::onMainThread() || loading.load() || replaced.load() || retained.load()) {
+            return;
+        }
+        const auto formId = argActor.GetFormID();
+        for (auto& slot : slots) {
+            if (!slot.quest.isQualified()) {
+                continue;
+            }
+            const bool named = (slot.active && slot.active->formId == formId) || (slot.transition && slot.transition->command.formId == formId);
+            if (named || slot.quest.touches(argActor)) {
+                endSlotForPlayer(slot, "replaced", formId);
+            }
+        }
+    }
+
     bool CompanionOrders::holdsOtherOrder(RE::Actor& argActor, bool argFollowAllowed) const {
         // An applied order, or the change a slot is waiting to make, that came from the player, a reply or a scene.
         const auto formId = argActor.GetFormID();
@@ -1670,7 +1686,8 @@ namespace chim {
         if (argSlot && argSlot->active) {
             endOrder(*argSlot, "follower_package");
         }
-        // The follower's own package was chosen, so a schedule task on this NPC gives way.
+        // The follower's own package was chosen, so a travel, a go_through and a schedule task on this NPC give way.
+        BglDrive::get().releaseFor(argActor, "companion_follow");
         ScheduleTask::get().releaseFor(argActor, "companion_follow");
         PlayerFollowers::resumeFollowing(argActor);
         spdlog::info("companion_order_applied verb=follow actor={:08X} route=own_follower_package chain_id={}", argActor.GetFormID(), argCommand.chainId);

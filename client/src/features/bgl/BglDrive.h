@@ -69,6 +69,22 @@ namespace chim {
         // argReason is logged. True when a slot held it.
         bool releaseFor(RE::Actor& argActor, const char* argReason);
 
+        // Game thread, from go_through: walks argActor to argTarget with a travel slot the server does not know of, after
+        // ending the companion order or schedule task it held. A player follower is set to wait meanwhile, so it is not
+        // pulled along when the player leaves. Returns nullptr, or why not: no_free_slot or helper_unavailable.
+        // bgl.drive.list leaves the slot out and bgl.drive is refused with has_order while it lasts. Any companion
+        // order, dialogue travel, reset or releaseFor() ends it.
+        const char* startLocal(RE::Actor& argActor, RE::TESObjectREFR& argTarget);
+
+        // Game thread: the local slot's actor arrived and now stays around the target.
+        void settleLocal(RE::Actor& argActor);
+
+        // Game thread: true while a local slot holds argActor. Keeps that slot's packages first.
+        bool keepLocal(RE::Actor& argActor);
+
+        // Game thread: empties argActor's slot only when it is a local one.
+        void releaseLocal(RE::Actor& argActor, const char* argReason);
+
         // Schedules may interrupt autonomous travel, never a player or dialogue assignment.
         void yieldAutomatic(RE::Actor& argActor);
 
@@ -102,6 +118,10 @@ namespace chim {
             RE::TESPackage* eat = nullptr;
             bool startRequested = false;
             std::string dialogueRequestId;
+            // Taken by startLocal(): the plugin's own, unknown to the server.
+            bool local = false;
+            // startLocal() set WaitingForPlayer on this follower; clear() takes it back.
+            bool followerHeld = false;
             // Set only by a scoped ordinary drive, and dropped on clear, reset, release, replacement or load.
             std::optional<BglAssignmentScope::Evidence> assignment;
 
@@ -134,8 +154,8 @@ namespace chim {
         // slots in use, and the actors the reset key marked. Optional playthrough_id, session_id and
         // request_id ask for a load-scoped snapshot; assignment_id is added only when that slot's stored
         // assignment still has the same actor, mode and target. Before any alias reorder, the list drops
-        // that assignment when the actor is dead, disabled, deleted, commanded, a player teammate or
-        // holding an order, or when the stored actor, mode or target changed, and it leaves the alias
+        // that assignment when the actor is dead, disabled, deleted, commanded, a player teammate (unless a dialogue
+        // request owns the slot) or holding an order, or when the stored actor, mode or target changed, and it leaves the alias
         // order alone in those actor states. A return-home dialogue request id stays on the slot.
         static RpcOutcome list(const nlohmann::json& argParams);
 
@@ -161,6 +181,16 @@ namespace chim {
 
         // The reference alias argId of argSlot holds now, or an empty handle.
         static RE::ObjectRefHandle binding(const Slot& argSlot, std::uint32_t argId);
+
+        // Ends the companion order and the schedule task argActor holds, for a movement agreed in conversation.
+        static void endOtherOrders(RE::Actor& argActor);
+
+        // Fills a slot's two aliases and reads each fill back; a mismatch empties the slot and returns false. argKept is
+        // true when the slot already holds argActor.
+        bool fill(Slot& argSlot, RE::Actor& argActor, RE::TESObjectREFR& argTarget, bool argKept);
+
+        // Gives a follower startLocal() held back to its follower system. Forgets the local mark.
+        static void endLocal(Slot& argSlot, RE::Actor* argActor);
 
         // Mode off, both aliases emptied, and the actor's AI asked to choose again.
         void clear(Slot& argSlot, const char* argReason);

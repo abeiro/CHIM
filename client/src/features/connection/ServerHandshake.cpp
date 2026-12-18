@@ -182,6 +182,9 @@ namespace chim {
             // Nearby loose objects are listed, and pick_up_item offered, only to a server that says it takes them.
             const auto pickUpItem = capabilities->find("pick_up_item");
             result.pickUpItem = pickUpItem != capabilities->end() && pickUpItem->is_boolean() && pickUpItem->get<bool>();
+            // Nearby doors are listed, and go_through offered, only to a server that says it takes them.
+            const auto goThrough = capabilities->find("go_through");
+            result.goThrough = goThrough != capabilities->end() && goThrough->is_boolean() && goThrough->get<bool>();
             // Auto Chat goes only to a server that says it writes the player's line.
             const auto autoChat = capabilities->find("auto_chat");
             result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
@@ -782,6 +785,15 @@ namespace chim {
         // The same connection rule as takeHeldItemGeneration(), for pick_up_item alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.pickUpItem) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::goThroughGeneration() const {
+        // The same connection rule as takeHeldItemGeneration(), for go_through alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.goThrough) {
             return std::nullopt;
         }
         return generation;

@@ -55,6 +55,7 @@
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/NpcTasks.h"
+#include "features/dialogue/GoThrough.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -160,6 +161,7 @@ namespace chim {
             GiveItemTo::get().onActorLost(argActor->GetFormID());
             TakeHeldItem::get().onActorLost(argActor->GetFormID());
             PickUpItem::get().onActorLost(argActor->GetFormID());
+            GoThrough::get().onActorLost(argActor->GetFormID());
             DialogueActions::get().onActorLost(argActor->GetFormID());
         }
 
@@ -256,6 +258,8 @@ namespace chim {
             MakeFollower::get().onPlayerUpdate();
             // A timed Stay ends here once its game time has passed, without a server status call.
             ScheduleTask::get().onPlayerUpdate();
+            // An NPC sent through a door is noticed on the other side here. Returns at once when none is on its way.
+            GoThrough::get().onPlayerUpdate();
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
@@ -1124,6 +1128,7 @@ namespace chim {
                 NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
+                GoThrough::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 AgentRegistry::get().clear();
@@ -1179,6 +1184,7 @@ namespace chim {
                 NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
+                GoThrough::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);

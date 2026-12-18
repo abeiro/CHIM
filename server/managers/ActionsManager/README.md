@@ -1332,7 +1332,7 @@ Not verified with a live model or in game.
 
 ### Closed choices: travel to, move to, set pace
 
-`travel_to` (`TravelToAction`), `move_to` (`MoveToAction`) and `set_pace` (`SetPaceAction`) are
+`travel_to` (`TravelToAction`), `go_through` (`GoThroughAction`), `move_to` (`MoveToAction`) and `set_pace` (`SetPaceAction`) are
 closed choices frozen per line (`ActionChoices`). The game attests the candidates on the original
 direct line, `index.php` binds and strips them before plugins run, and `request.php` adds each
 row only on the resolver path (`dialogue_actions: 1`, outside Rechat and Cheat Mode), with the
@@ -1343,7 +1343,7 @@ anything is published, so the model never names a place, person or pace the line
 The three are registered in `ActionRegistry` for the catalog only; `builtinRows` leaves them off.
 
 - **Travel to** (donor `TravelTo` / `LeadTheWayTo`). The game sends `travel_to: 1` and
-  `travel_to_destinations`: at most 25 discovered places in the listener's worldspace, each exactly
+  `travel_to_destinations`: at most 25 discovered places on the listener's map, also when it is indoors, each exactly
   `{rid, name, distance}` with the location's eight-digit runtime ID. The server decodes each ID and
   keeps only game locations of the location catalog that are not hidden and not where the NPC
   already is (`BglDrive::attestedDestinations()`), by catalog name. It is offered to any
@@ -1353,8 +1353,16 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   to the reply's closing line (`BglDrive::propose()` now accepts a dialogue `travel`), carried out with
   `bgl.drive.for_dialogue` once that line has played. A cancelled reply never starts it. The outcome is
   the drive's `core_bgl_history` row (`unknown_place`, `already_there`, `going_home`, `too_tired` for a
-  driven NPC, or the game's code such as `no_free_slot`, `has_order` or `player_teammate`), not an action
-  receipt. On arrival a driven NPC stays there; any other is released to its own AI.
+  driven NPC, or the game's code such as `no_free_slot`), not an action receipt. The trip replaces a
+  companion order the NPC held, and a player follower follows again after arriving. On arrival a driven NPC stays there; any other is released to its own AI.
+- **Go through** (`GoThroughAction`, no donor). The game sends `go_through: 1` and `go_through_targets`:
+  at most 12 load doors within 4096 units of the NPC (house doors, trapdoors, cave mouths, city gates,
+  interior exits), each exactly `{rid, name, distance}`, the name saying where it leads. Entrances that
+  share a name are offered once, as the nearest. The `dialogue.action` has `result.go_through` =
+  `{entrance_rid}` and the receipt mark. The game walks the NPC through and keeps it there; it needs no
+  Background Life. Receipt reasons: `went_through` (applied), `entrance_unavailable`, `no_free_slot`,
+  `out_of_reach`, `interrupted`, `actors_unavailable`, `binding_mismatch`, `superseded`, `replaced`,
+  `helper_unavailable`.
 - **Move to** (donor `MoveTo`). The game sends `move_to: 1` and `move_to_targets`, the same row shape
   as `follow_actor_targets`. The player is never a target (that is `come_closer`), and a name two
   actors share is not offered. The `dialogue.action` has `result.move_to` = `{target_rid}` and the
@@ -1383,9 +1391,9 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   `move_to`.
 
 Each is one `ActionDefinitions` entry (opt-in, bound by hand because its candidate list is frozen
-with the flag). The definitions supply the receipt allowlist (`move_to`, `pick_up_item`, `set_pace`,
+with the flag). The definitions supply the receipt allowlist (`move_to`, `pick_up_item`, `go_through`, `set_pace`,
 each with its own `coversReceipt` shape) and the health capabilities `travel_to`, `move_to`,
-`set_pace` and `pick_up_item`. No receipt migration is needed. Not verified with a live
+`set_pace`, `pick_up_item` and `go_through`. No receipt migration is needed. Not verified with a live
 model or in game.
 
 ### Combat: attack, brawl, surrender

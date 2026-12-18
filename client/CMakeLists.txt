@@ -191,6 +191,7 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorPosition.cpp src/skyrim/ActorPosition.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/skyrim/ActorApproach.cpp src/skyrim/ActorApproach.h
+		src/skyrim/LoadDoors.cpp src/skyrim/LoadDoors.h
 		src/skyrim/QuestAliasHelpers.cpp src/skyrim/QuestAliasHelpers.h
 		src/features/references/PluginEditorIds.cpp src/features/references/PluginEditorIds.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
@@ -303,6 +304,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/NpcTasks.cpp src/features/dialogue/NpcTasks.h
 		src/features/dialogue/TakeHeldItem.cpp src/features/dialogue/TakeHeldItem.h
 		src/features/dialogue/PickUpItem.cpp src/features/dialogue/PickUpItem.h
+		src/features/dialogue/GoThrough.cpp src/features/dialogue/GoThrough.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h

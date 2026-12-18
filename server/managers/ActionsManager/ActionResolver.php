@@ -708,7 +708,7 @@ final class ActionResolver
         // Other actions also store unrelated values such as pace and task status in target and item.
         if (isset($question->context['recent_dialogue'])
             && $result->probabilityOf($result->chosen) < self::MIN_REFERENCE_CONFIDENCE
-            && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION], true)
+            && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION, GoThroughAction::ACTION], true)
                 || in_array(ActionRegistry::find($chosen['action'])?->resolution, [
                     'actor', 'follow_actor', 'gear', 'consume', 'sale', 'give_gold_to', 'give_item_to',
                     CombatAction::RESOLUTION_TARGET, VampireFeedAction::RESOLUTION, CastKnownSpellAction::ACTION,
@@ -1233,7 +1233,7 @@ final class ActionResolver
         }
         $choices = ActionChoices::of($action);
         if ($choices !== null) {
-            // A closed choice frozen on this line: one complete option per attested label (travel_to, move_to, pick_up_item, set_pace).
+            // A closed choice frozen on this line: one complete option per attested label (travel_to, go_through, move_to, pick_up_item, set_pace).
             return array_map(
                 static fn (string $label): array => ['action' => $name, 'target' => $label, 'item' => '', 'amount' => 0],
                 $choices
