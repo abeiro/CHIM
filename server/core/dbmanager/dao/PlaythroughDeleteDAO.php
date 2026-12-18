@@ -93,6 +93,7 @@ final class PlaythroughDeleteDAO
         'core_narrator_definition',
         'core_narrator_draft',
         'core_narrator_generation',
+        'core_narrator_npc_action',
         'core_narrator_observed',
         'core_narrator_quest_comment',
         'core_narrator_quest_occurrence',

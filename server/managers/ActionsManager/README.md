@@ -18,7 +18,8 @@ the complete action (see [Two-step actions](#two-step-actions)).
 - [Perform song](../Bard/README.md) (`perform_song`) uses the resolved bard and the native role offer.
   The server queues the performance as a spatial audio segment after the spoken introduction.
   A separate dialogue action message is unnecessary. Automatic performances are opt-in.
-- Narrator actions (`narrator_spawn_item`, `narrator_give_gold`, `narrator_teleport`) are never on a
+- Narrator actions (`narrator_spawn_item`, `narrator_give_gold`, `narrator_teleport`,
+  `narrator_teleport_npc`, `narrator_spawn_npc`) are never on a
   dialogue turn. They belong to private narrator replies; see [Narrator actions](#narrator-actions).
 
 ## Action definitions (F39)
@@ -1507,8 +1508,9 @@ An older game sends no flag and sees no mark. An older server does not advertise
 
 Typed, bounded effects the private narrator may grant, owned by `NarratorActions`. Cheat Mode is never
 offered a console command; console commands are the in-game assistant's (`AssistantManager`).
-They are offered only on a private narrator reply to the player, and all three ship **disabled**
-(catalog metadata `enabled` defaults to `false`; turn each on in Configuration → Actions).
+They are offered only on a private narrator reply to the player, and all five ship **disabled**
+(catalog metadata `enabled` defaults to `false`; turn each on in Configuration → Actions, Narrator
+group, where their caps are edited too). The NPC actions live in `NarratorNpcActions`.
 
 **Per narrator.** The Actions page decides first: the global switch and the caps. Then the speaking
 narrator's own settings can take them away: `narrator_actions_enabled` `false` (Narrators page,
@@ -1525,8 +1527,10 @@ The in-game assistant's item, gold and teleport tools (`AssistantTools`) check n
 | `narrator_spawn_item` | Adds `count` of one item to the player. | A closed catalog of 28 vanilla `Skyrim.esm` forms (`NarratorActions::ITEM_CATALOG`, checked with xEdit), each with its own cap: potions, arrows, lockpicks, torches, food, soul gems, ingots, leather, firewood. | `max_count`, default 5, 1-100 |
 | `narrator_give_gold` | Adds `amount` gold to the player. | The one gold amount the player's line writes ("250 gold"), held to the cap. | `max_amount`, default 500, 1-10000 |
 | `narrator_teleport` | Moves the player to the place's map marker. | Game locations of the location catalog with an enabled outdoor `map_marker`, not hidden from prompts, whose every name word the player's line names. Two places of one name are left out. | none |
+| `narrator_teleport_npc` | Moves one registered NPC next to the player. | Registered NPCs (one actor link, not reported essential) whose full name or given name the player's line names, at most 8. Two NPCs of one name are left out. | `max_per_playthrough` 20 (1-500), `cooldown_minutes` per NPC 10 (0-1440) |
+| `narrator_spawn_npc` | Places a new character near the player. | One option when the line asks for someone (a creation verb such as bring, send, summon or spawn, and a person word). The character is drafted only after it is chosen. | `max_per_playthrough` 10 (1-100), `max_per_hour` 2 (1-20), `max_active` 3 (1-10) |
 
-**Offer.** The game adds `"narrator_actions": [...]` (the allowed subset, 1-3 distinct names) to a
+**Offer.** The game adds `"narrator_actions": [...]` (the allowed subset, 1-5 distinct names) to a
 `POST /api/v1/narrator/checkpoint` `generate` that answers the player's own line: no `trigger`,
 `book`, `book_summary`, `smart_wait`, `commentary: true` or bound `object`. It sends it only when
 health reports `server.capabilities.narrator_actions`. Anything malformed offers none. The list is
@@ -1551,18 +1555,56 @@ always marked `action_receipt: 1`:
             "narrator_give_gold": {"amount": 250}}}
 ```
 
-`result.<action>` is exactly `{base_plugin, base_id, name, count}`, `{amount}` or
-`{name, location_plugin, location_id, marker_plugin, marker_id}`; plugins are lower case and ids are
-`00` plus six hex digits (the local FormID). The game accepts it only for the operation it offered
+`result.<action>` is exactly `{base_plugin, base_id, name, count}`, `{amount}`,
+`{name, location_plugin, location_id, marker_plugin, marker_id}`, `{name, character_id, plugin, refid}`
+or `{name, occupation, race, sex, idea}`; plugins are lower case and ids are `00` plus six hex digits
+(the local FormID). An NPC's `plugin` is `""` with an `FF` `refid` for a runtime actor.
+
+**NPC actions.** The game lists `narrator_teleport_npc` and `narrator_spawn_npc` only while health
+also reports `server.capabilities.narrator_npc_actions` (their `ActionDefinitions` capability): an
+older server refuses an offer list with an unknown name. The Teleport NPC game checks (protected,
+combat, scene, sleeping, dead, other worldspace) are in the client's `docs/design/narrator-actions.md`.
+An applied move is recorded in `core_narrator_npc_action` (`Version20270301100000`), which the cap and
+the per-NPC cooldown count, and the NPC gets one `editor.event` ("<narrator> moved <name> to the
+player's side…").
+
+**Spawn NPC.** Once the decision lane picks the spawn option, `NarratorNpcActions::drafted()` asks
+`CharacterDraft::forRole()` for one character from the player's line (the idea, at most 300
+characters), with the bundled Create Character catalog: one call to the connector `forRole` resolves
+(`biography.generation.connector_id`, else the background large connector, else the character
+connector), never the decision model. The generator validates every model value against its closed
+lists; the server then refuses a draft that is protected or essential, hostile, has a place or a
+destination, turns Background Life on, or takes a name an NPC already has. A missing connector, a
+failed call or a refused draft publishes nothing. The draft (`{name, document}`) stays in the
+message's request, which only the server reads. On Allow the game posts
+`{"action": "spawn_npc", playthrough_id, session_id, operation_id, message_id, request_id}` to
+`POST /api/v1/narrator/checkpoint`; `NarratorNpcActions::spawn()` checks that the message is that
+delivered spawn, the action is still on and within its caps, checks the stored draft again, imports
+it (`EntityEditor::importCatalogNpc()`, as Create Character's `create`), records its provenance
+(narrator id and name, idea, time) in `core_narrator_npc_action`, gives the new NPC an `editor.event`
+saying who brought it and why, and calls `CharacterCreation::spawn()`. The game's `character.spawn`
+accepts that call with the one-use ticket its Allow granted. A repeated call for the same message
+places the same character again; Create Character never doubles it. Profile and voice follow the
+created-character rules: the draft's voice, no profile rules.
+
+**Cleanup and rollback.** Narrator-made NPCs are the `narrator_spawn_npc` rows of
+`core_narrator_npc_action` (`character_id`, `narrator_name`, `idea`, `created_at`), so a cleanup tool
+can find them; none is built yet. The actor exists only in saves made after it was placed, so a
+loaded earlier save has none, and SaveState makes an NPC registered after that save point inactive.
+The active cap counts only linked, active NPCs, so it follows the timeline; the total and hourly caps
+never give a spawn back. A spawn whose game placement definitely failed keeps its unplaced profile,
+which Create Character lists and can place or the player can delete. The game accepts it only for the operation it offered
 the list on, at most once, shows the exact effect in the CHIM confirmation (Allow / Cancel), and
 runs it only on Allow. Cancel, a new line, push-to-talk, a cancelled reply, a load or no answer in
 time runs nothing and asks for no reply.
 
 **Receipts.** The game reports to the shared action-receipt route with `owner_rid` `00000014` (the
-player) and `character_id` `null`; a narrator has no NPC. `null` is accepted only for these three
-actions, and `core_action_receipt.character_id` allows it only for them (`Version20261208120000`).
+player) and `character_id` `null`; a narrator has no NPC. `null` is accepted only for these five
+actions, and `core_action_receipt.character_id` allows it only for them (`Version20261208120000`,
+`Version20270301100000`).
 The receipt is checked against the stored `narrator.action` (type, mark, request, operation,
 session, playthrough, action and a still well-formed result). Narrator receipts never reach an
 NPC's `<action_outcomes>`, which reads one character's rows.
 
-Not verified with a live model or in game.
+Not verified with a live model or in game. The NPC actions were not tested in game: the game side
+was only built.

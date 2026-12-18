@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\ActionsManager;
 
+use Chim\Core\DbManager\Editor\EditError;
 use Chim\Managers\ActionsManager\ActionMetadata;
 use Chim\Managers\ActionsManager\CastKnownSpellAction;
 use Chim\Managers\ActionsManager\ActionMetadataEditor;
@@ -16,9 +17,13 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\HireCarriageAction;
 use Chim\Managers\ActionsManager\HireFerryAction;
 use Chim\Managers\ActionsManager\NarratorActions;
+use Chim\Managers\ActionsManager\NarratorNpcActions;
 use Chim\Managers\ActionsManager\RentRoomAction;
 use Chim\Managers\ActionsManager\TakeGoldFromPlayerAction;
 use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\CharacterManager\CharacterCatalog;
+use Chim\Managers\CharacterManager\CharacterDraft;
+use Chim\Workers\TextCompletion;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -450,6 +455,110 @@ final class ActionMetadataTest extends TestCase
         $this->assertSame('go_to_sleep', $parsed[0]['id']);
         $this->assertFalse($parsed[0]['set']['enabled']);
         $this->assertSame('Rest now.', $parsed[0]['set']['summary']);
+    }
+
+    /**
+     * The two narrator NPC actions ship off, declare their caps, and a cap the declaration rejects turns them off.
+     */
+    public function testNarratorNpcActionsShipOffWithTheirCaps(): void
+    {
+        $teleport = ActionMetadata::definition(ActionMetadata::OWNER, NarratorActions::TELEPORT_NPC);
+        $spawn = ActionMetadata::definition(ActionMetadata::OWNER, NarratorActions::SPAWN_NPC);
+        $this->assertNotNull($teleport);
+        $this->assertNotNull($spawn);
+        $this->assertFalse($teleport['fields']['enabled']['default']);
+        $this->assertFalse($spawn['fields']['enabled']['default']);
+        $this->assertSame('Narrator spawn NPC', $spawn['fields']['label']['default']);
+        $this->assertSame(10, $spawn['fields'][NarratorNpcActions::PER_PLAYTHROUGH_FIELD]['default']);
+        $this->assertSame(2, $spawn['fields'][NarratorNpcActions::PER_HOUR_FIELD]['default']);
+        $this->assertSame(10, $teleport['fields'][NarratorNpcActions::COOLDOWN_FIELD]['default']);
+        $this->assertNull(NarratorActions::policyFor(NarratorActions::SPAWN_NPC, []));
+        $this->assertSame(
+            ['cap' => 10, NarratorNpcActions::PER_PLAYTHROUGH_FIELD => 10, NarratorNpcActions::PER_HOUR_FIELD => 2, NarratorNpcActions::ACTIVE_FIELD => 4],
+            NarratorActions::policyFor(NarratorActions::SPAWN_NPC, ['enabled' => true, NarratorNpcActions::ACTIVE_FIELD => 4])
+        );
+        $this->assertNull(NarratorActions::policyFor(NarratorActions::SPAWN_NPC, ['enabled' => true, NarratorNpcActions::PER_HOUR_FIELD => 0]));
+        $this->assertNull(NarratorActions::policyFor(NarratorActions::TELEPORT_NPC, ['enabled' => true, NarratorNpcActions::COOLDOWN_FIELD => 'ten']));
+        $this->assertSame('narrator', ActionMetadata::defaultCategory(NarratorActions::SPAWN_NPC));
+    }
+
+    /**
+     * NPC options need the name in the line and leave out look-alikes and cooling NPCs; spawn needs someone asked for.
+     */
+    public function testNarratorNpcOptionsNeedTheLineToAskForThem(): void
+    {
+        $lydia = ['name' => 'Lydia', 'character_id' => 7, 'plugin' => 'skyrim.esm', 'refid' => '000A2C94'];
+        $guards = [
+            ['character_id' => 8, 'name' => 'Whiterun Guard', 'plugin' => 'skyrim.esm', 'refid' => '000A2C95'],
+            ['character_id' => 9, 'name' => 'Whiterun Guard', 'plugin' => '', 'refid' => 'FF000123'],
+        ];
+        $words = NarratorActions::words('Please bring Lydia and a whiterun guard to me');
+        $options = NarratorNpcActions::teleportOptions($words, [$lydia, ...$guards], []);
+        $this->assertSame([NarratorActions::TELEPORT_NPC => $lydia], array_column($options, 'fields')[0]);
+        $this->assertCount(1, $options);
+        $this->assertSame([], NarratorNpcActions::teleportOptions($words, [$lydia], [7]));
+        $this->assertSame([], NarratorNpcActions::teleportOptions(NarratorActions::words('Where is my horse?'), [$lydia], []));
+
+        $this->assertNull(NarratorNpcActions::spawnOption('Give me five potions'));
+        $spawn = NarratorNpcActions::spawnOption("Send me a wandering bard\nwho knows old songs");
+        $this->assertSame('Send me a wandering bard who knows old songs', $spawn['fields'][NarratorActions::SPAWN_NPC]['idea'] ?? null);
+
+        $published = ['kind' => NarratorActions::RESULT_KIND, 'action' => NarratorActions::TELEPORT_NPC,
+            'owner_rid' => NarratorActions::PLAYER_RID, NarratorActions::TELEPORT_NPC => $lydia];
+        $this->assertTrue(NarratorActions::published($published));
+        $published[NarratorActions::TELEPORT_NPC]['plugin'] = '';
+        $this->assertFalse(NarratorActions::published($published), 'A runtime actor must have an FF rid.');
+        $this->assertFalse(NarratorActions::published([NarratorActions::TELEPORT_NPC => $lydia + ['x' => 1]] + $published));
+    }
+
+    /**
+     * A malformed model reply makes no draft, and a valid draft a narrator may not place (hostile) is refused.
+     */
+    public function testNarratorSpawnRefusesAMalformedOrUnsafeDraft(): void
+    {
+        $catalog = CharacterCatalog::load();
+        $reply = static fn (string $disposition): TextCompletion => new class ($disposition) implements TextCompletion {
+            /** Keeps the disposition the scripted model chooses. */
+            public function __construct(private readonly string $disposition)
+            {
+            }
+
+            /** Answers every requested field with the first listed choice, as a model replying in order would. */
+            public function complete(array $messages, bool $json, array $meta): string
+            {
+                $facts = json_decode($messages[1]['content'], true, 16, JSON_THROW_ON_ERROR);
+                $ids = $facts['available_ids'];
+                return json_encode([
+                    'npc_name' => 'Talen Vey', 'occupation' => 'wandering bard', 'npc_static_bio' => 'A bard from Cyrodiil.',
+                    'personality' => 'Cheerful.', 'speechstyle' => 'Sing-song.', 'goal' => 'Find a new song.',
+                    'face' => (string) array_key_first($ids['face']), 'outfit' => (string) array_key_first($ids['outfit']),
+                    'disposition' => $this->disposition, 'inventory' => [],
+                ], JSON_THROW_ON_ERROR);
+            }
+        };
+        $idea = 'a wandering bard';
+        $fields = NarratorNpcActions::checkedDraft((new CharacterDraft($reply('friendly')))->forRole($idea, $catalog, '', 'ticket'), $catalog, $idea);
+        $this->assertSame(['Talen Vey', 'wandering bard', $idea], [$fields['name'], $fields['occupation'], $fields['idea']]);
+        $this->assertContains($fields['sex'], ['Male', 'Female']);
+        try {
+            NarratorNpcActions::checkedDraft((new CharacterDraft($reply('hostile')))->forRole($idea, $catalog, '', 'ticket'), $catalog, $idea);
+            $this->fail('A narrator placed a hostile character.');
+        } catch (EditError) {
+            $this->addToAssertionCount(1);
+        }
+        $broken = new class implements TextCompletion {
+            /** Returns text that is not the requested JSON object. */
+            public function complete(array $messages, bool $json, array $meta): string
+            {
+                return '{"npc_name": "Talen", "face": {"id": 1}}';
+            }
+        };
+        try {
+            (new CharacterDraft($broken))->forRole($idea, $catalog, '', 'ticket');
+            $this->fail('A malformed model reply made a draft.');
+        } catch (EditError) {
+            $this->addToAssertionCount(1);
+        }
     }
 
     /**

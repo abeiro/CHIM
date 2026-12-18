@@ -254,6 +254,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `narrator.action` for the game to confirm (see
   [ActionsManager, "Narrator actions"](../../managers/ActionsManager/README.md#narrator-actions)).
   The game sends the list only after this value is `true`.
+- `server.capabilities.narrator_npc_actions`: `true` on a server that also reads
+  `narrator_teleport_npc` and `narrator_spawn_npc` in that list and answers the checkpoint action
+  `spawn_npc`. The game lists them only after this value is `true`.
 - `server.capabilities.director_scene_notes`: `true` on a server that accepts
   `dialogue.director.note` on `POST /api/v1/dialogue/director-note` and keeps
   its text from request hooks (see

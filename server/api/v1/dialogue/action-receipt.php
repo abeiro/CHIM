@@ -7,7 +7,7 @@
  *
  * The body is the game's report and nothing else. A matching report already
  * stored answers duplicate. This route does not replay the action, open an
- * observation, or write context or memory.
+ * observation, or write memory; only an applied narrator NPC move writes one context event for that NPC.
  */
 declare(strict_types=1);
 

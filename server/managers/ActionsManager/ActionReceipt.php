@@ -8,8 +8,9 @@
  * receipt shape, with action_receipt: 1. POST /api/v1/dialogue/action-receipt records what the game did with that message.
  * A known-spell report repeats the published spell and target. The stored row stays the shared receipt.
  * A narrator.action (NarratorActions) is marked when it is published. Its receipt names the player as owner_rid
- * (00000014) and character_id null, since a narrator is no NPC; every other action needs a character.
- * The report does not replay the action or write context or memory.
+ * (00000014) and character_id null, since a narrator is no NPC; every other action needs a character. An applied
+ * narrator_teleport_npc is then written to the narrator NPC ledger and told to the moved NPC (NarratorNpcActions).
+ * The report does not replay the action or write memory; only an applied narrator NPC move writes one context event.
  * toast is accepted for that same terminal report when the stored message is already marked.
  * covers() does not treat a direct toast as marked, so a direct or Director line stays unmarked.
  * The first recorded add_bounty applied/bounty_added or pay_bounty applied/bounty_paid
@@ -180,6 +181,9 @@ final class ActionReceipt
                     ? NpcTaskAction::pendingCommit($message?->getPayload(), $receipt)
                     : null,
                 'result' => self::publishedResult($message, $receipt['action']),
+                // A narrator NPC move is written to its ledger and told to the NPC after this transaction.
+                'narrator_move' => $stored === StoredActionReceipt::RECORDED && $receipt['action'] === NarratorActions::TELEPORT_NPC
+                    ? $message?->getPayload() : null,
             ];
         }, serializeDialogue: true);
         if (($saved['outcome'] ?? null) !== Playthrough::ACCEPTED) {
@@ -189,6 +193,9 @@ final class ActionReceipt
         $recorded = ($result['status'] ?? null) === StoredActionReceipt::RECORDED;
         if (is_array($result['task'] ?? null)) {
             NpcTaskAction::commit($result['task']);
+        }
+        if ($recorded && is_array($result['narrator_move'] ?? null)) {
+            NarratorNpcActions::afterReceipt($receipt, $result['narrator_move']);
         }
         if ($recorded) {
             // Plugins learn about the first stored receipt only, after it is committed.

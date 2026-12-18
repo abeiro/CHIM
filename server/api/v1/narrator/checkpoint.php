@@ -5,7 +5,9 @@
  *
  * `generate` answers 202 {"status":"accepted"} and announces the result later (then may publish one narrator.action, NarratorActions), or 200 {"status":"skipped","reason"}
  * when the server declines a welcome, random or bored line (NarratorCheckpoints). `cancel` answers 200
- * {"cancelled": bool}. A refusal is 409 and a malformed request 400.
+ * {"cancelled": bool}. `spawn_npc`, sent by the game after the player allowed a narrator_spawn_npc, answers 200
+ * {"spawned": true, ...} or {"spawned": false, "reason"} (NarratorNpcActions). A refusal is 409 and a malformed
+ * request 400.
  */
 declare(strict_types=1);
 
@@ -13,6 +15,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\ActionsManager\NarratorActions;
+use Chim\Managers\ActionsManager\NarratorNpcActions;
 use Chim\Managers\Narrator\NarratorCheckpoints;
 use Chim\Managers\Narrator\NarratorAudio;
 use Chim\Managers\MessageHandler\MessageHandler;
@@ -43,6 +46,11 @@ try {
         throw new InvalidArgumentException();
     }
     Database::boot();
+    // The player allowed a narrator_spawn_npc: place its drafted character (NarratorNpcActions::spawn()).
+    if (($input['action'] ?? null) === NarratorNpcActions::SPAWN_ROUTE_ACTION) {
+        sendJsonResponse(200, NarratorNpcActions::spawn($input));
+        return;
+    }
     if (($input['action'] ?? null) !== 'generate') {
         $answer = NarratorCheckpoints::handle($input);
         if ($input['action'] === 'reply') {

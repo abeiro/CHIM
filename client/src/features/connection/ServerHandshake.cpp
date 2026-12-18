@@ -179,6 +179,10 @@ namespace chim {
             // Typed narrator actions are offered only to a server that says it takes them.
             const auto narratorActions = capabilities->find("narrator_actions");
             result.narratorActions = narratorActions != capabilities->end() && narratorActions->is_boolean() && narratorActions->get<bool>();
+            // The two narrator NPC actions are listed only to a server that says it reads them too.
+            const auto narratorNpcActions = capabilities->find("narrator_npc_actions");
+            result.narratorNpcActions = narratorNpcActions != capabilities->end() && narratorNpcActions->is_boolean() &&
+                narratorNpcActions->get<bool>();
             // Nearby loose objects are listed, and pick_up_item offered, only to a server that says it takes them.
             const auto pickUpItem = capabilities->find("pick_up_item");
             result.pickUpItem = pickUpItem != capabilities->end() && pickUpItem->is_boolean() && pickUpItem->get<bool>();
@@ -762,6 +766,12 @@ namespace chim {
             return std::nullopt;
         }
         return generation;
+    }
+
+    bool ServerHandshake::narratorNpcActions() const {
+        // Read with the offer, which already holds the narrator_actions generation of this connection.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorActions && current.narratorNpcActions;
     }
 
     std::optional<std::uint64_t> ServerHandshake::takeHeldItemGeneration() const {
