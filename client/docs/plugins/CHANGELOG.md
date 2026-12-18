@@ -24,6 +24,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `number` plugin settings take `min` and `max`.
 - `settings` (including `secret`, `llm_connector` and `tts_connector`), `event_types` with an optional
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
+- `npc_tab`: a plugin's own tab in the core NPC editor, a `web/` page shown for the open NPC.
 
 ### Content without PHP
 
@@ -50,10 +51,11 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - One way per job ([server-api.md](server-api.md#one-way-per-job)): `promptSection()`, actions,
   routes, workers, a page, settings, stores, deferred events and filters.
 - Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
-  `diary.published`, `relationship.settled`, `npc.plan.finished`), and filters `speech.transcript`,
+  `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), and filters `speech.transcript`,
   `dialogue.reply.checked` and `tts.voice`.
-- Services: `core()` readers and writers (NPCs, party, memories including `remove()`, relationships,
-  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
+- Services: `core()` readers and writers (NPCs with appearance, speech style, factions and last known
+  inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
+  with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
   (`core()->oghma()`), your own automations (`core()->automations()`), and a short list of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`

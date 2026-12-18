@@ -21,6 +21,7 @@ use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
+use Chim\Managers\PluginManager\Api\Payload\NpcSavedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
@@ -71,6 +72,8 @@ final class Hooks
     public const SPEECH_TRANSCRIPT = 'speech.transcript';
     public const DIALOGUE_REPLY_CHECKED = 'dialogue.reply.checked';
     public const TTS_VOICE = 'tts.voice';
+    // An NPC record was saved (the NPC editor, the edit API, MCP or profiles()->update()) and some of its fields changed.
+    public const NPC_SAVED = 'npc.saved';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -100,6 +103,7 @@ final class Hooks
         self::SPEECH_TRANSCRIPT => self::FILTER,
         self::DIALOGUE_REPLY_CHECKED => self::FILTER,
         self::TTS_VOICE => self::FILTER,
+        self::NPC_SAVED => self::DEFERRED_EVENT,
     ];
 
     // The payload class of every deferred event, rebuilt by the plugin-events worker from the stored row.
@@ -116,6 +120,7 @@ final class Hooks
         self::DIARY_PUBLISHED => DiaryPublishedEvent::class,
         self::RELATIONSHIP_SETTLED => RelationshipSettledEvent::class,
         self::NPC_PLAN_FINISHED => NpcPlanFinishedEvent::class,
+        self::NPC_SAVED => NpcSavedEvent::class,
     ];
 
     /**
