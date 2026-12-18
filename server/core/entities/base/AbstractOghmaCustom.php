@@ -16,6 +16,10 @@
  * reserved and not written yet. provenance keeps where an
  * imported row came from; retrieval never reads it.
  *
+ * plugin_id names the plugin that owns a row: one from its "content.lore"
+ * (provenance {"plugin": <id>} too) or one it wrote through core()->oghma()
+ * or its own SQL. Prompts read a plugin's rows only while it is enabled.
+ *
  * The four text and tag columns may each be empty. An empty addition behaves
  * exactly like the supplied article alone.
  *
@@ -35,6 +39,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity]
 #[ORM\Table(name: 'core_oghma_custom')]
 #[ORM\Index(name: 'core_oghma_custom_kind_idx', columns: ['kind'])]
+#[ORM\Index(name: 'core_oghma_custom_plugin_idx', columns: ['plugin_id'])]
 class AbstractOghmaCustom
 {
     #[ORM\Id]
@@ -62,6 +67,9 @@ class AbstractOghmaCustom
     /** @var array<string, mixed> */
     #[ORM\Column(type: 'json', options: ['jsonb' => true, 'default' => '{}'])]
     protected array $provenance = [];
+
+    #[ORM\Column(name: 'plugin_id', type: 'text', nullable: true)]
+    protected ?string $pluginId = null;
 
     #[ORM\Column(name: 'created_at', type: PreciseDateTimeType::NAME, options: ['default' => new CurrentTimestamp()])]
     protected DateTimeImmutable $createdAt;
@@ -133,6 +141,14 @@ class AbstractOghmaCustom
     public function getProvenance(): array
     {
         return $this->provenance;
+    }
+
+    /**
+     * Returns the id of the plugin that owns the row, or null for a row an author or an upload made.
+     */
+    public function getPluginId(): ?string
+    {
+        return $this->pluginId;
     }
 
     /**

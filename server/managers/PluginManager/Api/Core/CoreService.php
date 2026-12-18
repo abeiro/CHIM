@@ -69,6 +69,8 @@ final class CoreService
 
     private ?DiaryReader $diaries = null;
 
+    private ?OghmaWriter $oghma = null;
+
     /**
      * @param string $pluginId The plugin the writes are made for.
      *
@@ -237,6 +239,14 @@ final class CoreService
     public function diaries(): DiaryReader
     {
         return $this->diaries ??= new DiaryReader($this);
+    }
+
+    /**
+     * Returns the writer of this plugin's own Oghma topics.
+     */
+    public function oghma(): OghmaWriter
+    {
+        return $this->oghma ??= new OghmaWriter($this->pluginId);
     }
 
     /**

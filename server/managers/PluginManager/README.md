@@ -116,14 +116,22 @@ saves and loads without plugin code. Each plugin's tables live in its own schema
 63 bytes (`PluginApi::ID_PATTERN`, `PluginApi::MAX_ID_LENGTH`). "Delete data" drops the schema.
 
 Plugin SQL (`HostDatabase`, migrations, undo files) goes through `PluginData::asPlugin()`: one transaction, or a
-savepoint inside an open one, with `SET LOCAL` search path (plugin schema first), `statement_timeout` and, when
-usable, `ROLE chim_plugins`. Inside an open transaction the three are put back before the savepoint is released,
-and a failure rolls back to the savepoint, so core code never runs as the plugin role. The role is `NOLOGIN`, owns
-the plugin schemas and has only `USAGE` and `SELECT` on the core schema (plus default privileges for core tables
-made later). Migration `Version20270223090000`, every install and upgrade, and Scan create and join it when the
-database account may (`PluginSchemas::setUp()`); otherwise plugin SQL keeps the account's rights and
-`PluginSchemas::status()` feeds the warning on Server Plugins and `plugin_database_guard` in `/api/v1/health/db`.
+savepoint inside an open one, with `SET LOCAL` search path (plugin schema first), `statement_timeout`,
+`chim.plugin_id` and, when usable, `ROLE chim_plugins`. Inside an open transaction they are put back before the
+savepoint is released, and a failure rolls back to the savepoint, so core code never runs as the plugin role. The
+role is `NOLOGIN`, owns the plugin schemas and has `USAGE` and `SELECT` on the core schema (plus default privileges
+for core tables made later). Migration `Version20270223090000`, every install and upgrade, and Scan create and
+join it when the database account may (`PluginSchemas::setUp()`); otherwise plugin SQL keeps the account's rights
+and `PluginSchemas::status()` feeds the warning on Server Plugins and `plugin_database_guard` in `/api/v1/health/db`.
 It guards against mistakes; plugin PHP is trusted and is not sandboxed.
+
+The write allowlist (`Version20270224090000`, granted again by `setUp()`): column `UPDATE` on
+`core_npc.plugins_data`, where trigger `core_npc_plugins_data_guard` lets the role change only the
+`chim.plugin_id` key; and `INSERT`/`UPDATE`/`DELETE` on `core_oghma_custom` rows whose `plugin_id` is that id,
+enforced by row-level security (`core_oghma_custom_plugin_own`; the login owns the table and is not subject to
+it). `core()->oghma()` (`Api/Core/OghmaWriter`) writes the same rows through `OghmaCustom`. Oghma prompt reads
+(`OghmaArticleDAO::searchIndex()`, `findCombined()`) skip rows of plugins that are not enabled, and
+`PluginData::purge()` deletes them. Grant a new table to plugin SQL only with a row or key guard like these.
 
 Timeouts: `PluginSchemas::SYNC_TIMEOUT_MS` (hooks, routes, pages), `BACKGROUND_TIMEOUT_MS` (deferred events,
 workers, `install()`/`upgrade()`/`uninstall()` steps) and `MIGRATION_TIMEOUT_MS`. A statement stopped at its timeout

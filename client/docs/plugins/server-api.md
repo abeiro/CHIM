@@ -13,6 +13,7 @@ Each job has one supported way. Start here.
 | Add prompt text | `$registrar->promptSection('name', fn (ContextSectionsPayload $turn): array => [...lines], after: 'world')` |
 | Fixed prompt text, no PHP | Manifest `content.prompt_fragments` ([layout.md](layout.md#prompt-fragments)) |
 | Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
+| Lore your plugin writes while it runs | `$context->core()->oghma()->add($topic, ['basic_text' => '...'])` ([below](#change-chims-data)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
 | Speak an AI line, started by the server | `$context->game()->startTurn($speaker, $instruction, ['length' => 'short'])` or `'full'`; returns a turn id |
@@ -329,11 +330,12 @@ values into SQL); `transactional($work)` runs one transaction.
 - Tables do not follow saves. Store `playthrough_id` and `gamets` in rows that depend on the game, and
   delete the rows a loaded save made untrue on `save.loaded`.
 - Read chim's own data through `core()`: core tables may change in any release. Your SQL may read them,
-  never write them (below).
+  and write only the short list in [Change chim's data](#change-chims-data).
 
 **Guard against mistakes.** When the server's database account can, plugin SQL (calls through
 `database()`, migrations and `.down.sql` files) runs as the role `chim_plugins`. It may do anything in
-plugin schemas and only `SELECT` from chim's own tables, so an `UPDATE` or `DROP` on a core table is
+plugin schemas and only `SELECT` from chim's own tables, apart from its own NPC data and Oghma topics
+([below](#with-sql)), so any other `UPDATE` and every `DROP`, `ALTER` or `TRUNCATE` on a core table is
 refused. Foreign keys to core tables are refused too. `core()`, the stores, `npcData()` and the other
 services keep chim's full rights. When the account cannot create or join that role, Server Plugins and
 `/api/v1/health/db` (`plugin_database_guard`) say so and plugin SQL keeps the account's rights; your
@@ -377,14 +379,16 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->profiles()->update($id, $fields, $reason)` | Changes an NPC's profile texts ([below](#change-chims-data)) |
 | `core()->events()->hide($eventId)`, `unhide()`, `annotate($eventId, $note)`, `marks()` | Hides an event from the dialogue history, or adds a note to its line ([below](#change-chims-data)) |
 | `core()->config()->set($key, $on, $reason)` | Turns one of a few chim switches on or off ([below](#change-chims-data)) |
+| `core()->oghma()->add($topic, $article)`, `update()`, `remove()`, `list()` | Oghma topics your plugin owns ([below](#change-chims-data)) |
 
 Readers return plain arrays in these shapes, never chim's own objects. Everything is for the active
 playthrough and up to its newest game time, so a loaded older save never shows what came after it.
 
 ### Change chim's data
 
-Plugins change chim's own data only through `core()`, never with SQL on core tables. Every change is
-tagged with your plugin id and written to chim's log under `Plugin:<id>` with your reason.
+Change chim's own data through `core()` and `setNpcData()`. Every change is tagged with your plugin id
+and written to chim's log under `Plugin:<id>`, with your reason where the helper takes one. Power users
+may also write a short list with SQL ([below](#with-sql)); `core()` is the easier and safer way.
 
 **NPC profiles.** `core()->profiles()->update($id, ['personality' => '...'], 'Why')` writes some of
 `bio`, `personality`, `occupation`, `appearance` and `speechStyle` (each up to 4,000 characters; `''`
@@ -423,9 +427,53 @@ playthrough copy.
 `set()` takes `true` or `false` and throws `\InvalidArgumentException` for any other key. The lists
 are `ConfigAccess::READABLE` and `ConfigAccess::WRITABLE`.
 
+**NPC data.** Your own data on an NPC goes in `setNpcData($id, $data)`: your key of the NPC's
+`core_npc.plugins_data`. It is saved with the game and comes back when an older save loads. Other plugins'
+keys and chim's own NPC columns never change.
+
+**Oghma topics.** `core()->oghma()` adds lore while your plugin runs, beside the fixed lore of
+`content.lore`. Each topic is stored like an Oghma addition the user types, with your plugin as owner, so
+Oghma search and NPC prompts read it like chim's own lore while your plugin is enabled. It does not
+follow saves.
+
+| Call | Does |
+|---|---|
+| `add($topic, $article)` | Adds a topic. `$article` holds any of `basic_text`, `basic_tags`, `advanced_text` and `advanced_tags`, as in `content.lore`. A topic of a stock article adds to it (`kind` `addition`); any other topic is its own article (`custom_only`) and needs some text. Returns false when the topic already has additions (the user's, another plugin's or yours), chim holds 5,000 such topics, or no Oghma catalog is imported yet. |
+| `update($topic, $article)` | Changes the fields you give of a topic you added; `null` or `''` clears one. False for any other topic. |
+| `remove($topic)` | Deletes a topic you added. False for any other topic. |
+| `list()` | Your topics: `[{topic, kind, basic_text, basic_tags, advanced_text, advanced_tags}]` |
+
+Topics use Oghma's form (lower case, `_` for spaces), so `add('Debt Book', ...)` stores `debt_book`. An
+invalid topic or field throws `\InvalidArgumentException`. The topics of your `content.lore` stay managed
+by that file; these calls never change them. The Oghma pages show your topics as Custom; the user may
+edit or delete them there.
+
+#### With SQL
+
+When the `chim_plugins` role is in use, your SQL may write exactly this in chim's own tables:
+
+| Table | Your SQL may | Only |
+|---|---|---|
+| `core_npc` | `UPDATE` the column `plugins_data` | Your own key, `plugins_data -> '<your id>'`. Changing any other key, or any other column, is refused. |
+| `core_oghma_custom` | `INSERT`, `UPDATE`, `DELETE` | Rows with `plugin_id` = your id. Insert `topic`, `kind`, `source` (`'import'`), `plugin_id` and the four text and tag columns; `kind` must be `addition` when `core_oghma_article` has the topic, else `custom_only`. Update only the text and tag columns and `updated_at`. Other rows are invisible to `UPDATE` and `DELETE` (0 rows). |
+
+```sql
+UPDATE core_npc SET plugins_data = jsonb_set(COALESCE(plugins_data, '{}'), '{shrine-blessings}', '{"blessed": true}')
+WHERE character_id = 42;
+INSERT INTO core_oghma_custom (topic, kind, source, plugin_id, basic_text)
+VALUES ('shrine_of_talos', 'custom_only', 'import', 'shrine-blessings', 'A shrine to Talos.');
+```
+
+Everything else stays read-only. chim passes your id to the database as `chim.plugin_id` while your
+SQL runs; the guards check it. They guard against mistakes; they are not a security sandbox. SQL skips
+what the `core()` calls do for you: the save lock of `setNpcData()`, the topic checks, the default tags
+and the 5,000-topic limit of `oghma()`. Without the role, plugin SQL keeps chim's full rights and these
+guards do not apply.
+
 **Uninstall.** Uninstalling your plugin puts back each NPC profile and setting you changed, as it was
 before your first change, unless the user (or anyone) changed it since; then it stays and chim's log
-says so. "Also delete its data" also deletes your event hides and notes.
+says so. "Also delete its data" also deletes your event hides and notes, your NPC data (in saves too)
+and your Oghma topics. Without it they stay, unused, for a later install.
 
 ### LLM and TTS
 

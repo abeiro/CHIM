@@ -291,10 +291,10 @@ final class EntityCatalog
             'description' => 'Your own text and tags for an Oghma topic. On a supplied topic (kind addition) they are '
                 . 'added after the original, which never changes: clearing a field removes only your text, and '
                 . 'deleting removes all your additions. On a topic of your own (kind custom_only) deleting removes '
-                . 'the whole topic. The topic is set when you create it; kind, source and provenance are set by the server. '
-                . 'Access uses basic and advanced knowledge tags only.',
+                . 'the whole topic. The topic is set when you create it; kind, source, provenance and plugin_id (the plugin '
+                . 'that owns the row) are set by the server. Access uses basic and advanced knowledge tags only.',
             'writable' => true,
-            'server_set' => ['kind', 'source', 'provenance'],
+            'server_set' => ['kind', 'source', 'provenance', 'plugin_id'],
         ],
         'dialogue-request' => [
             'class' => AbstractDialogueRequest::class,

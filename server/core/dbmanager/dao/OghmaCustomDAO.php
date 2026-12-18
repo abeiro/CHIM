@@ -71,7 +71,7 @@ final class OghmaCustomDAO
     {
         $rows = self::getInstance()->connection()->fetchAllAssociative(
             'SELECT topic, kind, source, basic_text, basic_tags, advanced_text, advanced_tags, '
-            . 'provenance, created_at, updated_at '
+            . 'provenance, plugin_id, created_at, updated_at '
             . 'FROM core_oghma_custom ORDER BY topic'
         );
 
@@ -151,16 +151,16 @@ final class OghmaCustomDAO
      * Stores a new row with every column given.
      *
      * @param array{topic: string, kind: string, source: string, basic_text: ?string, basic_tags: ?string,
-     *     advanced_text: ?string, advanced_tags: ?string, provenance: array<string, mixed>} $row
+     *     advanced_text: ?string, advanced_tags: ?string, provenance: array<string, mixed>, plugin_id?: ?string} $row
      */
     public static function insert(array $row, DateTimeImmutable $createdAt, DateTimeImmutable $updatedAt): void
     {
         // The target column parses JSON; a jsonb cast on SQLite coerces an object to a number.
         self::getInstance()->connection()->executeStatement(
             'INSERT INTO core_oghma_custom (topic, kind, source, basic_text, basic_tags, advanced_text, advanced_tags, '
-            . 'provenance, created_at, updated_at) '
+            . 'provenance, plugin_id, created_at, updated_at) '
             . 'VALUES (:topic, :kind, :source, :basic_text, :basic_tags, :advanced_text, :advanced_tags, '
-            . ':provenance, :created, :updated)',
+            . ':provenance, :plugin, :created, :updated)',
             [
                 'topic' => $row['topic'],
                 'kind' => $row['kind'],
@@ -170,6 +170,7 @@ final class OghmaCustomDAO
                 'advanced_text' => $row['advanced_text'],
                 'advanced_tags' => $row['advanced_tags'],
                 'provenance' => json_encode((object) $row['provenance'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'plugin' => $row['plugin_id'] ?? null,
                 'created' => $createdAt->format(self::TIME_FORMAT),
                 'updated' => $updatedAt->format(self::TIME_FORMAT),
             ]

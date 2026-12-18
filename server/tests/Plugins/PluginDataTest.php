@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Core\DbManager\Dao\OghmaArticleDAO;
 use Chim\Core\DbManager\Dao\PluginDataDAO;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Plugin;
@@ -385,6 +386,90 @@ final class PluginDataTest extends TestCase
             self::assertTrue(PluginData::isStatementTimeout($exception));
         }
         self::assertSame(1, PluginSchemas::takeTimeouts('ledger'));
+    }
+
+    /**
+     * With the role, plugin SQL writes its own plugins_data key and its own Oghma rows (Version20270224090000), and
+     * nothing else of those tables.
+     */
+    public function testPluginSqlWritesOnlyItsOwnExtensionPoints(): void
+    {
+        $this->manager->scan();
+        if (!PluginSchemas::status()['guarded']) {
+            self::markTestSkipped('The chim_plugins role is not usable with this database account.');
+        }
+        $connection = $this->schema?->connection;
+        $database = $this->context()->database();
+        $characterId = $this->addNpc('Lydia');
+        $this->context('other')->setNpcData($characterId, ['seen' => true]);
+        $connection?->executeStatement("INSERT INTO core_oghma_custom (topic, kind, source, basic_text) VALUES ('house_rules', 'custom_only', 'manual', 'No blades.')");
+        $refused = static function (callable $write, string $message): void {
+            try {
+                $write();
+                self::fail('Plugin SQL must not do this.');
+            } catch (\Throwable $exception) {
+                self::assertStringContainsString($message, $exception->getMessage());
+            }
+        };
+
+        self::assertSame(1, $database->execute(
+            "UPDATE core_npc SET plugins_data = jsonb_set(COALESCE(plugins_data, '{}'), '{ledger}', '{\"owes\": 5}') WHERE character_id = ?",
+            [$characterId]
+        ));
+        self::assertSame(['owes' => 5], $this->context()->npcData($characterId));
+        $refused(static fn () => $database->execute("UPDATE core_npc SET plugins_data = '{}' WHERE character_id = ?", [$characterId]), 'its own key');
+        $refused(static fn () => $database->execute("UPDATE core_npc SET personality = 'Changed.' WHERE character_id = ?", [$characterId]), 'permission denied');
+        self::assertSame(['seen' => true], $this->context('other')->npcData($characterId));
+
+        self::assertSame(1, $database->execute(
+            "INSERT INTO core_oghma_custom (topic, kind, source, plugin_id, basic_text) VALUES ('ledger_debts', 'custom_only', 'import', 'ledger', 'Debts.')"
+        ));
+        self::assertSame(1, $database->execute("UPDATE core_oghma_custom SET basic_text = 'Debts are owed.' WHERE topic = 'ledger_debts'"));
+        self::assertSame(0, $database->execute("UPDATE core_oghma_custom SET basic_text = 'Changed.' WHERE topic = 'house_rules'"));
+        self::assertSame(0, $database->execute("DELETE FROM core_oghma_custom WHERE topic = 'house_rules'"));
+        $refused(static fn () => $database->execute(
+            "INSERT INTO core_oghma_custom (topic, kind, source, plugin_id, basic_text) VALUES ('other_debts', 'custom_only', 'import', 'other', 'Debts.')"
+        ), 'row-level security');
+        $refused(static fn () => $database->execute("UPDATE core_oghma_custom SET plugin_id = 'other' WHERE topic = 'ledger_debts'"), 'permission denied');
+        self::assertSame(2, (int) $database->fetchOne('SELECT COUNT(*) AS n FROM core_oghma_custom')['n']);
+        self::assertSame('No blades.', $connection?->fetchOne("SELECT basic_text FROM core_oghma_custom WHERE topic = 'house_rules'"));
+        self::assertSame(['ledger_debts'], array_column($this->context()->core()->oghma()->list(), 'topic'));
+        self::assertSame(1, $database->execute("DELETE FROM core_oghma_custom WHERE topic = 'ledger_debts'"));
+    }
+
+    /** core()->oghma() topics belong to the plugin: Oghma search reads them while it is enabled, and Delete data removes them. */
+    public function testOghmaTopicsAreThePluginsOwn(): void
+    {
+        $this->schema?->importOghmaCatalog([['topic' => 'whiterun', 'basic_text' => 'A city.']]);
+        $this->manager->scan();
+        $oghma = $this->context()->core()->oghma();
+        $other = $this->context('other')->core()->oghma();
+        $searched = static fn (): array => array_column(OghmaArticleDAO::searchIndex(), 'topic');
+
+        self::assertTrue($oghma->add('ledger_debts', ['basic_text' => 'Debts are owed.']));
+        self::assertFalse($oghma->add('ledger_debts', ['basic_text' => 'Again.']));
+        self::assertTrue($oghma->add('whiterun', ['basic_text' => 'Debts are paid here.']));
+        self::assertTrue($other->add('other_topic', ['basic_text' => 'Kept.']));
+        self::assertFalse($other->update('ledger_debts', ['basic_text' => 'Mine now.']));
+        self::assertFalse($other->remove('ledger_debts'));
+        self::assertTrue($oghma->update('ledger_debts', ['basic_text' => 'Debts are paid.']));
+        self::assertSame([['ledger_debts', 'custom_only'], ['whiterun', 'addition']], array_map(
+            static fn (array $row): array => [$row['topic'], $row['kind']],
+            $oghma->list()
+        ));
+        self::assertNotContains('ledger_debts', $searched());
+
+        $this->manager->enable('ledger');
+        self::assertContains('ledger_debts', $searched());
+        self::assertSame('Debts are paid.', OghmaArticleDAO::findCombined(['ledger_debts'])['ledger_debts']['custom']['basic_text']);
+        self::assertSame('Debts are paid here.', OghmaArticleDAO::findCombined(['whiterun'])['whiterun']['custom']['basic_text']);
+
+        $this->manager->disable('ledger');
+        self::assertNotContains('ledger_debts', $searched());
+        self::assertNull(OghmaArticleDAO::findCombined(['whiterun'])['whiterun']['custom']);
+        $this->manager->uninstall('ledger', true);
+        self::assertSame([], $oghma->list());
+        self::assertSame(['other_topic'], array_column($other->list(), 'topic'));
     }
 
     /** Version20270223090000 moves plugin_<snake>__ tables into their plugin's schema; running it again changes nothing. */
