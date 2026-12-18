@@ -24,12 +24,13 @@ class BglMerchant extends AbstractBglMerchant
     }
 
     /**
-     * Stores what one merchant held when it was read: goods names, gold, vendor terms and, when known, its character_id.
+     * Stores what one merchant held when it was read: goods, gold, vendor terms and, when known, its character_id.
      *
      * Creates the row when the merchant was not listed yet (a merchant read before the game could list them).
      *
      * @param array{plugin: string, refid: string, name: string, character_id: ?int, location_id: ?int,
-     *     hours: ?array{start: int, end: int}, buys_stolen: bool, buys_non_stolen: bool, goods: list<string>, gold: int} $merchant
+     *     hours: ?array{start: int, end: int}, buys_stolen: bool, buys_non_stolen: bool,
+     *     goods: list<array{name: string, count: int, value: int, plugin?: string, baseid?: string}>, gold: int} $merchant
      */
     public static function storeRead(string $playthroughId, array $merchant, int $gamets): void
     {
@@ -47,12 +48,36 @@ class BglMerchant extends AbstractBglMerchant
     /**
      * Returns every merchant of the playthrough's catalog, by name.
      *
+     * Goods come as entries with a name; count and value are null for an older row that stored names only.
+     *
      * @return list<array{plugin: string, refid: string, name: string, character_id: ?int, location_id: ?int, faction_name: ?string,
-     *     hours: ?array{start: int, end: int}, buys_stolen: bool, buys_non_stolen: bool, goods: ?list<string>, gold: ?int, goods_gamets: ?int}>
+     *     hours: ?array{start: int, end: int}, buys_stolen: bool, buys_non_stolen: bool,
+     *     goods: ?list<array{name: string, count: ?int, value: ?int, plugin?: string, baseid?: string}>, gold: ?int, goods_gamets: ?int}>
      */
     public static function findAll(string $playthroughId): array
     {
         return BglDAO::findMerchants($playthroughId);
+    }
+
+    /**
+     * Stores the value the game read for items, by lower-cased plugin and local base id, in the playthrough's price cache.
+     *
+     * @param list<array{plugin: string, baseid: string, name: string, value: int}> $prices Distinct keys.
+     */
+    public static function storePrices(string $playthroughId, array $prices, int $gamets): void
+    {
+        BglDAO::storeItemPrices($playthroughId, $prices, $gamets);
+    }
+
+    /**
+     * Returns the newest cached value of items with these names, by lower-cased name; a name the cache does not know is left out.
+     *
+     * @param list<string> $names
+     * @return array<string, int>
+     */
+    public static function findPricesByName(string $playthroughId, array $names): array
+    {
+        return BglDAO::findItemPricesByName($playthroughId, $names);
     }
 
     /**

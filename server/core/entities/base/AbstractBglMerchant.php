@@ -57,8 +57,9 @@ class AbstractBglMerchant
     #[ORM\Column(name: 'buys_non_stolen', type: 'boolean')]
     protected bool $buysNonStolen = true;
 
-    // Names of the goods it held when last read, the most valuable first; null until read once.
-    /** @var list<string>|null */
+    // The goods it held when last read, the most valuable first: name, count and value (plugin and baseid when known);
+    // rows stored before counts were kept hold names only. Null until read once.
+    /** @var list<array<string, mixed>|string>|null */
     #[ORM\Column(type: 'json', nullable: true, options: ['jsonb' => true])]
     protected ?array $goods = null;
 

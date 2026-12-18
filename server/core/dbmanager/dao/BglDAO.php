@@ -992,11 +992,83 @@ final class BglDAO
                 ? null : ['start' => (int) $row['hours_start'], 'end' => (int) $row['hours_end']],
             'buys_stolen' => (bool) $row['buys_stolen'],
             'buys_non_stolen' => (bool) $row['buys_non_stolen'],
-            'goods' => $row['goods'] === null ? null : array_values(array_filter(
-                (array) json_decode((string) $row['goods'], true, 4, JSON_THROW_ON_ERROR), 'is_string')),
+            'goods' => $row['goods'] === null ? null : self::merchantGoods((string) $row['goods']),
             'gold' => $row['gold'] === null ? null : (int) $row['gold'],
             'goods_gamets' => $row['goods_gamets'] === null ? null : (int) $row['goods_gamets'],
         ], $rows);
+    }
+
+    /**
+     * Reads a merchant's stored goods: older rows hold a list of names, newer ones entries with name, count and value
+     * (and plugin and baseid when the game named the owning plugin). Both come back as entries; an unusable one is left out.
+     *
+     * @return list<array{name: string, count: ?int, value: ?int, plugin?: string, baseid?: string}>
+     */
+    private static function merchantGoods(string $json): array
+    {
+        $goods = [];
+        foreach ((array) json_decode($json, true, 4, JSON_THROW_ON_ERROR) as $good) {
+            if (is_string($good)) {
+                $goods[] = ['name' => $good, 'count' => null, 'value' => null];
+            } elseif (is_array($good) && is_string($good['name'] ?? null)) {
+                $goods[] = ['name' => $good['name'], 'count' => is_int($good['count'] ?? null) ? $good['count'] : null,
+                    'value' => is_int($good['value'] ?? null) ? $good['value'] : null]
+                    + (is_string($good['plugin'] ?? null) && is_string($good['baseid'] ?? null) ? ['plugin' => $good['plugin'], 'baseid' => $good['baseid']] : []);
+            }
+        }
+
+        return $goods;
+    }
+
+    /**
+     * Stores item values in the playthrough's price cache in one statement; a key already cached takes the new name, value and game time.
+     *
+     * @param list<array{plugin: string, baseid: string, name: string, value: int}> $prices Distinct keys.
+     */
+    public static function storeItemPrices(string $playthroughId, array $prices, int $gamets): void
+    {
+        if ($prices === []) {
+            return;
+        }
+        $rows = [];
+        $params = ['playthrough' => $playthroughId, 'gamets' => $gamets];
+        foreach (array_values($prices) as $index => $price) {
+            $rows[] = "(:playthrough, :plugin{$index}, :baseid{$index}, :name{$index}, :value{$index}, :gamets, NOW())";
+            $params += ["plugin{$index}" => $price['plugin'], "baseid{$index}" => $price['baseid'], "name{$index}" => $price['name'],
+                "value{$index}" => $price['value']];
+        }
+        self::getInstance()->connection()->executeStatement(
+            'INSERT INTO core_bgl_item_price (playthrough_id, plugin, baseid, name, value, gamets, updated_at) VALUES ' . implode(', ', $rows)
+            . ' ON CONFLICT (playthrough_id, plugin, baseid) DO UPDATE SET name = EXCLUDED.name, value = EXCLUDED.value, '
+            . 'gamets = EXCLUDED.gamets, updated_at = NOW()',
+            $params
+        );
+    }
+
+    /**
+     * Returns the newest cached value of items with these names, by lower-cased name.
+     *
+     * @param list<string> $names
+     * @return array<string, int>
+     */
+    public static function findItemPricesByName(string $playthroughId, array $names): array
+    {
+        $names = array_values(array_unique(array_map('mb_strtolower', $names)));
+        if ($names === []) {
+            return [];
+        }
+        $rows = self::getInstance()->connection()->fetchAllAssociative(
+            'SELECT DISTINCT ON (LOWER(name)) LOWER(name) AS name, value FROM core_bgl_item_price '
+            . 'WHERE playthrough_id = :playthrough AND LOWER(name) IN (:names) ORDER BY LOWER(name), gamets DESC, updated_at DESC',
+            ['playthrough' => $playthroughId, 'names' => $names],
+            ['names' => ArrayParameterType::STRING]
+        );
+        $values = [];
+        foreach ($rows as $row) {
+            $values[(string) $row['name']] = (int) $row['value'];
+        }
+
+        return $values;
     }
 
     /**
