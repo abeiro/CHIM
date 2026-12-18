@@ -25,7 +25,7 @@ final class ManifestReaderTest extends TestCase
         self::assertSame(['suffix' => ' alpha'], $manifest->defaultSettings());
         self::assertSame(realpath(self::FIXTURES . '/alpha/src'), $manifest->autoload['ExtFixtures\\Alpha\\']);
         self::assertNull($manifest->incompatibility('1.0.0', '8.3.6'));
-        self::assertNotNull($manifest->incompatibility('1.15.0', '8.3.6'));
+        self::assertNotNull($manifest->incompatibility('2.0.0', '8.3.6'));
         self::assertNotNull($manifest->incompatibility('1.0.0', '8.2.0'));
         self::assertNull($manifest->page);
     }
