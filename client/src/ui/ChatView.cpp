@@ -227,19 +227,6 @@ namespace chim {
             const auto entry = argManifest.narrators.find(argId);
             return entry != argManifest.narrators.end() && entry->is_object() && entry->contains("object") ? &*entry : nullptr;
         }
-
-        // The display name an entry was saved with; empty when it is missing.
-        std::string entryName(const nlohmann::json* argEntry) {
-            if (!argEntry) {
-                return {};
-            }
-            const auto settings = argEntry->find("settings");
-            if (settings == argEntry->end() || !settings->is_object()) {
-                return {};
-            }
-            const auto name = settings->find("name");
-            return name != settings->end() && name->is_string() ? name->get<std::string>() : std::string();
-        }
         thread_local HANDLE foregroundStopEvent = nullptr;
 
         // Disable before stopping the pump. Invalidation, speaker cancellation and Prisma stay separately ordered.
@@ -1352,7 +1339,8 @@ namespace chim {
             NarratorDialogue::dropMissingTarget(*session);
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
-                // "selected" is null when only bound objects exist; "object" names the addressed object, if any.
+                // "selected" is null when only bound objects exist; "object" names the addressed object, or the
+                // unselected narrator talked to, if any.
                 const bool active = NarratorDialogue::isTarget(*session);
                 narratorAddressed = active;
                 const auto object = NarratorDialogue::targetObject(*session);
@@ -1377,7 +1365,7 @@ namespace chim {
                     target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
                 }
                 if (active) {
-                    target["name"] = object.empty() ? narrator->name : entryName(boundEntry(*narrator, object));
+                    target["name"] = NarratorDialogue::targetName(*session);
                 }
             } else {
                 NarratorDialogue::onLoad(*session);
@@ -1579,32 +1567,28 @@ namespace chim {
                 return;
             }
             if (action == "narratorPick") {
-                // The Narrator tab: talk to the chosen narrator. The selected one is addressed at once; another is
-                // selected first and addressed once the server applied the choice. The chat stays open either way.
+                // The Narrator tab: talk to the chosen narrator. Another than the selected one is talked to in
+                // private and stays unselected, like a bound object; Make active is the separate narratorSelect.
+                // The chat stays open either way.
                 const auto narrator = readText("narrator");
                 const auto view = NarratorCheckpoint::view(*session);
-                if (!view || narrator.empty() || !view->narrators.contains(narrator)) {
+                const auto entry = view && !narrator.empty() ? view->narrators.find(narrator) : nlohmann::json::const_iterator{};
+                const bool ordinary = view && !narrator.empty() && entry != view->narrators.end() && entry->is_object() && !entry->contains("object");
+                if (!ordinary) {
                     setStatus("Choose a narrator first.");
                     return;
                 }
                 if (view->narratorId == narrator) {
                     switchTarget(*session, TalkTarget::NARRATOR, {});
-                    prepareOpening();
-                    return;
+                } else {
+                    if (view->token != readText("checkpoint")) {
+                        setStatus("The narrators changed. Reopen chat and choose again.");
+                        return;
+                    }
+                    switchTarget(*session, TalkTarget::NARRATOR, narrator);
+                    NarratorDialogue::refreshObjectHistory(*session, narrator, view->token);
                 }
-                const auto origin = *session;
-                const bool queued = NarratorDialogue::select(*session, narrator, readText("checkpoint"), [origin, narrator](bool argApplied) {
-                    ViewSupport::onGameThread([origin, narrator, argApplied]() {
-                        const auto chosen = NarratorCheckpoint::view(origin);
-                        if (argApplied && LoadEpoch::matches(origin) && chosen && chosen->narratorId == narrator) {
-                            switchTarget(origin, TalkTarget::NARRATOR, {});
-                        }
-                        if (isOpen) {
-                            prepareOpening();
-                        }
-                    });
-                });
-                setStatus(queued ? "Switching narrator..." : "The narrator could not be chosen.");
+                prepareOpening();
                 return;
             }
             if (action == "narratorTarget") {

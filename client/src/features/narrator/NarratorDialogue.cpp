@@ -310,7 +310,8 @@ namespace chim {
         }
 
         // The selection may be null when only bound objects exist. Every entry, its optional binding and the
-        // optional history of one addressed object are bounded and checked before anything is kept. An optional
+        // optional history of one addressed entry (a bound object, or an ordinary narrator other than the selected
+        // one) are bounded and checked before anything is kept. An optional
         // book names the reading at this token; a malformed one refuses the whole manifest. So does a malformed
         // optional narrator_context, whose prompt texts are merged into their ordinary entries' settings, and a
         // malformed read-history pair, whose booleans are merged the same way.
@@ -381,8 +382,8 @@ namespace chim {
             if (addressed != argBody.end()) {
                 const auto addressedHistory = argBody.find("addressed_history");
                 const auto entry = addressed->is_string() ? narrators->find(addressed->get<std::string>()) : narrators->end();
-                if (entry == narrators->end() || !entry->contains("object") || addressedHistory == argBody.end() ||
-                    !addressedHistory->is_array() || addressedHistory->size() > 32) {
+                if (entry == narrators->end() || (!entry->contains("object") && addressed->get<std::string>() == manifest.narratorId) ||
+                    addressedHistory == argBody.end() || !addressedHistory->is_array() || addressedHistory->size() > 32) {
                     return std::nullopt;
                 }
                 manifest.addressedId = addressed->get<std::string>();
@@ -398,27 +399,32 @@ namespace chim {
             return manifest;
         }
 
-        // The entry a turn addresses in a manifest: the selected narrator when argObject is empty,
-        // otherwise that bound object with its exact binding.
-        std::optional<Addressee> addresseeOf(const Manifest& argManifest, const std::string& argObject) {
-            if (argObject.empty()) {
+        // The entry a turn addresses in a manifest: the selected narrator when argEntry is empty or names it,
+        // a bound object with its exact binding, or another ordinary narrator talked to without selecting it.
+        std::optional<Addressee> addresseeOf(const Manifest& argManifest, const std::string& argEntry) {
+            if (argEntry.empty() || argEntry == argManifest.narratorId) {
                 if (argManifest.narratorId.empty()) {
                     return std::nullopt;
                 }
                 return Addressee{argManifest.narratorId, argManifest.definitionId, nullptr};
             }
-            const auto entry = argManifest.narrators.find(argObject);
-            if (entry == argManifest.narrators.end() || !entry->is_object() || !entry->contains("object")) {
+            const auto entry = argManifest.narrators.find(argEntry);
+            if (entry == argManifest.narrators.end() || !entry->is_object()) {
                 return std::nullopt;
             }
-            return Addressee{argObject, field(*entry, "definition_id"), entry->at("object")};
+            if (!entry->contains("object")) {
+                return Addressee{argEntry, field(*entry, "definition_id"), nullptr, true};
+            }
+            return Addressee{argEntry, field(*entry, "definition_id"), entry->at("object")};
         }
 
         // A child still speaks with the frozen entry, definition and binding, and the selection did not move.
         bool speaksAs(const Manifest& argChild, const Manifest& argApplied, const Addressee& argAddressee) {
-            const auto speaker = addresseeOf(argChild, argAddressee.object.is_null() ? std::string() : argAddressee.narratorId);
+            const bool named = !argAddressee.object.is_null() || argAddressee.addressed;
+            const auto speaker = addresseeOf(argChild, named ? argAddressee.narratorId : std::string());
             return speaker && speaker->narratorId == argAddressee.narratorId && speaker->definitionId == argAddressee.definitionId &&
-                   speaker->object == argAddressee.object && argChild.narratorId == argApplied.narratorId;
+                   speaker->object == argAddressee.object && speaker->addressed == argAddressee.addressed &&
+                   argChild.narratorId == argApplied.narratorId;
         }
 
         // A refusal before any operation exists, kept for the next chat opening of the same load.
@@ -796,7 +802,8 @@ namespace chim {
                         continueBook(reply, child);
                     }
                     noteTriggerEnded(reply, applied);
-                    if (applied && !guestId.empty() && !reply.book && !reply.welcome && reply.trigger.empty() && reply.addressee.object.is_null()) {
+                    if (applied && !guestId.empty() && !reply.book && !reply.welcome && reply.trigger.empty() && reply.addressee.object.is_null() &&
+                        !reply.addressee.addressed) {
                         continueConversation(reply, child, guestId, invitation);
                     }
                 } else {
@@ -843,7 +850,8 @@ namespace chim {
             return scene.empty() ? Json(nullptr) : std::move(scene);
         }
 
-        // Requests the reply of the turn's frozen addressee; an object repeats its exact binding. A non-null
+        // Requests the reply of the turn's frozen addressee; an object repeats its exact binding, and a narrator
+        // talked to without being selected sends "addressed": true and never invites guests. A non-null
         // argTrigger marks automatic work, such as {"kind":"welcome","occurrence_id":<session>}, which the
         // server may skip; the reply then follows the same private path as any other. A book item sends
         // {"book":{"rid","op"}}, or a summary {"book_summary":{"rid"}}, alone: never with a scene, commentary,
@@ -858,7 +866,11 @@ namespace chim {
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
                 return false;
             }
-            if (argBook && (!argScene.is_null() || argCommentary || argVoice || !argTrigger.is_null() || !argTurn.addressee.object.is_null())) {
+            const bool addressed = argTurn.addressee.addressed;
+            if (argBook && (!argScene.is_null() || argCommentary || argVoice || !argTrigger.is_null() || !argTurn.addressee.object.is_null() || addressed)) {
+                return false;
+            }
+            if (addressed && (!argTrigger.is_null() || !argInvitation.empty())) {
                 return false;
             }
             const auto kind = field(argTrigger, "kind");
@@ -880,7 +892,7 @@ namespace chim {
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (joining) {
                 body["join_conversation"] = true;
-            } else if (!argBook && argTrigger.is_null() && argTurn.addressee.object.is_null()
+            } else if (!argBook && argTrigger.is_null() && argTurn.addressee.object.is_null() && !addressed
                 && ConversationRegistry::enabled()) {
                 argPrivateConversation = Uuid::random();
             }
@@ -890,6 +902,9 @@ namespace chim {
             }
             if (!argTurn.addressee.object.is_null()) {
                 body["object"] = argTurn.addressee.object;
+            }
+            if (addressed) {
+                body["addressed"] = true;
             }
             if (argCommentary) {
                 body["commentary"] = true;
@@ -908,7 +923,7 @@ namespace chim {
                 body["book"] = {{"rid", argBook->rid}, {"op", argBook->op}};
             }
             // Only the selected narrator's own reply to the player's line may carry typed narrator actions.
-            if (!joining && argTrigger.is_null() && !argBook && !argCommentary && argTurn.addressee.object.is_null()) {
+            if (!joining && argTrigger.is_null() && !argBook && !argCommentary && argTurn.addressee.object.is_null() && !addressed) {
                 if (auto offered = NarratorActions::get().offer(operation.session, id); offered.is_array()) {
                     body[NarratorActions::CAPABILITY] = std::move(offered);
                 }
@@ -1960,11 +1975,22 @@ namespace chim {
     }
 
     std::string NarratorDialogue::targetObject(const LoadSession& argSession) {
-        std::lock_guard lock(pendingMutex);
-        return isTarget(argSession) ? targetObjectId : std::string();
+        std::string target;
+        {
+            std::lock_guard lock(pendingMutex);
+            target = isTarget(argSession) ? targetObjectId : std::string();
+        }
+        // A narrator talked to and made the selected one since (Make active) is the plain narrator target again.
+        if (!target.empty()) {
+            const auto view = NarratorCheckpoint::view(argSession);
+            if (view && view->narratorId == target) {
+                target.clear();
+            }
+        }
+        return target;
     }
 
-    // A same-token resolve fills only this object's view; a later turn, target or load discards the answer.
+    // A same-token resolve fills only this entry's view; a later turn, target or load discards the answer.
     bool NarratorDialogue::refreshObjectHistory(const LoadSession& argSession, const std::string& argObject,
         std::string_view argExpectedParent) {
         const auto view = NarratorCheckpoint::view(argSession);
@@ -1996,11 +2022,11 @@ namespace chim {
                         return;
                     }
                 }
-                setStatus(operation, "The object's saved history is unavailable. Reopen chat to retry.");
+                setStatus(operation, "The saved private history is unavailable. Reopen chat to retry.");
                 NarratorCheckpoint::abandon(operation);
             }, argSession.localEpoch);
         if (!queued) {
-            setStatus(*operation, "The object's saved history could not be queued. Reopen chat to retry.");
+            setStatus(*operation, "The saved private history could not be queued. Reopen chat to retry.");
             NarratorCheckpoint::abandon(*operation);
         }
         return queued;
@@ -2047,12 +2073,13 @@ namespace chim {
 
     // An object turn first confirms, on the game thread and before any admission lock, that its exact
     // object is in reach. The turn then freezes the entry, definition and binding from the applied manifest.
+    // A narrator talked to without being selected is frozen the same way, with no object to find.
     std::optional<NarratorDialogue::Turn> NarratorDialogue::beginTurn(const LoadSession& argSession, std::string_view argExpectedTarget,
         std::uint64_t argAdmission, bool argVoice) {
         ++manualWork;
         noteStatus(argSession, {});
-        // A voice take follows the target. A typed line or commentary names its entry, and becomes an object
-        // turn only when it names the addressed object; any other name must be the selected narrator.
+        // A voice take follows the target. A typed line or commentary names its entry, and goes to the addressed
+        // object or narrator only when it names that entry; any other name must be the selected narrator.
         const auto targeted = targetObject(argSession);
         const bool namesObject = argExpectedTarget.substr(0, argExpectedTarget.find('/')) == targeted;
         const auto object = argExpectedTarget.empty() || namesObject ? targeted : std::string();
@@ -2065,11 +2092,13 @@ namespace chim {
                 return std::nullopt;
             }
             expected = object + "/" + addressee->definitionId;
-            located = NarratorObject::locate(addressee->object, argVoice ? nullptr : ChatView::objectSelection());
-            if (!located) {
-                noteStatus(argSession, "The object is out of reach. Look at it or hold it, then try again.");
-                spdlog::info("narrator_object_turn_refused reason=not_in_reach voice={}", argVoice);
-                return std::nullopt;
+            if (!addressee->object.is_null()) {
+                located = NarratorObject::locate(addressee->object, argVoice ? nullptr : ChatView::objectSelection());
+                if (!located) {
+                    noteStatus(argSession, "The object is out of reach. Look at it or hold it, then try again.");
+                    spdlog::info("narrator_object_turn_refused reason=not_in_reach voice={}", argVoice);
+                    return std::nullopt;
+                }
             }
         }
         std::optional<Operation> operation;
@@ -2168,6 +2197,9 @@ namespace chim {
         if (!argTurn.addressee.object.is_null()) {
             body["object"] = argTurn.addressee.object;
         }
+        if (argTurn.addressee.addressed) {
+            body["addressed"] = true;
+        }
         body["text"] = std::move(argText);
         const auto epoch = operation.session.localEpoch;
         auto scene = voice ? Json(nullptr) : currentScene();
@@ -2220,7 +2252,8 @@ namespace chim {
         return queued;
     }
 
-    // Scene commentary belongs to the selected narrator; a bound object only answers the player.
+    // Scene commentary belongs to the selected narrator, or to a narrator talked to without being selected; a
+    // bound object only answers the player.
     bool NarratorDialogue::requestCommentary(Turn argTurn) {
         DialogueRequests::invalidateCompanionComment();
         ConfirmedTrading::get().cancelPending("narrator_line");
