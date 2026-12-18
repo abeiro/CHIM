@@ -123,6 +123,9 @@ namespace chim {
         static std::int32_t settingInt(const char* argArgsJson, const char* argName, std::int32_t argDefault);
         static float settingFloat(const char* argArgsJson, const char* argName, float argDefault);
         static bool settingBool(const char* argArgsJson, const char* argName, bool argDefault);
+        static std::int32_t argInt(const char* argArgsJson, const char* argName, std::int32_t argDefault);
+        static float argFloat(const char* argArgsJson, const char* argName, float argDefault);
+        static bool argBool(const char* argArgsJson, const char* argName, bool argDefault);
         static bool ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext);
         // The form-id entries: each looks the form up and calls its pointer entry above.
         static std::uint32_t formIdOf(const char* argPlugin, std::uint32_t argLocalId);

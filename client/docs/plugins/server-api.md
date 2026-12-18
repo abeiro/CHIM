@@ -227,12 +227,19 @@ final class ShareRumor implements ActionProvider {
    give it an `actions.ShareRumor` entry in `plugin.json`.
 2. `description()` is the line the action list shows, or null when this NPC cannot use it now. Core
    applies the manifest cooldown and `available_to` first.
-3. Arguments: `target` and `item` are the only names the dialogue can carry, as
-   `ActionArgument::string()` or `ActionArgument::enum()`.
+3. Arguments: `target` and `item` bind to the dialogue's own fields, as `ActionArgument::string()` or
+   `ActionArgument::enum()`. Up to 8 other names are typed arguments the model fills in:
+   `ActionArgument::integer($name, $required, $instruction, $min, $max, $default)`, `number()`,
+   `boolean()`, `string()` (with `$maxLength`, at most 200) and `enum()`, each with an optional
+   default. They follow the same rules as typed `params` of content actions
+   ([actions.md](actions.md#arguments-the-model-fills-in)): the model writes them in `action_args`,
+   core checks the type, range, options and length, and a value that does not fit refuses the action
+   with a log line. `$call->arguments` holds them typed (`int`, `float`, `bool` or `string`).
 4. Core checks the arguments and calls `execute()`. Keep it quick: the game waits. Return
    `ActionOutcome::accepted($message, $data)`; `$data` is at most 8 entries and 1 KiB.
 5. With `game.script` in the manifest, the action then runs in game: chim.dll calls that script's
-   `OnChimAction` with `$data` as `argsJson` ([game-api.md](game-api.md#actions-run-in-game)).
+   `OnChimAction` with the checked arguments and `$data` as `argsJson`
+   ([game-api.md](game-api.md#actions-run-in-game)).
 6. The game's result reaches `plugin.action.completed`:
 
 ```php

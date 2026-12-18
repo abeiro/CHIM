@@ -37,6 +37,10 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `forbid_game_faction` (game factions) and `allow_knowledge_tags` / `deny_knowledge_tags` (Oghma
   knowledge tags). A `return_message` uses `{{npc}}`, `{{player}}`, `{{target}}`, `{{item}}` and
   `{{result}}`, like every other text template.
+- Typed action arguments: besides `target` and `item`, content action `params` and PHP `ActionArgument`s
+  declare up to 8 `integer`, `number`, `boolean`, `string` or `enum` arguments the model fills in the
+  reply field `action_args`. Core checks them and refuses the action when one does not fit; the script
+  reads them with `GetArgInt`, `GetArgFloat`, `GetArgBool` and `GetArgString`.
 - `content.asks`: questions a game script asks a model with `CHIM_API.Ask`, answered by a chat
   connector (`talk`) or CHIM's decision model (`decide`).
 - `content.narrators`: up to 8 private narrators the player can choose in CHIM chat.

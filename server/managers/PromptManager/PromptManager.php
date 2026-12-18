@@ -2580,6 +2580,9 @@ final class PromptManager
                 if (ActionRegistry::find($name) === null && is_array($action['arguments'] ?? null)) {
                     $description .= ActionContract::singleStepArguments($action['arguments']);
                 }
+                if (ActionRegistry::find($name) === null && is_array($action['action_args'] ?? null)) {
+                    $description .= ActionContract::typedArguments($action['action_args']);
+                }
 
                 return self::escape($name) . ': ' . self::escape($description);
             },

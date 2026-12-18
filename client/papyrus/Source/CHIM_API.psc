@@ -101,6 +101,13 @@ Bool Function CompleteRequest(String requestId, String status, String detail) Gl
 ; not a string, or argsJson is bad or longer than 4096 bytes.
 String Function GetArgString(String argsJson, String name) Global Native
 
+; Each returns the top-level value name of argsJson, such as an action's typed argument, or default when it is
+; missing, of another type, or argsJson is bad or longer than 4096 bytes. Int takes a whole number, Float any
+; number, Bool only true or false.
+Int Function GetArgInt(String argsJson, String name, Int default) Global Native
+Float Function GetArgFloat(String argsJson, String name, Float default) Global Native
+Bool Function GetArgBool(String argsJson, String name, Bool default) Global Native
+
 ; Each returns setting name from the "settings" object of argsJson, or default when it is missing, of another type,
 ; or argsJson is bad or longer than 4096 bytes. Int takes a whole number, Float any number, Bool only
 ; true or false.

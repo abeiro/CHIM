@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Managers\PluginManager\Api\ActionArgument;
 use InvalidArgumentException;
 use JsonException;
 
@@ -63,7 +64,8 @@ final class ContentActionFile
      * Reads one plugin's file and returns its checked actions; problems are added to $problems with $where in front.
      *
      * Each action holds id (the wire name), label, summary, description, return_message, category, available_to,
-     * script, params (argument => instruction), confirmation (none or ask), rules, enabled, settings (name =>
+     * script, params (target and item => instruction), typed_params (any other argument => its ActionArgument::toArray()
+     * declaration, which the model fills in action_args), confirmation (none or ask), rules, enabled, settings (name =>
      * the editable field ActionMetadata shows and checks), replaces (built-in wire names it hides while offered) and
      * on_rechat (also offered on Rechat follow-ups; false by default).
      *
@@ -168,7 +170,8 @@ final class ContentActionFile
         if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/', $script) !== 1) {
             $problems[] = "{$where}: script must be a Papyrus script name.";
         }
-        $params = self::params($entry['params'] ?? [], $where, $problems);
+        $typedParams = [];
+        $params = self::params($entry['params'] ?? [], $where, $problems, $typedParams);
         $confirmation = $text('confirmation') === '' ? 'none' : $text('confirmation');
         if (!in_array($confirmation, ['none', ActionMetadata::CONFIRM_ASK], true)) {
             $problems[] = "{$where}: confirmation must be none or ask.";
@@ -229,6 +232,7 @@ final class ContentActionFile
             'available_to' => array_values(array_intersect(ActionEligibility::AUDIENCES, $audience)),
             'script' => $script,
             'params' => $params,
+            'typed_params' => $typedParams,
             'confirmation' => $confirmation,
             'rules' => $rules,
             'enabled' => $enabled,
@@ -240,12 +244,17 @@ final class ContentActionFile
     }
 
     /**
-     * Reads "params": {"target": "instruction", "item": ""}; an empty instruction takes the standard one.
+     * Reads "params": {"target": "instruction", "item": "", "speed": {"type": "integer", ...}}.
+     *
+     * target and item take an instruction text; an empty one takes the standard one. Any other name is a typed
+     * argument ({type, description, required, default, min, max, max_length, options}), at most
+     * ActionArgument::MAX_TYPED, returned in $typed as name => its declaration.
      *
      * @param list<string> $problems
-     * @return array<string, string> Argument => the instruction the resolver reads.
+     * @param array<string, array<string, mixed>> $typed
+     * @return array<string, string> target and item => the instruction the resolver reads.
      */
-    private static function params(mixed $value, string $where, array &$problems): array
+    private static function params(mixed $value, string $where, array &$problems, array &$typed = []): array
     {
         if (!is_array($value) || ($value !== [] && array_is_list($value))) {
             $problems[] = "{$where}: params must be an object such as {\"target\": \"\"}.";
@@ -254,9 +263,28 @@ final class ContentActionFile
         }
         $params = [];
         foreach ($value as $name => $instruction) {
+            $name = (string) $name;
+            if (!isset(self::DEFAULT_INSTRUCTIONS[$name])) {
+                $problem = null;
+                try {
+                    $argument = is_array($instruction) && !array_is_list($instruction) ? ActionArgument::fromArray($name, $instruction) : null;
+                    $problem = $argument === null ? "params {$name} must be an object with type and description, or be target or item."
+                        : $argument->rejection();
+                } catch (InvalidArgumentException $exception) {
+                    $problem = $exception->getMessage();
+                }
+                if ($problem !== null) {
+                    $problems[] = "{$where}: {$problem}";
+                } elseif (count($typed) === ActionArgument::MAX_TYPED) {
+                    $problems[] = "{$where}: params may hold at most " . ActionArgument::MAX_TYPED . ' arguments besides target and item.';
+                } else {
+                    $typed[$name] = $argument->toArray();
+                }
+                continue;
+            }
             $instruction = is_string($instruction) ? trim($instruction) : null;
-            if (!isset(self::DEFAULT_INSTRUCTIONS[$name]) || $instruction === null) {
-                $problems[] = "{$where}: params may name target and item, each with an instruction text.";
+            if ($instruction === null) {
+                $problems[] = "{$where}: params target and item each take an instruction text.";
                 continue;
             }
             if ($instruction !== '' && !self::plainText($instruction, 1, 200)) {
