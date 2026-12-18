@@ -166,7 +166,8 @@ later than the age above. The age is measured against the
 playthrough's newest context event. A unit is a batch of 20 due NPCs asked
 for in one `bgl.position.get` call (5 second deadline).
 
-NPCs off the roster whose schedule window the game runs now are read too, in
+NPCs off the roster whose schedule window the game runs now, or that are on a
+travel they agreed to in conversation (`travel_to`), are read too, in
 separate batches sent without the `roster` flag: at most one such batch of 20
 per run, so each run asks the game at most once more. Each of those NPCs is
 read at most every quarter game hour while travelling and every game hour

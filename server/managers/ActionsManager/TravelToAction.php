@@ -12,9 +12,10 @@
  * Nothing goes out as a dialogue.action. Like return_back_home, the chosen place becomes a Background Life
  * dialogue drive bound to the reply's closing line (BglDrive::propose() with a dialogue binding), and the game
  * runs it through bgl.drive.for_dialogue once that line has played. The outcome is the drive's history row:
- * a rejection reason (unknown_place, already_there, going_home, too_tired, not_driven) or the game's code
- * (no_free_slot, has_order, player_teammate, ...). It is offered only to an NPC Background Life drives, whose
- * NPC-scope setting bgl.dialogue_travel_to is on (off by default), and not within a minute of another dialogue drive.
+ * a rejection reason (unknown_place, already_there, going_home, too_tired) or the game's code
+ * (no_free_slot, has_order, player_teammate, ...). It is offered to any NPC CHIM manages, with or without Background
+ * Life, while the action is enabled in Configuration > Actions, and not within a minute of another dialogue drive.
+ * Background Life only lends its travel slot: an NPC it does not drive is released at the destination.
  */
 declare(strict_types=1);
 
@@ -117,8 +118,8 @@ final class TravelToAction
     }
 
     /**
-     * Whether this NPC may be sent somewhere from dialogue now: explicit NPC permission, Background Life on,
-     * driven by it, and not already on its way home.
+     * Whether this NPC may be sent somewhere from dialogue now: active in CHIM and not already on its way home.
+     * Background Life settings do not count; the action's own switch is checked with the other actions.
      */
     public static function available(
         int $characterId,
@@ -129,14 +130,9 @@ final class TravelToAction
         if ($characterId <= 0 || (Npc::findActivation($characterId)['active'] ?? false) !== true) {
             return false;
         }
-        $permission = $config->explain(ConfigManager::BGL_DIALOGUE_TRAVEL_TO, $characterId);
-        if ($permission['source'] !== ConfigManager::SCOPE_NPC || $permission['value'] !== true
-            || $config->getForCharacter(ConfigManager::BGL_ENABLED, $characterId) !== true) {
-            return false;
-        }
         $drive ??= new BglDrive($config);
 
-        return $drive->isDriven($characterId) && !$drive->isGoingHome($drive->state($playthroughId, $characterId));
+        return !$drive->isGoingHome($drive->state($playthroughId, $characterId));
     }
 
     /**

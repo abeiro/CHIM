@@ -1346,14 +1346,15 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   `travel_to_destinations`: at most 25 discovered places in the listener's worldspace, each exactly
   `{rid, name, distance}` with the location's eight-digit runtime ID. The server decodes each ID and
   keeps only game locations of the location catalog that are not hidden and not where the NPC
-  already is (`BglDrive::attestedDestinations()`), by catalog name. It is offered only to an NPC
-  Background Life drives, whose NPC-scope `bgl.dialogue_travel_to` is on (off by default), that is
-  not on its way home and not within the shared one-minute dialogue-drive hold. Nothing goes out as a
+  already is (`BglDrive::attestedDestinations()`), by catalog name. It is offered to any
+  managed NPC, with or without Background Life, while the action is enabled in Configuration >
+  Actions, that is not on its way home and not within the shared one-minute dialogue-drive hold. Nothing goes out as a
   `dialogue.action`: like Return home, the chosen place becomes a Background Life dialogue drive bound
   to the reply's closing line (`BglDrive::propose()` now accepts a dialogue `travel`), carried out with
   `bgl.drive.for_dialogue` once that line has played. A cancelled reply never starts it. The outcome is
-  the drive's `core_bgl_history` row (`unknown_place`, `already_there`, `going_home`, `too_tired`,
-  `not_driven`, or the game's code such as `no_free_slot` or `player_teammate`), not an action receipt.
+  the drive's `core_bgl_history` row (`unknown_place`, `already_there`, `going_home`, `too_tired` for a
+  driven NPC, or the game's code such as `no_free_slot`, `has_order` or `player_teammate`), not an action
+  receipt. On arrival a driven NPC stays there; any other is released to its own AI.
 - **Move to** (donor `MoveTo`). The game sends `move_to: 1` and `move_to_targets`, the same row shape
   as `follow_actor_targets`. The player is never a target (that is `come_closer`), and a name two
   actors share is not offered. The `dialogue.action` has `result.move_to` = `{target_rid}` and the
