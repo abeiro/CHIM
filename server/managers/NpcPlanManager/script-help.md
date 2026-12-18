@@ -312,7 +312,7 @@ A saved script is a program with a name and parameters that runs again, with oth
 - In the program, `{"param": "name"}` stands for the argument anywhere a value goes. An `actor` parameter is the name
   under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` everywhere else, so the same
   parameter works as a step's actor and as a Papyrus argument. A `form` parameter is the form text under `form` and
-  `{form: text}` everywhere else (`"furniture": {"param": "seat"}`); its argument may also be a whole form id number.
+  `{form: text}` everywhere else (`"furniture": {"param": "seat"}`); its argument may also be a whole form id number (as an event gives it), which needs no plugin: the game looks it up as loaded.
   Text is replaced whole; there is no `{x}` inside a sentence.
 - `npc_script run {use: name, args: {param: value}}` runs it (with `name`, `actors`, `cleanup`, `replace` as usual; the
   script is named after the saved one unless `name` is given). Each run checks the program again with its arguments.
@@ -358,7 +358,7 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 - An `event` trigger gives the event's characters as `{{actor.<role>}}` by the role the event names (a plugin's
   `"camper"` is `{{actor.camper}}`) and its witnesses as `{{actor.present}}`: the first NPC with that role, or
   `"player"` when only the player has it. Alone in an `actor` argument it is that exact NPC by character id (two NPCs of
-  one name stay apart); in text it is the name.
+  one name stay apart), though as a step's `target` the game finds it by name; in text it is the name.
 - A `script_finished` trigger cannot watch its own script; without `script` it ignores its own script's end. Two
   triggers that start each other still loop until a cooldown or the 5-script cap stops them, so give such a chain a
   cooldown.

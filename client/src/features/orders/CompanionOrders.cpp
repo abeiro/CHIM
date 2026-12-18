@@ -1618,6 +1618,11 @@ namespace chim {
                 return;
             }
             if (!closerSeatFree(target, *actor, argPlayer)) {
+                // The player's Sit on a script's seat is theirs from now on: the script no longer stands the NPC up.
+                if (target.active->planOwned && !argCommand.planOwned) {
+                    target.active->planOwned = false;
+                    holdFollower(target, *actor);
+                }
                 spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
                 finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_sitting");
                 return;
@@ -1844,7 +1849,8 @@ namespace chim {
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
         argSlot.active->sleep = sleep;
         argSlot.active->planOwned = argCommand.planOwned;
-        if (staysInPlace(*argSlot.active)) {
+        // A script's sit does not hold a follower: a save does not keep plan orders, so a load could not let it go again.
+        if (staysInPlace(*argSlot.active) && !argCommand.planOwned) {
             holdFollower(argSlot, argActor);
         }
         if (wanted == OrderQuest::Mode::FOLLOW_ACTOR) {

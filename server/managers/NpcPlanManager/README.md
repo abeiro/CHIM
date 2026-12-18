@@ -284,7 +284,8 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   placeholder against the event's values and checks the program with the defaults in their place. An `event` trigger
   also reads the row's `characters_present`: `{{actor.<role>}}` for the event type's declared roles and `present`
   (witnesses), the first NPC with that role (or `player`). In an `actor` argument alone it is the character id as text,
-  which `NpcPlans::npc` resolves by id; elsewhere the canonical name.
+  which `NpcPlans::npc` resolves by id (a step's `target` turns it into the canonical name, which the game
+  searches); elsewhere the canonical name.
 - `script_finished` refuses a filter on its own script, and without a `script` filter ignores its own script's end.
   Two triggers that start each other are not refused; the 5-script cap, the same-name check and cooldowns bound them.
 - A watch trigger first waits for the opposite state (arm), then for the firing state (fire), so a fight already going

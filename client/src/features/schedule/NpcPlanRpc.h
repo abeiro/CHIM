@@ -23,7 +23,7 @@
 // cannot be stopped; release clears the offset, and the path runs until it arrives or fails.
 // An NPC script's approach may name a world object instead (target_ref, a form): the NPC is stood up as above and
 // walked there by CHIM_Helpers.PlanWalkTo (PathToReference), done within APPROACH_DISTANCE; that path cannot be stopped
-// either. An NPC script's sit (target_ref, furniture with a free sitting marker) queues a plan-owned Sit order on that
+// either. A follower is only got up (InitiateGetUpPackage), never given the Follow order, so a wait the player gave stays. An NPC script's sit (target_ref, furniture with a free sitting marker) queues a plan-owned Sit order on that
 // one seat (CompanionOrders::queuePlanSit) and is done once the NPC sits there; it fails when the order was refused or
 // ended first (not_seated). The NPC stays seated after done, until the server releases the step: the order ends and
 // the NPC gets up. A newer sit of the same NPC takes the order over, so releasing the older one changes nothing.

@@ -261,6 +261,14 @@ final class NpcScriptValidator
         } elseif (isset($node['target']) && !isset($node['actor_name'])) {
             $step['actor_name'] = $node['target'];
         }
+        // An actor parameter given by character id (a trigger's {{actor.<role>}}): the game finds a target by its name.
+        if ($this->connection !== null && is_string($step['actor_name'] ?? null) && ctype_digit(trim($step['actor_name']))) {
+            try {
+                $step['actor_name'] = NpcPlans::npc(trim($step['actor_name']))[1];
+            } catch (InvalidArgumentException $error) {
+                throw new InvalidArgumentException("{$path}.target: {$error->getMessage()}");
+            }
+        }
         try {
             $fields['step'] = (new NpcPlanValidator($this->connection))->normalize([$step], $this->playthroughId)[0];
         } catch (InvalidArgumentException $error) {
@@ -764,13 +772,16 @@ final class NpcScriptValidator
     }
 
     /**
-     * "Plugin.esp:0x0001A66E" (a form of that plugin; its load order digits are ignored) or "0xFF000ABC" (a form made
-     * while the game runs).
+     * "Plugin.esp:0x0001A66E" (a form of that plugin; its load order digits are ignored), "0xFF000ABC" (a form made
+     * while the game runs), or a whole form id as a number (as an event's payload gives it), looked up as loaded.
      *
      * @return array{plugin: string, id: string}
      */
     private function form(mixed $text, string $path): array
     {
+        if (is_int($text) && ($id = RuntimeId::tryParse(sprintf('%08X', $text & 0xFFFFFFFF))) !== null) {
+            return ['plugin' => '', 'id' => $id->value];
+        }
         if (!is_string($text) || preg_match('/\A(?:(?<plugin>[^:\/\\\\]{1,120}\.(?:esp|esm|esl)):)?(?:0x)?(?<id>[0-9A-Fa-f]{1,8})\z/i', trim($text), $match) !== 1) {
             throw new InvalidArgumentException("{$path} must look like \"" . GameProfile::current()->formExample()
                 . '" (plugin and form id), or "0xFF000ABC" for a form made in game.');

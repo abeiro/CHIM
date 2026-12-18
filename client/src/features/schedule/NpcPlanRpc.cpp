@@ -519,8 +519,11 @@ namespace chim {
             return nullptr;
         }
         getUp(argStep, argActor);
+        // A follower only gets up: the plan's Follow order would resume its following and undo a wait the player gave.
+        const bool follower = PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE;
+        const bool standing = follower ? !seated(argActor) : standUp(argStep, argActor);
         const auto now = std::chrono::steady_clock::now();
-        if (!standUp(argStep, argActor) || argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL) {
+        if (!standing || argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL) {
             return nullptr;
         }
         argStep.lastIssue = now;

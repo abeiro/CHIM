@@ -314,12 +314,12 @@ final class NpcScriptLibrary
 
     /**
      * A value of a parameter type; an int is taken as a float where a float is wanted, an actor may be a role, and a form
-     * may be a whole form id (as Papyrus GetFormID gives it in an event's payload), taken as "0x<id>".
+     * may be a whole form id as a number (as Papyrus GetFormID gives it in an event's payload), kept as that number.
      */
     private static function typed(mixed $value, string $type, string $label): mixed
     {
-        if ($type === 'form' && is_int($value)) {
-            $value = sprintf('0x%08X', $value & 0xFFFFFFFF);
+        if ($type === 'form' && is_int($value) && $value !== 0) {
+            return $value;
         }
         if ($type === 'actor' && is_array($value)) {
             try {

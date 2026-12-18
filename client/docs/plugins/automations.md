@@ -27,7 +27,8 @@ automations the player and the CHIM 4 assistant make, and they show on the Autom
 in as its text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and an `actor` one as
 `{"actor": ...}` anywhere else. A `form` parameter goes in as its text under `form` and as
 `{"form": ...}` anywhere else, so `"furniture": {"param": "seat"}` works. A `form` argument may also be
-a whole form id, as Papyrus `GetFormID()` gives it. Text is replaced whole.
+a whole form id number, as Papyrus `GetFormID()` gives it; it needs no plugin, since the game looks it
+up as loaded. Text is replaced whole.
 
 ## Values
 
@@ -122,8 +123,8 @@ placeholder is kept (`"Welcome back, {{npc}}"`). The values per event:
 `{{actor.<role>}}` is the event's character with that role, as `SendContextEvent` sent it (`"camper"`
 gives `{{actor.camper}}`); witnesses, the NPCs the game added nearby, are `{{actor.present}}`. It is the
 first NPC with that role, or `"player"` when only the player has it. Alone in an `actor` argument it is
-that exact NPC, found by its character id, so two NPCs with one name are not mixed up; anywhere else it
-is the NPC's name.
+that exact NPC, found by its character id, so two NPCs with one name are not mixed up; as a step's
+`target` the game still finds it by its name. Anywhere else it is the NPC's name.
 
 A trigger fires only while the game is loaded, and only for what happens after it was added. A firing
 is skipped, never queued, when 5 scripts already run, its own last run still runs, it is in its
