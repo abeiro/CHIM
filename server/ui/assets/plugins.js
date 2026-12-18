@@ -182,6 +182,8 @@ ChimUi.page('plugins', ctx => {
         if (failed || waiting) html += '<small>' + (failed ? escape(failed) + ' failed event' + (failed === 1 ? '' : 's') : '') + (failed && waiting ? ' · ' : '') + (waiting ? escape(waiting) + ' waiting' : '') + '</small>';
         return html ? '<div class="plugin-notes">' + html + '</div>' : '';
     };
+    // Opens the plugin's Logs window; it is not a lifecycle write, so syncControls leaves it alone.
+    const logsButton = item => '<button type="button" class="plugin-logs-open" data-logs-for="' + escape(item.id) + '" aria-haspopup="dialog">Logs</button>';
     // "What it can do": plain labels built from the manifest lists the API returns. Informational only.
     const abilities = item => {
         const hooks = new Set(Array.isArray(item.hooks) ? item.hooks : []);
@@ -332,7 +334,7 @@ ChimUi.page('plugins', ctx => {
             // A plugin the game found but could not install gets a card of its own, so its problem is visible.
             const notInstalled = [...problems.values()].filter(problem => !plugins.has(problem.id));
             const cards = data.plugins.map(item => card(item.image ? ctx.url.root('/plugins/' + encodeURIComponent(item.id) + '/image') : '',item.name || item.id,
-                    installedMeta(item),item.description || '',abilitiesLine(item) + notes(item) + settingsSection(item),actions(item),item.id))
+                    installedMeta(item),item.description || '',abilitiesLine(item) + notes(item) + settingsSection(item) + logsButton(item),actions(item),item.id))
                 .concat(notInstalled.map(problem => card('',problem.id,'Not installed' + (problem.version ? ' · ' + escape(problem.version) : ''),'',
                     '<div class="plugin-notes">' + problemNote(problem) + '</div>','')));
             list.innerHTML = cards.length ? grid('Installed server plugins',cards.join(''))
@@ -356,6 +358,77 @@ ChimUi.page('plugins', ctx => {
             return {ok:false,error:error.message};
         }
     }
+
+    // A plugin's recent server log lines (GET /plugins/{id}/logs) in a modal: its failure record, a level filter,
+    // Refresh and Copy. Times show in this browser's time zone.
+    const LOG_LEVELS = {'':'All levels','error':'Errors','error,warn':'Errors and warnings','error,warn,info':'Hide debug'};
+    const when = value => {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleString(undefined,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+    };
+    const showLogs = (item,opener) => {
+        const box = document.createElement('dialog');
+        box.className = 'plugins-logs';
+        box.setAttribute('aria-labelledby','plugins-logs-title');
+        box.innerHTML = '<div class="plugin-logs-head"><h2 id="plugins-logs-title"></h2><button type="button" class="btn-base btn-secondary" data-close>Close</button></div>'
+            + '<div class="plugin-logs-record" data-record></div>'
+            + '<div class="plugin-logs-bar"><label>Level <select data-level>' + Object.entries(LOG_LEVELS).map(([value,label]) => '<option value="' + value + '">' + label + '</option>').join('') + '</select></label>'
+            + '<button type="button" class="btn-base btn-secondary" data-reload>Refresh</button><button type="button" class="btn-base btn-secondary" data-copy disabled>Copy</button>'
+            + '<span class="plugin-logs-status" role="status" data-status></span></div>'
+            + '<ol class="plugin-logs-list" data-lines aria-label="Log lines, newest first"></ol>'
+            + '<p class="plugin-logs-foot">Lines about this plugin in the newest part of the server logs (up to 512 KiB of each), with secrets removed. '
+            + '<a href="' + escape(ctx.url.ui('/',{section:'control',tab:'srvlogs'})) + '">Server Logs</a> has the full history.</p>';
+        box.querySelector('h2').textContent = (item.name || item.id) + ' logs';
+        const level = box.querySelector('[data-level]'), lines = box.querySelector('[data-lines]'), status = box.querySelector('[data-status]');
+        const copy = box.querySelector('[data-copy]'), reload = box.querySelector('[data-reload]'), record = box.querySelector('[data-record]');
+        let rows = [], sequence = 0;
+        // Reads the lines again; an older read that answers late is ignored.
+        const read = async () => {
+            const mine = ++sequence;
+            reload.setAttribute('aria-disabled','true');
+            status.textContent = 'Reading the logs…';
+            try {
+                const data = await api('/' + encodeURIComponent(item.id) + '/logs' + (level.value ? '?severity=' + level.value : ''));
+                if (mine !== sequence || !box.isConnected) return;
+                const plugin = data.plugin || {}, failures = Number(plugin.failure_count || 0);
+                record.innerHTML = '<span>' + (failures ? escape(failures) + ' failure' + (failures === 1 ? '' : 's') + ' counted since ' + escape(when(plugin.failures_since)) + '.' : 'No failures counted.') + '</span>'
+                    + (plugin.switched_off_at ? '<span class="plugin-error">Switched off after errors at ' + escape(when(plugin.switched_off_at)) + '.</span>' : '')
+                    + (plugin.last_error ? '<span class="plugin-error">Last error' + (plugin.last_error_at ? ' (' + escape(when(plugin.last_error_at)) + ')' : '') + ': ' + escape(plugin.last_error) + '</span>' : '');
+                rows = Array.isArray(data.items) ? data.items : [];
+                lines.innerHTML = rows.length ? rows.map(row => '<li class="plugin-log-row" data-level="' + escape(row.severity) + '"><span class="plugin-log-time">' + escape(when(row.timestamp)) + '</span>'
+                    + '<span class="plugin-log-level">' + escape(row.severity) + '</span><span class="plugin-log-text">'
+                    + (row.log === 'worker-supervisor' ? '<span class="plugin-log-tag">worker</span> ' : '') + escape(row.message) + '</span></li>').join('')
+                    : '<li class="plugin-logs-empty">No lines about this plugin' + (level.value ? ' at this level' : '') + ' in the newest part of the logs.</li>';
+                const missing = Array.isArray(data.unreadable) && data.unreadable.length
+                    ? ' Not readable: ' + data.unreadable.map(id => id === 'application' ? 'application log' : 'worker log').join(', ') + '.' : '';
+                status.textContent = rows.length + ' line' + (rows.length === 1 ? '' : 's') + '.' + missing;
+                copy.disabled = !rows.length;
+            } catch (error) {
+                if (mine !== sequence || !box.isConnected) return;
+                status.textContent = 'The logs could not be read: ' + error.message;
+            } finally {
+                if (mine === sequence) reload.removeAttribute('aria-disabled');
+            }
+        };
+        level.addEventListener('change',read);
+        reload.addEventListener('click',() => { if (!reload.hasAttribute('aria-disabled')) read(); });
+        copy.addEventListener('click',async () => {
+            const text = rows.map(row => row.timestamp + ' ' + row.severity.toUpperCase() + ' [' + row.component + '] ' + row.message).join('\n');
+            try { await navigator.clipboard.writeText(text); status.textContent = rows.length + ' line' + (rows.length === 1 ? '' : 's') + ' copied.'; }
+            catch { status.textContent = 'The browser blocked copying. Select the lines and copy them by hand.'; }
+        });
+        box.querySelector('[data-close]').addEventListener('click',() => box.close());
+        box.addEventListener('close',() => { box.remove(); if (!disposed && opener?.isConnected) opener.focus(); },{once:true});
+        root.append(box);
+        box.showModal();
+        level.focus();
+        read();
+    };
+    list.addEventListener('click',event => {
+        const button = event.target.closest('button[data-logs-for]');
+        const item = button && plugins.get(button.dataset.logsFor);
+        if (item) showLogs(item,button);
+    });
 
     list.addEventListener('click',async event => {
         const button = event.target.closest('button[data-plugin-id]');

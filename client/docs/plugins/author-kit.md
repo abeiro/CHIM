@@ -253,7 +253,7 @@ No new harness is needed. In order of cost:
 
 | Where | What |
 |---|---|
-| chim's log: `/opt/chim-runtime/log/php-errors.log` in WSL, also on **Server Logs** (`<ApiUrl>/ui/?section=control&tab=srvlogs`, view **Application**) | Your `$context->log()` lines under `[Plugin:<id>]`, and `[Plugins]` lines: hook errors, the reason a plugin was switched off, handlers over 50 ms. Refused game events (`plugin_event_refused plugin=<id>`) and skipped triggers (`npc_trigger_skipped`) are here too. |
+| chim's log: `/opt/chim-runtime/log/php-errors.log` in WSL, also on **Server Logs** (`<ApiUrl>/ui/?section=control&tab=srvlogs`, view **Application**) | Your `$context->log()` lines under `[Plugin:<id>]`, and `[Plugins]` lines: hook errors, the reason a plugin was switched off, handlers over 50 ms. Refused game events (`plugin_event_refused plugin=<id>`) and skipped triggers (`npc_trigger_skipped`) are here too. The **Logs** link on your plugin's card in Server Plugins shows just these lines for your plugin, newest first, with its failure count and last error. |
 | Server Plugins: `<ApiUrl>/ui/configuration?tab=serverplugins` (**Settings > Tools > Server Plugins**) | State, last error and the problems the game found with the folder |
 | `php bin/plugins.php list` | State, source and last error |
 | `chim.dll` log: `Documents\My Games\Skyrim Special Edition\SKSE\chim.log` (`Skyrim VR` or `Skyrim Special Edition GOG` for those games) | `plugin_scanned`, `plugin_ignored`, `plugin_sync_done` |

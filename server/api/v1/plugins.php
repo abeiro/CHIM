@@ -20,6 +20,8 @@
  * - GET   /plugins/{id}                describes one plugin, with the chat and voice connectors its
  *                                         llm_connector and tts_connector settings may pick ("connectors").
  * - GET   /plugins/{id}/image          the picture its manifest "image" names, or 404.
+ * - GET   /plugins/{id}/logs?severity=&limit=  its newest server log lines, newest first, and its failure record
+ *                                         (pluginLogs()).
  * - PATCH /plugins/{id}/settings       changes settings from a JSON object of name => value.
 
  * - POST  /plugins/{id}/enable         switches it on.
@@ -51,12 +53,15 @@ declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\Plugin;
 use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
+use Chim\Lib\ServerLogReader;
 use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginSchemas;
+use Chim\Managers\PluginManager\PluginState;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
@@ -116,6 +121,11 @@ try {
     } elseif ($pluginAction === 'image' && count($pluginPath) === 2) {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
             sendPluginImage($manager, $pluginId);
+        }
+    } elseif ($pluginAction === 'logs' && count($pluginPath) === 2) {
+        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+            header('Cache-Control: no-store');
+            sendJsonResponse(200, pluginLogs($pluginId, $_GET));
         }
     } elseif ($pluginAction === null && count($pluginPath) === 1) {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
@@ -282,6 +292,86 @@ function handlePluginDrafts(PluginDrafts $drafts, string $method, array $path): 
     } else {
         sendJsonResponse(404, ['error' => 'Route not found']);
     }
+}
+
+/**
+ * Returns the newest server log lines about one plugin, newest first, with its failure record.
+ *
+ * The lines come from the logs Server Logs reads (PHP application log and worker supervisor log) through
+ * ServerLogReader, so each log is read newest first, at most 512 KiB, and redacted the same way. Older lines are out
+ * of reach. A line belongs to the plugin when its classifier is Plugin:<id> (context->log()), when it names the id as
+ * 'id', "id", plugin=id or plugin id, or when it is an npc_trigger_* line of a trigger the plugin owns.
+ * severity is a comma list of error, warn, info, debug; limit is 1-500 lines (200 by default).
+ *
+ * @param array<mixed> $query
+ * @return array{plugin: array<string, mixed>, items: list<array<string, int|string>>, unreadable: list<string>}
+ */
+function pluginLogs(string $id, array $query): array
+{
+    $plugin = Plugin::find($id) ?? throw new InvalidArgumentException("Unknown plugin '{$id}'.");
+    foreach ($query as $key => $value) {
+        if (!in_array($key, ['severity', 'limit'], true) || !is_string($value)) {
+            throw new InvalidArgumentException('Only "severity" and "limit" may be given.');
+        }
+    }
+    $limit = $query['limit'] ?? '200';
+    if (preg_match('/^[1-9][0-9]{0,2}$/D', $limit) !== 1 || (int) $limit > ServerLogReader::MAX_LIMIT) {
+        throw new InvalidArgumentException('"limit" must be 1-' . ServerLogReader::MAX_LIMIT . '.');
+    }
+    // Each read keeps up to 500 candidate lines; the checks below drop the ones that only mention the id in passing.
+    $common = ['sources' => 'application,worker-supervisor', 'limit' => (string) ServerLogReader::MAX_LIMIT]
+        + (isset($query['severity']) ? ['severity' => $query['severity']] : []);
+    $reads = [ServerLogReader::multi($common + ['q' => $id])];
+    $triggers = Database::getEntityManager()->getConnection()->fetchFirstColumn(
+        'SELECT DISTINCT trigger_id::text FROM core_npc_script_trigger WHERE plugin_id = ? LIMIT 1000',
+        [$id]
+    );
+    if ($triggers !== []) {
+        $reads[] = ServerLogReader::multi($common + ['q' => 'npc_trigger_']);
+    }
+
+    // The Logger classifier Plugin:<id> as RuntimeLogRecord turns it into a component token.
+    $component = substr(strtolower(preg_replace('/[^A-Za-z0-9_-]/', '', 'Plugin:' . $id) ?? ''), 0, 32);
+    $quoted = preg_quote($id, '/');
+    $names = '/([\'"])' . $quoted . '\1|\bplugin[=: ]' . $quoted . '(?![a-z0-9_-])/i';
+    $owned = array_flip($triggers);
+    $items = [];
+    $unreadable = [];
+    foreach ($reads as $read) {
+        foreach ($read['sources'] as $source => $page) {
+            if (isset($page['error'])) {
+                $unreadable[$source] = $source;
+                continue;
+            }
+            foreach ($page['items'] as $row) {
+                $text = $row['message'] . ' ' . $row['reason'];
+                $mine = $row['component'] === $component || preg_match($names, $text) === 1
+                    || (preg_match('/\btrigger=([0-9a-f-]{36})\b/', $text, $trigger) === 1 && isset($owned[$trigger[1]]));
+                if ($mine) {
+                    // A line found by both reads is kept once.
+                    $items[$source . "\0" . json_encode($row)] = $row + ['log' => $source];
+                }
+            }
+        }
+    }
+    $items = array_values($items);
+    usort($items, static fn (array $a, array $b): int => strcmp($b['timestamp'], $a['timestamp']));
+    $lastErrorAt = $plugin->getLastErrorAt()?->format(DATE_ATOM);
+
+    return [
+        'plugin' => [
+            'id' => $id,
+            'state' => $plugin->getState(),
+            'failure_count' => $plugin->getFailureCount(),
+            'failures_since' => $plugin->getFailuresSince()?->format(DATE_ATOM),
+            'last_error' => $plugin->getLastError(),
+            'last_error_at' => $lastErrorAt,
+            // Switching off after errors records its reason as the last error, at that moment.
+            'switched_off_at' => $plugin->getState() === PluginState::AutoDisabled->value ? $lastErrorAt : null,
+        ],
+        'items' => array_slice($items, 0, (int) $limit),
+        'unreadable' => array_values($unreadable),
+    ];
 }
 
 /**
