@@ -1303,6 +1303,12 @@ final class PlaythroughDAO
             'DELETE FROM core_memory WHERE playthrough_id = :playthrough AND gamets > :gamets',
             ['playthrough' => $playthroughId, 'gamets' => $gamets]
         );
+        // A meeting decided later is decided again on this timeline; its memory and event went with the rows above.
+        $this->connection()->executeStatement(
+            'UPDATE core_npc_schedule SET meeting_outcome = NULL, meeting_outcome_at = NULL '
+            . 'WHERE playthrough_id = :playthrough AND meeting_outcome_at > :gamets',
+            ['playthrough' => $playthroughId, 'gamets' => $gamets]
+        );
         // Quest milestones reached later did not happen on this timeline; their Oghma appends go with them (cascade),
         // as does any other game-made append after this point. A fact the player added by hand (source manual) is
         // their own decision, not a game event, so it stays through a rollback.
@@ -1500,6 +1506,19 @@ final class PlaythroughDAO
     {
         $db = $this->connection();
         $scope = ['playthrough' => $playthroughId, 'gamets' => $gamets];
+        // A meeting outcome decided at or before the load point keeps its event and memory (discardEventsAfter keeps
+        // both), so it survives a snapshot taken before it was decided; otherwise the meeting would be decided twice.
+        // It is the same appointment while the meeting terms match, whatever the revision: a later rename or switch-off
+        // keeps the outcome in write(), so it keeps it here too.
+        $decided = [];
+        foreach ($db->fetchAllAssociative(
+            'SELECT schedule_id, meeting_outcome, meeting_outcome_at, ' . implode(', ', NpcScheduleDAO::MEETING_TERMS) . "
+               FROM core_npc_schedule
+              WHERE playthrough_id = ? AND origin <> 'author' AND meeting_outcome IS NOT NULL AND meeting_outcome_at <= ?",
+            [$playthroughId, $gamets]
+        ) as $row) {
+            $decided[(int) $row['schedule_id']] = $row;
+        }
         // A later player edit wins over a saved NPC routine, including time conflicts.
         $db->executeStatement("DELETE FROM core_npc_schedule WHERE playthrough_id = :playthrough AND origin <> 'author'",
             ['playthrough' => $playthroughId]);
@@ -1508,6 +1527,18 @@ final class PlaythroughDAO
         $dao = new NpcScheduleDAO($db);
         foreach (json_decode($routines ?: '[]', true, 32, JSON_THROW_ON_ERROR) as $routine) {
             $routine['recurrence'] ??= 'daily';
+            $kept = $decided[(int) $routine['schedule_id']] ?? null;
+            if ($kept !== null && ($routine['meeting_outcome'] ?? null) === null) {
+                $same = true;
+                foreach (NpcScheduleDAO::MEETING_TERMS as $term) {
+                    $same = $same && (isset($kept[$term]) ? (string) $kept[$term] : null)
+                        === (isset($routine[$term]) ? (string) $routine[$term] : null);
+                }
+                if ($same) {
+                    $routine['meeting_outcome'] = $kept['meeting_outcome'];
+                    $routine['meeting_outcome_at'] = (int) $kept['meeting_outcome_at'];
+                }
+            }
             $character = $routine['character_id'];
             $dao->lockCharacter($character);
             $current = $dao->listForCharacter($playthroughId, $character);

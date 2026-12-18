@@ -237,6 +237,24 @@ class ContextEvent extends AbstractContextEvent
     }
 
     /**
+     * Returns the distinct places of the player's location events with a game time in [$from, $to).
+     *
+     * @return list<int>
+     */
+    public static function locationIdsBetween(string $playthroughId, int $from, int $to): array
+    {
+        return ContextEventDAO::locationIdsBetween($playthroughId, $from, $to);
+    }
+
+    /**
+     * Tells whether an NPC spoke or was spoken to in dialogue with a game time in [$from, $to).
+     */
+    public static function spokeWithBetween(string $playthroughId, int $characterId, int $from, int $to): bool
+    {
+        return ContextEventDAO::spokeWithBetween($playthroughId, $characterId, $from, $to);
+    }
+
+    /**
      * Returns the game time of the playthrough's newest event, or null when it has none.
      */
     public static function findLatestGamets(string $playthroughId): ?int

@@ -7,17 +7,22 @@ namespace Chim\Managers\ScheduleManager;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 
 final class ScheduleManager {
     public const ACTIONS = [
-        'create_schedule' => 'Agree to visit or stay at a place once or on a repeating schedule.',
+        'create_schedule' => 'Agree to visit or stay at a place once or on a repeating schedule, or to meet the player at a place once.',
         'update_schedule' => 'Change the time, duration, frequency or destination of one plan you manage.',
         'cancel_schedule' => 'Stop one of your own active plans.',
         'resume_schedule' => 'Restart one of your own disabled plans.',
     ];
+
+    // What the timetable says after a meeting with the player was decided.
+    private const MEETING_OUTCOME_TEXT = ['met' => ' (the player came)', 'no_show' => ' (the player never came)',
+        'npc_missed' => ' (you did not get there)'];
 
     /** Freeze the speaker's revisions and short, turn-local choices. Never accept a database ID from the model. */
     public static function offer(string $play, int $npc, ConfigManager $config, ?array $snapshot = null, ?int $gamets = null): array {
@@ -44,7 +49,8 @@ final class ScheduleManager {
             $key = 'R' . ($i + 1);
             $editable = $allowed || $item['origin'] !== 'author';
             $place = $places[$item['destination_location_id']] ?? 'unavailable';
-            $generated = $item['name'] === ucfirst($item['kind']) . ' at ' . $place;
+            $meeting = ($item['meeting'] ?? null) === NpcScheduleDAO::MEETING_PLAYER;
+            $generated = $item['name'] === ($meeting ? self::meetingName($place) : ucfirst($item['kind']) . ' at ' . $place);
             if ($editable) {
                 $choices[$key] = $item + ['generated_name' => $generated];
                 $gates['update_schedule'] = true;
@@ -70,12 +76,14 @@ final class ScheduleManager {
             $minute = $item['arrive_minute'];
             $purpose = $generated ? '' : $item['name'] . ' — ';
             $end = $minute + $item['duration_minutes'];
-            $lines[] = sprintf('CHIM %s %s %s%s at %s, starts %02d:%02d (%d:%02d %s), ends %02d:%02d%s (%d min%s, allow %d min travel%s)%s', $key,
-                $item['enabled'] ? $frequency : 'CANCELLED (inactive) ' . $frequency, $purpose, $item['kind'], $place,
+            $lines[] = sprintf('CHIM %s %s %s%s at %s, starts %02d:%02d (%d:%02d %s), ends %02d:%02d%s (%d min%s, allow %d min travel%s)%s%s', $key,
+                $item['enabled'] ? $frequency : 'CANCELLED (inactive) ' . $frequency, $purpose,
+                $meeting ? 'meet ' . PlayerName::forDisplay() : $item['kind'], $place,
                 intdiv($minute, 60), $minute % 60, intdiv($minute, 60) % 12 ?: 12, $minute % 60,
                 $minute < 720 ? 'AM' : 'PM', intdiv($end % 1440, 60), $end % 60, $end >= 1440 ? ' next day' : '',
                 $item['duration_minutes'], $item['kind'] === 'visit' ? ' arrival window' : '',
-                $item['travel_minutes'], $route === null ? '' : '; ' . rtrim(ScheduleTravel::describe($route), '.'), $editable ? '' : ' locked');
+                $item['travel_minutes'], $route === null ? '' : '; ' . rtrim(ScheduleTravel::describe($route), '.'), $editable ? '' : ' locked',
+                $meeting ? (self::MEETING_OUTCOME_TEXT[$item['meeting_outcome'] ?? ''] ?? '') : '');
         }
         if ($items) {
             array_unshift($lines, 'These are your actual commitments. The times and status below supersede earlier dialogue, thoughts, '
@@ -95,6 +103,11 @@ final class ScheduleManager {
         }
         $lines[] = $availability;
         return ['gamets' => $gamets, 'choices' => $choices, 'gates' => $gates, 'lines' => $lines, 'items' => $items, 'skyrim' => $rows];
+    }
+
+    /** The name a meeting with the player gets when the speaker gives no purpose; offer() recognises it as generated. */
+    private static function meetingName(string $place): string {
+        return mb_substr('Meet ' . PlayerName::forDisplay() . ' at ' . $place, 0, NpcScheduleDAO::NAME_MAX_LENGTH);
     }
 
     /** Only one matching named place is safe. The DAO separately validates its marker and stable identity. */
@@ -124,9 +137,9 @@ final class ScheduleManager {
             return null;
         }
         $fields = $old ? array_intersect_key($old, array_flip(['name','kind','destination_location_id','arrive_minute',
-            'duration_minutes','travel_minutes','enabled','recurrence'])) : [];
+            'duration_minutes','travel_minutes','enabled','recurrence','meeting'])) : [];
         if ($create || $action === 'update_schedule') {
-            if (!in_array(count($parts), [5, 6, 7], true) || !in_array($parts[1], ['stay', 'visit'], true)
+            if (!in_array(count($parts), [5, 6, 7], true) || !in_array($parts[1], ['stay', 'visit', 'meet'], true)
                 || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/D', $parts[3], $time)
                 || !preg_match('/^[1-9]\d{0,3}$/D', $parts[4]) || (int) $parts[4] > 1440
                 || !($place = self::place($play, $parts[2]))) {
@@ -151,6 +164,11 @@ final class ScheduleManager {
             } catch (InvalidArgumentException) {
                 return null;
             }
+            // A meeting with the player, new or kept from the plan it changes, is always a Stay on one date.
+            $meeting = $parts[1] === 'meet' || ($old['meeting'] ?? null) === NpcScheduleDAO::MEETING_PLAYER;
+            if ($meeting && !str_starts_with($rule, 'once:')) {
+                return null;
+            }
             // The activity stays with the commitment when only its time or destination changes.
             $purpose = $parts[5] ?? '';
             if ($purpose !== '' && preg_match('/\A[\p{L}\p{M}\p{N} \x27’&,-]{1,80}\z/u', $purpose) !== 1) {
@@ -160,12 +178,16 @@ final class ScheduleManager {
                 $purpose = $old['name'];
             }
             $fields = [
-                'name' => $purpose !== '' ? $purpose : mb_substr(ucfirst($parts[1]) . ' at ' . $parts[2], 0, NpcScheduleDAO::NAME_MAX_LENGTH),
-                'kind' => $parts[1], 'destination_location_id' => $place,
+                'name' => $purpose !== '' ? $purpose
+                    : ($meeting ? self::meetingName($parts[2]) : mb_substr(ucfirst($parts[1]) . ' at ' . $parts[2], 0, NpcScheduleDAO::NAME_MAX_LENGTH)),
+                'kind' => $meeting ? 'stay' : $parts[1], 'destination_location_id' => $place,
                 'arrive_minute' => (int) $time[1] * 60 + (int) $time[2],
                 'duration_minutes' => (int) $parts[4], 'travel_minutes' => $old['travel_minutes'] ?? 30,
                 'recurrence' => $rule, 'enabled' => $old['enabled'] ?? true,
             ];
+            if ($meeting) {
+                $fields['meeting'] = NpcScheduleDAO::MEETING_PLAYER;
+            }
         } else {
             $enable = $action === 'resume_schedule';
             if ($old['enabled'] === $enable) {
@@ -174,7 +196,8 @@ final class ScheduleManager {
             // Decisions may select resume while the speaker repeats the full plan. Never apply edits as a restart.
             if (count($parts) !== 1) {
                 $minute = $old['arrive_minute'];
-                if (!$enable || !in_array(count($parts), [5, 6], true) || $parts[1] !== $old['kind']
+                $kind = $parts[1] === 'meet' && ($old['meeting'] ?? null) === NpcScheduleDAO::MEETING_PLAYER ? 'stay' : $parts[1];
+                if (!$enable || !in_array(count($parts), [5, 6], true) || $kind !== $old['kind']
                     || $parts[3] !== sprintf('%02d:%02d', intdiv($minute, 60), $minute % 60)
                     || $parts[4] !== (string) $old['duration_minutes'] || ($parts[5] ?? $old['name']) !== $old['name']
                     || self::place($play, $parts[2]) !== $old['destination_location_id']) {

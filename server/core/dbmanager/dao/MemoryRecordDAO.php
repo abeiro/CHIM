@@ -755,6 +755,9 @@ final class MemoryRecordDAO
         if ($type === 'editor_event') {
             return ['kind' => $type, 'label' => 'Injected event'];
         }
+        if ($type === 'schedule_outcome') {
+            return ['kind' => $type, 'label' => 'Meeting with the player'];
+        }
         $kind = preg_match('/\A[a-z0-9_]{1,32}\z/', $type) === 1 ? $type : 'unknown';
 
         return ['kind' => $kind, 'label' => 'Unknown source'];

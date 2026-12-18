@@ -92,7 +92,7 @@ final class ScheduleEditor
     }
 
     /**
-     * Checks a write body: a flat JSON object with the seven fields and optional recurrence, plus expected_revision and rebind_key for a change.
+     * Checks a write body: a flat JSON object with the seven fields and optional recurrence and meeting, plus expected_revision and rebind_key for a change.
      *
      * destination_location_id and expected_revision are decimal text;
      * rebind_key is null or the key to move the schedule to. The values
@@ -113,8 +113,10 @@ final class ScheduleEditor
             throw new InvalidArgumentException('The request body must be one flat JSON object.');
         }
         $expected = $change ? [...self::FIELDS, ...self::CHANGE_KEYS] : self::FIELDS;
-        if (is_array($values) && array_key_exists('recurrence', $values)) {
-            $expected[] = 'recurrence';
+        foreach (['recurrence', 'meeting'] as $optional) {
+            if (is_array($values) && array_key_exists($optional, $values)) {
+                $expected[] = $optional;
+            }
         }
         sort($expected);
         $keys = is_array($values) ? array_map('strval', array_keys($values)) : [];
@@ -125,7 +127,7 @@ final class ScheduleEditor
         if (!is_string($values['destination_location_id']) || !self::isDecimal($values['destination_location_id'], self::MAX_BIGINT)) {
             throw new InvalidArgumentException('The destination_location_id must be a location ID in decimal text.');
         }
-        $fields = array_intersect_key($values, array_flip([...self::FIELDS, 'recurrence']));
+        $fields = array_intersect_key($values, array_flip([...self::FIELDS, 'recurrence', 'meeting']));
         $fields['destination_location_id'] = (int) $values['destination_location_id'];
         if (!$change) {
             return ['fields' => $fields, 'expected_revision' => null, 'rebind_key' => null];
@@ -214,6 +216,17 @@ final class ScheduleEditor
                 if ($status === 'Upcoming' && $now !== null && str_starts_with($item['recurrence'], 'once:')
                     && ScheduleClock::occurrenceAt($item, $now, WorldManager::startOffset()) === null) {
                     $status = 'Expired';
+                }
+                // A decided meeting says what became of it, even after it was switched off.
+                $decided = match ($item['meeting_outcome']) {
+                    'met' => 'Player came',
+                    'no_show' => 'Player did not come',
+                    'npc_missed' => 'Did not get there',
+                    default => null,
+                };
+                if ($decided !== null) {
+                    $item['runtime_status'] = $decided . ' · ' . ScheduleRule::describe($item['recurrence']);
+                    continue;
                 }
                 $item['runtime_status'] = $item['enabled'] ? $status : 'Disabled';
                 if ($item['recurrence'] !== 'daily') {
