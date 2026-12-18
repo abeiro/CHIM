@@ -13,8 +13,8 @@ It was started from the [skeleton](../../author-kit.md#new):
 php bin/plugins.php new shrine-blessings --with section,action,page,event,papyrus
 ```
 
-then filled in: the `noticed` event became `prayed`, the action became `GrantBlessing`, the notes
-table became `plugin_shrine_blessings__log`, and the Quest script became a player alias script.
+then filled in: the `noticed` event became `prayed`, the action became `GrantBlessing`, the `notes`
+table became `log`, and the Quest script became a player alias script.
 
 ## What it does
 

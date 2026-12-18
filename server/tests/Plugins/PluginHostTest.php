@@ -17,6 +17,7 @@ use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\PluginFailures;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\PluginSchemas;
 use Chim\Managers\PluginManager\HostContext;
 use Chim\Managers\PluginManager\HostRegistrar;
 use Chim\Managers\PluginManager\ManifestReader;
@@ -103,6 +104,27 @@ final class PluginHostTest extends TestCase
         self::assertFalse(PluginHost::inSynchronousHook());
         self::assertSame('alpha', $this->failures[0][0] ?? null);
         self::assertStringContainsString('must finish within 1 ms', $this->failures[0][1]);
+    }
+
+    /** SQL stopped at its statement timeout counts as a failure even when the plugin caught the error. */
+    public function testAStatementTimeoutTheHandlerCaughtStillCountsAsAFailure(): void
+    {
+        $this->host(['alpha']);
+        $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter());
+        $timeout = null;
+        $host->addHandler('alpha', Hooks::TTS_TEXT, static function (TextPayload $payload) use (&$timeout): TextPayload {
+            $timeout = PluginSchemas::timeoutMs();
+            // What HostDatabase does when PostgreSQL stops a statement; the handler then swallows the error.
+            PluginSchemas::noteTimeout('alpha');
+
+            return $payload;
+        }, 1);
+
+        self::assertSame('Hi alpha', $host->filter(Hooks::TTS_TEXT, new TextPayload('Hi'))->text);
+        self::assertSame(PluginSchemas::SYNC_TIMEOUT_MS, $timeout);
+        self::assertSame('alpha', $this->failures[0][0] ?? null);
+        self::assertStringContainsString('statement timeout', $this->failures[0][1]);
+        self::assertSame(0, PluginSchemas::takeTimeouts('alpha'));
     }
 
     public function testAnPluginUsingAnUndeclaredHookDoesNotLoad(): void

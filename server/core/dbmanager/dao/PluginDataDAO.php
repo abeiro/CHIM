@@ -1,11 +1,13 @@
 <?php
 
 /**
- * Reads and writes what plugins keep: their key/value stores, their NPC data, their own plugin_ tables and migrations.
+ * Reads and writes what plugins keep: their key/value stores, their NPC data, their own schemas and migrations.
  *
  * Every method takes the plugin id and touches only that plugin's
  * data. The SQL a plugin runs, migrations included, is passed through
- * unchanged.
+ * unchanged inside asPlugin(): the plugin's schema first on the search
+ * path, a statement timeout and, when the login can use it, the limited
+ * plugin role.
  *
  * The save-aware store (core_plugin_save_store) keeps one row per key and
  * game time of a playthrough; a null value marks a deleted key. Saves and
@@ -21,14 +23,73 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
+use Throwable;
 
 final class PluginDataDAO
 {
     private const TIME_FORMAT = 'Y-m-d H:i:s.uP';
+
+    // Creates the role (%1$s) when missing and makes the login a member, each only when the login may. Then, when the
+    // login can switch to it, gives it USAGE and SELECT on the core schema, now and for tables the login makes later.
+    private const SET_UP_ROLE_SQL = <<<'SQL'
+        DO $$
+        DECLARE
+            role_name text := %1$s;
+            core_schema text := current_schema();
+        BEGIN
+            IF to_regrole(quote_ident(role_name)) IS NULL THEN
+                BEGIN
+                    EXECUTE format('CREATE ROLE %%I NOLOGIN', role_name);
+                EXCEPTION WHEN insufficient_privilege OR duplicate_object THEN
+                    RAISE NOTICE 'Could not create role %%: %%', role_name, SQLERRM;
+                END;
+            END IF;
+            IF to_regrole(quote_ident(role_name)) IS NULL THEN
+                RETURN;
+            END IF;
+            BEGIN
+                EXECUTE format('GRANT %%I TO CURRENT_USER', role_name);
+            EXCEPTION WHEN insufficient_privilege OR invalid_grant_operation THEN
+                RAISE NOTICE 'Could not join role %%: %%', role_name, SQLERRM;
+            END;
+            IF NOT pg_has_role(current_user, role_name,
+                    CASE WHEN current_setting('server_version_num')::int >= 160000 THEN 'SET' ELSE 'MEMBER' END) THEN
+                RETURN;
+            END IF;
+            EXECUTE format('GRANT USAGE ON SCHEMA %%I TO %%I', core_schema, role_name);
+            EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %%I TO %%I', core_schema, role_name);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %%I GRANT SELECT ON TABLES TO %%I', core_schema, role_name);
+        END
+        $$
+        SQL;
+
+    // Gives a plugin schema (%1$s), and the tables, views and sequences the login owns in it, to the role (%2$s).
+    // Sequences that belong to a table move with it.
+    private const ADOPT_SCHEMA_SQL = <<<'SQL'
+        DO $$
+        DECLARE
+            schema_name text := %1$s;
+            role_name text := %2$s;
+            item record;
+        BEGIN
+            EXECUTE format('ALTER SCHEMA %%I OWNER TO %%I', schema_name, role_name);
+            FOR item IN SELECT c.relname, c.relkind FROM pg_class c
+                    WHERE c.relnamespace = to_regnamespace(quote_ident(schema_name)) AND c.relowner = to_regrole(quote_ident(current_user))
+                    AND c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S')
+                    AND NOT (c.relkind = 'S' AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                        AND d.objid = c.oid AND d.deptype IN ('a', 'i'))) LOOP
+                EXECUTE format('ALTER %%s %%I.%%I OWNER TO %%I', CASE item.relkind WHEN 'v' THEN 'VIEW'
+                    WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END,
+                    schema_name, item.relname, role_name);
+            END LOOP;
+        END
+        $$
+        SQL;
 
     private static ?self $instance = null;
 
@@ -138,35 +199,189 @@ final class PluginDataDAO
     }
 
     /**
-     * Returns the names of the tables in the current schema that start with a prefix, in order.
+     * Returns the names of the tables in a schema, in order.
      *
      * @return list<string>
      */
-    public static function prefixedTables(string $prefix): array
+    public static function schemaTables(string $schema): array
     {
-        $pattern = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $prefix) . '%';
+        if (!self::isPostgres()) {
+            return [];
+        }
 
         return array_map('strval', self::connection()->fetchFirstColumn(
-            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE :pattern ESCAPE '\\' ORDER BY tablename",
-            ['pattern' => $pattern]
+            'SELECT tablename FROM pg_tables WHERE schemaname = :schema ORDER BY tablename',
+            ['schema' => $schema]
         ));
     }
 
     /**
-     * Drops the named tables in one statement, with what depends on them (views, foreign keys), so nothing blocks it.
-     *
-     * @param list<string> $tables Names from prefixedTables().
+     * Drops a schema with everything in it, and what depends on it elsewhere (views, foreign keys).
      */
-    public static function dropTables(array $tables): void
+    public static function dropSchema(string $schema): void
     {
-        if ($tables === []) {
+        $connection = self::connection();
+        if (!self::isPostgres()) {
             return;
         }
+        $connection->executeStatement('DROP SCHEMA IF EXISTS ' . $connection->quoteSingleIdentifier($schema) . ' CASCADE');
+    }
+
+    /**
+     * Creates a schema when it is missing; a database without schemas (SQLite in tests) skips it.
+     */
+    public static function createSchema(string $schema): void
+    {
         $connection = self::connection();
-        $connection->executeStatement('DROP TABLE IF EXISTS ' . implode(', ', array_map(
-            static fn (string $table): string => $connection->quoteSingleIdentifier($table),
-            $tables
-        )) . ' CASCADE');
+        if (!self::isPostgres()) {
+            return;
+        }
+        $connection->executeStatement('CREATE SCHEMA IF NOT EXISTS ' . $connection->quoteSingleIdentifier($schema));
+    }
+
+    /**
+     * Gives a schema, and the tables, views and sequences the login owns in it, to a role, in a savepoint.
+     *
+     * @throws Throwable When the login may not; the savepoint is rolled back and an open transaction goes on.
+     */
+    public static function giveSchemaTo(string $schema, string $role): void
+    {
+        self::connection()->transactional(static function (Connection $connection) use ($schema, $role): void {
+            $connection->executeStatement(sprintf(self::ADOPT_SCHEMA_SQL, $connection->quote($schema), $connection->quote($role)));
+        });
+    }
+
+    /**
+     * Creates a role when missing, joins it and lets it read the core schema, each step only when the login may.
+     *
+     * A step the login may not do is skipped inside the SQL; usableRole() then tells whether the role can be used.
+     *
+     * @throws Throwable On an unexpected database error; the savepoint is rolled back and an open transaction goes on.
+     */
+    public static function setUpRole(string $role): void
+    {
+        if (!self::isPostgres()) {
+            return;
+        }
+        self::connection()->transactional(static function (Connection $connection) use ($role): void {
+            $connection->executeStatement(sprintf(self::SET_UP_ROLE_SQL, $connection->quote($role)));
+        });
+    }
+
+    /**
+     * Tells whether this login can switch to a role and the role can read the core schema.
+     */
+    public static function usableRole(string $role): bool
+    {
+        $connection = self::connection();
+        if (!self::isPostgres()) {
+            return false;
+        }
+        $mode = (int) $connection->fetchOne('SHOW server_version_num') >= 160000 ? 'SET' : 'MEMBER';
+
+        return (bool) $connection->fetchOne(
+            "SELECT to_regrole(quote_ident(:role)) IS NOT NULL AND pg_has_role(current_user, :role, '{$mode}') "
+            . "AND has_schema_privilege(:role, current_schema(), 'USAGE')",
+            ['role' => $role]
+        );
+    }
+
+    /**
+     * Runs plugin SQL with its schema first on the search path, a statement timeout and, when given, a role.
+     *
+     * Each call runs in its own transaction, or in a savepoint of an open one. SET LOCAL ends with a
+     * transaction, not a savepoint, so inside an open one the role, path and timeout are put back before the
+     * savepoint is released: core code that runs next never runs as the plugin role. A failure rolls back to the
+     * savepoint, which puts them back too.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function asPlugin(string $schema, ?string $role, int $timeoutMs, callable $work): mixed
+    {
+        $connection = self::connection();
+        if (!self::isPostgres()) {
+            return $work();
+        }
+        $nested = $connection->isTransactionActive();
+        $connection->beginTransaction();
+        try {
+            $previous = $nested ? $connection->fetchAssociative(
+                "SELECT current_setting('role') AS role, current_setting('search_path') AS path, "
+                . "current_setting('statement_timeout') AS timeout"
+            ) : false;
+            $connection->executeStatement(
+                "SELECT set_config('search_path', quote_ident(:schema) || ', ' || current_setting('search_path'), true), "
+                . "set_config('statement_timeout', :timeout, true)",
+                ['schema' => $schema, 'timeout' => $timeoutMs . 'ms']
+            );
+            if ($role !== null) {
+                $connection->executeStatement('SET LOCAL ROLE ' . $connection->quoteSingleIdentifier($role));
+            }
+            $result = $work();
+            if ($previous !== false) {
+                $connection->executeStatement(
+                    "SELECT set_config('role', :role, true), set_config('search_path', :path, true), "
+                    . "set_config('statement_timeout', :timeout, true)",
+                    $previous
+                );
+            }
+            $connection->commit();
+
+            return $result;
+        } catch (Throwable $exception) {
+            $connection->rollBack();
+            throw $exception;
+        }
+    }
+
+    /**
+     * Tells whether a database error is PostgreSQL stopping a statement at its statement_timeout.
+     */
+    public static function isStatementTimeout(Throwable $exception): bool
+    {
+        for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof DriverException && $cause->getSQLState() === '57014') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Returns what pg_dump needs to reach this database.
+     *
+     * @return array{host: string, port: int, user: string, password: string, dbname: string}
+     */
+    public static function connectionSettings(): array
+    {
+        $parameters = self::connection()->getParams();
+
+        return [
+            'host' => (string) ($parameters['host'] ?? '127.0.0.1'),
+            'port' => (int) ($parameters['port'] ?? 5432),
+            'user' => (string) ($parameters['user'] ?? ''),
+            'password' => (string) ($parameters['password'] ?? ''),
+            'dbname' => (string) ($parameters['dbname'] ?? ''),
+        ];
+    }
+
+    /**
+     * Writes the rows of every table in a schema as COPY blocks that psql loads back; the backup when pg_dump cannot run.
+     *
+     * @param resource $stream
+     */
+    public static function copySchemaData(string $schema, $stream): void
+    {
+        $connection = self::connection();
+        $native = $connection->getNativeConnection();
+        foreach (self::schemaTables($schema) as $table) {
+            $name = $connection->quoteSingleIdentifier($schema) . '.' . $connection->quoteSingleIdentifier($table);
+            $rows = $native instanceof \Pdo\Pgsql ? $native->copyToArray($name) : $native->pgsqlCopyToArray($name);
+            fwrite($stream, "COPY {$name} FROM stdin;\n" . implode('', $rows ?: []) . "\\.\n\n");
+        }
     }
 
     /**
@@ -435,12 +650,19 @@ final class PluginDataDAO
     }
 
     /**
-     * Runs one migration file and records it, in one transaction.
+     * Runs one migration file as plugin SQL (asPlugin()) and records it as the login, in one transaction.
      */
-    public static function applyMigration(string $pluginId, string $name, string $sql, DateTimeImmutable $now): void
-    {
-        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $now): void {
-            $connection->executeStatement($sql);
+    public static function applyMigration(
+        string $pluginId,
+        string $name,
+        string $sql,
+        DateTimeImmutable $now,
+        string $schema,
+        ?string $role,
+        int $timeoutMs,
+    ): void {
+        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $now, $schema, $role, $timeoutMs): void {
+            self::asPlugin($schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql));
             $connection->insert('core_plugin_migrations', [
                 'plugin_id' => $pluginId,
                 'name' => $name,
@@ -450,13 +672,13 @@ final class PluginDataDAO
     }
 
     /**
-     * Runs the undo file of a migration, when there is one, and forgets the migration, in one transaction.
+     * Runs the undo file of a migration as plugin SQL, when there is one, and forgets the migration, in one transaction.
      */
-    public static function revertMigration(string $pluginId, string $name, ?string $sql): void
+    public static function revertMigration(string $pluginId, string $name, ?string $sql, string $schema, ?string $role, int $timeoutMs): void
     {
-        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql): void {
+        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $schema, $role, $timeoutMs): void {
             if ($sql !== null) {
-                $connection->executeStatement($sql);
+                self::asPlugin($schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql));
             }
             $connection->delete('core_plugin_migrations', ['plugin_id' => $pluginId, 'name' => $name]);
         });
@@ -559,6 +781,14 @@ final class PluginDataDAO
         if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
             $connection->fetchOne('SELECT pg_advisory_unlock(hashtext(?))', [$key]);
         }
+    }
+
+    /**
+     * Tells whether the connection is PostgreSQL; some tests run on SQLite, which has no schemas, roles or timeouts.
+     */
+    private static function isPostgres(): bool
+    {
+        return self::connection()->getDatabasePlatform() instanceof PostgreSQLPlatform;
     }
 
     /**

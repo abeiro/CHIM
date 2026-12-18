@@ -308,21 +308,42 @@ in handlers, never in `register()`.
 
 ### Own tables
 
-`database()`: `table($name)` gives the full name (`plugin_<snake>__<name>`, with two underscores after
-the id) and refuses a full name over 63 bytes, the PostgreSQL limit; `fetchAll()`, `fetchOne()`
-and `execute()` take SQL with `?` parameters (never paste values into SQL); `transactional($work)` runs
-one transaction.
+Each plugin has its own PostgreSQL schema, `plugin_<snake>` (`plugin_shrine_blessings`). Your SQL runs
+with that schema first on the search path, so plain names such as `log` are your own tables.
+`database()`: `table($name)` gives the schema-qualified name (`"plugin_shrine_blessings"."log"`), which
+works anywhere; `fetchAll()`, `fetchOne()` and `execute()` take SQL with `?` parameters (never paste
+values into SQL); `transactional($work)` runs one transaction.
 
 - Migrations are `migrations/NNNN_name.sql`, with an optional `NNNN_name.down.sql`. They run in order
-  on install and upgrade, each in a transaction. A failure rolls it back and the plugin is `failed`
+  on install and upgrade, inside your schema, each in a transaction. `CREATE TABLE log (...)` makes
+  `plugin_<snake>.log`. A failure rolls back the whole install or upgrade and the plugin is `failed`
   (`migration_failed`).
-- Any SQL is allowed. Name your objects with the `plugin_<snake>__` prefix: uninstall with "also delete
-  its data" drops those tables. The two underscores keep `shrine` from matching the tables of
-  `shrine-blessings`. Drop anything else in your `.down.sql` or `uninstall()`.
+- Before migrations change a schema that holds tables, chim saves it to
+  `<backup folder>/plugins/<id>/<id>-<installed version>-<UTC time>.dump` (restore with `pg_restore`).
+  The backup folder is `CHIM_PLUGIN_BACKUPS`, or `plugins/` in the Control Panel backup folder
+  (`database_backup_directory`, default `/var/lib/chim/db-backups`). The newest 5 per plugin are kept.
+  Without `pg_dump` the file is `.sql` with only the rows, as `COPY` blocks. A failed migration leaves the
+  file for a manual restore.
+- Uninstall with "also delete its data" runs your `.down.sql` files and drops the whole schema.
 - Ship a `.down.sql` for every migration if you want users to be able to go back to an older version.
 - Tables do not follow saves. Store `playthrough_id` and `gamets` in rows that depend on the game, and
   delete the rows a loaded save made untrue on `save.loaded`.
-- Read chim's own data through `core()`, not SQL: core tables may change in any release.
+- Read chim's own data through `core()`: core tables may change in any release. Your SQL may read them,
+  never write them (below).
+
+**Guard against mistakes.** When the server's database account can, plugin SQL (calls through
+`database()`, migrations and `.down.sql` files) runs as the role `chim_plugins`. It may do anything in
+plugin schemas and only `SELECT` from chim's own tables, so an `UPDATE` or `DROP` on a core table is
+refused. Foreign keys to core tables are refused too. `core()`, the stores, `npcData()` and the other
+services keep chim's full rights. When the account cannot create or join that role, Server Plugins and
+`/api/v1/health/db` (`plugin_database_guard`) say so and plugin SQL keeps the account's rights; your
+schema is still your own. This guards against mistakes. It is not a security sandbox: your PHP runs
+inside chim and is trusted.
+
+**Statement timeouts.** Each plugin statement may run 2 s in hooks the game waits on, routes and pages,
+30 s in deferred events, workers and `install()`, `upgrade()` and `uninstall()`, and 5 minutes in a
+migration. A statement stopped at its timeout throws and counts as a plugin failure, even when you
+catch the error. Move slow queries to a deferred event or a worker, or add an index.
 
 ### Core data
 

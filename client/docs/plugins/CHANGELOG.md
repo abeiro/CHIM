@@ -54,7 +54,9 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - Plugin `llm()` and `tts()` calls are logged with chim's own model calls.
 - A filter, event or action over 500 ms counts as a failure, and `llm()->chat()` and
   `tts()->synthesize()` refuse to run inside one.
-- Own tables are named `plugin_<snake>__<name>`; plugin ids are at most 40 characters.
+- Own tables live in the plugin's own schema, `plugin_<snake>`; plugin ids are at most 56 characters.
+  Plugin SQL runs as the role `chim_plugins` when the server can set it up (read-only on chim's own
+  tables), with statement timeouts that count as failures. Migrations back up the schema first.
 - Worker types under the API namespace: `Api\WorkerInterface`, `Api\WorkerLimits` and `Api\WorkerReport`.
 - A [compatibility policy](server-api.md#compatibility-policy) says what stays stable in 1.x.
 

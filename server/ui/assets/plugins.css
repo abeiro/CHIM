@@ -13,6 +13,8 @@
 .plugins-page .plugins-notice:empty { display: none; }
 .plugins-page .plugins-notice[role=alert] { color: #ffb5a5; border: 1px solid rgba(220, 110, 110, 0.45); }
 .plugins-page .plugins-notice:focus { outline: 2px solid rgba(242, 124, 17, 0.5); outline-offset: 1px; }
+.plugins-page .plugins-guard { margin: 0 0 12px; padding: 10px 12px; border: 1px solid rgba(216, 165, 76, 0.45); border-radius: 6px; background: rgba(98, 73, 27, 0.3); color: #f3d8a0; overflow-wrap: anywhere; }
+.plugins-page .plugins-guard[hidden] { display: none; }
 
 /* Up to four cards per row; fewer as the page narrows (a card never gets narrower than its two button columns). */
 .plugins-page .plugins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(252px, calc((100% - 36px) / 4))), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
