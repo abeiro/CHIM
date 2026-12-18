@@ -96,6 +96,37 @@ namespace chim {
             return std::nullopt;
         }
 
+        // A JSON integer, or a float with no fractional part, that fits in a Papyrus Int; anything else is argDefault.
+        std::int32_t intValue(const std::optional<nlohmann::json>& argValue, std::int32_t argDefault) {
+            if (!argValue || !argValue->is_number()) {
+                return argDefault;
+            }
+            constexpr double LOWEST = static_cast<double>(std::numeric_limits<std::int32_t>::min());
+            constexpr double HIGHEST = static_cast<double>(std::numeric_limits<std::int32_t>::max());
+            if (argValue->is_number_integer()) {
+                const auto number = argValue->is_number_unsigned() ? static_cast<double>(argValue->get<std::uint64_t>())
+                                                                   : static_cast<double>(argValue->get<std::int64_t>());
+                return number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number) : argDefault;
+            }
+            const auto number = argValue->get<double>();
+            return std::isfinite(number) && number == std::floor(number) && number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number)
+                                                                                                              : argDefault;
+        }
+
+        // Any JSON number that fits a Papyrus Float; anything else is argDefault.
+        float floatValue(const std::optional<nlohmann::json>& argValue, float argDefault) {
+            if (!argValue || !argValue->is_number()) {
+                return argDefault;
+            }
+            const auto number = static_cast<float>(argValue->get<double>());
+            return std::isfinite(number) ? number : argDefault;
+        }
+
+        // Only a JSON boolean; "true" or 1 read as argDefault.
+        bool boolValue(const std::optional<nlohmann::json>& argValue, bool argDefault) {
+            return argValue && argValue->is_boolean() ? argValue->get<bool>() : argDefault;
+        }
+
         // argEvent as JSON text of at most MAX_ANSWER_EVENT_BYTES: the string argEvent[argField] is cut at a UTF-8 character
         // until it fits, and "truncated" is then true.
         std::string answerEventText(nlohmann::json argEvent, const char* argField) {
@@ -154,6 +185,9 @@ namespace chim {
         argVm->RegisterFunction("GetSettingInt", SCRIPT_NAME, getSettingInt, true);
         argVm->RegisterFunction("GetSettingFloat", SCRIPT_NAME, getSettingFloat, true);
         argVm->RegisterFunction("GetSettingBool", SCRIPT_NAME, getSettingBool, true);
+        argVm->RegisterFunction("GetArgInt", SCRIPT_NAME, getArgInt, true);
+        argVm->RegisterFunction("GetArgFloat", SCRIPT_NAME, getArgFloat, true);
+        argVm->RegisterFunction("GetArgBool", SCRIPT_NAME, getArgBool, true);
         argVm->RegisterFunction("CallRoute", SCRIPT_NAME, callRoute, true);
         argVm->RegisterFunction("Ask", SCRIPT_NAME, ask, true);
         spdlog::info("chim_api_registered script={} version={} level={}", SCRIPT_NAME, API_VERSION, API_LEVEL);
@@ -625,36 +659,27 @@ namespace chim {
     }
 
     std::int32_t PluginApi::getSettingInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault) {
-        // A JSON integer, or a float with no fractional part, that fits in a Papyrus Int; anything else is the default.
-        const auto value = argsValue(argArgsJson, argName, true);
-        if (!value || !value->is_number()) {
-            return argDefault;
-        }
-        constexpr double LOWEST = static_cast<double>(std::numeric_limits<std::int32_t>::min());
-        constexpr double HIGHEST = static_cast<double>(std::numeric_limits<std::int32_t>::max());
-        if (value->is_number_integer()) {
-            const auto number = value->is_number_unsigned() ? static_cast<double>(value->get<std::uint64_t>()) : static_cast<double>(value->get<std::int64_t>());
-            return number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number) : argDefault;
-        }
-        const auto number = value->get<double>();
-        return std::isfinite(number) && number == std::floor(number) && number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number)
-                                                                                                          : argDefault;
+        return intValue(argsValue(argArgsJson, argName, true), argDefault);
     }
 
     float PluginApi::getSettingFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault) {
-        // Any JSON number that fits a Papyrus Float.
-        const auto value = argsValue(argArgsJson, argName, true);
-        if (!value || !value->is_number()) {
-            return argDefault;
-        }
-        const auto number = static_cast<float>(value->get<double>());
-        return std::isfinite(number) ? number : argDefault;
+        return floatValue(argsValue(argArgsJson, argName, true), argDefault);
     }
 
     bool PluginApi::getSettingBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault) {
-        // Only a JSON boolean; "true" or 1 read as the default.
-        const auto value = argsValue(argArgsJson, argName, true);
-        return value && value->is_boolean() ? value->get<bool>() : argDefault;
+        return boolValue(argsValue(argArgsJson, argName, true), argDefault);
+    }
+
+    std::int32_t PluginApi::getArgInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault) {
+        return intValue(argsValue(argArgsJson, argName, false), argDefault);
+    }
+
+    float PluginApi::getArgFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault) {
+        return floatValue(argsValue(argArgsJson, argName, false), argDefault);
+    }
+
+    bool PluginApi::getArgBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault) {
+        return boolValue(argsValue(argArgsJson, argName, false), argDefault);
     }
 
     std::string PluginApi::papyrusJsonText(const std::string& argJson) {

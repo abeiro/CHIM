@@ -94,7 +94,7 @@ final class NpcScriptStarters
             $trigger = $this->triggers->add($starter['trigger']['event'], $filter, $script['name'], $scriptArgs, $starter['trigger']['once'],
                 $starter['trigger']['cooldown_minutes'], true);
         } catch (Throwable $error) {
-            // A trigger the caps or the filter refuse leaves no new script behind.
+            // A refused trigger leaves no new script behind.
             if (!$reused) {
                 $library->delete($script['name']);
             }

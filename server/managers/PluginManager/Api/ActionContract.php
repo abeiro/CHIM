@@ -4,7 +4,8 @@
  * The fixed declaration of one plugin action: who owns it, the name the model writes, and which arguments are real.
  *
  * Version 1 runs the plugin's handler on the server. A copy is stored when the action is registered.
- * The wire name and owner stay fixed. Arguments the dialogue route cannot carry are reported and left out of the prompt.
+ * The wire name and owner stay fixed. target and item bind to the dialogue's own fields; other arguments are typed and the
+ * model writes them in action_args. Arguments the server cannot check are reported and left out of the prompt.
  * metadata is absent unless the provider opts in. Older declarations stay as they are.
  *
  * @api
@@ -155,9 +156,13 @@ final class ActionContract
             $problems[] = "Wire name '{$this->wireName}' must start with a letter and hold only letters, digits and underscores.";
         }
         $seen = [];
+        $typed = 0;
         foreach ($this->arguments as $argument) {
             if (isset($seen[$argument->name])) {
                 $problems[] = "Argument '{$argument->name}' is declared more than once.";
+            }
+            if (!$argument->isBound() && ++$typed === ActionArgument::MAX_TYPED + 1) {
+                $problems[] = 'At most ' . ActionArgument::MAX_TYPED . ' arguments besides target and item are offered.';
             }
             $seen[$argument->name] = true;
             if ($argument->required && $argument->rejection() !== null) {
@@ -237,6 +242,23 @@ final class ActionContract
         return $arguments;
     }
 
+    /**
+     * Returns the typed arguments the model writes in action_args, as name => the line it reads.
+     *
+     * @return array<string, string>
+     */
+    public function typedArgumentLines(): array
+    {
+        $lines = [];
+        foreach ($this->offeredArguments() as $argument) {
+            if (!$argument->isBound()) {
+                $lines[$argument->name] = $argument->promptText();
+            }
+        }
+
+        return $lines;
+    }
+
     /** Returns the description this turn offers, without argument instructions. */
     public function offeredDescription(?string $description): ?string
     {
@@ -265,32 +287,63 @@ final class ActionContract
     }
 
     /**
-     * Checks the reply fields against the offered arguments. Null means the handler must not run.
+     * Formats the typed arguments on the same line as the action: what the model writes in action_args.
+     *
+     * @param array<string, string> $lines typedArgumentLines() of the row.
      */
-    public function bind(DialogueReplyPayload $reply): ?ActionCall
+    public static function typedArguments(array $lines): string
     {
+        $lines = array_filter($lines, static fn (mixed $line): bool => is_string($line) && $line !== '');
+
+        return $lines === [] ? '' : ' ' . ActionArgument::REPLY_FIELD . ': ' . implode('; ', $lines);
+    }
+
+    /**
+     * Checks the reply fields against the offered arguments. Null means the handler must not run; $problem says why.
+     */
+    public function bind(DialogueReplyPayload $reply, ?string &$problem = null): ?ActionCall
+    {
+        $problem = null;
         $values = [];
+        $typed = [];
         foreach ($this->offeredArguments() as $argument) {
-            $raw = $reply->data[self::REPLY_FIELDS[$argument->name]] ?? null;
+            if (!$argument->isBound()) {
+                $typed[] = $argument;
+                continue;
+            }
+            $field = self::REPLY_FIELDS[$argument->name];
+            $raw = $reply->data[$field] ?? null;
             if ($raw === null || (is_string($raw) && trim($raw) === '')) {
                 if ($argument->required) {
+                    $problem = "{$field} is required.";
+
                     return null;
                 }
                 continue;
             }
             if (!is_string($raw)) {
+                $problem = "{$field} is not text.";
+
                 return null;
             }
             $value = trim($raw);
             if (strlen($value) > ActionArgument::MAX_BYTES) {
+                $problem = "{$field} is longer than " . ActionArgument::MAX_BYTES . ' bytes.';
+
                 return null;
             }
             if ($argument->type === 'enum' && !in_array($value, $argument->options(), true)) {
+                $problem = "{$field} must be one of " . implode(', ', $argument->options()) . '.';
+
                 return null;
             }
             $values[$argument->name] = $value;
         }
+        $typedValues = ActionArgument::bindTyped($typed, $reply->data[ActionArgument::REPLY_FIELD] ?? null, $problem);
+        if ($typedValues === null) {
+            return null;
+        }
 
-        return new ActionCall($this->scopedId(), $this->wireName, $this->version, $values, $reply);
+        return new ActionCall($this->scopedId(), $this->wireName, $this->version, $values + $typedValues, $reply);
     }
 }

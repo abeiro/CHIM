@@ -194,5 +194,10 @@ namespace ChimApi {
         bool (*isInteractActionPendingById)(std::uint32_t handlerFormId, const char* requestId, std::int32_t step);
         bool (*completeInteractActionById)(std::uint32_t handlerFormId, const char* requestId, std::int32_t step, const char* status,
                                            const char* detail);
+
+        // Same as CHIM_API.GetArgInt, GetArgFloat and GetArgBool: an action's top-level typed arguments.
+        std::int32_t (*argInt)(const char* argsJson, const char* name, std::int32_t defaultValue);
+        float (*argFloat)(const char* argsJson, const char* name, float defaultValue);
+        bool (*argBool)(const char* argsJson, const char* name, bool defaultValue);
     };
 }

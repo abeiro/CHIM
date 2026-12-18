@@ -185,6 +185,9 @@ Bool Function CompleteRequest(String requestId, String status, String detail) Gl
 
 ```papyrus
 String Function GetArgString(String argsJson, String name) Global Native
+Int Function GetArgInt(String argsJson, String name, Int default) Global Native
+Float Function GetArgFloat(String argsJson, String name, Float default) Global Native
+Bool Function GetArgBool(String argsJson, String name, Bool default) Global Native
 String Function GetSettingString(String argsJson, String name, String default) Global Native
 Int Function GetSettingInt(String argsJson, String name, Int default) Global Native
 Float Function GetSettingFloat(String argsJson, String name, Float default) Global Native
@@ -194,8 +197,11 @@ Bool Function GetSettingBool(String argsJson, String name, Bool default) Global 
 Papyrus has no JSON reader, so these read `argsJson` for you. They only parse text: any Papyrus
 thread may call them, and no game needs to be loaded.
 
-- `GetArgString` returns the top-level string `name`, such as `"target"` or `"item"`, or `""` when it is
-  missing or not a string.
+- `GetArgString` returns the top-level string `name`, such as `"target"`, `"item"` or a typed `string`
+  or `enum` argument, or `""` when it is missing or not a string.
+- `GetArgInt`, `GetArgFloat` and `GetArgBool` read a top-level typed argument the model filled in
+  ([actions.md](actions.md#arguments-the-model-fills-in), [server-api.md](server-api.md#actions)) and
+  return `default` when it is missing or of another type, with the same rules as `GetSetting*`.
 - `GetSetting*` read `name` from the top-level `"settings"` object and return `default` when it is
   missing or of another type. `GetSettingInt` takes a JSON integer or a whole-number float,
   `GetSettingFloat` any number, `GetSettingBool` only `true` or `false`.
@@ -204,6 +210,7 @@ thread may call them, and no game needs to be loaded.
 ```papyrus
 String itemName = CHIM_API.GetArgString(argsJson, "item")
 Int amount = CHIM_API.GetSettingInt(argsJson, "amount", 1)
+Int spins = CHIM_API.GetArgInt(argsJson, "spins", 1)
 ```
 
 ## Load hook
@@ -408,7 +415,8 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 
 - Each table entry follows the rules of the matching Papyrus function (the names differ, such as
   `findNearbyActor` for `FindNearbyActor`); the header says which.
-  `requestTurn` takes a `TurnResultCallback` for the result.
+  `requestTurn` takes a `TurnResultCallback` for the result. `argString`, `argInt`, `argFloat` and
+  `argBool` read an action's `args_json` like `GetArgString`, `GetArgInt`, `GetArgFloat` and `GetArgBool`.
 - `addPushListener(pluginId, …)` receives your plugin's mod events and actions, and the
   `game_events` it lists, as `MOD_EVENT` with the full name (such as `CHIM_MemoryAdded`). While you have a
   listener, your game-script actions come to it instead of `OnChimAction`; answer with

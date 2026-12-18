@@ -236,7 +236,7 @@ playthrough it runs in.
 - `npc_script save {name, description, params, program, replace?}`: `params` lists up to 10 `{name, type, default,
   description?}`; `type` is `string`, `int`, `float`, `bool`, `actor`, `form` or `place`. Saving needs a loaded game: the
   whole program is checked by `NpcScriptValidator` with the defaults put in. A name (1-40 characters, unique without
-  case) is overwritten only with `replace`. Up to 200 saved scripts.
+  case) is overwritten only with `replace`. There is no limit on how many scripts are saved.
 - `{"param": "x"}` stands for an argument anywhere in the program. An `actor` or `form` argument goes in as its text under
   the keys `actor`, `target`, `actor_name`, `form` and `place`, and as `{actor: name}` or `{form: text}` elsewhere, so
   one parameter serves as a step's actor and as a Papyrus argument. Other types go in as they are.
@@ -250,7 +250,7 @@ A trigger runs a saved script with its arguments when something happens in one p
 table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger add {event,
 filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger list`, `npc_trigger edit {trigger_id, args?, once?,
 cooldown_minutes?, filter?}` (`NpcScriptTriggers::edit`, the Automations page's Edit), `npc_trigger remove {trigger_id}`. Adding one checks
-the filter, and the saved script with these arguments, at once. Up to 20 active triggers of the player and the assistant per playthrough, and up to 20 more per plugin (`MAX_PLUGIN_ACTIVE`), of which at most 6 `combat_start`, `combat_end` or `sees` triggers in all: each holds one of the game's 16 condition watches, which scripts share.
+the filter, and the saved script with these arguments, at once. The player, the assistant and each plugin may have any number of triggers.
 
 | Event | Filter | Seen from |
 |---|---|---|
@@ -270,6 +270,12 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   not the player's own fight state, and nothing reports line of sight, so `combat_*` and `sees` use the phase 1
   `script.watch.*` calls (checked every second, an hour per watch, renewed) only while such a trigger is active. No new
   game protocol.
+- The game holds 16 condition watches, which scripts share, so triggers hold at most 6 (`TRIGGER_WATCHES`). Triggers
+  waiting for the same condition share one watch: its id is made from the condition (`trigger:<sha1 of it>`), so every
+  `combat_start` and `combat_end` trigger uses at most two watches, and `sees` triggers two per NPC. When more conditions
+  are wanted than that, the others queue (`state.queued_at`, the longest waiting first), and while one waits a
+  watch running 60 seconds (`WATCH_TURN_SECONDS`) gives way, one per pass, so every trigger gets its turn. A moment that comes and goes
+  while its condition waits is missed. `releaseWatch()` keeps a watch another active trigger still holds.
 - `enter`, `dialogue` and `event` keep a cursor on `core_context_event.id`, starting at the newest event when the trigger
   is added. Each worker run reads the events after it (an index range on the primary key).
 - Core happenings: `countActive()` (every worker run) keeps one empty marker file per happening kind with an active
@@ -302,8 +308,9 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   newest row, so events and happenings recorded while the game was closed, in the main menu or loading never fire. A
   `time` trigger counts only game time that passes while the game runs, and a watch arms again.
 - The worker keeps running every 2 seconds while a trigger is active and a game is loaded (its pending count includes
-  the active triggers). Each run costs one query per event or happening trigger (plus a prune and a max-id read when a
-  happening trigger is active) and one `script.watch.status` per watch trigger.
+  the active triggers). Each run reads every active trigger (the partial index `core_npc_script_trigger_active`) and
+  costs one query per event or happening trigger (each a key range over what happened since its cursor), one max-id
+  read per table, a prune when a happening trigger is active, and one `script.watch.status` per watch held.
 - Log lines: `npc_trigger_added`, `npc_trigger_edited`, `npc_trigger_fired`, `npc_trigger_skipped`, `npc_trigger_removed`,
   `npc_trigger_watch_failed` (debug); `npc_script_saved`, `npc_script_deleted`.
 - Limits: a `once` trigger stays spent after loading an earlier save. `enter` may fire when a load puts the player in
@@ -320,18 +327,17 @@ as names there (`NpcScriptValidator` and `NpcPlanValidator` take a null connecti
 trigger is added and each time a script runs.
 
 - Scripts are stored as `<plugin id>.<name>` with `plugin_id` set. The assistant lists and runs them, but
-  `npc_script save` refuses names with a dot and `npc_script delete` refuses a plugin's script. They do not count toward
-  the 200 saved scripts.
+  `npc_script save` refuses names with a dot and `npc_script delete` refuses a plugin's script.
 - Triggers carry `plugin_id` and `plugin_key` (which file entry they came from). `PluginScripts::sync()` runs on every
   registry rebuild (enable, disable, install) and after a load: it adds each missing trigger to the active playthrough
-  through `NpcScriptTriggers::addTo()`, so the normal checks and the plugin's own cap apply; one that does not fit is
+  through `NpcScriptTriggers::addTo()`, so the normal checks apply; one that does not pass them is
   skipped and logged (`plugin_trigger_skipped`) and tried again next time.
 - A plugin's PHP makes its own at run time through `core()->automations()` (`Api/Core/Automations.php`): scripts with
   `plugin_runtime` true and triggers whose `plugin_key` starts with `rt:`. Sync keeps them, hides and shows them with
   the plugin, and `forget()` deletes them.
 - Role actors (`NpcRoles`): `{"role": "innkeeper"}` passes saving and trigger checks as a stand-in NPC; `NpcScripts::run`
   replaces it with the nearest NPC of that role around the player (`bgl.nearby.get`) before it checks the program.
-- A disabled plugin's scripts and triggers get `plugin_hidden`: left out of the lists, the worker pass and the caps, and
+- A disabled plugin's scripts and triggers get `plugin_hidden`: left out of the lists and the worker pass, and
   restored as they were on enable. A plugin that no longer ships one deletes it. Uninstall with delete-data deletes them.
 - `npc_trigger list` shows `plugin`. `npc_trigger remove` on a plugin trigger sets status `off` instead of deleting it,
   so the next sync does not add it back.
@@ -360,7 +366,7 @@ player what the assistant and plugins set up in the active playthrough, in plain
 - **Triggers**: every trigger (`NpcScriptTriggers::overview`) as a sentence ("When you enter The Bannered Mare → Tavern
   toast runs (Hulda)"). `automations.js` words every event type; an unknown one shows its name and filter values. The
   on/off switch uses `NpcScriptTriggers::switchTo`: off keeps the row, of the assistant or a plugin; on starts it again
-  from now within the caps. Remove (assistant triggers only, after a confirmation) is `npc_trigger remove`.
+  from now. Remove (assistant triggers only, after a confirmation) is `npc_trigger remove`.
 - **Saved scripts**: `NpcScriptLibrary::list` as cards. View steps shows the program as sentences, with the raw JSON
   on request. Delete is offered for the assistant's own, after a confirmation.
 - **Run now** on a script card (`POST /api/v1/automations/script/run {name, args?}`): the same path as `npc_script run

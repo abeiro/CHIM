@@ -25,7 +25,9 @@
  *   such trigger it costs a file check and no query. The pass deletes queued rows older than an hour.
  * enter, dialogue and event keep a cursor on core_context_event ids, the happenings one on core_npc_trigger_happening. A watch checks every second; it first waits for the
  * condition not to hold, so a fight already running when the trigger is added does not count as a start. After a load
- * the watch starts again from that arming step.
+ * the watch starts again from that arming step. Triggers waiting for the same condition share one game watch (its id is
+ * made from the condition), and triggers together hold at most TRIGGER_WATCHES watches; when more conditions are
+ * wanted, the others queue and, one per pass, a watch running WATCH_TURN_SECONDS gives way, so every trigger gets its turn.
  *
  * Triggers fire only while a game is loaded: the pass runs after the game answered the clock, which a closed game and
  * the main menu do not. Nothing missed meanwhile is replayed: on the first pass of each load the cursor triggers start
@@ -45,10 +47,9 @@
  *
  * A plugin ships triggers in its "content.triggers" file (PluginScripts), or adds them at run time through
  * core()->automations() (plugin_key starting "rt:"), and they are added to each playthrough with the plugin as owner
- * (plugin_id, plugin_key). They fire like any other. A plugin's active triggers count toward its own cap
- * (MAX_PLUGIN_ACTIVE per plugin), never toward the player's MAX_ACTIVE; the combat and sees cap (MAX_WATCHED) is shared,
- * because it is the game's. While the plugin is disabled they are hidden (plugin_hidden): left out of the list, the
- * pass and the caps. Removing a shipped one switches it off (status 'off') instead of deleting it, so the plugin does
+ * (plugin_id, plugin_key). They fire like any other. The player, the assistant and each plugin may have any number of
+ * triggers. While the plugin is disabled they are hidden (plugin_hidden): left out of the list and the pass. Removing
+ * a shipped one switches it off (status 'off') instead of deleting it, so the plugin does
  * not add it again.
  */
 declare(strict_types=1);
@@ -80,15 +81,11 @@ final class NpcScriptTriggers
     public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue', 'event', 'memory', 'diary', 'relationship', 'script_finished'];
     // Core happenings CoreEvents queues for the pass while a trigger of their kind is active.
     public const HAPPENINGS = ['memory', 'diary', 'relationship', 'script_finished'];
-    // Active triggers of the player and the assistant one playthrough may have.
-    public const MAX_ACTIVE = 20;
-    // Active triggers each plugin may have in one playthrough, shipped and added at run time together.
-    public const MAX_PLUGIN_ACTIVE = 20;
-    // Active triggers one worker pass reads at most: the player's and every enabled plugin's.
-    private const MAX_PASS = 200;
-    // Active combat_start, combat_end and sees triggers one playthrough may have. Each holds one of the game's 16
-    // condition watches, which scripts share, so triggers must leave most of them free.
-    public const MAX_WATCHED = 6;
+    // Game condition watches the combat_start, combat_end and sees triggers hold at once, shared by every trigger
+    // waiting for the same condition. The game has 16, which scripts share, so triggers leave most of them free.
+    private const TRIGGER_WATCHES = 6;
+    // While other conditions wait for a watch, how long one runs before it gives way, in seconds.
+    private const WATCH_TURN_SECONDS = 60;
     private const WATCH_EVENTS = ['combat_start', 'combat_end', 'sees'];
     // Context event ids are taken at insert but seen at commit; the cursor stays this many ids back and remembers the
     // ids it already matched, so a row that commits late is still read.
@@ -110,6 +107,13 @@ final class NpcScriptTriggers
     private const WITNESS_ROLE = 'present';
     // Firings each trigger keeps in its history, newest first (the Automations page shows them).
     public const HISTORY_KEEP = 10;
+
+    /** @var array<string, array{state: string|null, since: int, reason?: string}> One pass's trigger watches by id (watchState()). */
+    private array $watches = [];
+    // In one pass: a trigger waits for a watch, so watches that ran their turn give way.
+    private bool $waiting = false;
+    // Whether a watch already gave way in this pass: one at a time, so the others keep watching.
+    private bool $turned = false;
 
     /** Uses the application connection; the game client is needed by the worker pass and to let a watch go. */
     public function __construct(private readonly Connection $connection, private readonly ?GameRpcClient $game = null)
@@ -167,18 +171,12 @@ final class NpcScriptTriggers
             // floor: events before the trigger existed never fire it, even inside the cursor margin.
             $state = ['cursor' => $newest, 'floor' => $newest, 'seen' => [], 'session_id' => self::loadOf($playthrough)];
         }
-        $triggerId = $this->connection->transactional(function () use ($playthrough, $saved, $event, $checked, $args, $once, $cooldown, $state, $plugin, $byPlayer): string {
-            // Locks the playthrough row, so the trigger counts below hold until the insert.
-            $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
-            $this->checkCaps($playthrough, $plugin['id'] ?? null, $event, 'Remove one first' . ($plugin === null ? ' (npc_trigger list lists them).' : '.'));
-
-            return (string) $this->connection->fetchOne(
-                'INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter, args, once, cooldown_minutes, state, plugin_id, plugin_key, added_by) '
-                . 'VALUES (gen_random_uuid(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING trigger_id',
-                [$playthrough, $saved['def_id'], $event, self::json((object) $checked), self::json((object) ($args ?? [])), $once ? 'true' : 'false', $cooldown,
-                    self::json((object) $state), $plugin['id'] ?? null, $plugin['key'] ?? null, $byPlayer ? 'player' : 'assistant']
-            );
-        });
+        $triggerId = (string) $this->connection->fetchOne(
+            'INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter, args, once, cooldown_minutes, state, plugin_id, plugin_key, added_by) '
+            . 'VALUES (gen_random_uuid(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING trigger_id',
+            [$playthrough, $saved['def_id'], $event, self::json((object) $checked), self::json((object) ($args ?? [])), $once ? 'true' : 'false', $cooldown,
+                self::json((object) $state), $plugin['id'] ?? null, $plugin['key'] ?? null, $byPlayer ? 'player' : 'assistant']
+        );
         if (in_array($event, self::HAPPENINGS, true)) {
             self::mark([$event => 1]);
         }
@@ -255,9 +253,8 @@ final class NpcScriptTriggers
             [self::json((object) $args), $once ? 'true' : 'false', $cooldown, self::json((object) $checked), $id]);
         if ($filter !== null && in_array($row['event'], self::WATCH_EVENTS, true)) {
             // Its game watch holds the old condition: let it go, and the next pass arms one for the new filter.
-            $state = json_decode((string) $row['state'], true) ?: [];
-            $this->releaseWatch($state + ['playthrough_id' => $playthrough]);
-            $this->connection->executeStatement('UPDATE core_npc_script_trigger SET state = ? WHERE trigger_id = ?', [self::json((object) ['n' => $state['n'] ?? 0]), $id]);
+            $this->connection->executeStatement("UPDATE core_npc_script_trigger SET state = '{}' WHERE trigger_id = ?", [$id]);
+            $this->releaseWatch((json_decode((string) $row['state'], true) ?: []) + ['playthrough_id' => $playthrough]);
         }
         Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_edited trigger={$id} once=" . ($once ? 'yes' : 'no') . " cooldown={$cooldown}" . ($filter === null ? '' : ' filter=changed'));
 
@@ -399,16 +396,36 @@ final class NpcScriptTriggers
     public function check(array $scope): int
     {
         $started = 0;
-        $rows = $this->connection->fetchAllAssociative(
+        // Every active trigger, however many: the partial index on active triggers finds them, and each costs a
+        // bounded read of what happened since its cursor.
+        $rows = array_map(static function (array $row): array {
+            foreach (['filter', 'state', 'history'] as $column) {
+                $row[$column] = json_decode((string) $row[$column], true, 32, JSON_THROW_ON_ERROR);
+            }
+
+            return $row;
+        }, $this->connection->fetchAllAssociative(
             'SELECT t.*, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) '
-            . "WHERE t.playthrough_id = ? AND t.status = 'active' AND NOT t.plugin_hidden ORDER BY t.created_at LIMIT " . self::MAX_PASS,
+            . "WHERE t.playthrough_id = ? AND t.status = 'active' AND NOT t.plugin_hidden ORDER BY t.created_at",
             [$scope['playthrough_id']]
-        );
-        $happenings = null;
+        ));
+        // The game watches triggers hold in this load, and whether a trigger waits for one (watched()).
+        $this->watches = [];
+        $this->waiting = false;
+        $this->turned = false;
         foreach ($rows as $row) {
-            $row['filter'] = json_decode((string) $row['filter'], true, 32, JSON_THROW_ON_ERROR);
-            $row['state'] = json_decode((string) $row['state'], true, 32, JSON_THROW_ON_ERROR);
-            $row['history'] = json_decode((string) $row['history'], true, 32, JSON_THROW_ON_ERROR);
+            if (in_array($row['event'], self::WATCH_EVENTS, true) && ($row['state']['session_id'] ?? null) === $scope['session_id']) {
+                if (isset($row['state']['watch_id'])) {
+                    $this->watches[$row['state']['watch_id']] ??= ['state' => null, 'since' => (int) ($row['state']['watch_since'] ?? 0)];
+                }
+                $this->waiting = $this->waiting || isset($row['state']['queued_at']);
+            }
+        }
+        // Triggers waiting for a watch come after those holding one, the longest waiting first; equal ones keep their order.
+        usort($rows, static fn (array $a, array $b): int => ($a['state']['queued_at'] ?? 0) <=> ($b['state']['queued_at'] ?? 0));
+        $happenings = null;
+        $events = null;
+        foreach ($rows as $row) {
             $before = $row;
             if ($happenings === null && in_array($row['event'], self::HAPPENINGS, true)) {
                 // Once per pass with a happening trigger: old queued rows go, and the newest id bounds every read.
@@ -416,16 +433,19 @@ final class NpcScriptTriggers
                     [self::HAPPENING_KEEP_SECONDS]);
                 $happenings = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_npc_trigger_happening');
             }
+            if ($events === null && in_array($row['event'], ['enter', 'dialogue', 'event'], true)) {
+                // Once per pass, however many cursor triggers there are: the newest context event bounds every read.
+                $events = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
+            }
             if (in_array($row['event'], ['enter', 'dialogue', 'event', ...self::HAPPENINGS], true) && ($row['state']['session_id'] ?? null) !== $scope['session_id']) {
                 // The first pass of a load: what was recorded before it (while the game was closed, in the main menu
                 // or loading) is not replayed. The cursor and its margin start at the newest row.
-                $newest = in_array($row['event'], self::HAPPENINGS, true) ? (int) $happenings
-                    : (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
+                $newest = in_array($row['event'], self::HAPPENINGS, true) ? (int) $happenings : (int) $events;
                 $row['state'] = ['cursor' => $newest, 'floor' => $newest, 'seen' => [], 'session_id' => $scope['session_id']];
             }
             try {
                 $found = match ($row['event']) {
-                    'enter', 'dialogue', 'event' => $this->scanEvents($row),
+                    'enter', 'dialogue', 'event' => $this->scanEvents($row, (int) $events),
                     'memory', 'diary', 'relationship', 'script_finished' => $this->scanHappenings($row, (int) $happenings),
                     'time' => $this->clockPassed($row, $scope),
                     default => $this->watched($row, $scope),
@@ -447,8 +467,18 @@ final class NpcScriptTriggers
                 );
                 if ((int) $updated === 0) {
                     // Removed, switched off or hidden during this pass: a watch started meanwhile has no row left to be let go from.
-                    $this->releaseWatch($row['state'] + ['playthrough_id' => $scope['playthrough_id']]);
+                    // Later triggers in this pass must not join a watch just let go.
+                    if ($this->releaseWatch($row['state'] + ['playthrough_id' => $scope['playthrough_id']])
+                        && isset($this->watches[$row['state']['watch_id']])) {
+                        $this->watches[$row['state']['watch_id']]['state'] = 'failed';
+                    }
                 }
+            }
+        }
+        // Watches that ended or gave way in this pass go once every trigger sharing them has read them.
+        foreach ($this->watches as $watchId => $watch) {
+            if (in_array($watch['state'], ['met', 'failed', 'turn'], true)) {
+                $this->letGo($scope['playthrough_id'], $scope['session_id'], (string) $watchId);
             }
         }
 
@@ -808,14 +838,13 @@ final class NpcScriptTriggers
 
     /**
      * enter, dialogue and event: the first matching event not matched before, read from CURSOR_MARGIN ids behind the
-     * cursor (never before the trigger existed). The cursor moves to it, or to the newest event read.
+     * cursor (never before the trigger existed) up to $newest. The cursor moves to it, or to the newest event read.
      *
      * @param array<string, mixed> $row
      * @return array{0: string, 1: array<string, mixed>}|null
      */
-    private function scanEvents(array &$row): ?array
+    private function scanEvents(array &$row, int $newest): ?array
     {
-        $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
         [$from, $skip] = self::range($row, $newest);
         if ($row['event'] === 'enter' && isset($row['filter']['place_type'])) {
             // A place's types are the user's own when set on the Locations page, else the game's.
@@ -1019,7 +1048,9 @@ final class NpcScriptTriggers
 
     /**
      * combat_start, combat_end and sees: a condition watch in the game, first waiting for the opposite of the firing
-     * state (arm), then for the firing state (fire). A met fire watch is the event.
+     * state (arm), then for the firing state (fire). A met fire watch is the event. Triggers waiting for the same
+     * condition share its watch (the id is made from the condition), and all of them hold at most TRIGGER_WATCHES; a
+     * trigger that finds none free waits in turn (queued_at).
      *
      * @param array<string, mixed> $row
      */
@@ -1031,21 +1062,22 @@ final class NpcScriptTriggers
         $state = &$row['state'];
         if (($state['session_id'] ?? null) !== $scope['session_id']) {
             // A new load: its watches are gone, so arming starts again.
-            $state = ['session_id' => $scope['session_id'], 'phase' => 'arm', 'n' => $state['n'] ?? 0];
+            $state = ['session_id' => $scope['session_id'], 'phase' => 'arm'];
         }
         $ids = ['playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id']];
         if (isset($state['watch_id'])) {
-            try {
-                $result = $this->game->call('script.watch.status', $ids + ['watch_id' => $state['watch_id']], self::TIMEOUT_MS);
-            } catch (GameCallFailedException) {
-                $result = ['state' => 'not_held'];
-            }
-            if (($result['state'] ?? null) === 'running') {
+            $watch = $this->watchState((string) $state['watch_id'], $ids);
+            if ($watch['state'] === 'running') {
                 return null;
             }
-            $this->releaseWatch($state + $ids);
-            unset($state['watch_id']);
-            if (($result['state'] ?? null) === 'met') {
+            unset($state['watch_id'], $state['watch_since']);
+            if ($watch['state'] === 'turn') {
+                // Gave way to a waiting trigger: back of the queue, same phase.
+                $state['queued_at'] = time();
+
+                return null;
+            }
+            if ($watch['state'] === 'met') {
                 if ($state['phase'] === 'fire') {
                     $state['phase'] = 'arm';
 
@@ -1056,9 +1088,9 @@ final class NpcScriptTriggers
                     };
                 }
                 $state['phase'] = 'fire';
-            } elseif (($result['reason'] ?? null) !== 'timeout') {
+            } elseif (($watch['reason'] ?? null) !== 'timeout') {
                 $state['retry_at'] = time() + self::WATCH_RETRY_SECONDS;
-                Logger::log(Logger::DEBUG, 'NpcScript', "npc_trigger_watch_failed trigger={$row['trigger_id']} reason=" . ($result['reason'] ?? $result['state'] ?? '-'));
+                Logger::log(Logger::DEBUG, 'NpcScript', "npc_trigger_watch_failed trigger={$row['trigger_id']} reason=" . ($watch['reason'] ?? '-'));
             }
         }
         if (time() < ($state['retry_at'] ?? 0)) {
@@ -1067,21 +1099,83 @@ final class NpcScriptTriggers
         // combat_end fires when the fight condition stops holding; the others when theirs starts to hold.
         $fireWhenTrue = $row['event'] !== 'combat_end';
         $wantTrue = $state['phase'] === 'fire' ? $fireWhenTrue : !$fireWhenTrue;
-        $watchId = 'trigger:' . substr($row['trigger_id'], 0, 8) . ':w' . (++$state['n']);
-        $state['watch_id'] = $watchId;
+        $condition = $wantTrue ? $row['filter']['condition'] : ['not' => $row['filter']['condition']];
+        $watchId = 'trigger:' . substr(sha1(self::json($condition)), 0, 20);
+        if (isset($this->watches[$watchId])) {
+            // Another trigger holds this condition's watch: share it. One that ended in this pass starts again next pass.
+            $watch = $this->watchState($watchId, $ids);
+            if ($watch['state'] === 'running') {
+                $state['watch_id'] = $watchId;
+                $state['watch_since'] = $watch['since'];
+                unset($state['queued_at']);
+            }
+
+            return null;
+        }
+        $held = count(array_filter($this->watches, static fn (array $watch): bool => in_array($watch['state'], [null, 'running'], true)));
+        if ($held >= self::TRIGGER_WATCHES) {
+            $state['queued_at'] ??= time();
+            $this->waiting = true;
+
+            return null;
+        }
         unset($state['retry_at']);
         try {
+            // No trigger holds this id, but the game may still (a release that never arrived), and it would answer a start
+            // with that old, maybe met, watch. Let it go first, so the new watch never fires for a moment that is over.
+            $this->letGo($ids['playthrough_id'], $ids['session_id'], $watchId);
             $this->game->call('script.watch.start', $ids + [
-                'watch_id' => $watchId, 'condition' => $wantTrue ? $row['filter']['condition'] : ['not' => $row['filter']['condition']],
-                'poll_ms' => self::WATCH_POLL_MS, 'timeout_s' => self::WATCH_SECONDS,
+                'watch_id' => $watchId, 'condition' => $condition, 'poll_ms' => self::WATCH_POLL_MS, 'timeout_s' => self::WATCH_SECONDS,
             ], self::TIMEOUT_MS);
         } catch (GameCallFailedException $error) {
-            // busy (every watch slot taken) or a refused condition: sent again later.
-            unset($state['watch_id']);
+            // busy (every game watch taken, by scripts too) or a refused condition: sent again later.
             $state['retry_at'] = time() + ($error->errorCode === 'busy' ? 2 : self::WATCH_RETRY_SECONDS);
+            if ($error->errorCode === 'busy') {
+                $state['queued_at'] ??= time();
+            }
+
+            return null;
         }
+        $this->watches[$watchId] = ['state' => 'running', 'since' => time()];
+        $state['watch_id'] = $watchId;
+        $state['watch_since'] = time();
+        unset($state['queued_at']);
 
         return null;
+    }
+
+    /**
+     * A trigger watch's state in this pass, asked from the game once and shared by every trigger holding it: running,
+     * met, failed (with its reason) or turn (running for WATCH_TURN_SECONDS while a trigger waits: it gives way).
+     *
+     * @param array{playthrough_id: string, session_id: string} $ids
+     * @return array{state: string, since: int, reason?: string}
+     */
+    private function watchState(string $watchId, array $ids): array
+    {
+        $watch = $this->watches[$watchId] ?? ['state' => null, 'since' => 0];
+        if ($watch['state'] === null) {
+            try {
+                $result = $this->game?->call('script.watch.status', $ids + ['watch_id' => $watchId], self::TIMEOUT_MS) ?? [];
+            } catch (GameCallFailedException) {
+                $result = ['state' => 'failed', 'reason' => 'not_held'];
+            } catch (GameRpcException) {
+                // The game did not answer: the holders keep it and the next pass asks again.
+                $watch['state'] = 'running';
+                $this->watches[$watchId] = $watch;
+
+                return $watch;
+            }
+            $watch['state'] = in_array($result['state'] ?? null, ['running', 'met'], true) ? $result['state'] : 'failed';
+            $watch['reason'] = (string) ($result['reason'] ?? $result['state'] ?? '-');
+            if ($watch['state'] === 'running' && $this->waiting && !$this->turned && time() - $watch['since'] >= self::WATCH_TURN_SECONDS) {
+                $watch['state'] = 'turn';
+                $this->turned = true;
+            }
+            $this->watches[$watchId] = $watch;
+        }
+
+        return $watch;
     }
 
     /**
@@ -1155,19 +1249,32 @@ final class NpcScriptTriggers
     }
 
     /**
-     * Lets a trigger's condition watch go, when it has one; a game that does not answer drops it with its load.
-     * NpcScriptLibrary::delete uses it for the triggers a deleted script takes with it.
+     * Lets a trigger's condition watch go, when it has one and no other active trigger shares it; a game that does not
+     * answer drops it with its load. Call it once the trigger is no longer active with that state. NpcScriptLibrary::delete
+     * uses it for the triggers a deleted script takes with it.
      *
      * @param array<string, mixed> $state The trigger's state, with playthrough_id.
+     * @return bool Whether the watch was let go.
      */
-    public function releaseWatch(array $state): void
+    public function releaseWatch(array $state): bool
     {
         if (!isset($state['watch_id'], $state['session_id'], $state['playthrough_id']) || $this->game === null) {
-            return;
+            return false;
         }
+        if ($this->connection->fetchOne("SELECT 1 FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden "
+            . "AND state->>'watch_id' = ? LIMIT 1", [$state['playthrough_id'], $state['watch_id']]) !== false) {
+            return false;
+        }
+        $this->letGo((string) $state['playthrough_id'], (string) $state['session_id'], (string) $state['watch_id']);
+
+        return true;
+    }
+
+    /** Asks the game to let one watch go. */
+    private function letGo(string $playthroughId, string $sessionId, string $watchId): void
+    {
         try {
-            $this->game->call('script.watch.release', ['playthrough_id' => $state['playthrough_id'], 'session_id' => $state['session_id'],
-                'watch_id' => $state['watch_id']], self::TIMEOUT_MS);
+            $this->game?->call('script.watch.release', ['playthrough_id' => $playthroughId, 'session_id' => $sessionId, 'watch_id' => $watchId], self::TIMEOUT_MS);
         } catch (GameRpcException) {
             // Gone with the load, or let go when it times out.
         }
@@ -1185,7 +1292,7 @@ final class NpcScriptTriggers
     {
         $rows = $this->connection->fetchAllAssociative(
             'SELECT t.*, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) WHERE t.playthrough_id = ? AND NOT t.plugin_hidden '
-            . "ORDER BY t.status = 'active' DESC, t.created_at LIMIT 200",
+            . "ORDER BY t.status = 'active' DESC, t.created_at",
             [$playthroughId]
         );
         $histories = [];
@@ -1218,7 +1325,7 @@ final class NpcScriptTriggers
 
     /**
      * Switches a trigger of the active playthrough off or on (the Automations page). Off keeps the row, of the
-     * assistant or a plugin, and lets its watch go. On starts it again from now within add()'s caps: an event cursor
+     * assistant or a plugin, and lets its watch go. On starts it again from now: an event cursor
      * moves to the newest event and any other state is dropped, so nothing that happened while it was off fires it.
      *
      * @return array{trigger_id: string, status: string}
@@ -1238,13 +1345,11 @@ final class NpcScriptTriggers
             }
         } else {
             $this->connection->transactional(function () use ($id, $playthrough): void {
-                $this->connection->fetchOne('SELECT 1 FROM core_playthrough WHERE playthrough_id = ? FOR UPDATE', [$playthrough]);
-                $row = $this->connection->fetchAssociative("SELECT event, state, plugin_id FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? "
+                $row = $this->connection->fetchAssociative("SELECT event, state FROM core_npc_script_trigger WHERE trigger_id = ? AND playthrough_id = ? "
                     . "AND status <> 'active' AND NOT plugin_hidden", [$id, $playthrough]);
                 if ($row === false) {
                     return;
                 }
-                $this->checkCaps($playthrough, $row['plugin_id'], (string) $row['event'], 'Switch one off first.');
                 $table = in_array($row['event'], self::HAPPENINGS, true) ? 'core_npc_trigger_happening' : 'core_context_event';
                 $newest = (int) $this->connection->fetchOne("SELECT COALESCE(max(id), 0) FROM {$table}");
                 if (in_array($row['event'], self::HAPPENINGS, true)) {
@@ -1263,29 +1368,6 @@ final class NpcScriptTriggers
         Logger::log(Logger::INFO, 'NpcScript', "npc_trigger_switched trigger={$id} status={$status}");
 
         return ['trigger_id' => $id, 'status' => (string) $status];
-    }
-
-    /**
-     * Refuses one more active trigger of $event when its owner's cap is full: the player's and the assistant's together
-     * (MAX_ACTIVE) or one plugin's ($pluginId, MAX_PLUGIN_ACTIVE), and for combat and sees the shared MAX_WATCHED.
-     * The caller holds the playthrough row lock.
-     */
-    private function checkCaps(string $playthrough, ?string $pluginId, string $event, string $fix): void
-    {
-        $owned = (int) $this->connection->fetchOne(
-            "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND plugin_id IS NOT DISTINCT FROM CAST(? AS text)",
-            [$playthrough, $pluginId]
-        );
-        $cap = $pluginId === null ? self::MAX_ACTIVE : self::MAX_PLUGIN_ACTIVE;
-        if ($owned >= $cap) {
-            throw new InvalidArgumentException('Already ' . $cap . ' triggers ' . ($pluginId === null ? '' : "of the plugin {$pluginId} ") . "are active. {$fix}");
-        }
-        if (in_array($event, self::WATCH_EVENTS, true) && (int) $this->connection->fetchOne(
-            "SELECT count(*) FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden AND event IN ('combat_start', 'combat_end', 'sees')",
-            [$playthrough]
-        ) >= self::MAX_WATCHED) {
-            throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . " combat or sees triggers are active; each keeps a game watch busy. {$fix}");
-        }
     }
 
     /**

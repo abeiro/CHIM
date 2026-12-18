@@ -242,15 +242,18 @@ final class HostRegistrar implements PluginRegistrar
             : ($written === null ? null : $contract->offeredDescription($state['description']));
         $revision = $state['revision'] ?? null;
         $tracked = $state !== null && $description !== null && is_int($revision);
+        $typed = $contract->typedArgumentLines();
         TurnActionSet::recordPlugin(
             $contract->wireName,
             $description,
             $arguments,
             $tracked ? $contract->pluginId : null,
             $tracked ? $revision : null,
+            $typed,
         );
         if ($description !== null) {
-            $actions[] = ['name' => $contract->wireName, 'description' => $description, 'arguments' => $arguments];
+            $actions[] = ['name' => $contract->wireName, 'description' => $description, 'arguments' => $arguments]
+                + ($typed === [] ? [] : ['action_args' => $typed]);
         }
 
         return $payload->withSection('actions', $actions);
@@ -283,15 +286,19 @@ final class HostRegistrar implements PluginRegistrar
     /**
      * Returns the handler the host calls for a choice already on the offered list.
      *
-     * The arguments are checked first. Invalid arguments clear the action and do not run the handler.
+     * The arguments are checked first. Invalid arguments clear the action, log why, and do not run the handler.
      * Outcome data is not copied onto the reply.
      */
     private static function invoker(ActionProvider $provider, ActionContract $contract, PluginHost $host): callable
     {
         return static function (DialogueReplyPayload $reply) use ($provider, $contract, $host): DialogueReplyPayload {
             $state = ActionMetadata::offerState($contract);
-            $call = $state !== null && $state['runnable'] !== true ? null : $contract->bind($reply);
+            $problem = null;
+            $call = $state !== null && $state['runnable'] !== true ? null : $contract->bind($reply, $problem);
             if ($call === null) {
+                if ($problem !== null) {
+                    Logger::log(Logger::INFO, 'Plugins', "Plugin '{$contract->pluginId}' action '{$contract->wireName}' was refused: {$problem}");
+                }
                 $data = $reply->data;
                 $data['action'] = '';
 

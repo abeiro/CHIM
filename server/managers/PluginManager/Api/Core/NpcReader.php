@@ -1,7 +1,8 @@
 <?php
 
 /**
- * core()->npcs(): reads registered NPCs for a plugin: one profile, or a list of ids and names.
+ * core()->npcs(): reads registered NPCs for a plugin: one profile, a list of ids and names, and an NPC's factions and
+ * last known inventory.
  *
  * @api
  */
@@ -14,9 +15,11 @@ use Chim\Core\DbManager\Dao\NpcDAO;
 use Chim\Core\DbManager\Dao\NpcTaskDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Faction;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcActor;
 use Chim\Managers\CharacterManager\ActorIdentity;
+use Chim\Managers\FactionManager\FactionCatalog;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
@@ -43,7 +46,8 @@ final class NpcReader
      * are the game's own words for the first registered actor. isFollower means the NPC is in party(). isDead means
      * the game reported its death in the active playthrough.
      *
-     * It also gives the authored profile texts personality, occupation and skills ('' when none is stored), plugin
+     * It also gives the authored profile texts personality, occupation, appearance, speechStyle and skills ('' when
+     * none is stored; appearance and speechStyle are the fields profiles()->update() writes), plugin
      * and basePlugin (the plugin of the placed reference and of the NPC's base record, the mod it comes from; null
      * when the game never sent them), tasks (the open reminder tasks the NPC holds in the active playthrough, oldest
      * first) and relationshipToPlayer ({affinity, type} from relationship()->get(), or null). chim stores no
@@ -58,7 +62,7 @@ final class NpcReader
      *
      * @return array{characterId: int, name: string, rid: string|null, race: string|null, gender: string|null,
      *     isFollower: bool, isDead: bool, profileId: int|null, bio: string, personality: string, occupation: string,
-     *     skills: string, plugin: string|null, basePlugin: string|null, tasks: list<string>,
+     *     appearance: string, speechStyle: string, skills: string, plugin: string|null, basePlugin: string|null, tasks: list<string>,
      *     relationshipToPlayer: array{affinity: int, type: string}|null, isChild: bool|null,
      *     isEssential: bool|null}|null
      */
@@ -100,6 +104,8 @@ final class NpcReader
             'bio' => is_string($bio) ? $bio : '',
             'personality' => is_string($texts['personality'] ?? null) ? $texts['personality'] : '',
             'occupation' => is_string($texts['occupation'] ?? null) ? $texts['occupation'] : '',
+            'appearance' => is_string($texts['appearance'] ?? null) ? $texts['appearance'] : '',
+            'speechStyle' => is_string($texts['speech_style'] ?? null) ? $texts['speech_style'] : '',
             'skills' => $npc->getLegacySkills() ?? '',
             'plugin' => $actor?->getPlugin(),
             'basePlugin' => $actor?->getBasePlugin(),
@@ -107,6 +113,76 @@ final class NpcReader
             'relationshipToPlayer' => $toPlayer === null ? null : ['affinity' => $toPlayer['affinity'], 'type' => $toPlayer['type']],
             'isChild' => ActorIdentity::isChildRace($actor?->getRace()),
             'isEssential' => $actor?->isEssential(),
+        ];
+    }
+
+    /**
+     * Returns the factions the game reported for the NPC when it last registered it, or [] when none are stored.
+     *
+     * Every membership is listed, hidden and secret ones too: name is the name chim shows (the user's, the shipped
+     * one or the cleaned game name; '' when the faction has none), gameName the game's own, plugin and formId its
+     * record, rank the NPC's rank, crime whether the NPC answers to it for crimes, vendor whether it is a trading
+     * faction, and visibility who may hear of it in prompts: public, secret (only the NPC itself) or hidden (no one).
+     *
+     * @return list<array{name: string, gameName: string, plugin: string, formId: string, rank: int, crime: bool,
+     *     vendor: bool, visibility: string}>
+     */
+    public function factions(int $characterId): array
+    {
+        if ($characterId < 1) {
+            return [];
+        }
+        Database::boot();
+
+        return array_map(static function (array $row): array {
+            $faction = FactionCatalog::describe($row);
+
+            return [
+                'name' => $faction['label'],
+                'gameName' => (string) $row['game_name'],
+                'plugin' => (string) $row['plugin'],
+                'formId' => (string) $row['local_formid'],
+                'rank' => (int) $row['faction_rank'],
+                'crime' => (bool) $row['is_crime'],
+                'vendor' => $faction['vendor'],
+                'visibility' => $faction['visibility'],
+            ];
+        }, Faction::findByCharacters([$characterId])[$characterId] ?? []);
+    }
+
+    /**
+     * Returns the NPC's last known inventory, or null when the game never read it.
+     *
+     * The game reads the inventory of the NPC the player speaks to, once per line, and chim keeps the newest reading
+     * (at most 64 stacks). items are {name, count, equipped}; gold is null when it was among the stacks left out;
+     * truncated tells that stacks were left out; gamets is when it was read. It follows saves like the rest of the
+     * NPC's game state, so it is as old as the last line spoken to the NPC in the loaded save.
+     *
+     * @return array{items: list<array{name: string, count: int, equipped: bool}>, gold: int|null, truncated: bool,
+     *     gamets: int|null}|null
+     */
+    public function inventory(int $characterId): ?array
+    {
+        if ($characterId < 1) {
+            return null;
+        }
+        Database::boot();
+        $stored = Npc::findInventory($characterId);
+        if ($stored === null || !is_array($stored['items'] ?? null)) {
+            return null;
+        }
+        $items = [];
+        foreach ($stored['items'] as $item) {
+            if (is_array($item) && is_string($item['name'] ?? null)) {
+                $items[] = ['name' => $item['name'], 'count' => (int) ($item['count'] ?? 0), 'equipped' => ($item['equipped'] ?? false) === true];
+            }
+        }
+
+        return [
+            'items' => $items,
+            'gold' => is_int($stored['gold'] ?? null) ? $stored['gold'] : null,
+            'truncated' => ($stored['truncated'] ?? false) === true,
+            'gamets' => is_int($stored['gamets'] ?? null) ? $stored['gamets'] : null,
         ];
     }
 

@@ -132,18 +132,20 @@ cooldown, or its arguments no longer fit. Each firing is listed under the trigge
 
 ## Limits
 
+There is no limit on how many scripts and triggers you ship, save from PHP or have active. The player and
+the assistant have no limit either.
+
 | What | Limit |
 |---|---|
-| Scripts in `content.scripts` | 50 |
-| Triggers in `content.triggers` | 20 |
-| Scripts a plugin saves from PHP | 50 |
-| Active triggers per plugin in one playthrough, shipped and from PHP together | 20 (`NpcScriptTriggers::MAX_PLUGIN_ACTIVE`) |
-| Active triggers of the player and the assistant in one playthrough | 20. A plugin's triggers never use these. |
-| Active `combat_start`, `combat_end` and `sees` triggers in one playthrough, everyone's | 6: each holds one of the game's watches |
 | Scripts running at once, everyone's | 5 |
 | One script | 200 nodes, blocks 6 deep, 6 parallel branches, 5,000 instructions, 2 hours, 20 placed references, 4 model calls |
 
-A trigger over a cap is not added; a shipped one is tried again at the next load.
+`combat_start`, `combat_end` and `sees` triggers are checked by the game's condition watches. Triggers
+that wait for the same thing share one watch, so all `combat_*` triggers use at most two. When many
+`sees` triggers watch different NPCs, they take turns, so a very short moment can be missed.
+
+A trigger that fails its checks (an NPC or place the playthrough does not know) is not added; a shipped
+one is tried again at the next load.
 
 ## What the player sees
 

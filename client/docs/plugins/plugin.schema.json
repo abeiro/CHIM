@@ -137,7 +137,8 @@
           "npc.plan.finished",
           "speech.transcript",
           "dialogue.reply.checked",
-          "tts.voice"
+          "tts.voice",
+          "npc.saved"
         ]
       }
     },
@@ -217,6 +218,27 @@
         "frame": {
           "description": "shell (the default: inside chim's page shell) or none (the page is the whole document).",
           "enum": ["shell", "none"]
+        }
+      }
+    },
+    "npc_tab": {
+      "description": "The plugin's own tab in the core NPC editor: a page from its web/ folder, shown for the open NPC with ?character_id=<id>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "url"],
+      "properties": {
+        "title": {"$ref": "#/$defs/requiredText", "maxLength": 30},
+        "url": {
+          "description": "A file or folder in web/, such as web/npc.php.",
+          "type": "string",
+          "pattern": "^web(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*/*$"
+        },
+        "icon": {
+          "description": "One emoji. Default 🧩.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "not": {"pattern": "[A-Za-z0-9\\s]"}
         }
       }
     },

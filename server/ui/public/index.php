@@ -423,7 +423,7 @@ $render = static function (
     ServerRequestInterface $request,
     ResponseInterface $response,
     array $arguments = []
-) use ($twig, $apiBasePath, $apiRootPath, $uiBasePath, $navigation, $navMenuOf, $legacyRedirect, $configurationPages, $sectionPages, $editorPage, $dataLoaders): ResponseInterface {
+) use ($twig, $apiBasePath, $apiRootPath, $uiBasePath, $navigation, $navMenuOf, $legacyRedirect, $configurationPages, $sectionPages, $editorPage, $dataLoaders, $pluginPages): ResponseInterface {
     $location = $legacyRedirect($request);
     if ($location !== null) {
         return $response->withStatus(302)
@@ -597,6 +597,14 @@ $render = static function (
         'player_diary' => [],
         'audio_cache' => null,
         'npc_diary' => [],
+        // The enabled plugins' tabs in the NPC editor, in load order; npc-editor.js adds the NPC's character id.
+        'plugin_npc_tabs' => array_values(array_filter(array_map(static fn (string $id, array $plugin): ?array => $plugin['npc_tab'] === null ? null : [
+            'id' => $id,
+            'plugin' => $plugin['name'],
+            'title' => $plugin['npc_tab']['title'],
+            'icon' => $plugin['npc_tab']['icon'],
+            'url' => $uiBasePath . '/plugin/' . $id . '/web/' . $plugin['npc_tab']['url'],
+        ], array_keys($pluginPages), $pluginPages))),
     ]);
 };
 
@@ -666,6 +674,18 @@ $renderPluginWeb = static function (
             $page = $candidate;
         }
     }
+    // The manifest npc_tab is shown inside the core NPC editor: always in the page shell, without menus or page head.
+    $npcTab = null;
+    if ($page === null && $plugin['npc_tab'] !== null) {
+        $target = $folder->resolve($plugin['npc_tab']['url']);
+        if ($target !== null && isset($target['folder'])) {
+            $target = $folder->resolve($plugin['npc_tab']['url'] . '/');
+        }
+        if ($target !== null && ($target['file'] ?? null) === $found['file']) {
+            $npcTab = $plugin['npc_tab'];
+            $page = ['title' => $npcTab['title'], 'url' => $npcTab['url'], 'frame' => 'shell', 'icon' => $npcTab['icon']];
+        }
+    }
     $frame = $page['frame'] ?? 'none';
     $navCurrent = 'serverplugins';
     $urls = [
@@ -688,7 +708,8 @@ $renderPluginWeb = static function (
         'nav_current' => $navCurrent,
         'nav_menu' => $navMenuOf($navCurrent, false),
         // Server Plugins → Open frames the page under its own menus (chim_embed=1): the shell then draws no menus.
-        'embedded' => ($request->getQueryParams()['chim_embed'] ?? null) === '1',
+        'embedded' => $npcTab !== null || ($request->getQueryParams()['chim_embed'] ?? null) === '1',
+        'npc_tab' => $npcTab !== null,
     ];
 
     if (!PluginWebFolder::isPhp($found['file'])) {

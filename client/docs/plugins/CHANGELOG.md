@@ -24,6 +24,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `number` plugin settings take `min` and `max`.
 - `settings` (including `secret`, `llm_connector` and `tts_connector`), `event_types` with an optional
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
+- `npc_tab`: a plugin's own tab in the core NPC editor, a `web/` page shown for the open NPC.
 
 ### Content without PHP
 
@@ -36,6 +37,10 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `forbid_game_faction` (game factions) and `allow_knowledge_tags` / `deny_knowledge_tags` (Oghma
   knowledge tags). A `return_message` uses `{{npc}}`, `{{player}}`, `{{target}}`, `{{item}}` and
   `{{result}}`, like every other text template.
+- Typed action arguments: besides `target` and `item`, content action `params` and PHP `ActionArgument`s
+  declare up to 8 `integer`, `number`, `boolean`, `string` or `enum` arguments the model fills in the
+  reply field `action_args`. Core checks them and refuses the action when one does not fit; the script
+  reads them with `GetArgInt`, `GetArgFloat`, `GetArgBool` and `GetArgString`.
 - `content.asks`: questions a game script asks a model with `CHIM_API.Ask`, answered by a chat
   connector (`talk`) or CHIM's decision model (`decide`).
 - `content.narrators`: up to 8 private narrators the player can choose in CHIM chat.
@@ -46,17 +51,19 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   (`{"role": "follower"}`). An `event` trigger passes the event's characters into arguments as
   `{{actor.<role>}}` (witnesses `{{actor.present}}`), by character id. Scripts can walk an NPC to a
   placed object (`approach` with a `{"form"}` target) and seat it on one piece of furniture until
-  `stand` or the script's end (`sit`). A plugin's triggers have their own cap of 20 per playthrough.
+  `stand` or the script's end (`sit`). There is no limit on how many scripts and triggers a plugin
+  ships or makes.
 
 ### Server half (PHP)
 
 - One way per job ([server-api.md](server-api.md#one-way-per-job)): `promptSection()`, actions,
   routes, workers, a page, settings, stores, deferred events and filters.
 - Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
-  `diary.published`, `relationship.settled`, `npc.plan.finished`), and filters `speech.transcript`,
+  `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), and filters `speech.transcript`,
   `dialogue.reply.checked` and `tts.voice`.
-- Services: `core()` readers and writers (NPCs, party, memories including `remove()`, relationships,
-  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
+- Services: `core()` readers and writers (NPCs with appearance, speech style, factions and last known
+  inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
+  with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
   (`core()->oghma()`), your own automations (`core()->automations()`), and a short list of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`

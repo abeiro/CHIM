@@ -46,7 +46,7 @@ final class ManifestReader
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
-        'game_events', 'games',
+        'game_events', 'games', 'npc_tab',
     ];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
@@ -78,6 +78,9 @@ final class ManifestReader
     // The plugin's web folder, served at /ui/plugin/<id>/web/<path> when it exists. The one "page" opens a file in it.
     public const WEB_FOLDER = 'web';
     private const PAGE_FIELDS = ['url', 'title', 'icon', 'frame'];
+    // The plugin's tab in the core NPC editor: a page in web/, shown inside the editor for the open NPC.
+    private const NPC_TAB_FIELDS = ['url', 'title', 'icon'];
+    private const MAX_NPC_TAB_TITLE = 30;
     // What chim draws around the page: "shell" puts it inside the page shell, "none" leaves the whole document to it.
     public const PAGE_FRAMES = ['shell', 'none'];
     // Plain relative path segments: no "..", hidden names, empty segments or backslashes.
@@ -180,6 +183,7 @@ final class ManifestReader
         $eventTypes = $this->eventTypes($data['event_types'] ?? [], $settings, $problems);
         $web = $this->web($directory);
         $page = $this->page($data['page'] ?? null, $directory, $web, $problems);
+        $npcTab = $this->npcTab($data['npc_tab'] ?? null, $directory, $web, $problems);
         $actions = $this->actions($data['actions'] ?? [], $problems);
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
         $content = $this->content($data['content'] ?? [], $directory, $id, $settings, $problems);
@@ -237,7 +241,8 @@ final class ManifestReader
             $persistentWorkers,
             $gameApiLevel,
             array_values(array_unique($gameEvents)),
-            $games
+            $games,
+            $npcTab
         );
     }
 
@@ -301,8 +306,8 @@ final class ManifestReader
      * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
      * "narrators" names {"narrators": [...]}, at most 8 private narrators, each checked here by
      * PluginNarrators::read().
-     * "scripts" names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" names
-     * {"triggers": [...]}, at most 20 triggers that start them; both are checked here by PluginScripts, the triggers
+     * "scripts" names {"scripts": [...]}, saved NPC scripts, and "triggers" names
+     * {"triggers": [...]}, the triggers that start them, as many as the plugin wants; both are checked here by PluginScripts, the triggers
      * against the plugin's own scripts.
      * "asks" names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
      * PluginAsks::read() against the declared $settings.
@@ -761,6 +766,50 @@ final class ManifestReader
         }
 
         return ['title' => $title, 'url' => $url, 'frame' => $frame, 'icon' => $icon];
+    }
+
+    /**
+     * Checks "npc_tab": the plugin's tab in the core NPC editor, a page from its web/ folder.
+     *
+     * {"title", "url", "icon"}: the title (1 to 30 characters) and url (a file or folder in web/) are required; icon is
+     * one emoji. Returns the checked tab with its url as the path below web/, or null when there is none.
+     *
+     * @param list<string> $problems
+     * @return array{title: string, url: string, icon: string}|null
+     */
+    private function npcTab(mixed $tab, string $directory, ?string $web, array &$problems): ?array
+    {
+        if ($tab === null) {
+            return null;
+        }
+        if (!is_array($tab) || array_is_list($tab)) {
+            $problems[] = '"npc_tab" must be an object with a "title", a "url" and, optionally, an "icon".';
+            return null;
+        }
+        $before = count($problems);
+        foreach (array_keys($tab) as $field) {
+            if (!in_array($field, self::NPC_TAB_FIELDS, true)) {
+                $problems[] = "\"npc_tab\" has unknown field \"{$field}\".";
+            }
+        }
+        $title = $tab['title'] ?? null;
+        if (!is_string($title) || trim($title) === '' || mb_strlen($title) > self::MAX_NPC_TAB_TITLE) {
+            $problems[] = '"npc_tab" needs a "title" of 1 to ' . self::MAX_NPC_TAB_TITLE . ' characters.';
+        }
+        $webFolder = $web === null ? false : realpath($directory . DIRECTORY_SEPARATOR . $web);
+        $url = $this->pageUrl($tab['url'] ?? null, $web, $webFolder);
+        if ($url === null) {
+            $problems[] = '"npc_tab" needs a "url" inside the plugin\'s web/ folder, such as "web/npc.php".';
+        }
+        $icon = $tab['icon'] ?? self::DEFAULT_PAGE_ICON;
+        if (!is_string($icon) || $icon === '' || mb_strlen($icon) > 8 || preg_match('/[\p{L}\p{N}\s]/u', $icon) === 1) {
+            $problems[] = '"npc_tab" must give "icon" as one emoji.';
+        }
+        if (count($problems) !== $before) {
+            return null;
+        }
+
+        return ['title' => trim($title), 'url' => $url, 'icon' => $icon];
     }
 
     /**
