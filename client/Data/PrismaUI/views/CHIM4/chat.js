@@ -1030,7 +1030,7 @@
         } else if (ids.length === 0) {
             narratorNote.textContent = 'No narrator yet. Create one under Manage narrators.';
         } else {
-            narratorNote.textContent = active ? 'The narrator answers privately; only you hear it.' : '';
+            narratorNote.textContent = '';
         }
         narratorNote.hidden = narratorNote.textContent === '';
         // A switch to or from the narrator brings its tab along; otherwise the tab the player chose stays.
