@@ -90,7 +90,6 @@
         showModels();
         find('[data-nano]').hidden = provider() !== 'nanogpt';
         find('[data-race]').hidden = !router;
-        find('[data-cost]').textContent = local ? 'One short local request.' : 'One short request. Charges may apply.';
         find('[data-entry]').hidden = true;
         if (local) { source = 'local'; updateChecks(); return; }
         key.placeholder = 'Paste your ' + name() + ' key';
