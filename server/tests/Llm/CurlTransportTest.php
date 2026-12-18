@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace Chim\Tests\Llm;
 
 use Chim\Drivers\Llm\DriverSettings;
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
 use Chim\Drivers\Llm\Exception\DriverRequestException;
 use Chim\Drivers\Llm\Exception\DriverTimeoutException;
@@ -185,11 +185,11 @@ final class CurlTransportTest extends TestCase
     }
 
     /**
-     * A Jev decision goes over real HTTP to a loopback decisions endpoint, and a stalled one stops at its limit.
+     * A decision goes over real HTTP to a loopback decisions endpoint, and a stalled one stops at its limit.
      */
-    public function testJevDecisionOverHttp(): void
+    public function testDecisionModelOverHttp(): void
     {
-        $driver = $this->jevDriver('/api/alpha/decisions');
+        $driver = $this->decisionDriver('/api/alpha/decisions');
         $criteria = ['o1' => 'Lydia answers.', 'o2' => 'Faendal answers.'];
         // The built-in server is single-threaded and may still be serving an earlier test's stall.
         $probabilities = $driver->choose('{"player_line":"Faendal?"}', 'Decide who answers.', $criteria, 8.0, 4096);
@@ -197,7 +197,7 @@ final class CurlTransportTest extends TestCase
 
         $startedAt = microtime(true);
         try {
-            $this->jevDriver('/api/alpha/decisions?stall=1')->choose('{}', 'Decide who answers.', $criteria, 0.3, 4096);
+            $this->decisionDriver('/api/alpha/decisions?stall=1')->choose('{}', 'Decide who answers.', $criteria, 0.3, 4096);
             $this->fail('The decision should have timed out.');
         } catch (DriverTimeoutException) {
             $this->assertLessThan(2.0, microtime(true) - $startedAt);
@@ -205,14 +205,14 @@ final class CurlTransportTest extends TestCase
     }
 
     /**
-     * Creates a Jev Decisions driver that talks to the given route of the test server.
+     * Creates a decision model driver that talks to the given route of the test server.
      */
-    private function jevDriver(string $route): JevDecisionsDriver
+    private function decisionDriver(string $route): DecisionModelDriver
     {
-        return new JevDecisionsDriver(new DriverSettings(
+        return new DecisionModelDriver(new DriverSettings(
             driver: 'openrouterjson',
             url: self::$baseUrl . $route,
-            model: 'typesafe/jev-1.13',
+            model: DecisionModelDriver::MODEL,
             apiKey: self::API_KEY,
         ), new CurlTransport());
     }

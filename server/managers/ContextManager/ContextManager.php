@@ -671,7 +671,7 @@ final class ContextManager
         $memories = [];
         $knowledge = [];
         if ($npcId !== null) {
-            // A lore shortlist may need Jev. Use its network wait to read memories once.
+            // A lore shortlist may need the decision model. Use its network wait to read memories once.
             // Surface a recall error here instead of letting the decision driver treat it as a failed choice.
             $memories = null;
             $memoryError = null;

@@ -4,7 +4,7 @@
  * Tests donor labels on the multi-actor Director planning prompt, without a model or a database.
  *
  * The catalogs are the action ids a speaker was already offered. The test does not
- * admit a scene, call JEV, or import donor rows.
+ * admit a scene, call the decision model, or import donor rows.
  */
 declare(strict_types=1);
 

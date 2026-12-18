@@ -24,8 +24,8 @@
  * Connector: the Director model (llm.director_connector_id), the slot that
  * already interprets free-text player instructions, when it names a chat
  * connector; otherwise the default background model
- * (llm.background.default_connector_id). The Decisions connector is a Jev
- * decision router that cannot write a plan, so it is never asked. With
+ * (llm.background.default_connector_id). The Decisions connector is a decision
+ * router that cannot write a plan, so it is never asked. With
  * neither, or on any model failure, the route answers 503 planner_unavailable
  * and logs the cause.
  */

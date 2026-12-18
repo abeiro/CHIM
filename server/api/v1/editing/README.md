@@ -1268,12 +1268,12 @@ the connector with a fixed message; local badges are unchanged, except that a
 local badge whose key is empty, like the OpenRouter badge a new install seeds,
 uses the one matching global key a connector with no badge would use, and
 Connector setup reports its badge source as `global_default`. Cartesia TTS takes
-a global `cartesia` key under the same exact-origin rule. A Jev decision connector takes
+a global `cartesia` key under the same exact-origin rule. A decision connector takes
 an `openrouter` key only when the URL its driver posts to (a legacy OpenRouter
 chat URL maps to `https://openrouter.ai/api/alpha/decisions`) is on
 `https://openrouter.ai`, and the key is bound and resolved for that URL; its
-policy driver is `jev_openrouter`, which `policy` does not list. Other Jev
-decision connectors (another host or port, local), local
+policy driver is `decision_openrouter`, which `policy` does not list. Other decision
+connectors (another host or port, local), local
 TTS services and local Whisper have no provider family: they refuse linked
 badges and keep working with local ones. A global Ploofy key (`ploofy`)
 may serve only an LLM connector whose driver is `openaijson`, and only when
@@ -2294,7 +2294,7 @@ player has played, the game sends `POST /api/v1/quests/vanilla-decide` with
 "session_id", "message_id", "speaker", "options"}`, the quest lines its own
 dialogue menu would offer that NPC (the contract is documented in
 `managers/QuestEngine/VanillaQuestDecisionRequest.php`). The server reads the
-exchange from its own records, asks the Quest Engine's Jev connector once and
+exchange from its own records, asks the Quest Engine's decision connector once and
 stores one decision per played reply in `core_vanilla_quest_decision`. The
 switches are the global settings `quest.vanilla.enabled` (on by default) and
 `quest.vanilla.shadow` (on by default: decisions are only logged); the block

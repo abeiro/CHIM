@@ -1,22 +1,22 @@
 <?php
 
 /**
- * Tests that Jev decision requests, such as the two-step action resolver's, are recorded in the LLM request log on PostgreSQL.
+ * Tests that decision requests, such as the two-step action resolver's, are recorded in the LLM request log on PostgreSQL.
  */
 declare(strict_types=1);
 
 namespace Chim\Tests\Llm;
 
 use Chim\Drivers\Llm\DriverSettings;
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\Exception\ResponseParseException;
 use Chim\Tests\Llm\Support\FakeTransport;
 use Chim\Tests\Workers\Support\WorkerDatabase;
 use PHPUnit\Framework\TestCase;
 
-final class JevDecisionLogTest extends TestCase
+final class DecisionModelLogTest extends TestCase
 {
-    private const API_KEY = 'sk-or-v1-jev-test-key';
+    private const API_KEY = 'sk-or-v1-decision-test-key';
 
     private ?WorkerDatabase $database = null;
 
@@ -51,7 +51,7 @@ final class JevDecisionLogTest extends TestCase
 
         self::assertSame(['take_seat' => 0.75, 'none' => 0.25], $answer);
         $row = $this->database->connection->fetchAssociative('SELECT * FROM core_llm_request_log ORDER BY id DESC LIMIT 1');
-        self::assertSame([JevDecisionsDriver::LOG_PURPOSE, 'completed', $reply], [$row['purpose'], $row['status'], $row['response_content']]);
+        self::assertSame([DecisionModelDriver::LOG_PURPOSE, 'completed', $reply], [$row['purpose'], $row['status'], $row['response_content']]);
         self::assertStringContainsString('take a seat', (string) $row['request_body']);
         self::assertStringNotContainsString(self::API_KEY, json_encode($row), 'the key is never stored');
     }
@@ -81,16 +81,16 @@ final class JevDecisionLogTest extends TestCase
     }
 
     /**
-     * Returns a Jev driver whose transport answers the given chunks.
+     * Returns a decision driver whose transport answers the given chunks.
      *
      * @param list<string> $chunks
      */
-    private function driver(array $chunks): JevDecisionsDriver
+    private function driver(array $chunks): DecisionModelDriver
     {
-        return new JevDecisionsDriver(new DriverSettings(
+        return new DecisionModelDriver(new DriverSettings(
             driver: 'openrouterjson',
             url: 'https://openrouter.ai/api/alpha/decisions',
-            model: 'typesafe/jev-1.13',
+            model: DecisionModelDriver::MODEL,
             apiKey: self::API_KEY,
         ), new FakeTransport($chunks));
     }

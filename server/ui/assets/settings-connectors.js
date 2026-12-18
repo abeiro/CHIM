@@ -11,7 +11,7 @@
  *
  * Background shows the Small, Large and Decisions defaults, each followed by its own collapsed Overrides (Small: player
  * respeech; Large: middle-term memory, biography, dynamic biography, Background Life, quest creation, event summaries;
- * Decisions: its switches, the JEV subroutes and relationship evaluation). The legacy fallback connectors (Default
+ * Decisions: its switches, the decision subroutes and relationship evaluation). The legacy fallback connectors (Default
  * background, Characters & World) have no row anywhere; their stored values are left alone. Nothing is a shared catch-all.
  * Every model route is placed here. A route a server places in another category keeps its row there, and this view
  * shows a mirror whose Choose button stages a draft in the owner's row. The Player voice is only summarised here.
@@ -67,15 +67,15 @@ window.ChimSettingsConnectors = (() => {
         [DYNAMIC]:route('llm','Dynamic biography',[LARGE],'Not selected: no dynamic biography updates',{virtual:true}),
         [BGL]:route('llm','Background Life',[LARGE],'Off (built-in default)'),
         [QUEST_CREATION]:route('llm','Quest creation',[LARGE],'Not selected: Generate Draft is unavailable'),
-        // `jev`: only JEV connectors are listed (settings.js supplies them per route).
-        [DECISIONS]:route('llm','Decision model',[],'Off: quick choices without their own model are off',{jev:true}),
+        // `decision`: only decision connectors are listed (settings.js supplies them per route).
+        [DECISIONS]:route('llm','Decision model',[],'Off: quick choices without their own model are off',{decision:true}),
         [ACTION_FALLBACK]:route('llm','Actions backup',[],'Not selected: no backup for actions'),
-        [SCENE]:route('llm','Scene classification',[DECISIONS],'Not selected: no scene cue',{jev:true}),
-        [TARGET]:route('llm','Voice targeting',[DECISIONS],'Not selected: the nearest NPC you face',{jev:true}),
-        [LORE]:route('llm','Lore topic routing',[DECISIONS],'Not selected: built-in matching only',{jev:true}),
+        [SCENE]:route('llm','Scene classification',[DECISIONS],'Not selected: no scene cue',{decision:true}),
+        [TARGET]:route('llm','Voice targeting',[DECISIONS],'Not selected: the nearest NPC you face',{decision:true}),
+        [LORE]:route('llm','Lore topic routing',[DECISIONS],'Not selected: built-in matching only',{decision:true}),
         [RELATIONSHIP]:route('llm','Relationship updates',[],'Not selected'),
-        [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS],'Off',{jev:true}),
-        [TURN]:route('llm','Who answers',[DECISIONS],'Not selected',{jev:true}),
+        [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS],'Off',{decision:true}),
+        [TURN]:route('llm','Who answers',[DECISIONS],'Not selected',{decision:true}),
         [DIARY]:route('llm','Diaries',[LARGE],'Not selected'),
         [MUSIC]:route('music','Bard music service',[],'Off: no songs'),
         [STT]:route('stt','Speech input',[],'Off (built-in default)'),
@@ -178,7 +178,7 @@ window.ChimSettingsConnectors = (() => {
                 + legacyAnchor('Quest-creation') + take(QUEST_CREATION)
                 + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP)
                 + (memoryRows || '').replace('<div class="provider-head provider-title">','$&' + iconHtml('event-summaries')));
-        // Global JEV-only. Scene classification and Quest Engine use Dialogue actions when empty; the others do not.
+        // Global decision-only. Scene classification and Quest Engine use Dialogue actions when empty; the others do not.
         // The decision model's on/off switch stays in view; the actions backup, testing switch and per-job models are advanced.
         const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take('decisions.enabled') + take(ACTION_FALLBACK)
             + overrides('decision-overrides','Decision model',take('llm.action_fallback_always') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
@@ -223,14 +223,14 @@ window.ChimSettingsConnectors = (() => {
         const lists = {llm:choices?.llm || [], stt:choices?.['stt.connector_id'] || [], tts:choices?.['player.tts_connector_id'] || [], music:choices?.[MUSIC] || [], itt:itt?.items || []};
         // The ITT list comes from its own read; when that failed, saved values are never called missing.
         const known = {llm:Array.isArray(choices?.llm),stt:Array.isArray(choices?.['stt.connector_id']),tts:Array.isArray(choices?.['player.tts_connector_id']),music:Array.isArray(choices?.[MUSIC]),itt:Boolean(itt)};
-        // A JEV route lists only JEV connectors; its saved non-JEV ID reads "Choose a JEV connector" and is kept as is.
-        const jevList = (key) => { const list = ROUTES[key]?.jev ? ctx.jevChoices?.(key) : null; return Array.isArray(list) ? list : null; };
-        const listOf = (key) => jevList(key) || lists[ROUTES[key].type];
-        const isJev = (key) => Boolean(jevList(key));
+        // A decision route lists only decision connectors; its saved non-decision ID reads "Choose a decision connector" and is kept as is.
+        const decisionList = (key) => { const list = ROUTES[key]?.decision ? ctx.decisionChoices?.(key) : null; return Array.isArray(list) ? list : null; };
+        const listOf = (key) => decisionList(key) || lists[ROUTES[key].type];
+        const isDecisionRoute = (key) => Boolean(decisionList(key));
         const record = (key, id) => listOf(key).find((item) => Number(item.id) === Number(id)) || null;
         const missing = (key, id) => known[ROUTES[key].type] && !record(key,id);
         const nameOf = (key, id) => { const item = record(key,id); return item ? connectorName(item,ROUTES[key].type)
-            : missing(key,id) ? (isJev(key) ? 'Choose a decision connector' : 'Missing connector') : 'Saved connector (list unavailable)'; };
+            : missing(key,id) ? (isDecisionRoute(key) ? 'Choose a decision connector' : 'Missing connector') : 'Saved connector (list unavailable)'; };
         // A route's one Global row (rendered once by settings.js, in Connectors or in its owner category).
         const formOf = (key) => [...container.querySelectorAll('form[data-scope="global"][data-key]')].find((form) => form.dataset.key === key && !form.closest('[data-relocated]')) || null;
         const labelOf = (key) => ROUTES[key]?.short || settingLabel(key);
@@ -341,7 +341,7 @@ window.ChimSettingsConnectors = (() => {
                 if (!state) continue;
                 const changed = Boolean(details.querySelector('form.is-dirty, .cx-mirror.is-dirty'));
                 // A save error or a stored invalid value is a problem; "Saving…" and "Saved." are not.
-                const problem = Boolean(details.querySelector('.cx-current.is-bad, .setting-jev-status:not([hidden])'))
+                const problem = Boolean(details.querySelector('.cx-current.is-bad, .setting-decision-status:not([hidden])'))
                     || [...details.querySelectorAll('.setting-status')].some((status) => !['','Saving…','Saved.'].includes(status.textContent.trim()));
                 state.replaceChildren(...[changed && Object.assign(document.createElement('span'),{className:'cx-state-dirty',textContent:'unsaved'}),
                     problem && Object.assign(document.createElement('span'),{className:'cx-state-bad',textContent:'check'})].filter(Boolean));
@@ -353,7 +353,7 @@ window.ChimSettingsConnectors = (() => {
         // Save and Reset change a row's state without an input event; its dirty mark and status tell the values.
         const watched = (item) => {
             const node = item.target.nodeType === Node.TEXT_NODE ? item.target.parentElement : item.target;
-            return node?.tagName === 'FORM' || Boolean(node?.closest?.('[data-status],[data-summary],[data-jev-status]'));
+            return node?.tagName === 'FORM' || Boolean(node?.closest?.('[data-status],[data-summary],[data-decision-status]'));
         };
         const observer = new MutationObserver((records) => { if (records.some(watched)) schedule(); });
         observer.observe(container,{subtree:true,attributes:true,attributeFilter:['class','hidden'],childList:true,characterData:true});
@@ -443,13 +443,13 @@ window.ChimSettingsConnectors = (() => {
             specials.push({kind:'unset',name:'Not set',sub:unsetMeaning(key),current:['unset','default'].includes(mine.state),saved:false});
             specials.filter((item) => !terms.length || matches(item.name + ' ' + item.sub + ' none off inherit empty reset')).forEach((item) => { html += option(item,''); });
             // A value with no record stays visible so it is never silently replaced.
-            if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isJev(key) ? 'Choose a decision connector' : 'Missing connector',cid:mine.id,
-                sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isJev(key) ? 'Not a decision connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
+            if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isDecisionRoute(key) ? 'Choose a decision connector' : 'Missing connector',cid:mine.id,
+                sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isDecisionRoute(key) ? 'Not a decision connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
                 current:true,disabled:true,saved:saved === mine.id},'Current value');
             const records = listOf(key).filter((item) => matches([connectorName(item,spec.type),item.label,item.model,item.driver].filter(Boolean).join(' ')));
             records.forEach((item, index) => {
                 html += option({kind:'record',name:connectorName(item,spec.type),cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter(Boolean).join(' · '),
-                    current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isJev(key) ? 'Decision connectors' : `${TYPES[spec.type].name} connectors`) : '');
+                    current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isDecisionRoute(key) ? 'Decision connectors' : `${TYPES[spec.type].name} connectors`) : '');
             });
             list.innerHTML = html || '<li class="cx-picker-empty" role="presentation">No match. Clear the search.</li>';
             const usable = options.filter((item) => !item.disabled);

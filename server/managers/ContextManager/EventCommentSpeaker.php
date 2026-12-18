@@ -20,7 +20,7 @@
  *    dialogue.event_comments.npc_cooldown_seconds;
  * 6. chance: the one roll for the top-scored NPC missed. The event's chance is
  *    scaled by that NPC's dialogue.event_comments.chance (50 keeps it);
- * 7. jev_none: after the roll hit, the decision model (Jev) judged that nobody
+ * 7. decision_none: after the roll hit, the decision model judged that nobody
  *    would naturally remark on it now.
  *
  * A guaranteed event (EventCommentCatalog, a notable kill) skips the budget, the
@@ -65,7 +65,7 @@ final class EventCommentSpeaker
     public const COOLDOWN = 'cooldown';
     public const DISABLED = 'disabled';
     public const NPC_COOLDOWN = 'npc_cooldown';
-    public const JEV_NONE = 'jev_none';
+    public const DECISION_NONE = 'decision_none';
     public const CHANCE = 'chance';
 
     private readonly Closure $random;
@@ -185,7 +185,7 @@ final class EventCommentSpeaker
         if ($ask !== null) {
             $answer = $ask(array_map($plain, array_slice($scored, 0, self::ASKED_CANDIDATES)));
             if ($answer === false) {
-                return $none(self::JEV_NONE, true);
+                return $none(self::DECISION_NONE, true);
             }
             foreach ($scored as $candidate) {
                 if (is_int($answer) && $candidate['character_id'] === $answer) {

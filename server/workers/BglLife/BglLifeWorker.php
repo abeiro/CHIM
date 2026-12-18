@@ -1550,7 +1550,7 @@ final class BglLifeWorker implements WorkerInterface
                 $sides[$id] = $proposal + ['lines' => $offer['lines']];
             }
             $talk = implode("\n", array_map(static fn (array $line): string => "{$line['speaker']}: {$line['text']}", $result['lines']));
-            $answer = TypedChoice::forJevConnector($connector, record: false)->choose(new ChoiceQuestion(
+            $answer = TypedChoice::forDecisionConnector($connector, record: false)->choose(new ChoiceQuestion(
                 purpose: 'schedule.meetup',
                 instruction: 'Accept only if both clearly agreed in the conversation to meet at this place and time and it fits both timetables. Keep for a joke, doubt, a conflicting duty or uncertainty.',
                 context: ['conversation' => mb_substr($talk, 0, 750),

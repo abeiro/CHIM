@@ -68,7 +68,7 @@ final class ConnectorReadiness
     /**
      * Checks the selected record with the same constructors used by runtime, without opening a request.
      *
-     * $decision is a typed-choice assignment: a chat connector is incomplete, and a Jev connector is
+     * $decision is a typed-choice assignment: a chat connector is incomplete, and a decision connector is
      * checked with the decisions driver rather than a chat wrapper.
      */
     public function inspect(string $type, ?int $id, bool $dialogue = false, bool $decision = false): array
@@ -159,7 +159,7 @@ final class ConnectorReadiness
             // These constructors validate only. Never call open/run/transcribe/describe/listVoices here.
             // A linked badge is checked from global key metadata; no secret is resolved.
             ApiBadge::validating(static fn () => $decision
-                ? LLMWrapper::forJevConnector($entity)
+                ? LLMWrapper::forDecisionConnector($entity)
                 : match ($type) {
                     'llm' => LLMWrapper::fromConnector($entity),
                     'tts' => TTSWrapper::fromConnector($entity),

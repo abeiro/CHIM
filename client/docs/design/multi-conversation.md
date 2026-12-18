@@ -26,7 +26,7 @@ and witnessed history. Other groups keep their channels.
 
 ## Choosing a reply
 
-- **Jev** chooses the next listener or ends the exchange. It chooses timing
+- **The decision model** chooses the next listener or ends the exchange. It chooses timing
   and genre in the same request. **Turn model** overrides the Decisions
   connector for this choice.
 - **System** picks one of Tight, Conversational and Group for the exchange.

@@ -3,12 +3,17 @@
 /**
  * Imitates every service one dialogue turn calls, for DialogueTurnHarness; run with PHP's built-in web server.
  *
- * Paths: /llm (the dialogue model, an OpenAI-style SSE stream), /jev (Jev decisions), /tts (a voice provider),
+ * Paths: /llm (the dialogue model, an OpenAI-style SSE stream), /decision (decision model), /tts (a voice provider),
  * /minime (MiniMe), and everything else as notify-server (/rpc game reads, notifications). What each answers comes
  * from the scenario file named by CHIM_TURN_SCENARIO. Every request is appended to CHIM_TURN_LOG as one JSON line
  * with its path, body and start and end times, in milliseconds since the turn started (CHIM_TURN_EPOCH_FILE).
  */
 declare(strict_types=1);
+
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
+
+// Only the pinned model name is read from the driver.
+require_once __DIR__ . '/../../../drivers/llm/Drivers/DecisionModelDriver.php';
 
 $started = hrtime(true);
 // A turn may close a stream it no longer wants; the call is still logged.
@@ -77,17 +82,17 @@ switch (true) {
         ], JSON_THROW_ON_ERROR) . "\n\ndata: [DONE]\n\n");
         break;
 
-    case str_starts_with($path, '/jev'):
+    case str_starts_with($path, '/decision'):
         // Every question gets the scenario's choice for it, or its first option.
         $request = json_decode($body, true) ?? [];
         $answers = [];
         foreach (($request['questions'] ?? []) as $key => $question) {
             $options = array_keys($question['criteria'] ?? $question['options'] ?? ['o1' => '']);
-            $choice = $scenario['jev'][$key] ?? $options[0];
+            $choice = $scenario['decision'][$key] ?? $options[0];
             $answers[$key] = ['type' => 'choice', 'choice' => $choice, 'confidence' => 1,
                 'probabilities' => array_map(static fn ($option): float => $option === $choice ? 1.0 : 0.0, array_combine($options, $options))];
         }
-        sendJson(200, ['model' => 'typesafe/jev-1.13-20260917', 'answers' => $answers, 'id' => 'gen-dec', 'provider' => 'TypeSafe']);
+        sendJson(200, ['model' => DecisionModelDriver::MODEL . '-20260917', 'answers' => $answers, 'id' => 'gen-dec', 'provider' => 'TypeSafe']);
         break;
 
     case str_starts_with($path, '/tts'):

@@ -10,17 +10,17 @@
  * calls. An openaijson LLM connector may use a Ploofy global key; speech,
  * vision and the other drivers keep their own families. Labels are never
  * read, no provider is guessed from a URL, and a refused key is never
- * retried under another provider. A Jev decision
+ * retried under another provider. A decision
  * connector whose effective decisions endpoint is on OpenRouter's official
  * HTTPS origin may use OpenRouter keys there; drivers without a family (other
- * Jev decision connectors, local TTS services and local Whisper) keep working
+ * decision connectors, local TTS services and local Whisper) keep working
  * with local badges only.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\Entities\System;
 
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Tts\TTSWrapper;
 
@@ -29,10 +29,10 @@ final class ApiKeyPolicy
     public const KINDS = ['llm', 'tts', 'stt', 'itt'];
 
     /** The driver name policy uses for LLM decision connectors off OpenRouter's origin, which never take a global key. */
-    public const DECISION_DRIVER = 'jev';
+    public const DECISION_DRIVER = 'decision';
 
     /** The driver name policy uses for LLM decision connectors whose decisions endpoint is on OpenRouter's official origin. */
-    public const OPENROUTER_DECISION_DRIVER = 'jev_openrouter';
+    public const OPENROUTER_DECISION_DRIVER = 'decision_openrouter';
 
     /** The only providers an OpenRouter decision connector may use; kept out of table() so clients offer no new choice. */
     private const OPENROUTER_DECISION_PROVIDERS = ['openrouter'];
@@ -107,7 +107,7 @@ final class ApiKeyPolicy
      * $row holds the saved driver and url columns, and model for LLM connectors.
      * The endpoint is exactly the URL the runtime driver sends to, so a key is
      * resolved and bound for the actual call, never for a URL a client typed.
-     * A decision connector's endpoint is JevDecisionsDriver's effective URL
+     * A decision connector's endpoint is DecisionModelDriver's effective URL
      * (a legacy OpenRouter chat URL maps to the decisions URL); only when that
      * URL is on OpenRouter's official HTTPS origin may it take an OpenRouter key.
      *
@@ -119,9 +119,9 @@ final class ApiKeyPolicy
         $driver = strtolower(trim((string) ($row['driver'] ?? '')));
         $url = trim((string) ($row['url'] ?? ''));
         if ($kind === 'llm' && LLMWrapper::isDecisionOnly(is_string($row['model'] ?? null) ? $row['model'] : null, parse_url($url) ?: [])) {
-            $effective = JevDecisionsDriver::effectiveEndpoint($url);
+            $effective = DecisionModelDriver::effectiveEndpoint($url);
             $url = $effective ?? $url;
-            $driver = $effective !== null && self::origin($effective) === self::origin(JevDecisionsDriver::DEFAULT_ENDPOINT)
+            $driver = $effective !== null && self::origin($effective) === self::origin(DecisionModelDriver::DEFAULT_ENDPOINT)
                 ? self::OPENROUTER_DECISION_DRIVER
                 : self::DECISION_DRIVER;
         }

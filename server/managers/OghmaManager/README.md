@@ -97,7 +97,7 @@ built-in default applies.
   and to every named topic.
 - **Topic routing connector** (`oghma.routing_connector_id`, global only,
   empty by default) is the only optional provider. Built-in matching runs
-  first. A usable Jev connector is asked only for an eligible line that names
+  first. A usable decision connector is asked only for an eligible line that names
   no topic and is an explicit lore question, and only among a shortlist of
   topics that share a content word with the line. Zero, or a saved chat ID,
   means built-in matching only. The choice is fixed at 2500 ms. See
@@ -193,7 +193,7 @@ that names no English topic. The routed topic takes the place a named topic
 keeps the topics built-in matching already chose.
 
 - **Connector.** An unset `oghma.routing_connector_id` inherits the global
-  Decisions connector. A dedicated Jev assignment overrides it. Zero, a chat
+  Decisions connector. A dedicated decision assignment overrides it. Zero, a chat
   ID, an unavailable connector or disabling Decisions keeps built-in matching.
   During a pending lore request the dialogue context reads memories once.
   If no request starts, it reads them locally as usual.
@@ -882,8 +882,8 @@ verdict (`provenance.judge`).
 **The judge** (`workers/RumorJudge`, the `rumor-judge` worker) reads the
 undecided rumors (pending, or active with a severity and no verdict;
 `core_oghma_update_unjudged_idx`), groups their rows by happening (event key),
-and asks the Decisions model (a Jev connector, `llm.decisions_connector_id`,
-`JevDecisionsDriver::chooseMany`, never a chat model) two closed questions per
+and asks the Decisions model (a decision connector, `llm.decisions_connector_id`,
+`DecisionModelDriver::chooseMany`, never a chat model) two closed questions per
 happening, six happenings per call (well under the 16 KB body): would people
 spread it (`spread` | `none`), and how big is it (`minor` … `legendary`). An
 answer below the 0.5 confidence floor keeps the rule severity. It captures the

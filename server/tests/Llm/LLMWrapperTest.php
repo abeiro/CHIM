@@ -10,7 +10,7 @@ namespace Chim\Tests\Llm;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ApiBadge;
 use Chim\Core\Entities\Base\AbstractApiBadge;
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\DriverSettings;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Drivers\Llm\Exception\FirstTextTimeoutException;
@@ -203,32 +203,32 @@ final class LLMWrapperTest extends TestCase
     }
 
     /**
-     * The Jev path takes only decision connectors with a key, and sends the key only to a decisions endpoint.
+     * The decision path takes only decision connectors with a key, and sends the key only to a decisions endpoint.
      */
-    public function testJevPathTakesOnlyDecisionConnectors(): void
+    public function testDecisionPathTakesOnlyDecisionConnectors(): void
     {
-        $seeded = ['model' => 'typesafe/jev-router', 'apiBadgeId' => self::$badgeId];
-        $this->assertSame(JevDecisionsDriver::DEFAULT_ENDPOINT, LLMWrapper::forJevConnector(new TestLlmConnector($seeded))->getEndpoint());
-        $local = LLMWrapper::forJevConnector(new TestLlmConnector(['url' => 'http://127.0.0.1:8080/api/alpha/decisions'] + $seeded));
+        $seeded = ['model' => DecisionModelDriver::ROUTER_MODEL, 'apiBadgeId' => self::$badgeId];
+        $this->assertSame(DecisionModelDriver::DEFAULT_ENDPOINT, LLMWrapper::forDecisionConnector(new TestLlmConnector($seeded))->getEndpoint());
+        $local = LLMWrapper::forDecisionConnector(new TestLlmConnector(['url' => 'http://127.0.0.1:8080/api/alpha/decisions'] + $seeded));
         $this->assertSame('http://127.0.0.1:8080/api/alpha/decisions', $local->getEndpoint());
 
         foreach ([
             'chat model' => [['model' => 'google/gemini-2.5-flash', 'apiBadgeId' => self::$badgeId], 'not a decision connector'],
-            'no badge' => [['model' => 'typesafe/jev-1.13'], 'needs an API key'],
+            'no badge' => [['model' => DecisionModelDriver::MODEL], 'needs an API key'],
             'cleartext remote' => [['url' => 'http://openrouter.ai/api/alpha/decisions'] + $seeded, 'needs an HTTP or HTTPS decisions endpoint'],
             'other host' => [['url' => 'https://example.com/v1/chat/completions'] + $seeded, 'needs an HTTP or HTTPS decisions endpoint'],
             'credentials' => [['url' => 'https://user:pass@openrouter.ai/api/alpha/decisions'] + $seeded, 'needs an HTTP or HTTPS decisions endpoint'],
         ] as $case => [$values, $message]) {
             try {
-                LLMWrapper::forJevConnector(new TestLlmConnector($values), new FakeTransport([]));
+                LLMWrapper::forDecisionConnector(new TestLlmConnector($values), new FakeTransport([]));
                 $this->fail("{$case} should be rejected.");
             } catch (DriverConfigurationException $exception) {
                 $this->assertStringContainsString($message, $exception->getMessage(), $case);
             }
         }
 
-        // The dialogue guard is unchanged: a Jev connector still cannot generate dialogue.
-        $this->assertTrue(LLMWrapper::isDecisionOnly('typesafe/jev-1.13', []));
+        // The dialogue guard is unchanged: a decision connector still cannot generate dialogue.
+        $this->assertTrue(LLMWrapper::isDecisionOnly(DecisionModelDriver::MODEL, []));
     }
 
     /**

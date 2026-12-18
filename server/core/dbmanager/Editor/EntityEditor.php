@@ -2154,15 +2154,15 @@ final class EntityEditor
     /**
      * Gives global selectors existing connector records without credential copies.
      *
-     * Each decision setting also gets its own list, Jev connectors only, in the same picker
-     * shape. decision_only on the general list uses the same rule, including the seeded jev-router alias.
+     * Each decision setting also gets its own list, decision connectors only, in the same picker
+     * shape. decision_only on the general list uses the same rule, including the seeded decision router alias.
      * Only the service identifier is shared for artwork. Endpoints stay out of the choices.
      */
     public function globalConnectorChoices(): array
     {
         $connection = $this->entityManager->getConnection();
         $llm = [];
-        $jev = [];
+        $decisionChoices = [];
         foreach ($connection->fetchAllAssociative('SELECT id, label, model, driver, url FROM core_llm_connector ORDER BY label, id') as $row) {
             $parts = parse_url(trim((string) ($row['url'] ?? '')));
             $decisionOnly = LLMWrapper::isDecisionOnly(is_string($row['model'] ?? null) ? $row['model'] : null, is_array($parts) ? $parts : []);
@@ -2189,12 +2189,12 @@ final class EntityEditor
             };
             $llm[] = $choice;
             if ($decisionOnly) {
-                $jev[] = $choice;
+                $decisionChoices[] = $choice;
             }
         }
         $choices = ['llm' => $llm];
         foreach (ConfigManager::DECISION_CONNECTOR_KEYS as $key) {
-            $choices[$key] = $jev;
+            $choices[$key] = $decisionChoices;
         }
         $choices['music.connector_id'] = [];
         foreach ($connection->fetchAllAssociative('SELECT id, label, driver, model FROM core_music_connector ORDER BY driver, label, id') as $row) {

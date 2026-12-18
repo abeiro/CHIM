@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\DecisionManager;
 
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Closure;
 use InvalidArgumentException;
 
@@ -22,7 +22,7 @@ final class SpeechTarget
             throw new InvalidArgumentException('Voice targeting request is too large.');
         }
         $input = json_decode($body, true, 8, JSON_THROW_ON_ERROR);
-        if (!is_array($input) || count($input) !== 4 || JevDecisionsDriver::hasDuplicateKey($body)) {
+        if (!is_array($input) || count($input) !== 4 || DecisionModelDriver::hasDuplicateKey($body)) {
             throw new InvalidArgumentException('Invalid voice targeting request.');
         }
         foreach (['playthrough_id', 'session_id'] as $key) {

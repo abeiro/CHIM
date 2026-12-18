@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace Chim\Tests\DecisionManager;
 
 use Chim\Drivers\Llm\DriverSettings;
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
 use Chim\Drivers\Llm\Exception\DriverRequestException;
 use Chim\Drivers\Llm\Exception\DriverTimeoutException;
@@ -430,13 +430,13 @@ final class TypedChoiceTest extends TestCase
     }
 
     /**
-     * The Jev lane sends one bounded Decisions request: pinned model, the context as state, one question
+     * The decision lane sends one bounded Decisions request: pinned model, the context as state, one question
      * keyed "q1" whose criteria use the short keys, the key only as a bearer token, the shared limits.
      */
-    public function testJevLaneSendsOneBoundedDecisionRequest(): void
+    public function testDecisionLaneSendsOneBoundedDecisionRequest(): void
     {
-        $transport = $this->jevReplying(['o1' => 0.1234567, 'o2' => 0.7765433, 'o3' => 0.1], 'o2');
-        $result = $this->throughJev($transport)->choose($this->question(allowNone: false, timeoutMs: 900));
+        $transport = $this->decisionReplying(['o1' => 0.1234567, 'o2' => 0.7765433, 'o3' => 0.1], 'o2');
+        $result = $this->throughDecisionModel($transport)->choose($this->question(allowNone: false, timeoutMs: 900));
 
         $this->assertSame('faendal', $result->chosen);
         $this->assertSame(ChoiceResult::SOURCE_MODEL, $result->source);
@@ -445,51 +445,51 @@ final class TypedChoiceTest extends TestCase
 
         $this->assertCount(1, $transport->requests);
         $sent = $transport->requests[0];
-        $this->assertSame(JevDecisionsDriver::DEFAULT_ENDPOINT, $sent->url);
-        $this->assertSame('Bearer sk-or-v1-jev-secret', $sent->getHeaders()['Authorization']);
+        $this->assertSame(DecisionModelDriver::DEFAULT_ENDPOINT, $sent->url);
+        $this->assertSame('Bearer sk-or-v1-decision-secret', $sent->getHeaders()['Authorization']);
         $this->assertSame(4096, $sent->maxResponseBytes);
         $this->assertEqualsWithDelta(0.9, $sent->totalTimeout, 1e-9);
         $this->assertEqualsWithDelta(0.9, $sent->connectTimeout, 1e-9);
         $body = $transport->lastBody();
         $this->assertSame(['model', 'state', 'questions', 'provider'], array_keys($body));
-        $this->assertSame('typesafe/jev-1.13', $body['model']);
+        $this->assertSame(DecisionModelDriver::MODEL, $body['model']);
         $this->assertSame(['player_line' => 'Who has seen my horse?'], $body['state']);
         $this->assertSame(['q1'], array_keys($body['questions']));
         $this->assertSame(['allow_fallbacks' => false], $body['provider']);
         $this->assertSame('choice', $body['questions']['q1']['type']);
         $this->assertStringStartsWith('Decide which NPC answers.', $body['questions']['q1']['instructions']);
         $this->assertSame(['o1' => 'Lydia answers.', 'o2' => 'Faendal answers.', 'o3' => 'Nobody answers.'], $body['questions']['q1']['criteria']);
-        $this->assertStringNotContainsString('sk-or-v1-jev-secret', $sent->body);
+        $this->assertStringNotContainsString('sk-or-v1-decision-secret', $sent->body);
         $this->assertSame(1, $transport->lastConnection->closeCount);
     }
 
     /**
-     * The Jev lane keeps the shared rules: a top option below the floor or tied falls back, "none" abstains.
+     * The decision lane keeps the shared rules: a top option below the floor or tied falls back, "none" abstains.
      */
-    public function testJevLaneSharesTheFloorTieAndAbstention(): void
+    public function testDecisionLaneSharesTheFloorTieAndAbstention(): void
     {
-        $low = $this->throughJev($this->jevReplying(['o1' => 0.3, 'o2' => 0.4, 'o3' => 0.3], 'o2'))->choose($this->question());
+        $low = $this->throughDecisionModel($this->decisionReplying(['o1' => 0.3, 'o2' => 0.4, 'o3' => 0.3], 'o2'))->choose($this->question());
         $this->assertSame(ChoiceResult::REASON_LOW_CONFIDENCE, $low->reason);
         $this->assertSame('nobody', $low->chosen);
         $this->assertEqualsWithDelta(0.4, $low->probabilityOf('faendal'), 1e-12);
 
-        $tied = $this->throughJev($this->jevReplying(['o1' => 0.5, 'o2' => 0.5, 'o3' => 0.0], 'o1'))->choose($this->question(confidenceFloor: 0.1));
+        $tied = $this->throughDecisionModel($this->decisionReplying(['o1' => 0.5, 'o2' => 0.5, 'o3' => 0.0], 'o1'))->choose($this->question(confidenceFloor: 0.1));
         $this->assertSame(ChoiceResult::REASON_LOW_CONFIDENCE, $tied->reason);
 
-        $transport = $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.1, 'none' => 0.7], 'none');
-        $abstained = $this->throughJev($transport)->choose($this->question(allowNone: true));
+        $transport = $this->decisionReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.1, 'none' => 0.7], 'none');
+        $abstained = $this->throughDecisionModel($transport)->choose($this->question(allowNone: true));
         $this->assertSame(ChoiceQuestion::NONE, $abstained->chosen);
         $this->assertSame(ChoiceResult::SOURCE_MODEL, $abstained->source);
         $this->assertSame('None of the other options is right.', $transport->lastBody()['questions']['q1']['criteria']['none']);
     }
 
     /**
-     * A Jev reply that is malformed, has a duplicate or unknown key or an invalid score uses the fallback.
+     * A decision reply that is malformed, has a duplicate or unknown key or an invalid score uses the fallback.
      */
-    public function testJevRepliesThatAreNotUsableUseTheFallback(): void
+    public function testDecisionRepliesThatAreNotUsableUseTheFallback(): void
     {
         $answer = static fn (array $probabilities, string $choice = 'o2', array $extra = []): string => json_encode([
-            'model' => 'typesafe/jev-1.13-20260917',
+            'model' => DecisionModelDriver::MODEL . '-20260917',
             'answers' => ['q1' => array_replace(['type' => 'choice', 'choice' => $choice, 'probabilities' => $probabilities, 'confidence' => 0.8], $extra)],
         ], JSON_THROW_ON_ERROR);
         $good = ['o1' => 0.1, 'o2' => 0.8, 'o3' => 0.1];
@@ -502,7 +502,7 @@ final class TypedChoiceTest extends TestCase
             'unknown top field' => '{"answers": {}, "extra": 1}',
             'error body' => '{"error": {"message": "Rate limited"}}',
             'other question' => '{"answers": {"responder": {"type": "choice", "choice": "o2", "probabilities": {"o1": 0.1, "o2": 0.8, "o3": 0.1}}}}',
-            'other model' => '{"model": "typesafe/jev-router", "answers": {"q1": {"type": "choice", "choice": "o2", "probabilities": {"o1": 0.1, "o2": 0.8, "o3": 0.1}}}}',
+            'other model' => '{"model": "' . DecisionModelDriver::ROUTER_MODEL . '", "answers": {"q1": {"type": "choice", "choice": "o2", "probabilities": {"o1": 0.1, "o2": 0.8, "o3": 0.1}}}}',
             'unknown answer field' => $answer($good, 'o2', ['legend' => []]),
             'another type' => $answer($good, 'o2', ['type' => 'noul']),
             'unknown choice' => $answer($good, 'o9'),
@@ -517,48 +517,48 @@ final class TypedChoiceTest extends TestCase
             'sum far from 1' => $answer(['o1' => 0.1, 'o2' => 0.5, 'o3' => 0.1]),
             'confidence out of range' => $answer($good, 'o2', ['confidence' => 2]),
         ] as $case => $reply) {
-            $result = $this->throughJev(new FakeTransport(str_split($reply, 16)))->choose($this->question());
+            $result = $this->throughDecisionModel(new FakeTransport(str_split($reply, 16)))->choose($this->question());
             $this->assertSame(ChoiceResult::REASON_INVALID_ANSWER, $result->reason, $case);
             $this->assertSame('nobody', $result->chosen, $case);
         }
     }
 
     /**
-     * Jev failures follow the shared reasons: a provider error, a stall, a cancel and an oversized request or reply.
+     * Decision failures follow the shared reasons: a provider error, a stall, a cancel and an oversized request or reply.
      */
-    public function testJevFailuresUseTheFallback(): void
+    public function testDecisionFailuresUseTheFallback(): void
     {
         $rejected = new FakeTransport(['{"error": {"message": "Rate limited"}}'], 429);
-        $this->assertSame(ChoiceResult::REASON_CALL_FAILED, $this->throughJev($rejected)->choose($this->question())->reason);
+        $this->assertSame(ChoiceResult::REASON_CALL_FAILED, $this->throughDecisionModel($rejected)->choose($this->question())->reason);
 
         $startedAt = microtime(true);
         $stalled = new FakeTransport([], stallAtEnd: true);
-        $this->assertSame(ChoiceResult::REASON_TIMEOUT, $this->throughJev($stalled)->choose($this->question(timeoutMs: 200))->reason);
+        $this->assertSame(ChoiceResult::REASON_TIMEOUT, $this->throughDecisionModel($stalled)->choose($this->question(timeoutMs: 200))->reason);
         $this->assertLessThan(2.0, microtime(true) - $startedAt);
         $this->assertSame(1, $stalled->lastConnection->closeCount);
 
         // Cancelled while the reply is awaited: the connection is released and the reason is "cancelled".
         $cancelling = new FakeTransport([], stallAtEnd: true);
-        $result = $this->throughJev($cancelling)->choose($this->question(cancelWhen: static fn (): bool => $cancelling->lastConnection !== null));
+        $result = $this->throughDecisionModel($cancelling)->choose($this->question(cancelWhen: static fn (): bool => $cancelling->lastConnection !== null));
         $this->assertSame(ChoiceResult::REASON_CANCELLED, $result->reason);
         $this->assertSame(1, $cancelling->lastConnection->closeCount);
 
         $unasked = new FakeTransport(['{}']);
-        $this->assertSame(ChoiceResult::REASON_CANCELLED, $this->throughJev($unasked)->choose($this->question(cancelWhen: static fn (): bool => true))->reason);
+        $this->assertSame(ChoiceResult::REASON_CANCELLED, $this->throughDecisionModel($unasked)->choose($this->question(cancelWhen: static fn (): bool => true))->reason);
         $this->assertSame([], $unasked->requests);
 
         // A state beyond the request bound is never sent.
         $large = new FakeTransport(['{}']);
-        $question = new ChoiceQuestion('speaker', 'Decide.', ['text' => str_repeat('x', JevDecisionsDriver::MAX_REQUEST_BYTES)], self::OPTIONS, 'nobody');
-        $this->assertSame(ChoiceResult::REASON_CALL_FAILED, $this->throughJev($large)->choose($question)->reason);
+        $question = new ChoiceQuestion('speaker', 'Decide.', ['text' => str_repeat('x', DecisionModelDriver::MAX_REQUEST_BYTES)], self::OPTIONS, 'nobody');
+        $this->assertSame(ChoiceResult::REASON_CALL_FAILED, $this->throughDecisionModel($large)->choose($question)->reason);
         $this->assertSame([], $large->requests);
 
         $oversized = new FakeTransport([str_repeat(' ', 4000), str_repeat(' ', 200)], stallAtEnd: true);
-        $this->assertSame(ChoiceResult::REASON_CALL_FAILED, $this->throughJev($oversized)->choose($this->question())->reason);
+        $this->assertSame(ChoiceResult::REASON_CALL_FAILED, $this->throughDecisionModel($oversized)->choose($this->question())->reason);
     }
 
     /**
-     * A service is given one lane: chat or Jev.
+     * A service is given one lane: chat or the decision model.
      */
     public function testServiceTakesOneLane(): void
     {
@@ -586,7 +586,7 @@ final class TypedChoiceTest extends TestCase
         $this->assertCount(2, SpeechTarget::candidatesNamedAtStart(['text' => 'Gorugs, wait.'] + $input));
     }
 
-    /** Exercises the pilot through the actual JEV parser using a controlled provider reply. */
+    /** Exercises the pilot through the actual decision parser using a controlled provider reply. */
     public function testSpeechTargetMapsOnlyOfferedIds(): void
     {
         $line = [
@@ -599,22 +599,22 @@ final class TypedChoiceTest extends TestCase
             ],
         ];
         $parsed = SpeechTarget::parse(json_encode($line, JSON_THROW_ON_ERROR));
-        $provider = $this->jevReplying(['o1' => 0.1, 'o2' => 0.8, 'o3' => 0.0, 'none' => 0.1], 'o2');
-        $this->assertSame('0001348C', SpeechTarget::choose($parsed, $this->throughJev($provider)->choose(...), 2000));
+        $provider = $this->decisionReplying(['o1' => 0.1, 'o2' => 0.8, 'o3' => 0.0, 'none' => 0.1], 'o2');
+        $this->assertSame('0001348C', SpeechTarget::choose($parsed, $this->throughDecisionModel($provider)->choose(...), 2000));
         $this->assertSame(1.5, $provider->requests[0]->totalTimeout);
         $this->assertStringNotContainsString('0001348C', $provider->requests[0]->body);
         $this->assertStringNotContainsString($line['session_id'], $provider->requests[0]->body);
-        $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(
-            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.0, 'none' => 0.8], 'none'),
+        $this->assertNull(SpeechTarget::choose($parsed, $this->throughDecisionModel(
+            $this->decisionReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.0, 'none' => 0.8], 'none'),
         )->choose(...), 500));
-        $this->assertSame(SpeechTarget::AMBIGUOUS, SpeechTarget::choose($parsed, $this->throughJev(
-            $this->jevReplying(['o1' => 0.4, 'o2' => 0.3, 'o3' => 0.0, 'none' => 0.3], 'o1'),
+        $this->assertSame(SpeechTarget::AMBIGUOUS, SpeechTarget::choose($parsed, $this->throughDecisionModel(
+            $this->decisionReplying(['o1' => 0.4, 'o2' => 0.3, 'o3' => 0.0, 'none' => 0.3], 'o1'),
         )->choose(...), 500));
-        $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(
-            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o4' => 0.8], 'o4'),
+        $this->assertNull(SpeechTarget::choose($parsed, $this->throughDecisionModel(
+            $this->decisionReplying(['o1' => 0.1, 'o2' => 0.1, 'o4' => 0.8], 'o4'),
         )->choose(...), 500));
-        $this->assertSame(SpeechTarget::AMBIGUOUS, SpeechTarget::choose($parsed, $this->throughJev(
-            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.8, 'none' => 0.0], 'o3'),
+        $this->assertSame(SpeechTarget::AMBIGUOUS, SpeechTarget::choose($parsed, $this->throughDecisionModel(
+            $this->decisionReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.8, 'none' => 0.0], 'o3'),
         )->choose(...), 500));
         $line['candidates'][1]['id'] = $line['candidates'][0]['id'];
         $this->expectException(InvalidArgumentException::class);
@@ -622,15 +622,15 @@ final class TypedChoiceTest extends TestCase
     }
 
     /**
-     * Returns a service whose Jev lane goes through the real driver over the scripted transport.
+     * Returns a service whose decision lane goes through the real driver over the scripted transport.
      */
-    private function throughJev(FakeTransport $transport): TypedChoice
+    private function throughDecisionModel(FakeTransport $transport): TypedChoice
     {
-        $driver = new JevDecisionsDriver(new DriverSettings(
+        $driver = new DecisionModelDriver(new DriverSettings(
             driver: 'openrouterjson',
             url: 'https://openrouter.ai/api/v1/chat/completions',
-            model: 'typesafe/jev-router',
-            apiKey: 'sk-or-v1-jev-secret',
+            model: DecisionModelDriver::ROUTER_MODEL,
+            apiKey: 'sk-or-v1-decision-secret',
             connectorId: 12,
         ), $transport);
 
@@ -638,14 +638,14 @@ final class TypedChoiceTest extends TestCase
     }
 
     /**
-     * Returns a transport that delivers one valid Jev answer for question "q1".
+     * Returns a transport that delivers one valid decision answer for question "q1".
      *
      * @param array<string, float> $probabilities
      */
-    private function jevReplying(array $probabilities, string $choice): FakeTransport
+    private function decisionReplying(array $probabilities, string $choice): FakeTransport
     {
         $body = json_encode([
-            'model' => 'typesafe/jev-1.13-20260917',
+            'model' => DecisionModelDriver::MODEL . '-20260917',
             'answers' => ['q1' => ['type' => 'choice', 'choice' => $choice, 'probabilities' => $probabilities, 'confidence' => 0.5]],
             'usage' => ['input_tokens' => 120, 'output_tokens' => 4, 'cost' => 0.00001],
             'id' => 'gen-dec-1-abc',

@@ -207,16 +207,12 @@ final class ConfigManagerTest extends TestCase
         $manager->get('speech.target_enabled');
     }
 
-    /** The Rechat JEV choice and end-conversation cooldown are retired settings, not connector or dialogue controls. */
-    public function testRechatJevAndCooldownSettingsAreRetired(): void
+    /** The Rechat decision choice and end-conversation cooldown are retired settings, not connector or dialogue controls. */
+    public function testRechatDecisionAndCooldownSettingsAreRetired(): void
     {
         $manager = new ConfigManager();
         $definitions = array_column($manager->definitions(), 'key');
-        foreach ([
-            'dialogue.rechat.jev_decision',
-            'dialogue.rechat.jev_connector_id',
-            'dialogue.rechat.end_conversation_cooldown',
-        ] as $key) {
+        foreach ([...ConfigManager::OLD_DECISION_SETTING_KEYS, 'dialogue.rechat.end_conversation_cooldown'] as $key) {
             self::assertContains($key, ConfigManager::RETIRED_SETTING_KEYS);
             self::assertNotContains($key, $definitions);
             try {
