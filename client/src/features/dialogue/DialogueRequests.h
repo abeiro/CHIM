@@ -88,8 +88,10 @@ namespace chim {
 
     class DialogueRequests {
     public:
-        // Game thread. A completed goodbye must also end the matching VR listener preference.
-        static void releaseVoiceFocus(RE::FormID argActor);
+        // Game thread. argActor ended the conversation and is already held out of listener selection: its VR listener
+        // preference ends, and it leaves the group conversation with a chat line. True while other members remain, so
+        // the group conversation goes on without it.
+        static bool endConversationWith(RE::FormID argActor);
         // Game thread: observe the current encounter on the qualified player update. With argTrackPostCombat
         // false the owned comment is still validated and retired, but no encounter is tracked or commented on.
         static void pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat = true);

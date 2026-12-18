@@ -228,7 +228,7 @@ final class ActionCatalog
         }
         // Wired by hand outside the registry, but listed so it can be switched off and edited like the others.
         foreach ([[TakeHeldItemAction::actions()[0], 'Take held item', TakeHeldItemAction::class, 'managers/ActionsManager/TakeHeldItemAction.php',
-            'Listed only on the exact direct line the game offered it on, while the player holds an item out.']] as [$row, $familyLabel, $owner, $file, $gate]) {
+            'Listed only on the exact direct line the game offered it on, while the player holds an item out. On a line that also offered action receipts the game reports the outcome, so the saved cooldown and Ask first apply.']] as [$row, $familyLabel, $owner, $file, $gate]) {
             $actions[] = self::entry($row, (string) $row['name'], $familyLabel, $owner, $file) + [
                 'inputs' => [],
                 'inputs_note' => 'Nothing beyond the action name.',
@@ -518,9 +518,10 @@ final class ActionCatalog
                 'Offered in both resolution modes, on a direct typed or spoken player line outside Rechat that the game sent with "' . DialogueActions::CAPABILITY . '": 1 and "' . EndConversationAction::CAPABILITY . '": 1, to the registered NPC that answers it.',
                 'Not offered when MiniMe marks the line as needing no action, or on a Rechat, observation or book turn.',
                 'The ending is dropped if the action changes before the reply is sent.',
-                'The game ends that NPC\'s exchange after the closing spoken line and keeps that actor from being chosen again for a short time. Other NPCs are unchanged. Nothing is saved.',
+                'After the closing spoken line the game ends that NPC\'s part of the conversation: its remaining lines stop, it gets no Rechat turn, it stops facing the player and walks again, and its own AI package resumes, so it may walk away. No walk is ordered. It leaves a group conversation and the others go on; a one-to-one exchange ends. It is not chosen as a listener again for a short time. Nothing is saved.',
+                'A scene, combat or quest package keeps the NPC\'s AI as it is. The receipt then says ended_scene, ended_combat or ended_quest_package instead of conversation_ended.',
             ],
-            'limitation' => 'An older game sends no ' . EndConversationAction::CAPABILITY . ' flag, so this action is never listed. The donor Papyrus package reset is not sent. A cancelled or unspoken closing line does not start the unavailability.',
+            'limitation' => 'An older game sends no ' . EndConversationAction::CAPABILITY . ' flag, so this action is never listed. The donor Papyrus package reset and scene or quest restart are not done: companion orders, Background Life and scripted packages are never cleared. A cancelled or unspoken closing line ends nothing.',
             'tech' => [
                 ['Game flag', EndConversationAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1'],
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . EndConversationAction::RESULT_FIELD . ' = true'],
@@ -670,7 +671,8 @@ final class ActionCatalog
                 'Offered in both resolution modes, on a direct typed or spoken player line outside Rechat that the game sent with "' . DialogueActions::CAPABILITY . '": 1 and "' . ToastAction::CAPABILITY . '": 1, to the registered NPC that answers it.',
                 'The donor seed at HerikaServer 015c076e offers it to ordinary NPCs and followers, not the narrator, with a blank target and cooldown_seconds ' . ToastAction::DONOR_COOLDOWN_SECONDS . '. This server does not check that role. It does apply the in-game hold for this playthrough and character, from the published line, and uses the donor duration. The native peer sends the flag when the actor is standing and awake, and checks that again before the idle.',
                 'Direct Toast is withheld when MiniMe marks the line as needing no action or when a reply handler changes the action. Observation, book and ambient turns offer no Toast.',
-                'An admitted Rechat continuation can offer Toast with its own integer toast and action_receipts flags and the responder’s Rechat action permission. Its action receipt reports what the game observed. Direct and Director Toast keep their original result.',
+                'An admitted Rechat continuation can offer Toast with its own integer toast and action_receipts flags and the responder’s Rechat action permission. Its action receipt reports what the game observed.',
+                'A direct Toast on a line that offered "' . ActionReceipt::CAPABILITY . '": 1 is receipt-marked too, so Ask first can run and a cancelled question gives the hold back. A Director scene Toast is not marked.',
             ],
             'limitation' => 'Older clients omit the Toast flag and receive no offer. The game checks actor eligibility and owns the animation. The server starts the cooldown when it publishes the action.',
             'tech' => [
@@ -1603,7 +1605,6 @@ final class ActionCatalog
         }
         $receipt = match (true) {
             $definition->receipt === null => 'Not marked for an outcome report',
-            $definition->receipt === ActionDefinition::RECEIPT_NEVER => 'Accepted on a marked Rechat message only',
             default => 'Marked for an outcome report' . ($definition->receiptField === null ? '' : " (result.{$definition->receiptField})"),
         };
         $hold = $definition->cooldownFor($name);

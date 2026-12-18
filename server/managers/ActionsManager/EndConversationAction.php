@@ -1,14 +1,18 @@
 <?php
 
 /**
- * End conversation: the answering NPC stops this exchange and stays unavailable for a short time.
+ * End conversation: the answering NPC ends the conversation and stays unavailable for a short time.
  *
  * Donor name EndConversation. The seed at HerikaServer 015c076e describes it as the NPC ending the
  * conversation and becoming unavailable to talk for a short time, with a blank target.
  * Offered in either resolution mode when the original direct line sent end_conversation: 1. Rechat is excluded.
  * The model names no target, item or amount. The published dialogue.action carries
- * result.end_conversation true. The game applies it to the named NPC after that chain's closing
- * line has been spoken. Nothing here is stored, and no second observation is requested.
+ * result.end_conversation true. After that chain's closing line has been spoken, the game stops the NPC's
+ * remaining lines, ends its Rechat turns, its listener hold and head turn, takes it out of a group
+ * conversation (the others go on), closes a one-to-one exchange here and lets its own AI package resume.
+ * The receipt reports applied conversation_ended, or ended_scene, ended_combat or ended_quest_package when
+ * the game left the NPC's AI to that scene, fight or quest. Nothing here is stored, and no follow-up reply
+ * or observation is requested.
  */
 declare(strict_types=1);
 

@@ -28,9 +28,6 @@ final class ActionDefinition
     /** As BINDING_LINE, and a bounty follow-up comment line may carry the same flag. */
     public const BINDING_LINE_OR_FOLLOW_UP = 'line_or_follow_up';
 
-    /** Never marked by covers(). A receipt for it is still accepted when the stored message was marked. */
-    public const RECEIPT_NEVER = 'never';
-
     /** The single result field is exactly true and nothing else is published beside it. */
     public const RECEIPT_FLAG = 'flag';
 
@@ -59,7 +56,7 @@ final class ActionDefinition
      * @param bool $optIn True when the registry leaves the family off and only its own turn gate appends it.
      * @param array<string, 'seat'|'sleep'> $rowRequires Rows listed only with the seat or sleep gate as well.
      * @param string|array{0: class-string, 1: string}|null $receipt Null when no dialogue.action is marked for an
-     *     outcome report. Otherwise RECEIPT_NEVER, RECEIPT_FLAG, RECEIPT_COMPANION_ORDER, or a callable that takes the
+     *     outcome report. Otherwise RECEIPT_FLAG, RECEIPT_COMPANION_ORDER, or a callable that takes the
      *     published fields and returns whether they are one complete marked result.
      * @param string|null $receiptField The result field RECEIPT_FLAG checks.
      * @param array<string, mixed>|null $cooldown {seconds, ledger}, or one such pair per wire name. Shown in the catalog.

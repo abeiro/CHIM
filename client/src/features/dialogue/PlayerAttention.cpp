@@ -39,6 +39,20 @@ namespace chim {
         }
     }
 
+    void PlayerAttention::release(RE::FormID argActorId) {
+        if (argActorId == 0) {
+            return;
+        }
+        {
+            std::lock_guard lock(mutex);
+            if (heldActor == argActorId) {
+                heldActor = 0;
+            }
+        }
+        HeadTracking::release(argActorId);
+        spdlog::debug("player_attention_released actor={:08X} reason=end_conversation", argActorId);
+    }
+
     void PlayerAttention::begin(RE::FormID argActorId, std::uint64_t argEpoch) {
         // 1. Only for the game still loaded. 2. An older held NPC that never spoke stops looking.
         // 3. The new NPC looks at the player and its hold starts; the timer is woken for it.

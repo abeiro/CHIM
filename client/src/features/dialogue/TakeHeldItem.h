@@ -2,12 +2,14 @@
 // VR), a direct line tells the server what it is and may offer take_held_item. The dialogue.action names
 // only the captured reference. The NPC walks to the player if needed (the shared approach slot), plays
 // IdleTake and the reference goes into its inventory. On VR an object still in the player's hand is
-// not pulled out of it: the NPC waits a few seconds for the hand to let go. Nothing is saved. See
-// docs/design/dialogue-actions.md and docs/design/vr.md.
+// not pulled out of it: the NPC waits a few seconds for the hand to let go. A receipt-marked action
+// reports one outcome: applied item_transferred once the item is seen in the NPC's inventory. Nothing is
+// saved. See docs/design/dialogue-actions.md and docs/design/vr.md.
 
 #pragma once
 
 #include "core/LoadEpoch.h"
+#include "features/dialogue/ActionReceipts.h"
 
 #include <nlohmann/json.hpp>
 
@@ -59,8 +61,10 @@ namespace chim {
         // Any thread. The direct line was not queued, so its offer must not accept an action.
         void withdrawOffer(const std::string& argChainId);
 
-        // API worker. A dialogue.action whose result.take_held_item is exactly {item_rid}.
-        void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload);
+        // API worker. A dialogue.action whose result.take_held_item is exactly {item_rid}. argReceipt is set
+        // only when that message asked for an outcome report.
+        void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+            std::optional<ActionReceipt> argReceipt);
 
         // Game thread. The helper finished or stopped. "arrived" means the take animation played.
         void onResult(RE::Actor* argNpc, const std::string& argToken, const std::string& argReason);
@@ -119,6 +123,7 @@ namespace chim {
             RE::FormID baseId = 0;
             std::string itemName;
             std::string token;
+            std::optional<ActionReceipt> receipt;
         };
 
         TakeHeldItem() = default;
@@ -142,7 +147,7 @@ namespace chim {
         // still in the player's hand is parked in releaseWait instead, unless argAfterRelease says the wait is over.
         void take(Pending argPending, bool argAfterRelease = false);
 
-        // Logs the outcome once and shows a notice when the item moved.
+        // Logs the outcome once, shows a notice when the item moved and posts the take's receipt, if it has one.
         static void finish(const Pending& argPending, const char* argReason, bool argApplied);
 
         // Game thread. Queues a clear when argToken still owns an approach offset.
