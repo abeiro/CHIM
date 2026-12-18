@@ -69,6 +69,38 @@ window.ChimSettingsTransfer = (() => {
         }
         return changed;
     };
+    // Each retired comment switch and the chance slider it became (ConfigManager::RETIRED_COMMENT_SWITCHES).
+    const retiredCommentSwitches = {
+        'dialogue.companion_comments.enabled':'dialogue.companion_comments.chance',
+        'dialogue.interjections.enabled':'dialogue.interjections.chance',
+        'quest.npc_comments.enabled':'quest.npc_comments.chance',
+    };
+    // An older file's comment switch saved as off sets its chance to 0. Every switch is then removed without a
+    // warning, also from the file's list of reset keys. An overheard chance in the event rules moves to its own
+    // slider. Returns the chance keys it set.
+    const withRetiredCommentSwitches = (settings, defaults = []) => {
+        const set = [];
+        const overheard = settings['dialogue.event_comments.rules']?.overheard_conversation;
+        if (overheard && typeof overheard === 'object' && Object.hasOwn(overheard, 'chance')) {
+            if (Number.isSafeInteger(overheard.chance) && !Object.hasOwn(settings, 'dialogue.interjections.chance')) {
+                settings['dialogue.interjections.chance'] = overheard.chance;
+                set.push('dialogue.interjections.chance');
+            }
+            delete overheard.chance;
+        }
+        for (const [name, chance] of Object.entries(retiredCommentSwitches)) {
+            if (defaults.includes(name)) defaults.splice(defaults.indexOf(name), 1);
+            if (!Object.hasOwn(settings, name)) continue;
+            const value = settings[name];
+            if (value === false || ((typeof value === 'string' || typeof value === 'number')
+                && ['0','false','no','off'].includes(String(value).trim().toLowerCase()))) {
+                settings[chance] = 0;
+                set.push(chance);
+            }
+            delete settings[name];
+        }
+        return set;
+    };
     const retiredDropped = new WeakMap();
 
     // Checks one setting value against its catalog schema. The server checks it again when it is saved.
@@ -131,6 +163,7 @@ window.ChimSettingsTransfer = (() => {
         const settings = data.settings;
         if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Invalid settings object.');
         withRetiredPromptParts(settings, false, known);
+        withRetiredCommentSwitches(settings);
         const dropped = Object.keys(settings).filter((key) => retiredKeys.has(key));
         for (const key of dropped) delete settings[key];
         retiredDropped.set(data, dropped);
@@ -427,6 +460,9 @@ window.ChimSettingsTransfer = (() => {
         // A list the file only reset to its default takes the converted value instead.
         if (withRetiredPromptParts(settings, scope === 'globals', known) && defaults.includes('context.prompt_excluded_sections')) {
             defaults.splice(defaults.indexOf('context.prompt_excluded_sections'), 1);
+        }
+        for (const key of withRetiredCommentSwitches(settings, defaults)) {
+            if (defaults.includes(key)) defaults.splice(defaults.indexOf(key), 1);
         }
         const values = new Map();
         const skipped = [];

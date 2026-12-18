@@ -468,7 +468,6 @@ window.ChimSettings = (() => {
         'dialogue.rechat.strict_reply':['prompt-rechat','NPC conversations'],
         'conversations.connector_id':['global-connectors','Decisions'],
         'dialogue.rechat.allow_actions':['prompt-rechat','NPC conversations'],
-        'dialogue.companion_comments.enabled':['prompt-rechat','Unprompted speech'],
         'dialogue.companion_comments.chance':['prompt-rechat','Unprompted speech'],
         'dialogue.event_comments.types':['prompt-rechat','Unprompted speech'],
         'dialogue.event_comments.chance':['prompt-rechat','Unprompted speech'],
@@ -476,13 +475,12 @@ window.ChimSettings = (() => {
         'dialogue.event_comments.npc_cooldown_seconds':['prompt-rechat','Unprompted speech'],
         'dialogue.unprompted.min_gap_seconds':['prompt-rechat','Unprompted speech'],
         'dialogue.unprompted.max_per_10_minutes':['prompt-rechat','Unprompted speech'],
-        'dialogue.interjections.enabled':['prompt-rechat','Unprompted speech'],
+        'dialogue.interjections.chance':['prompt-rechat','Unprompted speech'],
         'dialogue.combat_barks.cooldown_seconds':['prompt-rechat','Unprompted speech'],
         'dialogue.bored_event.chance':['prompt-rechat','Unprompted speech'],
         'book.comments_enabled':['prompt-rechat','Books'],
         'book.passages_before_comment':['prompt-rechat','Books'],
         'diary.latest_context.enabled':['ai-memory','NPC diaries'],
-        'quest.npc_comments.enabled':['prompt-rechat','Unprompted speech'],
         'quest.npc_comments.chance':['prompt-rechat','Unprompted speech'],
         'quest.npc_comments.cooldown_minutes':['prompt-rechat','Unprompted speech'],
         'actions.use_soulgaze.authorized':['world','Soulgaze gallery'],
@@ -836,22 +834,20 @@ window.ChimSettings = (() => {
         'dialogue.inline_narration.preserve_in_context':'Keeps stage directions in dialogue history so NPCs can recall them.',
         'dialogue.rechat.strict_reply':'Each follow-up answers the NPC who just spoke.',
         'dialogue.rechat.allow_actions':'NPCs may sleep, toast or play a song during a follow-up when the game allows it.',
-        'dialogue.companion_comments.enabled':'Followers comment after a fight.',
-        'dialogue.companion_comments.chance':'Chance that a follower comments after a fight.',
+        'dialogue.companion_comments.chance':'Chance a follower comments after a fight. 0 is off.',
         'dialogue.event_comments.types':'Game events NPCs may react to when near you. An empty list stops event comments, unless a profile or NPC has its own list.',
-        'dialogue.event_comments.chance':'How readily NPCs react to game events: 0 never, 50 normal, 100 twice as often.',
+        'dialogue.event_comments.chance':'Scales the chance set for each event: 0 never, 50 as set, 100 twice as often.',
         'dialogue.event_comments.rules':'Chance and wait time for each kind of game event comment.',
         'dialogue.event_comments.npc_cooldown_seconds':'How long one NPC waits before commenting on another event, so others get a turn.',
         'dialogue.unprompted.min_gap_seconds':'Shortest time between NPC lines nobody asked for: after-fight, event, overheard and idle comments.',
         'dialogue.unprompted.max_per_10_minutes':'Most lines NPCs say on their own in any 10 minutes. 0 means no cap.',
-        'dialogue.interjections.enabled':'A follower adds a brief remark when two nearby NPCs talk. Its chance and wait are under Per-event chance and wait.',
+        'dialogue.interjections.chance':'Chance a follower remarks when two nearby NPCs talk. 0 is off.',
         'dialogue.combat_barks.cooldown_seconds':'Shortest time, in seconds, between two NPC combat callouts.',
         'dialogue.bored_event.chance':'Chance, each time the game checks on an idle NPC, that it says a bored line. 0 turns idle chatter off.',
         'book.comments_enabled':'A companion comments while reading a book to you.',
         'book.passages_before_comment':'Spoken passages between two reading comments. Takes effect the next time a reading starts.',
         'diary.latest_context.enabled':'Adds the NPC\'s latest diary entry to its replies to you. Makes prompts longer.',
-        'quest.npc_comments.enabled':'NPCs may be picked to comment when your quests change.',
-        'quest.npc_comments.chance':'Chance that the NPC picked to comment on a quest actually speaks.',
+        'quest.npc_comments.chance':'Chance an NPC comments when your quests change. 0 is off.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
         'actions.use_soulgaze.authorized':'NPCs can look at your screen when you ask them to. Needs a vision model; each look is one vision call.',
         'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks a chat mode ticked In rotation at random for each exchange; a profile or NPC can opt out in game with Random LLM.',
@@ -1169,7 +1165,7 @@ window.ChimSettings = (() => {
     };
     // Fixed tag lists use catalog order for drafts, Save All and presets.
     const bioFieldChoices = [['personality','Personality'],['occupation','Occupation'],['speechstyle','Speech Style'],['goals','Goals'],['core','Core'],['appearance','Appearance']];
-    // The tenth selectable event is followed by a separately configured interjection in the rules table.
+    // The tenth selectable event is followed by the overheard remark, whose chance is its own slider, in the rules table.
     const eventCommentChoices = [['mighty_kill','Dragon or far stronger foe felled'],['shout_learned','Shout learned'],['dragon_soul','Dragon soul'],
         ['level_up','Level up'],['bleedout','Bleedout'],['woke_up','Waking up'],['fast_travel_arrival','Fast travel or carriage arrival'],
         ['location_entered','Entering a named place'],['lockpick','Lockpicking'],
@@ -1184,7 +1180,7 @@ window.ChimSettings = (() => {
             const rule = rules && typeof rules === 'object' ? rules[event] : null;
             if (!rule || typeof rule !== 'object') continue;
             const own = {};
-            if (Number.isInteger(rule.chance)) own.chance = rule.chance;
+            if (Number.isInteger(rule.chance) && Object.hasOwn(ruleDefaults(entry)[event],'chance')) own.chance = rule.chance;
             if (Number.isInteger(rule.cooldown_seconds)) own.cooldown_seconds = rule.cooldown_seconds;
             if (Object.keys(own).length) kept[event] = own;
         }
@@ -1413,7 +1409,7 @@ window.ChimSettings = (() => {
         'biography.autofill.enabled':'✨','biography.autofill.min_lines':'🎯','bgl.standard.period_hours':'🌍',
         'bgl.auto_drive.enabled':'⚠️','bgl.auto_drive.min_events':'🔢',
         'bgl.auto_enroll.enabled':'🌍','bgl.auto_enroll.min_events':'🔢','bgl.map_reveal_all':'🗺️','context.skyrim_start_date':'📅','quest.ai_progression.enabled':'🗺️',
-        'quest.player_only_advancement':'🧍','quest.vanilla.enabled':'📜','quest.vanilla.shadow':'👁️','quest.vanilla.scope':'✅','quest.vanilla.confirm':'🙋','quest.vanilla.max_runs_per_hour':'⏱️','npc.silent_voice':'🗣️','npc.silent_voice_scope':'🎬','npc.silent_voice_cold_wait_ms':'⏳','npc.silent_voice_hold_next_choice':'✋','quest.npc_comments.enabled':'💬','quest.npc_comments.chance':'🎲','quest.npc_comments.cooldown_minutes':'⏳','scene.classifier.enabled':'🎭','relationship.evaluation.enabled':'💞',
+        'quest.player_only_advancement':'🧍','quest.vanilla.enabled':'📜','quest.vanilla.shadow':'👁️','quest.vanilla.scope':'✅','quest.vanilla.confirm':'🙋','quest.vanilla.max_runs_per_hour':'⏱️','npc.silent_voice':'🗣️','npc.silent_voice_scope':'🎬','npc.silent_voice_cold_wait_ms':'⏳','npc.silent_voice_hold_next_choice':'✋','quest.npc_comments.chance':'💬','quest.npc_comments.cooldown_minutes':'⏳','scene.classifier.enabled':'🎭','relationship.evaluation.enabled':'💞',
         'relationship.evaluation.connector_id':'🔗','relationships.update_chance':'🎲','relationships.never_clear_data':'🕰️','timeline.rollback_prompt_days':'⏪','timeline.kept_branches':'🗂️','context.hide_ambient_combat':'🕊️',
         'context.include.nearby_items_descriptions_only':'🪨','context.include.inventory_items_descriptions_only':'🎒','context.include.transformation_state':'🐺',
         'context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
@@ -1497,13 +1493,12 @@ window.ChimSettings = (() => {
         'relationships.never_clear_data': 'Keep relationships on reload',
         'timeline.rollback_prompt_days': 'Ask on loads older than (game days)',
         'timeline.kept_branches': 'Saved timelines per playthrough',
-        'dialogue.companion_comments.enabled': 'After-fight comments',
-        'dialogue.companion_comments.chance': 'After-fight comment chance',
+        'dialogue.companion_comments.chance': 'After-fight comments',
         'dialogue.event_comments.types': 'Game events to comment on',
         'dialogue.event_comments.chance': 'How often NPCs react to events',
         'dialogue.event_comments.rules': 'Per-event chance and wait',
         'dialogue.event_comments.npc_cooldown_seconds': 'Per-NPC event comment wait',
-        'dialogue.interjections.enabled': 'Overheard conversation remarks',
+        'dialogue.interjections.chance': 'Overheard conversation remarks',
         'dialogue.unprompted.min_gap_seconds': 'Gap between unprompted lines',
         'dialogue.unprompted.max_per_10_minutes': 'Unprompted line limit',
         'dialogue.combat_barks.cooldown_seconds': 'Combat callout wait',
@@ -1761,8 +1756,7 @@ window.ChimSettings = (() => {
         'npc.silent_voice_scope': 'Lines to voice',
         'npc.silent_voice_cold_wait_ms': 'Unready line wait',
         'npc.silent_voice_hold_next_choice': 'Hold next choice',
-        'quest.npc_comments.enabled': 'Quest comments',
-        'quest.npc_comments.chance': 'Quest comment chance',
+        'quest.npc_comments.chance': 'Quest comments',
         'quest.npc_comments.cooldown_minutes': 'Quest comment wait',
         'interact.enabled': 'Interact power',
         'interact.freetext': 'Describe your own actions',
@@ -1808,7 +1802,7 @@ window.ChimSettings = (() => {
     const unlistedSettings = new Set(['ui.favorite_settings','dialogue.connector.rotate','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','vision.background.interval_seconds']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
     // Settings most players never change; Global shows them after the More settings button of their section.
-    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item']);
+    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item']);
     for (const key of [
         'conversations.group_size',
         'conversations.members',
@@ -2024,7 +2018,8 @@ window.ChimSettings = (() => {
                     + `<table class="setting-rule-table" aria-describedby="${describedBy}" data-rule-table><thead><tr><th scope="col">Event</th>`
                     + '<th scope="col">How often</th><th scope="col">Wait after</th></tr></thead><tbody>'
                     + Object.entries(ruleDefaults(entry)).map(([event,row]) => `<tr><th scope="row" data-event-title>${escape(row.label)}</th>`
-                        + `<td>${cell(event,'chance',rules[event]?.chance,row.chance,row.label + ' chance, blank for ' + row.chance,100)}</td>`
+                        + (row.chance === undefined ? '<td>Own slider</td>'
+                            : `<td>${cell(event,'chance',rules[event]?.chance,row.chance,row.label + ' chance, blank for ' + row.chance,100)}</td>`)
                         + `<td>${cell(event,'cooldown_seconds',rules[event]?.cooldown_seconds,row.cooldown_seconds,row.label + ' cooldown in seconds, blank for ' + row.cooldown_seconds,86400)}</td></tr>`).join('')
                     + '</tbody></table>';
             }
@@ -2774,32 +2769,34 @@ window.ChimSettings = (() => {
                 stage(savedState(),'raw');
             },false,view);
         };
-        // Ten event switches edit the selectable list. Overheard dialogue has its own boolean.
-        // Neither operation rewrites sparse chance or wait overrides.
+        // Ten event switches edit the selectable list. Overheard dialogue has its own chance slider, so its row has
+        // only a wait and follows that slider. Neither operation rewrites sparse chance or wait overrides.
         const wireEvents = form => {
             const types = container.querySelector('[data-key="dialogue.event_comments.types"]');
-            const remarks = container.querySelector('[data-key="dialogue.interjections.enabled"]');
+            const remarks = container.querySelector('[data-key="dialogue.interjections.chance"]');
             const rows = [...form.querySelectorAll('tbody tr')].map(row => {
-                const [chance, wait] = row.querySelectorAll('[data-rule-field]');
-                const event = chance.dataset.ruleEvent;
+                const chance = row.querySelector('[data-rule-field="chance"]');
+                const wait = row.querySelector('[data-rule-field="cooldown_seconds"]');
+                const event = wait.dataset.ruleEvent;
                 const title = row.querySelector('[data-event-title]');
                 const owner = event === 'overheard_conversation' ? remarks : types;
+                const fields = chance ? [chance,wait] : [wait];
+                // A blank chance field inherits the default, which is above 0.
+                const on = () => owner === remarks ? owner.elements.value.value === '' || Number(owner.elements.value.value) > 0
+                    : JSON.parse(owner.elements.value.value).includes(event);
                 const toggle = document.createElement('input');
                 toggle.type = 'checkbox';
                 toggle.setAttribute('aria-label', title.textContent);
                 toggle.setAttribute('role', 'switch');
-                title.prepend(toggle);
+                if (owner === types) title.prepend(toggle);
                 toggle.addEventListener('change', () => {
                     const field = owner.elements.value;
-                    if (owner === remarks) ChimSettingControls.edit(field,toggle.checked);
-                    else {
-                        const items = new Set(JSON.parse(field.value));
-                        if (toggle.checked) items.add(event);
-                        else items.delete(event);
-                        ChimSettingControls.edit(field,JSON.stringify(eventCommentChoices.map(([key]) => key).filter(key => items.has(key))));
-                    }
+                    const items = new Set(JSON.parse(field.value));
+                    if (toggle.checked) items.add(event);
+                    else items.delete(event);
+                    ChimSettingControls.edit(field,JSON.stringify(eventCommentChoices.map(([key]) => key).filter(key => items.has(key))));
                 });
-                const paint = [chance,wait].map(input => ChimSettingControls.enhance(input, {
+                const paint = fields.map(input => ChimSettingControls.enhance(input, {
                     key:input.dataset.ruleField, label:input.getAttribute('aria-label'),
                     unit:input === chance ? 'percent' : 'seconds', fallback:Number(input.placeholder),
                 }));
@@ -2807,23 +2804,24 @@ window.ChimSettings = (() => {
                 reset.type = 'button';
                 reset.className = 'btn-linklike sc-reset';
                 reset.textContent = 'Reset to default';
-                reset.setAttribute('aria-label','Reset chance and wait for ' + title.textContent);
+                reset.setAttribute('aria-label',(chance ? 'Reset chance and wait for ' : 'Reset wait for ') + title.textContent);
                 reset.addEventListener('click', () => {
                     wait.dispatchEvent(new Event('settings-reset'));
-                    chance.value = '';
+                    if (chance) chance.value = '';
                     wait.disabled = false;
                     ChimSettingControls.edit(wait,'');
-                    toggle.focus();
+                    (owner === types ? toggle : wait).focus();
                 });
                 title.append(reset);
                 return () => {
-                    toggle.checked = owner === remarks ? owner.elements.value.checked : JSON.parse(owner.elements.value.value).includes(event);
+                    toggle.checked = on();
                     toggle.disabled = owner.elements.value.disabled || form.elements.value.disabled;
                     row.classList.toggle('sc-off', !toggle.checked);
-                    for (const input of [chance,wait]) input.disabled = !toggle.checked || form.elements.value.disabled;
+                    for (const input of fields) input.disabled = !toggle.checked || form.elements.value.disabled;
                     for (const refresh of paint) refresh();
                     const invalid = row.querySelector('.sc-amount[aria-invalid=true]');
-                    reset.disabled = form.elements.value.disabled || (!chance.value && !wait.value && !invalid && !chance.validity.badInput);
+                    reset.disabled = form.elements.value.disabled
+                        || (!chance?.value && !wait.value && !invalid && !chance?.validity.badInput);
                 };
             });
             form.refreshControls = () => rows.forEach(refresh => refresh());

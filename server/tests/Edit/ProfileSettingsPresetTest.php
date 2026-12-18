@@ -45,7 +45,7 @@ final class ProfileSettingsPresetTest extends TestCase
     public function testSaveNewCapturesExplicitValuesAndInheritance(): void
     {
         $source = $this->profile(1, 'Source', ['note' => 'kept', 'settings' => [
-            ConfigManager::COMPANION_COMMENTS_ENABLED => false,
+            ConfigManager::AUTO_GREETING_ENABLED => false,
             ConfigManager::DIALOGUE_REPLY_WORD_TARGET => 0,
             ConfigManager::DIALOGUE_ROLEPLAY_GUIDANCE => '',
             'UNKNOWN_LEGACY' => 'x',
@@ -59,7 +59,7 @@ final class ProfileSettingsPresetTest extends TestCase
         $document = ProfileSettingsPreset::export((string) $saved['preset']['id'])['document'];
         self::assertSame(ProfileSettingsPreset::FORMAT, $document['format']);
         self::assertSame([
-            ConfigManager::COMPANION_COMMENTS_ENABLED => false,
+            ConfigManager::AUTO_GREETING_ENABLED => false,
             ConfigManager::DIALOGUE_REPLY_WORD_TARGET => 0,
             ConfigManager::DIALOGUE_ROLEPLAY_GUIDANCE => '',
         ], $document['settings']);
@@ -98,12 +98,12 @@ final class ProfileSettingsPresetTest extends TestCase
     public function testApplyReplacesOnlyPresetSettings(): void
     {
         $source = $this->profile(1, 'Source', ['settings' => [
-            ConfigManager::COMPANION_COMMENTS_ENABLED => false,
+            ConfigManager::AUTO_GREETING_ENABLED => false,
             ConfigManager::DIALOGUE_REPLY_WORD_TARGET => 0,
         ]]);
         $preset = ProfileSettingsPreset::saveNew(['name' => 'Quiet', 'profile_id' => 1, 'expected' => $this->expected($source)])['preset'];
         $target = $this->profile(2, 'Target', ['note' => ['nested' => 1], 'settings' => [
-            ConfigManager::COMPANION_COMMENTS_ENABLED => true,
+            ConfigManager::AUTO_GREETING_ENABLED => true,
             'CONTEXT_MAX_EVENTS' => 80,
             'UNKNOWN_LEGACY' => 'x',
         ]]);
@@ -116,7 +116,7 @@ final class ProfileSettingsPresetTest extends TestCase
         self::assertSame([], $result['kept']);
         self::assertSame(['note' => ['nested' => 1], 'settings' => [
             'UNKNOWN_LEGACY' => 'x',
-            ConfigManager::COMPANION_COMMENTS_ENABLED => false,
+            ConfigManager::AUTO_GREETING_ENABLED => false,
             ConfigManager::DIALOGUE_REPLY_WORD_TARGET => 0,
         ]], $this->metadata(2));
         self::assertSame(['Prompt', 7], array_values($this->connection->fetchNumeric('SELECT prompt, llm_primary_id FROM core_profiles WHERE id = 2')));
@@ -210,7 +210,7 @@ final class ProfileSettingsPresetTest extends TestCase
     /** Import stores an exported file under a free "(Imported)" name and refuses files it cannot apply exactly. */
     public function testImportRoundTripAndRefusals(): void
     {
-        $source = $this->profile(1, 'Source', ['settings' => [ConfigManager::COMPANION_COMMENTS_ENABLED => false]]);
+        $source = $this->profile(1, 'Source', ['settings' => [ConfigManager::AUTO_GREETING_ENABLED => false]]);
         $preset = ProfileSettingsPreset::saveNew(['name' => 'Follower Tune', 'profile_id' => 1, 'expected' => $this->expected($source)])['preset'];
         $export = ProfileSettingsPreset::export((string) $preset['id']);
         self::assertSame('follower_tune_profile_preset.json', $export['filename']);
@@ -234,7 +234,7 @@ final class ProfileSettingsPresetTest extends TestCase
         }
         $this->assertInvalid(fn () => ProfileSettingsPreset::import(['document' => ['settings' => ['memory.recall.limit' => 3]] + $document]));
         $this->assertInvalid(fn () => ProfileSettingsPreset::import(['document' => ['settings' => ['companion.typo' => 3]] + $document]));
-        $this->assertInvalid(fn () => ProfileSettingsPreset::import(['document' => ['inherit' => [...$document['inherit'], ConfigManager::COMPANION_COMMENTS_ENABLED]] + $document]));
+        $this->assertInvalid(fn () => ProfileSettingsPreset::import(['document' => ['inherit' => [...$document['inherit'], ConfigManager::AUTO_GREETING_ENABLED]] + $document]));
         $this->assertInvalid(fn () => ProfileSettingsPreset::import(['document' => ['settings' => [ConfigManager::DIALOGUE_REPLY_WORD_TARGET => 500]] + $document]));
         $this->assertInvalid(fn () => ProfileSettingsPreset::import(['document' => ['extra' => true] + $document]));
         $this->assertInvalid(fn () => ProfileSettingsPreset::import(['document' => ['name' => str_repeat('x', 300000)] + $document]));
@@ -253,10 +253,10 @@ final class ProfileSettingsPresetTest extends TestCase
         [$oldSwitch, $oldConnector] = ConfigManager::OLD_DECISION_SETTING_KEYS;
         $mixed = ProfileSettingsPreset::normalizeSnapshot([
             'settings' => ['dialogue.lines.first_min_characters' => 10, 'minime.action_trigger' => false, 'decisions.timeout_ms' => 4000, $words => 40],
-            'inherit' => ['dialogue.lines.later_min_characters', 'minime.action_trigger', 'decisions.timeout_ms', ConfigManager::COMPANION_COMMENTS_ENABLED],
+            'inherit' => ['dialogue.lines.later_min_characters', 'minime.action_trigger', 'decisions.timeout_ms', ConfigManager::AUTO_GREETING_ENABLED],
         ], $manager);
         self::assertSame([$words => 40], $mixed['settings']);
-        self::assertSame([ConfigManager::COMPANION_COMMENTS_ENABLED], $mixed['inherit']);
+        self::assertSame([ConfigManager::AUTO_GREETING_ENABLED], $mixed['inherit']);
         self::assertSame(['settings' => [], 'inherit' => []], ProfileSettingsPreset::normalizeSnapshot([
             'settings' => [
                 'dialogue.lines.max_characters' => 90,
@@ -338,7 +338,7 @@ final class ProfileSettingsPresetTest extends TestCase
             'name' => 'Mixed lines', 'name_key' => 'mixed lines', 'revision' => 1,
             'snapshot' => json_encode([
                 'settings' => ['dialogue.lines.first_min_characters' => 4, $words => 40],
-                'inherit' => ['dialogue.lines.later_min_characters', ConfigManager::COMPANION_COMMENTS_ENABLED],
+                'inherit' => ['dialogue.lines.later_min_characters', ConfigManager::AUTO_GREETING_ENABLED],
             ]),
             'created_at' => $now, 'updated_at' => $now,
         ]);

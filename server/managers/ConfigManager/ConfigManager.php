@@ -186,7 +186,7 @@ final class ConfigManager
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
     // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
     public const TIMELINE_KEPT_BRANCHES = 'timeline.kept_branches';
-    public const COMPANION_COMMENTS_ENABLED = 'dialogue.companion_comments.enabled';
+    // Percent chance of a follower's after-fight comment; 0 turns them off.
     public const COMPANION_COMMENTS_CHANCE = 'dialogue.companion_comments.chance';
     // Game events a nearby NPC may comment on, read for the speaking NPC; [] (the default) comments on none.
     public const EVENT_COMMENTS_TYPES = 'dialogue.event_comments.types';
@@ -207,8 +207,8 @@ final class ConfigManager
     public const UNPROMPTED_MIN_GAP_SECONDS = 'dialogue.unprompted.min_gap_seconds';
     // Most unprompted lines admitted in any 10 minutes of one playthrough; 0 sets no cap.
     public const UNPROMPTED_MAX_PER_10_MINUTES = 'dialogue.unprompted.max_per_10_minutes';
-    // A follower may add one remark to two NPCs' conversation it overheard.
-    public const INTERJECTIONS_ENABLED = 'dialogue.interjections.enabled';
+    // Percent chance a follower adds one remark to two NPCs' conversation it overheard; 0 turns remarks off.
+    public const INTERJECTIONS_CHANCE = 'dialogue.interjections.chance';
     // Seconds between admitted combat barks of one playthrough, read for the speaking NPC.
     public const COMBAT_BARK_COOLDOWN_SECONDS = 'dialogue.combat_barks.cooldown_seconds';
     // Percent chance an idle check lets an NPC's bored line go ahead (BoredEventGate); 0, the default, never does and calls no provider.
@@ -609,6 +609,38 @@ final class ConfigManager
         return $settings;
     }
 
+    /** The on/off switches of occasional NPC comments that became their chance sliders, and the chance each became. */
+    public const RETIRED_COMMENT_SWITCHES = [
+        'dialogue.companion_comments.enabled' => self::COMPANION_COMMENTS_CHANCE,
+        'dialogue.interjections.enabled' => self::INTERJECTIONS_CHANCE,
+        'quest.npc_comments.enabled' => self::QUEST_NPC_COMMENTS_CHANCE,
+    ];
+
+    /**
+     * Turns retired comment switches in an older preset or export into their chance sliders, and drops the switches.
+     *
+     * A switch saved as off (false, 0 or an off word) sets its chance to 0. Any other value adds nothing: the file's
+     * own chance, or the inherited one, applies.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    public static function withRetiredCommentSwitches(array $settings): array
+    {
+        foreach (self::RETIRED_COMMENT_SWITCHES as $switch => $chance) {
+            if (!array_key_exists($switch, $settings)) {
+                continue;
+            }
+            $value = $settings[$switch];
+            if ($value === false || ((is_string($value) || is_int($value)) && in_array(strtolower(trim((string) $value)), self::FALSE_WORDS, true))) {
+                $settings[$chance] = 0;
+            }
+            unset($settings[$switch]);
+        }
+
+        return $settings;
+    }
+
     /** The conversations.next_speaker value, also kept as a dialogue root's turn policy, that lets the decision model pick who answers. */
     public const DECISION_TURN_POLICY = 'decision';
     /** Legacy alias: the old decision value, still held by older dialogue roots and settings exports. */
@@ -667,6 +699,10 @@ final class ConfigManager
         'dialogue.rechat.follow_up_chance',
         ...self::OLD_DECISION_SETTING_KEYS,
         'dialogue.rechat.end_conversation_cooldown',
+        // Each became its chance slider, 0 being off (Version20270220090000); withRetiredCommentSwitches() maps an older file.
+        'dialogue.companion_comments.enabled',
+        'dialogue.interjections.enabled',
+        'quest.npc_comments.enabled',
         // Removed audiobook filter for book passages; passages use the reader's own voice filter.
         'book.reading_voice',
         // Fixed recall tuning. Stored rows and preset entries under these exact names stay and are ignored.
@@ -832,8 +868,7 @@ final class ConfigManager
     public const QUEST_VANILLA_SCOPE = 'quest.vanilla.scope';
     public const QUEST_VANILLA_CONFIRM = 'quest.vanilla.confirm';
     public const QUEST_VANILLA_MAX_RUNS_PER_HOUR = 'quest.vanilla.max_runs_per_hour';
-    // Off by default; on, this NPC may be chosen to comment on a quest, at this percent chance. A miss only leaves the narrator's own, separately gated comment.
-    public const QUEST_NPC_COMMENTS_ENABLED = 'quest.npc_comments.enabled';
+    // Percent chance that this NPC, chosen to comment on a quest, speaks; 0 never chooses it. A miss only leaves the narrator's own, separately gated comment.
     public const QUEST_NPC_COMMENTS_CHANCE = 'quest.npc_comments.chance';
     public const QUEST_NPC_COMMENTS_COOLDOWN_MINUTES = 'quest.npc_comments.cooldown_minutes';
     // Named places: whether the scene says which place the player is at or near, and how far "near" and "around" reach.
@@ -934,7 +969,7 @@ final class ConfigManager
     private const DEFAULT_FAVORITE_SETTINGS = 'llm.conversation_mode,dialogue.reply_language,player.tts,player.voice_id,'
         . 'player.respeech,player.menu_voice,player.auto_chat,dialogue.inline_narration.mode,conversations.enabled,'
         . 'conversations.max_turns,conversations.background,dialogue.unprompted.max_per_10_minutes,'
-        . 'dialogue.companion_comments.enabled,dialogue.bored_event.chance,tts.filler_voices,speech.open_mic.enabled,'
+        . 'dialogue.companion_comments.chance,dialogue.bored_event.chance,tts.filler_voices,speech.open_mic.enabled,'
         . 'speech.open_mic.npc_voice_policy,speech.open_mic.pause_in_combat,vision.background.enabled';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
@@ -1395,14 +1430,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 100], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'How many unanswered timelines each playthrough stores. When a new one is made, the oldest unanswered ones beyond this number are deleted. Timelines you chose to keep are never deleted automatically.',
         ],
-        self::COMPANION_COMMENTS_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Allow this follower to comment after a fight.',
-        ],
         self::COMPANION_COMMENTS_CHANCE => [
             'unit' => 'percent', 'control' => 'chance',
-            'type' => 'int', 'range' => [0, 100], 'default' => 50, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Percent chance for one follower comment after a fight.',
+            'type' => 'int', 'range' => [0, 100], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Percent chance that this follower comments after a fight. 0 turns after-fight comments off.',
         ],
         // Read for the NPC the game chose to speak; [] at a level clears what it would inherit, an absent value inherits.
         self::EVENT_COMMENTS_TYPES => [
@@ -1438,10 +1469,11 @@ final class ConfigManager
             'type' => 'int', 'range' => [0, 60], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Most unprompted NPC lines in any 10 minutes of real time. 0 sets no cap.',
         ],
-        self::INTERJECTIONS_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Let this follower add one brief remark when it overhears two other NPCs talking nearby. '
-                . 'Its chance and cooldown are the overheard-conversation row of the game event comment rules.',
+        self::INTERJECTIONS_CHANCE => [
+            'unit' => 'percent', 'control' => 'chance',
+            'type' => 'int', 'range' => [0, 100], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Percent chance that this follower adds one brief remark when it overhears two other NPCs talking nearby. '
+                . '0 turns overheard remarks off. The wait between them is the overheard-conversation row of the game event comment rules.',
         ],
         self::COMBAT_BARK_COOLDOWN_SECONDS => [
             'unit' => 'seconds',
@@ -2291,14 +2323,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [0, 60], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Most game lines live decisions may run per real hour in a playthrough. 0 runs none.',
         ],
-        self::QUEST_NPC_COMMENTS_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Let this NPC be chosen to comment on a quest when the game offers it.',
-        ],
         self::QUEST_NPC_COMMENTS_CHANCE => [
             'unit' => 'percent', 'control' => 'chance',
             'type' => 'int', 'range' => [0, 100], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Percent chance that the NPC chosen to comment on a quest speaks.',
+            'description' => 'Percent chance that the NPC chosen to comment on a quest speaks. 0 never picks this NPC.',
         ],
         self::QUEST_NPC_COMMENTS_COOLDOWN_MINUTES => [
             'unit' => 'minutes',
@@ -4751,13 +4779,18 @@ final class ConfigManager
         ];
         $defaults = [];
         foreach (EventCommentCatalog::EVENTS as $event => $row) {
-            $defaults[$event] = ['label' => $row['label'], 'chance' => $row['chance'], 'cooldown_seconds' => $row['cooldown']];
+            // An overheard remark's chance is dialogue.interjections.chance; its row keeps only the wait.
+            $defaults[$event] = $event === EventCommentCatalog::OVERHEARD
+                ? ['label' => $row['label'], 'cooldown_seconds' => $row['cooldown']]
+                : ['label' => $row['label'], 'chance' => $row['chance'], 'cooldown_seconds' => $row['cooldown']];
         }
+        $properties = array_fill_keys(EventCommentCatalog::ids(), $rule);
+        unset($properties[EventCommentCatalog::OVERHEARD]['properties']['chance']);
 
         return [
             'type' => 'object',
             'additionalProperties' => false,
-            'properties' => array_fill_keys(EventCommentCatalog::ids(), $rule),
+            'properties' => $properties,
             // Read by the settings page to show each event's built-in values next to its override.
             'x-event-defaults' => $defaults,
         ];
@@ -4786,6 +4819,10 @@ final class ConfigManager
             }
             if (!is_array($rule) || ($rule !== [] && array_is_list($rule)) || array_diff(array_keys($rule), ['chance', 'cooldown_seconds']) !== []) {
                 throw new InvalidArgumentException("Configuration '{$key}': '{$event}' takes only chance and cooldown_seconds.");
+            }
+            // Version20270220090000 moved an overheard chance to dialogue.interjections.chance; an older file's copy is dropped.
+            if ($event === EventCommentCatalog::OVERHEARD) {
+                unset($rule['chance']);
             }
             if (array_key_exists('chance', $rule) && (!is_int($rule['chance']) || $rule['chance'] < 0 || $rule['chance'] > 100)) {
                 throw new InvalidArgumentException("Configuration '{$key}': the chance of '{$event}' must be an integer from 0 to 100.");

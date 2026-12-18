@@ -1847,7 +1847,7 @@ function acceptCompanionComment(array $wire): void
         $reason = match (true) {
             !$resolved || $now >= $expires || $npc === null => 'stale',
             $model['source'] === NpcVoice::SOURCE_FALLBACK || $model['connector_id'] === null => 'no_model',
-            !$config->getForCharacter(ConfigManager::COMPANION_COMMENTS_ENABLED, $npcId) => 'disabled',
+            $config->getForCharacter(ConfigManager::COMPANION_COMMENTS_CHANCE, $npcId) <= 0 => 'disabled',
             !unpromptedSpeechAllowed($config, $input['playthrough_id'], $now) => 'gap_or_budget',
             unpromptedFloorTaken($input['playthrough_id'], $input['session_id'], $now) => 'busy',
             random_int(1, 100) > $config->getForCharacter(ConfigManager::COMPANION_COMMENTS_CHANCE, $npcId) => 'chance',

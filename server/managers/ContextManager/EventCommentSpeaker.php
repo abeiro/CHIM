@@ -14,19 +14,20 @@
  * 3. cooldown: this event was commented on within its own cooldown
  *    (dialogue.event_comments.rules over EventCommentCatalog);
  * 4. disabled: no offered NPC has the event on. dialogue.event_comments.types
- *    lists the events of each NPC; an overheard conversation needs
- *    dialogue.interjections.enabled instead. A party event takes followers only;
+ *    lists the events of each NPC; an overheard conversation needs a
+ *    dialogue.interjections.chance above 0 instead. A party event takes followers only;
  * 5. npc_cooldown: every NPC left spoke an event comment within
  *    dialogue.event_comments.npc_cooldown_seconds;
  * 6. chance: the one roll for the top-scored NPC missed. The event's chance is
- *    scaled by that NPC's dialogue.event_comments.chance (50 keeps it);
+ *    scaled by that NPC's dialogue.event_comments.chance (50 keeps it); an
+ *    overheard conversation rolls that NPC's dialogue.interjections.chance as is;
  * 7. decision_none: after the roll hit, the decision model judged that nobody
  *    would naturally remark on it now.
  *
  * A guaranteed event (EventCommentCatalog, a notable kill) skips the budget, the
  * NPC cooldown, the chance roll and the decision model; a rule chance of 0 turns
  * it off (chance). In step 4 a notable kill also takes a follower whose
- * dialogue.companion_comments.enabled is on, as it replaces that fight's
+ * dialogue.companion_comments.chance is above 0, as it replaces that fight's
  * post-combat comment.
  *
  * The NPCs left are scored: a follower +3, the NPC who said the last
@@ -134,11 +135,11 @@ final class EventCommentSpeaker
                 return false;
             }
             if ($event === EventCommentCatalog::OVERHEARD) {
-                return ($this->npcSetting)(ConfigManager::INTERJECTIONS_ENABLED, $candidate['character_id']) === true;
+                return self::percent(($this->npcSetting)(ConfigManager::INTERJECTIONS_CHANCE, $candidate['character_id'])) > 0;
             }
-            // The game gives a notable kill's remark in place of the post-combat comment, so that switch allows it too.
+            // The game gives a notable kill's remark in place of the post-combat comment, so that chance allows it too.
             if ($event === EventCommentCatalog::MIGHTY_KILL
-                && ($this->npcSetting)(ConfigManager::COMPANION_COMMENTS_ENABLED, $candidate['character_id']) === true) {
+                && self::percent(($this->npcSetting)(ConfigManager::COMPANION_COMMENTS_CHANCE, $candidate['character_id'])) > 0) {
                 return true;
             }
             // A stored list may still hold an old name such as word_learned.
@@ -175,9 +176,14 @@ final class EventCommentSpeaker
             return $rule['chance'] <= 0 ? $none(self::CHANCE) : ['reason' => self::CHOSEN, 'candidate' => $plain($scored[0]), 'asked' => false];
         }
         // The one chance roll comes first, for the top-scored NPC, scaled by its readiness; most events end here.
+        // An overheard remark has its own plain percent instead.
         $top = $scored[0];
-        $scale = ($this->npcSetting)(ConfigManager::EVENT_COMMENTS_CHANCE, $top['character_id']);
-        $chance = min(100, intdiv($rule['chance'] * (is_int($scale) ? max(0, min(100, $scale)) : 50), 50));
+        if ($event === EventCommentCatalog::OVERHEARD) {
+            $chance = self::percent(($this->npcSetting)(ConfigManager::INTERJECTIONS_CHANCE, $top['character_id']));
+        } else {
+            $scale = ($this->npcSetting)(ConfigManager::EVENT_COMMENTS_CHANCE, $top['character_id']);
+            $chance = min(100, intdiv($rule['chance'] * (is_int($scale) ? max(0, min(100, $scale)) : 50), 50));
+        }
         if ($chance <= 0 || ($this->random)(1, 100) > $chance) {
             return $none(self::CHANCE);
         }
@@ -233,6 +239,12 @@ final class EventCommentSpeaker
         }
 
         return $parsed;
+    }
+
+    /** A stored percent setting as 0 to 100; anything else counts as 0. */
+    private static function percent(mixed $value): int
+    {
+        return is_int($value) ? max(0, min(100, $value)) : 0;
     }
 
     /** The plain score of one candidate; see the class comment. */
