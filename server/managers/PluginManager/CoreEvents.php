@@ -46,6 +46,27 @@ final class CoreEvents
     private const MAX_MEMORIES = 50;
     private const MAX_GAME_MEMORIES = 5;
 
+    // The plugin whose core() write is running now (writtenBy()); npc.saved is not sent back to it.
+    private static ?string $writer = null;
+
+    /**
+     * Runs a core write a plugin asked for, so the npc.saved it causes skips that plugin and cannot loop.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function writtenBy(string $pluginId, callable $work): mixed
+    {
+        $previous = self::$writer;
+        self::$writer = $pluginId;
+        try {
+            return $work();
+        } finally {
+            self::$writer = $previous;
+        }
+    }
+
     /**
      * Tells whether a plugin declared the hook or listed the game event, so callers can skip reading what they would send.
      */
@@ -267,7 +288,11 @@ final class CoreEvents
         }
         sort($fields);
         try {
-            PluginHost::shared()->defer(Hooks::NPC_SAVED, new NpcSavedEvent($after['character_id'], (string) ($after['canonical_name'] ?? ''), $fields));
+            PluginHost::shared()->defer(
+                Hooks::NPC_SAVED,
+                new NpcSavedEvent($after['character_id'], (string) ($after['canonical_name'] ?? ''), $fields),
+                exceptId: self::$writer
+            );
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'Plugins', 'Could not publish ' . Hooks::NPC_SAVED . ': ' . $exception->getMessage());
         }

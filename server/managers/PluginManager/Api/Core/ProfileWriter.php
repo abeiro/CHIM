@@ -18,6 +18,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\CoreEvents;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -102,7 +103,7 @@ final class ProfileWriter
                     return self::LOCKED;
                 }
                 $before = NpcProfileRevisionDAO::witness($connection, $characterId);
-                $editor->update('npc', [(string) $characterId], $values);
+                CoreEvents::writtenBy($this->pluginId, static fn (): array => $editor->update('npc', [(string) $characterId], $values));
                 $after = $editor->listNpcProfileRevisions($characterId);
                 if ($after['revision'] === $before) {
                     return self::UNCHANGED;

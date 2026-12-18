@@ -4,8 +4,8 @@
  * Sent with npc.saved (deferred): an NPC's record was saved and some of the fields the save was given changed.
  *
  * The NPC editor's Save, the edit API (PATCH /api/v1/edit/npc/{id}, which the assistant uses), MCP edits and a
- * plugin's profiles()->update() save this way. Imports, biography generation, restoring a profile version and the
- * game's own registration do not. fields lists the changed record fields by the names the NPC editor and the edit
+ * plugin's profiles()->update() save this way; that plugin does not get its own save back. Imports, biography
+ * generation, restoring a profile version and the game's own registration do not. fields lists the changed record fields by the names the NPC editor and the edit
  * API use (canonical_name, npc_static_bio, appearance, speechstyle, plugins_data, ...), so a handler can merge its own
  * data only when a field it cares about moved.
  *

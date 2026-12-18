@@ -822,6 +822,20 @@ final class PluginDataDAO
     }
 
     /**
+     * Takes the session advisory lock of a text key only when it is free; true when taken. A database without
+     * such locks (SQLite in tests) always gives it.
+     */
+    public static function tryAdvisoryLock(string $key): bool
+    {
+        $connection = self::connection();
+        if (!($connection->getDatabasePlatform() instanceof PostgreSQLPlatform)) {
+            return true;
+        }
+
+        return (bool) $connection->fetchOne('SELECT pg_try_advisory_lock(hashtext(?))', [$key]);
+    }
+
+    /**
      * Frees the session advisory lock holdAdvisoryLock() took.
      */
     public static function releaseAdvisoryLock(string $key): void

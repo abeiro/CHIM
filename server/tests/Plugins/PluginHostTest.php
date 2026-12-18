@@ -12,6 +12,7 @@ use Chim\Managers\PluginManager\Api\ActionProvider;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\ReplyTextPayload;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\PluginFailures;
@@ -127,6 +128,47 @@ final class PluginHostTest extends TestCase
         self::assertSame('alpha', $this->failures[0][0] ?? null);
         self::assertStringContainsString('budget and was stopped', $this->failures[0][1]);
         self::assertSame(0, PluginSchemas::takeTimeouts('alpha'));
+    }
+
+    /** A slow statement that was stopped in a hook the game waits on counts once, not again for the time. */
+    public function testASlowStoppedStatementCountsOnce(): void
+    {
+        $this->host(['alpha']);
+        $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter(), syncBudgetMs: 1);
+        $host->addHandler('alpha', Hooks::TTS_TEXT, static function (TextPayload $payload): TextPayload {
+            PluginSchemas::noteTimeout('alpha');
+            usleep(5000);
+
+            return $payload;
+        }, 1);
+
+        $host->filter(Hooks::TTS_TEXT, new TextPayload('Hi'));
+
+        self::assertCount(1, $this->failures);
+        self::assertStringContainsString('budget and was stopped', $this->failures[0][1]);
+    }
+
+    /** A dialogue hook on a background turn runs like worker code: the worker's SQL timeout, and slow is not a failure. */
+    public function testABackgroundTurnIsNotHeldToTheSyncBudget(): void
+    {
+        $reader = new ManifestReader();
+        PluginRegistry::build([$reader->read(self::FIXTURES . '/turn-probe')], [], self::FIXTURES)->writeTo($this->registryFile);
+        $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter(), syncBudgetMs: 1);
+        $timeout = null;
+        $insideHook = null;
+        $host->addHandler('turn-probe', Hooks::DIALOGUE_REPLY_TEXT, static function (ReplyTextPayload $payload) use (&$timeout, &$insideHook): ReplyTextPayload {
+            $timeout = PluginSchemas::timeoutMs();
+            $insideHook = PluginHost::inSynchronousHook();
+            usleep(5000);
+
+            return $payload;
+        }, 1);
+
+        $host->filter(Hooks::DIALOGUE_REPLY_TEXT, new ReplyTextPayload('npc:7', 'playthrough-1', 7, 'Quiet.', 0, TurnKind::BGL_CONVERSATION));
+
+        self::assertSame(PluginSchemas::BACKGROUND_TIMEOUT_MS, $timeout);
+        self::assertFalse($insideHook);
+        self::assertSame([], $this->failures);
     }
 
     public function testAnPluginUsingAnUndeclaredHookDoesNotLoad(): void

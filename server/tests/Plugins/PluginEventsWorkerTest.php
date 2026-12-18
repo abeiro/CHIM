@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginEvent;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Managers\PluginManager\Api\Hooks;
@@ -12,6 +13,7 @@ use Chim\Managers\PluginManager\DatabaseEventQueue;
 use Chim\Managers\PluginManager\PluginFailures;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\ManifestReader;
 use Chim\Tests\Plugins\Support\FixtureLog;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
@@ -111,6 +113,21 @@ final class PluginEventsWorkerTest extends TestCase
         self::assertSame(0, $this->rowCount());
     }
 
+    public function testEventsOfAPluginStoppedOnlyInThisProcessAreKeptWhileItIsEnabled(): void
+    {
+        Plugin::create('watcher', 'Watcher', '1.0.0', PluginState::Enabled->value, null, new DateTimeImmutable());
+        $host = $this->host(['watcher'], switchOff: true);
+        $host->defer(Hooks::PLAYTHROUGH_DELETED, new PlaythroughDeletedEvent('unlucky', 'now'));
+        $host->defer(Hooks::PLAYTHROUGH_DELETED, new PlaythroughDeletedEvent('p8', 'now'));
+
+        $report = (new PluginEventsWorker($host))->run(new WorkerLimits(10));
+
+        // The first failure stops it here, but the switch-off is not in the database: p8 waits for a retry.
+        self::assertSame(2, $report->unitsFailed);
+        self::assertSame([], FixtureLog::$events);
+        self::assertSame(2, $this->rowCount());
+    }
+
     public function testOnlyTheFirstActivationStartsAPlaythrough(): void
     {
         self::assertTrue(Playthrough::recordSave(self::PLAYTHROUGH, 10, 50)['started']);
@@ -131,16 +148,21 @@ final class PluginEventsWorkerTest extends TestCase
      * Builds a host for fixture plugins that stores deferred events in the test schema.
      *
      * @param list<string> $ids
+     * @param bool $switchOff Whether every failure switches the plugin off in this process.
      */
-    private function host(array $ids): PluginHost
+    private function host(array $ids, bool $switchOff = false): PluginHost
     {
         $reader = new ManifestReader();
         $manifests = array_map(static fn (string $id) => $reader->read(self::FIXTURES . '/' . $id), $ids);
         PluginRegistry::build($manifests, [], self::FIXTURES)->writeTo($this->registryFile);
-        $failures = new class implements PluginFailures {
+        $failures = new class ($switchOff) implements PluginFailures {
+            public function __construct(private readonly bool $switchOff)
+            {
+            }
+
             public function record(string $id, string $error): bool
             {
-                return false;
+                return $this->switchOff;
             }
         };
 

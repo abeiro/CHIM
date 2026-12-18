@@ -249,12 +249,12 @@ final class TavernTunesPlugin implements PluginInterface {
   `speechstyle`, `plugins_data`, ...).
 
 **Avoid loops.** `npc.saved` fires for the NPC editor's Save, the edit API, MCP edits and
-`core()->profiles()->update()`. So:
+another plugin's `core()->profiles()->update()`. Your own `profiles()->update()` is not sent
+back to you. Two plugins can still answer each other's saves, so:
 
 - return at once unless a field you watch is in `fields`;
 - write only when the value really changes;
-- keep your own data in `setNpcData()`: it does not send `npc.saved`;
-- never write, with `profiles()->update()`, a field your handler watches.
+- keep your own data in `setNpcData()`: it does not send `npc.saved`.
 
 ## 5. The settings page
 
