@@ -298,6 +298,14 @@ in-game authority are unchanged. See
 - Settings → Global → Conversations controls NPC turns and nearby groups.
   Mode, follow-up limit and chance rows remain stored for rollback.
   See [Conversations](../../../client/docs/design/multi-conversation.md).
+- `conversations.interrupt` and `conversations.overlap_enabled` (global, on by
+  default) let the decision model time a follow-up reply. Interrupt cuts the
+  line before it off, for danger or words a listener cannot let pass, such as
+  an objection, a correction or a lie called out. Overlap starts a quick
+  reaction over the last words, such as a laugh or eager agreement. Off, the
+  decision model is not offered that timing and the reply waits. With both
+  off, no timing question is asked. `conversations.overlap` (chance) and
+  `conversations.overlap_ms` still shape overlaps in the game.
 - `dialogue.rechat.strict_reply` (global, off by default) stores
   `rechat_strict: true` with the root line. Each follow-up is then asked to
   answer the NPC it answers directly, and all its lines and its Rechat

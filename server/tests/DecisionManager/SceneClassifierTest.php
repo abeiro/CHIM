@@ -86,6 +86,34 @@ final class SceneClassifierTest extends TestCase
     }
 
     /**
+     * Interrupt and overlap are global and on by default. Each one switched off is not offered, and both off asks no timing question.
+     */
+    public function testTimingSwitchesDropTheirChoice(): void
+    {
+        $config = new ConfigManager();
+        $definitions = array_column($config->definitions(), null, 'key');
+        foreach ([ConfigManager::CONVERSATIONS_INTERRUPT, ConfigManager::CONVERSATIONS_OVERLAP_ENABLED] as $key) {
+            $this->assertTrue($config->get($key), $key);
+            $this->assertSame([ConfigManager::SCOPE_GLOBAL], $definitions[$key]['scopes'], $key);
+        }
+        $this->assertSame(['interrupt', 'overlap', 'wait'], array_keys(SceneClassifier::timingQuestion($config)['criteria']));
+
+        $config->set(ConfigManager::CONVERSATIONS_INTERRUPT, false);
+        $question = SceneClassifier::timingQuestion($config);
+        $this->assertSame(['overlap', 'wait'], array_keys($question['criteria']));
+        $this->assertStringNotContainsString('Interrupt', $question['instructions']);
+
+        $config->set(ConfigManager::CONVERSATIONS_INTERRUPT, true);
+        $config->set(ConfigManager::CONVERSATIONS_OVERLAP_ENABLED, false);
+        $question = SceneClassifier::timingQuestion($config);
+        $this->assertSame(['interrupt', 'wait'], array_keys($question['criteria']));
+        $this->assertStringNotContainsString('Overlap', $question['instructions']);
+
+        $config->set(ConfigManager::CONVERSATIONS_INTERRUPT, false);
+        $this->assertNull(SceneClassifier::timingQuestion($config));
+    }
+
+    /**
      * A cue needs both Decisions and the scene switch, plus a connector. Decisions off does not open another lane.
      */
     public function testSceneLaneRequiresBothGatesAndDoesNotReadRetiredKeys(): void

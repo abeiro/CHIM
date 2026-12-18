@@ -163,6 +163,9 @@ final class ConfigManager
     public const INLINE_NARRATION_PRESERVE_IN_CONTEXT = 'dialogue.inline_narration.preserve_in_context';
     // Turn selection uses the decision connector only. A missing override follows Decisions.
     public const TURN_CONNECTOR = 'conversations.connector_id';
+    // Lets the decision model have a reply cut in over the line before it, or start over its last words. Off, it never picks that timing.
+    public const CONVERSATIONS_INTERRUPT = 'conversations.interrupt';
+    public const CONVERSATIONS_OVERLAP_ENABLED = 'conversations.overlap_enabled';
     // Follow-ups speak to the NPC they answer; read when an exchange opens, off leaves routing as without it.
     public const RECHAT_STRICT_REPLY = 'dialogue.rechat.strict_reply';
     // Profile-only permission for a Rechat continuation to list Go To Sleep or Toast. Default false.
@@ -1279,6 +1282,14 @@ final class ConfigManager
         'conversations.next_speaker' => [
             'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['AI decides', 'Fixed turn order'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'The decision model can select a listener or end the exchange. System chooses a turn order once per conversation.',
+        ],
+        self::CONVERSATIONS_INTERRUPT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The decision model can let an NPC cut in over the line before it, to object, correct or warn.',
+        ],
+        self::CONVERSATIONS_OVERLAP_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The decision model can let an NPC react over the last words of the line before it.',
         ],
         'conversations.group_size' => [
             'unit' => 'count',
