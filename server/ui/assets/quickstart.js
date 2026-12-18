@@ -213,7 +213,8 @@
             badge.textContent = data[service] ? 'Online' : 'Unavailable';
             badge.classList.toggle('qs-online', data[service]);
         }
-        if (data.tts && data.stt) find('[data-service-note]').textContent = 'Bind Push to Talk in Skyrim to use your microphone. You can also type in chat.';
+        // Both services are up, so the "start both services" hint has nothing left to say.
+        if (data.tts && data.stt) find('[data-service-note]').hidden = true;
     }).catch(() => {
         find('[data-tts]').textContent = find('[data-stt]').textContent = 'Unknown';
         find('[data-service-note]').textContent = 'Could not check speech services. Check DwemerDistro.';
