@@ -136,7 +136,7 @@
         {%- endif -%}
     {%- endfor -%}
     {%- if item.settings_section|default(false) %} data-settings-section="{{ item.key|e }}"{% endif -%}
-><span class="tab-icon" aria-hidden="true">{{ item.icon }}</span><span{% if o.label_class %} class="{{ o.label_class|e }}"{% endif %}>{{ item.label }}{% if item.gap is defined %}<span class="visually-hidden"> (unavailable)</span>{% endif %}</span></a>
+><span class="tab-icon" aria-hidden="true">{{ item.icon }}</span><span{% if o.label_class %} class="{{ o.label_class|e }}"{% endif %}>{{ item.label }}{% if item.gap is defined %}{% if item.soon|default(false) %}<span class="tab-soon"><span class="visually-hidden"> (</span>Soon<span class="visually-hidden">)</span></span>{% else %}<span class="visually-hidden"> (unavailable)</span>{% endif %}{% endif %}</span></a>
 {%- endmacro %}
 
 {#

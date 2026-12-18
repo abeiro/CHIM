@@ -810,7 +810,7 @@ window.ChimSettings = (() => {
         'Rechat':'Enable Rechat in chim.ini. MCM → Dialogue shows the game mode and lets you set the game’s maximum. These settings apply to NPC follow-ups after a reply to your line.',
         'Relationships':'Relationship updates run only after the game has played and confirmed a direct exchange.',
         'Relationship evaluation':'Proposes directed relationship updates from fully delivered dialogue when the relationship worker is scheduled. Authored relationships are never changed by these settings.',
-        'Quest creation':'Allows draft generation in the AI Quest Manager when a connector is selected. Pausing keeps saved drafts and the connector selection.',
+        'Quest creation':'Allows draft generation in AI Quests when a connector is selected. Pausing keeps saved drafts and the connector selection.',
         'Prompt sections':'Choose what NPC dialogue prompts show, omit or group.',
         'Memory in replies':'Memories and scene summaries added to each reply.',
         'Lore in replies':'Lore articles and rumors added to each reply.',

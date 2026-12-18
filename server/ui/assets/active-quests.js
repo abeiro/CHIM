@@ -217,7 +217,7 @@
             line('Earlier saves or other playthroughs', 'the journal is read live from the loaded save; no quest snapshot is stored per playthrough.'),
         );
         const chim = line('AI-authored CHIM quests', 'these are not Skyrim journal quests. Their progress is in ');
-        const link = element('a', 'AI Quest Manager');
+        const link = element('a', 'AI Quests');
         link.href = `${uiBase}/?section=roleplay&tab=questgen`;
         chim.append(link, document.createTextNode('.'));
         list.append(chim);
