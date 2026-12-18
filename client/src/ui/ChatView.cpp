@@ -1598,6 +1598,10 @@ namespace chim {
                         const auto chosen = NarratorCheckpoint::view(origin);
                         if (argApplied && LoadEpoch::matches(origin) && chosen && chosen->narratorId == narrator) {
                             switchTarget(origin, TalkTarget::NARRATOR, {});
+                            // The switch is done, so "Switching narrator..." no longer applies.
+                            setStatus("");
+                        } else if (LoadEpoch::matches(origin)) {
+                            setStatus("The narrator could not be chosen.");
                         }
                         if (isOpen) {
                             prepareOpening();
