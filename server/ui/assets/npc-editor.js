@@ -717,6 +717,10 @@
                     if (saved.profile_id === null || saved.profile_id === undefined) return 'from the legacy fallback profile ('+(name || '#'+id)+')';
                     return name ? 'from profile '+name : 'from Profile #'+id;
                 }
+                if (effective.source === 'follower_profile') {
+                    const name = Number.isSafeInteger(effective.profile_id) ? profileName(effective.profile_id) : '';
+                    return 'from the follower profile'+(name ? ' '+name : '')+' (while in your party)';
+                }
                 if (effective.source === 'npc_defaults') return 'from NPC defaults';
                 if (effective.source === 'global') return 'from Global';
                 if (effective.source === 'default') return 'built-in default';
@@ -1928,7 +1932,7 @@
                 values.replaceChildren();
                 if (!state) return;
                 const parts = [];
-                const sources = {profile:'its Profile',npc_defaults:'NPC defaults',global:'Global',default:'the default'};
+                const sources = {profile:'its Profile',follower_profile:'the follower profile',npc_defaults:'NPC defaults',global:'Global',default:'the default'};
                 const inherited = state.inherited ? (state.inherited.value ? 'on' : 'off')+' from '+(sources[state.inherited.source] || state.inherited.source) : 'unknown';
                 parts.push('Dynamic profile is '+(state.dynamic_profile ? 'on' : 'off')+(state.dynamic_own === null ? ' (inherited: '+inherited+').' : ' (this NPC\'s own choice; Inherit would be '+inherited+').'));
                 parts.push(state.updated_game_time ? 'Last updated on '+state.updated_game_time+' (game time).' : 'Not updated yet in this playthrough.');

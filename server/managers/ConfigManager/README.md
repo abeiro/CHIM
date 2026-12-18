@@ -54,6 +54,37 @@ The value that applies to an NPC is the first valid one of:
 4. the stored global value;
 5. the default.
 
+### Follower profile
+
+The Global setting `profiles.follower_profile_id` (`ConfigManager::FOLLOWER_PROFILE_ID`,
+none by default) names one named profile. While an NPC is in the player's party, that
+profile takes the place of its own profile at level 2 above. The NPC's own value
+still wins, and NPC defaults and Global follow as usual. When the NPC leaves the party
+it reads its own profile again. Nothing is written: the switch happens when settings
+are read, so no NPC row, snapshot or history changes.
+
+- The party is the one the newest game event of the active playthrough carries
+  (types `ambient_dialogue`, `menu_dialogue`, `location`, `npc.action`, `player.action`
+  and `time.skip`, as the plugin API's `party()` reads it). The server stores no other
+  follower state. That event must have been recorded in the last hour (real time), so a
+  party seen before the game was closed stops counting after an hour.
+- A `ConfigManager` instance reads the party once per NPC with the rest of that NPC's
+  levels (`ownerOf()`); the live readers (`valuesForCharacterNow()`,
+  `effectiveValuesForCharacter()`, `rechatActionsEnabled()` and the live Prompt sections
+  checks) read it again each call.
+- It applies to every setting the resolver reads for an NPC, including Private NPC
+  thoughts and Include Latest Diary Entry (the follower profile's own value counts as
+  the named profile's).
+- `explain()` reports `source` `follower_profile` with that profile's ID.
+- Writing it accepts only the ID of an existing named profile; the NPC defaults row and
+  unknown IDs are refused. A follower profile deleted later is simply not used.
+- SQL readers that resolve profiles themselves do not see it and keep using the NPC's
+  assigned profile: Recollections (middle-term memory) eligibility and capture
+  (`MemoryDAO`, `NpcDAO`), Dynamic profile fields and switches
+  (`NpcDynamicBiographyDAO`), and the profile's connector columns (Diary Connector in
+  `RequestedDiaryDAO` and `PlayerDiaryDAO`, TTS, ITT and the dialogue model), which are
+  profile columns rather than settings.
+
 An override that is not valid for the setting is skipped, so the next level
 decides. The resolver still accepts legacy boolean strings such as `"1"`, `"on"`,
 and `"off"`. New writes use JSON booleans.

@@ -24,6 +24,7 @@ declare(strict_types=1);
 namespace Chim\Managers\ConfigManager;
 
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\BglEnrollment;
 use Chim\Core\Entities\System\ConfigSetting;
@@ -963,6 +964,15 @@ final class ConfigManager
     // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
     // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
     public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
+    // A named profile that applies to an NPC in place of its own profile while it is in the player's party (ownerOf()).
+    public const FOLLOWER_PROFILE_ID = 'profiles.follower_profile_id';
+    // explain()'s source for a value the follower profile gave.
+    public const SOURCE_FOLLOWER_PROFILE = 'follower_profile';
+    // How long, in real seconds, the party of the newest game event counts as the current party.
+    private const FOLLOWER_PARTY_MAX_AGE_SECONDS = 3600;
+    // The event types that carry the party the game saw, as the plugin API's party() reads them.
+    private const FOLLOWER_PARTY_EVENT_TYPES = ['ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'time.skip'];
+    private const PLAYER_RID = '00000014';
     // The settings shown on the Common tab of both settings windows (web and in game), in order, comma separated.
     public const UI_FAVORITE_SETTINGS = 'ui.favorite_settings';
     private const MAX_FAVORITE_SETTINGS = 60;
@@ -980,6 +990,10 @@ final class ConfigManager
      * @var array<string, array{type: string, default: mixed, scopes: list<string>, description: string, unit?: string, control?: string, range?: array{0: int|float, 1: int|float}, choices?: list<string>, choice_labels?: list<string>}>
      */
     private const SETTINGS = [
+        self::FOLLOWER_PROFILE_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Profile your followers use while they are in your party, in place of their own profile. An NPC's own settings still win. None turns it off.",
+        ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
@@ -2691,7 +2705,7 @@ final class ConfigManager
     /**
      * The overrides of the NPCs already looked up by this instance: their own, their profile's and the profile ID.
      *
-     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int}>
+     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null, follower: bool}>
      */
     private array $owners = [];
 
@@ -3355,7 +3369,7 @@ final class ConfigManager
      */
     private function liveInheritanceRow(string $key, int $characterId): array|false
     {
-        return Database::getEntityManager()->getConnection()->fetchAssociative(
+        $row = Database::getEntityManager()->getConnection()->fetchAssociative(
             'SELECT n.profile_id AS npc_profile_id, n.metadata AS npc_metadata,
                     p.metadata AS profile_metadata, p.settings_role AS profile_role,
                     d.id AS defaults_profile_id, d.metadata AS defaults_metadata,
@@ -3369,6 +3383,8 @@ final class ConfigManager
             ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::defaultProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
                 'config_key' => $key, 'character_id' => $characterId]
         );
+
+        return $row === false ? false : $this->withFollowerProfile($row, $characterId);
     }
 
     /** Returns an integer stored by either driver, or null when the column is empty. */
@@ -3484,6 +3500,7 @@ final class ConfigManager
         if ($row === false) {
             return $resolved;
         }
+        $row = $this->withFollowerProfile($row, $characterId);
         $levels = [
             self::SCOPE_NPC => self::overridesOf($this->jsonObject($row['npc_metadata'])),
             self::SCOPE_PROFILE => self::overridesOf($this->jsonObject($row['profile_metadata'])),
@@ -3615,7 +3632,9 @@ final class ConfigManager
                 }
                 $value = $this->overrideValue($key, $overrides);
                 if ($value !== null) {
-                    return ['key' => $key, 'value' => $value, 'source' => $scope, 'profile_id' => $profileId]
+                    $source = $scope === self::SCOPE_PROFILE && $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : $scope;
+
+                    return ['key' => $key, 'value' => $value, 'source' => $source, 'profile_id' => $profileId]
                         + ($ignored === [] ? [] : ['ignored' => $ignored]);
                 }
                 $ignored[] = $scope;
@@ -3941,6 +3960,10 @@ final class ConfigManager
         $value = $present ? $this->validateValue($key, $value) : null;
         if ($present) {
             $this->checkAscending($key, $value);
+        }
+        // Profile::findById() never returns the NPC defaults row, so only a named profile can be chosen.
+        if ($key === self::FOLLOWER_PROFILE_ID && is_int($value) && Profile::findById($value) === null) {
+            throw new InvalidArgumentException("Configuration '{$key}' must be the ID of an existing named profile.");
         }
         ConfigSetting::saveValue($key, $value, $expected, $present);
         if ($key === self::CONTEXT_SKYRIM_START_DATE) {
@@ -4456,7 +4479,8 @@ final class ConfigManager
         if ($npc === null) {
             return ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => null];
         }
-        $profileId = $npc->getProfileId();
+        $owner = $this->ownerOf($characterId);
+        $profileId = $owner['follower'] ? $owner['profile_id'] : $npc->getProfileId();
         $overrides = self::overridesOf($npc->getMetadata());
         $value = $this->overrideValue($key, $overrides);
         if ($value !== null) {
@@ -4465,6 +4489,9 @@ final class ConfigManager
         // Profile::findById excludes the protected NPC Defaults profile.
         $profile = $profileId === null ? null : Profile::findById($profileId);
         $effective = $this->exactLayeredProfile($key, $profileId, $profile?->getMetadata());
+        if ($owner['follower'] && $effective['source'] === self::SCOPE_PROFILE) {
+            $effective['source'] = self::SOURCE_FOLLOWER_PROFILE;
+        }
         if (array_key_exists($key, $overrides)) {
             $effective['ignored'] = [self::SCOPE_NPC, ...($effective['ignored'] ?? [])];
         }
@@ -4530,9 +4557,11 @@ final class ConfigManager
      *
      * Without a profile once the settings migration is applied, the profile
      * level holds only the profile-only values the migration kept in
-     * COMPAT_PROFILE_FIELD.
+     * COMPAT_PROFILE_FIELD. While the NPC is in the player's party and a
+     * follower profile is set, that profile takes the place of the profile
+     * level (follower is true); nothing is written.
      *
-     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null}
+     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null, follower: bool}
      */
     private function ownerOf(int $characterId): array
     {
@@ -4540,19 +4569,62 @@ final class ConfigManager
             // Read before the NPC: a row the migration already wrote resolves the same with the old fallback.
             $fallback = self::settingsFallbackProfileId();
             $npc = Npc::findByCharacterId($characterId);
+            $follower = $npc === null ? null : $this->followerProfileOf($characterId);
             $profileId = $npc?->getProfileId() ?? $fallback;
-            [$profile, $profileId] = $profileId === null
-                ? self::compatProfileOf($npc?->getMetadata())
-                : [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId];
+            [$profile, $profileId] = match (true) {
+                $follower !== null => [self::overridesOf($this->jsonObject($follower['metadata'])), $follower['id']],
+                $profileId === null => self::compatProfileOf($npc?->getMetadata()),
+                default => [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId],
+            };
             $this->owners[$characterId] = [
                 'npc' => self::overridesOf($npc?->getMetadata()),
                 'enrollment' => $npc?->getMetadata()[BglEnrollment::MARKER] ?? null,
                 'profile' => $profile,
                 'profile_id' => $profileId,
+                'follower' => $follower !== null,
             ];
         }
 
         return $this->owners[$characterId];
+    }
+
+    /**
+     * Returns the follower profile's ID and raw metadata while this NPC is in the player's party, else null.
+     *
+     * The party is the one the newest game event of the active playthrough
+     * carries, if that event is at most FOLLOWER_PARTY_MAX_AGE_SECONDS old.
+     * A missing profile, or the NPC defaults row, gives null.
+     *
+     * @return array{id: int, metadata: mixed}|null
+     */
+    private function followerProfileOf(int $characterId): ?array
+    {
+        $profileId = $this->get(self::FOLLOWER_PROFILE_ID);
+        $playthroughId = is_int($profileId) ? Playthrough::findActiveId() : null;
+        if ($playthroughId === null || !ContextEventDAO::latestPartyHas(
+            $playthroughId, $characterId, self::FOLLOWER_PARTY_EVENT_TYPES, self::FOLLOWER_PARTY_MAX_AGE_SECONDS, self::PLAYER_RID
+        )) {
+            return null;
+        }
+        $metadata = Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT metadata FROM core_profiles WHERE id = ? AND settings_role IS NULL', [$profileId]
+        );
+
+        return $metadata === false ? null : ['id' => $profileId, 'metadata' => $metadata];
+    }
+
+    /**
+     * Puts the follower profile in place of a live inheritance row's joined profile while the NPC is in the player's party.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function withFollowerProfile(array $row, int $characterId): array
+    {
+        $follower = $this->followerProfileOf($characterId);
+
+        return $follower === null ? $row
+            : ['npc_profile_id' => $follower['id'], 'profile_metadata' => $follower['metadata'], 'profile_role' => null] + $row;
     }
 
     /**
@@ -4612,13 +4684,15 @@ final class ConfigManager
     private function namedProfileConsent(string $key, int $characterId, array $owner): array
     {
         $profileId = $owner['profile_id'];
-        // The NPC's own profile_id only; an unassigned NPC's legacy default profile or compatibility values never count.
-        $assigned = Npc::findByCharacterId($characterId)?->getProfileId();
+        // The NPC's own profile_id, or the follower profile while it follows; an unassigned NPC's legacy default
+        // profile or compatibility values never count.
+        $assigned = $owner['follower'] ? $profileId : Npc::findByCharacterId($characterId)?->getProfileId();
         // Profile::findById() never returns the NPC defaults profile.
         $profile = $assigned !== null && $assigned === $profileId ? Profile::findById($assigned) : null;
         $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata());
         if ($value !== null) {
-            return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
+            return ['key' => $key, 'value' => $value, 'source' => $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : self::SCOPE_PROFILE,
+                'profile_id' => $profileId];
         }
         $ignored = [];
         foreach ([self::SCOPE_NPC => $owner['npc'], self::SCOPE_PROFILE => $owner['profile'],

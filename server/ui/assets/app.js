@@ -4029,7 +4029,7 @@
             ...entry, ...globalEntry(response.items.find((item) => item.key === entry.key)),
         })) : response.settings;
         const sources = {
-            npc: 'NPC override', profile: 'Profile override', npc_defaults: 'Kept NPC exception', global: 'Global setting', default: 'Built-in default',
+            npc: 'NPC override', profile: 'Profile override', follower_profile: 'Follower profile', npc_defaults: 'Kept NPC exception', global: 'Global setting', default: 'Built-in default',
             npc_profile: 'Assigned profile', default_profile: 'Default profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
         };
         const sourceName = (item) => sources[item.source];
