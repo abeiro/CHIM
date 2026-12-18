@@ -477,11 +477,9 @@ Answer yes only if the player has done the shrine a service.
   - An argument may put in a value of the event: `"{{npc}}"` passes it with its type, and text around a
     placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in
     [automations.md](automations.md#triggers).
-  - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. It
-    counts toward your plugin's own limit (20 active triggers per playthrough), never the player's, and
-    toward the 6 combat or sees triggers everyone shares. A
-    trigger that does not fit, or names an NPC or place that playthrough does not know, is skipped and
-    logged, and tried again at the next load.
+  - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. There
+    is no limit on how many you ship. A trigger that names an NPC or place that playthrough does not
+    know is skipped and logged, and tried again at the next load.
   - The assistant's `npc_trigger list` shows each one with your plugin's id. Removing one switches it
     off in that playthrough for good; your script stays. Disabling the plugin hides your triggers;
     enabling it brings them back as they were. A trigger you change in the file counts as a new one.

@@ -6,8 +6,8 @@
  * The same automations the Automations page and the assistant use (script-help.md has the script language, the
  * trigger events and the limits). Everything is owned by the plugin: scripts are saved as "<plugin id>.<name>" and
  * named here by their own name, triggers run only the plugin's scripts, and only its own runs can be stopped. They
- * are hidden while the plugin is disabled and deleted with its data on uninstall. Its triggers count toward its own
- * cap (NpcScriptTriggers::MAX_PLUGIN_ACTIVE), not the player's. A run started here has origin "plugin:<id>"; one a
+ * are hidden while the plugin is disabled and deleted with its data on uninstall. A plugin may have any number of
+ * scripts and triggers. A run started here has origin "plugin:<id>"; one a
  * trigger started has "trigger:<first 8 of its id>". Hear how runs end with the npc.plan.finished hook (kind script).
  *
  * Every refusal is an InvalidArgumentException with a plain message. Triggers and runs need a loaded playthrough.
@@ -43,7 +43,7 @@ final class Automations
      * Saves one of this plugin's scripts, or replaces the one it saved before under that name.
      *
      * $name has no dot; $params and $program are those of npc_script save. A script the plugin ships in
-     * "content.scripts" cannot be replaced. At most PluginScripts::MAX_SCRIPTS saved here per plugin.
+     * "content.scripts" cannot be replaced.
      *
      * @param list<array<string, mixed>> $params
      * @param list<mixed> $program
@@ -66,9 +66,6 @@ final class Automations
             $db->executeStatement('UPDATE core_npc_script_def SET description = ?, params = ?, program = ?, updated_at = now() WHERE def_id = ?',
                 [$checked['description'], $json($checked['params']), $json($checked['program']), $existing['def_id']]);
         } else {
-            if ((int) $db->fetchOne('SELECT count(*) FROM core_npc_script_def WHERE plugin_id = ? AND plugin_runtime', [$this->pluginId]) >= PluginScripts::MAX_SCRIPTS) {
-                throw new InvalidArgumentException('This plugin already saved ' . PluginScripts::MAX_SCRIPTS . ' scripts; delete one first.');
-            }
             $db->executeStatement('INSERT INTO core_npc_script_def (def_id, name, description, params, program, plugin_id, plugin_runtime) '
                 . 'VALUES (gen_random_uuid(), ?, ?, ?, ?, ?, true)', [$full, $checked['description'], $json($checked['params']), $json($checked['program']), $this->pluginId]);
         }

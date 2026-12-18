@@ -508,9 +508,8 @@ without the plugin id. Triggers and runs need a loaded playthrough. A refusal th
 | `stop($scriptId)` | Stops a run you started. False when it is not yours or has ended. |
 | `runs($limit)` | Your newest runs: `[{script_id, name, status, reason}]`. |
 
-Your triggers count toward your plugin's own cap of 20 active triggers per playthrough, shipped and
-added together, never toward the player's. Your runs are named after your plugin on the Automations
-page. `npc.plan.finished` tells you how each run ended: `origin` is `plugin:<id>` for `run()`.
+There is no limit on how many scripts and triggers you make. Your runs are named after your plugin on
+the Automations page. `npc.plan.finished` tells you how each run ended: `origin` is `plugin:<id>` for `run()`.
 Disabling the plugin hides what you made; "Also delete its data" deletes it.
 
 ### LLM and TTS

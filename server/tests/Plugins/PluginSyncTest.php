@@ -314,7 +314,7 @@ final class PluginSyncTest extends TestCase
         $triggers->edit($added['trigger_id'], null, false, null);
     }
 
-    public function testPluginAutomationsHaveTheirOwnCapAndATypeOfPlaceAndARoleNeedNoNames(): void
+    public function testAutomationsHaveNoCountLimitAndATypeOfPlaceAndARoleNeedNoNames(): void
     {
         $db = Database::getEntityManager()->getConnection();
         $playthrough = '5c0a2e8e-0000-4000-8000-000000000003';
@@ -330,9 +330,9 @@ final class PluginSyncTest extends TestCase
         } catch (\InvalidArgumentException $error) {
             self::assertStringContainsString('Locations page knows', $error->getMessage());
         }
-        // The player's 20 triggers leave the plugin's own cap free, and the plugin's do not count toward the player's.
+        // Past the old limit of 20 triggers, the player and a plugin can still add more.
         $def = (string) $db->fetchOne('SELECT def_id FROM core_npc_script_def WHERE name = ?', ["Innkeeper's welcome"]);
-        for ($hour = 1; $hour < NpcScriptTriggers::MAX_ACTIVE; $hour++) {
+        for ($hour = 1; $hour <= 20; $hour++) {
             $db->executeStatement("INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter) VALUES (gen_random_uuid(), ?, ?, 'time', ?)",
                 [$playthrough, $def, json_encode(['hour' => $hour, 'minute' => 0])]);
         }
@@ -340,12 +340,8 @@ final class PluginSyncTest extends TestCase
         self::assertSame('ledger.nap', $automations->saveScript('nap', 'A short wait.', [], [['type' => 'wait', 'seconds' => 1]]));
         $own = $automations->addTrigger('time', ['hour' => 6], 'nap');
         self::assertSame([[$own['trigger_id'], true]], array_map(static fn (array $item): array => [$item['trigger_id'], $item['runtime']], $automations->triggers()));
-        try {
-            $triggers->add('time', ['hour' => 7], "Innkeeper's welcome", null, false, 0);
-            self::fail('The player has 20 active triggers.');
-        } catch (\InvalidArgumentException $error) {
-            self::assertStringContainsString('Already 20 triggers are active', $error->getMessage());
-        }
+        $more = $triggers->add('time', ['hour' => 7], "Innkeeper's welcome", null, false, 0);
+        self::assertSame('active', array_column($triggers->overview($playthrough), 'status', 'trigger_id')[$more['trigger_id']]);
         // A sync keeps what the plugin made at run time, though it ships neither.
         PluginScripts::sync(['ledger' => ['scripts' => [], 'triggers' => []]]);
         self::assertSame(1, (int) $db->fetchOne("SELECT count(*) FROM core_npc_script_trigger WHERE plugin_id = 'ledger'"));
