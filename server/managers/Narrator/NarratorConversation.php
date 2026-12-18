@@ -46,10 +46,14 @@ final class NarratorConversation
         $available = array_column(array_filter($list['items'], static fn ($row) => empty($row['retired'])), 'id');
         $included = $input['included'] ?? null;
         if (!is_array($included) || !array_is_list($included) || count($included) > NarratorAuthoring::MAX_NARRATORS
+            || array_filter($included, static fn ($speaker) => !is_string($speaker)) !== []
             || !is_int($input['chance'] ?? null) || $input['chance'] < 0 || $input['chance'] > 100
             || !in_array($input['limit'] ?? null, [1, 2], true)) {
             throw new InvalidArgumentException('Check the participants, chance and reply limit.');
         }
+        // A narrator retired since the page read the list just leaves the conversation; it never blocks the save.
+        $retired = array_column(array_filter($list['items'], static fn ($row) => !empty($row['retired'])), 'id');
+        $included = array_values(array_diff($included, $retired));
         foreach ($included as $speaker) {
             if (!in_array($speaker, $available, true)) {
                 throw new InvalidArgumentException('Choose an available narrator.');
