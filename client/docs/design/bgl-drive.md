@@ -10,7 +10,7 @@ the same way as the companion orders, so releasing the slot gives the NPC back t
 ## Records: Background Life slots in CHIM.esp
 
 `plugin/build_companion_orders.py` (consolidated mode) also writes `BGL_SLOTS = 10` Background Life
-slots after the five order slots. Each slot has a block of 8 light IDs, so later packages (Sleep,
+slots after the first five order slots. Each slot has a block of 8 light IDs, so later packages (Sleep,
 Eat, Work, Find) can be added without moving any ID:
 
 | Offset | Record | Type | Purpose |

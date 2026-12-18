@@ -47,17 +47,36 @@ namespace chim {
         static constexpr RecordSet LEGACY_RECORDS{"CHIM_CompanionOrders.esp", 0x800, 0x801, 0x802, 0x803, 0x804, 0x805};
 
         // How many NPCs may hold an order at once: the order slots of CHIM.esp.
-        static constexpr std::size_t SLOTS = 5;
+        static constexpr std::size_t SLOTS = 20;
+
+        // How many NPCs one collective order may name. The server bounds its group orders to the same number.
+        static constexpr std::size_t GROUP_LIMIT = 5;
 
         // The order slots built into CHIM.esp, next to its MCM quest (0x800) and voice type (0x801):
         // the first at 0x802, each further one five IDs later, in the same record order. The follow-actor
         // package of each slot is 0x86B onwards, after the Background Life block, so 0x802 to 0x86A stay.
+        // Slots 6 to 20 follow the character presets, eight IDs each from 0xB80.
         static constexpr std::array<RecordSet, SLOTS> CONSOLIDATED_SLOTS{{
             {"CHIM.esp", 0x802, 0x803, 0x804, 0x805, 0x806, 0x86B, 0x870, 0x871},
             {"CHIM.esp", 0x807, 0x808, 0x809, 0x80A, 0x80B, 0x86C, 0x872, 0x873},
             {"CHIM.esp", 0x80C, 0x80D, 0x80E, 0x80F, 0x810, 0x86D, 0x874, 0x875},
             {"CHIM.esp", 0x811, 0x812, 0x813, 0x814, 0x815, 0x86E, 0x876, 0x877},
             {"CHIM.esp", 0x816, 0x817, 0x818, 0x819, 0x81A, 0x86F, 0x878, 0x879},
+            {"CHIM.esp", 0xB80, 0xB81, 0xB82, 0xB83, 0xB84, 0xB85, 0xB86, 0xB87},
+            {"CHIM.esp", 0xB88, 0xB89, 0xB8A, 0xB8B, 0xB8C, 0xB8D, 0xB8E, 0xB8F},
+            {"CHIM.esp", 0xB90, 0xB91, 0xB92, 0xB93, 0xB94, 0xB95, 0xB96, 0xB97},
+            {"CHIM.esp", 0xB98, 0xB99, 0xB9A, 0xB9B, 0xB9C, 0xB9D, 0xB9E, 0xB9F},
+            {"CHIM.esp", 0xBA0, 0xBA1, 0xBA2, 0xBA3, 0xBA4, 0xBA5, 0xBA6, 0xBA7},
+            {"CHIM.esp", 0xBA8, 0xBA9, 0xBAA, 0xBAB, 0xBAC, 0xBAD, 0xBAE, 0xBAF},
+            {"CHIM.esp", 0xBB0, 0xBB1, 0xBB2, 0xBB3, 0xBB4, 0xBB5, 0xBB6, 0xBB7},
+            {"CHIM.esp", 0xBB8, 0xBB9, 0xBBA, 0xBBB, 0xBBC, 0xBBD, 0xBBE, 0xBBF},
+            {"CHIM.esp", 0xBC0, 0xBC1, 0xBC2, 0xBC3, 0xBC4, 0xBC5, 0xBC6, 0xBC7},
+            {"CHIM.esp", 0xBC8, 0xBC9, 0xBCA, 0xBCB, 0xBCC, 0xBCD, 0xBCE, 0xBCF},
+            {"CHIM.esp", 0xBD0, 0xBD1, 0xBD2, 0xBD3, 0xBD4, 0xBD5, 0xBD6, 0xBD7},
+            {"CHIM.esp", 0xBD8, 0xBD9, 0xBDA, 0xBDB, 0xBDC, 0xBDD, 0xBDE, 0xBDF},
+            {"CHIM.esp", 0xBE0, 0xBE1, 0xBE2, 0xBE3, 0xBE4, 0xBE5, 0xBE6, 0xBE7},
+            {"CHIM.esp", 0xBE8, 0xBE9, 0xBEA, 0xBEB, 0xBEC, 0xBED, 0xBEE, 0xBEF},
+            {"CHIM.esp", 0xBF0, 0xBF1, 0xBF2, 0xBF3, 0xBF4, 0xBF5, 0xBF6, 0xBF7},
         }};
 
         // The record set of slot argIndex (0 for the first): the legacy plugin's for the first slot while
@@ -243,9 +262,16 @@ namespace chim {
 
         // One step towards no owned state: mode off; alias 0 cleared only while it holds the ledger's
         // actor (or, in a scrub, an actor with CHIM's exact entry, or the Follow and Wait entry a save
-        // made before the Sit package may hold), loaded; that actor's three package slots free of CHIM
-        // packages; alias 1 cleared; the recorded marker disabled and deleted.
+        // made before the Sit package may hold); a loaded actor's three package slots free of CHIM
+        // packages; alias 1 cleared; the recorded marker disabled and deleted. An actor or a point in an
+        // unloaded cell does not hold the slot, as in BglDrive::clear().
         Release release();
+
+        // Why the last release() answered PENDING or FAILED, as a short log word; empty after DONE.
+        const char* releaseHold() const { return hold; }
+
+        // The actor alias 0 or the ledger still names, or 0.
+        RE::FormID heldActorId() const;
 
     private:
         using Fill = void (*)(RE::TESQuest*, std::uint32_t, RE::TESObjectREFR*);
@@ -339,5 +365,7 @@ namespace chim {
         RE::ObjectRefHandle followTarget;
         // Set by onWorldReplaced() until the saved aliases are empty.
         bool scrub = false;
+        // See releaseHold(); always a string literal.
+        const char* hold = "";
     };
 }

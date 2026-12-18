@@ -147,8 +147,12 @@ class RecordSet(NamedTuple):
 
 LEGACY = RecordSet("CHIM_CompanionOrders.esp", 0x01000800, 0x01000801, 0x01000802, 0x01000803, 0x01000804, "", 0x01000805)
 CONSOLIDATED = RecordSet("CHIM.esp", 0x01000802, 0x01000803, 0x01000804, 0x01000805, 0x01000806, "", 0x0100086B)
-# How many NPCs may hold an order at once with CHIM.esp: the first slot and SLOTS - 1 more.
+# The order slots of the first block, next to the base records. EXTRA_SLOTS more are added by
+# append_order_slots() after the character presets, so no earlier FormID moves.
 SLOTS = 5
+EXTRA_SLOTS = 15
+EXTRA_SLOT_FIRST = 0x01000B80
+EXTRA_SLOT_BLOCK = 8
 
 
 def slot(number):
@@ -161,7 +165,15 @@ def slot(number):
                      CONSOLIDATED.follow_actor + (number - 1), sleep, sleep + 1)
 
 
+def extra_slot(number):
+    # The record set of slot number (SLOTS + 1 to SLOTS + EXTRA_SLOTS): eight IDs in a row, in the
+    # order mode, follow, wait, quest, sit, follow actor, sleep, nearby sleep.
+    base = EXTRA_SLOT_FIRST + EXTRA_SLOT_BLOCK * (number - SLOTS - 1)
+    return RecordSet("CHIM.esp", base, base + 1, base + 2, base + 3, base + 4, str(number), base + 5, base + 6, base + 7)
+
+
 CONSOLIDATED_SLOTS = [slot(number) for number in range(1, SLOTS + 1)]
+EXTRA_ORDER_SLOTS = [extra_slot(number) for number in range(SLOTS + 1, SLOTS + EXTRA_SLOTS + 1)]
 
 
 class BglSet(NamedTuple):
@@ -1057,6 +1069,33 @@ def verify_consolidated(plugin, base, stock):
             raise ValueError(f"The {label.decode()} order records differ")
 
 
+def append_order_slots(stock, base):
+    # Order slots 6 to 20, in the first free IDs after the character presets. Every record of the
+    # input is kept byte for byte; only the header counts and next object ID change.
+    header, groups = parse(base)
+    (_, count, next_id), hedr = header_counts(header)
+    original = {form_id: raw for _, _, entries in groups for _, form_id, raw, _ in entries}
+    added_ids = owned_ids(EXTRA_ORDER_SLOTS)
+    end = (EXTRA_SLOT_FIRST & 0xFFFFFF) + EXTRA_SLOT_BLOCK * EXTRA_SLOTS
+    if next_id != EXTRA_SLOT_FIRST & 0xFFFFFF or end > LIGHT_ID_LIMIT or len(set(added_ids)) != EXTRA_SLOT_BLOCK * EXTRA_SLOTS or set(added_ids) & set(original):
+        raise ValueError("The extra order slots need the free IDs right after the character presets")
+    extra = slot_records(stock, EXTRA_ORDER_SLOTS)
+    result = bytearray(header[2])
+    struct.pack_into("<II", result, hedr + 4, count + len(added_ids), end)
+    for label, group_header, entries in groups:
+        data = b"".join(raw for _, _, raw, _ in entries) + extra.pop(label, b"")
+        result += group_header[:4] + struct.pack("<I", len(group_header) + len(data)) + group_header[8:] + data
+    plugin = bytes(result)
+    _, generated = parse(plugin)
+    found = {form_id: (tag, values) for _, _, entries in generated for tag, form_id, _, values in entries}
+    preserved = {form_id: raw for _, _, entries in generated for _, form_id, raw, _ in entries if form_id in original}
+    if extra or preserved != original or set(found) != set(original) | set(added_ids):
+        raise ValueError("The extra order slots changed existing records or are incomplete")
+    for ids in EXTRA_ORDER_SLOTS:
+        verify_slot(found, ids)
+    return plugin
+
+
 def append_schedule_slots(stock, base):
     # Keep the original slot and every later Interact, object and speaker ID stable.
     header, groups = parse(base)
@@ -1095,14 +1134,14 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--base", type=Path, help="the repository's CHIM.esp; writes CHIM.esp with the order records added")
-    target.add_argument("--schedule-slots", type=Path, help="append slots 2 to 10 after character creation")
+    target.add_argument("--schedule-slots", type=Path, help="append schedule slots 2 to 10 and order slots 6 to 20 after character creation")
     target.add_argument("--legacy", action="store_true", help="writes CHIM_CompanionOrders.esp with the earlier IDs")
     args = parser.parse_args()
     stock = stock_packages(args.skyrim_esm)
     if args.schedule_slots:
         if args.output.resolve() == args.schedule_slots.resolve():
             parser.error("the output must not be the base CHIM.esp")
-        plugin = append_schedule_slots(stock, args.schedule_slots.read_bytes())
+        plugin = append_order_slots(stock, append_schedule_slots(stock, args.schedule_slots.read_bytes()))
     elif args.legacy:
         plugin = build_legacy(stock)
         verify_legacy(plugin)

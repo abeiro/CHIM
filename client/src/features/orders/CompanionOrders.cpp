@@ -276,6 +276,29 @@ namespace chim {
         return nullptr;
     }
 
+    void CompanionOrders::logBusySlots() const {
+        // Why no slot was free: the NPC that has each one, and what it is doing there.
+        std::string summary;
+        for (const auto& slot : slots) {
+            const char* state = "quest_not_ready";
+            auto formId = slot.quest.heldActorId();
+            if (!slot.quest.isQualified()) {
+                state = "unavailable";
+            } else if (slot.blocked) {
+                state = "blocked";
+            } else if (slot.cleanup) {
+                state = "cleanup";
+            } else if (slot.transition) {
+                state = "changing";
+            } else if (slot.active) {
+                state = "order";
+                formId = slot.active->formId;
+            }
+            summary += fmt::format("{}{}:{}:{:08X}", summary.empty() ? "" : ",", slot.quest.slot(), state, formId);
+        }
+        spdlog::info("companion_orders_slots_busy slots=[{}]", summary);
+    }
+
     bool CompanionOrders::heldElsewhere(RE::Actor& argActor, const Slot* argExcept) const {
         // Another slot's alias entry or package on the NPC: a released NPC whose cleanup is not finished
         // yet, or a teammate whose other aliases a slot would otherwise accept.
@@ -328,6 +351,7 @@ namespace chim {
         if (!slot) {
             slot = freeSlot();
             if (!slot) {
+                logBusySlots();
                 return refuse("no_free_order_slot");
             }
         }
@@ -601,6 +625,7 @@ namespace chim {
         if (!slot) {
             slot = freeSlot();
             if (!slot) {
+                logBusySlots();
                 return refuse("no_free_order_slot");
             }
         }
@@ -738,7 +763,7 @@ namespace chim {
         const auto rid = ReferenceResolver::toRid(argSpeaker.GetFormID());
         const auto agent = AgentRegistry::get().find(rid);
         if (!agent || !agent->active || agent->state != Agent::State::MANAGED || agent->sessionId != argSession.sessionId ||
-            agent->characterId <= 0 || argMembers.size() < 2 || argMembers.size() > OrderQuest::SLOTS) {
+            agent->characterId <= 0 || argMembers.size() < 2 || argMembers.size() > OrderQuest::GROUP_LIMIT) {
             return false;
         }
         std::lock_guard lock(mutex);
@@ -884,7 +909,7 @@ namespace chim {
         }
         {
             std::lock_guard lock(mutex);
-            if (argAccepted && queued.empty() && argCommands.size() <= OrderQuest::SLOTS && argCommands.front().fence == fence.load()) {
+            if (argAccepted && queued.empty() && argCommands.size() <= OrderQuest::GROUP_LIMIT && argCommands.front().fence == fence.load()) {
                 queued = std::move(argCommands);
                 commandQueued = true;
                 return;
@@ -1119,6 +1144,7 @@ namespace chim {
                 }
                 slot.blocked = false;
                 slot.cleanup = slot.quest.isQualified();
+                slot.cleanupHold = "";
                 slot.followerHeld = false;
                 slot.heldActor = {};
                 slot.heldFormId = 0;
@@ -1301,6 +1327,43 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::queueApproach(RE::Actor& argActor, const LoadSession& argSession) {
+        // queuePlayerOrder's Follow, marked so apply() uses the CHIM package for a follower as well.
+        if (!sceneEligible(argActor, argSession)) {
+            spdlog::info("companion_order_not_queued source=come_closer npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::FOLLOW;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.fence = fence.load();
+        command.playerOrder = true;
+        command.approach = true;
+        queue(std::move(command));
+        return true;
+    }
+
+    bool CompanionOrders::isApproaching(RE::Actor& argActor) {
+        // A queued order of the same NPC comes first: it replaces whatever the slot holds.
+        const auto formId = argActor.GetFormID();
+        {
+            std::lock_guard lock(mutex);
+            for (const auto& command : queued) {
+                if (command.formId == formId) {
+                    return command.approach;
+                }
+            }
+        }
+        const auto* slot = slotOf(RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor)), formId);
+        if (!slot) {
+            return false;
+        }
+        return slot->transition ? slot->transition->command.approach : slot->active->approach;
+    }
+
     bool CompanionOrders::queuePlanFollow(RE::Actor& argActor, const LoadSession& argSession, bool argWalk) {
         // queuePlayerOrder's Follow at the plan's distance; apply() checks everything again before any alias changes.
         if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
@@ -1456,7 +1519,7 @@ namespace chim {
         // package. Only the explicit Make Follower action can recruit a new party member.
         const bool targeted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
         const bool followsPlayer = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW || (targeted && argCommand.playerTarget);
-        const auto route = followsPlayer && actor ? followRoute(*actor) : FollowRoute::CHIM;
+        const auto route = followsPlayer && actor && !argCommand.approach ? followRoute(*actor) : FollowRoute::CHIM;
         if (!slot && argCommand.verb != CompanionOrderCommand::Verb::RELEASE && route == FollowRoute::CHIM) {
             slot = freeSlot();
         }
@@ -1571,6 +1634,8 @@ namespace chim {
         if (target.active && target.active->mode == OrderQuest::Mode::FOLLOW && argCommand.verb == CompanionOrderCommand::Verb::FOLLOW) {
             // The same Follow given by the player or a reply is theirs from now on, so a plan no longer ends it.
             target.active->planOwned = target.active->planOwned && argCommand.planOwned;
+            // come_closer ends this Follow when the NPC arrives; a Follow asked for afterwards keeps it going.
+            target.active->approach = argCommand.approach;
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
             finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_following");
             return;
@@ -1609,10 +1674,11 @@ namespace chim {
                 return;
             }
         }
-        // Sitting down interrupts a Follow order; it resumes when the NPC stands up again. A Sit that
+        // Sitting down interrupts a Follow order; it resumes when the NPC stands up again. The Follow of a
+        // come_closer still on its way does not: it was only meant to bring the NPC here. A Sit that
         // replaces another Sit keeps what that one was going to resume.
         target.sitResumesFollow = argCommand.verb == CompanionOrderCommand::Verb::SIT && target.active &&
-            (target.active->mode == OrderQuest::Mode::FOLLOW || (target.active->seat && target.seatOrder.resumesFollow()));
+            ((target.active->mode == OrderQuest::Mode::FOLLOW && !target.active->approach) || (target.active->seat && target.seatOrder.resumesFollow()));
         if (revokedScene()) {
             return;
         }
@@ -1804,6 +1870,7 @@ namespace chim {
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
         argSlot.active->sleep = sleep;
         argSlot.active->planOwned = argCommand.planOwned;
+        argSlot.active->approach = argCommand.approach;
         if (staysInPlace(*argSlot.active)) {
             holdFollower(argSlot, argActor);
         }
@@ -1883,7 +1950,7 @@ namespace chim {
         std::vector<SavedOrder> saved;
         for (std::size_t index = 0; index < slots.size(); ++index) {
             const auto& slot = slots[index];
-            if (!slot.active || slot.active->planOwned || slot.cleanup || slot.blocked || slot.transition || !slot.quest.isQualified()) {
+            if (!slot.active || slot.active->planOwned || slot.active->approach || slot.cleanup || slot.blocked || slot.transition || !slot.quest.isQualified()) {
                 continue;
             }
             const auto& active = *slot.active;
@@ -2079,7 +2146,7 @@ namespace chim {
     }
 
     void CompanionOrders::quarantine(Slot& argSlot, const char* argReason) {
-        // The packages stop at once; the ledger is cleaned up once the NPC can be checked again.
+        // The packages stop at once; supervise() then empties the ledger and both aliases.
         // The sleep receipt is dropped before the mode goes off, so cleanup cannot complete it later.
         closeSeatReceipt(argSlot, argReason);
         closeSleepReceipt(argSlot, argReason);
@@ -2097,11 +2164,23 @@ namespace chim {
         // needs no ready session, so a world kept by a failed load is cleaned up too.
         auto& quest = argSlot.quest;
         if (argSlot.cleanup) {
-            if (!argPlayer.GetParentCell() || !quest.ensureRunning()) {
+            // Each reason a cleanup is still waiting is logged once, not on every check.
+            const auto waiting = [&argSlot, &quest](const char* argReason) {
+                if (std::strcmp(argSlot.cleanupHold, argReason) != 0) {
+                    argSlot.cleanupHold = argReason;
+                    spdlog::info("companion_orders_cleanup_pending slot={} npc={:08X} reason={}", quest.slot(), quest.heldActorId(), argReason);
+                }
+            };
+            if (!argPlayer.GetParentCell()) {
+                return;
+            }
+            if (!quest.ensureRunning()) {
+                waiting("quest_not_running");
                 return;
             }
             const auto outcome = quest.release();
             if (outcome == OrderQuest::Release::PENDING) {
+                waiting(quest.releaseHold());
                 if (argSlot.transition && Clock::now() >= argSlot.transition->deadline) {
                     spdlog::info("companion_order_refused verb={} reason=transition_timeout chain_id={}", nameOf(argSlot.transition->command.verb),
                         argSlot.transition->command.chainId);
@@ -2110,8 +2189,9 @@ namespace chim {
                 return;
             }
             argSlot.cleanup = false;
+            argSlot.cleanupHold = "";
             argSlot.blocked = outcome == OrderQuest::Release::FAILED;
-            spdlog::info("companion_orders_cleanup slot={} outcome={}", quest.slot(), argSlot.blocked ? "failed" : "done");
+            spdlog::info("companion_orders_cleanup slot={} outcome={} reason={}", quest.slot(), argSlot.blocked ? "failed" : "done", quest.releaseHold());
             finishReleaseReceipt(argSlot);
             if (!argSlot.transition) {
                 return;
@@ -2171,7 +2251,7 @@ namespace chim {
                 }
                 return;
             }
-            // The fixed sequence clears an alias only for a loaded actor.
+            // The cleanup empties the slot on its next pass, whether or not the NPC loads again.
             quarantine(argSlot, "actor_unloaded");
             return;
         }

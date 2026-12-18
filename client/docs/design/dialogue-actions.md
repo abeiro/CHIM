@@ -607,12 +607,14 @@ waiting within 200 units. `KeepOffsetFromActor` alone does not stand a seated NP
 or home package can hold the NPC in place (seen in game: a housecarl stayed on her home package
 after `approach_issued`), and on a seated NPC it slides the NPC out of the furniture without the
 stand-up animation and leaves it stuck there (seen in game). `PathToReference` did not get a seated
-NPC up either: the call never returned. So for a seated NPC beyond 250 units chim.dll does not
-start the Papyrus walk at all. It queues the CHIM Follow order (`CompanionOrders::queuePlayerOrder`),
-whose alias package makes the NPC stand up with its animation and walk over, and
+NPC up either: the call never returned. A standing follower also stayed where it was through both (seen
+in game). So beyond 250 units chim.dll does not start the Papyrus walk at all. It queues the CHIM
+Follow order (`CompanionOrders::queueApproach`), for an active follower too, whose alias package makes
+the NPC stand up with its animation if it was seated and walk over, and
 `ComeCloser::onPlayerUpdate` switches it to the Wait order once it stands within 220 units
 (`come_closer_observed`, then `come_closer_wait`). After 30 seconds without getting there it gets
-the Wait order where it is and the receipt is `out_of_reach`. A new line does not stop this route.
+the Wait order where it is and the receipt is `out_of_reach`. A new line does not stop this route;
+another order to that NPC does (`replaced`), and no Wait follows then. A save does not keep this Follow.
 When the order slots refuse the NPC (`come_closer_follow_refused`), the Papyrus walk below runs as
 before. In that walk a seated NPC first goes through
 `CHIM_Helpers.ComeCloserPath`, which places an XMarker 150 units from the player on the NPC's side and
