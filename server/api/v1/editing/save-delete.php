@@ -154,7 +154,7 @@ function answerSaveDelete(array $config, string $playthroughId, string $confirm)
         $result['total'],
         $backup['id']
     ));
-    // Plugins remove their own rows of the deleted playthrough (API 1.8).
+    // Plugins remove their own rows of the deleted playthrough.
     PluginHost::shared()->defer(Hooks::PLAYTHROUGH_DELETED, new PlaythroughDeletedEvent(
         (string) $result['playthrough_id'], (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format(DATE_ATOM)
     ));

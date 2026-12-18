@@ -172,7 +172,7 @@ final class PluginDataTest extends TestCase
 
     public function testServicesNeedNoPermission(): void
     {
-        // API 1.10: plugins are trusted, so a manifest without "permissions" still gets every service.
+        // Plugins are trusted, so a manifest without "permissions" still gets every service.
         $context = new HostContext('ledger', '1.0.0', []);
 
         self::assertSame($context->llm(), $context->llm());

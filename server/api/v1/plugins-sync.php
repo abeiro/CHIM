@@ -7,7 +7,7 @@
  * - PUT  /plugins/upload/{id}/{hash}?path=…&offset=N     the file list (path=checksums.sha256), then file chunks.
  * - POST /plugins/upload/{id}/{hash}/install             installs the uploaded folder; answers its final status.
  * - POST /plugins/sync/problem                           a problem the game found with one folder after the sync,
- *                                                           such as a failed upload, for Server Plugins (API 1.9.2).
+ *                                                           such as a failed upload, for Server Plugins.
  *
  * index.php sends these here before any plugin filter runs. Sync, install
  * and problem reports hold a database advisory lock, so only one runs at a time.

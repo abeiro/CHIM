@@ -158,15 +158,15 @@ final class PostgresTestSchema
         'Version20261211120000' => ['core_plugin_actor_state'],
         // Widens the checkpoint change source check to plugin; no new table.
         'Version20261211130000' => [],
-        // Widens the plugin push kind check to say and interrupt (API 1.8); no new table.
+        // Widens the plugin push kind check to say and interrupt; no new table.
         'Version20261213090000' => [],
-        // Adds core_memory.plugin_id (API 1.8.1), already mapped; no new table.
+        // Adds core_memory.plugin_id, already mapped; no new table.
         'Version20261214090000' => [],
-        // Widens the plugin push kind check to letter (API 1.12); no new table.
+        // Widens the plugin push kind check to letter; no new table.
         'Version20261216090000' => [],
-        // Widens the push kind check to director and the director moment source to plugin (API 1.13); no new table.
+        // Widens the push kind check to director and the director moment source to plugin; no new table.
         'Version20261217090000' => [],
-        // Adds core_npc_actor.is_essential (API 1.15), already mapped; no new table.
+        // Adds core_npc_actor.is_essential, already mapped; no new table.
         'Version20261218090000' => [],
         // Drops core_plugins.npc_settings and the queued events of removed hooks; no new table.
         'Version20261221090000' => [],

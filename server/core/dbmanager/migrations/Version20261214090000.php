@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Records which extension added a memory (extension API 1.8.1), so memories of a disabled extension stay out of recall.
+ * Records which extension added a memory, so memories of a disabled extension stay out of recall.
  *
  * core_memory.extension_id is null for core's own memories. Memories that
  * core()->memories()->add() stored before this column existed have

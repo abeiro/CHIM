@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Adds core_extension_event_tag: the tags extensions put on core context events (extension API 1.7).
+ * Adds core_extension_event_tag: the tags extensions put on core context events.
  *
  * core()->tagEvent() writes a row here and core()->events()->tags() reads the
  * extension's own rows back. Core's own event rows never change. A tag goes

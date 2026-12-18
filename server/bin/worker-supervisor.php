@@ -9,7 +9,7 @@
  *
  * Without --workers it runs every worker bin/worker.php lists, the memory
  * chain first, and picks up plugin workers added or removed later. It stops on SIGTERM or Ctrl+C after the run in progress, and
- * exits with code 2 when another supervisor is already running. Persistent plugin workers (API 1.14) are kept
+ * exits with code 2 when another supervisor is already running. Persistent plugin workers are kept
  * running in their own processes and restarted whenever the plugin registry changes.
  */
 declare(strict_types=1);

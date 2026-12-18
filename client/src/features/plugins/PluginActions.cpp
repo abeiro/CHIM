@@ -153,7 +153,7 @@ namespace chim {
             failure = "actor_gone";
         } else if (ChimCppApi::get().hasListener(request.plugin)) {
             // An SKSE plugin of this CHIM plugin listens: it gets the action instead of the script, and answers with
-            // ChimApiV2::completeRequest under the same deadline.
+            // ChimApiV1::completeRequest under the same deadline.
             const nlohmann::json call = {{"request_id", request.requestId}, {"actor_form_id", request.actorId}, {"target_form_id", targetId},
                 {"value", request.value}, {"args_json", request.argsJson}};
             ChimCppApi::get().deliver(request.plugin, ChimApi::PushKind::ACTION, request.action, call.dump());

@@ -415,7 +415,7 @@ final class TTSWrapper
             $spoken = $this->spokenText($text, $request->voiceId, $request->language);
             $text = $spoken->text;
             $voiceParams = $spoken->voiceParams;
-            // Sampling parameters a plugin asked for (API 1.8) reach only drivers that send request options.
+            // Sampling parameters a plugin asked for reach only drivers that send request options.
             if ($spoken->providerParams !== []) {
                 $request = $request->withOptions(array_replace($request->options, $spoken->providerParams));
             }

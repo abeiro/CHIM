@@ -1,6 +1,5 @@
 // CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API level 1.
-// chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API". ChimApiV2 is the
-// struct name, not the API version.
+// chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API".
 #pragma once
 
 #include <cstddef>
@@ -15,9 +14,8 @@ namespace ChimApi {
     // SKSE plugin name that sends the interface message.
     inline constexpr const char* SENDER_CHIM = "CHIM";
 
-    // SKSE message type of the interface message: the characters 'CHI2'. A plugin built for an older table never
-    // receives this one.
-    inline constexpr std::uint32_t MESSAGE_INTERFACE = 0x43484932;
+    // SKSE message type of the interface message: the characters 'CHI1'.
+    inline constexpr std::uint32_t MESSAGE_INTERFACE = 0x43484931;
 
     // What one push to a listener carries.
     enum class PushKind : std::uint32_t {
@@ -51,7 +49,7 @@ namespace ChimApi {
 
     // Function table sent once at kPostPostLoad. The pointer stays valid until the process exits.
     // Fields are only appended; check size before reading a field added after level 1.
-    struct ChimApiV2 {
+    struct ChimApiV1 {
         // sizeof the struct chim.dll built.
         std::uint32_t size;
         // Same value as CHIM_API.GetApiLevel().

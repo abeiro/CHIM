@@ -168,7 +168,7 @@ final class NpcGreetingDialogue
      */
     public function accept(array $input): array
     {
-        // Overrides and dialogue.unprompted.decide may skip or claim the greeting before anything is stored (API 1.6).
+        // Overrides and dialogue.unprompted.decide may skip or claim the greeting before anything is stored.
         $decision = UnpromptedSpeech::decide('greeting', $input['playthrough_id'], $input['gamets'], [], $input['speaker_character_id']);
         if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
             return ['outcome' => self::SKIPPED, 'reason' => (string) $decision['reason']];
@@ -456,7 +456,7 @@ final class NpcGreetingDialogue
             ['role' => 'system', 'content' => 'Character profile: ' . json_encode($profile, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],
             ['role' => 'user', 'content' => '[Game event: The player is here again. Give your brief greeting now.]'],
         ];
-        // The every-turn hooks see the greeting as turnKind greeting (API 1.6).
+        // The every-turn hooks see the greeting as turnKind greeting.
         $prompt = self::turnHooks($input, $name)->prompt($request->requestId, $prompt);
         $parser = new DialogueResponseParser(speechOnly: true);
         $llmRequest = new LLMRequest(

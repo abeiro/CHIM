@@ -97,7 +97,7 @@ final class RelationshipWriter
      *
      * Toward an NPC it moves the authored baseline affinity at once. Toward the player it offers the change through
      * the save checkpoints dialogue evaluation uses: the game applies it after the next fully spoken reply and keeps it
-     * with the save, and get() shows it from then on (API 1.7.2).
+     * with the save, and get() shows it from then on.
      *
      * Returns the new value (toward the player: the value once applied), or null when the pair cannot be changed now: a
      * character or the playthrough is missing, a load holds it, or toward the player no relationship load is qualified,
@@ -129,7 +129,7 @@ final class RelationshipWriter
     }
 
     /**
-     * Sets the relationship type $characterId has toward $otherCharacterId (an NPC, or CoreService::PLAYER) (API 1.7.2).
+     * Sets the relationship type $characterId has toward $otherCharacterId (an NPC, or CoreService::PLAYER).
      *
      * Toward an NPC any RelationshipConfig::TYPES value becomes the authored baseline type at once. Toward the player
      * the type is neutral, grateful or suspicious, the types dialogue evaluation learns, and it is offered and applied

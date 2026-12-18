@@ -203,7 +203,7 @@ final class HostContext implements PluginContext
     }
 
     /**
-     * Returns the service that sends this plugin's pushes to the running game (API 1.6).
+     * Returns the service that sends this plugin's pushes to the running game.
      */
     public function game(): GameService
     {
@@ -211,7 +211,7 @@ final class HostContext implements PluginContext
     }
 
     /**
-     * Returns the TTS service (API 1.8).
+     * Returns the TTS service.
      *
      */
     public function tts(): TtsService
@@ -220,7 +220,7 @@ final class HostContext implements PluginContext
     }
 
     /**
-     * Asks the worker supervisor to run one of this plugin's workers soon (API 1.8); false when the signal was not written.
+     * Asks the worker supervisor to run one of this plugin's workers soon; false when the signal was not written.
      *
      * @throws InvalidArgumentException When the worker has no entry in the manifest "workers" object.
      */
@@ -234,7 +234,7 @@ final class HostContext implements PluginContext
     }
 
     /**
-     * Returns a service another plugin offers (API 1.8), or null when that plugin is off or offers no such service.
+     * Returns a service another plugin offers, or null when that plugin is off or offers no such service.
      *
      * @throws InvalidArgumentException When this plugin lists $pluginId in neither "requires" nor "suggests".
      */

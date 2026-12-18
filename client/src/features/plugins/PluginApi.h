@@ -28,9 +28,9 @@ namespace chim {
     class PluginApi {
     public:
         static constexpr auto SCRIPT_NAME = "CHIM_API";
-        // Game API interface number and the additive level within it (game-api.md). The number is 2, as in ChimApiV2, and
+        // Game API interface number and the additive level within it (game-api.md). The number is 1, as in ChimApiV1, and
         // changes only when the API breaks. Level 1 is the first release; each release that adds functions adds 1.
-        static constexpr std::int32_t API_VERSION = 2;
+        static constexpr std::int32_t API_VERSION = 1;
         static constexpr std::int32_t API_LEVEL = 1;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";

@@ -61,7 +61,7 @@ namespace chim {
         std::int64_t characterId = 0;
     };
 
-    // How one turn the game asks for (CHIM_API.RequestTurn, ChimApiV2::requestTurn) is asked.
+    // How one turn the game asks for (CHIM_API.RequestTurn, ChimApiV1::requestTurn) is asked.
     struct PluginTurnOptions {
         // The turn may be asked for and played while the player or the speaker fights.
         bool inCombat = false;

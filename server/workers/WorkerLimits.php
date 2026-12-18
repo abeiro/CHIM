@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Holds how much work one run may do: a number of units and a number of seconds, and (API 1.14) whether the
+ * Holds how much work one run may do: a number of units and a number of seconds, and whether the
  * supervisor asked a persistent worker to stop.
  */
 declare(strict_types=1);
@@ -46,7 +46,7 @@ final class WorkerLimits
     }
 
     /**
-     * Tells whether the supervisor asked the run to stop (API 1.14). A persistent worker checks it in its loop and
+     * Tells whether the supervisor asked the run to stop. A persistent worker checks it in its loop and
      * returns soon after; a bounded run is never asked.
      */
     public function stopRequested(): bool

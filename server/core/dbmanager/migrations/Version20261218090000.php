@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Stores whether the game marks an actor essential (extension API 1.15): core_npc_actor.is_essential, null until the
+ * Stores whether the game marks an actor essential: core_npc_actor.is_essential, null until the
  * game sends it in npc.add.
  *
  * Running it again changes nothing.

@@ -9,7 +9,7 @@
  * and a full uninstall runs those in reverse order. Each file runs in its
  * own transaction.
  *
- * Since plugin API 1.5 a file may hold any SQL: functions, triggers,
+ * A file may hold any SQL: functions, triggers,
  * views and other schemas included. Only the file names are checked.
  * Plugins run with full trust anyway. Tables named with the plugin's
  * prefix (plugin_<id>_) are the ones "Delete data" finds and drops; anything

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Lets an extension start a Director scene (extension API 1.13): core_extension_request takes the push kind
+ * Lets an extension start a Director scene: core_extension_request takes the push kind
  * 'director', and core_director_moment the source 'extension'.
  *
  * Running it again changes nothing.

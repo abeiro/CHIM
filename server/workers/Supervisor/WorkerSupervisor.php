@@ -10,7 +10,7 @@
  * settings and a fresh database connection. Only one supervisor runs per
  * installation: a second one finds the lock file held and exits.
  *
- * Persistent plugin workers (API 1.14) are not planned: PersistentWorkers keeps each one running in its own
+ * Persistent plugin workers are not planned: PersistentWorkers keeps each one running in its own
  * process, checked between runs, and the supervisor stops them when it stops.
  */
 declare(strict_types=1);
@@ -224,7 +224,7 @@ final class WorkerSupervisor
             'updated_at' => self::isoTime($now),
             'updated_at_unix' => (int) $now,
             'workers' => $runs,
-            // API 1.14: the persistent plugin workers it keeps running.
+            // The persistent plugin workers it keeps running.
             'persistent' => $this->persistent->status(),
         ];
 

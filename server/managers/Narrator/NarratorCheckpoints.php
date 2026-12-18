@@ -192,7 +192,7 @@ final class NarratorCheckpoints
     // The checkpoint action a book summary's child is stored under; a client still sends `generate` and reads it with `reply`.
     private const BOOK_SUMMARY_ACTION = 'book_summary';
     // Turns a generate may answer without a player line; each kind is handled by name. "plugin" is a narrator turn an
-    // plugin started (API 1.6): its occurrence is the turn's request id, and its stored instruction is the cue.
+    // plugin started: its occurrence is the turn's request id, and its stored instruction is the cue.
     private const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'plugin'];
     // What a book request asks: a reading (new, or the one left off), the next item, or going on after a stop.
     private const BOOK_OPS = ['start', 'next', 'resume'];
@@ -463,7 +463,7 @@ final class NarratorCheckpoints
             throw new InvalidArgumentException();
         }
         $welcome = $trigger === 'welcome';
-        // Overrides of nobody apply to the narrator, but dialogue.unprompted.decide may skip or claim its own lines (API 1.6).
+        // Overrides of nobody apply to the narrator, but dialogue.unprompted.decide may skip or claim its own lines.
         if ($trigger !== null && $turnId === null) {
             $decision = UnpromptedSpeech::decide('narration', $playthrough, (int) (BglRun::findNewestMoment($playthrough)['gamets'] ?? 0), [], null);
             if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {

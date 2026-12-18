@@ -259,7 +259,7 @@ final class PluginGameDAO
     }
 
     /**
-     * Tells whether a plugin letter (API 1.12) still kept for this playthrough has this title, ignoring case.
+     * Tells whether a plugin letter still kept for this playthrough has this title, ignoring case.
      */
     public static function letterTitleTaken(string $playthroughId, string $title): bool
     {

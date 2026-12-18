@@ -51,8 +51,7 @@ The first release: plugin API 1.0.0 with game API level 1. A plugin is one Skyri
 - Papyrus `CHIM_API` ([game-api.md](game-api.md)): context events, turns the game asks for, actions run
   in game, player confirmation, actor state, the Interact chooser, the load hook, argument and setting
   readers, `CallRoute` and `Ask`, and mod events, including the `game_events` happenings.
-- C++ `ChimApiV2` table (message `CHI2`) with the same functions. `ChimApiV2` is the struct name, not the
-  API version; `GetApiVersion()` returns 2 for the same reason.
+- C++ `ChimApiV1` table (message `CHI1`) with the same functions. `GetApiVersion()` returns 1.
 
 ### Tooling
 

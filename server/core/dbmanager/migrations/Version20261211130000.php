@@ -4,7 +4,7 @@
  * Lets a recorded checkpoint change name an extension as its source, beside dialogue evaluation.
  *
  * core()->relationship() offers a change toward the player through the same save checkpoints
- * the relationships worker uses (extension API 1.7.2); its history row says it came from an extension.
+ * the relationships worker uses; its history row says it came from an extension.
  */
 declare(strict_types=1);
 
