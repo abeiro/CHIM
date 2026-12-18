@@ -947,7 +947,8 @@ Phase 5a. With `bgl.control = drive` a **standard** NPC may also go somewhere
 `{"name": "stay"}`. The prompt lists up to 25 places it knows the way to:
 its home first (see Return home; left out while it is there), then the places
 named in its open standing orders (companions only), its Background Life goals
-(`background_life_goals`) or a pending thought planted from the UI, even when
+(`background_life_goals`), a pending thought planted from the UI or a letter from
+the player it received in the last 168 game hours, answered or not, even when
 such a place is no city or town (a farm it works at), then every city and town of
 the location catalog (`LocTypeCity`, `LocTypeTown`) and the custom locations
 typed City, Town or Home on the Locations page that the playthrough sees and
@@ -963,6 +964,14 @@ else the straight line); a town is the nearest city or town
 among the places really holding it (a house a mod hangs under a city far
 outside it is in none). The merchants in other places say the same after their
 place. It also says where the NPC is heading or keeping to, and its last 3 moves.
+
+Place names may carry typos. `PlaceNameMatcher` scores a written name against
+each catalog name from 0 to 1 (1 minus the typos divided by the length, without
+case, accents or punctuation) and takes the best one from 0.82 up. It is used
+for the texts above, for the place the model answers (among the places the
+prompt offered, and only when the answer is not the exact name of another
+place) and for `bgl.home`; those last two need a clear winner, 0.05 over the
+next. Names of fewer than six letters must be written exactly.
 
 **Home in prompts.** A set `bgl.home` is also named in the NPC's dialogue and other
 prompts, whether or not Background Life is on (see PromptManager).

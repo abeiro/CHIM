@@ -193,11 +193,13 @@ final class BglDrive
 
     /**
      * Returns the places the NPC may travel to: its home, cities and towns, and the places named in its open orders,
-     * its Background Life goals or a thought the player planted.
+     * its Background Life goals, a thought the player planted or a recent letter from the player.
+     *
+     * A name written with typos in those texts still counts (PlaceNameMatcher).
      *
      * The place it is in (or a place that holds it) is left out. The NPC's home ($home, a catalog location id, as
      * home() returns it) comes first, then the places named in $orders (any texts: open orders, the goals, a
-     * pending inception), so a farm or a house the NPC lives for can be chosen although it is no city or town.
+     * pending inception, the player's letters), so a farm or a house the NPC lives for can be chosen although it is no city or town.
      * The places of merchants it knows of ($merchantPlaces, catalog location ids) come after the named places.
      *
      * Custom locations tagged City, Town or Home on the Locations page count as known places too, when the
@@ -226,6 +228,11 @@ final class BglDrive
             }
         }
         $texts = mb_strtolower(implode("\n", array_column($orders, 'text')));
+        // The names the texts write with typos; every visible name competes, so the closest one is taken.
+        $written = trim($texts) === '' ? [] : PlaceNameMatcher::mentioned($texts, array_values(array_map(
+            static fn (array $location): string => (string) $location['name'],
+            array_filter($this->locations(), static fn (array $location): bool => empty($location['hidden']))
+        )));
         $named = [];
         $known = [];
         foreach ($this->locations() as $id => $location) {
@@ -241,7 +248,8 @@ final class BglDrive
             }
             if (array_intersect(self::KNOWN_KEYWORDS, $location['keywords']) !== []) {
                 $known[$location['name']] ??= $id;
-            } elseif ($texts !== '' && mb_strlen($location['name']) >= 4 && str_contains($texts, mb_strtolower($location['name']))) {
+            } elseif ($texts !== '' && mb_strlen($location['name']) >= 4
+                && (isset($written[$location['name']]) || str_contains($texts, mb_strtolower($location['name'])))) {
                 $named[$location['name']] ??= $id;
             }
         }
@@ -409,6 +417,15 @@ final class BglDrive
         $home = $this->home($playthroughId, $characterId, $state, $currentLocationId);
         $target = null;
         $intent = null;
+        // A misspelled name means the offered place it is closest to, unless it is the exact name of another place.
+        if ($action['name'] === self::TRAVEL && !$this->isPlaceName(mb_strtolower(trim((string) ($action['place'] ?? ''))))) {
+            $names = array_column($destinations, 'name');
+            $meant = PlaceNameMatcher::best((string) ($action['place'] ?? ''), $names);
+            if ($meant !== null && $meant['score'] < 1) {
+                Logger::log(Logger::INFO, 'BglDrive', sprintf("'%s' taken as %s (score %.2f).", $action['place'], $names[$meant['key']], $meant['score']));
+            }
+            $action['place'] = $meant === null ? ($action['place'] ?? null) : $names[$meant['key']];
+        }
         // A travel to the home by its name is the same as return_home, whatever the model called it.
         $wantedPlace = mb_strtolower(trim((string) ($action['place'] ?? '')));
         $homeSetting = mb_strtolower(trim((string) $this->config->getForCharacter(ConfigManager::BGL_HOME, $characterId)));
@@ -1105,6 +1122,19 @@ final class BglDrive
                 return $found;
             }
         }
+        // The setting is typed by hand: the closest name counts, when only one is close.
+        $names = [];
+        foreach ($this->locations() as $id => $location) {
+            if ($location['kind'] === 'game' ? $this->gameLocation($id) !== null : $this->customPlaceTarget($id, $playthroughId) !== null) {
+                $names[$id] = (string) $location['name'];
+            }
+        }
+        $meant = PlaceNameMatcher::best($wanted, $names);
+        if ($meant !== null) {
+            $id = (int) $meant['key'];
+
+            return $this->locations()[$id]['kind'] === 'game' ? $this->gameLocation($id) : $this->customPlaceTarget($id, $playthroughId);
+        }
         Logger::log(Logger::INFO, 'BglDrive', "bgl.home '{$name}' names no game location; the start of the trip is used.");
 
         return null;
@@ -1124,6 +1154,20 @@ final class BglDrive
 
         return mb_strtolower(trim((string) ($location['name'] ?? ''))) === $wanted
             || mb_strtolower(trim((string) ($location['own_name'] ?? ''))) === $wanted;
+    }
+
+    /**
+     * Tells whether any location of the catalog has exactly this name (already lowercased and trimmed).
+     */
+    private function isPlaceName(string $wanted): bool
+    {
+        foreach ($this->locations() as $location) {
+            if (self::namedAs($location, $wanted)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

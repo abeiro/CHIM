@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Chim\Tests\BglManager;
 
 use Chim\Core\Entities\System\BglHistory;
+use Chim\Core\Entities\System\BglLetter;
 use Chim\Core\Entities\System\BglMerchant;
 use Chim\Core\Entities\System\BglLedger;
 use Chim\Core\Entities\System\BglRun;
@@ -171,6 +172,39 @@ final class BglDriveTest extends TestCase
         self::assertStringContainsString("Places Lydia knows the way to (where each is, and how long the walk takes from here):\n- Bleak Falls Barrow (~2 h away)\n- Riverwood (~2 h away)", $completion->promptText(0));
         $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
         self::assertSame(['travel', 'executed', self::BARROW], [$row['action'], $row['status'], $row['args']['location_id']]);
+    }
+
+    /**
+     * A place the player's letter names, typos included, is a destination for a week, though the NPC already answered it.
+     */
+    public function testAnsweredLetterWithTyposNamesADestination(): void
+    {
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        $now = 400 * self::HOUR;
+        $this->database->addLocation($now, 'Whiterun');
+        $this->addPosition($this->npcs['Lydia'], $now, self::DRAGONSREACH);
+        $letter = function (int $gamets, string $body): void {
+            $id = BglLetter::insert(['playthrough_id' => self::PLAYTHROUGH, 'gamets' => $gamets, 'author_character_id' => null,
+                'recipient_character_id' => $this->npcs['Lydia'], 'title' => "Letter {$gamets}", 'body' => $body, 'run_id' => null]);
+            $this->database->connection->executeStatement(
+                "INSERT INTO core_bgl_letter_courier_receipt (letter_id, playthrough_id, session_id, gamets, state, created_at) "
+                . "VALUES (:id, :playthrough, :session, :gamets, 'received', NOW())",
+                ['id' => $id, 'playthrough' => self::PLAYTHROUGH, 'session' => '11111111-1111-4111-8111-111111111111', 'gamets' => $gamets]
+            );
+        };
+        $letter($now - 200 * self::HOUR, 'Wait for me at Bleak Falls Barrow.');
+        $letter($now - 30 * self::HOUR, 'I got the last fragment, please come to Elisium Estate asap.');
+        BglLetter::insert(['playthrough_id' => self::PLAYTHROUGH, 'gamets' => $now - 10 * self::HOUR, 'author_character_id' => $this->npcs['Lydia'],
+            'recipient_character_id' => null, 'title' => 'On my way', 'body' => 'I will come.', 'run_id' => null]);
+        $completion = FakeTextCompletion::always('{"thought": "To the estate.", "action": {"name": "travel", "place": "Elysum Estate", "reason": "the letter"}}');
+
+        $this->lifeWorker($completion)->run(new WorkerLimits(5, 60));
+
+        self::assertStringContainsString('- Elysium Estate', $completion->promptText(0));
+        // A letter of more than a week ago no longer sends the NPC anywhere.
+        self::assertStringNotContainsString('- Bleak Falls Barrow', $completion->promptText(0));
+        $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
+        self::assertSame(['travel', 'executed', self::ESTATE], [$row['action'], $row['status'], $row['args']['location_id']]);
     }
 
     /** Automatic movement must use the guarded mode and release only automatic slots when disabled. */

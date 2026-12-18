@@ -141,6 +141,8 @@ final class BglLifeWorker implements WorkerInterface
     public const BURST_SECONDS = 120;
     private const RECENT_THOUGHTS = 3;
     private const RECENT_DIARY = 3;
+    // Game hours a letter from the player keeps offering the places it names as destinations.
+    private const LETTER_PLACES_HOURS = 168;
     private const GAME_DAY_HOURS = 24;
     // A scheduled run waits this long (game time) after the NPC's newest run of any kind, so it does not repeat a thought
     // that an arrival or a run asked for from the UI wrote moments before.
@@ -952,10 +954,17 @@ final class BglLifeWorker implements WorkerInterface
                 ? $this->merchants()->elsewhere($playthroughId, $locationId, $this->drive(), self::plans($playthroughId, $characterId)) : [];
             // The other merchants at this place, by name only: the NPC can go over to one (find) and trade in a later run.
             // Places the NPC's own life names can be travelled to, though they are no city or town: those in its
-            // open orders, its Background Life goals and a thought the player planted (its farm, its master's house).
+            // open orders, its Background Life goals, a thought the player planted (its farm, its master's house) and the
+            // letters the player sent it lately, answered or not ("come to Elysium Estate").
             $goals = Npc::findBackgroundLifeGoals($characterId);
             $inception = BglTask::findPendingInception($playthroughId, $characterId);
             $mentions = $orders;
+            if ($drive) {
+                foreach (BglLetter::findRecentFromPlayer($playthroughId, $characterId, $moment['gamets'],
+                    $moment['gamets'] - self::LETTER_PLACES_HOURS * BglPositionResolver::GAMETS_PER_HOUR) as $letter) {
+                    $mentions[] = ['text' => $letter['title'] . "\n" . $letter['body']];
+                }
+            }
             foreach ([$goals, $inception['text'] ?? null] as $text) {
                 if (is_string($text) && trim($text) !== '') {
                     $mentions[] = ['text' => $text];
