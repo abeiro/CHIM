@@ -139,6 +139,7 @@ General rules:
 | `actions` | no | [Below](#actions). |
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
+| `npc_tab` | no | [Below](#npc_tab). |
 | `load_script` | no | [Below](#load_script). |
 | `game_events` | no | [Below](#game_events). |
 | `content` | no | [Below](#content). |
@@ -302,6 +303,21 @@ The plugin's one page. Server Plugins opens it with **Open**.
 | `frame` | `shell` (default): inside chim's page shell, under its page head. `none`: your page is the whole document. |
 
 How to write the page: [server-api.md](server-api.md#pages).
+
+### npc_tab
+
+Your own tab in chim's NPC editor, after the core tabs and before Info. It shows a page from `web/` for
+the open NPC. Use it for per-NPC data your plugin keeps, such as its `npcData()`.
+
+| Field | Rule |
+|---|---|
+| `title` | Required, 1 to 30 characters. The tab's name. |
+| `url` | Required. A file or folder in `web/`, such as `web/npc.php`. |
+| `icon` | One emoji. Default 🧩. |
+
+The page always sits in chim's page shell, without menus or page head, and gets the NPC as
+`?character_id=<id>`. It saves through your own routes, never the editor's Save. How to write it:
+[server-api.md](server-api.md#npc-editor-tab).
 
 ### load_script
 

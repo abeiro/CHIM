@@ -68,9 +68,9 @@ curl -s http://localhost/api/v1/mcp -H 'Content-Type: application/json' \
   carries an `Origin` must carry this server's own, and `Sec-Fetch-Site` must
   be `same-origin` or `none`. An agent that is not a browser sends neither.
 - Server plugins never see this route: `api/index.php` answers it before
-  the plugin host is built, so neither the request filter nor the response
-  filter reads an agent's calls or the data they return, and no plugin can
-  answer in the endpoint's place.
+  the plugin host is built, so no plugin hook reads an agent's calls or the
+  data they return, and no plugin can answer in the endpoint's place. (The
+  plugin API has no request or response filter around the router.)
 - Do not put a proxy that adds no forwarding header in front of this route
   without a login; such a proxy makes every remote caller look local.
 - There is no token and the MCP authorization flow is not implemented.

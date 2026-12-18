@@ -2,7 +2,7 @@
 
 /**
  * core()->world(): reads where the player is, from the newest location event the game sent, and who the
- * game last saw around the player.
+ * game last saw around the player, and who holds each hold.
  *
  * @api
  */
@@ -13,6 +13,7 @@ namespace Chim\Managers\PluginManager\Api\Core;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Npc;
+use Chim\Managers\OghmaManager\OghmaWorldState;
 
 final class WorldReader
 {
@@ -103,5 +104,29 @@ final class WorldReader
             'actors' => array_values($actors),
             'others' => is_array($others) && array_is_list($others) ? $others : [],
         ];
+    }
+
+    /**
+     * Returns each Civil War hold with its side, its Jarl and the player's bounty there, or [] without an active playthrough.
+     *
+     * It reads what World Oghma records from the game, as the World State panel does: side is "imperial" or "sons"
+     * (the side the rules say held it when the war began, until the game reports a change); jarl is the sitting Jarl's
+     * name, or null when none was reported or the Jarl is not a known candidate; bounty is the player's last reported
+     * bounty there, or null. The game reports these only while World Oghma is on.
+     *
+     * @return list<array{name: string, side: string, jarl: string|null, bounty: int|null}>
+     */
+    public function holds(): array
+    {
+        if ($this->core->playthrough() === null) {
+            return [];
+        }
+
+        return array_map(static fn (array $hold): array => [
+            'name' => (string) $hold['name'],
+            'side' => (string) $hold['side'],
+            'jarl' => is_string($hold['jarl']['name'] ?? null) ? $hold['jarl']['name'] : null,
+            'bounty' => is_int($hold['bounty'] ?? null) ? $hold['bounty'] : null,
+        ], OghmaWorldState::describe()['holds']);
     }
 }
