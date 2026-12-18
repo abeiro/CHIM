@@ -3260,10 +3260,10 @@
         // {playthrough_id, session_id, character_id, action} for the load this page was opened on. A move is never
         // retried: an unconfirmed one says so, because the game may have moved already.
         {
-            const travelOk = characterId !== null && typeof apiRoot === 'string' && WAIT_DIARY_CONTEXT.state === 'local-active';
+            const travelOk = characterId !== null && typeof apiRoot === 'string' && LOADED_GAME.state === 'local-active';
             const note = make('p',{class:'npc-action-note',id:'npc-actions-gap',role:'status','aria-live':'polite',
                 text:characterId === null ? 'Save this NPC first. Visit, Teleport and Return need a saved NPC.'
-                    : WAIT_DIARY_CONTEXT.state === 'inactive' ? 'No game is loaded. Load a save, then reload this page.'
+                    : LOADED_GAME.state === 'inactive' ? 'No game is loaded. Load a save, then reload this page.'
                     : !travelOk ? 'This page did not receive the loaded game. Reload the page.'
                     : 'The NPC must be one CHIM manages in the loaded game.'});
             const TRAVEL_DONE = {
@@ -3285,7 +3285,7 @@
                 try {
                     const response = await fetch(apiRoot+'/npc-travel',{method:'POST',cache:'no-store',credentials:'same-origin',
                         headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':'npc-travel'},
-                        body:JSON.stringify({playthrough_id:WAIT_DIARY_CONTEXT.playthroughId,session_id:WAIT_DIARY_CONTEXT.sessionId,character_id:characterId,action}),
+                        body:JSON.stringify({playthrough_id:LOADED_GAME.playthroughId,session_id:LOADED_GAME.sessionId,character_id:characterId,action}),
                         signal:AbortSignal.timeout(15000)});
                     status = response.status;
                     data = await response.json().catch(() => null);
