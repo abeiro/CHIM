@@ -11,7 +11,7 @@ ChimUi.page('automations', ctx => {
     const escape = ctx.escape;
     const api = path => ctx.url.root('/automations' + path);
     const POLL_MS = 4000;
-    const FILTERS = {all: 'All', on: 'On', off: 'Off', plugins: 'From plugins', mine: 'Mine'};
+    const FILTERS = {all: 'All', on: 'On', off: 'Off', plugins: 'From plugins', mine: 'Yours'};
     const EXAMPLES = [
         'When I walk into an inn at night, have the innkeeper greet me by name.',
         'When a fight ends, have my follower check on me and say something about the battle.',
@@ -132,10 +132,19 @@ ChimUi.page('automations', ctx => {
             }
         }
     };
-    // The whole trigger sentence: what starts it, then the script it runs with its argument values.
+    // A saved script's parameter types by name, from the list route's "who (actor), line (string)".
+    const paramTypes = name => {
+        const script = (data?.scripts ?? []).find(item => item.name.toLowerCase() === String(name ?? '').toLowerCase());
+        return Object.fromEntries(String(script?.params ?? '').split(/,\s*/).map(part => part.match(/^(\S+)\s+\((\w+)\)$/)).filter(Boolean).map(([, key, type]) => [key, type]));
+    };
+    // The whole trigger sentence: what starts it, then the script it runs with the NPCs it hands over. Text and other
+    // values stay in the tooltip, so a sentence never carries a whole line of dialogue.
     const triggerSentence = item => {
         const args = Object.entries(item.args && typeof item.args === 'object' ? item.args : {});
-        const shown = args.length ? ` <span class="auto-args" title="${escape(args.map(([key, value]) => `${key}: ${val(value)}`).join('\n') + (JSON.stringify(item.args).includes('{{') ? '\n(‹name› and "the name" are filled in from what happened)' : ''))}">(${args.map(([, value]) => escape(clip(val(value), 30))).join(', ')})</span>` : '';
+        const types = paramTypes(item.script);
+        const npcs = args.filter(([key]) => types[key] === 'actor').map(([, value]) => escape(clip(val(value), 30)));
+        const tip = escape(args.map(([key, value]) => `${key}: ${val(value)}`).join('\n') + (JSON.stringify(item.args ?? '').includes('{{') ? '\n(‹name› and "the name" are filled in from what happened)' : ''));
+        const shown = npcs.length ? ` <span class="auto-args" title="${tip}">with ${npcs.join(', ')}</span>` : '';
         return `${when(item.event, item.filter)} <span class="auto-arrow" aria-hidden="true">→</span><span class="visually-hidden">, then</span> ${b(item.script)} runs${shown}`;
     };
     // A sentence's text without its markup: the arrow drops out, so "… Mare, then Tavern toast runs" reads as words.
@@ -143,15 +152,15 @@ ChimUi.page('automations', ctx => {
 
     // ---- small pieces ---------------------------------------------------------------------------------------------
 
+    // Only a plugin's own items get an owner chip; the player's are the normal case.
     const ownerPill = owner => owner === 'assistant' || owner === null || owner === undefined
-        ? '<span class="auto-pill" data-tone="mine" title="Set up for you by the assistant">Yours</span>'
+        ? ''
         : `<span class="auto-pill" data-tone="plugin" title="Shipped by the server plugin ${escape(owner)}">From plugin ${escape(owner)}</span>`;
-    const STATUS = {
-        active: ['on', 'On', 'Waiting for its moment'],
-        off: ['off', 'Off', 'Switched off: it does nothing until you switch it on'],
-        spent: ['done', 'Done', 'Set to run once and it has run. Switch it on to arm it again.'],
-    };
-    const statusPill = status => { const [tone, label, hint] = STATUS[status] ?? ['off', status, '']; return `<span class="auto-pill" data-tone="${tone}" title="${escape(hint)}">${escape(label)}</span>`; };
+    // The switch already says On or Off; a chip only marks a run-once trigger that has had its run.
+    const statusPill = status => status === 'spent' ? '<span class="auto-pill" data-tone="done" title="Set to run once and it has run. Switch it on to arm it again.">Done</span>' : '';
+    const gameSpan = minutes => minutes % 60 ? `${minutes} game min` : `${minutes / 60} game hour${minutes === 60 ? '' : 's'}`;
+    // A last result that means the trigger did not start its script, shown as a warning.
+    const isProblem = text => /^(skipped|refused|failed|error|could not)/i.test(String(text ?? ''));
     // Postgres timestamps ("2026-12-16 10:00:00.12+00") in the browser's time zone, as "8:14 PM" today or a short date.
     const time = value => {
         const date = new Date(String(value ?? '').replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
@@ -159,11 +168,6 @@ ChimUi.page('automations', ctx => {
         return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : date.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'});
     };
     const PARAM_TYPES = {string: 'text', int: 'whole number', float: 'number', bool: 'yes or no', actor: 'NPC', form: 'game item', place: 'place'};
-    // "who (actor), text (string)" from the list route as chips.
-    const paramChips = text => {
-        const params = String(text ?? '').split(/,\s*/).map(part => part.match(/^(\S+)\s+\((\w+)\)$/)).filter(Boolean);
-        return params.length ? `<ul class="auto-chips-list" aria-label="What it can be given">${params.map(([, name, type]) => `<li class="auto-chip" title="${escape(name)}: ${escape(PARAM_TYPES[type] ?? type)}">${escape(words(name))} <span>${escape(PARAM_TYPES[type] ?? type)}</span></li>`).join('')}</ul>` : '';
-    };
 
     // ---- server -------------------------------------------------------------------------------------------------
 
@@ -246,37 +250,45 @@ ChimUi.page('automations', ctx => {
             <button type="button" class="btn-base btn-secondary auto-stop" data-stop="${escape(item.id)}" data-kind="${escape(item.kind)}" title="Stop it now and let its NPCs go back to what they were doing">Stop</button></li>`;
     };
 
+    // A ⋯ button holding a card's one destructive action, so it never sits on the card as a stray red word.
+    const moreMenu = (label, button) => `<details class="auto-more"><summary title="More" aria-label="More for ${escape(label)}">⋯</summary><div class="auto-menu">${button}</div></details>`;
+
     const triggerCard = item => {
         const mine = triggerOwner(item) === 'assistant';
         const text = triggerSentence(item);
         const on = item.status === 'active';
-        const rules = [item.once ? 'Runs once' : 'Every time', item.cooldown_minutes ? `Rests ${item.cooldown_minutes} game min between runs` : ''].filter(Boolean);
-        const fired = item.fired ? `Ran ${item.fired === 1 ? 'once' : `${item.fired} times`}${item.last_fired ? `, last at ${escape(item.last_fired.time)} on ${escape(item.last_fired.date)}` : ''}` : 'Has not run yet';
+        const rules = [item.once ? ['Runs once', 'It switches itself off after its first run'] : null,
+            item.cooldown_minutes ? [`Rests ${gameSpan(item.cooldown_minutes)}`, `Waits at least ${item.cooldown_minutes} game minutes between runs`] : null].filter(Boolean);
+        const last = item.last_fired ? ` · last ${escape(String(item.last_fired.date).replace(/,\s*\d+E\s*\d+$/, ''))}` : '';
+        const fired = item.fired ? `Ran ${item.fired === 1 ? 'once' : `${item.fired}×`}${last}` : 'Not run yet';
+        const firedTip = item.last_fired ? ` title="Last ran at ${escape(item.last_fired.time)} on ${escape(item.last_fired.date)}"` : '';
+        const pills = statusPill(item.status) + ownerPill(item.owner) + rules.map(([label, hint]) => `<span class="auto-pill" data-tone="rule" title="${escape(hint)}">${escape(label)}</span>`).join('');
         return `<li class="auto-card auto-trigger" data-status="${escape(item.status)}">
             <div class="auto-card-main">
                 <p class="auto-sentence">${text}</p>
-                <div class="auto-pills">${statusPill(item.status)}${ownerPill(item.owner)}${rules.map(rule => `<span class="auto-pill" data-tone="rule"${rule === 'Runs once' ? ' title="It switches itself off after its first run"' : ''}>${escape(rule)}</span>`).join('')}</div>
-                <p class="auto-facts">${fired}</p>
-                ${item.last_result ? `<p class="auto-result" title="${escape(item.last_result)}"><span class="auto-dim">Last result:</span> ${escape(item.last_result)}</p>` : ''}
+                ${pills ? `<div class="auto-pills">${pills}</div>` : ''}
+                <p class="auto-facts"${firedTip}>${fired}</p>
+                ${isProblem(item.last_result) ? `<p class="auto-result" data-tone="warn" title="${escape(item.last_result)}">⚠ ${escape(item.last_result)}</p>` : ''}
             </div>
             <div class="auto-card-side">
                 <label class="chim-switch auto-switch" title="${on ? 'Switch off: it stops waiting, and you can switch it on again later' : 'Switch on: it starts waiting from now'}"><input type="checkbox" role="switch" data-toggle="${escape(item.trigger_id)}"${on ? ' checked' : ''} aria-label="${escape(plain(text))}"><span aria-hidden="true"></span><b>${on ? 'On' : 'Off'}</b></label>
-                ${mine ? `<button type="button" class="btn-linklike auto-remove" data-remove="${escape(item.trigger_id)}" data-label="${escape(plain(text))}">Remove</button>` : ''}
+                ${mine ? moreMenu(plain(text), `<button type="button" class="btn-linklike auto-remove" data-remove="${escape(item.trigger_id)}" data-label="${escape(plain(text))}">Remove trigger</button>`) : ''}
             </div></li>`;
     };
 
     const scriptCard = item => {
         const users = (data?.triggers ?? []).filter(trigger => String(trigger.script).toLowerCase() === item.name.toLowerCase()).length;
+        const owner = ownerPill(item.plugin);
         return `<li class="auto-card auto-script">
             <div class="auto-card-main">
                 <h3 class="auto-script-name">${escape(item.name)}</h3>
                 ${item.description ? `<p class="auto-desc">${escape(item.description)}</p>` : ''}
-                ${paramChips(item.params)}
-                <div class="auto-pills">${ownerPill(item.plugin)}${users ? `<span class="auto-pill" data-tone="rule">Used by ${users} trigger${users === 1 ? '' : 's'}</span>` : ''}</div>
+                ${owner ? `<div class="auto-pills">${owner}</div>` : ''}
+                <p class="auto-facts">${users ? `Used by ${users} trigger${users === 1 ? '' : 's'}` : 'No trigger runs it yet'}</p>
             </div>
-            <div class="auto-card-actions">
+            <div class="auto-card-side">
                 <button type="button" class="btn-base btn-secondary" data-steps="${escape(item.name)}">View steps</button>
-                ${item.plugin === null ? `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete</button>` : ''}
+                ${item.plugin === null ? moreMenu(item.name, `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete script</button>`) : ''}
             </div></li>`;
     };
 
@@ -496,9 +508,18 @@ ChimUi.page('automations', ctx => {
             askAssistant(button.dataset.ask);
         }
     });
+    const closeMenus = except => box.querySelectorAll('details.auto-more[open]').forEach(menu => { if (menu !== except) menu.open = false; });
+    box.addEventListener('toggle', event => { if (event.target.matches?.('details.auto-more') && event.target.open) closeMenus(event.target); }, true);
+    const onOutside = event => { if (!event.target.closest?.('details.auto-more')) closeMenus(null); };
+    const onEscape = event => {
+        const open = event.key === 'Escape' ? box.querySelector('details.auto-more[open]') : null;
+        if (open) { open.open = false; open.querySelector('summary').focus(); }
+    };
+    document.addEventListener('click', onOutside);
+    document.addEventListener('keydown', onEscape);
     root.querySelector('[data-auto-refresh]')?.addEventListener('click', () => load());
 
     load();
     startPolling();
-    return () => { disposed = true; clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility); };
+    return () => { disposed = true; clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility); document.removeEventListener('click', onOutside); document.removeEventListener('keydown', onEscape); };
 }, {root: '.automations-page'});
