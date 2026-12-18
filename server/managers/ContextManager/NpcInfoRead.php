@@ -315,6 +315,18 @@ final class NpcInfoRead
     }
 
     /**
+     * Returns the one canonical plugin and refid of an active managed NPC, or a reason constant when there is none.
+     *
+     * NpcTravel names the NPC it moves the same way this read does.
+     *
+     * @return array{plugin: string, refid: string}|array{reason: string}
+     */
+    public static function liveActor(int $characterId): array
+    {
+        return self::resolve($characterId, self::captureIdentity($characterId));
+    }
+
+    /**
      * Reads the NPC and its actor links once, without locking or writing.
      *
      * A link whose key now belongs to another character is kept with that

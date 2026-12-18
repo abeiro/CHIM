@@ -3684,13 +3684,106 @@
             }
         }
 
-        // Actions: the donor's Visit and Teleport cards. This server has no game command to move the player or an NPC,
-        // so both say so instead of acting.
-        panels.get('actions').append(
-            make('p',{class:'npc-action-note',id:'npc-actions-gap',text:'Visit and Teleport are not available here: this server has no game command that moves the player or an NPC.'}),
-            make('div',{class:'npc-action-list'},
-                make('article',{class:'npc-action-card'},make('div',{},make('h3',{text:'Visit'}),make('p',{text:'Move the player to this NPC\'s current position.'})),unavailableButton('Visit','npc-actions-gap')),
-                make('article',{class:'npc-action-card'},make('div',{},make('h3',{text:'Teleport'}),make('p',{text:'Move this NPC to the player\'s current position and save their previous location.'})),unavailableButton('Teleport','npc-actions-gap'))));
+        // Actions: the donor's Visit and Teleport cards, plus Return, done by the game through POST /npc-travel
+        // {playthrough_id, session_id, character_id, action} for the load this page was opened on. A move is never
+        // retried: an unconfirmed one says so, because the game may have moved already.
+        {
+            const travelOk = characterId !== null && typeof apiRoot === 'string' && WAIT_DIARY_CONTEXT.state === 'local-active';
+            const note = make('p',{class:'npc-action-note',id:'npc-actions-gap',role:'status','aria-live':'polite',
+                text:characterId === null ? 'Save this NPC first. Visit, Teleport and Return need a saved NPC.'
+                    : WAIT_DIARY_CONTEXT.state === 'inactive' ? 'No game is loaded. Load a save, then reload this page.'
+                    : !travelOk ? 'This page did not receive the loaded game. Reload the page.'
+                    : 'The NPC must be one CHIM manages in the loaded game.'});
+            const TRAVEL_DONE = {
+                visit:'Done: the player was moved to this NPC.',
+                teleport:'Done: this NPC was moved to the player. Return sends them back.',
+                return:'Done: this NPC was moved back to where they stood before the Teleport.',
+            };
+            const TRAVEL_BLOCKED = {
+                visit:'The game could not move the player now. Close any game menu and check that the NPC is placed in the world.',
+                teleport:'The game could not move this NPC now. They may be disabled or not placed in the world.',
+                return:'The game could not move this NPC now. They may be disabled or not placed in the world.',
+            };
+            const travelButtons = [];
+            const travel = async (action,button) => {
+                if (travelButtons.some(item => item.disabled)) return;
+                travelButtons.forEach(item => { item.disabled = true; });
+                note.textContent = 'Asking the game…';
+                let status = 0, data = null;
+                try {
+                    const response = await fetch(apiRoot+'/npc-travel',{method:'POST',cache:'no-store',credentials:'same-origin',
+                        headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':'npc-travel'},
+                        body:JSON.stringify({playthrough_id:WAIT_DIARY_CONTEXT.playthroughId,session_id:WAIT_DIARY_CONTEXT.sessionId,character_id:characterId,action}),
+                        signal:AbortSignal.timeout(15000)});
+                    status = response.status;
+                    data = await response.json().catch(() => null);
+                } catch { status = 0; }
+                travelButtons.forEach(item => { item.disabled = false; });
+                const state = status === 200 ? data?.state : null;
+                note.textContent = state === 'done' && data.action === action ? TRAVEL_DONE[action]
+                    : state === 'blocked' ? TRAVEL_BLOCKED[action]
+                    : state === 'no_return' ? 'No earlier place is saved for this NPC. Teleport them first.'
+                    : state === 'full' ? 'Too many NPCs are waiting for a Return. Return some of them first.'
+                    : state === 'inactive' ? 'The loaded game changed since this page opened. Reload the page.'
+                    : status === 0 || state === 'unavailable' ? 'The game did not confirm the move. Check the game before you try again.'
+                    : 'The server refused the request (HTTP '+status+').';
+                button.focus();
+            };
+            const actionCard = (title,text,action) => {
+                let button;
+                if (travelOk) {
+                    button = make('button',{type:'button',class:'secondary','aria-describedby':'npc-actions-gap',text:title});
+                    button.addEventListener('click',() => travel(action,button));
+                    travelButtons.push(button);
+                } else {
+                    button = unavailableButton(title,'npc-actions-gap');
+                }
+                return make('article',{class:'npc-action-card'},make('div',{},make('h3',{text:title}),make('p',{text})),button);
+            };
+            // Say a line: POST /npc-say {character_id, text}. The server voices it with this NPC's voice and the game speaks it
+            // without the AI; it is not added to the dialogue history. Only "sent" means the game took the line.
+            const sayText = make('input',{type:'text',class:'npc-say-text',maxlength:'500','aria-label':'Line to say',placeholder:'What should this NPC say?'});
+            const sayStatus = make('p',{class:'npc-say-status',role:'status','aria-live':'polite'});
+            let sayButton;
+            if (characterId !== null && typeof apiRoot === 'string') {
+                sayButton = make('button',{type:'button',class:'secondary',text:'Say'});
+                const say = async () => {
+                    const text = sayText.value.trim();
+                    if (sayButton.disabled) return;
+                    if (!text) { sayStatus.textContent = 'Type a line first.'; sayText.focus(); return; }
+                    sayButton.disabled = true; sayStatus.textContent = 'Voicing the line…';
+                    let status = 0, data = null;
+                    try {
+                        const response = await fetch(apiRoot+'/npc-say',{method:'POST',cache:'no-store',credentials:'same-origin',
+                            headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':'npc-say'},
+                            body:JSON.stringify({character_id:characterId,text}),signal:AbortSignal.timeout(60000)});
+                        status = response.status;
+                        data = await response.json().catch(() => null);
+                    } catch { status = 0; }
+                    sayButton.disabled = false;
+                    const state = status === 200 ? data?.state : null;
+                    if (state === 'sent') sayText.value = '';
+                    sayStatus.textContent = state === 'sent' ? 'Sent: the NPC will say it in game.'
+                        : state === 'not_sent' ? 'The game did not take the line. Check that a save is loaded and this NPC is in the game, then try again in a moment.'
+                        : status === 0 ? 'No answer from the server, so the line may or may not have been sent.'
+                        : 'The server refused the line (HTTP '+status+'). A line is 1 to 500 characters.';
+                };
+                sayButton.addEventListener('click',say);
+                sayText.addEventListener('keydown',event => { if (event.key === 'Enter') { event.preventDefault(); say(); } });
+            } else {
+                sayText.disabled = true;
+                sayStatus.textContent = 'Save this NPC first.';
+                sayButton = unavailableButton('Say','npc-actions-gap');
+            }
+            panels.get('actions').append(note,
+                make('div',{class:'npc-action-list'},
+                    actionCard('Visit','Move the player to this NPC\'s current position.','visit'),
+                    actionCard('Teleport','Move this NPC to the player\'s current position and save their previous location.','teleport'),
+                    actionCard('Return','Move this NPC back to where they stood before their last Teleport.','return'),
+                    make('article',{class:'npc-action-card'},
+                        make('div',{},make('h3',{text:'Say a line'}),make('p',{text:'Make this NPC speak your line in game, in their own voice. It is not added to the conversation history.'}),sayText,sayStatus),
+                        sayButton)));
+        }
 
         // Background Life: the donor dashboard over this server's Background Life routes, for this NPC's character ID in
         // the active playthrough. GET /bgl/journal?character_id= reads the roster and this NPC's newest entries;
@@ -6775,7 +6868,7 @@
                 new MutationObserver(arrangeGoals).observe(goals.body,{childList:true});
             }
 
-            // Actions: one card; the unavailable reason stays visible.
+            // Actions: one card; the status line stays visible.
             {
                 const panel = panels.get('actions');
                 const actions = card('Game actions','game'), other = otherCard();

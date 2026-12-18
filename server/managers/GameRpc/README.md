@@ -68,6 +68,7 @@ The methods notify-server lets through are listed in `RPC_METHODS` in
 | `quests.active.get` | `playthrough_id`, `session_id`, `request_id` | the same three fields, `complete` and `quests`; see "Active quests" below |
 | `player.summary.get` | `playthrough_id`, `session_id`, `request_id` | the same three fields, `name`, `inventory`, `stats` and `skills`; see "Player summary" below |
 | `actor.info.get` | `playthrough_id`, `session_id`, `request_id`, `plugin`, `refid` | those five fields, `rid`, `stats`, `skills`, and optional `spells`; see "NPC info" below |
+| `npc.travel` | `playthrough_id`, `session_id`, `request_id`, `plugin`, `refid`, `action` (`visit`, `teleport` or `return`) | those six fields, `outcome` (`done`, `blocked`, `no_return` or `full`) and `can_return`. Sent by the NPC editor's Actions tab (`managers/ContextManager/NpcTravel.php`); never retried |
 | `schedule.clock.get` | `playthrough_id`, `session_id` | those two fields and `gamets`; the broker adds `witness` beside the result. See "NPC schedule" below |
 | `schedule.task.apply` | `playthrough_id`, `session_id`, `operation_token`, `actor`, `target`, `mode` (`travel` or `stay`), `until_gamets` (null for travel; for stay an integer after the clock's gamets and at most 20000000 ahead) | the game's result, only while the clock's witness is still the newest game |
 | `schedule.task.status` | `playthrough_id`, `session_id`, `operation_token` | the game's result, for that same witness |

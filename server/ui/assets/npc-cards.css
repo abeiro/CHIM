@@ -1597,6 +1597,9 @@ button.npc-link-button:focus-visible { outline:2px solid #f27c11 !important; out
 .npc-sec .npc-action-card { grid-template-columns:auto minmax(0, 1fr); gap:12px; padding:6px 0; border:0; background:none; }
 .npc-sec .npc-action-card > div { order:2; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
 .npc-sec .npc-action-card h3 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* Say a line: the text box and its status take the whole row under the purpose. */
+.npc-action-card :is(.npc-say-text, .npc-say-status) { flex:1 1 100%; width:100%; margin:6px 0 0; }
+.npc-action-card .npc-say-status:empty { display:none; }
 /* Background Life: status facts as chips with the latest activity as a quote; rules as label-left rows. */
 .npc-sec .npc-bgl-summary:not(.npc-bgl-rules) { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 0; }
 .npc-sec .npc-bgl-summary:not(.npc-bgl-rules) > .npc-bgl-item { display:flex; align-items:baseline; gap:7px; margin:0; padding:4px 9px; border:1px solid #343434; border-radius:6px; background:#1f1f1f; }
