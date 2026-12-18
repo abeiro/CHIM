@@ -158,11 +158,10 @@ Fields: `playthroughId`, `npcCharacterId`, `npcName`, `speakerCharacterId`, `spe
 | `plugin_turn` | A turn a plugin or the game asked for |
 | `narrator`, `director`, `bark`, `greeting` | A narrator line, a Director turn, a combat shout, a greeting |
 | `bgl_conversation` | Background Life: two NPCs talk while the player is elsewhere |
-| `diary` | An NPC writes a diary entry (asked for, or after a wait) |
 | `memory_summary` | An NPC's recent events become a memory, or its memories a longer summary |
 | `profile_update` | The dynamic biography rewrites an NPC's profile; the request id is `npc:<id>:<field>` |
 
-The last four are **background** kinds (`TurnKind::BACKGROUND`). A handler, section or fragment gets
+The last three are **background** kinds (`TurnKind::BACKGROUND`). A handler, section or fragment gets
 them only when it names them:
 
 ```php
@@ -172,7 +171,7 @@ $registrar->promptSection('my_mod', fn (ContextSectionsPayload $turn): array => 
 $registrar->promptSection('my_mod_profile', fn (ContextSectionsPayload $turn): array => [
     "Keep the NPC's faction rank in the occupation.",
 ], turnKinds: [TurnKind::PROFILE_UPDATE]);
-$registrar->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, $handler, turnKinds: [TurnKind::DIARY, TurnKind::MEMORY_SUMMARY]);
+$registrar->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, $handler, turnKinds: [TurnKind::MEMORY_SUMMARY]);
 ```
 
 - `$turnKinds = []` (the default) means every kind but the background ones. A list means exactly
@@ -182,6 +181,8 @@ $registrar->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, $handler, turnKinds: [TurnKi
   finished messages and may change them.
 - Background prompts run in workers, so the game never waits on them. The usual filter budget and
   failure rules still apply.
+- A diary entry is no turn kind. The player consented to that call as previewed, so plugins neither
+  read nor change its prompt.
 
 ### Rewrite reply lines
 
@@ -199,12 +200,16 @@ $registrar->filter(Hooks::DIALOGUE_REPLY_TEXT, fn (ReplyTextPayload $line): Repl
   place in the reply, from 0. Short turns (comments, barks, greetings, Director lines) are one line.
 - It runs on the player and Rechat replies, plugin turns, comments, quest comments, barks, greetings,
   Director lines and each line of a Background Life conversation (`bgl_conversation`, so only when
-  you name that kind), and each narrator line (`narrator`). A book the narrator reads aloud word for
-  word is not rewritten.
+  you name that kind), and each narrator line (`narrator`). A book read aloud word for word, by the
+  narrator or an NPC, is not rewritten.
+- A rewrite must still keep the line's own rules: its length limit, and for short turns their word
+  limit and single line. A rewrite that breaks them is dropped with a warning in the log, and the
+  original line is used.
 - With inline narration on, a line may hold `*stage directions*` between asterisks. Keep the
   asterisks.
-- `withText()` takes 1 to 2,000 characters. A handler that throws, returns another type or runs past
-  the budget is skipped, and the line keeps the text it had. Model calls are refused inside it, as in
+- `withText()` takes 1 to 2,000 characters. A handler that throws or returns another type is
+  skipped, and the line keeps the text it had. A handler that runs past the budget keeps its result,
+  but counts as a failure toward switching the plugin off. Model calls are refused inside it, as in
   any filter, and it runs once per line while the player waits, so keep it quick.
 - Fields: `requestId`, `playthroughId`, `npcCharacterId` (the speaker), `text`, `index`.
 

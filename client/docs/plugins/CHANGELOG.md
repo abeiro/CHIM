@@ -54,7 +54,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC and narrator reply line once:
   subtitle, voice, history and memories all use the new text).
 - Turn kinds ([server-api.md](server-api.md#turn-kinds)) on every AI turn, including the background
-  kinds `bgl_conversation`, `diary`, `memory_summary` and `profile_update`. `promptSection()`, prompt
+  kinds `bgl_conversation`, `memory_summary` and `profile_update`. `promptSection()`, prompt
   fragments and `filter()` on `dialogue.context.sections`, `dialogue.prompt.messages` and
   `dialogue.reply.text` name the kinds they run for; background kinds only when named.
 - Services: `core()` readers and writers (NPCs, party, memories including `remove()`, relationships,

@@ -31,9 +31,7 @@ use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Lib\Logger;
 use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
-use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\CoreEvents;
-use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Closure;
@@ -225,7 +223,7 @@ final class RequestedDiaries
                 if ($this->cancelRequested($operationId)) {
                     throw new DomainException('cancelled');
                 }
-                $text = $this->write($subject, $connector, $sources, $operationId, $profileContext, $input['playthrough_id']);
+                $text = $this->write($subject, $connector, $sources, $operationId, $profileContext);
                 $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): ?array => RequestedDiary::publish($operationId, $text));
                 if ($published['outcome'] !== Playthrough::ACCEPTED) {
                     throw new DomainException('stale_load');
@@ -477,8 +475,7 @@ final class RequestedDiaries
         LlmConnector $connector,
         array $sources,
         string $operationId,
-        string $profileContext,
-        string $playthroughId
+        string $profileContext
     ): string {
         return $this->writeEntry(
             $subject,
@@ -486,8 +483,7 @@ final class RequestedDiaries
             $sources,
             self::PURPOSE,
             fn (): bool => $this->cancelRequested($operationId),
-            profileContext: $profileContext,
-            playthroughId: $playthroughId
+            profileContext: $profileContext
         );
     }
 
@@ -504,8 +500,6 @@ final class RequestedDiaries
      * @param Closure(): bool $cancelWhen Checked at every read of the call.
      * @param string|null $instructions The system text instead of the requested diary's own, already filled in (WaitDiaries).
      * @param string|null $profileContext The exact diarist profile context shown by the requested-diary preview.
-     * @param string|null $playthroughId The diarist's playthrough; given, plugins that name the diary turn kind add
-     *     prompt text and filter the messages (DialogueTurnHooks).
      * @throws DomainException connector_unusable, cancelled or provider_failed.
      */
     public function writeEntry(
@@ -515,8 +509,7 @@ final class RequestedDiaries
         string $purpose,
         Closure $cancelWhen,
         ?string $instructions = null,
-        ?string $profileContext = null,
-        ?string $playthroughId = null
+        ?string $profileContext = null
     ): string {
         if (!self::usableForDialogue($connector)) {
             throw new DomainException('connector_unusable');
@@ -538,11 +531,6 @@ final class RequestedDiaries
                 ['role' => 'system', 'content' => $instructions],
                 ['role' => 'user', 'content' => $history],
             ];
-        if ($playthroughId !== null) {
-            $gamets = $sources === [] ? 0 : (int) $sources[array_key_last($sources)]['gamets'];
-            $messages = (new DialogueTurnHooks(TurnKind::DIARY, $playthroughId, $gamets, $subject['character_id'], $subject['name']))
-                ->prompt($purpose . ':' . $subject['character_id'], $messages);
-        }
         $request = new LLMRequest(
             messages: $messages,
             stream: false,

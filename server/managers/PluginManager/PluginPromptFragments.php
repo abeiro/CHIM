@@ -6,7 +6,8 @@
  * The file is {"fragments": [{"id", "anchor", "file", "when", "kinds"}, ...]}. Each fragment is a Markdown file under
  * assets/ that a prompt shows as its own section, placed after the core section "anchor" names (one of the anchors
  * PluginRegistrar::promptSection() accepts). "kinds" lists the TurnKind kinds it is written into; without it, the
- * player, Rechat and plugin turns (DEFAULT_KINDS). A background kind (TurnKind::BACKGROUND) such as profile_update
+ * full prompts of player, Rechat and plugin turns (DEFAULT_KINDS). The short prompts core writes by hand (a short
+ * plugin turn, comments, barks, Director lines) get a fragment only when it names their kind. A background kind (TurnKind::BACKGROUND) such as profile_update
  * gets a fragment only when it names it. "when" holds the context rules of plugin content actions
  * (ActionEligibility::CONTENT_FIELDS without the cooldown) and is checked by the same evaluator, so a fragment shows
  * only for the NPCs, places, hours, factions, knowledge tags and states it names. The text may use {{npc}},
@@ -59,7 +60,7 @@ final class PluginPromptFragments
      * as content action files are.
      *
      * @param list<string> $problems
-     * @return list<array{id: string, anchor: string, text: string, when: array<string, mixed>, kinds: list<string>}>
+     * @return list<array{id: string, anchor: string, text: string, when: array<string, mixed>, kinds: list<string>|null}>
      */
     public static function read(string $directory, string $path, string $where, string $pluginId, array &$problems): array
     {
@@ -113,8 +114,9 @@ final class PluginPromptFragments
                 $kinds = [];
             }
             if ($text !== null) {
+                // Null kinds: the fragment named none and goes into the DEFAULT_KINDS full prompts.
                 $fragments[$id] = ['id' => $id, 'anchor' => (string) $anchor, 'text' => $text, 'when' => $when,
-                    'kinds' => array_values(array_unique($kinds))];
+                    'kinds' => array_key_exists('kinds', $entry) ? array_values(array_unique($kinds)) : null];
             }
         }
 
@@ -172,7 +174,7 @@ final class PluginPromptFragments
     /**
      * Returns one fragment by its Prompts Manager ID, with its plugin's id and name, or null.
      *
-     * @return array{plugin_id: string, plugin_name: string, id: string, anchor: string, text: string, when: array<string, mixed>, kinds: list<string>}|null
+     * @return array{plugin_id: string, plugin_name: string, id: string, anchor: string, text: string, when: array<string, mixed>, kinds: list<string>|null}|null
      */
     public static function find(string $templateId): ?array
     {
@@ -201,9 +203,10 @@ final class PluginPromptFragments
      * @param array{npc: string, player: string, location: string} $names
      * @param list<string> $taken Section names already used this turn.
      * @param string $turnKind One of TurnKind's kinds.
+     * @param bool $namedOnly True for a short prompt core writes by hand: only fragments that name $turnKind go in.
      * @return list<array{name: string, after: string, lines: list<string>}>
      */
-    public static function sections(?int $npcId, array $turn, array $names, array $taken, string $turnKind): array
+    public static function sections(?int $npcId, array $turn, array $names, array $taken, string $turnKind, bool $namedOnly = false): array
     {
         $plugins = self::all();
         if ($plugins === []) {
@@ -219,7 +222,7 @@ final class PluginPromptFragments
             $used = 0;
             foreach ($plugin['fragments'] as $fragment) {
                 if (in_array($fragment['id'], $taken, true)
-                    || !in_array($turnKind, $fragment['kinds'] ?? self::DEFAULT_KINDS, true)
+                    || !in_array($turnKind, $fragment['kinds'] ?? ($namedOnly ? [] : self::DEFAULT_KINDS), true)
                     || !ActionEligibility::evaluate('', $fragment['when'], $subject, $turn)['eligible']) {
                     continue;
                 }

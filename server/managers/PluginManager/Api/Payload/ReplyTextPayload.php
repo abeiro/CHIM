@@ -13,7 +13,10 @@
  * on, a line may hold *stage directions* between asterisks; keep the asterisks so core can still split it.
  *
  * The filter runs while the player waits, once per line, within the usual hook budget; a model call is refused
- * inside it. When a filter fails, its change is dropped and the line keeps the text it had before that filter.
+ * inside it. When a filter throws or returns another type, its change is dropped and the line keeps the text it had
+ * before that filter. A filter past the budget keeps its result but counts as a failure toward switching the plugin
+ * off. A rewrite that breaks the line's own limits (length, and for short turns words and a single line) is dropped
+ * with a warning, and the original line is used. A book read word for word is never rewritten.
  *
  * @api
  */

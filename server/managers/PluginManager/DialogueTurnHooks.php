@@ -28,6 +28,7 @@ use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
 use Chim\Managers\PluginManager\Api\Payload\ReplyTextPayload;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PromptManager\PromptManager;
+use Closure;
 
 final class DialogueTurnHooks
 {
@@ -39,6 +40,7 @@ final class DialogueTurnHooks
      * @param int|null $npcCharacterId The NPC that speaks; null for the narrator or a scene of several speakers.
      * @param string|null $npcName The speaker's name, when there is one.
      * @param PluginHost|null $host Null uses the host of this process.
+     * @param array<string, mixed> $location The game's location of the turn, as the request sent it; [] when there is none.
      */
     public function __construct(
         private readonly string $turnKind,
@@ -48,6 +50,7 @@ final class DialogueTurnHooks
         private readonly ?string $npcName = null,
         private readonly ?string $chainId = null,
         private readonly ?PluginHost $host = null,
+        private readonly array $location = [],
     ) {
     }
 
@@ -80,10 +83,12 @@ final class DialogueTurnHooks
         if (PluginPromptFragments::all() !== []) {
             $pluginSections = [...$pluginSections, ...PluginPromptFragments::sections(
                 $this->npcCharacterId,
-                ActionEligibility::turnContext(null, [], null, [], $this->gamets, $this->turnKind === TurnKind::RECHAT, $this->playthroughId),
-                ['npc' => $this->npcName ?? '', 'player' => PlayerName::forDisplay(), 'location' => ''],
+                ActionEligibility::turnContext(null, $this->location, null, [], $this->gamets, $this->turnKind === TurnKind::RECHAT, $this->playthroughId),
+                ['npc' => $this->npcName ?? '', 'player' => PlayerName::forDisplay(),
+                    'location' => is_string($this->location['name'] ?? null) ? $this->location['name'] : ''],
                 array_column($pluginSections, 'name'),
-                $this->turnKind
+                $this->turnKind,
+                true
             )];
         }
         $text = PromptManager::pluginSectionsText($pluginSections);
@@ -157,15 +162,16 @@ final class DialogueTurnHooks
      * Returns one reply line after dialogue.reply.text ran; the line's own text when no filter changed it or all failed.
      *
      * @param int|null $npcCharacterId The NPC that speaks the line; null uses the turn's NPC.
+     * @param (Closure(string): ?string)|null $accept The line rules the original passed: returns the line as core
+     *     carries it, or null when it breaks them. A rewrite it refuses is dropped and the original line kept.
      */
-    public function replyText(string $requestId, string $text, int $index = 0, ?int $npcCharacterId = null): string
+    public function replyText(string $requestId, string $text, int $index = 0, ?int $npcCharacterId = null, ?Closure $accept = null): string
     {
         $host = $this->host ?? PluginHost::shared();
         if (trim($text) === '' || !$host->isUsed(Hooks::DIALOGUE_REPLY_TEXT)) {
             return $text;
         }
-
-        return $host->filter(Hooks::DIALOGUE_REPLY_TEXT, new ReplyTextPayload(
+        $said = $host->filter(Hooks::DIALOGUE_REPLY_TEXT, new ReplyTextPayload(
             $requestId,
             $this->playthroughId,
             $npcCharacterId ?? $this->npcCharacterId,
@@ -173,6 +179,17 @@ final class DialogueTurnHooks
             $index,
             $this->turnKind
         ))->text;
+        if ($said === $text || $accept === null) {
+            return $said;
+        }
+        $carried = $accept($said);
+        if ($carried === null) {
+            Logger::log(Logger::WARN, 'Plugins', "A dialogue.reply.text rewrite of line {$index} of {$requestId} broke the line rules; the original line is kept.");
+
+            return $text;
+        }
+
+        return $carried;
     }
 
     /**
@@ -184,6 +201,10 @@ final class DialogueTurnHooks
      */
     public function completed(string $requestId, string $text, ?int $speakerCharacterId = null, array $data = [], ?string $turnId = null): void
     {
+        // The answer's message is the line as delivered, after any dialogue.reply.text rewrite.
+        if (array_key_exists('message', $data)) {
+            $data['message'] = $text;
+        }
         ($this->host ?? PluginHost::shared())->defer(Hooks::DIALOGUE_REPLY_COMPLETED, new DialogueReplyCompletedEvent(
             $requestId,
             $this->playthroughId,
