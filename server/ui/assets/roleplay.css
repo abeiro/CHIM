@@ -194,6 +194,8 @@ body.herika-pilot .roleplay-page .response-table .response-reply { min-width: 24
 body.herika-pilot .roleplay-page .response-table .response-preview { display: block; font-size: 1.05em; line-height: 1.5; }
 body.herika-pilot .roleplay-page .response-table .response-row { cursor: pointer; }
 body.herika-pilot .roleplay-page .response-table .response-row:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: -2px; }
+body.herika-pilot .roleplay-page .response-table .response-actions-cell { width: 1%; white-space: nowrap; }
+body.herika-pilot .roleplay-page .response-actions { display: flex; gap: 6px; }
 body.herika-pilot .roleplay-page .response-table .response-model { width: 1%; min-width: 150px; max-width: 220px; overflow-wrap: anywhere; }
 body.herika-pilot .roleplay-page .response-table .response-model .activity-tag { display: table; margin-top: 4px; }
 body.herika-pilot .roleplay-page .response-table .response-state { width: 1%; white-space: nowrap; }
