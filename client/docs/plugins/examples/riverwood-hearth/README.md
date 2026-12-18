@@ -33,6 +33,11 @@ CHIM/Plugins/riverwood-hearth/
   **Settings > Tools > Automations** (filter **From plugins**), where they can switch a trigger off or
   run a script.
 
+Try it on a save that has already been to Riverwood and met Gerdur. The triggers name Riverwood and
+Gerdur, so in a playthrough that does not know them yet they are not added: chim's log has
+`plugin_trigger_skipped plugin=riverwood-hearth` with the reason. They are tried again at the next sync
+or save load, once the playthrough knows the place and the NPC.
+
 ## Install
 
 Put the `CHIM` folder in an MO2 or Vortex mod and start the game. CHIM uploads and enables the plugin

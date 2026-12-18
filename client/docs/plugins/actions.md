@@ -92,6 +92,10 @@ Rules only hide an action. All fields are optional:
 | `allow_knowledge_tags` / `deny_knowledge_tags` | The NPC's Oghma knowledge tags (its NPC page), not game factions. Up to 32 tags of at most 64 characters. |
 | `cooldown_seconds` | Real seconds before the same NPC is offered it again, 0 to 86,400 |
 
+No rule tests the type of place (`Inn`, `City`, `Farm`): `location_type` is only `interior` or
+`exterior`, and `allow_locations` matches names. To run something when the player arrives at any place
+of a type, use an `enter` trigger with `place_type` ([automations.md](automations.md#triggers)).
+
 An unreported NPC state hides a `require_state` action and keeps a `forbid_state` one. Plugin states,
 factions and player states work the same way: anything not set or not reported right now hides a
 "require" action and keeps a "forbid" one. Actions are offered on the player's own lines. On Rechat
