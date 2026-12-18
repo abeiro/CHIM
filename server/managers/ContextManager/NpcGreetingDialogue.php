@@ -18,7 +18,9 @@ declare(strict_types=1);
 namespace Chim\Managers\ContextManager;
 
 use Chim\Core\DbManager\Dao\NpcGreetingDAO;
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\QueuedMessage;
@@ -442,11 +444,12 @@ final class NpcGreetingDialogue
      * Tells the NPC what to say now, in place of a player's line: a greeting after the time apart.
      *
      * The time is counted from the anchor (the last direct exchange or heard greeting); with no anchor the
-     * NPC is told it has not talked with the player in a long while.
+     * NPC is told it has not talked with the player in a long while. Either of them may have travelled to the
+     * other, so the turn does not say who came; $place is where they meet, when known.
      *
      * @return array{instruction: string, situation: string}
      */
-    public static function turn(int $gamets, int $anchorGamets): array
+    public static function turn(int $gamets, int $anchorGamets, ?string $place = null): array
     {
         $player = PlayerName::forDisplay();
         $days = intdiv(max(0, $gamets - $anchorGamets), WorldManager::GAMETS_PER_DAY);
@@ -455,13 +458,26 @@ final class NpcGreetingDialogue
             : "The last time you talked with {$player} was about {$days} days ago.";
 
         return [
-            'instruction' => "{$player} has just come back to where you are. {$apart} On your own initiative, greet "
+            'instruction' => "You and {$player} have just met again" . ($place === null ? '' : " at {$place}") . ". {$apart} On your own initiative, greet "
                 . "{$player} in one brief sentence, at most " . self::MAX_WORDS . ' words, the way you would after that '
                 . 'time apart: from what you remember of them, how things stood between you, and where you are now. '
                 . 'Write only the words you say aloud: no actions, gestures or stage directions, and no asterisks. '
                 . 'Do not address anyone else, do not repeat what you already said, and do not invent facts.',
             'situation' => '',
         ];
+    }
+
+    /**
+     * Returns the name of the place the player was last seen entering, or null when unknown or hidden from prompts.
+     *
+     * @param array<string, mixed> $input
+     */
+    private static function meetingPlace(array $input): ?string
+    {
+        $locationId = ContextEvent::findLocationIdAt($input['playthrough_id'], $input['gamets'], $input['gametm']);
+        $row = $locationId === null ? null : Location::findRow($locationId);
+
+        return $row === null || $row['hidden'] || trim((string) $row['name']) === '' ? null : trim((string) $row['name']);
     }
 
     /**
@@ -485,7 +501,7 @@ final class NpcGreetingDialogue
         $npcId = $input['speaker_character_id'];
         $language = NpcVoice::replyLanguage(new ConfigManager(), $npcId, $ttsId);
         $replyInstructions = PromptManager::replyInstructions($language, self::MAX_WORDS);
-        $turn = self::turn($input['gamets'], $anchorGamets);
+        $turn = self::turn($input['gamets'], $anchorGamets, self::meetingPlace($input));
         $hooks = self::turnHooks($input, $name);
         $forced = [];
         if ($this->prompt !== null) {

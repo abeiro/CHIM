@@ -46,7 +46,7 @@
                 html += `<aside class="journal-aside journal-quest"><b>Journal updated</b><span>${told}${time ? ` <small class="muted">${escape(time)}</small>` : ''}</span></aside>`;
                 continue;
             }
-            if (item.event_type === 'bgl.thought' || item.event_type === 'bgl.conversation') {
+            if (['bgl.thought', 'bgl.travel', 'bgl.diary', 'bgl.conversation'].includes(item.event_type)) {
                 const who = item.people[0] ? nameOf(item.people[0]) : 'Someone';
                 const label = item.event_type === 'bgl.thought' ? `Unspoken · ${escape(who)} <span class="journal-private">private thought</span>` : 'Background Life';
                 html += `<aside class="journal-aside journal-elsewhere"><b>${label}</b><span>${text}${where ? ` <small class="muted">${escape(where)}</small>` : ''}</span></aside>`;

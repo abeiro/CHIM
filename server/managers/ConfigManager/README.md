@@ -389,6 +389,8 @@ the global value, of an NPC's by the value that applies to it.
 | `context.include.location` | `location` |
 | `context.include.time_skip` | `time.skip` |
 | `context.include.bgl_thought` | `bgl.thought` (only ever in its own NPC's context) |
+| `context.include.bgl_travel` | `bgl.travel` (only ever in its own NPC's context) |
+| `context.include.bgl_diary` | `bgl.diary` (only ever in its own NPC's context) |
 
 The first-meeting note is not an event type: the `first_meeting` entry of
 `context.prompt_excluded_sections` (every scope) leaves out the note that an
@@ -417,8 +419,8 @@ see the rules in `managers/ContextManager/README.md`.
 type `event_type_list`, every scope, default `[]`) is a JSON list of exact
 event types left out of the dialogue prompt history only. Accepted items are
 the admitted built-ins `ambient_dialogue`, `menu_dialogue`, `location`,
-`npc.action`, `player.action`, `book.read`, `time.skip` and `bgl.thought`,
-or a plugin type `plugin.<plugin id>.<event name>` (id
+`npc.action`, `player.action`, `book.read`, `time.skip`, `bgl.thought`,
+`bgl.travel` and `bgl.diary`, or a plugin type `plugin.<plugin id>.<event name>` (id
 `[a-z][a-z0-9]*(-[a-z0-9]+)*` of at most 64 characters, name
 `[a-z][a-z0-9_]{0,31}`). Direct conversation (`dialogue`) is protected and
 refused; ambient and menu dialogue may be listed. Names are exact:
