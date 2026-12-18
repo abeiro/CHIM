@@ -2,6 +2,8 @@
 
 /**
  * Thrown by GameService::startTurn() and runAction() when no game is connected to chim.
+ *
+ * @api
  */
 declare(strict_types=1);
 

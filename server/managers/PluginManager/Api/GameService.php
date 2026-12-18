@@ -7,6 +7,8 @@
  * and is meant for the load the game is playing now. Nothing is kept across a
  * load or a disconnect, so a push never reaches the wrong save. Character ids
  * are chim ids; chim turns them into the game's actor references.
+ *
+ * @api
  */
 declare(strict_types=1);
 

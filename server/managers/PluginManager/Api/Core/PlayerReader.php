@@ -9,6 +9,8 @@
  * reported for the active playthrough. Sex and visible gear are never stored:
  * they come from the scene observation of the game request being answered, so
  * they are null outside a dialogue request (workers, deferred hooks, routes).
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -22,7 +24,11 @@ final class PlayerReader
     /** @var array<string, mixed>|null The checked scene_observation.player of this request; null when the game sent none. */
     private static ?array $observed = null;
 
-    /** Keeps the core service whose active playthrough every read uses. */
+    /**
+     * Keeps the core service whose active playthrough every read uses.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core)
     {
     }
@@ -33,6 +39,8 @@ final class PlayerReader
      * The router calls it once per dialogue request, before any hook runs.
      *
      * @param array<string, mixed>|null $player
+     *
+     * @internal Called by the dialogue request; plugins never call it.
      */
     public static function observe(?array $player): void
     {

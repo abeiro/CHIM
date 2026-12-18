@@ -1,11 +1,13 @@
 <?php
 
 /**
- * llm(): lets a plugin call one of the user's chat connectors. Needs the "llm.call" permission.
+ * llm(): lets a plugin call one of the user's chat connectors.
  *
  * The call blocks until the reply is complete, so it belongs in workers, routes and
- * deferred hooks, never in a filter the game waits on. It uses core's fallback order:
+ * deferred hooks. Inside a filter, event or action the game waits on it throws a LogicException. It uses core's fallback order:
  * the chosen connector first, then the Global dialogue fallback connector once.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -17,8 +19,10 @@ use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\PluginHost;
 use Closure;
 use InvalidArgumentException;
+use LogicException;
 use Throwable;
 
 final class LlmService
@@ -30,6 +34,8 @@ final class LlmService
 
     /**
      * @param Closure(string): int $connectorOf Returns the connector id an llm_connector setting holds; 0 means none.
+     *
+     * @internal Built by the plugin context; plugins call $context->llm().
      */
     public function __construct(private readonly string $pluginId, private readonly Closure $connectorOf)
     {
@@ -45,9 +51,14 @@ final class LlmService
      * @param array{max_tokens?: int, temperature?: float|int, json?: bool} $options
      * @throws InvalidArgumentException When a message, the setting or an option is not acceptable.
      * @throws LlmCallFailedException When the connector cannot be used or every route failed.
+     * @throws LogicException When called inside a filter, event or action the game waits on.
      */
     public function chat(array $messages, ?string $connectorSetting = null, array $options = []): string
     {
+        if (PluginHost::inSynchronousHook()) {
+            throw new LogicException('llm()->chat() blocks for seconds, so it cannot run in a filter, event or action the game waits on.'
+                . ' Call it from a deferred event, a worker or a route.');
+        }
         if ($messages === [] || !array_is_list($messages)) {
             throw new InvalidArgumentException('chat() needs at least one message.');
         }

@@ -20,7 +20,7 @@ describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
 | `PluginHost` | Called by core code: `filter($hook, $value)`, `notify($hook, $event)` and `defer($hook, $event)`; `deliver()` for the `plugin-events` worker; `worker()` for plugin workers. |
 | `PluginEventQueue`, `DatabaseEventQueue` | Where `defer()` stores deferred events: `core_plugin_events`, through the `PluginEvent` system entity. |
 | `GuardedWorker` | Wraps a plugin's worker so its exceptions count as plugin failures. |
-| `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL on its `plugin_<snake>_*` tables. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
+| `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL on its `plugin_<snake>__*` tables. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
 | `PluginMigrator` | Checks and runs a plugin's `migrations/*.sql` (recorded in `core_plugin_migrations`) and undoes them on a full uninstall. |
 | `PluginLoader` | Registers a plugin's PSR-4 autoloader and creates its entry class. |
 | `PluginWebFolder` | Serves a plugin's `web` folder at `/ui/plugin/<id>/web/` for `ui/public/index.php`: keeps each path inside the folder, sends static files and runs PHP files with `Api\PluginWebRequest` and the context `PluginHost::contextOf()` returns. |
@@ -69,7 +69,9 @@ shows, and `last_seen_at` the last sync that listed the plugin.
 4. Handlers run by priority (lower first), then load order (required
    plugins first), then registration order. Each runs in its own
    `try/catch`; a failed filter is skipped, a filter that returns another class
-   is discarded, and handlers over 50 ms are logged.
+   is discarded, and handlers over 50 ms are logged. A filter, event or action
+   over `PluginHost::SYNC_BUDGET_MS` (500 ms) counts as a failure, and
+   `llm()->chat()` and `tts()->synthesize()` throw inside one.
 5. Each failure is logged and counted in `core_plugins`. Five failures in
    ten minutes switch the plugin to `auto_disabled` and rebuild the
    registry; the running process stops calling it immediately.
@@ -108,5 +110,48 @@ game reads, in [`sync.md`](../../../client/docs/plugins/sync.md#states-and-reaso
 
 Plugin data on NPCs lives only in `core_npc.plugins_data`, one key per
 plugin id. Save points copy the whole NPC row, so this column follows
-saves and loads without plugin code. Plugin tables are named `plugin_<snake>_*`, where `<snake>` is the id with
-hyphens as underscores.
+saves and loads without plugin code. Plugin tables are named `plugin_<snake>__*`, where `<snake>` is the id with
+hyphens as underscores; ids never hold `--`, so the double underscore keeps one plugin's prefix from matching
+another's. `HostDatabase::table()` refuses a name over 63 bytes, and ids are at most 40 characters
+(`PluginApi::ID_PATTERN`, `PluginApi::MAX_ID_LENGTH`).
+
+## Locking
+
+Every method of `PluginManager` that changes `core_plugins` or rebuilds the
+registry runs inside `PluginManager::withSyncLock()`, the database advisory
+lock `SYNC_LOCK_KEY` that sync and install requests hold too. A nested call
+in the same process reuses the lock. `record()` takes it only to switch a
+plugin off. `upgrade()` and the data steps of `uninstall()` each run in one
+transaction.
+
+## Maintainer checklist
+
+Files to touch when the plugin API grows. Add the CHANGELOG entry and keep the
+two copies of the game API files byte-identical.
+
+**A new hook**
+
+1. `Api/Hooks.php`: the constant and its kind in `KINDS`; a deferred one also in `DEFERRED_PAYLOADS`.
+2. `Api/Payload/`: its payload. A deferred payload has `toArray()` and a `fromArray()` that reads every
+   field through `DeferredData`, so rows queued by an older chim still load.
+3. The core call site: `PluginHost::shared()->filter()`, `notify()` or `defer()`.
+4. `Api/PluginApi.php` `CAPABILITIES` when it is a new ability, and the `hooks` list in
+   `client/docs/plugins/plugin.schema.json`.
+5. `client/docs/plugins/server-api.md` (hook table) and `CHANGELOG.md`.
+
+**A new content kind**
+
+1. `ManifestReader.php` `CONTENT_KINDS` and its checks; `plugin.schema.json` `content`.
+2. The class that loads it (like `PluginWorldRules`, `PluginNarrators`, `PluginScripts`) and where
+   `PluginRegistry` compiles it and `rebuildRegistry()` syncs it.
+3. `PluginDrafts` when the assistant's drafts may ship it.
+4. `client/docs/plugins/layout.md` and `CHANGELOG.md`.
+
+**A new game native**
+
+1. `client/src/features/plugins/PluginApi.{h,cpp}` and `client/papyrus/Source/CHIM_API.psc`
+   (copy to `client/docs/plugins/CHIM_API.psc`).
+2. The C++ table: `ChimCppApi.{h,cpp}` and `client/src/features/plugins/CHIM_API.h` (copy to
+   `client/docs/plugins/CHIM_API.h`); new entries go at the end of the table.
+3. `PluginApi::API_LEVEL` once per release, the server route it calls if any, `game-api.md` and
+   `CHANGELOG.md`.

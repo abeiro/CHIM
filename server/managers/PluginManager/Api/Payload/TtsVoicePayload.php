@@ -7,6 +7,8 @@
  * the same NPC and input (for example from a setting or the NPC's own data, never at random). voiceId is the NPC's
  * saved or fallback voice; "" means the connector's default. withVoiceId() names a voice the NPC's connector knows;
  * it replaces the fallback chain for this reply. The same voice is used for the reply's filler clips.
+ *
+ * @api
  */
 declare(strict_types=1);
 

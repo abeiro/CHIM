@@ -59,11 +59,14 @@ final class PluginManager implements PluginFailures
     public const SOURCE_STUDIO = 'studio';
     // Sources that run straight from a folder outside the store's hashed copies; sync and scan leave them alone.
     public const LINKED_SOURCES = [self::SOURCE_DEV, self::SOURCE_STUDIO];
-    // The advisory lock plugin syncs and installs hold; refreshing a dev link takes it too.
+    // The advisory lock every sync, install and change of plugin state holds (withSyncLock()).
     public const SYNC_LOCK_KEY = 'chim.plugin_sync';
 
     // The README in a plugin description (the admin API) is cut at this size.
     private const MAX_README_BYTES = 65536;
+
+    // How many withSyncLock() calls are running in this process; only the outermost takes and frees the lock.
+    private static int $syncLockDepth = 0;
 
     /**
      * Creates a manager for a plugins folder, the registry file it compiles and the plugin store.
@@ -76,6 +79,35 @@ final class PluginManager implements PluginFailures
         private readonly string $storeDirectory = self::DEFAULT_STORE_DIRECTORY,
         private readonly ?\Closure $statusPush = null,
     ) {
+    }
+
+    /**
+     * Runs $work while holding the database-wide advisory lock of plugin syncs, installs and state changes.
+     *
+     * Every method that changes core_plugins or rebuilds the registry runs inside it, so a sync and a click on
+     * Server Plugins never interleave. A call made while this process already holds it (a sync that installs, an
+     * enable that rebuilds) runs at once instead of waiting on itself.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function withSyncLock(callable $work): mixed
+    {
+        $outermost = self::$syncLockDepth === 0;
+        if ($outermost) {
+            Database::boot();
+            PluginData::holdAdvisoryLock(self::SYNC_LOCK_KEY);
+        }
+        self::$syncLockDepth++;
+        try {
+            return $work();
+        } finally {
+            self::$syncLockDepth--;
+            if ($outermost) {
+                PluginData::releaseAdvisoryLock(self::SYNC_LOCK_KEY);
+            }
+        }
     }
 
     /**
@@ -168,56 +200,58 @@ final class PluginManager implements PluginFailures
      */
     public function scan(): array
     {
-        $now = self::now();
-        $report = [];
-        $rows = [];
-        foreach (Plugin::findAll() as $row) {
-            $rows[$row->getId()] = $row;
-        }
+        return self::withSyncLock(function (): array {
+            $now = self::now();
+            $report = [];
+            $rows = [];
+            foreach (Plugin::findAll() as $row) {
+                $rows[$row->getId()] = $row;
+            }
 
-        foreach ($this->folders() as $id => $directory) {
-            $row = $rows[$id] ?? null;
-            unset($rows[$id]);
-            if ($row !== null && $row->getSource() === self::SOURCE_MOD) {
-                // A mod copy runs instead of this folder; sync decides between them.
-                $report[$id] = 'mod copy active';
-                continue;
-            }
-            if ($row !== null && in_array($row->getSource(), self::LINKED_SOURCES, true)) {
-                // A linked folder or draft runs instead of this one until it is unlinked or deleted.
-                $report[$id] = 'dev link active';
-                continue;
-            }
-            try {
-                $manifest = $this->reader->read($directory);
-            } catch (InvalidManifestException $exception) {
-                $reason = implode(' ', $exception->problems);
-                if ($row === null) {
-                    Plugin::create($id, $id, '0.0.0', PluginState::Invalid->value, $reason, $now);
-                    Plugin::changeCopy($id, self::SOURCE_BUNDLED, null, null, $now);
-                } else {
-                    Plugin::changeState($id, PluginState::Invalid->value, $reason, $now);
+            foreach ($this->folders() as $id => $directory) {
+                $row = $rows[$id] ?? null;
+                unset($rows[$id]);
+                if ($row !== null && $row->getSource() === self::SOURCE_MOD) {
+                    // A mod copy runs instead of this folder; sync decides between them.
+                    $report[$id] = 'mod copy active';
+                    continue;
                 }
-                $report[$id] = 'invalid: ' . implode(' ', $exception->problems);
-                continue;
+                if ($row !== null && in_array($row->getSource(), self::LINKED_SOURCES, true)) {
+                    // A linked folder or draft runs instead of this one until it is unlinked or deleted.
+                    $report[$id] = 'dev link active';
+                    continue;
+                }
+                try {
+                    $manifest = $this->reader->read($directory);
+                } catch (InvalidManifestException $exception) {
+                    $reason = implode(' ', $exception->problems);
+                    if ($row === null) {
+                        Plugin::create($id, $id, '0.0.0', PluginState::Invalid->value, $reason, $now);
+                        Plugin::changeCopy($id, self::SOURCE_BUNDLED, null, null, $now);
+                    } else {
+                        Plugin::changeState($id, PluginState::Invalid->value, $reason, $now);
+                    }
+                    $report[$id] = 'invalid: ' . implode(' ', $exception->problems);
+                    continue;
+                }
+                $report[$id] = $this->scanOne($manifest, $row, $now);
             }
-            $report[$id] = $this->scanOne($manifest, $row, $now);
-        }
 
-        foreach ($rows as $id => $row) {
-            if (in_array($row->getSource(), [self::SOURCE_MOD, ...self::LINKED_SOURCES], true)) {
-                continue;
+            foreach ($rows as $id => $row) {
+                if (in_array($row->getSource(), [self::SOURCE_MOD, ...self::LINKED_SOURCES], true)) {
+                    continue;
+                }
+                if ($row->getState() !== PluginState::Missing->value) {
+                    Plugin::changeState($id, PluginState::Missing->value, 'The plugin folder was removed.', $now);
+                }
+                $report[$id] = 'missing';
             }
-            if ($row->getState() !== PluginState::Missing->value) {
-                Plugin::changeState($id, PluginState::Missing->value, 'The plugin folder was removed.', $now);
-            }
-            $report[$id] = 'missing';
-        }
 
-        $this->rebuildRegistry();
-        ksort($report);
+            $this->rebuildRegistry();
+            ksort($report);
 
-        return $report;
+            return $report;
+        });
     }
 
     /**
@@ -229,28 +263,30 @@ final class PluginManager implements PluginFailures
      */
     public function enable(string $id): void
     {
-        $row = $this->row($id);
-        $state = PluginState::from($row->getState());
-        if ($state === PluginState::Enabled) {
-            return;
-        }
-        if (!$state->canBeEnabled()) {
-            throw new InvalidArgumentException("Plugin '{$id}' is {$state->value} and cannot be enabled.");
-        }
+        self::withSyncLock(function () use ($id): void {
+            $row = $this->row($id);
+            $state = PluginState::from($row->getState());
+            if ($state === PluginState::Enabled) {
+                return;
+            }
+            if (!$state->canBeEnabled()) {
+                throw new InvalidArgumentException("Plugin '{$id}' is {$state->value} and cannot be enabled.");
+            }
 
-        $problem = $this->blockingProblem($this->readManifest($id));
-        if ($problem !== null) {
-            throw new InvalidArgumentException($problem[1]);
-        }
+            $problem = $this->blockingProblem($this->readManifest($id));
+            if ($problem !== null) {
+                throw new InvalidArgumentException($problem[1]);
+            }
 
-        $now = self::now();
-        Plugin::resetFailures($id, $now);
-        Plugin::changeUserDisabled($id, false, $now);
-        Plugin::changeStateReason($id, null, $now);
-        Plugin::changeState($id, PluginState::Enabled->value, null, $now);
-        $this->rebuildRegistry();
-        // Settings ride along: a save while it was disabled pushed nothing, so the game may hold older values.
-        $this->announceStatus($id, true);
+            $now = self::now();
+            Plugin::resetFailures($id, $now);
+            Plugin::changeUserDisabled($id, false, $now);
+            Plugin::changeStateReason($id, null, $now);
+            Plugin::changeState($id, PluginState::Enabled->value, null, $now);
+            $this->rebuildRegistry();
+            // Settings ride along: a save while it was disabled pushed nothing, so the game may hold older values.
+            $this->announceStatus($id, true);
+        });
     }
 
     /**
@@ -262,34 +298,36 @@ final class PluginManager implements PluginFailures
      */
     public function disable(string $id): void
     {
-        $row = $this->row($id);
-        if ($row->getState() !== PluginState::Enabled->value) {
-            if ($row->getState() === PluginState::Disabled->value && !$row->isUserDisabled()) {
-                $now = self::now();
-                Plugin::changeUserDisabled($id, true, $now);
-                Plugin::changeStateReason($id, 'user', $now);
-                $this->rebuildRegistry();
-                $this->announceStatus($id);
+        self::withSyncLock(function () use ($id): void {
+            $row = $this->row($id);
+            if ($row->getState() !== PluginState::Enabled->value) {
+                if ($row->getState() === PluginState::Disabled->value && !$row->isUserDisabled()) {
+                    $now = self::now();
+                    Plugin::changeUserDisabled($id, true, $now);
+                    Plugin::changeStateReason($id, 'user', $now);
+                    $this->rebuildRegistry();
+                    $this->announceStatus($id);
+                }
+                return;
             }
-            return;
-        }
 
-        $dependents = [];
-        foreach (array_keys($this->enabledVersions()) as $otherId) {
-            if ($otherId !== $id && isset($this->readManifest($otherId)->requires[$id])) {
-                $dependents[] = $otherId;
+            $dependents = [];
+            foreach (array_keys($this->enabledVersions()) as $otherId) {
+                if ($otherId !== $id && isset($this->readManifest($otherId)->requires[$id])) {
+                    $dependents[] = $otherId;
+                }
             }
-        }
-        if ($dependents !== []) {
-            throw new InvalidArgumentException("Plugin '{$id}' is required by " . implode(', ', $dependents) . '; disable them first.');
-        }
+            if ($dependents !== []) {
+                throw new InvalidArgumentException("Plugin '{$id}' is required by " . implode(', ', $dependents) . '; disable them first.');
+            }
 
-        $now = self::now();
-        Plugin::changeUserDisabled($id, true, $now);
-        Plugin::changeStateReason($id, 'user', $now);
-        Plugin::changeState($id, PluginState::Disabled->value, null, $now);
-        $this->rebuildRegistry();
-        $this->announceStatus($id);
+            $now = self::now();
+            Plugin::changeUserDisabled($id, true, $now);
+            Plugin::changeStateReason($id, 'user', $now);
+            Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+            $this->rebuildRegistry();
+            $this->announceStatus($id);
+        });
     }
 
     /**
@@ -308,88 +346,90 @@ final class PluginManager implements PluginFailures
      */
     public function installCopy(string $id, string $directory, string $source, ?string $folderHash): array
     {
-        $now = self::now();
-        $row = Plugin::find($id);
-        // Bundled copies are found by id in plugins/; mod and dev copies keep their own folder.
-        $storePath = $source === self::SOURCE_BUNDLED ? null : $directory;
-        try {
-            $manifest = $this->reader->read($directory, $id);
-        } catch (InvalidManifestException $exception) {
-            return $this->refuseCopy($row, $id, $source, $folderHash, $storePath, PluginState::Invalid, 'bad_manifest', implode(' ', $exception->problems), null);
-        }
-
-        $problem = $this->blockingProblem($manifest);
-        if ($problem !== null) {
-            return $this->refuseCopy($row, $id, $source, $folderHash, $storePath, PluginState::Incompatible, $problem[0], $problem[1], $manifest);
-        }
-
-        // A downgrade undoes, newest first, what the active copy applied and the offered copy does not know.
-        $undo = [];
-        $activeDirectory = $row === null ? null : $this->folderOf($row);
-        $downgrade = $row !== null && version_compare($manifest->version, $row->getVersion()) < 0;
-        if ($downgrade) {
-            $offered = PluginMigrator::files($directory);
-            $active = is_dir((string) $activeDirectory) ? PluginMigrator::files((string) $activeDirectory) : [];
-            foreach (array_reverse(PluginData::appliedMigrations($id)) as $name) {
-                if (isset($offered[$name])) {
-                    continue;
-                }
-                if (($active[$name]['down'] ?? null) === null) {
-                    // The newer copy keeps running as it was and nothing is dropped; only the older copy is refused.
-                    $message = "Older version {$manifest->version} of {$manifest->name} can't be used: {$row->getVersion()} cannot be"
-                        . " rolled back (it has no {$name}.down.sql). Reinstall {$row->getVersion()} or newer.";
-                    Plugin::changeState($id, $row->getState(), $message, $now);
-                    return PluginStatus::make('incompatible', $manifest->version, $source, 'cannot_downgrade', $message);
-                }
-                $undo[$name] = (string) file_get_contents($active[$name]['down']);
+        return self::withSyncLock(function () use ($id, $directory, $source, $folderHash): array {
+            $now = self::now();
+            $row = Plugin::find($id);
+            // Bundled copies are found by id in plugins/; mod and dev copies keep their own folder.
+            $storePath = $source === self::SOURCE_BUNDLED ? null : $directory;
+            try {
+                $manifest = $this->reader->read($directory, $id);
+            } catch (InvalidManifestException $exception) {
+                return $this->refuseCopy($row, $id, $source, $folderHash, $storePath, PluginState::Invalid, 'bad_manifest', implode(' ', $exception->problems), null);
             }
-        }
 
-        $stage = 'migration_failed';
-        try {
-            PluginData::transactional(function () use ($id, $manifest, $row, $undo, $downgrade, &$stage): void {
-                foreach ($undo as $name => $sql) {
-                    PluginData::revertMigration($id, $name, $sql);
+            $problem = $this->blockingProblem($manifest);
+            if ($problem !== null) {
+                return $this->refuseCopy($row, $id, $source, $folderHash, $storePath, PluginState::Incompatible, $problem[0], $problem[1], $manifest);
+            }
+
+            // A downgrade undoes, newest first, what the active copy applied and the offered copy does not know.
+            $undo = [];
+            $activeDirectory = $row === null ? null : $this->folderOf($row);
+            $downgrade = $row !== null && version_compare($manifest->version, $row->getVersion()) < 0;
+            if ($downgrade) {
+                $offered = PluginMigrator::files($directory);
+                $active = is_dir((string) $activeDirectory) ? PluginMigrator::files((string) $activeDirectory) : [];
+                foreach (array_reverse(PluginData::appliedMigrations($id)) as $name) {
+                    if (isset($offered[$name])) {
+                        continue;
+                    }
+                    if (($active[$name]['down'] ?? null) === null) {
+                        // The newer copy keeps running as it was and nothing is dropped; only the older copy is refused.
+                        $message = "Older version {$manifest->version} of {$manifest->name} can't be used: {$row->getVersion()} cannot be"
+                            . " rolled back (it has no {$name}.down.sql). Reinstall {$row->getVersion()} or newer.";
+                        Plugin::changeState($id, $row->getState(), $message, $now);
+                        return PluginStatus::make('incompatible', $manifest->version, $source, 'cannot_downgrade', $message);
+                    }
+                    $undo[$name] = (string) file_get_contents($active[$name]['down']);
                 }
-                $this->migrator->migrate($id, $manifest->directory);
-                $stage = 'install_failed';
-                $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
-                if ($instance instanceof InstallablePlugin && $row === null) {
-                    $instance->install($this->contextFor($manifest, []));
-                } elseif ($instance instanceof InstallablePlugin && !$downgrade) {
-                    $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
-                }
-            });
-        } catch (Throwable $exception) {
-            $message = ($stage === 'migration_failed' ? 'Migration failed: ' : 'Install failed: ') . $exception->getMessage();
-            return $this->refuseCopy($row, $id, $source, $folderHash, $storePath, PluginState::Invalid, $stage, $message, $manifest);
-        }
+            }
 
-        if ($row === null) {
-            $row = Plugin::create($id, $manifest->name, $manifest->version, PluginState::Disabled->value, null, $now);
-        }
-        Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
-        Plugin::changeCopy($id, $source, $folderHash, $storePath, $now);
-        if ($row->isUserDisabled()) {
-            // An error of an earlier refused copy no longer applies to the copy now installed.
-            Plugin::resetFailures($id, $now);
-            Plugin::changeState($id, PluginState::Disabled->value, null, $now);
-            Plugin::changeStateReason($id, 'user', $now);
-        } elseif ($row->getState() === PluginState::AutoDisabled->value) {
-            // Sticky: only the user enables it again, on Server Plugins.
-            Plugin::changeStateReason($id, 'auto_disabled', $now);
-        } else {
-            Plugin::resetFailures($id, $now);
-            Plugin::changeState($id, PluginState::Enabled->value, null, $now);
-            Plugin::changeStateReason($id, null, $now);
-        }
-        $this->rebuildRegistry();
-        $this->problems()->forget([$id]);
-        if ($activeDirectory !== null && $activeDirectory !== $storePath) {
-            $this->pruneCopies($id, $storePath, $activeDirectory);
-        }
+            $stage = 'migration_failed';
+            try {
+                PluginData::transactional(function () use ($id, $manifest, $row, $undo, $downgrade, &$stage): void {
+                    foreach ($undo as $name => $sql) {
+                        PluginData::revertMigration($id, $name, $sql);
+                    }
+                    $this->migrator->migrate($id, $manifest->directory);
+                    $stage = 'install_failed';
+                    $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
+                    if ($instance instanceof InstallablePlugin && $row === null) {
+                        $instance->install($this->contextFor($manifest, []));
+                    } elseif ($instance instanceof InstallablePlugin && !$downgrade) {
+                        $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
+                    }
+                });
+            } catch (Throwable $exception) {
+                $message = ($stage === 'migration_failed' ? 'Migration failed: ' : 'Install failed: ') . $exception->getMessage();
+                return $this->refuseCopy($row, $id, $source, $folderHash, $storePath, PluginState::Invalid, $stage, $message, $manifest);
+            }
 
-        return PluginStatus::of($this->row($id));
+            if ($row === null) {
+                $row = Plugin::create($id, $manifest->name, $manifest->version, PluginState::Disabled->value, null, $now);
+            }
+            Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
+            Plugin::changeCopy($id, $source, $folderHash, $storePath, $now);
+            if ($row->isUserDisabled()) {
+                // An error of an earlier refused copy no longer applies to the copy now installed.
+                Plugin::resetFailures($id, $now);
+                Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+                Plugin::changeStateReason($id, 'user', $now);
+            } elseif ($row->getState() === PluginState::AutoDisabled->value) {
+                // Sticky: only the user enables it again, on Server Plugins.
+                Plugin::changeStateReason($id, 'auto_disabled', $now);
+            } else {
+                Plugin::resetFailures($id, $now);
+                Plugin::changeState($id, PluginState::Enabled->value, null, $now);
+                Plugin::changeStateReason($id, null, $now);
+            }
+            $this->rebuildRegistry();
+            $this->problems()->forget([$id]);
+            if ($activeDirectory !== null && $activeDirectory !== $storePath) {
+                $this->pruneCopies($id, $storePath, $activeDirectory);
+            }
+
+            return PluginStatus::of($this->row($id));
+        });
     }
 
     /**
@@ -406,23 +446,25 @@ final class PluginManager implements PluginFailures
      */
     public function link(string $folder, string $source = self::SOURCE_DEV): array
     {
-        $directory = realpath($folder);
-        if ($directory === false || !is_file($directory . DIRECTORY_SEPARATOR . ManifestReader::FILE_NAME)) {
-            throw new InvalidArgumentException('No ' . ManifestReader::FILE_NAME . " in '{$folder}'.");
-        }
-        try {
-            $id = $this->reader->read($directory)->id;
-        } catch (InvalidManifestException $exception) {
-            throw new InvalidArgumentException(implode(' ', $exception->problems));
-        }
+        return self::withSyncLock(function () use ($folder, $source): array {
+            $directory = realpath($folder);
+            if ($directory === false || !is_file($directory . DIRECTORY_SEPARATOR . ManifestReader::FILE_NAME)) {
+                throw new InvalidArgumentException('No ' . ManifestReader::FILE_NAME . " in '{$folder}'.");
+            }
+            try {
+                $id = $this->reader->read($directory)->id;
+            } catch (InvalidManifestException $exception) {
+                throw new InvalidArgumentException(implode(' ', $exception->problems));
+            }
 
-        $status = $this->installCopy($id, $directory, $source, null);
-        if (in_array($status['state'], ['failed', 'incompatible'], true)) {
-            throw new InvalidArgumentException("Linking '{$id}' failed: {$status['message']}");
-        }
-        $this->announceStatus($id);
+            $status = $this->installCopy($id, $directory, $source, null);
+            if (in_array($status['state'], ['failed', 'incompatible'], true)) {
+                throw new InvalidArgumentException("Linking '{$id}' failed: {$status['message']}");
+            }
+            $this->announceStatus($id);
 
-        return $status;
+            return $status;
+        });
     }
 
     /**
@@ -437,27 +479,29 @@ final class PluginManager implements PluginFailures
      */
     public function unlink(string $id): array
     {
-        $row = $this->row($id);
-        if ($row->getSource() !== self::SOURCE_DEV) {
-            throw new InvalidArgumentException("Plugin '{$id}' is not linked; its source is {$row->getSource()}.");
-        }
-
-        $bundled = rtrim($this->pluginsDirectory, '/\\') . DIRECTORY_SEPARATOR . $id;
-        if (is_file($bundled . DIRECTORY_SEPARATOR . ManifestReader::FILE_NAME)) {
-            $status = $this->installCopy($id, $bundled, self::SOURCE_BUNDLED, null);
-            if (in_array($status['state'], ['failed', 'incompatible'], true)) {
-                throw new InvalidArgumentException("The bundled copy of '{$id}' cannot take over: {$status['message']}");
+        return self::withSyncLock(function () use ($id): array {
+            $row = $this->row($id);
+            if ($row->getSource() !== self::SOURCE_DEV) {
+                throw new InvalidArgumentException("Plugin '{$id}' is not linked; its source is {$row->getSource()}.");
             }
-        } else {
-            $now = self::now();
-            Plugin::changeCopy($id, self::SOURCE_MOD, null, null, $now);
-            Plugin::changeState($id, PluginState::Disabled->value, null, $now);
-            Plugin::changeStateReason($id, 'unlinked', $now);
-            $this->rebuildRegistry();
-        }
-        $this->announceStatus($id);
 
-        return PluginStatus::of($this->row($id));
+            $bundled = rtrim($this->pluginsDirectory, '/\\') . DIRECTORY_SEPARATOR . $id;
+            if (is_file($bundled . DIRECTORY_SEPARATOR . ManifestReader::FILE_NAME)) {
+                $status = $this->installCopy($id, $bundled, self::SOURCE_BUNDLED, null);
+                if (in_array($status['state'], ['failed', 'incompatible'], true)) {
+                    throw new InvalidArgumentException("The bundled copy of '{$id}' cannot take over: {$status['message']}");
+                }
+            } else {
+                $now = self::now();
+                Plugin::changeCopy($id, self::SOURCE_MOD, null, null, $now);
+                Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+                Plugin::changeStateReason($id, 'unlinked', $now);
+                $this->rebuildRegistry();
+            }
+            $this->announceStatus($id);
+
+            return PluginStatus::of($this->row($id));
+        });
     }
 
     /**
@@ -474,16 +518,12 @@ final class PluginManager implements PluginFailures
         if (PluginRegistry::isStale($this->registryFile)) {
             // A file an older chim compiled would run no plugin at all, so it is compiled again once, under the sync lock.
             try {
-                Database::boot();
-                PluginData::fetchAll('SELECT pg_advisory_lock(hashtext(:key))', ['key' => self::SYNC_LOCK_KEY]);
-                try {
+                self::withSyncLock(function (): void {
                     if (PluginRegistry::isStale($this->registryFile)) {
                         $this->rebuildRegistry();
                         Logger::log(Logger::WARN, 'Plugins', 'Rebuilt the plugin registry, which was in an older format.');
                     }
-                } finally {
-                    PluginData::fetchAll('SELECT pg_advisory_unlock(hashtext(:key))', ['key' => self::SYNC_LOCK_KEY]);
-                }
+                });
             } catch (Throwable $exception) {
                 Logger::log(Logger::ERROR, 'Plugins', 'Old plugin registry not rebuilt: ' . $exception::class . ': ' . $exception->getMessage());
             }
@@ -494,16 +534,12 @@ final class PluginManager implements PluginFailures
         }
 
         try {
-            Database::boot();
-            PluginData::fetchAll('SELECT pg_advisory_lock(hashtext(:key))', ['key' => self::SYNC_LOCK_KEY]);
-            try {
+            self::withSyncLock(function (): void {
                 // Another request may have refreshed the links while this one waited for the lock.
                 foreach (PluginRegistry::load($this->registryFile)->changedDevLinks() as $id) {
                     $this->relink($id);
                 }
-            } finally {
-                PluginData::fetchAll('SELECT pg_advisory_unlock(hashtext(:key))', ['key' => self::SYNC_LOCK_KEY]);
-            }
+            });
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'Plugins', 'Linked plugins not refreshed: ' . $exception::class . ': ' . $exception->getMessage());
             return $registry;
@@ -538,27 +574,29 @@ final class PluginManager implements PluginFailures
      */
     public function markAbsent(string $id): void
     {
-        $row = $this->row($id);
-        if ($row->getSource() !== self::SOURCE_MOD) {
-            return;
-        }
-        $bundled = rtrim($this->pluginsDirectory, '/\\') . DIRECTORY_SEPARATOR . $id;
-        if (is_file($bundled . DIRECTORY_SEPARATOR . ManifestReader::FILE_NAME)) {
-            $status = $this->installCopy($id, $bundled, self::SOURCE_BUNDLED, null);
-            if (!in_array($status['state'], ['incompatible', 'failed'], true)) {
+        self::withSyncLock(function () use ($id): void {
+            $row = $this->row($id);
+            if ($row->getSource() !== self::SOURCE_MOD) {
                 return;
             }
-            $row = $this->row($id);
-        }
+            $bundled = rtrim($this->pluginsDirectory, '/\\') . DIRECTORY_SEPARATOR . $id;
+            if (is_file($bundled . DIRECTORY_SEPARATOR . ManifestReader::FILE_NAME)) {
+                $status = $this->installCopy($id, $bundled, self::SOURCE_BUNDLED, null);
+                if (!in_array($status['state'], ['incompatible', 'failed'], true)) {
+                    return;
+                }
+                $row = $this->row($id);
+            }
 
-        $sticky = $row->isUserDisabled() || $row->getState() === PluginState::AutoDisabled->value;
-        if ($sticky || ($row->getState() === PluginState::Disabled->value && $row->getStateReason() === 'absent')) {
-            return;
-        }
-        $now = self::now();
-        Plugin::changeState($id, PluginState::Disabled->value, null, $now);
-        Plugin::changeStateReason($id, 'absent', $now);
-        $this->rebuildRegistry();
+            $sticky = $row->isUserDisabled() || $row->getState() === PluginState::AutoDisabled->value;
+            if ($sticky || ($row->getState() === PluginState::Disabled->value && $row->getStateReason() === 'absent')) {
+                return;
+            }
+            $now = self::now();
+            Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+            Plugin::changeStateReason($id, 'absent', $now);
+            $this->rebuildRegistry();
+        });
     }
 
     /**
@@ -572,30 +610,32 @@ final class PluginManager implements PluginFailures
      */
     public function resume(string $id): array
     {
-        $row = $this->row($id);
-        $waiting = ($row->getState() === PluginState::Disabled->value && !$row->isUserDisabled())
-            || ($row->getState() === PluginState::Incompatible->value
-                && in_array($row->getStateReason(), ['missing_plugin', 'conflict', 'cannot_downgrade'], true));
-        if ($waiting) {
-            $now = self::now();
-            $manifest = $this->manifest($id);
-            $problem = $manifest === null ? ['bad_manifest', 'The plugin manifest cannot be read.'] : $this->blockingProblem($manifest);
-            if ($problem === null) {
-                Plugin::resetFailures($id, $now);
-                Plugin::changeState($id, PluginState::Enabled->value, null, $now);
-                Plugin::changeStateReason($id, null, $now);
-            } else {
-                $state = $problem[0] === 'bad_manifest' ? PluginState::Invalid : PluginState::Incompatible;
-                Plugin::changeState($id, $state->value, $problem[1], $now);
-                Plugin::changeStateReason($id, $problem[0], $now);
+        return self::withSyncLock(function () use ($id): array {
+            $row = $this->row($id);
+            $waiting = ($row->getState() === PluginState::Disabled->value && !$row->isUserDisabled())
+                || ($row->getState() === PluginState::Incompatible->value
+                    && in_array($row->getStateReason(), ['missing_plugin', 'conflict', 'cannot_downgrade'], true));
+            if ($waiting) {
+                $now = self::now();
+                $manifest = $this->manifest($id);
+                $problem = $manifest === null ? ['bad_manifest', 'The plugin manifest cannot be read.'] : $this->blockingProblem($manifest);
+                if ($problem === null) {
+                    Plugin::resetFailures($id, $now);
+                    Plugin::changeState($id, PluginState::Enabled->value, null, $now);
+                    Plugin::changeStateReason($id, null, $now);
+                } else {
+                    $state = $problem[0] === 'bad_manifest' ? PluginState::Invalid : PluginState::Incompatible;
+                    Plugin::changeState($id, $state->value, $problem[1], $now);
+                    Plugin::changeStateReason($id, $problem[0], $now);
+                }
+                $this->rebuildRegistry();
+            } elseif ($row->getState() === PluginState::Enabled->value && $row->getFailureCount() === 0 && $row->getLastError() !== null) {
+                // The game is back on the running copy, so the error of a refused other copy is old news.
+                Plugin::resetFailures($id, self::now());
             }
-            $this->rebuildRegistry();
-        } elseif ($row->getState() === PluginState::Enabled->value && $row->getFailureCount() === 0 && $row->getLastError() !== null) {
-            // The game is back on the running copy, so the error of a refused other copy is old news.
-            Plugin::resetFailures($id, self::now());
-        }
 
-        return PluginStatus::of($this->row($id));
+            return PluginStatus::of($this->row($id));
+        });
     }
 
     /**
@@ -605,26 +645,30 @@ final class PluginManager implements PluginFailures
      */
     public function upgrade(string $id): void
     {
-        $row = $this->row($id);
-        if ($row->getState() !== PluginState::NeedsUpgrade->value) {
-            throw new InvalidArgumentException("Plugin '{$id}' has no upgrade waiting.");
-        }
+        self::withSyncLock(function () use ($id): void {
+            $row = $this->row($id);
+            if ($row->getState() !== PluginState::NeedsUpgrade->value) {
+                throw new InvalidArgumentException("Plugin '{$id}' has no upgrade waiting.");
+            }
 
-        $manifest = $this->readManifest($id);
-        $incompatibility = $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
-        if ($incompatibility !== null) {
-            throw new InvalidArgumentException("Plugin '{$id}' cannot run here. {$incompatibility}");
-        }
-        $this->migrator->migrate($id, $manifest->directory);
-        $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
-        if ($instance instanceof InstallablePlugin) {
-            $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
-        }
-
-        $now = self::now();
-        Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
-        Plugin::changeState($id, PluginState::Disabled->value, null, $now);
-        $this->rebuildRegistry();
+            $manifest = $this->readManifest($id);
+            $incompatibility = $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
+            if ($incompatibility !== null) {
+                throw new InvalidArgumentException("Plugin '{$id}' cannot run here. {$incompatibility}");
+            }
+            // As in installCopy(): the migrations, upgrade() and the new version commit together or not at all.
+            PluginData::transactional(function () use ($id, $manifest, $row): void {
+                $this->migrator->migrate($id, $manifest->directory);
+                $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
+                if ($instance instanceof InstallablePlugin) {
+                    $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
+                }
+                $now = self::now();
+                Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
+                Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+            });
+            $this->rebuildRegistry();
+        });
     }
 
     /**
@@ -641,30 +685,32 @@ final class PluginManager implements PluginFailures
      */
     public function changeSettings(string $id, array $values): array
     {
-        $row = $this->row($id);
-        $manifest = $this->readManifest($id);
-        $problems = [];
-        foreach ($values as $name => $value) {
-            $setting = $manifest->settings[$name] ?? null;
-            if ($setting === null) {
-                $problems[] = "'{$name}' is not a setting of '{$id}'.";
-            } elseif (!ManifestReader::matchesType($value, $setting)) {
-                $problems[] = "'{$name}' must be of type {$setting['type']}"
-                    . (isset($setting['options']) ? ' (one of ' . implode(', ', array_map('strval', $setting['options'])) . ')' : '') . '.';
+        return self::withSyncLock(function () use ($id, $values): array {
+            $row = $this->row($id);
+            $manifest = $this->readManifest($id);
+            $problems = [];
+            foreach ($values as $name => $value) {
+                $setting = $manifest->settings[$name] ?? null;
+                if ($setting === null) {
+                    $problems[] = "'{$name}' is not a setting of '{$id}'.";
+                } elseif (!ManifestReader::matchesType($value, $setting)) {
+                    $problems[] = "'{$name}' must be of type {$setting['type']}"
+                        . (isset($setting['options']) ? ' (one of ' . implode(', ', array_map('strval', $setting['options'])) . ')' : '') . '.';
+                }
             }
-        }
-        if ($problems !== []) {
-            throw new InvalidArgumentException(implode(' ', $problems));
-        }
+            if ($problems !== []) {
+                throw new InvalidArgumentException(implode(' ', $problems));
+            }
 
-        $saved = array_merge($row->getSettings(), $values);
-        Plugin::changeSettings($id, $saved, self::now());
-        if ($row->getState() === PluginState::Enabled->value) {
-            $this->rebuildRegistry();
-            $this->announceStatus($id, true);
-        }
+            $saved = array_merge($row->getSettings(), $values);
+            Plugin::changeSettings($id, $saved, self::now());
+            if ($row->getState() === PluginState::Enabled->value) {
+                $this->rebuildRegistry();
+                $this->announceStatus($id, true);
+            }
 
-        return $this->settingsOf($id);
+            return $this->settingsOf($id);
+        });
     }
 
 
@@ -731,7 +777,7 @@ final class PluginManager implements PluginFailures
      * The plugin's uninstall() step runs first, when its folder can still
      * be read. Deleting data undoes its migrations (with their .down.sql
      * files when the folder is there), drops every table left whose name
-     * starts with its prefix (plugin_<id>_, tables only), and removes its stores,
+     * starts with its prefix (plugin_<id>__, tables only), and removes its stores,
      * queued events, per-NPC settings and NPC data, saved NPC states included,
      * retires the narrators it shipped (PluginNarrators::forget()) and deletes
      * its saved NPC scripts and their triggers (PluginScripts::forget()).
@@ -743,32 +789,38 @@ final class PluginManager implements PluginFailures
      */
     public function uninstall(string $id, bool $deleteData): void
     {
-        $row = $this->row($id);
-        if ($row->getState() === PluginState::Enabled->value) {
-            throw new InvalidArgumentException("Plugin '{$id}' is enabled; disable it first.");
-        }
-
-        $manifest = $this->manifest($id);
-        if ($manifest !== null) {
-            $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
-            if ($instance instanceof InstallablePlugin) {
-                $instance->uninstall($this->contextFor($manifest, $row->getSettings()), $deleteData);
+        self::withSyncLock(function () use ($id, $deleteData): void {
+            $row = $this->row($id);
+            if ($row->getState() === PluginState::Enabled->value) {
+                throw new InvalidArgumentException("Plugin '{$id}' is enabled; disable it first.");
             }
-        }
-        if ($deleteData) {
-            $this->migrator->rollback($id, is_dir($this->folder($id)) ? $this->folder($id) : null);
-            $this->migrator->dropPrefixedTables($id);
-            PluginData::purge($id);
-            PluginNarrators::forget($id);
-            PluginScripts::forget($id);
-        }
-        Plugin::remove($id);
-        $this->rebuildRegistry();
-        $this->problems()->forget([$id]);
-        if ($row->getSource() === self::SOURCE_MOD) {
-            // The code of a mod copy goes too; if the game still has the folder, the next sync installs it fresh.
-            self::removeTree($this->storeDirectory() . DIRECTORY_SEPARATOR . $id);
-        }
+
+            $manifest = $this->manifest($id);
+            if ($manifest !== null) {
+                $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
+                if ($instance instanceof InstallablePlugin) {
+                    $instance->uninstall($this->contextFor($manifest, $row->getSettings()), $deleteData);
+                }
+            }
+            if ($deleteData) {
+                // The database steps commit together, so a failed undo file leaves the plugin and its data as they were.
+                PluginData::transactional(function () use ($id): void {
+                    $this->migrator->rollback($id, is_dir($this->folder($id)) ? $this->folder($id) : null);
+                    $this->migrator->dropPrefixedTables($id);
+                    PluginData::purge($id);
+                    PluginNarrators::forget($id);
+                });
+                // Also tells the game to drop condition watches, so it runs after that commit.
+                PluginScripts::forget($id);
+            }
+            Plugin::remove($id);
+            $this->rebuildRegistry();
+            $this->problems()->forget([$id]);
+            if ($row->getSource() === self::SOURCE_MOD) {
+                // The code of a mod copy goes too; if the game still has the folder, the next sync installs it fresh.
+                self::removeTree($this->storeDirectory() . DIRECTORY_SEPARATOR . $id);
+            }
+        });
     }
 
     /**
@@ -837,8 +889,16 @@ final class PluginManager implements PluginFailures
 
         $now = self::now();
         $row = Plugin::recordFailure($id, mb_substr($error, 0, 2000), $now, self::FAILURE_WINDOW_SECONDS);
-        $switchOff = $row->getState() === PluginState::Enabled->value && $row->getFailureCount() >= self::MAX_FAILURES;
-        if ($switchOff) {
+        if ($row->getState() !== PluginState::Enabled->value || $row->getFailureCount() < self::MAX_FAILURES) {
+            return false;
+        }
+
+        // Only the switch-off waits for the lock; the state is read again in case a sync changed it meanwhile.
+        return self::withSyncLock(function () use ($id, $error, $row, $now): bool {
+            $state = $this->row($id)->getState();
+            if ($state !== PluginState::Enabled->value) {
+                return $state === PluginState::AutoDisabled->value;
+            }
             Plugin::changeState(
                 $id,
                 PluginState::AutoDisabled->value,
@@ -848,9 +908,9 @@ final class PluginManager implements PluginFailures
             );
             $this->rebuildRegistry();
             $this->announceStatus($id);
-        }
 
-        return $switchOff;
+            return true;
+        });
     }
 
     /**
@@ -860,33 +920,35 @@ final class PluginManager implements PluginFailures
      */
     public function rebuildRegistry(): void
     {
-        $manifests = [];
-        $settings = [];
-        $known = [];
-        $devFolders = [];
-        foreach (Plugin::findAll() as $row) {
-            if (in_array($row->getSource(), self::LINKED_SOURCES, true) && $row->getStorePath() !== null) {
-                $devFolders[$row->getId()] = $row->getStorePath();
-            }
-            if ($row->getState() === PluginState::Enabled->value) {
-                try {
-                    $manifests[$row->getId()] = $this->reader->read($this->folderOf($row), $row->getId());
-                    $settings[$row->getId()] = $row->getSettings();
-                } catch (InvalidManifestException $exception) {
-                    Plugin::changeState($row->getId(), PluginState::Invalid->value, implode(' ', $exception->problems), self::now());
-                    $row = $this->row($row->getId());
+        self::withSyncLock(function (): void {
+            $manifests = [];
+            $settings = [];
+            $known = [];
+            $devFolders = [];
+            foreach (Plugin::findAll() as $row) {
+                if (in_array($row->getSource(), self::LINKED_SOURCES, true) && $row->getStorePath() !== null) {
+                    $devFolders[$row->getId()] = $row->getStorePath();
                 }
+                if ($row->getState() === PluginState::Enabled->value) {
+                    try {
+                        $manifests[$row->getId()] = $this->reader->read($this->folderOf($row), $row->getId());
+                        $settings[$row->getId()] = $row->getSettings();
+                    } catch (InvalidManifestException $exception) {
+                        Plugin::changeState($row->getId(), PluginState::Invalid->value, implode(' ', $exception->problems), self::now());
+                        $row = $this->row($row->getId());
+                    }
+                }
+                $status = PluginStatus::of($row);
+                $known[$row->getId()] = ['version' => $status['version'], 'state' => $status['state'], 'source' => $status['source']];
             }
-            $status = PluginStatus::of($row);
-            $known[$row->getId()] = ['version' => $status['version'], 'state' => $status['state'], 'source' => $status['source']];
-        }
 
-        $registry = PluginRegistry::build(self::loadOrder($manifests), $settings, $this->pluginsDirectory, $known, $devFolders);
-        $registry->writeTo($this->registryFile);
-        PluginHost::registryRebuilt($registry);
-        $this->syncLore($manifests);
-        // Saved NPC scripts and triggers of "content.scripts" and "content.triggers" join, hide or come back.
-        PluginScripts::sync($registry->npcScripts());
+            $registry = PluginRegistry::build(self::loadOrder($manifests), $settings, $this->pluginsDirectory, $known, $devFolders);
+            $registry->writeTo($this->registryFile);
+            PluginHost::registryRebuilt($registry);
+            $this->syncLore($manifests);
+            // Saved NPC scripts and triggers of "content.scripts" and "content.triggers" join, hide or come back.
+            PluginScripts::sync($registry->npcScripts());
+        });
     }
 
     /**

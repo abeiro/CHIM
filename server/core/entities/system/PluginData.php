@@ -119,7 +119,7 @@ final class PluginData
     }
 
     /**
-     * Returns the tables whose names start with a prefix, such as a plugin's plugin_<id>_.
+     * Returns the tables whose names start with a prefix, such as a plugin's plugin_<id>__.
      *
      * @return list<string>
      */
@@ -144,6 +144,22 @@ final class PluginData
     public static function purge(string $pluginId): void
     {
         PluginDataDAO::purge($pluginId);
+    }
+
+    /**
+     * Takes the session advisory lock of a text key, waiting for it (PostgreSQL only).
+     */
+    public static function holdAdvisoryLock(string $key): void
+    {
+        PluginDataDAO::holdAdvisoryLock($key);
+    }
+
+    /**
+     * Frees the session advisory lock holdAdvisoryLock() took.
+     */
+    public static function releaseAdvisoryLock(string $key): void
+    {
+        PluginDataDAO::releaseAdvisoryLock($key);
     }
 
     /**

@@ -20,6 +20,7 @@
 #include <stop_token>
 #include <system_error>
 #include <thread>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -424,16 +425,21 @@ namespace chim {
         nlohmann::json request = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"plugin_id", id},
             {"ask", argAskName}, {"args", std::move(args)}};
         auto text = request.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        std::shared_ptr<std::stop_source> stop;
+        {
+            std::lock_guard lock(mutex);
+            stop = askStop;
+        }
         try {
-            std::thread([text = std::move(text), session = *session, id, done = std::move(argDone), argCaller]() {
+            std::thread([text = std::move(text), session = *session, stop, id, done = std::move(argDone), argCaller]() {
                 ApiResponse response;
                 try {
-                    response = ApiClient::get().postPluginAsk(text, std::stop_token());
+                    response = ApiClient::get().postPluginAsk(text, stop->get_token());
                 } catch (const std::exception& argError) {
                     spdlog::warn("chim_cpp_api_ask_failed plugin={} what={}", id, argError.what());
                 }
                 // An answer for a load that ended is dropped, as the ordered queue drops a withdrawn request.
-                if (!LoadEpoch::matches(session)) {
+                if (stop->stop_requested() || !LoadEpoch::matches(session)) {
                     response = ApiResponse{};
                     response.withdrawn = true;
                 }
@@ -446,6 +452,16 @@ namespace chim {
         }
         spdlog::info("chim_cpp_api_ask_called call={} plugin={} ask={} args_bytes={}", argCaller, id, argAskName, argArgsJson.size());
         return true;
+    }
+
+    void ChimCppApi::cancelAsks() {
+        std::shared_ptr<std::stop_source> stopped;
+        {
+            std::lock_guard lock(mutex);
+            stopped = std::exchange(askStop, std::make_shared<std::stop_source>());
+        }
+        // Outside the lock: a cancelled upload closes its connection, and its thread may answer right away.
+        stopped->request_stop();
     }
 
     RE::Actor* ChimCppApi::findNearbyActor(const char* argName, float argRadius) {

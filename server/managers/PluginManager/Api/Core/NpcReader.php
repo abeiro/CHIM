@@ -2,6 +2,8 @@
 
 /**
  * core()->npcs(): reads registered NPCs for a plugin: one profile, or a list of ids and names.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -25,7 +27,11 @@ final class NpcReader
     private const MAX_LIST = 500;
     private const MAX_NAME_LENGTH = 200;
 
-    /** Keeps the core service whose active playthrough every read uses. */
+    /**
+     * Keeps the core service whose active playthrough every read uses.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core)
     {
     }

@@ -6,6 +6,8 @@
  * Absent on older and legacy providers. When present, enabled, label, description and summary
  * are editable, plus only the typed values listed here. The owner and the wire name are not part
  * of this object: registration supplies those and they stay fixed.
+ *
+ * @api
  */
 declare(strict_types=1);
 

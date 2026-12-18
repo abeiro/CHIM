@@ -54,7 +54,8 @@ final class MyModPlugin implements PluginInterface {
   request.
 - Handlers run by priority (lower first), then load order (required plugins first), then
   registration order.
-- Each handler runs in its own `try`/`catch`. A throw is one failure. 5 failures in 10 minutes switch
+- Each handler runs in its own `try`/`catch`. A throw is one failure. A filter, event or action that
+  takes longer than 500 ms is one failure too (its result still counts). 5 failures in 10 minutes switch
   the plugin off (`auto_disabled`) until the user turns it on again. Handlers slower than 50 ms are
   logged.
 
@@ -249,7 +250,7 @@ Speakers are character ids or `GameService::NARRATOR`.
 | Method | What it does |
 |---|---|
 | `notify($text, ['chat' => true, 'delay_seconds' => n])` | One HUD line, 1 to 160 characters; with `chat`, also in CHIM's chat |
-| `say($speaker, $text, ['voice' => false, 'delay_seconds' => n])` | One fixed line, 1 to 500 characters, voiced with the speaker's voice. Not written to history: call `core()->recordEvent()` if NPCs should remember it. Voicing blocks, so do not call it in a filter the game waits on. |
+| `say($speaker, $text, ['voice' => false, 'delay_seconds' => n])` | One fixed line, 1 to 500 characters, voiced with the speaker's voice. Not written to history: call `core()->recordEvent()` if NPCs should remember it. Voicing blocks, so in a filter, event or action the game waits on it throws `\LogicException`; pass `'voice' => false` there. |
 | `startTurn($speaker, $instruction, $options)` | An AI line ([turns](#turns)) |
 | `director($instruction, $characterIds)` | A scene among 1 to 6 NPCs; returns its id, or null when Director Mode is off |
 | `interrupt($target = 'all')` | Stops speech now: `all`, the narrator or one NPC |
@@ -307,15 +308,17 @@ in handlers, never in `register()`.
 
 ### Own tables
 
-`database()`: `table($name)` gives the full name (`plugin_<snake>_<name>`); `fetchAll()`, `fetchOne()`
+`database()`: `table($name)` gives the full name (`plugin_<snake>__<name>`, with two underscores after
+the id) and refuses a full name over 63 bytes, the PostgreSQL limit; `fetchAll()`, `fetchOne()`
 and `execute()` take SQL with `?` parameters (never paste values into SQL); `transactional($work)` runs
 one transaction.
 
 - Migrations are `migrations/NNNN_name.sql`, with an optional `NNNN_name.down.sql`. They run in order
   on install and upgrade, each in a transaction. A failure rolls it back and the plugin is `failed`
   (`migration_failed`).
-- Any SQL is allowed. Name your objects with the `plugin_<snake>_` prefix: uninstall with "also delete
-  its data" drops those tables. Drop anything else in your `.down.sql` or `uninstall()`.
+- Any SQL is allowed. Name your objects with the `plugin_<snake>__` prefix: uninstall with "also delete
+  its data" drops those tables. The two underscores keep `shrine` from matching the tables of
+  `shrine-blessings`. Drop anything else in your `.down.sql` or `uninstall()`.
 - Ship a `.down.sql` for every migration if you want users to be able to go back to an older version.
 - Tables do not follow saves. Store `playthrough_id` and `gamets` in rows that depend on the game, and
   delete the rows a loaded save made untrue on `save.loaded`.
@@ -359,7 +362,8 @@ $text = $context->llm()->chat(
   when every route fails.
 - `tts()->synthesize($speaker, $text)` voices a line with the speaker's own voice and returns
   `{file, path, bytes}`, or null. `tts()->speak()` is `game()->say()`.
-- Both block. Use them in workers, routes and deferred hooks, never in a filter the game waits on.
+- Both block. Use them in workers, routes and deferred hooks. In a filter, event or action the game
+  waits on, `chat()` and `synthesize()` throw `\LogicException`.
 
 ## Unprompted speech
 
@@ -405,8 +409,8 @@ the decision model (decide), without loading any PHP of the plugin.
 
 ## Workers
 
-A class implementing `Chim\Workers\WorkerInterface` (`name()`, `description()`, `pendingUnits()`,
-`run(WorkerLimits): WorkerReport`), registered with `$registrar->worker()` and named in the manifest
+A class implementing `Chim\Managers\PluginManager\Api\WorkerInterface` (`name()`, `description()`,
+`pendingUnits()`, `run(WorkerLimits): WorkerReport`, all three under `Api\`), registered with `$registrar->worker()` and named in the manifest
 `workers`. The supervisor runs it as `<id>:<name>`, and picks up new and removed workers without a
 restart. Its exceptions count as plugin failures.
 
@@ -428,8 +432,24 @@ object's methods small and stable: they are your public API.
 | Exception | When |
 |---|---|
 | `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare |
-| `\LogicException` | `saveStore()->set()` before a save is loaded |
+| `\LogicException` | `saveStore()->set()` before a save is loaded; `llm()->chat()`, `tts()->synthesize()` or a voiced `say()` in a filter, event or action |
 | `GameNotConnectedException` | `startTurn()`, `runAction()` or `director()` with no game connected |
 | `LlmCallFailedException` | Every model route failed |
 
 A throw inside a handler counts as one failure of the plugin ([the entry class](#the-entry-class)).
+
+## Compatibility policy
+
+What a plugin written for 1.0.0 can count on in every 1.x release:
+
+- **Stable:** every class, method and constant marked `@api` under `Chim\Managers\PluginManager\Api`,
+  the hook names and kinds in `Hooks`, the manifest fields in [plugin.schema.json](plugin.schema.json),
+  and the routes and table prefix on this page. Members marked `@internal` (such as the `core()`
+  reader constructors) are chim's own and may change.
+- **Additive only:** a minor release adds hooks, payload fields, methods, services and manifest fields.
+  It never removes or renames one, or changes what an existing one means. Anything that would needs
+  plugin API 2.0.
+- **Read payload fields with defaults.** A payload may gain fields. A deferred event queued by an older
+  chim lacks the newer fields: they read as `""`, `0`, `false`, `[]` or null, and fields you do not
+  know are ignored. Do not treat a missing field as an error.
+- Your `plugin.json` `"api"` range says which releases you accept: `^1.0` takes every 1.x.

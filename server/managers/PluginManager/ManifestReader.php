@@ -27,8 +27,8 @@ final class ManifestReader
     public const FILE_NAME = 'plugin.json';
 
     private const MAX_BYTES = 65536;
-    private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
-    private const MAX_ID_LENGTH = 64;
+    private const ID_PATTERN = PluginApi::ID_PATTERN;
+    private const MAX_ID_LENGTH = PluginApi::MAX_ID_LENGTH;
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
     // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
     // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
@@ -47,8 +47,6 @@ final class ManifestReader
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
         'game_events',
     ];
-    // Core happenings a plugin asks chim to announce to the game as mod events (CoreEvents::GAME_EVENTS).
-    public const GAME_EVENTS = ['memory', 'diary', 'relationship', 'plan'];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
     // Content files a plugin ships under assets/, by kind.
@@ -189,8 +187,8 @@ final class ManifestReader
             $problems[] = '"load_script" must be a Papyrus script name: a letter or _, then up to 63 letters, digits or _.';
         }
         $gameEvents = $this->stringList($data, 'game_events', $problems);
-        foreach (array_diff($gameEvents, self::GAME_EVENTS) as $unknown) {
-            $problems[] = "\"game_events\" lists \"{$unknown}\"; use " . implode(', ', self::GAME_EVENTS) . '.';
+        foreach (array_diff($gameEvents, array_keys(CoreEvents::GAME_EVENTS)) as $unknown) {
+            $problems[] = "\"game_events\" lists \"{$unknown}\"; use " . implode(', ', array_keys(CoreEvents::GAME_EVENTS)) . '.';
         }
         if (!array_key_exists('entry', $data) && ($hooks !== [] || $actions !== [] || $workerNames !== [])) {
             $problems[] = '"entry" is required for a plugin with "hooks", "actions" or "workers".';

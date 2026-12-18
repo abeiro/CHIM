@@ -12,7 +12,7 @@
  * A file may hold any SQL: functions, triggers,
  * views and other schemas included. Only the file names are checked.
  * Plugins run with full trust anyway. Tables named with the plugin's
- * prefix (plugin_<id>_) are the ones "Delete data" finds and drops; anything
+ * prefix (plugin_<id>__) are the ones "Delete data" finds and drops; anything
  * else a plugin creates is removed by its own .down.sql files or
  * uninstall() step.
  */
@@ -134,7 +134,7 @@ final class PluginMigrator
     }
 
     /**
-     * Drops every table whose name starts with the plugin's prefix, plugin_<id>_, and returns their names.
+     * Drops every table whose name starts with the plugin's prefix, plugin_<id>__, and returns their names.
      *
      * This is what "Delete data" removes beyond the .down.sql files: tables,
      * with the views and foreign keys that depend on them. Functions,

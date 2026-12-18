@@ -9,6 +9,8 @@
  * has no NPC: both character ids are null. $turnId names a plugin turn
  * (startTurn(), a followUp() or RequestTurn), the same id plugin.turn.completed
  * carries; it is null for every other turn.
+ *
+ * @api
  */
 declare(strict_types=1);
 

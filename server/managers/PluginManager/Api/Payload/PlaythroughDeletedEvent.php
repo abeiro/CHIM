@@ -4,6 +4,8 @@
  * Sent with playthrough.deleted (deferred): the user deleted a save's playthrough and all its core data.
  *
  * Remove the plugin's own rows of that playthrough. NPC data reads for it find nothing any more.
+ *
+ * @api
  */
 declare(strict_types=1);
 

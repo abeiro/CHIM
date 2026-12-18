@@ -11,6 +11,8 @@
  * An action may report more than one result, for example a
  * success at once and a failure later, or a real result after "expired".
  * Each result runs the hook again; firstResult is false for every later one.
+ *
+ * @api
  */
 declare(strict_types=1);
 

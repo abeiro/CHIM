@@ -6,6 +6,8 @@
  * Version 1 runs the plugin's handler on the server. A copy is stored when the action is registered.
  * The wire name and owner stay fixed. Arguments the dialogue route cannot carry are reported and left out of the prompt.
  * metadata is absent unless the provider opts in. Older declarations stay as they are.
+ *
+ * @api
  */
 declare(strict_types=1);
 

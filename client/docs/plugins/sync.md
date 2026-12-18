@@ -17,7 +17,7 @@ plugin that came from a mod and is missing from the game is turned off.
 | Mod returns | Turned on again. No data lost. |
 | User turns it off on Server Plugins | Stays off. Sync never turns it on. A new version is still installed. |
 | chim switches it off (5 failures in 10 minutes) | Stays off (`auto_disabled`) until the user turns it on. |
-| User uninstalls it on Server Plugins | Removed. With "also delete its data": `uninstall()`, every `.down.sql`, and the `plugin_<snake>_` tables dropped. If the mod is still installed, the next connect installs it again, so Server Plugins suggests Disable instead. |
+| User uninstalls it on Server Plugins | Removed. With "also delete its data": `uninstall()`, every `.down.sql`, and the `plugin_<snake>__` tables dropped. If the mod is still installed, the next connect installs it again, so Server Plugins suggests Disable instead. |
 | chim redeployed | Untouched: installed copies live outside chim's code, in `/var/lib/chim/plugins/<id>/<folder hash>/`. |
 | MO2 profile switched | Sync follows the profile that connected last. Each copy is uploaded once, so switching back uploads nothing unless files changed. |
 

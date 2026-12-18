@@ -7,6 +7,8 @@
  * characterId is null). status is completed, failed, cancelled or rewound (a load from before the plan was made).
  * reason is the short code it stopped with, such as "replaced", "cancelled" or "timeout", when there is one.
  * origin is who made it, for example the assistant.
+ *
+ * @api
  */
 declare(strict_types=1);
 

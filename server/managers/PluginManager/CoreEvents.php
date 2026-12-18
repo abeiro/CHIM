@@ -32,7 +32,7 @@ use Throwable;
 
 final class CoreEvents
 {
-    // The mod event of each "game_events" name; ManifestReader::GAME_EVENTS lists the same names.
+    // The mod event of each "game_events" name; ManifestReader accepts exactly these names.
     public const GAME_EVENTS = [
         'memory' => 'CHIM_MemoryAdded',
         'diary' => 'CHIM_DiaryWritten',

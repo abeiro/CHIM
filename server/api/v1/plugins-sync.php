@@ -17,7 +17,6 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
-use Chim\Core\Entities\System\PluginData;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\PluginManager\PluginManager;
@@ -25,9 +24,6 @@ use Chim\Managers\PluginManager\PluginSync;
 use Chim\Managers\PluginManager\PluginSyncException;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
-
-// One key for every sync and install on this database.
-const PLUGIN_SYNC_LOCK_KEY = 'chim.plugin_sync';
 
 /** @var string $route */
 /** @var string $method */
@@ -40,13 +36,13 @@ try {
     if ($route === 'plugins/sync') {
         requireSyncMethod($method, 'POST');
         $request = readSyncJson();
-        $answer = withSyncLock(static fn (): array => $pluginSync->sync($request));
+        $answer = PluginManager::withSyncLock(static fn (): array => $pluginSync->sync($request));
         Logger::log(Logger::INFO, 'PluginSync', 'plugin_sync need=' . implode(',', $answer['need']));
         sendJsonResponse(200, $answer);
     } elseif ($route === 'plugins/sync/problem') {
         requireSyncMethod($method, 'POST');
         $request = readSyncJson();
-        $answer = withSyncLock(static fn (): array => $pluginSync->reportProblem($request));
+        $answer = PluginManager::withSyncLock(static fn (): array => $pluginSync->reportProblem($request));
         Logger::log(Logger::INFO, 'PluginSync', "plugin_problem id={$answer['id']} reason={$answer['status']['reason']}");
         sendJsonResponse(200, $answer);
     } elseif (count($syncSegments) === 4 && $syncSegments[1] === 'upload') {
@@ -66,7 +62,7 @@ try {
         sendJsonResponse(200, $pluginSync->upload($syncSegments[2], $syncSegments[3], $path, (int) $offset, is_string($body) ? $body : ''));
     } elseif (count($syncSegments) === 5 && $syncSegments[1] === 'upload' && $syncSegments[4] === 'install') {
         requireSyncMethod($method, 'POST');
-        $answer = withSyncLock(static fn (): array => $pluginSync->install($syncSegments[2], $syncSegments[3]));
+        $answer = PluginManager::withSyncLock(static fn (): array => $pluginSync->install($syncSegments[2], $syncSegments[3]));
         Logger::log(
             Logger::INFO,
             'PluginSync',
@@ -126,21 +122,4 @@ function readSyncJson(): array
     }
 
     return $request;
-}
-
-/**
- * Runs $work while holding the database-wide advisory lock of plugin syncs and installs.
- *
- * @template T
- * @param callable(): T $work
- * @return T
- */
-function withSyncLock(callable $work): mixed
-{
-    PluginData::fetchAll('SELECT pg_advisory_lock(hashtext(:key))', ['key' => PLUGIN_SYNC_LOCK_KEY]);
-    try {
-        return $work();
-    } finally {
-        PluginData::fetchAll('SELECT pg_advisory_unlock(hashtext(:key))', ['key' => PLUGIN_SYNC_LOCK_KEY]);
-    }
 }

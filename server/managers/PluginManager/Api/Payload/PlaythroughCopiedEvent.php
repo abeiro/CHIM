@@ -5,6 +5,8 @@
  *
  * Copies hold core's NPC runtime data only. A plugin that keeps playthrough data of its own can store its own
  * snapshot under copyId on "created", and put it back on "restored".
+ *
+ * @api
  */
 declare(strict_types=1);
 

@@ -342,6 +342,8 @@ namespace chim {
     }
 
     void PluginApi::onGameEnding() {
+        // Asks of the old game stop waiting for the model; their scripts hear a withdrawn answer.
+        ChimCppApi::get().cancelAsks();
         // The scripts that asked belong to the old game, so nothing is sent; ConfirmationView closes its own dialog.
         std::lock_guard lock(mutex);
         if (question) {

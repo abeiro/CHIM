@@ -27,6 +27,8 @@
  * them, and into the validated reply. They act on the player and Rechat turns and on the
  * companion, bored and event comments and plugin turns; the narrator, quest and Director turns ignore
  * them. The last call wins, and filters run in priority order.
+ *
+ * @api
  */
 declare(strict_types=1);
 

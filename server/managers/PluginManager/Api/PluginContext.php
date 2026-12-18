@@ -12,6 +12,8 @@
  * saves, saveStore() for values that follow the active playthrough's saves and loads, npcData() for per-NPC values
  * that follow saves, and database() for big or relational data in the plugin's own tables (rewind those yourself
  * on save.loaded).
+ *
+ * @api
  */
 declare(strict_types=1);
 
