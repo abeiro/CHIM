@@ -13,6 +13,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\DbManager\Editor\EntityCatalog;
 use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\DbManager\Editor\NpcProfileRuleLadder;
 use Chim\Core\Entities\Base\AbstractNpcCustom;
 use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
 use Chim\Core\Entities\Relationships\RelationshipPair;
@@ -2160,6 +2161,79 @@ final class EntityEditorTest extends TestCase
             }
             $holder?->close();
             $schema->connection->executeStatement('SET lock_timeout = 0');
+            $schema->drop();
+        }
+    }
+
+    /**
+     * Assignment rule tools: a preview names the rule above that takes some NPCs, a stale reorder is refused,
+     * and apply changes only NPCs still as listed and unlocked, then undo puts them back once.
+     */
+    public function testAssignmentRuleToolsOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        try {
+            $connection = $schema->connection;
+            $editor = new EntityEditor(Database::getEntityManager());
+            $ladder = new NpcProfileRuleLadder($connection);
+            $profile = static fn (string $label): int => (int) $connection->fetchOne('INSERT INTO core_profiles (label) VALUES (?) RETURNING id', [$label]);
+            $guard = $profile('Guard');
+            $companion = $profile('Companion');
+            $faction = (int) $connection->fetchOne(
+                "INSERT INTO core_faction (plugin, local_formid, game_name) VALUES ('skyrim.esm', '0002BE3B', 'GuardDialogueFaction') RETURNING id"
+            );
+            $npc = static function (string $name, string $race, bool $isGuard, int $lock = 0) use ($connection, $faction): int {
+                $id = (int) $connection->fetchOne(
+                    "INSERT INTO core_npc (canonical_name, metadata, lock_profile) VALUES (?, '{}', ?) RETURNING character_id",
+                    [$name, $lock]
+                );
+                $connection->insert('core_npc_actor', ['character_id' => $id, 'plugin' => '', 'refid' => sprintf('FF%06X', $id), 'name' => $name, 'race' => $race]);
+                if ($isGuard) {
+                    $connection->insert('core_npc_faction', ['character_id' => $id, 'faction_id' => $faction]);
+                }
+
+                return $id;
+            };
+            $hadvar = $npc('Hadvar', 'NordRace', true);
+            $ralof = $npc('Ralof', 'NordRace', false);
+            $locked = $npc('Locked Guard', 'ImperialRace', true, 1);
+            $guards = $editor->create('npc-profile-rule', ['label' => 'Guards', 'priority' => 10, 'profile_id' => $guard, 'faction' => 'GuardDialogueFaction']);
+            $nords = $editor->create('npc-profile-rule', ['label' => 'Nords', 'priority' => 20, 'profile_id' => $companion, 'race' => 'NordRace']);
+
+            $preview = $ladder->preview(['draft' => ['id' => $guards['id'], 'faction' => 'skyrim.esm|0002be3b', 'profile_id' => $guard, 'priority' => 10]]);
+            self::assertSame(3, $preview['known']);
+            self::assertSame([2, 1], [$preview['draft']['matches'], $preview['draft']['decides']]);
+            self::assertSame([['id' => $nords['id'], 'label' => 'Nords', 'count' => 1]], $preview['draft']['taken_by']);
+
+            $this->assertEditError(409, fn () => $ladder->order(['rules' => [['id' => $guards['id'], 'priority' => 99], ['id' => $nords['id'], 'priority' => 20]]]));
+            self::assertSame(
+                [['id' => $guards['id'], 'priority' => 20], ['id' => $nords['id'], 'priority' => 10]],
+                $ladder->order(['rules' => [['id' => $guards['id'], 'priority' => 10], ['id' => $nords['id'], 'priority' => 20]]])['rules']
+            );
+
+            $plan = $ladder->applyPreview(['include_assigned' => false]);
+            self::assertSame([$hadvar, $ralof], array_column($plan['items'], 'character_id'));
+            self::assertSame([$locked], array_column($plan['locked'], 'character_id'));
+            // Ralof's profile is picked by hand after the list was read, so apply leaves him alone.
+            $connection->executeStatement('UPDATE core_npc SET profile_id = ? WHERE character_id = ?', [$guard, $ralof]);
+            $rows = array_map(static fn (array $item): array => [
+                'character_id' => $item['character_id'], 'expected_profile_id' => $item['profile_id'], 'profile_id' => $item['new_profile_id'],
+            ], $plan['items']);
+            $rows[] = ['character_id' => $locked, 'expected_profile_id' => null, 'profile_id' => $guard];
+            $result = $editor->applyProfileRules(['rows' => $rows]);
+            self::assertSame([$hadvar], array_column($result['changed'], 'character_id'));
+            self::assertSame(['changed', 'locked'], array_column($result['skipped'], 'reason'));
+            self::assertSame($guard, (int) $connection->fetchOne('SELECT profile_id FROM core_npc WHERE character_id = ?', [$hadvar]));
+
+            $undo = ['undo' => true, 'rows' => [['character_id' => $hadvar, 'expected_profile_id' => $guard, 'profile_id' => null]]];
+            self::assertSame([$hadvar], array_column($editor->applyProfileRules($undo)['changed'], 'character_id'));
+            self::assertNull($connection->fetchOne('SELECT profile_id FROM core_npc WHERE character_id = ?', [$hadvar]));
+            self::assertSame('changed', $editor->applyProfileRules($undo)['skipped'][0]['reason']);
+            $this->assertEditError(400, fn () => $editor->applyProfileRules(['rows' => array_fill(0, NpcProfileRuleLadder::APPLY_MAX + 1, $rows[0])]));
+        } finally {
             $schema->drop();
         }
     }

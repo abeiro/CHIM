@@ -47,12 +47,6 @@
 :where(body:not(.herika-pilot)) .chim-settings .content-grid > .provider-card { grid-column: 1 / -1; }
 :where(body:not(.herika-pilot)) .chim-settings [role=status] { min-height: 1.2em; }
 :where(body:not(.herika-pilot)) .chim-settings.transfer-dialog { width: min(760px,95vw); padding: 20px; }
-:where(body:not(.herika-pilot)) .chim-settings.profile-rules-dialog { width:min(1100px,95vw); padding:20px; }
-:where(body:not(.herika-pilot)) .profile-rules-dialog .rules-header, :where(body:not(.herika-pilot)) .profile-rules-dialog .rules-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
-:where(body:not(.herika-pilot)) .profile-rules-dialog .rules-layout { display:grid; grid-template-columns:minmax(180px,1fr) minmax(0,2fr); gap:20px; }
-:where(body:not(.herika-pilot)) .profile-rules-dialog [data-rules-list] button { display:block; width:100%; margin:8px 0; text-align:left; overflow-wrap:anywhere; }
-:where(body:not(.herika-pilot)) .profile-rules-dialog .rules-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px; }
-@media(max-width:768px) { :where(body:not(.herika-pilot)) .profile-rules-dialog .rules-layout, :where(body:not(.herika-pilot)) .profile-rules-dialog .rules-fields { grid-template-columns:minmax(0,1fr); } }
 :where(body:not(.herika-pilot)) .chim-settings .transfer-actions { display: flex; justify-content: flex-end; gap: 10px; }
 :where(body:not(.herika-pilot)) .chim-settings .profile-page-actions { display:flex; flex-wrap:wrap; gap:8px; }
 :where(body:not(.herika-pilot)) .chim-settings [data-profile-page], :where(body:not(.herika-pilot)) .chim-settings [data-profile-slot] { overflow-wrap:anywhere; }
@@ -707,7 +701,6 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot) dialog.chim-settings { width: min(560px, 95vw); max-height: 90vh; overflow: auto; padding: 24px; border: 1px solid #4a4a4a; border-radius: 12px; background: #1e1e1e; color: #e9efff; box-shadow: 0 12px 32px rgba(0,0,0,0.45); font-size: 14px; }
 :where(.herika-pilot) dialog.chim-settings::backdrop { background: rgba(0,0,0,0.7); }
 :where(.herika-pilot) dialog.chim-settings:is(.profile-copy-dialog, .global-connector-test-dialog, :has(.settings-preset-changes), :has([data-preview])) { width: min(960px, 96vw); }
-:where(.herika-pilot) dialog.chim-settings.profile-rules-dialog { width: min(1120px, 96vw); }
 :where(.herika-pilot) dialog.chim-settings h2 { margin: 0 0 8px; font-size: 16px; font-weight: 700; }
 :where(.herika-pilot) dialog.chim-settings h3 { margin: 8px 0; font-size: 15px; font-weight: 700; }
 :where(.herika-pilot) dialog.chim-settings label { display: block; margin: 8px 0; color: #cfd9ea; font-size: 12px; font-weight: 700; }
@@ -732,12 +725,154 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot) dialog.chim-settings .pf-lines { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 :where(.herika-pilot) dialog.chim-settings .pf-line { display: grid; grid-template-columns: 180px 1fr; gap: 8px; font-size: 12px; color: #cfd9ea; }
 :where(.herika-pilot) dialog.chim-settings .pf-key { color: #9fb1c9; font-weight: 600; }
-:where(.herika-pilot) dialog.chim-settings.profile-rules-dialog .rules-header,
-:where(.herika-pilot) dialog.chim-settings.profile-rules-dialog .rules-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
-:where(.herika-pilot) dialog.chim-settings.profile-rules-dialog .rules-layout { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr); gap: 20px; }
-:where(.herika-pilot) dialog.chim-settings.profile-rules-dialog [data-rules-list] button { display: block; width: 100%; margin: 6px 0; text-align: left; overflow-wrap: anywhere; }
-:where(.herika-pilot) dialog.chim-settings.profile-rules-dialog .rules-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
-:where(.herika-pilot) dialog.chim-settings.profile-rules-dialog a { color: #8fb8ff; }
+/* chim: Profiles > Assignment rules (profile-rules.js). Left the ladder a new NPC is checked down, right the selected
+   rule as one sentence with big pickers, in the Automations page look (cards #222, orange hover edge, big switch,
+   pills, ⋯ menu). Under 760px the two panes swap with "← All rules"; on a phone the dialog fills the screen. */
+dialog.chim-settings.profile-rules-dialog { width: min(1240px, 96vw); max-height: 92vh; padding: 0; overflow: auto; font-size: 14px; }
+dialog.profile-rules-dialog [hidden] { display: none !important; }
+dialog.profile-rules-dialog .pr-head { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; border-bottom: 1px solid #333; background: #1e1e1e; }
+dialog.profile-rules-dialog .pr-head-text { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-width: 0; }
+dialog.profile-rules-dialog .pr-head h2 { margin: 0; color: var(--chim-accent, #f27c11); font-family: 'MagicCards', serif; font-size: 1.35rem; font-weight: 400; word-spacing: 6px; }
+dialog.profile-rules-dialog .pr-head p { margin: 0; color: #aaa; font-size: .92em; }
+dialog.profile-rules-dialog .pr-head .btn-base { margin: 0 !important; }
+dialog.profile-rules-dialog .pr-body { padding: 14px 18px 18px; }
+dialog.profile-rules-dialog .pr-mode { display: inline-flex; padding: 2px; border: 1px solid #3a3a3a; border-radius: 999px; background: #1a1a1a; }
+dialog.profile-rules-dialog .pr-mode button { margin: 0 !important; padding: 4px 14px !important; border: 0 !important; border-radius: 999px !important; background: transparent !important; color: #aaa !important; font-size: 13px; }
+dialog.profile-rules-dialog .pr-mode button[aria-pressed=true] { background: #f27c11 !important; color: #111 !important; font-weight: 600; }
+dialog.profile-rules-dialog :is(.pr-mode button, .pr-more summary, .pb-step-main):focus-visible { outline: 2px solid rgba(242, 124, 17, .8); outline-offset: 2px; }
+dialog.profile-rules-dialog .pr-dim { color: #9a9a9a; }
+dialog.profile-rules-dialog .pr-small { margin: 0; font-size: .85em; }
+dialog.profile-rules-dialog .pr-lead { margin: 0; color: #aaa; font-size: .92em; }
+dialog.profile-rules-dialog .pr-arrow { margin: 0 2px; color: var(--chim-accent, #f27c11); font-weight: 700; }
+dialog.profile-rules-dialog .pr-target { color: #f5b877; }
+dialog.profile-rules-dialog .pr-pill { display: inline-block; padding: 0 8px; border: 1px solid #4a4a4a; border-radius: 999px; color: #c8c8c8; font-size: 11px; font-weight: 400; white-space: nowrap; }
+dialog.profile-rules-dialog .pr-pill[data-tone=warn] { border-color: rgba(216, 165, 76, .5); color: #f0c97a; }
+dialog.profile-rules-dialog .pr-note { margin: 0; padding: 8px 12px; border: 1px solid rgba(216, 165, 76, .4); border-radius: 6px; background: rgba(98, 73, 27, .22); color: #f3e2bd; }
+dialog.profile-rules-dialog button.btn-linklike { display: inline; min-height: 0; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; color: #f5b877 !important; font: inherit; text-decoration: underline; cursor: pointer; }
+dialog.profile-rules-dialog .btn-base { margin: 0 !important; }
+dialog.profile-rules-dialog :is(input:not([type=checkbox]):not([type=radio]), select) { width: auto; max-width: 100%; margin: 0; }
+dialog.profile-rules-dialog label { margin: 0; font-size: inherit; font-weight: 400; color: inherit; }
+
+/* The ladder: follower row, "A new NPC appears", the steps joined by a line, "Otherwise Global". */
+dialog.profile-rules-dialog .pb-split { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
+dialog.profile-rules-dialog .pb-ladder { display: grid; min-width: 0; }
+dialog.profile-rules-dialog .pr-fixed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px dashed #444; border-radius: 6px; background: #1b1b1b; color: #ddd; }
+dialog.profile-rules-dialog .pr-fixed p { margin: 0; }
+dialog.profile-rules-dialog .pr-fixed .pr-dim { font-size: .85em; }
+dialog.profile-rules-dialog .pr-fixed-main { flex: 1 1 200px; min-width: 0; }
+dialog.profile-rules-dialog .pr-fixed select { min-width: 160px; }
+dialog.profile-rules-dialog .pr-fixed-icon { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #2a2a2a; font-size: 15px; }
+dialog.profile-rules-dialog .pr-once { margin: 8px 0 12px; color: #f3e2bd; font-size: .88em; }
+dialog.profile-rules-dialog .pb-node { margin: 0; padding: 8px 12px; border: 1px solid #333; border-radius: 6px; background: #1d1d1d; color: #ddd; }
+dialog.profile-rules-dialog .pb-start { border-color: rgba(242, 124, 17, .45); color: #fff; font-weight: 600; }
+dialog.profile-rules-dialog .pb-start::before { content: "✦ "; color: #f27c11; }
+dialog.profile-rules-dialog .pb-steps { display: grid; margin: 0; padding: 0; list-style: none; }
+dialog.profile-rules-dialog :is(.pb-step, .pb-none, .pb-add, .pb-end) { position: relative; margin-top: 14px !important; }
+dialog.profile-rules-dialog :is(.pb-step, .pb-none, .pb-add, .pb-end)::before { content: ""; position: absolute; top: -15px; left: 24px; height: 14px; border-left: 2px solid #3d3d3d; }
+dialog.profile-rules-dialog .pb-step { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 0; border: 1px solid #3a3a3a; border-radius: 6px; background: #222; }
+dialog.profile-rules-dialog .pb-step:hover, dialog.profile-rules-dialog .pb-step:focus-within { border-color: rgba(242, 124, 17, .45); }
+dialog.profile-rules-dialog .pb-step.is-current { border-color: #f27c11; background: #2a2118; box-shadow: inset 3px 0 0 #f27c11; }
+dialog.profile-rules-dialog .pb-step.is-off .pb-step-text { color: #8d8d8d; }
+dialog.profile-rules-dialog .pb-step.is-dragging { opacity: .45; }
+dialog.profile-rules-dialog .pb-step.is-over { box-shadow: 0 -3px 0 #f27c11; }
+dialog.profile-rules-dialog .pb-step-main { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; margin: 0 !important; padding: 2px 0 2px 10px !important; border: 0 !important; background: none !important; color: #eee !important; text-align: left; font-size: .95em; cursor: pointer; }
+dialog.profile-rules-dialog .pb-step-main:hover:not(:disabled) { background: none !important; }
+dialog.profile-rules-dialog .pb-num { display: grid; flex: none; place-items: center; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; background: #2d2d2d; color: #f5b877; font-size: 13px; font-weight: 700; }
+dialog.profile-rules-dialog .pb-step-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+dialog.profile-rules-dialog .pb-facts { display: block; margin-top: 2px; color: #999; font-size: .85em; }
+dialog.profile-rules-dialog .pb-none { margin-bottom: 0; padding: 10px 12px; border: 1px dashed #444; border-radius: 6px; color: #999; text-align: center; }
+dialog.profile-rules-dialog .pb-add { justify-self: start; }
+dialog.profile-rules-dialog .pb-apply { justify-self: start; margin-top: 16px !important; }
+dialog.profile-rules-dialog .pr-switch { display: inline-flex; flex: none; gap: 0; margin: 0; padding: 2px; border-radius: 999px; }
+dialog.profile-rules-dialog .pr-switch > span { display: block; flex: none; width: 44px; height: 24px; }
+dialog.profile-rules-dialog .pr-switch > span::after { top: 3px; left: 3px; width: 16px; height: 16px; }
+dialog.profile-rules-dialog .pr-switch input:checked + span::after { left: 23px; }
+dialog.profile-rules-dialog .pr-switch input:focus-visible + span { outline: 2px solid rgba(242, 124, 17, .8); outline-offset: 2px; }
+dialog.profile-rules-dialog .pr-more { position: relative; flex: none; }
+dialog.profile-rules-dialog .pr-more summary { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #999; font-size: 18px; line-height: 1; list-style: none; cursor: pointer; }
+dialog.profile-rules-dialog .pr-more summary::-webkit-details-marker { display: none; }
+dialog.profile-rules-dialog .pr-more summary:hover, dialog.profile-rules-dialog .pr-more[open] summary { background: #2e2e2e; color: #eee; }
+dialog.profile-rules-dialog .pr-menu { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; display: grid; min-width: 140px; padding: 4px; border: 1px solid #3a3a3a; border-radius: 6px; background: #1c1c1c; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+dialog.profile-rules-dialog .pr-menu button { margin: 0 !important; padding: 6px 10px !important; border: 0 !important; border-radius: 4px; background: none !important; color: #e6e6e6 !important; font-size: 13px; text-align: left; white-space: nowrap; }
+dialog.profile-rules-dialog .pr-menu button:hover:not(:disabled), dialog.profile-rules-dialog .pr-menu button:focus-visible { background: #2e2e2e !important; }
+dialog.profile-rules-dialog .pr-menu button:disabled { color: #666 !important; }
+dialog.profile-rules-dialog .pr-menu .pr-danger { color: #ff9c8c !important; }
+
+/* The rule pane: the sentence editor, Advanced's exact fields, the preview and the save bar. */
+dialog.profile-rules-dialog .pb-detail { display: grid; gap: 12px; min-width: 0; padding: 14px 16px 16px; border: 1px solid #3a3a3a; border-radius: 8px; background: #1c1c1c; }
+dialog.profile-rules-dialog .pb-detail h3 { margin: 0; font-size: 1.1em; }
+dialog.profile-rules-dialog .pb-detail h4 { margin: 0; color: #fff; font-size: 1em; }
+dialog.profile-rules-dialog .pb-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+dialog.profile-rules-dialog .pr-dirty { color: #d8a54c; font-size: .9em; }
+dialog.profile-rules-dialog .pb-form { display: grid; gap: 12px; min-width: 0; }
+dialog.profile-rules-dialog .pb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid #2e2e2e; }
+dialog.profile-rules-dialog .pb-bar > .pr-dim { margin-right: auto; font-size: .9em; }
+dialog.profile-rules-dialog button.pb-back { display: none; justify-self: start; }
+dialog.profile-rules-dialog .pr-madlib { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: #eee; font-size: 1.25rem; line-height: 1.6; }
+dialog.profile-rules-dialog .pr-madlib :is(select, input) { padding: 6px 10px; border: 0; border-bottom: 2px solid #f27c11; border-radius: 6px 6px 0 0; background: #2a2a2a; color: #fff; font-size: .95em; font-weight: 600; }
+dialog.profile-rules-dialog .pr-only { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+dialog.profile-rules-dialog .pr-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+dialog.profile-rules-dialog .pr-seg button[aria-pressed=true] { border-color: rgba(242, 124, 17, .7) !important; background: rgba(242, 124, 17, .15) !important; color: #fff !important; }
+dialog.profile-rules-dialog .pr-sentence { margin: 0; padding: 10px 12px; border-left: 3px solid var(--chim-accent, #f27c11); border-radius: 4px; background: #141414; color: #eee; font-style: italic; overflow-wrap: anywhere; }
+dialog.profile-rules-dialog .pr-exact { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px 14px; margin: 0; padding: 10px 12px 12px; border: 1px solid #3a3a3a; border-radius: 6px; }
+dialog.profile-rules-dialog .pr-exact legend { float: none; width: auto; margin: 0; padding: 0 4px; color: #ddd; font-size: .95em; font-weight: 600; }
+dialog.profile-rules-dialog .pr-field { display: grid; gap: 4px; min-width: 0; color: #ddd; font-size: .9em; }
+dialog.profile-rules-dialog .pr-field :is(input, select) { width: 100%; }
+dialog.profile-rules-dialog .pr-field small { color: #8d8d8d; font-size: 11.5px; }
+dialog.profile-rules-dialog .pr-check { display: flex; align-items: center; gap: 8px; color: #ddd; }
+dialog.profile-rules-dialog .pr-check input { width: 18px; height: 18px; margin: 0; }
+dialog.profile-rules-dialog .pr-tie { grid-column: 1 / -1; margin: 0; font-size: .85em; }
+dialog.profile-rules-dialog .pr-sub { margin: 2px 0 0 !important; color: #ddd !important; font-size: .92em !important; }
+dialog.profile-rules-dialog .pr-preview { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #333; border-radius: 6px; background: #141414; }
+dialog.profile-rules-dialog .pr-preview p { margin: 0; }
+dialog.profile-rules-dialog .pr-count { margin: 0; color: #fff; font-size: 1.05em; }
+dialog.profile-rules-dialog .pr-count b { color: #69c77d; }
+dialog.profile-rules-dialog .pr-count[data-zero] b { color: #d8a54c; }
+dialog.profile-rules-dialog .pr-lost { margin: 0; color: #d8a54c; font-size: .9em; overflow-wrap: anywhere; }
+dialog.profile-rules-dialog .pr-who { color: #bbb; font-size: .9em; overflow-wrap: anywhere; }
+dialog.profile-rules-dialog .pr-error { margin: 0; color: #ff9c8c; font-size: .9em; }
+dialog.profile-rules-dialog .pr-error:empty { display: none; }
+dialog.profile-rules-dialog .pr-field-error { border-color: #c0574a !important; box-shadow: 0 0 0 2px rgba(192, 87, 74, .35); }
+
+/* Empty state: three example rules with live counts, and a blank rule. */
+dialog.profile-rules-dialog .pr-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+dialog.profile-rules-dialog .pr-tile { display: grid; align-content: start; gap: 6px; padding: 12px; border: 1px solid #3a3a3a; border-radius: 6px; background: #222; }
+dialog.profile-rules-dialog .pr-tile:hover, dialog.profile-rules-dialog .pr-tile:focus-within { border-color: rgba(242, 124, 17, .45); }
+dialog.profile-rules-dialog .pr-tile p { margin: 0; color: #bbb; font-size: .9em; }
+dialog.profile-rules-dialog .pr-tile .btn-base { justify-self: start; margin-top: 4px !important; }
+
+/* Apply to existing NPCs: the exact list of changes, and the confirmation that repeats it. */
+dialog.profile-rules-dialog .pr-plan-wrap { max-height: 42vh; overflow: auto; border: 1px solid #333; border-radius: 6px; }
+dialog.profile-rules-dialog .pr-plan { width: 100%; border-collapse: collapse; font-size: .9em; }
+dialog.profile-rules-dialog .pr-plan :is(th, td) { padding: 5px 8px; border-bottom: 1px solid #303030; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+dialog.profile-rules-dialog .pr-plan th { position: sticky; top: 0; background: #242424; color: #aaa; font-weight: 500; }
+dialog.profile-rules-dialog .pr-plan .pr-from { color: #999; }
+dialog.profile-rules-dialog .pr-plan .pr-to { color: #f5b877; }
+dialog.profile-rules-dialog .pr-confirm { width: min(520px, 94vw); max-height: 86vh; padding: 18px 20px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1c1c1c; color: #f2f2f2; box-shadow: 0 20px 50px rgba(0, 0, 0, .45); }
+dialog.profile-rules-dialog .pr-confirm::backdrop { background: rgba(0, 0, 0, .6); }
+dialog.profile-rules-dialog .pr-confirm h3 { margin: 0; font-size: 1.1em; }
+dialog.profile-rules-dialog .pr-confirm p { margin: 10px 0 0; color: #ddd; overflow-wrap: anywhere; }
+dialog.profile-rules-dialog .pr-confirm-list { max-height: 34vh; margin: 10px 0 0; padding: 6px 8px 6px 24px; overflow: auto; border: 1px solid #333; border-radius: 6px; background: #141414; font-size: .9em; overflow-wrap: anywhere; }
+dialog.profile-rules-dialog .pr-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+dialog.profile-rules-dialog .pr-toast { position: fixed; bottom: 20px; left: 50%; z-index: 60; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 10px 14px; transform: translateX(-50%); border: 1px solid #3a3a3a; border-radius: 8px; background: #262626; color: #eee; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+
+@media (max-width: 760px) {
+    dialog.profile-rules-dialog .pb-split { grid-template-columns: minmax(0, 1fr); }
+    dialog.profile-rules-dialog .pb-split:not(.is-detail) .pb-detail { display: none; }
+    dialog.profile-rules-dialog .pb-split.is-detail .pb-ladder { display: none; }
+    dialog.profile-rules-dialog button.pb-back { display: inline; }
+    dialog.profile-rules-dialog .pr-madlib { font-size: 1.1rem; }
+    dialog.profile-rules-dialog .pr-madlib :is(select, input) { width: 100%; }
+    dialog.profile-rules-dialog .pb-bar .btn-base { flex: 1; }
+}
+/* Phones: the dialog takes the whole screen and nothing scrolls sideways. */
+@media (max-width: 480px) {
+    dialog.chim-settings.profile-rules-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+    dialog.profile-rules-dialog .pr-head { padding: 10px 16px; }
+    dialog.profile-rules-dialog .pr-body { padding: 12px 16px 16px; }
+    dialog.profile-rules-dialog .pr-fixed select { width: 100%; }
+    dialog.profile-rules-dialog .pr-plan :is(th, td):nth-child(4) { display: none; }
+}
 
 /* chim: Context & Knowledge > Context selections, the donor's grouped prompt-context cards (HerikaServer
    ui/global_settings.php .prompt-context-*). The cards take the row's full width under its title and help, on

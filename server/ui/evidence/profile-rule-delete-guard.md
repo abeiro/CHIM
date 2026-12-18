@@ -1,10 +1,10 @@
 # Reviewed Profile Rule deletion
 
-The Rules dialog previously fetched the rule, compared its fields with the
+The Assignment rules dialog previously fetched the rule, compared its fields with the
 saved editor record and then sent a separate generic DELETE. A concurrent edit
 between that check and deletion could be removed without review.
 
-The dialog now submits `expected` with all nine saved fields to
+The dialog now submits `expected` with all ten saved fields to
 `DELETE /edit/npc-profile-rule/{id}/reviewed`. One parameterized conditional
 SQL deletion compares the ID and every value, including explicit nulls. There
 is no separate read/check window. A changed or missing rule returns 409;

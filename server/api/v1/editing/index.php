@@ -22,6 +22,12 @@
  *          Local access and same-origin JSON with X-Chim-Request: npc-profile-evolution.
  *          No query parameters. Nothing is stored.
  * - DELETE /edit/{entity}/{key...}   deletes the record.
+ * - POST   /edit/npc-profile-rule/preview         who a draft rule catches among NPCs met, and what each rule decides.
+ * - GET    /edit/npc-profile-rule/choices         races, classes, plugins and factions for the rule pickers.
+ * - POST   /edit/npc-profile-rule/order           puts every rule in the given order, priorities 10 apart.
+ * - POST   /edit/npc-profile-rule/apply-preview   lists exactly which NPCs met earlier the rules would change.
+ * - POST   /edit/npc-profile-rule/apply           changes those reviewed NPCs, or puts them back with undo.
+ *          The four POSTs need same-origin JSON with X-Chim-Request: npc-profile-rules (403 invalid_origin).
  * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {} or {"instructions": "..."}).
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
  * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh).
@@ -114,6 +120,7 @@ declare(strict_types=1);
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\DbManager\Editor\NpcProfileRuleLadder;
 use Chim\Core\DbManager\Editor\CharacterCreation;
 use Chim\Core\Entities\System\DialogueResponses;
 use Chim\Core\Entities\System\LlmRequestLogBrowser;
@@ -266,6 +273,32 @@ try {
             throw EditError::invalid('Invalid recorded server status path or query options.');
         }
         sendJsonResponse(200, $editor->recordedServerStatus());
+        return;
+    }
+
+    // The Assignment rules page: who rules catch, picker choices, reorder and the reviewed "Apply to existing NPCs".
+    if ($editEntity === 'npc-profile-rule' && in_array($editKey, [['preview'], ['choices'], ['order'], ['apply-preview'], ['apply']], true)) {
+        header('Cache-Control: no-store');
+        if ($_GET !== []) {
+            throw EditError::invalid('Assignment rule tools take no query options.');
+        }
+        $ladder = new NpcProfileRuleLadder(Database::getEntityManager()->getConnection());
+        if ($editKey === ['choices']) {
+            requireEditMethod($editMethod, ['GET']);
+            sendJsonResponse(200, $ladder->choices());
+            return;
+        }
+        requireEditMethod($editMethod, ['POST']);
+        if (!SameOriginRequest::check($_SERVER, 'npc-profile-rules')) {
+            sendJsonResponse(403, ['error' => 'invalid_origin']);
+            return;
+        }
+        sendJsonResponse(200, match ($editKey[0]) {
+            'preview' => $ladder->preview(readEditBody(16384)),
+            'order' => $ladder->order(readEditBody(16384)),
+            'apply-preview' => $ladder->applyPreview(readEditBody(1024)),
+            'apply' => $editor->applyProfileRules(readEditBody(131072)),
+        });
         return;
     }
 

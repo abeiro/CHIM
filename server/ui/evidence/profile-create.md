@@ -40,5 +40,5 @@ This creation slice originally omitted Profile Delete. The later user-selected
 atomic reference/default guard and dedicated confirmation are implemented in
 #121–122; see [deletion evidence](profile-delete.md). Direct SQL still has SET NULL
 semantics. Recreating a profile cannot restore its identity or assignments;
-the port does not promise the Rules dialog's simpler recreate recovery here.
+the port does not promise the Assignment rules dialog's simpler recreate recovery here.
 Preset persistence and donor-provider tests also remain separate gaps.

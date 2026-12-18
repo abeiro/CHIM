@@ -2899,6 +2899,91 @@ final class EntityEditor
     }
 
     /**
+     * Gives NPCs met earlier the profile the Assignment rules choose for them, or with undo puts back what an earlier
+     * apply replaced. Each row names the NPC, the profile it had when the page listed it and the profile to give.
+     * A row is skipped, not refused, when the NPC is gone or locked, its profile changed since the list, or (without
+     * undo) the rules now choose another profile. Every write goes through changeRecord(), as an NPC editor save does,
+     * in one transaction; a lock wait or deadlock rolls back the whole batch.
+     *
+     * @param array<string, mixed> $body {"rows": [{"character_id", "expected_profile_id", "profile_id"}], "undo"?: bool}
+     * @return array{changed: list<array<string, mixed>>, skipped: list<array<string, mixed>>}
+     */
+    public function applyProfileRules(array $body): array
+    {
+        $undo = $body['undo'] ?? false;
+        $rows = $body['rows'] ?? null;
+        if (array_diff(array_keys($body), ['rows', 'undo']) !== [] || !is_bool($undo) || !is_array($rows) || !array_is_list($rows) || $rows === []) {
+            throw EditError::invalid('Send rows, and undo: true to put back an earlier change.');
+        }
+        if (count($rows) > NpcProfileRuleLadder::APPLY_MAX) {
+            throw EditError::invalid('At most ' . NpcProfileRuleLadder::APPLY_MAX . ' NPCs can change at once. Nothing was changed.');
+        }
+        $isProfile = static fn (mixed $id): bool => $id === null || (is_int($id) && $id >= 1 && $id <= 2147483647);
+        $seen = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || count($row) !== 3 || !isset($row['character_id']) || !is_int($row['character_id']) || $row['character_id'] < 1
+                || !array_key_exists('expected_profile_id', $row) || !array_key_exists('profile_id', $row)
+                || !$isProfile($row['expected_profile_id']) || !$isProfile($row['profile_id']) || ($row['profile_id'] === null && !$undo)
+                || $row['profile_id'] === $row['expected_profile_id'] || isset($seen[$row['character_id']])) {
+                throw EditError::invalid('Each row needs a distinct character_id, its expected_profile_id and a different profile_id.');
+            }
+            $seen[$row['character_id']] = true;
+        }
+
+        $connection = $this->entityManager->getConnection();
+        if ($connection->isTransactionActive()) {
+            throw new LogicException('Applying profile rules needs its own transaction.');
+        }
+        try {
+            return $connection->transactional(function (Connection $connection) use ($rows, $undo): array {
+                if ($connection->getDatabasePlatform() instanceof \Doctrine\DBAL\Platforms\PostgreSQLPlatform) {
+                    $connection->executeStatement("SET LOCAL lock_timeout = '3s'");
+                }
+                $chosen = $undo ? [] : array_column(
+                    (new NpcProfileRuleLadder($connection))->winners(array_column($rows, 'character_id')),
+                    'new_profile_id',
+                    'character_id'
+                );
+                $mapping = $this->writableMetadataFor(self::NPC);
+                $changed = [];
+                $skipped = [];
+                foreach ($rows as $row) {
+                    $id = $row['character_id'];
+                    $record = $this->entityManager->find($mapping->getName(), $id);
+                    if ($record === null) {
+                        $skipped[] = ['character_id' => $id, 'reason' => 'missing'];
+                        continue;
+                    }
+                    $this->entityManager->refresh($record, LockMode::PESSIMISTIC_WRITE);
+                    $current = $this->toArray(self::NPC, $mapping, $record);
+                    $reason = match (true) {
+                        (int) ($current['lock_profile'] ?? 0) !== 0 => 'locked',
+                        $current['profile_id'] !== $row['expected_profile_id'] => 'changed',
+                        !$undo && ($chosen[$id] ?? null) !== $row['profile_id'] => 'rules_changed',
+                        default => null,
+                    };
+                    $name = mb_scrub((string) $current['canonical_name'], 'UTF-8');
+                    if ($reason !== null) {
+                        $skipped[] = ['character_id' => $id, 'name' => $name, 'reason' => $reason];
+                        continue;
+                    }
+                    $this->changeRecord(self::NPC, $mapping, $record, ['profile_id' => $row['profile_id']]);
+                    $changed[] = ['character_id' => $id, 'name' => $name, 'old_profile_id' => $row['expected_profile_id'], 'profile_id' => $row['profile_id']];
+                }
+
+                return ['changed' => $changed, 'skipped' => $skipped];
+            });
+        } catch (LockWaitTimeoutException|DeadlockException) {
+            $this->entityManager->clear();
+            throw EditError::conflict('Other NPC changes were in progress, so nothing was changed. Try again in a moment.');
+        } catch (Throwable $exception) {
+            // Nothing a rolled-back batch changed in memory may be written by a later flush.
+            $this->entityManager->clear();
+            throw $exception;
+        }
+    }
+
+    /**
      * Describes one field for describe(): column, JSON type, and how it can be written.
      *
      * @param ClassMetadata<object> $metadata

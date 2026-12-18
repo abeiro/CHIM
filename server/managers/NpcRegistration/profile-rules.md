@@ -1,20 +1,50 @@
 # Automatic NPC profiles
 
-Open **NPC profile rules** in the configuration UI. Create a rule, choose an existing profile and enter at least one match condition. The rule only applies when an NPC first registers. You can still change that NPC's profile later.
+Open **Profiles → Assignment rules**. The dialog shows the order a new NPC is checked in: "A new NPC appears", each rule in turn, then "Otherwise Global". The first rule that matches gives the NPC its profile. A rule only applies when an NPC is first met. You can still change that NPC's profile later.
+
+## Basic and Advanced
+
+- **Basic** shows each rule as one sentence: "When a new [who] appears, give them [profile]", with an optional "Only: Anyone / Women / Men". Who can be possible followers, guards, shopkeepers, people of a race, members of a faction or the NPCs of one mod. New rules go to the top. Moving a rule (drag, or Move up / Move down) renumbers every rule 10 apart, so two rules never share a priority.
+- **Advanced** shows the exact fields: name, profile, race ID, gender, class, mod plugin file, record ID, faction, priority and on/off. A rule that uses a class, a record ID or more than one "who" shows an **Exact conditions** pill in Basic and is changed in Advanced.
+- A rule's name is made from its sentence unless you type one in Advanced.
+- The shortcut "Possible followers" is the faction `Skyrim.esm|0005C84D` (PotentialFollowerFaction). "Guards" and "Shopkeepers" are the factions with the editor ID or game name `GuardDialogueFaction` and `JobMerchantFaction` that this server has seen. A shortcut whose faction the server has not seen yet is hidden.
+- Each rule shows how many NPCs you have met it would decide now. The editor's preview says how many it catches, names some of them, and warns when a rule above takes some of them.
+
+## How a rule matches
 
 - Every filled condition must match. Race, gender and class use exact text, ignoring case and surrounding spaces. Race uses the identifier sent by the game, such as `NordRace`. Class uses the localized display name sent by the game.
-- For placed NPCs, **Base or template plugin** means the plugin that owns the base NPC record. For an actor spawned at run time, it means the plugin that owns the decoded template record. Use the filename including its plugin. An unknown base or template cannot match a plugin condition.
-- **Local FormID** is optional and requires the plugin. Enter the hexadecimal ID within that plugin, without the load-order prefix. Short IDs are padded to eight digits. The reference ID of the placed actor is separate.
-- **Faction** is optional and matches any membership the game reported for the NPC, whether or not a prompt may name it. Give the faction's name (the game's or the one shown on the Factions page, ignoring case) or `Plugin.esp|0001BCC0` with the local FormID.
-- The highest priority wins. When priorities tie, the rule with the lower ID wins. Disabled rules and rules with a deleted target profile are skipped. With no valid match, the NPC inherits the existing default.
-- Changing a rule does not reassign existing NPCs. Registration keeps its usual activation policy and preserves explicit voice settings, biography and Custom text.
+- For placed NPCs, **Mod plugin file** means the plugin that owns the base NPC record. For an actor spawned at run time, it means the plugin that owns the decoded template record. An unknown base or template cannot match a plugin condition.
+- **Record ID** is optional and requires the plugin. Enter the hexadecimal ID within that plugin, without the load-order prefix. Short IDs are padded to eight digits. The reference ID of the placed actor is separate.
+- **Faction** matches any membership the game reported for the NPC, whether or not a prompt may name it. Give the faction's name (the game's or the one shown on the Factions page, ignoring case) or `Plugin.esp|0001BCC0` with the local FormID.
+- The highest priority wins. When priorities tie, the rule with the lower ID (the older rule) wins. Disabled rules and rules with a deleted target profile are skipped. With no match, the NPC uses Global.
+- The hidden Global profile (ID 1) is the fallback and is never a rule's target.
+
+## Previews and counts
+
+The counts and previews use the same match conditions as registration (`NpcProfileRuleDAO::matches()`), applied to what the server stored about each NPC you have met:
+
+- race, gender and class, and the base record's plugin and FormID (the template's for a run-time actor), from one actor row of the NPC: the one with the lowest plugin, then reference ID, when it has several;
+- the factions stored for the NPC, named as registration names them (`plugin|FormID`, game name, shown name), with today's names.
+
+Characters made in the creator are left out, as rules never give them a profile. A preview is refused above 50,000 NPCs. Opening the dialog reads the rules, profiles, picker choices and one count of what each rule decides; it changes nothing.
+
+## Apply to existing NPCs
+
+Rules never change NPCs you already met by themselves. **Apply to existing NPCs** lists exactly what would change if the rules ran once now: each NPC, its current profile, the profile it would get and the rule that gives it.
+
+- By default only NPCs with no profile are listed. **Also change NPCs that already have a profile** adds the others. The server cannot tell a profile a rule gave from one picked by hand, so check the list first.
+- NPCs whose profile is locked are never changed; they are listed as skipped.
+- At most 500 NPCs change at once; run it again for the rest.
+- The confirmation repeats the count and the list ("Change N NPCs"). Each change goes through the same NPC save as the NPC editor. An NPC whose profile changed since the list, or whose rule now chooses another profile, is skipped and reported.
+- **Undo** puts the old profiles back, only for NPCs still unchanged since the apply.
+- The follower profile and each NPC's own settings are not touched.
 
 ## Rules and the follower profile
 
-Profile rules apply once, when an NPC first registers. They never run again, so a rule cannot react to an NPC joining or leaving your party.
+Profile rules apply once, when an NPC first registers. They never run again on their own, so a rule cannot react to an NPC joining or leaving your party.
 
-For followers, use the **Follower profile** setting (Settings → Conversations → How NPCs reply). While an NPC is in your party, that profile applies in place of its own; when it leaves, its own profile applies again. Nothing is reassigned. See the ConfigManager README, "Follower profile".
+For followers, use **While following you** at the top of the rules (the **Follower profile** setting, also under Settings → Conversations → How NPCs reply). While an NPC is in your party, that profile applies in place of its own; when it leaves, its own profile applies again. Nothing is reassigned. See the ConfigManager README, "Follower profile".
 
-To give likely companions a profile the first time they are seen, add a rule with the faction `Skyrim.esm|0005C84D` (PotentialFollowerFaction). That assigns the profile at registration and stays after they leave your party.
+To give likely companions a profile the first time they are seen, add a "Possible followers" rule (faction `Skyrim.esm|0005C84D`). That assigns the profile at registration and stays after they leave your party.
 
 The Doctrine migration creates an empty rule table. Apply normal migrations before serving the updated application. Rolling back the migration removes rules and keeps profile IDs already assigned to NPCs.
