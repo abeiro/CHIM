@@ -57,7 +57,11 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - Own tables live in the plugin's own schema, `plugin_<snake>`; plugin ids are at most 56 characters.
   Plugin SQL runs as the role `chim_plugins` when the server can set it up (read-only on chim's own
   tables, except its own key of `core_npc.plugins_data` and its own rows of `core_oghma_custom`), with
-  statement timeouts that count as failures. Migrations back up the schema first.
+  statement timeouts that count as failures (in a hook the game waits on, what is left of its 500 ms).
+  Migrations back up the schema first, and chim's database backups and restores include plugin schemas.
+  Plugin SQL cannot change the Oghma rows of its own `content.lore`.
+- `install()` and `upgrade()` run in the install transaction, so `llm()`, `tts()` and `game()` throw
+  there. Failures while an enabled plugin migrates are not counted.
 - Worker types under the API namespace: `Api\WorkerInterface`, `Api\WorkerLimits` and `Api\WorkerReport`.
 - A [compatibility policy](server-api.md#compatibility-policy) says what stays stable in 1.x.
 

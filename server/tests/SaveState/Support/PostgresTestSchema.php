@@ -240,6 +240,8 @@ final class PostgresTestSchema
         'Version20270223120000' => ['core_plugin_event_mark', 'core_plugin_change'],
         // The plugin write allowlist: Oghma row-level security and the plugins_data trigger; no mapping covers them.
         'Version20270224090000' => [],
+        // Keeps plugin SQL off the Oghma rows of its content.lore; a policy only.
+        'Version20270225090000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

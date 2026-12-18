@@ -22,10 +22,14 @@ abstract class GameProfile
 
     private static ?self $current = null;
 
+    // Why the configured game is not the one served, or null; read once with $current.
+    private static ?string $problem = null;
+
     /**
      * Returns the profile of the configured game, read once per process.
      *
-     * A missing, unknown or not yet served "game" setting falls back to Skyrim and logs why once.
+     * A missing, unknown or not yet served "game" setting falls back to Skyrim and logs why once; problem() says why
+     * for /api/v1/health/db and Server Plugins.
      */
     public static function current(): self
     {
@@ -36,11 +40,25 @@ abstract class GameProfile
             if ($profile === null) {
                 error_log("chim game_profile_fallback game={$game} used=" . self::DEFAULT_GAME);
                 $profile = new SkyrimProfile();
+                self::$problem = 'config/config.inc.php sets "game" to "' . $game . '", which '
+                    . (in_array($game, self::KNOWN_GAMES, true) ? 'this chim cannot serve yet' : 'chim does not know')
+                    . '. chim runs as ' . $profile->name() . ' instead, and plugins are checked against ' . $profile->name()
+                    . '. Set "game" to "' . self::DEFAULT_GAME . '" or remove it.';
             }
             self::$current = $profile;
         }
 
         return self::$current;
+    }
+
+    /**
+     * Returns why the configured game is not the game chim serves, or null when it is.
+     */
+    public static function problem(): ?string
+    {
+        self::current();
+
+        return self::$problem;
     }
 
     /**

@@ -87,16 +87,24 @@ final class PluginData
         string $schema,
         ?string $role,
         int $timeoutMs,
+        ?int $lockTimeoutMs = null,
     ): void {
-        PluginDataDAO::applyMigration($pluginId, $name, $sql, $now, $schema, $role, $timeoutMs);
+        PluginDataDAO::applyMigration($pluginId, $name, $sql, $now, $schema, $role, $timeoutMs, $lockTimeoutMs);
     }
 
     /**
      * Runs a migration's undo file, if any, as plugin SQL and forgets the migration.
      */
-    public static function revertMigration(string $pluginId, string $name, ?string $sql, string $schema, ?string $role, int $timeoutMs): void
-    {
-        PluginDataDAO::revertMigration($pluginId, $name, $sql, $schema, $role, $timeoutMs);
+    public static function revertMigration(
+        string $pluginId,
+        string $name,
+        ?string $sql,
+        string $schema,
+        ?string $role,
+        int $timeoutMs,
+        ?int $lockTimeoutMs = null,
+    ): void {
+        PluginDataDAO::revertMigration($pluginId, $name, $sql, $schema, $role, $timeoutMs, $lockTimeoutMs);
     }
 
     /**
@@ -182,9 +190,9 @@ final class PluginData
      * @param callable(): T $work
      * @return T
      */
-    public static function asPlugin(string $pluginId, string $schema, ?string $role, int $timeoutMs, callable $work): mixed
+    public static function asPlugin(string $pluginId, string $schema, ?string $role, int $timeoutMs, callable $work, ?int $lockTimeoutMs = null): mixed
     {
-        return PluginDataDAO::asPlugin($pluginId, $schema, $role, $timeoutMs, $work);
+        return PluginDataDAO::asPlugin($pluginId, $schema, $role, $timeoutMs, $work, $lockTimeoutMs);
     }
 
     /**
@@ -237,6 +245,14 @@ final class PluginData
     public static function releaseAdvisoryLock(string $key): void
     {
         PluginDataDAO::releaseAdvisoryLock($key);
+    }
+
+    /**
+     * Tells whether another session holds the advisory lock of a text key (PostgreSQL only).
+     */
+    public static function advisoryLockHeldElsewhere(string $key): bool
+    {
+        return PluginDataDAO::advisoryLockHeldElsewhere($key);
     }
 
     /**

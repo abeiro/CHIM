@@ -971,7 +971,9 @@ final class PluginHost
             self::$synchronousDepth++;
         }
         try {
-            $result = PluginSchemas::withTimeout($timeout, static fn (): mixed => ($entry['handler'])($value));
+            // In a hook the game waits on, SQL gets only what is left of the budget (PluginSchemas::timeoutMs()).
+            $deadline = $synchronous ? $started + $this->syncBudgetMs * 1_000_000 : null;
+            $result = PluginSchemas::withTimeout($timeout, static fn (): mixed => ($entry['handler'])($value), $deadline);
         } catch (Throwable $exception) {
             PluginSchemas::takeTimeouts($entry['id']);
             $this->fail($entry['id'], $hook, $exception::class . ': ' . $exception->getMessage());
@@ -983,7 +985,9 @@ final class PluginHost
         }
         if (PluginSchemas::takeTimeouts($entry['id']) > 0) {
             // The plugin caught the error itself; a statement stopped at its timeout still counts once.
-            $this->fail($entry['id'], $hook, "its SQL ran past the {$timeout} ms statement timeout and was stopped.");
+            $this->fail($entry['id'], $hook, $synchronous
+                ? "its SQL ran past the hook's {$this->syncBudgetMs} ms budget and was stopped."
+                : "its SQL ran past the {$timeout} ms statement timeout and was stopped.");
         }
 
         $milliseconds = (hrtime(true) - $started) / 1e6;

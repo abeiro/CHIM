@@ -6,6 +6,7 @@ ChimUi.page('plugins', ctx => {
     const catalogList = document.querySelector('#plugin-catalog');
     const notice = root.querySelector('[data-plugins-notice]');
     const guard = root.querySelector('[data-plugins-guard]');
+    const gameNote = root.querySelector('[data-plugins-game]');
     const refreshButton = root.querySelector('[data-plugins-refresh]');
     const scanButton = root.querySelector('[data-plugins-scan]');
     const selected = document.querySelector('.config-navigation [data-entity="plugin"]');
@@ -55,23 +56,30 @@ ChimUi.page('plugins', ctx => {
     };
 
     // A native modal confirmation; Cancel has focus, Escape cancels, and focus returns to the opener.
-    const confirmAction = ({title,body,confirm,danger = false,option = null},opener) => new Promise(resolve => {
+    const confirmAction = ({title,body,confirm,danger = false,option = null,option2 = null},opener) => new Promise(resolve => {
         const box = document.createElement('dialog');
         box.className = 'plugins-confirm';
         box.setAttribute('aria-labelledby','plugins-confirm-title');
         box.setAttribute('aria-describedby','plugins-confirm-body');
         box.innerHTML = '<h2 id="plugins-confirm-title"></h2><div id="plugins-confirm-body"></div>'
             + (option ? '<label class="plugins-option"><input type="checkbox" data-option> <span></span></label>' : '')
+            + (option2 ? '<label class="plugins-option"><input type="checkbox" data-option2 disabled> <span></span></label>' : '')
             + '<div class="plugins-dialog-actions"><button type="button" class="btn-base btn-secondary" data-cancel>Cancel</button><button type="button" class="btn-base" data-confirm></button></div>';
         box.querySelector('h2').textContent = title;
         box.querySelector('#plugins-confirm-body').innerHTML = body;
         if (option) box.querySelector('.plugins-option span').textContent = option;
+        if (option2) {
+            // The second option needs the first: it is cleared and disabled while the first is not checked.
+            const first = box.querySelector('[data-option]'), second = box.querySelector('[data-option2]');
+            second.nextElementSibling.textContent = option2;
+            first.addEventListener('change',() => { second.disabled = !first.checked; if (!first.checked) second.checked = false; });
+        }
         const yes = box.querySelector('[data-confirm]');
         yes.textContent = confirm;
         yes.classList.add(danger ? 'btn-danger' : 'btn-primary');
         let answer = null;
         box.querySelector('[data-cancel]').addEventListener('click',() => box.close());
-        yes.addEventListener('click',() => { answer = {deleteData: Boolean(box.querySelector('[data-option]')?.checked)}; box.close(); });
+        yes.addEventListener('click',() => { answer = {deleteData: Boolean(box.querySelector('[data-option]')?.checked),deleteBackups: Boolean(box.querySelector('[data-option2]')?.checked)}; box.close(); });
         box.addEventListener('close',() => {
             box.remove();
             if (!disposed && opener?.isConnected && !answer) opener.focus();
@@ -165,6 +173,7 @@ ChimUi.page('plugins', ctx => {
         if (item.state !== 'enabled') html += '<span class="plugin-state-label" data-state="' + escape(item.state) + '" data-state-cell>' + escape(STATES[item.state] || item.state) + '</span>';
         if (reasonText(item) && item.state_reason !== 'user') html += '<small>' + escape(reasonText(item)) + '</small>';
         if (item.last_error) html += '<small class="plugin-error">' + escape(item.last_error) + '</small>';
+        if (item.backup_failed) html += '<small class="plugin-error">The backup of its tables before its ' + escape(item.backup_failed.version === 'kept' ? 'install' : 'update from ' + item.backup_failed.version) + ' failed; the update went on. ' + escape(item.backup_failed.message || '') + '</small>';
         if (problems.has(item.id)) html += problemNote(problems.get(item.id));
         const failed = Number(item.events?.failed || 0), waiting = Number(item.events?.waiting || 0);
         if (failed || waiting) html += '<small>' + (failed ? escape(failed) + ' failed event' + (failed === 1 ? '' : 's') : '') + (failed && waiting ? ' · ' : '') + (waiting ? escape(waiting) + ' waiting' : '') + '</small>';
@@ -314,6 +323,9 @@ ChimUi.page('plugins', ctx => {
             // Shown when plugin SQL runs with CHIM's full database rights instead of the limited chim_plugins role.
             guard.hidden = data.database_guard?.guarded !== false;
             guard.querySelector('[data-plugins-guard-text]').textContent = data.database_guard?.message || '';
+            // Shown when config/config.inc.php names a game chim cannot serve, so it runs as Skyrim.
+            gameNote.hidden = !data.game_problem;
+            gameNote.querySelector('[data-plugins-game-text]').textContent = data.game_problem || '';
             // A plugin the game found but could not install gets a card of its own, so its problem is visible.
             const notInstalled = [...problems.values()].filter(problem => !plugins.has(problem.id));
             const cards = data.plugins.map(item => card(item.image ? ctx.url.root('/plugins/' + encodeURIComponent(item.id) + '/image') : '',item.name || item.id,
@@ -360,9 +372,10 @@ ChimUi.page('plugins', ctx => {
                 ? '<p>Uninstall ' + name + ' (' + escape(item.id) + '). While its mod is installed, it comes back on the next Skyrim launch, switched on. To keep it off, leave it disabled instead, or remove its mod in your mod manager first.</p>'
                 : '<p>Uninstall ' + name + ' (' + escape(item.id) + '). It is removed from the installed list. Its folder stays on the server, so a later scan installs it again, disabled and with default settings.</p>';
             const answer = await confirmAction({title:'Uninstall ' + (item.name || item.id),
-                body:comesBack + '<p>Its saved settings are removed with it. Its stored data, tables, queued events and NPC data, including the copies in save points, are kept unless you choose to delete them below. Deleted data cannot be recovered from this page.</p>',
-                confirm:'Uninstall Plugin',danger:true,option:'Also delete its stored data, tables, queued events and NPC data, including save points'},button);
-            if (answer) lifecycle(button,'/' + encodeURIComponent(item.id) + '/uninstall',{delete_data:answer.deleteData},result => (item.name || result.uninstalled) + ' uninstalled. ' + 'Its settings were removed; ' + (result.data_deleted ? 'its stored data was deleted.' : 'its stored data was kept.'),'toggle');
+                body:comesBack + '<p>Its saved settings are removed with it. Its stored data, tables, queued events and NPC data, including the copies in save points, are kept unless you choose to delete them below. Deleted data cannot be recovered from this page. The backups of its tables made before its updates stay in the backup folder unless you delete them too.</p>',
+                confirm:'Uninstall Plugin',danger:true,option:'Also delete its stored data, tables, queued events and NPC data, including save points',
+                option2:'Also delete the backups of its tables'},button);
+            if (answer) lifecycle(button,'/' + encodeURIComponent(item.id) + '/uninstall',{delete_data:answer.deleteData,delete_backups:answer.deleteBackups},result => (item.name || result.uninstalled) + ' uninstalled. ' + 'Its settings were removed; ' + (result.data_deleted ? 'its stored data was deleted' : 'its stored data was kept') + (result.backups_deleted ? ' with its backups.' : '.'),'toggle');
         }
     });
 
