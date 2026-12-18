@@ -6,8 +6,8 @@
  * A filter runs while the game waits and returns its value object, changed or
  * not. An event tells handlers that something happened while the game waits.
  * A deferred event is handled later by a background worker, so it never slows
- * the game down. CHIM_4 client/docs/plugins/server-api.md says where each hook fires and which
- * ones are already connected.
+ * the game down. CHIM_4 client/docs/plugins/server-api.md says when each hook fires and
+ * what its payload holds.
  *
  * @api
  */
@@ -72,7 +72,7 @@ final class Hooks
     public const SPEECH_TRANSCRIPT = 'speech.transcript';
     public const DIALOGUE_REPLY_CHECKED = 'dialogue.reply.checked';
     public const TTS_VOICE = 'tts.voice';
-    // One line of an NPC's reply before it is shown, voiced and stored, for translation, censoring or a speech style.
+    // One line of an NPC's or the narrator's reply before it is shown, voiced and stored: word lists, censoring or a speech style.
     public const DIALOGUE_REPLY_TEXT = 'dialogue.reply.text';
     // An NPC record was saved (the NPC editor, the edit API, MCP or profiles()->update()) and some of its fields changed.
     public const NPC_SAVED = 'npc.saved';

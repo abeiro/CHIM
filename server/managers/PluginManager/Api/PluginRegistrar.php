@@ -49,8 +49,8 @@ interface PluginRegistrar
      * plain text lines; [] leaves the section out for that turn. It runs through the dialogue.context.sections hook,
      * which the manifest must list. For anything more (forced emotion or listener, hidden actions, core sections),
      * filter dialogue.context.sections yourself. $turnKinds names the TurnKind kinds the section is written into;
-     * [] writes it into every kind but TurnKind::BACKGROUND (Background Life talk, diaries, memory summaries and
-     * profile updates), which a section joins only by naming them.
+     * [] writes it into every kind but TurnKind::BACKGROUND (Background Life talk, memory summaries and profile
+     * updates), which a section joins only by naming them. Diary entries are no turn kind and never get it.
      *
      * @param callable(Payload\ContextSectionsPayload): list<string> $lines
      * @param list<string> $turnKinds

@@ -13,7 +13,7 @@ plugin that came from a mod and is missing from the game is turned off.
 | Mod added | Uploaded, installed, migrated and enabled on the next connect |
 | Mod updated | Changed files uploaded, new migrations run, `upgrade($from)` called. Requests already running finish on the old copy. |
 | Mod rolled back to an older version | The newer copy's `.down.sql` files run for the migrations the older one lacks. A missing `.down.sql` refuses it (`cannot_downgrade`) and the newer copy keeps running. |
-| Mod removed | Turned off at the next connect (reason `absent`). Data kept. The game half gets `CHIM_PluginRemoved` once. |
+| Mod removed | Turned off at the next connect (reason `absent`). Data kept. Scripts still loaded get `CHIM_PluginRemoved` once; the removed mod's own scripts went with it. |
 | Mod returns | Turned on again. No data lost. |
 | User turns it off on Server Plugins | Stays off. Sync never turns it on. A new version is still installed. |
 | chim switches it off (5 failures in 10 minutes) | Stays off (`auto_disabled`) until the user turns it on. |
@@ -35,7 +35,7 @@ answer.need      for each id the server needs:
                    PUT .../upload/<id>/<hash>?path=<file>&offset=<n>  each file, in 1 MiB chunks
                    POST .../upload/<id>/<hash>/install                the final status
 problems         POST /api/v1/plugins/sync/problem               one per folder that failed after the sync
-done             status cache, HUD lines, CHIM_PluginsReady
+done             status cache, notices (dialog, HUD or log), CHIM_PluginsReady (not after a failed sync)
 ```
 
 - The scan reads `plugin.json`, checks the [layout and limits](layout.md#limits), checks
@@ -49,23 +49,30 @@ done             status cache, HUD lines, CHIM_PluginsReady
 - A folder with a scan problem is reported, not uploaded. A copy already running keeps running.
 - A copy chim refused once (bad manifest, newer `api`, failed install, refused downgrade) is
   remembered by its folder hash, so it is not uploaded again until something changes.
-- Without the `plugin_sync` capability there is no sync: every plugin waits with reason
-  `server_too_old`.
+- Without the `plugin_sync` capability there is no sync: every plugin is `incompatible` (code 4) with
+  reason `server_too_old`.
 
 ## What the player sees
 
-After a sync the game shows one summary line, such as `CHIM: 3 plugins running, 1 needs attention.`,
-then one line per plugin that was installed, updated or has a problem, at most 5. More become
-`CHIM: <n> more plugin messages - see Settings > Server Plugins`. A failed sync shows
-`CHIM: plugin sync failed, it will retry on the next connect.`
+A sync where every plugin runs shows nothing in game. Its summary (`CHIM: 3 plugins running.`) and the
+installed and updated lines go to chim.dll's log only.
 
-### HUD lines
+- **Plugins that cannot run here** (`incompatible`, `missing_game_file`, or `failed` with
+  `needs_newer_game_api`) open one dialog: `1 plugin needs attention.` or `<n> plugins need
+  attention.`, then the reason's line for up to 5 of them, `<n> more` for the rest, and `Check Settings
+  → Server Plugins for details.` Only when the dialog cannot open do these lines go to the HUD.
+- **Other problems** (`failed` with another reason) show on the HUD: the summary, such as
+  `CHIM: 3 plugins running, 1 needs attention.`, then one line per plugin, at most 5. More become
+  `CHIM: <n> more plugin messages - see Settings > Server Plugins`.
+- **A failed sync** shows `CHIM: plugin sync failed, it will retry on the next connect.` on the HUD.
 
-| When | Line |
-|---|---|
-| Installed | `<name> <version> installed` |
-| Another version ran before | `<name> updated to <version>` |
-| A problem | The reason's line in [States and reasons](#states-and-reasons) |
+### Lines
+
+| When | Line | Where |
+|---|---|---|
+| Installed | `<name> <version> installed` | Log |
+| Another version ran before | `<name> updated to <version>` | Log |
+| A problem | The reason's line in [States and reasons](#states-and-reasons) | Dialog or HUD, as above |
 
 - `<name>` is the manifest `name`, or the id.
 - A plugin that runs as before, waits, or was turned off by the user gets no line.
@@ -90,7 +97,7 @@ A plugin's state shows in three places, with different words for the same thing:
 - **chim's API:** `state` and `state_reason` in `GET /api/v1/plugins` and `php bin/plugins.php list`
   (chim's own states, `PluginState`).
 - **The game:** the wire state and its code from `CHIM_API.GetPluginStatus`, the `state` in
-  `/api/v1/health` `plugins`, and the HUD line. The game has fewer states than chim, so several chim
+  `/api/v1/health` `plugins`, and the game's line. The game has fewer states than chim, so several chim
   states share one wire state.
 
 | Server Plugins | API `state` | Game state (code) | Meaning | What to do |
@@ -106,9 +113,10 @@ A plugin's state shows in three places, with different words for the same thing:
 | (none) | none | `pending` (1), reason `upload_needed` | Waiting for the game to upload it | Nothing |
 | (none) | none | (unknown) 0 | Not in this game and not on the server | Install the mod |
 
-Every reason, where it can appear, the label under the state on Server Plugins and the HUD line:
+Every reason, where it can appear, the label under the state on Server Plugins and the game's line
+(in the dialog or on the HUD, as [above](#what-the-player-sees)):
 
-| Reason | Game state | Server Plugins label | HUD line | Meaning and fix |
+| Reason | Game state | Server Plugins label | Game line | Meaning and fix |
 |---|---|---|---|---|
 | `user` | `user_disabled` | Switched off by you (not shown on the card) | none | The user turned it off. Sticky: sync never turns it on. |
 | `absent` | `disabled` | Mod not installed | none | Not in the last sync. Install the mod again; it comes back with its data. |
@@ -121,7 +129,7 @@ Every reason, where it can appear, the label under the state on Server Plugins a
 | `install_failed`, `migration_failed` | `failed` | Install failed, Migration failed | as `bad_manifest` | `install()`, `upgrade()` or a migration threw; a previous copy stays active. Fix the error shown. |
 | `needs_newer_game_api` | `failed` | Needs a newer CHIM game mod | `<name> — Update your CHIM mod.` | `requires.game_api_level` is above the game's level. Update CHIM in the mod manager. |
 | `missing_game_file` | `missing_game_file` | Needs a game file | `<name> — Missing required mod (<file>, <file>, <file> and <n> more)` | A file of `requires.game_files` or `requires.script_extender` is not loaded. Enable it. |
-| `server_too_old` | `incompatible` | This server is too old for plugins: update DwemerDistro | `<name> — Update CHIM in DwemerDistro.` | The server has no plugin sync. Only the game reports it. |
+| `server_too_old` | `incompatible` (4) | This server is too old for plugins: update DwemerDistro | `<name> — Update CHIM in DwemerDistro.` | The server has no plugin sync. Only the game reports it. |
 | `needs_newer_server_api` | `incompatible` | Needs a newer server | as `server_too_old` | `api` is above the server's plugin API, or `php` does not match. Update DwemerDistro. |
 | `built_for_older_plugin_api` | `incompatible` | Built for an older plugin API: update the plugin | `<name> — Update this plugin.` | `api` names an older major than the server's. Update the mod. |
 | `missing_plugin` | `incompatible` | Needs another plugin | `<name> — Missing a required plugin.` | A plugin in `requires` is not enabled at a matching version. It starts by itself once that one runs. |

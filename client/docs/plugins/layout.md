@@ -373,14 +373,14 @@ Each is a `.json` file under `assets/`, at most 2 MiB. They are listed below in 
   another plugin already added to is skipped. Disabling the plugin removes them.
 - **`bios`:** NPC biographies,
   `{"npcs": [{"plugin": "Skyrim.esm", "formid": "0001A694", "core": "…", "occupation": "…"}]}`, at most
-  2,000. `plugin` is the game file and `formid` the local FormID of the base NPC record. Text fields
+  2,000. `plugin` is the game file and `formid` the [local form id](#form-ids) of the base NPC record. Text fields
   (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
   `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
   Nothing is written into the profile.
 - **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
   `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
   of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`
-  names your mod's records by game file and the six low hex digits of the FormID; the `appends` add a
+  names your mod's records by game file and a [local form id](#form-ids) of exactly six hex digits; the `appends` add a
   line to existing Oghma articles, so ship those articles in `lore`.
   - Every `id` starts with your plugin id and a dot, such as `my-mod.quest-done`.
   - `label` (optional, at most 80 characters) names the event on the World State panel. Without one,
@@ -544,4 +544,20 @@ Automations** (filter **From plugins**), where they can switch a trigger on or o
 - Each fragment is listed under **Plugins** in the Prompts Manager, so the user can change its wording
   or reset it to yours. Disabling the plugin removes the fragments and their entries.
 - A broken fragment refuses the whole manifest, with the reason listed.
+
+#### Form ids
+
+A record of a game file is named by the file and its local form id: the record's hex form id without
+the load order digits, written as 8 digits, such as `Skyrim.esm:0001A66E`.
+
+- A normal plugin (`.esm`, `.esp`) keeps the low 6 digits: `0A01A66E` in load order slot `0A` is
+  `0001A66E`.
+- A light plugin (`.esl`, or an ESL-flagged `.esp`) keeps the low 3 digits: `FE012801` is `00000801`.
+- Leading zeros may be left out. Script values (`{"form": ...}`) and `bios` also take a `0x` prefix;
+  faction rules do not.
+- `world_rules` triggers are the exception: exactly 6 digits (`01A66E`, or `000801` for a light plugin),
+  as the stock rules write them.
+- A form made while the game runs has no file. A script writes it as its whole id, `"0xFF000ABC"`.
+- Events and Papyrus `GetFormID()` give the whole runtime form id as a number, load order digits
+  included. Script values take that number as it is, with no file; nothing else does.
 

@@ -60,11 +60,11 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `script` | yes | The Papyrus script whose `OnChimAction` runs the action. |
 | `label` | no | Shown in the Actions tab. At most 80 characters. |
 | `summary` | no | The one line the model sees in its action list (also shown in the Actions tab), so write what the NPC does and when, such as "Agree to join the player as a follower when they ask". At most 240 characters. The default is taken from `description`. |
-| `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{{npc}}` `{{player}}` `{{target}}` `{{item}}` `{{result}}`. |
+| `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{{npc}}` `{{player}}` `{{target}}` `{{item}}` `{{result}}`. At most 240 characters. |
 | `category` | no | `movement`, `companion`, `combat`, `trade`, `items`, `social`, `services`, `crime`, `books_music`, `narrator` or `custom` (default). |
 | `available_to` | no | `["npc"]`, `["follower"]` or both (default). The same as `rules.available_to`; when both are set, the rule wins. A content action is picked on an NPC's line and its script gets that NPC as `akActor`, so it has no `narrator`; a narrator's action is a [PHP action](layout.md#actions) with `available_to` `narrator`. |
 | `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. The decision model fills `target` with the name of a living NPC nearby. Any other name is a typed argument the model fills in ([below](#arguments-the-model-fills-in)). |
-| `item_options` | no | Up to 24 texts the decision model may choose for `item`, such as `["Archer", "Mercenary"]`. Without it the model can only choose the action without an item. |
+| `item_options` | no | Up to 24 different one-line texts of at most 60 characters the decision model may choose for `item`, such as `["Archer", "Mercenary"]`. Without it the model can only choose the action without an item. |
 | `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. PHP actions in `plugin.json` take the same two values ([skyrim.md](skyrim.md#player-confirmation)). |
 | `rules` | no | When the action is offered (below). |
 | `enabled` | no | `false` ships the action switched off. Default `true`. |
@@ -83,14 +83,14 @@ Rules only hide an action. All fields are optional:
 | `available_to` | `["npc"]` or `["follower"]`. Wins over the action's own `available_to` key. |
 | `require_state` / `forbid_state` | Any of `in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking` (the answering NPC) |
 | `require_actor_state` / `forbid_actor_state` | Up to 8 plugin state keys `<plugin id>.<name>` set on the answering NPC with `CHIM_API.SetActorState` |
-| `require_game_faction` / `forbid_game_faction` | Up to 16 game factions the answering NPC is in right now, as `<game file>:<form id>`, such as `Skyrim.esm:0005C84E` (CurrentFollowerFaction) |
+| `require_game_faction` / `forbid_game_faction` | Up to 16 game factions the answering NPC is in right now, as `<game file>:<local form id>` ([form ids](layout.md#form-ids)), such as `Skyrim.esm:0005C84E` (CurrentFollowerFaction) |
 | `require_player_state` / `forbid_player_state` | Up to 8 of `in_combat`, `weapon_drawn`, `sneaking` (read from the game on every line) or plugin state keys set on the player |
 | `location_type` | `interior` or `exterior` |
-| `allow_locations` / `deny_locations` | Part of a location name, any case |
+| `allow_locations` / `deny_locations` | Part of a location name, any case. Up to 32 names of at most 64 characters. |
 | `hours_from` / `hours_to` | In-game hours 0 to 23, set together. May wrap past midnight. |
-| `allow_npcs` / `deny_npcs` | NPC names |
-| `allow_knowledge_tags` / `deny_knowledge_tags` | The NPC's Oghma knowledge tags (its NPC page), not game factions |
-| `cooldown_seconds` | Real seconds before the same NPC is offered it again |
+| `allow_npcs` / `deny_npcs` | NPC names. Up to 32 names of at most 64 characters. |
+| `allow_knowledge_tags` / `deny_knowledge_tags` | The NPC's Oghma knowledge tags (its NPC page), not game factions. Up to 32 tags of at most 64 characters. |
+| `cooldown_seconds` | Real seconds before the same NPC is offered it again, 0 to 86,400 |
 
 An unreported NPC state hides a `require_state` action and keeps a `forbid_state` one. Plugin states,
 factions and player states work the same way: anything not set or not reported right now hides a
@@ -102,8 +102,9 @@ script's `OnChimAction` exactly as on a player's line.
 - `available_to: ["follower"]` is the player-teammate rule: it offers the action only to NPCs the game
   reports as the player's teammates on that line.
 - The faction rules read the factions the game reports for the answering NPC on that very line (rank 0
-  or higher), so they follow the game without your script publishing anything. The form id is the one
-  xEdit shows, without the load order digits.
+  or higher), so they follow the game without your script publishing anything. The form id is the
+  local one, without the load order digits and without `0x`; a light plugin keeps its low 3 digits
+  ([form ids](layout.md#form-ids)).
 
 ### Rules that follow your mod's state
 
@@ -180,10 +181,10 @@ Up to 8 per action. Names are 1 to 32 lowercase letters, digits or `_`, starting
 | Type | Keys |
 | --- | --- |
 | `integer` | `default`, `min`, `max` (whole numbers, at most 1,000,000 apart) |
-| `number` | `default`, `min`, `max` |
+| `number` | `default`, `min`, `max` (each within ±1,000,000) |
 | `boolean` | `default` |
 | `string` | `default`, optional `min` and `max` length (max 200) |
-| `enum` | `default`, `options` (1 to 16 texts) |
+| `enum` | `default`, `options` (1 to 16 different texts of at most 40 characters) |
 
 Each may have a `label` (60 characters) and a `description` (200 characters), the same two fields as
 [plugin settings](layout.md#settings). The player sees them on the action's **Behaviour** tab and can
@@ -209,10 +210,10 @@ Names are 1 to 32 lowercase letters, digits or `_`, starting with a letter, and 
 | `type` | `integer`, `number`, `boolean`, `string` or `enum` |
 | `description` | What the model is told to write, at most 300 bytes |
 | `required` | `true` refuses the action when the model leaves it out. Default `false`. |
-| `default` | The value an optional argument takes when the model leaves it out. Without one it is left out of `argsJson`. |
-| `min`, `max` | For `integer` and `number` |
-| `max_length` | For `string`: 1 to 200 characters, default 200 |
-| `options` | For `enum`: 1 to 16 different texts without `;` |
+| `default` | The value an optional argument takes when the model leaves it out. Without one it is left out of `argsJson`. A required argument has no default, and a default must fit the argument's own rules. |
+| `min`, `max` | For `integer` (whole numbers) and `number`, each within ±2,147,483,647 |
+| `max_length` | For `string`: 1 to 200 characters, default 200. A value is also never over 200 bytes. |
+| `options` | For `enum`: 1 to 16 different one-line texts of at most 200 bytes, without `;` |
 
 The model sees each one on the action's line and writes the chosen action's values in the reply field
 `action_args`, such as `spins=3; position=side`. CHIM checks every value before the script runs: the
