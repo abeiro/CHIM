@@ -78,8 +78,10 @@ body.herika-pilot .tab-content.active:has(.qs) .embed-wrap { border: 0; backgrou
 .qs .qs-size label small { font-size: 12.5px; line-height: 1.35; }
 .qs-size input:disabled + span { opacity: .45; }
 /* Turbo: the checkbox, then its warning and the turn-off hint in one subtle note. */
-.qs-turbo { margin-top: 8px; }
-.qs-turbo > label { margin: 0; }
+.qs-turbo, .qs-router { margin-top: 8px; }
+.qs-turbo > label, .qs-router > label { margin: 0; }
+.qs-router label small { font: 13px Arial,sans-serif; color: #c5b69d; }
+.qs-router p { margin: 4px 0 0; }
 .qs .qs-note { margin-top: 6px; padding: 7px 11px 8px; border: 1px solid #5a4a33; border-radius: 7px; background: #29251f; }
 .qs .qs-note p { margin: 0; }
 .qs .qs-note p + p { margin-top: 5px; }
