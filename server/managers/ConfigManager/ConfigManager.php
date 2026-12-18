@@ -13,7 +13,7 @@
  *
  * The value that applies to an NPC is the first one found among its own
  * value, its profile's (or, until the settings migration is applied, the
- * default profile's when it has none), the stored global value and the
+ * legacy fallback profile's when it has none), the stored global value and the
  * default, skipping the levels the setting does not have.
  * dialogue.private_thoughts.enabled is the exception: an exact JSON boolean
  * on the NPC, then on the named profile assigned to that NPC, then Global, then off.
@@ -898,15 +898,36 @@ final class ConfigManager
     public const SOURCE_NPC_DEFAULTS = 'npc_defaults';
 
     /**
-     * The core_profiles.settings_role of the server-owned NPC defaults profile: one empty, undeletable row.
+     * The core_profiles.settings_role of the server-owned hidden Global profile (labelled Global): one undeletable row.
      *
      * Its profile-scoped settings sit between an NPC's profile level (its
-     * assigned profile; while unassigned the legacy default profile, or once
+     * assigned profile; while unassigned the legacy fallback profile, or once
      * migrated the kept compatibility values) and Global. It is never
      * assigned, listed, copied or given connectors; its settings are edited
      * one key at a time like any profile's.
      */
     public const NPC_DEFAULTS_ROLE = 'npc_defaults';
+
+    /**
+     * The ID of the hidden Global profile (role NPC_DEFAULTS_ROLE), given by migration Version20270221090000.
+     *
+     * Only an existing install whose profile 1 is assigned to NPCs or rules
+     * keeps it elsewhere (see LEGACY_FALLBACK_KEY), so runtime code still finds
+     * the row by its role.
+     */
+    public const GLOBAL_PROFILE_ID = 1;
+
+    /**
+     * Reserved core_config_setting row migration Version20270221090000 writes: {"profile_id": int|null, ...}.
+     *
+     * It is not a setting: normalizeKey() refuses it, so the editor and the
+     * config API can neither list nor change it. profile_id is the legacy
+     * fallback profile, the one the retired default_profile_id of
+     * config/config.inc.php named, at its ID after the migration; null when
+     * that profile did not exist. The other fields record what the migration
+     * moved, for its down().
+     */
+    public const LEGACY_FALLBACK_KEY = 'profiles.legacy_fallback';
 
     // The metadata object of profiles and NPCs that holds their overrides, by setting key.
     public const OVERRIDES_FIELD = 'settings';
@@ -916,8 +937,8 @@ final class ConfigManager
      *
      * It is not a setting: normalizeKey() refuses it, so the editor and the
      * config API can neither list nor change it. While it is absent an NPC
-     * without a profile inherits the default profile's settings; once it is
-     * there it inherits Global (settingsFallbackProfileId()).
+     * without a profile inherits the legacy fallback profile's settings; once
+     * it is there it inherits Global (settingsFallbackProfileId()).
      */
     public const SETTINGS_MIGRATION_KEY = 'settings.migration';
 
@@ -935,7 +956,7 @@ final class ConfigManager
     /**
      * NPC metadata field the settings migration writes for an unassigned NPC: {"profile_id": int, "settings": {...}}.
      *
-     * It keeps the default profile's values of profile-only settings (such as
+     * It keeps the legacy fallback profile's values of profile-only settings (such as
      * dialogue.roleplay_guidance), which no character override can hold. The
      * resolver reads it as the NPC's profile level, for profile-only settings
      * and only while the NPC has no profile and the migration is applied.
@@ -3380,7 +3401,7 @@ final class ConfigManager
              LEFT JOIN core_profiles d ON d.settings_role = :defaults_role
              LEFT JOIN core_config_setting c ON c.config_key = :config_key
              WHERE n.character_id = :character_id',
-            ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::defaultProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
+            ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::legacyFallbackProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
                 'config_key' => $key, 'character_id' => $characterId]
         );
 
@@ -3476,7 +3497,7 @@ final class ConfigManager
         $joins = '';
         $params = [
             'migration_key' => self::SETTINGS_MIGRATION_KEY,
-            'default_profile' => self::defaultProfileId(),
+            'default_profile' => self::legacyFallbackProfileId(),
             'defaults_role' => self::NPC_DEFAULTS_ROLE,
             'character_id' => $characterId,
         ];
@@ -4532,24 +4553,38 @@ final class ConfigManager
     }
 
     /**
-     * Returns the profile whose settings an NPC without one inherits: default_profile_id until the settings migration is applied, then none.
+     * Returns the profile whose settings an NPC without one inherits: the legacy fallback profile until the settings migration is applied, then none.
      *
      * Only whether the migration row exists is read, never the previous
      * values it keeps. Locked, it is locked as getLocked() locks a setting
      * (the key's advisory lock shared, then the row FOR SHARE), so an apply
      * or rollback waits for the caller's transaction. $configured replaces
-     * default_profile_id, as a worker's injected profile does. A configured
-     * profile that is not stored (a fresh install has none) is none too, so
-     * such NPCs inherit the NPC defaults and Global.
+     * legacyFallbackProfileId(), as a worker's injected profile does. A
+     * profile that is not stored, or is the hidden Global row, is none too
+     * (a fresh install has none), so such NPCs inherit the hidden Global
+     * profile and Global.
      */
     public static function settingsFallbackProfileId(bool $locked = false, ?int $configured = null): ?int
     {
         if (ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked)) {
             return null;
         }
-        $profileId = $configured ?? self::defaultProfileId();
+        $profileId = $configured ?? self::legacyFallbackProfileId();
 
-        return Profile::exists($profileId) ? $profileId : null;
+        return $profileId !== null && Profile::exists($profileId) ? $profileId : null;
+    }
+
+    /**
+     * Returns the legacy fallback profile's ID that migration Version20270221090000 recorded, or null when there is none.
+     *
+     * It is read whether or not the settings migration is applied; settingsFallbackProfileId() decides whether it applies.
+     */
+    public static function legacyFallbackProfileId(): ?int
+    {
+        $record = ConfigSetting::readValues([self::LEGACY_FALLBACK_KEY])[self::LEGACY_FALLBACK_KEY] ?? null;
+        $profileId = is_array($record) ? ($record['profile_id'] ?? null) : null;
+
+        return is_int($profileId) && $profileId > 0 ? $profileId : null;
     }
 
     /**
@@ -4653,7 +4688,7 @@ final class ConfigManager
      *
      * Only the exact key holding a JSON boolean on the named profile an NPC
      * is assigned to counts. No NPC override, NPC defaults profile, legacy
-     * default profile, settings_profile_compat entry, other spelling or word
+     * legacy fallback profile, settings_profile_compat entry, other spelling or word
      * value enables it, and profile presets neither capture nor apply it.
      */
     public static function isNamedProfileConsent(string $key): bool
@@ -4964,7 +4999,10 @@ final class ConfigManager
     }
 
     /**
-     * Returns the profile of NPCs that have none, from config/config.inc.php.
+     * Returns the retired default_profile_id of config/config.inc.php (1 when absent); read only by database migrations.
+     *
+     * Runtime code reads the legacy fallback profile that migration
+     * Version20270221090000 recorded from it: legacyFallbackProfileId().
      */
     public static function defaultProfileId(): int
     {

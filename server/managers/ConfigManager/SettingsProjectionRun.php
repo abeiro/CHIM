@@ -45,7 +45,7 @@ final class SettingsProjectionRun
     private array $references = [];
     /** @var array<string, mixed> Global connector settings as the applied resolver reads them: stored, else seeded, else absent (null). */
     private array $connectorGlobals = [];
-    /** @var array<string, int|true> Global connector settings the apply adds, seeded from the default profile row. */
+    /** @var array<string, int|true> Global connector settings the apply adds, seeded from the legacy fallback profile row. */
     private array $connectorSeeds = [];
     private int $settingChecks = 0;
     private int $connectorChecks = 0;
@@ -98,13 +98,13 @@ final class SettingsProjectionRun
                 // The NPC defaults profile's values, which every character inherits below its profile level in both models.
                 'npc_defaults' => array_map(static fn (array $level): mixed => $level[0],
                     array_filter($this->baseline, static fn (array $level): bool => $level[1] === ConfigManager::SOURCE_NPC_DEFAULTS)),
-                // The Global connector settings the apply adds, from the default profile row; a stored one is kept and never added.
+                // The Global connector settings the apply adds, from the legacy fallback profile row; a stored one is kept and never added.
                 'global_connectors' => $this->connectorSeeds,
                 'character_pins' => $this->characterPins,
                 'profile_compat' => $this->profileCompat,
                 'snapshot_translations' => $this->translations,
                 'retained_profile_fields' => SettingsProjection::RETAINED_PROFILE_FIELDS,
-                'unchanged' => 'Every stored Global value and row, ID, profile assignment, voice, unknown or invalid value, the default profile row and its columns.',
+                'unchanged' => 'Every stored Global value and row, ID, profile assignment, voice, unknown or invalid value, the legacy fallback profile row and its columns.',
             ],
             'global' => $global,
             'npcs' => $npcs,
@@ -165,8 +165,8 @@ final class SettingsProjectionRun
             if (in_array((string) $name, ConfigManager::RETIRED_SETTING_KEYS, true)) {
                 continue;
             }
-            // The fresh-install marker is runtime-owned and is never imported as a setting.
-            if ((string) $name === ConfigManager::DIALOGUE_GLOBAL_ONLY) {
+            // The fresh-install marker and the legacy fallback record are runtime-owned and never imported as settings.
+            if (in_array((string) $name, [ConfigManager::DIALOGUE_GLOBAL_ONLY, ConfigManager::LEGACY_FALLBACK_KEY], true)) {
                 continue;
             }
             try {
@@ -186,7 +186,7 @@ final class SettingsProjectionRun
     }
 
     /**
-     * Plans the Global connector settings: each takes the default profile row's explicit choice, which runtime reads as Global until the apply.
+     * Plans the Global connector settings: each takes the legacy fallback profile row's explicit choice, which runtime reads as Global until the apply.
      *
      * An empty column is not filled in. A setting already stored is kept and
      * never added; one that would resolve otherwise than the row blocks the
@@ -197,7 +197,7 @@ final class SettingsProjectionRun
     {
         $row = $this->defaultProfile;
         $globalOnly = $this->dialogueGlobalOnly();
-        // Fresh voice and vision already read Global. The default profile columns are not copied over those rows.
+        // Fresh voice and vision already read Global. The legacy fallback profile columns are not copied over those rows.
         $planned = [
             ConfigManager::NPC_TTS_CONNECTOR_ID => $globalOnly ? null : ($row['tts'] ?? null),
             ConfigManager::VISION_CONNECTOR_ID => $globalOnly ? null : ($row['itt'] ?? null),
@@ -224,7 +224,7 @@ final class SettingsProjectionRun
     }
 
     /**
-     * Records the default profile's valid values that differ from the baseline: the NPC defaults profile's value, else Global.
+     * Records the legacy fallback profile's valid values that differ from the baseline: the NPC defaults profile's value, else Global.
      *
      * Global keeps its value, so reads without a character do not change.
      * Only an unassigned character inherits these before the migration;
@@ -316,7 +316,7 @@ final class SettingsProjectionRun
     }
 
     /**
-     * An unassigned NPC inherits the default profile before the migration; it keeps each differing value.
+     * An unassigned NPC inherits the legacy fallback profile before the migration; it keeps each differing value.
      *
      * An NPC with an assigned or missing profile resolves the same way in
      * both models, because Global is unchanged. An explicit NPC value, equal
@@ -343,7 +343,7 @@ final class SettingsProjectionRun
     }
 
     /**
-     * Returns the pins and the profile-only values that keep the default profile's values for metadata resolved without a profile.
+     * Returns the pins and the profile-only values that keep the legacy fallback profile's values for metadata resolved without a profile.
      *
      * A value the metadata already sets validly stays. An invalid stored
      * value or a non-object "settings" value would have to be replaced to
@@ -522,7 +522,7 @@ final class SettingsProjectionRun
     /**
      * NpcVoice (tts) or NpcVision (itt) before (legacy) and after the apply (proposed): the profile, then Global.
      *
-     * Legacy: the default profile's column is Global, except while the fresh
+     * Legacy: the legacy fallback profile's column is Global, except while the fresh
      * marker is stored: then the stored Global row is the only route and a
      * profile column is not an override. Proposed: the planned Global setting.
      * An empty voice or vision choice stays empty on both sides. An explicit
@@ -621,7 +621,7 @@ final class SettingsProjectionRun
      *
      * Without a profile_id, its own metadata restores with whatever profile
      * the NPC then has: a pin would override an assigned profile, and without
-     * one an unassigned NPC would lose the default profile's values. Without
+     * one an unassigned NPC would lose the legacy fallback profile's values. Without
      * metadata, an unassigned copy restores whatever metadata is live, which
      * need not hold pins, and an assigned one may restore pins (from the live
      * row or a loaded translated copy) over its profile.

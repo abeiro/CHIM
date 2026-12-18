@@ -102,7 +102,7 @@ final class RequestedDiaryDAO
      *
      * The playthrough must be the active one and still on the given load
      * (its load session). The connector is only the one set on the profile
-     * assigned to this NPC: no default profile, regular connector or other
+     * assigned to this NPC: no legacy fallback profile, regular connector or other
      * fallback is used. Its destination holds the stored values that decide
      * where the lines go, typed as LlmConnector's getters return them. Call
      * it inside the capture's reader or a publication.

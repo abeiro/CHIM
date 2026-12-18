@@ -87,6 +87,9 @@ final class NarratorVoicePreviewTest extends TestCase
         foreach ($profiles as $profileId => $connectorId) {
             $connection->insert('core_profiles', ['id' => $profileId, 'tts_connector_id' => $connectorId]);
         }
+        // The legacy fallback profile, as its migration records it.
+        $connection->insert('core_config_setting', ['config_key' => ConfigManager::LEGACY_FALLBACK_KEY,
+            'config_value' => json_encode(['profile_id' => self::$defaultProfile]), 'updated_at' => '2026-11-14 00:00:00']);
         $connection->executeStatement('CREATE TABLE core_playthrough (playthrough_id TEXT PRIMARY KEY)');
         $connection->executeStatement('CREATE TABLE core_narrator_authored ('
             . 'playthrough_id TEXT, narrator_id TEXT, revision INTEGER, imported_revision INTEGER, settings TEXT, field_revisions TEXT, '
