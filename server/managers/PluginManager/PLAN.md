@@ -36,7 +36,9 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    lists, enables, disables, upgrades and uninstalls) and the CLI, uninstall
    with or without data. Not yet: `per_profile` and `per_npc` setting values
    (the manifest accepts the flags; only the global value is used), and the
-   UI screens themselves. The released plugin API has neither flag.
+   UI screens themselves. The released plugin API has neither flag: a plugin
+   keeps per-NPC choices in its own `npcData()` and lets the user edit them in
+   its manifest `npc_tab`, a tab of its own in the core NPC editor.
 5. **First port** — done: `plugins/time-awareness` (3.0.0), the port of the
    old `ext/time_awareness`, keeps the first and last talk with the player in
    each NPC's `plugins_data` entry (so it follows saves), records talks on

@@ -359,7 +359,7 @@ A trigger runs a saved script, with its arguments, when something happens in thi
   replayed when it comes back. A script the game closed on ends `cancelled` (`game_closed`) at the next load.
 - `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
   already going when the trigger is added is not a start. After a load they arm again.
-- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). Plugins' triggers have their own cap (20 per plugin) and never use these 20; the 6 combat or sees triggers are shared. A time trigger counts only time that passes while the game runs, not a load.
+- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. There is no limit on how many triggers or saved scripts you make. Many combat or sees triggers on different NPCs take turns watching, so a very short moment can be missed. A time trigger counts only time that passes while the game runs, not a load.
 
 ```json
 {"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}

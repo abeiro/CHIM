@@ -102,9 +102,11 @@ final class DialogueActions
             if (!is_array($action) || !is_string($action['name'] ?? null)) {
                 continue;
             }
+            // The typed arguments stay: the first call writes them in action_args, the second call only picks the action.
             $listed[] = ActionRegistry::isDirect($action['name'])
                 ? $action
-                : ['name' => $action['name'], 'description' => self::summaryOf($action)];
+                : ['name' => $action['name'], 'description' => self::summaryOf($action)]
+                    + (is_array($action['action_args'] ?? null) && $action['action_args'] !== [] ? ['action_args' => $action['action_args']] : []);
         }
 
         return $listed;

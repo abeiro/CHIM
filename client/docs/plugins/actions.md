@@ -63,7 +63,7 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{{npc}}` `{{player}}` `{{target}}` `{{item}}` `{{result}}`. |
 | `category` | no | `movement`, `companion`, `combat`, `trade`, `items`, `social`, `services`, `crime`, `books_music`, `narrator` or `custom` (default). |
 | `available_to` | no | `["npc"]`, `["follower"]` or both (default). The same as `rules.available_to`; when both are set, the rule wins. A content action is picked on an NPC's line and its script gets that NPC as `akActor`, so it has no `narrator`; a narrator's action is a [PHP action](layout.md#actions) with `available_to` `narrator`. |
-| `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. The decision model fills `target` with the name of a living NPC nearby. |
+| `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. The decision model fills `target` with the name of a living NPC nearby. Any other name is a typed argument the model fills in ([below](#arguments-the-model-fills-in)). |
 | `item_options` | no | Up to 24 texts the decision model may choose for `item`, such as `["Archer", "Mercenary"]`. Without it the model can only choose the action without an item. |
 | `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. PHP actions in `plugin.json` take the same two values ([skyrim.md](skyrim.md#player-confirmation)). |
 | `rules` | no | When the action is offered (below). |
@@ -189,27 +189,61 @@ Each may have a `label` (60 characters) and a `description` (200 characters), th
 [plugin settings](layout.md#settings). The player sees them on the action's **Behaviour** tab and can
 change or reset them.
 
+### Arguments the model fills in
+
+Besides `target` and `item`, `params` may declare up to 8 typed arguments, such as a position, an
+amount or a mode:
+
+```json
+"params": {
+  "target": "",
+  "position": {"type": "enum", "options": ["front", "side", "back"], "default": "front", "description": "Where to stand."},
+  "spins": {"type": "integer", "min": 1, "max": 5, "required": true, "description": "How many spins."}
+}
+```
+
+Names are 1 to 32 lowercase letters, digits or `_`, starting with a letter, and not `settings`.
+
+| Key | Rule |
+| --- | --- |
+| `type` | `integer`, `number`, `boolean`, `string` or `enum` |
+| `description` | What the model is told to write, at most 300 bytes |
+| `required` | `true` refuses the action when the model leaves it out. Default `false`. |
+| `default` | The value an optional argument takes when the model leaves it out. Without one it is left out of `argsJson`. |
+| `min`, `max` | For `integer` and `number` |
+| `max_length` | For `string`: 1 to 200 characters, default 200 |
+| `options` | For `enum`: 1 to 16 different texts without `;` |
+
+The model sees each one on the action's line and writes the chosen action's values in the reply field
+`action_args`, such as `spins=3; position=side`. CHIM checks every value before the script runs: the
+type, `min` and `max`, the `enum` options (any case) and the length. A value that does not fit, or a
+missing required argument, refuses the action: the NPC still speaks its line, nothing runs, and CHIM's
+log says why. Names the action does not declare are ignored.
+
 ## Your script
 
 ```papyrus
 Scriptname MyModChim Hidden
 
 Function OnChimAction(String requestId, String asAction, Actor akActor, ObjectReference akTarget, Float value, String argsJson) Global
-    ; argsJson is {"target": "Lydia", "settings": {"amount": 50}}
+    ; argsJson is {"target": "Lydia", "spins": 3, "settings": {"amount": 50}}
     ; akTarget is the loaded actor named "Lydia" nearest the player, or None when none is near.
     Actor patient = akTarget as Actor
     If !patient
         patient = CHIM_API.FindNearbyActor(CHIM_API.GetArgString(argsJson, "target"), 2048.0)
     EndIf
     Int amount = CHIM_API.GetSettingInt(argsJson, "amount", 50)
+    Int spins = CHIM_API.GetArgInt(argsJson, "spins", 1)
     ; ...do the work...
     CHIM_API.CompleteRequest(requestId, "succeeded", "healed " + amount + " health")
 EndFunction
 ```
 
-- `argsJson` holds the `params` the model filled in and the current `settings`, at most 4 KiB. Read it
-  with `CHIM_API.GetArgString(argsJson, "target")` and `GetSettingInt`, `GetSettingFloat`,
-  `GetSettingBool` and `GetSettingString(argsJson, name, default)`.
+- `argsJson` holds the `params` the model filled in, typed arguments as JSON numbers, `true`/`false`
+  or text, and the current `settings`, at most 4 KiB. Read it with
+  `CHIM_API.GetArgString(argsJson, "target")`, `GetArgInt`, `GetArgFloat` and
+  `GetArgBool(argsJson, name, default)`, and `GetSettingInt`, `GetSettingFloat`, `GetSettingBool` and
+  `GetSettingString(argsJson, name, default)`.
 - `akTarget` is the loaded actor nearest the player whose name the model gave as `target`, within 4,096
   units, or `None`. The name stays in `argsJson` either way. `CHIM_API.FindNearbyActor(name, radius)`
   finds any other actor by name.

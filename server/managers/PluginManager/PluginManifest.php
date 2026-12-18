@@ -38,6 +38,8 @@ final class PluginManifest
      * @param ?int $gameApiLevel "requires.game_api_level", which only the game checks; null when none.
      * @param list<string> $gameEvents "game_events": core happenings announced to the game as mod events.
      * @param list<string> $games "games": the game keys the plugin is made for, ["skyrim"] when the manifest has none.
+     * @param array{title: string, url: string, icon: string}|null $npcTab "npc_tab": the plugin's tab in the core NPC
+     *     editor, a url below the web folder; null when none.
      */
     public function __construct(
         public readonly string $directory,
@@ -67,6 +69,7 @@ final class PluginManifest
         public readonly ?int $gameApiLevel = null,
         public readonly array $gameEvents = [],
         public readonly array $games = [GameProfile::DEFAULT_GAME],
+        public readonly ?array $npcTab = null,
     ) {
     }
 

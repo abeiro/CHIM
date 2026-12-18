@@ -804,7 +804,7 @@ final class PluginHost
     /**
      * Keeps the arguments and outcome data of the action handler that just ran, for its game script.
      *
-     * @param array<string, bool|int|string> $arguments
+     * @param array<string, mixed> $arguments
      */
     public function rememberActionArguments(string $name, array $arguments): void
     {

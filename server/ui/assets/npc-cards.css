@@ -313,6 +313,8 @@
 .npc-profile-picker .npc-more > label > input { max-width:none; margin-top:6px; padding:8px 10px; color:#e9efff; background:#2a2a2a; border-color:#4a4a4a; border-radius:6px; font-size:.875rem; font-weight:400; }
 .npc-profile-picker .npc-more > :is(.pagination, p) { margin:0 0 6px; font-size:13px; }
 .npc-tab-note { margin:.9rem 0 0; }
+/* A plugin's NPC tab (manifest npc_tab): its page in a frame as wide as the panel, as tall as its content. */
+.npc-plugin-frame { display:block; width:100%; min-height:120px; margin-top:8px; border:0; border-radius:6px; background:transparent; }
 /* Saved values, read on demand in Info. */
 .npc-saved-values { margin:.9rem 0 0; padding:12px 14px; border:1px solid #3a3a3a; border-radius:8px; background:#252525; font-size:13px; overflow-wrap:anywhere; }
 .npc-saved-values h3 { margin:0 0 4px; color:#f2bd7f; font-size:15px; font-weight:600; }

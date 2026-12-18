@@ -17,7 +17,7 @@
  * sync() runs whenever the registry is rebuilt (an enable, a disable, an install) and when a save loads. It makes the
  * library match the enabled plugins, hides the scripts and triggers of a disabled plugin (they come back as they were
  * when it is enabled again), deletes those a plugin no longer ships, and adds each missing trigger to the playthrough
- * with the full checks of npc_trigger add. A trigger that cannot be added (a cap, an NPC or place this playthrough does
+ * with the full checks of npc_trigger add. A trigger that cannot be added (an NPC or place this playthrough does
  * not know) is skipped and logged and tried again at the next sync; it never fails the load. A trigger the player
  * switched off stays off until the plugin ships it changed. Uninstalling with delete-data deletes every script of the
  * plugin and, with them, its triggers in every playthrough (forget()).
@@ -44,8 +44,6 @@ use Throwable;
 
 final class PluginScripts
 {
-    public const MAX_SCRIPTS = 50;
-    public const MAX_TRIGGERS = NpcScriptTriggers::MAX_ACTIVE;
     private const SCRIPT_KEYS = ['name', 'description', 'params', 'program'];
     private const TRIGGER_KEYS = ['script', 'event', 'filter', 'args', 'cooldown_minutes', 'once'];
     // The plugin_key start of a trigger a plugin added at run time (core()->automations()).
@@ -63,8 +61,8 @@ final class PluginScripts
     {
         $data = json_decode((string) @file_get_contents($file), true, self::JSON_DEPTH);
         $entries = is_array($data) ? ($data['scripts'] ?? null) : null;
-        if (!is_array($entries) || !array_is_list($entries) || count($entries) > self::MAX_SCRIPTS) {
-            $problems[] = "{$where} must hold {\"scripts\": [...]} with at most " . self::MAX_SCRIPTS . ' scripts.';
+        if (!is_array($entries) || !array_is_list($entries)) {
+            $problems[] = "{$where} must hold {\"scripts\": [...]}.";
             return [];
         }
         $before = count($problems);
@@ -113,8 +111,8 @@ final class PluginScripts
     {
         $data = json_decode((string) @file_get_contents($file), true, self::JSON_DEPTH);
         $entries = is_array($data) ? ($data['triggers'] ?? null) : null;
-        if (!is_array($entries) || !array_is_list($entries) || count($entries) > self::MAX_TRIGGERS) {
-            $problems[] = "{$where} must hold {\"triggers\": [...]} with at most " . self::MAX_TRIGGERS . ' triggers.';
+        if (!is_array($entries) || !array_is_list($entries)) {
+            $problems[] = "{$where} must hold {\"triggers\": [...]}.";
             return [];
         }
         $byName = array_column($scripts, null, 'name');

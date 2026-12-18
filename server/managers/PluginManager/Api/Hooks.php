@@ -21,6 +21,7 @@ use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
+use Chim\Managers\PluginManager\Api\Payload\NpcSavedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
@@ -73,6 +74,8 @@ final class Hooks
     public const TTS_VOICE = 'tts.voice';
     // One line of an NPC's reply before it is shown, voiced and stored, for translation, censoring or a speech style.
     public const DIALOGUE_REPLY_TEXT = 'dialogue.reply.text';
+    // An NPC record was saved (the NPC editor, the edit API, MCP or profiles()->update()) and some of its fields changed.
+    public const NPC_SAVED = 'npc.saved';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -103,6 +106,7 @@ final class Hooks
         self::DIALOGUE_REPLY_CHECKED => self::FILTER,
         self::TTS_VOICE => self::FILTER,
         self::DIALOGUE_REPLY_TEXT => self::FILTER,
+        self::NPC_SAVED => self::DEFERRED_EVENT,
     ];
 
     // The filters whose payload carries a turn kind; filter() and promptSection() may name the kinds they run for.
@@ -122,6 +126,7 @@ final class Hooks
         self::DIARY_PUBLISHED => DiaryPublishedEvent::class,
         self::RELATIONSHIP_SETTLED => RelationshipSettledEvent::class,
         self::NPC_PLAN_FINISHED => NpcPlanFinishedEvent::class,
+        self::NPC_SAVED => NpcSavedEvent::class,
     ];
 
     /**

@@ -108,6 +108,9 @@ namespace chim {
         table.unregisterInteractActionById = &ChimCppApi::unregisterInteractActionById;
         table.isInteractActionPendingById = &ChimCppApi::isInteractActionPendingById;
         table.completeInteractActionById = &ChimCppApi::completeInteractActionById;
+        table.argInt = &ChimCppApi::argInt;
+        table.argFloat = &ChimCppApi::argFloat;
+        table.argBool = &ChimCppApi::argBool;
     }
 
     void ChimCppApi::announce() {
@@ -539,6 +542,18 @@ namespace chim {
 
     bool ChimCppApi::settingBool(const char* argArgsJson, const char* argName, bool argDefault) {
         return PluginApi::getSettingBool(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    std::int32_t ChimCppApi::argInt(const char* argArgsJson, const char* argName, std::int32_t argDefault) {
+        return PluginApi::getArgInt(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    float ChimCppApi::argFloat(const char* argArgsJson, const char* argName, float argDefault) {
+        return PluginApi::getArgFloat(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    bool ChimCppApi::argBool(const char* argArgsJson, const char* argName, bool argDefault) {
+        return PluginApi::getArgBool(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
     }
 
     bool ChimCppApi::ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext) {
