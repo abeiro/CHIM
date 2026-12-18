@@ -232,7 +232,8 @@ playthrough it runs in.
 
 A trigger runs a saved script with its arguments when something happens in one playthrough (`NpcScriptTriggers.php`,
 table `core_npc_script_trigger`, deleted with its playthrough and with its saved script). Tools: `npc_trigger add {event,
-filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger list`, `npc_trigger remove {trigger_id}`. Adding one checks
+filter, script, args?, once?, cooldown_minutes?}`, `npc_trigger list`, `npc_trigger edit {trigger_id, args?, once?,
+cooldown_minutes?, filter?}` (`NpcScriptTriggers::edit`, the Automations page's Edit), `npc_trigger remove {trigger_id}`. Adding one checks
 the filter, and the saved script with these arguments, at once. Up to 20 active triggers per playthrough, of which at most 6 `combat_start`, `combat_end` or `sees` triggers: each holds one of the game's 16 condition watches, which scripts share.
 
 | Event | Filter | Seen from |
@@ -260,6 +261,8 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   happening into `core_npc_trigger_happening` after the happening was committed, then wakes the worker. The pass reads
   that table with the same cursor pattern (50 rows at a time) and deletes rows older than an hour once per pass. Scripts
   are never started on the publishing path. A stale marker only queues rows nobody reads until the next worker run.
+  A script's `remember` publishes its memory too (`CoreEvents::memoriesStored` with the run's name); a `memory`
+  trigger skips memories its own script stored, so it cannot restart itself.
 - Arguments: `args` values may hold `{{field}}` placeholders, filled at firing from the event's values (an argument
   that is one placeholder keeps the value's type; a missing value leaves the parameter's default). Adding checks each
   placeholder against the event's values and checks the program with the defaults in their place.
@@ -276,7 +279,7 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
 - The worker keeps running every 2 seconds while a trigger is active and a game is loaded (its pending count includes
   the active triggers). Each run costs one query per event or happening trigger (plus a prune and a max-id read when a
   happening trigger is active) and one `script.watch.status` per watch trigger.
-- Log lines: `npc_trigger_added`, `npc_trigger_fired`, `npc_trigger_skipped`, `npc_trigger_removed`,
+- Log lines: `npc_trigger_added`, `npc_trigger_edited`, `npc_trigger_fired`, `npc_trigger_skipped`, `npc_trigger_removed`,
   `npc_trigger_watch_failed` (debug); `npc_script_saved`, `npc_script_deleted`.
 - Limits: a `once` trigger stays spent after loading an earlier save. `enter` may fire when a load puts the player in
   the place, if the game reports the location then. A trigger fires at most once per worker run.
@@ -319,7 +322,8 @@ player what the assistant and plugins set up in the active playthrough, in plain
 
 - **Running now**: a strip at the top that refreshes every few seconds while the page is visible. Active plans and
   scripts (`NpcPlanStore::active`) with their NPCs, the current step as a sentence (a script's `now` lists the node
-  each thread is at), when it started and who started it (the assistant, or a trigger's owner). Stop calls
+  each thread is at), when it started and who started it (the assistant, the player, or a trigger's owner: its plugin,
+  or `added_by`, migration `Version20270219120000`: `player` for a starter, else `assistant`). Stop calls
   `NpcPlans::cancel` or `NpcScripts::cancel` at once.
 - **Triggers**: every trigger (`NpcScriptTriggers::overview`) as a sentence ("When you enter The Bannered Mare → Tavern
   toast runs (Hulda)"). `automations.js` words every event type; an unknown one shows its name and filter values. The
@@ -329,11 +333,13 @@ player what the assistant and plugins set up in the active playthrough, in plain
   on request. Delete is offered for the assistant's own, after a confirmation.
 - **Run now** on a script card (`POST /api/v1/automations/script/run {name, args?}`): the same path as `npc_script run
   {use, args}` (`NpcScriptLibrary::program`, then `NpcScripts::run`), so the argument checks, the program check, the
-  5-running cap and the one-run-per-name rule are the same. It needs a loaded game. A script with NPC or place
+  5-running cap and the one-run-per-name rule are the same. It needs a loaded game, and a game that answers
+  (`BglGameState::waitReason`): a closed game or the main menu is refused; a paused one is not. A script with NPC or place
   parameters asks for them first, defaults filled in. The run's origin is `player:automations`, shown as "by you".
 - **Edit** in the ⋯ menu of the player's own triggers (`POST /api/v1/automations/trigger/edit`,
   `NpcScriptTriggers::edit`): the NPC, place and text arguments, run once, and the rest time (`cooldown_minutes`).
-  New arguments are checked as `npc_trigger add` checks them. A plugin's trigger is refused; it only switches.
+  New arguments are checked as `npc_trigger add` checks them. A plugin's trigger is refused; it only switches. The
+  assistant's "Change with assistant" uses the same method through `npc_trigger edit`, which may also change the filter.
 - **Recent runs** on a trigger card: `core_npc_script_trigger.history` (migration `Version20270218090000`), the last
   `NpcScriptTriggers::HISTORY_KEEP` (10) firings, newest first, written by the worker pass with the trigger row. Each
   has the game time, real time, what matched, started or skipped with the reason, and the script id;
