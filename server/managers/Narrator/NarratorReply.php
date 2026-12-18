@@ -12,6 +12,7 @@ use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\ContextManager\SmartWaitScene;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Lib\Logger;
 use RuntimeException;
 
 final class NarratorReply
@@ -63,14 +64,36 @@ final class NarratorReply
             meta: ['purpose' => 'narrator_reply', 'omit_payload_logs' => true],
         );
         $response = $model->run($request, static fn () => null);
-        $data = json_decode($response?->content ?? '', true, 4, JSON_THROW_ON_ERROR);
-        $text = is_array($data) && array_keys($data) === ['text'] && is_string($data['text']) ? trim($data['text']) : '';
+        $text = self::replyText($response?->content ?? '');
         if ($response?->getFinishReason() === 'length' || $text === '' || strlen($text) > 1024
             || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $text) !== 0) {
             throw new RuntimeException('The narrator reply is unavailable.');
         }
 
         return $text;
+    }
+
+    /**
+     * The narrator's line from a model answer: the text field of the requested JSON, also inside a code fence. Some
+     * models ignore JSON mode and answer in plain text; that answer is used as the line, on one line, rather than
+     * dropping the player's turn. Anything else that looks like JSON without a text string gives ''.
+     */
+    private static function replyText(string $content): string
+    {
+        $content = trim($content);
+        if (preg_match('/^```(?:json)?\s*(.*?)\s*```$/is', $content, $fence) === 1) {
+            $content = trim($fence[1]);
+        }
+        $data = json_decode($content, true, 4);
+        if (is_array($data)) {
+            return isset($data['text']) && is_string($data['text']) ? trim($data['text']) : '';
+        }
+        if ($content === '' || str_starts_with($content, '{') || str_starts_with($content, '[')) {
+            return '';
+        }
+        Logger::log(Logger::WARN, 'NarratorReply', 'narrator_reply_plain_text: the model answered without JSON; its text is used.');
+
+        return trim((string) preg_replace('/\s+/u', ' ', $content));
     }
 
     /**

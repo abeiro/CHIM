@@ -156,6 +156,8 @@ use stdClass;
 final class NarratorCheckpoints
 {
     public const MAX_BODY_BYTES = 32768;
+    /** How far back a sync looks for the checkpoint a draft was sent to; each narrator line is one checkpoint. */
+    private const DRAFT_LINEAGE_HOPS = 256;
     public const WELCOME_COOLDOWN_MIN = 1;
     public const WELCOME_COOLDOWN_MAX = 1440;
     public const WELCOME_COOLDOWN_DEFAULT = 10;
@@ -1163,7 +1165,8 @@ final class NarratorCheckpoints
      * `start` continues this narrator definition's unfinished reading of the same book while its text is
      * unchanged, resuming it when it waits, and otherwise begins a new one with the definition's cadence.
      * The book is its core_book row, so a remapped runtime FormID still finds the reading. `next` and `resume`
-     * only continue that reading, and `next` never passes a wait. Every op is refused while the companion's
+     * only continue that reading, and `next` never passes a wait. A `resume` with no reading of this definition,
+     * after the narrator's settings changed, starts the book again. Every op is refused while the companion's
      * passage is pending. The returned state already counts the item, so it is confirmed only when the game
      * applies the child after playing it.
      */
@@ -1177,7 +1180,9 @@ final class NarratorCheckpoints
             $stored = BookSummary::createDefault()->storedBook($book['rid']);
             $text = $stored->getPlainText();
             $sequence = self::ownReading($manifest['book'] ?? null, (int) $stored->getId(), $narrator, $definition, $text);
-            if ($book['op'] === 'start') {
+            // A resume with no reading of this definition to continue, after the narrator's settings changed, starts
+            // the book again with the new settings rather than leaving it stuck.
+            if ($book['op'] === 'start' || ($book['op'] === 'resume' && $sequence === null)) {
                 if ($sequence === null || $sequence->status() === 'finished') {
                     $sequence = NarratorBookSequence::start((int) $stored->getId(), $text, self::newId(), $narrator, $definition,
                         $settings['book_mode'] ?? NarratorBookSequence::MODE_AUTO,
@@ -1371,21 +1376,29 @@ final class NarratorCheckpoints
                 }
             }
         }
+        // This parent and its ancestors, nearest first. A draft sent to a checkpoint applies on any later checkpoint
+        // that continues from it, such as the welcome line that can land between the load and this sync.
+        $lineage = [];
+        for ($token = $parent, $hops = 0; is_string($token) && $hops < self::DRAFT_LINEAGE_HOPS; ++$hops) {
+            $lineage[] = $token;
+            $token = $dao->checkpointParent($token);
+        }
         $matching = [];
         foreach ($store->rows() as $row) {
             $draft = $store->draft($row['id']);
             if ($draft === null || $draft['applied'] || $draft['revision'] !== $row['revision'] || isset($prepared[$row['id']])) {
                 continue;
             }
-            // A next-load draft goes to whichever parent this sync names; a targeted one only to its own.
+            // A next-load draft goes to whichever parent this sync names; a targeted one to its own checkpoint or a later one.
             $nextLoad = $draft['next_sync'] && $draft['parent_token'] === null;
-            if (!$nextLoad && ($parent === null || $draft['parent_token'] !== $parent)) {
+            if (!$nextLoad && !in_array($draft['parent_token'], $lineage, true)) {
                 continue;
             }
             if ($draft['prepared_token'] !== null) {
                 $preparedOn = $dao->checkpointParent($draft['prepared_token']);
-                if ($draft['prepared_session'] !== $session || ($nextLoad && ($preparedOn === false || $preparedOn !== $parent))) {
-                    if (!$nextLoad) {
+                $moved = $preparedOn === false || $preparedOn !== $parent;
+                if ($draft['prepared_session'] !== $session || $moved) {
+                    if (!$nextLoad && !$moved) {
                         continue;
                     }
                     // Another load, or another parent, had it prepared and never applied it, so it is prepared again on this parent.

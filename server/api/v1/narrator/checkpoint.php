@@ -83,6 +83,10 @@ try {
     $outcome = 'ready';
     $published = $answer;
 } catch (JsonException|InvalidArgumentException|DomainException $exception) {
+    if ($accepted) {
+        // The player was already told the turn was accepted, so its failure is logged instead of answered.
+        Logger::log(Logger::WARN, 'NarratorCheckpointApi', 'narrator_turn_failed (' . $exception::class . ')');
+    }
     if (!$accepted) {
         $status = $exception instanceof DomainException ? 409 : 400;
         sendJsonResponse($status, ['error' => 'Narrator checkpoint unavailable']);
