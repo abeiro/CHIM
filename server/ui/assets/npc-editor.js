@@ -44,7 +44,8 @@
         emote_moods:'Mood and emote cues for this NPC (e.g., calm, angry, playful). Stored with the NPC; this server does not use them in prompts yet.',
     };
     // Donor glyphs before a few General labels; decorative, so the accessible name stays the title alone.
-    const labelIcons = {dynamic_profile:'♻️',individual_memory_enabled:'\u{1F9E0}'};
+    const labelIcons = {dynamic_profile:'♻️',individual_memory_enabled:'\u{1F9E0}',canonical_name:'\u{1FAAA}',base:'\u{1F4DD}',lock_profile:'\u{1F512}',
+        voiceid:'\u{1F50A}',voicefilter:'\u{1F39A}\u{FE0F}',oghma_knowledge_tags:'\u{1F3F7}\u{FE0F}'};
     // Donor placeholders, set only where the field has none of its own.
     const fieldPlaceholders = {background_life_goals:'Goals, plans, or production rules for this NPC\'s Background Life.'};
     // Background Life answers of /bgl/run and /bgl/inception (the Roleplay > Background Life page's wording).
@@ -1653,7 +1654,9 @@
             const uid = 'npc-llms-'+Math.random().toString(36).slice(2,8);
             const cell = document.createElement('div'); cell.className = 'npc-field-cell npc-field-wide npc-llm-cell'; cell.dataset.npcProfileLlms = '';
             const row = document.createElement('div'); row.className = 'npc-llm-row'; row.setAttribute('role','group');
-            const title = document.createElement('span'); title.className = 'npc-llm-title'; title.id = uid+'-title'; title.textContent = 'Profile LLMs';
+            const title = document.createElement('span'); title.className = 'npc-llm-title'; title.id = uid+'-title';
+            const titleIcon = document.createElement('span'); titleIcon.className = 'npc-label-icon'; titleIcon.setAttribute('aria-hidden','true'); titleIcon.textContent = '\u{1F50C}';
+            title.append(titleIcon,'Profile LLMs');
             const list = document.createElement('ul'); list.className = 'npc-llm-list'; list.dataset.npcLlmList = '';
             const items = new Map();
             // One list item per slot; chat mode items are made as reads report their modes.
@@ -1819,90 +1822,20 @@
             }
             promptHead.control.closest('label').after(note);
         }
-        // Inspect tag access from the current draft without submitting the NPC form.
+        // The catalog's automatic tags as read-only chips above Extra Oghma tags.
         const knowledgeTags = controls.get('oghma_knowledge_tags');
         const shell = page.closest('.shell');
-        if (knowledgeTags && shell?.dataset.apiBase && shell?.dataset.uiBase) {
-            if (catalogTags.length) {
-                const automatic = document.createElement('div');
-                automatic.className = 'npc-catalog-tags';
-                automatic.append('Automatic Oghma catalog tags');
-                for (const tag of catalogTags) {
-                    const chip = document.createElement('span');
-                    chip.textContent = tag;
-                    automatic.append(chip);
-                }
-                knowledgeTags.control.closest('label').before(automatic);
+        if (knowledgeTags && catalogTags.length) {
+            const automatic = document.createElement('div');
+            automatic.className = 'npc-catalog-tags';
+            const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = '\u{1F4DA}';
+            automatic.append(glyph,'Automatic Oghma catalog tags');
+            for (const tag of catalogTags) {
+                const chip = document.createElement('span');
+                chip.textContent = tag;
+                automatic.append(chip);
             }
-            const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'secondary'; preview.textContent = 'Preview Oghma knowledge'; preview.dataset.npcKnowledgePreview = '';
-            knowledgeTags.control.closest('label').after(preview);
-            let opened = false;
-            preview.addEventListener('click',() => {
-                if (opened || !page.isConnected) return;
-                opened = true;
-                const tags = [knowledgeTags.control.value,...catalogTags].filter(Boolean).join(', ');
-                const dialog = document.createElement('dialog'); dialog.className = 'npc-knowledge-dialog'; dialog.setAttribute('aria-labelledby','npc-knowledge-title');
-                dialog.innerHTML = '<header class="npc-knowledge-head"><h2 id="npc-knowledge-title">Oghma knowledge preview</h2><button type="button" data-close>Close</button></header><p>Uses the tags currently shown in the editor. This previews tag access; dialogue also depends on settings, context and prompt limits. Closing keeps your edits.</p><details><summary>Tags used</summary><pre data-tags></pre></details><form><label>Search accessible topic or text<input name="q" maxlength="128"></label><label>Category<select name="category"><option value="">All categories</option></select></label><button type="submit">Search</button></form><p role="status"></p><div data-rows></div><nav aria-label="Knowledge preview pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav>';
-                page.append(dialog); dialog.showModal(); dialog.querySelector('[data-close]').focus();
-                dialog.querySelector('[data-tags]').textContent = tags || 'No explicit tags';
-                const search = dialog.querySelector('form'), status = dialog.querySelector('[role=status]');
-                let closed = false, loading = false, controller = null, sequence = 0, offset = 0, total = 0;
-                let filters = {q:'',category:''};
-                const close = () => {
-                    if (closed) return;
-                    closed = true; opened = false; sequence++; controller?.abort(); observer.disconnect();
-                    window.removeEventListener('pagehide',close); dialog.close(); dialog.remove();
-                    if (preview.isConnected) preview.focus();
-                };
-                const observer = new MutationObserver(() => { if (!page.isConnected || !dialog.isConnected) close(); });
-                observer.observe(document.body,{childList:true,subtree:true});
-                window.addEventListener('pagehide',close);
-                dialog.querySelector('[data-close]').addEventListener('click',close);
-                dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
-                const refresh = () => {
-                    for (const control of search.elements) control.disabled = loading;
-                    dialog.querySelector('[data-previous]').disabled = loading || offset === 0;
-                    dialog.querySelector('[data-next]').disabled = loading || offset+25 >= total;
-                };
-                const load = async (next,corrected = false) => {
-                    const token = ++sequence; controller?.abort(); controller = new AbortController(); loading = true; refresh();
-                    dialog.querySelector('[data-rows]').replaceChildren(); dialog.querySelector('[data-page]').textContent = ''; status.textContent = 'Loading accessible knowledge…';
-                    try {
-                        const response = await fetch(shell.dataset.apiBase+'/oghma-access-preview',{method:'POST',cache:'no-store',signal:controller.signal,headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({knowledge_tags:tags,...filters,limit:25,offset:next})});
-                        const result = await response.json();
-                        if (closed || !page.isConnected || !dialog.isConnected || token !== sequence) return;
-                        if (!response.ok) throw new Error(result.error || 'Knowledge preview failed.');
-                        if (result.mode !== 'tag_access_preview' || result.retrieval_applied !== false || result.limit !== 25 || result.offset !== next
-                            || !Number.isSafeInteger(result.total) || result.total < 0 || !Array.isArray(result.items)
-                            || result.items.length !== Math.min(25,Math.max(0,result.total-next)) || !Array.isArray(result.categories)
-                            || result.categories.some(value => typeof value !== 'string') || result.items.some(item => !item || typeof item.topic !== 'string'
-                                || typeof item.content !== 'string' || !['factory','factory+custom','custom'].includes(item.source) || !['basic','advanced'].includes(item.access))) {
-                            throw new Error('The server returned an invalid knowledge preview.');
-                        }
-                        if (next > 0 && next >= result.total && !corrected) return load(Math.max(0,Math.floor((result.total-1)/25)*25),true);
-                        dialog.querySelector('[data-tags]').textContent = result.effective_tags.join(', ') || 'No explicit tags';
-                        offset = next; total = result.total;
-                        const category = search.elements.namedItem('category'); category.replaceChildren();
-                        for (const value of ['',...new Set([...result.categories,...(filters.category ? [filters.category] : [])])]) {
-                            const option = document.createElement('option'); option.value = value; option.textContent = value || 'All categories'; category.append(option);
-                        }
-                        category.value = filters.category;
-                        for (const item of result.items) {
-                            const section = document.createElement('section'), heading = document.createElement('h3'), details = document.createElement('details'), summary = document.createElement('summary'), text = document.createElement('pre');
-                            heading.textContent = item.topic+' · '+item.access+' · '+item.source; summary.textContent = 'Read accessible text'; text.textContent = item.content; details.append(summary,text); section.append(heading,details);
-                            const link = document.createElement('a'); link.textContent = 'Open topic in a new tab'; link.target = '_blank'; link.rel = 'noopener';
-                            link.href = shell.dataset.uiBase+'/configuration?'+new URLSearchParams({tab:'oghma',view:item.source === 'custom' ? 'custom' : 'catalog',topic:item.topic}); section.append(link); dialog.querySelector('[data-rows]').append(section);
-                        }
-                        status.textContent = total ? `${total} accessible topics. Your NPC edits are kept.` : 'No accessible topics match. Your NPC edits are kept.';
-                        dialog.querySelector('[data-page]').textContent = total ? `${offset+1}–${Math.min(offset+25,total)} of ${total}` : '0 topics';
-                    } catch (error) { if (!closed && page.isConnected && token === sequence) { total = 0; status.textContent = error.message+' Your NPC edits are kept. Search again to retry.'; } }
-                    finally { if (!closed && page.isConnected && token === sequence) { loading = false; refresh(); } }
-                };
-                search.addEventListener('submit',event => { event.preventDefault(); if (!loading) { filters = {q:search.elements.namedItem('q').value,category:search.elements.namedItem('category').value}; load(0); } });
-                dialog.querySelector('[data-previous]').addEventListener('click',() => { if (!loading && offset) load(Math.max(0,offset-25)); });
-                dialog.querySelector('[data-next]').addEventListener('click',() => { if (!loading && offset+25 < total) load(offset+25); });
-                load(0);
-            });
+            knowledgeTags.control.closest('label').before(automatic);
         }
         // The record's Extended data as loaded; Recent Middle Term Memory (Relationships) reads it below.
         const stored = typeof item?.extended_data === 'string' ? (() => { try { return JSON.parse(item.extended_data); } catch { return null; } })() : item?.extended_data;
@@ -6346,7 +6279,11 @@
             if (!choice || !idLabel || details.dataset.npcArranged) return;
             details.dataset.npcArranged = '1';
             details.classList.add('npc-profile-picker');
-            if (choice.firstChild?.nodeType === 3) choice.firstChild.textContent = 'Profile';
+            if (choice.firstChild?.nodeType === 3) {
+                choice.firstChild.textContent = 'Profile';
+                const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = '\u{1F464}';
+                choice.prepend(glyph);
+            }
             choice.classList.add('npc-profile-choice');
             const more = document.createElement('details'); more.className = 'npc-more'; more.dataset.npcProfileMore = '';
             const moreSummary = document.createElement('summary'); moreSummary.textContent = 'More profile options';
@@ -6574,6 +6511,8 @@
                 heading.after(...[tipButton(heading.textContent.trim(),about,...notes)].filter(Boolean));
                 return section;
             };
+            // A row's name as read aloud: its text without the decorative glyph.
+            const nameOf = node => [...node.childNodes].filter(child => !child.classList?.contains('npc-label-icon')).map(child => child.textContent).join('').trim();
             // A field label as one row: its name (with an ⓘ for the note) beside the control. The ⓘ sits inside the label,
             // so the control is named by the label's text alone.
             const row = (label,note = null) => {
@@ -6589,14 +6528,14 @@
                 const control = label.control;
                 if (note && control && !control.hasAttribute('aria-labelledby')) {
                     control.setAttribute('aria-labelledby',text.id);
-                    name.append(tipButton(text.textContent.trim(),note));
+                    name.append(tipButton(nameOf(text),note));
                 }
             };
             // A titled row that is not a label (Inherit | On | Off choices, diary consents): an ⓘ after its title.
             const titled = (title,...notes) => {
                 if (!title || title.parentElement?.classList.contains('npc-row-name')) return;
                 const name = make('span',{class:'npc-row-name'});
-                title.before(name); name.append(title,...[tipButton(title.textContent.trim(),...notes)].filter(Boolean));
+                title.before(name); name.append(title,...[tipButton(nameOf(title),...notes)].filter(Boolean));
             };
             const fieldNote = key => document.getElementById('npc-field-note-'+key);
             // Two columns of cards, then (only when it holds something) the Advanced block.
@@ -6638,7 +6577,7 @@
                 const other = otherCard();
                 // Gender, Race and Ref ID as chips in one row; the note says where they come from.
                 const actorChips = make('div',{class:'npc-actor-chips'});
-                const actorRow = make('div',{class:'npc-field-cell npc-actor-row'},make('div',{class:'npc-row npc-actor-line'},make('span',{class:'npc-row-name'},make('span',{class:'npc-row-text',text:'In-game actor'})),actorChips));
+                const actorRow = make('div',{class:'npc-field-cell npc-actor-row'},make('div',{class:'npc-row npc-actor-line'},make('span',{class:'npc-row-name'},make('span',{class:'npc-row-text'},make('span',{class:'npc-label-icon','aria-hidden':'true',text:'\u{1F9CD}'}),'In-game actor')),actorChips));
                 const actorStatus = panel.querySelector('[data-npc-actor-status]');
                 if (actorStatus) actorRow.querySelector('.npc-row-name').append(tipButton('In-game actor',actorStatus));
                 // The three diary consents of the loaded game, under their own pill.
@@ -6691,13 +6630,6 @@
                 };
                 titledRows();
                 for (const body of [memory.body,diary.body]) new MutationObserver(titledRows).observe(body,{childList:true});
-                // Oghma map link beside Preview Oghma knowledge.
-                const knowledgePreview = panel.querySelector('[data-npc-knowledge-preview]');
-                if (knowledgePreview && buttons.has('oghma-map') && extras.has('oghma-map')) {
-                    const open = make('button',{type:'button',class:'npc-link-button','data-npc-open-oghma-map':'',text:'Open Oghma map'});
-                    open.addEventListener('click',() => activate('oghma-map',true));
-                    knowledgePreview.after(open);
-                }
                 // Dynamic Profile: Inherit | Yes | No as one segmented choice over the select Save sends.
                 const dynamic = controls.get('dynamic_profile')?.control;
                 if (dynamic?.tagName === 'SELECT' && mode !== 'view') {
