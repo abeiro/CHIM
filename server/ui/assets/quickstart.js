@@ -8,10 +8,8 @@
     let selected = buttons[0], source = null, busy = false, selection = 0, microphone, stopTimer;
     const provider = () => selected.dataset.provider;
     const name = () => selected.querySelector('strong').textContent;
-    const micState = find('[data-mic-state]');
     const stopMic = () => {
         if (microphone) {
-            micState.textContent = 'Mic untested';
             find('[data-mic-result]').textContent = '';
         }
         clearTimeout(stopTimer);
@@ -190,8 +188,6 @@
             }
             stopMic();
             microphone = stream;
-            micState.classList.remove('qs-online');
-            micState.textContent = 'Checking mic…';
             result.textContent = 'Speak now. Checking input for 3 seconds…';
             const context = new AudioContext(), analyser = context.createAnalyser();
             context.createMediaStreamSource(stream).connect(analyser);
@@ -204,14 +200,10 @@
             }, 60);
             stopTimer = setTimeout(() => {
                 stopMic();
-                micState.textContent = heard ? 'Mic signal detected' : 'No mic signal';
-                micState.classList.toggle('qs-online', heard);
                 result.textContent = heard ? 'Microphone signal detected. No audio was sent.' : 'No microphone signal detected.';
             }, 3000);
         } catch {
             stopMic();
-            micState.textContent = 'Check microphone';
-            micState.classList.remove('qs-online');
             result.textContent = 'Check microphone permission and your input device.';
         }
     };
