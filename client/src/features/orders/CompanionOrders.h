@@ -305,6 +305,10 @@ namespace chim {
         // the load scrubs plan-owned orders, since a save does not keep them.
         void endPlanOrder(const RE::ObjectRefHandle& argActor, RE::FormID argFormId);
 
+        // Game thread, from a travel_to, return_back_home or go_through the NPC agreed to: ends every order CHIM holds on
+        // argActor at once, without a notice, so the new movement replaces it. Nothing while a load runs.
+        void endForTravel(RE::Actor& argActor);
+
         // Game thread: true when argActor holds, or is changing to, a CHIM order an NPC plan did not give. With
         // argFollowAllowed an applied Follow order toward the player does not count (a plan walk to the player uses it).
         bool holdsOtherOrder(RE::Actor& argActor, bool argFollowAllowed) const;

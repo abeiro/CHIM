@@ -1286,6 +1286,8 @@ final class BglDriveTest extends TestCase
         return match ($method) {
             BglDrive::DRIVE_METHOD => $this->driveAnswer($params),
             BglDrive::RELEASE_METHOD => ['released' => true],
+            BglDrive::DIALOGUE_DRIVE_METHOD => $this->driveAnswer($params) + ['dialogue_request_id' => $params['request_id']],
+            BglDrive::DIALOGUE_RELEASE_METHOD => ['released' => true, 'dialogue_request_id' => $params['request_id']],
             BglDrive::ARRIVE_METHOD => $this->arriveError !== null
                 ? throw new GameCallFailedException($this->arriveError, 'refused') : ['moved' => true, 'target_rid' => 'FF000801'],
             BglDrive::LIST_METHOD => $this->listAnswer($params),
@@ -1478,6 +1480,55 @@ final class BglDriveTest extends TestCase
         $this->setNpc($lydia, ['bgl.control' => 'drive', 'bgl.enabled' => false]);
         \Chim\Core\DbManager\Database::getEntityManager()->clear();
         self::assertFalse($isAvailable(self::RIVERWOOD));
+    }
+
+    /**
+     * A travel agreed in conversation (travel_to) is offered to and runs for an NPC Background Life does not manage, which is let go there.
+     */
+    public function testDialogueTravelNeedsNoBackgroundLife(): void
+    {
+        $idle = $this->npcs['Idle'];
+        $session = '11111111-1111-4111-8111-111111111111';
+        $request = '8e2c18a7-9850-4cb4-8f11-ba7c94069eaf';
+        $chain = 'aa0c8d0d-c263-4f4b-b3c7-d219923ce735';
+        $this->setSession($session);
+        $this->recordGameTime(2 * self::HOUR);
+        $drive = $this->drive();
+        $places = [['location_id' => self::RIVERWOOD, 'name' => 'Riverwood']];
+        $propose = static fn (?array $dialogue): array => $drive->propose(self::PLAYTHROUGH, $idle, 2 * self::HOUR,
+            ['name' => 'travel', 'place' => 'Riverwood', 'reason' => 'dialogue'], self::DRAGONSREACH, $places, $dialogue);
+
+        self::assertTrue(\Chim\Managers\ActionsManager\TravelToAction::available($idle, self::PLAYTHROUGH));
+        self::assertSame('not_driven', $propose(null)['rejection_reason'], 'Background Life itself still may not move it');
+        $row = $propose(['session_id' => $session, 'actor_rid' => self::IDLE, 'request_id' => $request, 'chain_id' => $chain, 'closing_message_id' => 9910]);
+        self::assertSame(BglHistory::PROPOSED, $row['status']);
+
+        // The worker sends it once the closing line was played, although the NPC is not on the roster.
+        ContextEvent::record(
+            self::PLAYTHROUGH, 'dialogue', 2 * self::HOUR, 0, 'spoken', [], null, [], ['text' => 'Follow me.'],
+            ['message_id' => 9910, 'reason' => 'played', 'speech_confirmation' => 'confirmed', 'playback_session_id' => $session],
+            $request, $chain, new DateTimeImmutable()
+        );
+        $manager = BglManager::createDefault();
+        self::assertNotContains($idle, array_column($manager->roster(), 'character_id'));
+        self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, $manager->roster(), 2 * self::HOUR)['sent']);
+        $sent = array_values(array_filter($this->calls, static fn (array $call): bool => $call[0] === BglDrive::DIALOGUE_DRIVE_METHOD));
+        self::assertSame([1, 'travel', self::IDLE], [count($sent), $sent[0][1]['mode'], $sent[0][1]['actor']['rid']]);
+
+        // It keeps going on the next pass, and its position is asked for without the roster.
+        $this->slots = ['available' => true, 'slots' => [['slot' => 1, 'actor_rid' => self::IDLE, 'mode' => 'travel', 'target_rid' => 'FF000801',
+            'dialogue_request_id' => $request]]];
+        $drive->supervise(self::PLAYTHROUGH, $manager->roster(), 2 * self::HOUR);
+        self::assertSame([BglDrive::TRAVEL, BglHistory::EXECUTED],
+            [$drive->state(self::PLAYTHROUGH, $idle)['action'], $drive->state(self::PLAYTHROUGH, $idle)['status']]);
+        self::assertSame([$idle], array_column($manager->dueScheduledPositions(self::PLAYTHROUGH), 'character_id'));
+
+        $this->addPosition($idle, 3 * self::HOUR, self::RIVERWOOD);
+        self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, $manager->roster(), 3 * self::HOUR)['arrived']);
+        $state = $drive->state(self::PLAYTHROUGH, $idle);
+        self::assertSame([BglDrive::RELEASE, 'arrived'], [$state['action'], $state['reason']]);
+        self::assertSame('Idle arrived at Riverwood.', BglDrive::describe($state, 'Idle'));
+        self::assertSame([], $manager->dueScheduledPositions(self::PLAYTHROUGH));
     }
 
     public function testDialogueReturnHomeCooldownFollowsTheHomeTrip(): void

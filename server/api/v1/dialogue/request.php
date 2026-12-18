@@ -134,6 +134,7 @@ use Chim\Managers\ActionsManager\AcceptGiftAction;
 use Chim\Managers\ActionsManager\TrainingAction;
 use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
+use Chim\Managers\ActionsManager\GoThroughAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
 use Chim\Managers\ActionsManager\VampireFeedAction;
@@ -517,6 +518,7 @@ try {
         TravelToAction::ACTION => [TravelToAction::class, $travelToBinding ?? null, $travelToSnapshot ?? [], [TravelToAction::DESTINATIONS]],
         MoveToAction::ACTION => [MoveToAction::class, $moveToBinding ?? null, $moveToTargetSnapshot ?? [], [MoveToAction::TARGETS]],
         PickUpItemAction::ACTION => [PickUpItemAction::class, $pickUpItemBinding ?? null, $pickUpItemSnapshot ?? [], [PickUpItemAction::TARGETS]],
+        GoThroughAction::ACTION => [GoThroughAction::class, $goThroughBinding ?? null, $goThroughSnapshot ?? [], [GoThroughAction::TARGETS]],
         SetPaceAction::ACTION => [SetPaceAction::class, $setPaceBinding ?? null, $setPaceSnapshot ?? [], [SetPaceAction::OPTIONS]],
     ] as $movementName => [$movementClass, $movementBinding, $movementCandidates, $movementFields]) {
         unset($input[$movementClass::CAPABILITY]);
@@ -895,7 +897,7 @@ try {
             $npcTaskOrigin = null;
         }
         foreach ([TravelToAction::class => TravelToAction::DESTINATIONS, MoveToAction::class => MoveToAction::TARGETS,
-            PickUpItemAction::class => PickUpItemAction::TARGETS,
+            PickUpItemAction::class => PickUpItemAction::TARGETS, GoThroughAction::class => GoThroughAction::TARGETS,
             SetPaceAction::class => SetPaceAction::OPTIONS] as $movementClass => $movementField) {
             unset($input[$movementClass::CAPABILITY], $input[$movementField]);
             if (isset($movementOffers[$movementClass::ACTION])
@@ -7125,11 +7127,12 @@ function processDialogue(
                     $resolvable,
                     is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
                     is_string($modelData['message'] ?? null) ? $modelData['message'] : '',
-                    $pollOrder
+                    $pollOrder,
+                    GoThroughAction::agreedOrders($movementChoices[GoThroughAction::ACTION] ?? [])
                 ));
                 $pendingOrder->start();
                 if ($pendingOrder->isTerminated()) {
-                    $modelData['action'] = $pendingOrder->getReturn();
+                    $modelData = GoThroughAction::agreedReply($pendingOrder->getReturn(), $movementChoices[GoThroughAction::ACTION] ?? []) + $modelData;
                     $pendingOrder = null;
                 }
             }
@@ -7768,8 +7771,8 @@ function processDialogue(
             $order = $pendingOrder->getReturn();
             if ($resolveOrders && $order !== '' && $dialogueAction === null
                 && QueuedMessage::findById($actionMessageId)?->getStatus() === MessageStatus::Pending) {
-                $orderReply = ['action' => $order] + $replyData;
-                $dialogueAction = dialogueActionFields(
+                $orderReply = GoThroughAction::agreedReply($order, $movementChoices[GoThroughAction::ACTION] ?? []) + $replyData;
+                $dialogueAction = movementDialogueAction($orderReply, $orderReply, $movementChoices) ?? dialogueActionFields(
                     $input, $npcId, $orderReply, $companionOrderOrigin, null, null, $offersSeats, sleepOrders: $sleepBound
                 );
                 if ($dialogueAction !== null) {
@@ -12115,6 +12118,8 @@ function movementChoices(array $offers, array $input, string $listenerRid, strin
             $choices[$name] = $offer['candidates'];
         } elseif ($name === PickUpItemAction::ACTION && PickUpItemAction::labels($offer['candidates']) !== []) {
             $choices[$name] = $offer['candidates'];
+        } elseif ($name === GoThroughAction::ACTION && GoThroughAction::labels($offer['candidates']) !== []) {
+            $choices[$name] = $offer['candidates'];
         } elseif ($name === SetPaceAction::ACTION && $offer['candidates'] !== []) {
             $choices[$name] = $offer['candidates'];
         }
@@ -12124,7 +12129,7 @@ function movementChoices(array $offers, array $input, string $listenerRid, strin
 }
 
 /**
- * Adds the travel_to, move_to and set_pace rows with their frozen labels, after the rows the line already offers.
+ * Adds the travel_to, go_through, move_to, pick_up_item and set_pace rows with their frozen labels, after the rows the line already offers.
  *
  * @param list<array<string, mixed>> $rows
  * @param array<string, list<mixed>> $choices What movementChoices() returned.
@@ -12132,7 +12137,7 @@ function movementChoices(array $offers, array $input, string $listenerRid, strin
  */
 function withMovementRows(array $rows, array $choices): array
 {
-    foreach ([TravelToAction::class, MoveToAction::class, PickUpItemAction::class, SetPaceAction::class] as $class) {
+    foreach ([TravelToAction::class, GoThroughAction::class, MoveToAction::class, PickUpItemAction::class, SetPaceAction::class] as $class) {
         if (!isset($choices[$class::ACTION])) {
             continue;
         }
@@ -12168,6 +12173,11 @@ function movementDialogueAction(array $replyData, array $modelData, array $choic
         $selected = PickUpItemAction::selection($replyData, $choices[$action]);
 
         return $selected === null ? null : ['action' => $action, 'fields' => PickUpItemAction::result($selected)];
+    }
+    if ($action === GoThroughAction::ACTION && isset($choices[$action])) {
+        $selected = GoThroughAction::selection($replyData, $choices[$action]);
+
+        return $selected === null ? null : ['action' => $action, 'fields' => GoThroughAction::result($selected)];
     }
     if ($action === SetPaceAction::ACTION && isset($choices[$action])) {
         $selected = SetPaceAction::selection($replyData, $choices[$action]);

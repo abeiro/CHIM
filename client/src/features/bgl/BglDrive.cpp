@@ -10,7 +10,9 @@
 #include "core/Uuid.h"
 #include "features/bgl/BglAssignmentScope.h"
 #include "features/npcs/NpcControl.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/PlayerFollowers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -396,6 +398,8 @@ namespace chim {
         for (auto& slot : slots) {
             slot.startRequested = false;
             slot.dialogueRequestId.clear();
+            slot.local = false;
+            slot.followerHeld = false;
             slot.assignment.reset();
             if (slot.usable()) {
                 ensureRunning(slot);
@@ -510,10 +514,108 @@ namespace chim {
         helpers.clear(argSlot.quest, argSlot.targetAlias);
         const auto reference = actorHandle.get();
         auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
+        endLocal(argSlot, actor);
         if (actor) {
             reevaluate(*actor);
         }
         spdlog::info("bgl_drive_released slot={} actor={:08X} reason={}", argSlot.number, actor ? actor->GetFormID() : 0, argReason);
+    }
+
+    void BglDrive::endLocal(Slot& argSlot, RE::Actor* argActor) {
+        // A value someone changed meanwhile is left as it is.
+        auto* values = argSlot.followerHeld && argActor ? argActor->AsActorValueOwner() : nullptr;
+        if (values && values->GetActorValue(RE::ActorValue::kWaitingForPlayer) == 1.0f) {
+            values->SetActorValue(RE::ActorValue::kWaitingForPlayer, 0.0f);
+        }
+        argSlot.followerHeld = false;
+        argSlot.local = false;
+    }
+
+    void BglDrive::endOtherOrders(RE::Actor& argActor) {
+        CompanionOrders::get().endForTravel(argActor);
+        ScheduleTask::get().releaseFor(argActor, "dialogue_travel");
+    }
+
+    bool BglDrive::fill(Slot& argSlot, RE::Actor& argActor, RE::TESObjectREFR& argTarget, bool argKept) {
+        if (!argKept) {
+            helpers.fill(argSlot.quest, ACTOR_ALIAS, &argActor);
+            if (binding(argSlot, ACTOR_ALIAS) != referenceHandle(argActor)) {
+                clear(argSlot, "actor_fill_failed");
+                return false;
+            }
+        }
+        const RE::ObjectRefHandle targetHandle(&argTarget);
+        if (binding(argSlot, TARGET_ALIAS) != targetHandle) {
+            // The mode is off while the target changes, so the old target's package does not run on.
+            argSlot.mode->value = static_cast<float>(Mode::NONE);
+            helpers.fill(argSlot.quest, TARGET_ALIAS, &argTarget);
+            if (binding(argSlot, TARGET_ALIAS) != targetHandle) {
+                clear(argSlot, "target_fill_failed");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    const char* BglDrive::startLocal(RE::Actor& argActor, RE::TESObjectREFR& argTarget) {
+        if (!available || NpcControl::get().isReleased(argActor.GetFormID())) {
+            return "helper_unavailable";
+        }
+        auto* slot = slotOf(argActor);
+        const bool kept = slot != nullptr;
+        bool starting = false;
+        slot = slot ? slot : freeSlot(starting);
+        if (!slot) {
+            return "no_free_slot";
+        }
+        endOtherOrders(argActor);
+        if (!fill(*slot, argActor, argTarget, kept)) {
+            return "helper_unavailable";
+        }
+        slot->dialogueRequestId.clear();
+        slot->assignment.reset();
+        automaticSlots &= ~(1u << slot->number);
+        slot->local = true;
+        auto* values = argActor.AsActorValueOwner();
+        if (!slot->followerHeld && values && PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE &&
+            values->GetActorValue(RE::ActorValue::kWaitingForPlayer) == 0.0f) {
+            values->SetActorValue(RE::ActorValue::kWaitingForPlayer, 1.0f);
+            slot->followerHeld = true;
+        }
+        slot->mode->value = static_cast<float>(Mode::TRAVEL);
+        const bool moved = QuestAliasHelpers::putFirst(argActor, slot->quest);
+        reevaluate(argActor);
+        spdlog::info("bgl_drive_local slot={} actor={:08X} target={:08X} kept_slot={} put_first={} follower_held={}", slot->number,
+            argActor.GetFormID(), argTarget.GetFormID(), kept, moved, slot->followerHeld);
+        return nullptr;
+    }
+
+    void BglDrive::settleLocal(RE::Actor& argActor) {
+        auto* slot = available ? slotOf(argActor) : nullptr;
+        if (slot && slot->local) {
+            slot->mode->value = static_cast<float>(Mode::STAY);
+            reevaluate(argActor);
+        }
+    }
+
+    bool BglDrive::keepLocal(RE::Actor& argActor) {
+        auto* slot = available ? slotOf(argActor) : nullptr;
+        if (!slot || !slot->local) {
+            return false;
+        }
+        // An order alias still being cleaned up stays first; its packages are already off.
+        if (!holdsOrderAlias(argActor, *this) && QuestAliasHelpers::putFirst(argActor, slot->quest)) {
+            spdlog::info("bgl_drive_put_first slot={} actor={:08X}", slot->number, argActor.GetFormID());
+            reevaluate(argActor);
+        }
+        return true;
+    }
+
+    void BglDrive::releaseLocal(RE::Actor& argActor, const char* argReason) {
+        auto* slot = available ? slotOf(argActor) : nullptr;
+        if (slot && slot->local) {
+            clear(*slot, argReason);
+        }
     }
 
     std::optional<LoadSession> BglDrive::requireLoad(const nlohmann::json& argParams, RpcOutcome& argFailure) {
@@ -597,16 +699,19 @@ namespace chim {
         if (actor->IsCommandedActor()) {
             return RpcOutcome::failure("commanded", "The actor is a summon or a commanded actor.");
         }
-        if (actor->IsPlayerTeammate()) {
+        // What the NPC agreed to in conversation replaces its follow, its companion order and its schedule task.
+        const bool dialogue = !argDialogueRequestId.empty();
+        if (!dialogue && actor->IsPlayerTeammate()) {
             return RpcOutcome::failure("player_teammate", "The actor is following the player.");
         }
-        if (ScheduleTask::get().controls(actor->GetFormID())) {
+        if (!dialogue && ScheduleTask::get().controls(actor->GetFormID())) {
             return RpcOutcome::failure("package_conflict", "This NPC is following a scheduled assignment.");
         }
         if (automatic && (actor->IsInCombat() || actor->GetCurrentScene() || hasPackageConflict(*actor, self))) {
             return RpcOutcome::failure("package_conflict", "Automatic movement yielded to another package or scene.");
         }
-        if (holdsOrderAlias(*actor, self)) {
+        auto* slot = self.slotOf(*actor);
+        if (!dialogue && (holdsOrderAlias(*actor, self) || (slot && slot->local))) {
             return RpcOutcome::failure("has_order", "The actor holds a companion order.");
         }
         if (std::find(self.playerReleased.begin(), self.playerReleased.end(), actor->GetFormID()) != self.playerReleased.end()) {
@@ -622,7 +727,6 @@ namespace chim {
                                                                                 : "target needs a location {plugin, baseid} or a reference.");
         }
 
-        auto* slot = self.slotOf(*actor);
         const bool kept = slot != nullptr;
         if (!slot) {
             bool starting = false;
@@ -636,22 +740,12 @@ namespace chim {
         if (argAssignment != nullptr && !slot->dialogueRequestId.empty()) {
             return RpcOutcome::failure("dialogue_owned", "A dialogue return still owns this actor's slot.");
         }
-        if (!kept) {
-            self.helpers.fill(slot->quest, ACTOR_ALIAS, actor);
-            if (binding(*slot, ACTOR_ALIAS) != referenceHandle(*actor)) {
-                self.clear(*slot, "actor_fill_failed");
-                return RpcOutcome::failure("fill_failed", "The actor alias could not be filled.");
-            }
+        if (dialogue) {
+            endLocal(*slot, actor);
+            endOtherOrders(*actor);
         }
-        const RE::ObjectRefHandle targetHandle(target);
-        if (binding(*slot, TARGET_ALIAS) != targetHandle) {
-            // The mode is off while the target changes, so the old target's package does not run on.
-            slot->mode->value = static_cast<float>(Mode::NONE);
-            self.helpers.fill(slot->quest, TARGET_ALIAS, target);
-            if (binding(*slot, TARGET_ALIAS) != targetHandle) {
-                self.clear(*slot, "target_fill_failed");
-                return RpcOutcome::failure("fill_failed", "The target alias could not be filled.");
-            }
+        if (!self.fill(*slot, *actor, *target, kept)) {
+            return RpcOutcome::failure("fill_failed", "The actor or target alias could not be filled.");
         }
         slot->mode->value = static_cast<float>(mode);
         slot->dialogueRequestId = std::move(argDialogueRequestId);
@@ -704,7 +798,10 @@ namespace chim {
         if (cleared) {
             spdlog::info("bgl_drive_player_release_cleared actor={:08X}", formId);
         }
-        auto outcome = RpcOutcome::success({{"released", self.releaseFor(**found, "server")}, {"player_release_cleared", cleared}});
+        // A local slot is the plugin's own; the server never drove it.
+        const auto* slot = self.slotOf(**found);
+        const bool released = !(slot && slot->local) && self.releaseFor(**found, "server");
+        auto outcome = RpcOutcome::success({{"released", released}, {"player_release_cleared", cleared}});
         outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
         return outcome;
     }
@@ -811,7 +908,7 @@ namespace chim {
         auto& self = get();
         nlohmann::json used = nlohmann::json::array();
         for (auto& slot : self.slots) {
-            if (!slot.usable()) {
+            if (!slot.usable() || slot.local) {
                 continue;
             }
             const auto actor = binding(slot, ACTOR_ALIAS).get();
@@ -823,11 +920,12 @@ namespace chim {
             const auto modeName = nameOf(static_cast<Mode>(static_cast<int>(slot.mode->value)));
             const auto actorRid = actor ? ReferenceResolver::toRid(actor->GetFormID()) : std::string();
             const auto targetRid = target ? ReferenceResolver::toRid(target->GetFormID()) : std::string();
-            // A dead, disabled, deleted, commanded, teammate or ordered actor must not have its Background Life
-            // alias moved forward: that would undo the alias that preempted it. A stored actor, mode or target
+            // A dead, disabled, deleted, commanded or ordered actor, or a teammate outside a dialogue travel, must not have its
+            // Background Life alias moved forward: that would undo the alias that preempted it. A stored actor, mode or target
             // that no longer matches is cleared before that reorder, which still runs when the actor is not blocked.
             const bool actorBlocked = actor != nullptr && (driven == nullptr || actor->IsDeleted() || actor->IsDisabled() || driven->IsDead() ||
-                driven->IsCommandedActor() || driven->IsPlayerTeammate() || holdsOrderAlias(*driven, self));
+                driven->IsCommandedActor() || (driven->IsPlayerTeammate() && slot.dialogueRequestId.empty()) ||
+                holdsOrderAlias(*driven, self));
             const bool assignmentStale = slot.assignment.has_value() &&
                 (slot.assignment->actorRid != actorRid || slot.assignment->mode != modeName || slot.assignment->targetRid != targetRid);
             if (slot.assignment && (actorBlocked || assignmentStale)) {

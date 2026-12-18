@@ -175,7 +175,8 @@ The same direct line carries `"move_to": 1` with `move_to_targets`, `"set_pace":
 only while its own health capability (`move_to`, `set_pace`, `travel_to`) is the JSON boolean
 `true` on the live generation. Each pair is removed before the POST if the generation changed
 (`move_to_dropped`, `set_pace_dropped`, `travel_to_dropped`, reason `server_capability_changed`).
-See Move to, Set pace and Travel to below.
+`"go_through": 1` with `go_through_targets` follows the same rule (`go_through_dropped`).
+See Move to, Set pace, Travel to and Go through below.
 
 ## dialogue.action
 
@@ -1211,6 +1212,40 @@ VR is covered: the nearby-item scan leaves out what is in either hand (see vr.md
 `PathToReference` stands a seated NPC up before it walks. The helper needs the compiled
 `CHIM_Helpers` and `CHIM_Functions` scripts.
 
+## Go through
+
+Once health reports `go_through`, a direct line to a managed NPC within 2048 units of the player lists
+the load doors within 4096 units of that NPC and sends `"go_through": 1` with
+`"go_through_targets": [{"rid": "000165AB", "name": "Breezehome (Wooden Door)", "distance": 812.4}, ...]`,
+nearest first, at most 12. A load door is any reference that leads to another cell: a house door, a
+trapdoor, a cave mouth, a city gate, or the exit of the interior the NPC is in. The NPC need not see
+or face it. The name says where it leads, then what it is; a way out of an interior starts with
+`Outside`. A locked one is left out unless the NPC or a faction of its owns it. A cave entrance that a
+mod builds as an activator with a script, with no linked door, is not found. Each scan logs
+`go_through_scan` with `doors`, `listed` and `locked`. The server offers the names as a closed choice
+and may answer:
+
+```json
+"result": {"kind": "npc_action", "action": "go_through", "owner_rid": "0001A694",
+           "character_id": 42, "go_through": {"entrance_rid": "000165AB"}}
+```
+
+The same binding rules as Pick up item apply. `GoThrough` then ends whatever CHIM order or schedule
+task the NPC held and takes a Background Life slot of its own (`BglDrive::startLocal`): the Travel
+package walks the NPC to the door on the other side, so it stands up, opens the entrance and crosses as
+the game does, also when it unloads on the way. The NPC does not need Background Life. The slot is local
+to the plugin: `bgl.drive.list` leaves it out, and an ordinary `bgl.drive` for that NPC is refused with
+`has_order` meanwhile. A later line does not stop the walk.
+
+On the other side the receipt is `applied` / `went_through` and the NPC stays around the door. A player
+follower stays until another order (Follow brings it back); its `WaitingForPlayer` is set meanwhile so it
+is not pulled along when the player leaves. Any other NPC is let go after 4 game hours. Other reasons:
+`out_of_reach` (not across after 90 seconds), `entrance_unavailable`, `no_free_slot`, `interrupted`
+(death, bleedout, combat before crossing), `replaced` (another order took the NPC), `actors_unavailable`,
+`helper_unavailable`, `binding_mismatch`, `superseded`. The walk and the stay are not saved: after a load
+the server frees the slot, and a follower stays waiting until told to follow. The log lines are
+`go_through_started`, `bgl_drive_local` and `go_through_result`. Not verified in game.
+
 ## Use Soul Gaze
 
 `use_soulgaze` must be the JSON boolean `true`. `1` and `"true"` are `binding_mismatch`. The action
@@ -1424,13 +1459,16 @@ every new line and on Reply cancelled or push-to-talk. Not verified in game.
 
 Sent while health has `server.capabilities.travel_to: true`. `TravelDestinations` lists at most 25
 locations whose world map marker the player has discovered (it can be fast travelled to) and whose
-marker is in the worldspace the listener stands in, nearest first, leaving out one within 4096
-units. An interior listener lists none. `rid` is the location's runtime FormID.
+marker is on the same map as the listener, nearest first, leaving out one within 4096 units. A walled
+city counts as its parent worldspace. Indoors the distances count from where the listener comes out,
+through the fewest doors, or from its location's marker when no way out is found
+(`travel_to_declined reason=no_way_out` when neither is known). `rid` is the location's runtime FormID.
 
 No `dialogue.action` follows. The server keeps the places its location catalog knows, lets the model
 choose one of them, and drives the NPC there through Background Life with
-`bgl.drive.for_dialogue`, as Return home does (see bgl-drive.md). The usual drive refusals apply,
-`player_teammate` among them: a follower follows the player, not Background Life. The server claims
+`bgl.drive.for_dialogue`, as Return home does (see bgl-drive.md). The NPC needs no Background Life
+setting. The trip replaces what the NPC was doing: a companion order (sit, wait, sleep, follow), a
+schedule task, or following the player, which a follower resumes after arriving. The server claims
 the drive only after the reply's closing line has played, so a cancelled reply never starts it.
 The outcome is the drive's history row on the server, not an action receipt. Not verified in game.
 

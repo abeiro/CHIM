@@ -121,6 +121,8 @@ namespace chim {
             bool        narratorActions = false;
             // server.capabilities.pick_up_item: a direct line may carry pick_up_item and pick_up_item_targets.
             bool        pickUpItem = false;
+            // server.capabilities.go_through: a direct line may carry go_through and go_through_targets.
+            bool        goThrough = false;
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
             // line the server writes from the typed instruction.
             bool        autoChat = false;
@@ -338,6 +340,10 @@ namespace chim {
         // Any thread: the current generation while this connection reports pick_up_item as JSON true, else nothing.
         // A direct line asks before it lists nearby loose objects and again right before the request is written.
         std::optional<std::uint64_t> pickUpItemGeneration() const;
+
+        // Any thread: the current generation while this connection reports go_through as JSON true, else nothing.
+        // A direct line asks before it lists nearby entrances and again right before the request is written.
+        std::optional<std::uint64_t> goThroughGeneration() const;
 
         // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
         // An older server refuses the field with 400.

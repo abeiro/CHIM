@@ -339,10 +339,11 @@ final class BglManager
     }
 
     /**
-     * Returns the NPCs off the roster whose schedule the game runs now and whose position is due, oldest first.
+     * Returns the NPCs off the roster whose schedule the game runs now, or that are on a travel they agreed to in
+     * conversation (BglDrive::isRequested()), and whose position is due, oldest first.
      *
      * An NPC counts while it has a live schedule execution row in the current
-     * load. It is due with no sample, with one older than the trip's start,
+     * load, or while its drive state is such a travel. It is due with no sample, with one older than the trip's start,
      * or with one older than a quarter game hour while travelling and one game
      * hour while staying. Ages are measured like duePositions, so a paused game costs nothing.
      *
@@ -355,7 +356,12 @@ final class BglManager
             return [];
         }
         $rosterIds = array_column(BglPosition::findRoster(), 'character_id');
-        $running = array_values(array_filter(BglPosition::findScheduledActors($playthroughId), static fn (array $row): bool => !in_array($row['character_id'], $rosterIds, true)));
+        $running = array_values(array_filter(
+            [...BglPosition::findScheduledActors($playthroughId), ...$this->requestedTravellers($playthroughId)],
+            static fn (array $row): bool => !in_array($row['character_id'], $rosterIds, true)
+        ));
+        // An NPC on both lists is asked for once.
+        $running = array_values(array_column($running, null, 'character_id'));
         $latest = BglPosition::findLatest($playthroughId, array_column($running, 'character_id'));
 
         $due = [];
@@ -373,6 +379,30 @@ final class BglManager
             unset($npc['last']);
             return $npc;
         }, $due);
+    }
+
+    /**
+     * Returns the NPCs on a travel they agreed to in conversation, in the shape of BglPosition::findScheduledActors().
+     *
+     * @return list<array{character_id: int, plugin: string, refid: string, phase: string, travel_starts_at: int}>
+     */
+    private function requestedTravellers(string $playthroughId): array
+    {
+        $travellers = [];
+        $states = BglHistory::findLatest($playthroughId, [BglDrive::TRAVEL, BglDrive::STAY, BglDrive::RELEASE],
+            [BglHistory::PROPOSED, BglHistory::EXECUTED]);
+        foreach ($states as $characterId => $state) {
+            if ($state['status'] !== BglHistory::EXECUTED || !BglDrive::isRequested($state)) {
+                continue;
+            }
+            $actor = NpcActor::findByCharacterId($characterId)[0] ?? null;
+            if ($actor !== null) {
+                $travellers[] = ['character_id' => $characterId, 'plugin' => $actor->getPlugin(), 'refid' => $actor->getRefId(),
+                    'phase' => BglDrive::TRAVEL, 'travel_starts_at' => (int) ($state['args']['started_gamets'] ?? $state['gamets'])];
+            }
+        }
+
+        return $travellers;
     }
 
     /**

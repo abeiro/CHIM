@@ -1107,7 +1107,9 @@ Each `bgl-track` run then settles drive mode (`BglDrive::supervise()`):
   seen on a CHIM.esp package; when it never was, the game did not take the
   order, so it is sent once more, and released as `not_started` the next time;
 - an NPC whose control went back to `observe`, or that left the roster, is
-  released (`not_driven`, `off_roster`);
+  released (`not_driven`, `off_roster`), except on a travel it agreed to in conversation
+  (`travel_to`, `args.requested`): that one runs for any NPC, its position is read every quarter
+  game hour when it is off the roster, and at the destination the NPC is released (`arrived`);
 - an NPC whose meetup with another NPC sets off within one game hour, or is
   under way, is released (`meetup`), and a new drive for it is refused
   (`meetup_due`) until the meetup ends, so the game can hand it to its schedule

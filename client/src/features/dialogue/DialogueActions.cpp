@@ -20,6 +20,7 @@
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/GoThrough.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -654,6 +655,19 @@ namespace chim {
             if (receipt) {
                 // The server does not mark this action; a stray mark is not answered.
                 spdlog::info("take_held_item_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
+            }
+            return;
+        }
+        if (action == GoThrough::ACTION) {
+            // The captured NPC and one offered entrance are checked again on the game thread before it walks.
+            const auto chosen = result.find(GoThrough::RESULT_FIELD);
+            if (chosen != result.end() && chosen->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                GoThrough::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else {
+                spdlog::info("go_through_rejected message_id={} reason=binding_mismatch", argMessageId);
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+                }
             }
             return;
         }

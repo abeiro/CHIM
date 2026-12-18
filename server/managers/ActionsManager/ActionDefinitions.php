@@ -723,6 +723,20 @@ final class ActionDefinitions
                 receiptField: PickUpItemAction::RESULT_FIELD,
                 capability: PickUpItemAction::CAPABILITY,
             ),
+            new ActionDefinition(
+                family: GoThroughAction::ACTION,
+                label: 'Go through',
+                owner: GoThroughAction::class,
+                rows: static fn (): array => GoThroughAction::actions(),
+                scopes: ['npc'],
+                requestFlag: GoThroughAction::CAPABILITY,
+                candidates: [GoThroughAction::TARGETS],
+                optIn: true,
+                resolution: ActionChoices::KEY,
+                receipt: [GoThroughAction::class, 'coversReceipt'],
+                receiptField: GoThroughAction::RESULT_FIELD,
+                capability: GoThroughAction::CAPABILITY,
+            ),
             // Attack, brawl and surrender: off by default behind their own metadata switch, bound by hand on one line
             // (CombatAction::offer), and appended by request.php with the target names it still accepts (optIn).
             new ActionDefinition(

@@ -1127,7 +1127,7 @@ final class ActionMetadata
     public static function defaultCategory(string $id): string
     {
         return match (true) {
-            in_array($id, ['travel_to', 'move_to', 'set_pace', 'follow_actor', 'return_back_home', 'come_closer'], true) => 'movement',
+            in_array($id, ['travel_to', 'go_through', 'move_to', 'set_pace', 'follow_actor', 'return_back_home', 'come_closer'], true) => 'movement',
             in_array($id, ['follow_player', 'wait_here', 'end_order', 'take_seat', 'go_to_sleep', 'make_follower'], true) => 'companion',
             in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon', 'cast_known_spell', 'vampire_feed'], true) => 'combat',
             in_array($id, ['offer_sale', 'take_gold_from_player', 'open_inventory', 'accept_gift', 'give_gold_to', 'give_item_to'], true) => 'trade',

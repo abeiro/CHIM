@@ -194,6 +194,10 @@ namespace chim {
                 "records_missing",
                 // pick_up_item (PickUpItem) success.
                 "item_picked_up",
+                // go_through (GoThrough).
+                "went_through",
+                "entrance_unavailable",
+                "no_free_slot",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

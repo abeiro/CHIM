@@ -6,7 +6,7 @@
  * The resolver expands a row with "choices" into one complete option per label and accepts only an
  * answer whose target is one of those labels (ActionResolver::fieldsFor()). The owning action maps the
  * chosen label back to its frozen candidate before anything is published, so the model can never name
- * a target, place, object or pace the line did not offer. travel_to, move_to, pick_up_item and set_pace use it.
+ * a target, place, object or pace the line did not offer. travel_to, go_through, move_to, pick_up_item and set_pace use it.
  */
 declare(strict_types=1);
 

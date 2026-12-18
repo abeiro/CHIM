@@ -88,10 +88,13 @@ final class ActionResolver
         CompanionOrders::SLEEP_ACTION => 0.9,
     ];
 
+    /** The least weight at which going through one entrance is taken as agreed. */
+    private const AGREED_ENTRANCE_FLOOR = 0.9;
+
     /** What each of those orders means in the chat prompt. */
     private const AGREED_ORDER_TEXTS = [
         CompanionOrders::SEAT_ACTION => 'the NPC sits down on a seat.',
-        CompanionOrders::FOLLOW_ACTION => 'the NPC goes somewhere with the player now.',
+        CompanionOrders::FOLLOW_ACTION => 'the NPC goes somewhere together with the player now. Not when the player sends the NPC somewhere on its own.',
         CompanionOrders::WAIT_ACTION => 'the player told the NPC to stay or wait where it is now.',
         CompanionOrders::SLEEP_ACTION => 'the player told the NPC to sleep or lie down in a bed now.',
     ];
@@ -268,21 +271,29 @@ final class ActionResolver
      *
      * @param list<array<string, mixed>> $actions The resolvable actions offered on the line.
      * @param (Closure(): bool) $cancelWhen True abandons the call.
+     * @param array<string, string> $entrances GoThroughAction::agreedOrders(): each is asked as an order of its own
+     *     while go_through is offered, and returned by its id.
      */
-    public function agreedOrder(array $actions, string $playerText, string $reply, Closure $cancelWhen): string
+    public function agreedOrder(array $actions, string $playerText, string $reply, Closure $cancelWhen, array $entrances = []): string
     {
         $options = [];
+        if (!in_array(GoThroughAction::ACTION, array_column($actions, 'name'), true)) {
+            $entrances = [];
+        }
         foreach ($actions as $action) {
             $name = $action['name'] ?? null;
             if (is_string($name) && isset(self::AGREED_ORDERS[$name])) {
                 $options[] = ['id' => $name, 'description' => self::oneLine(DialogueActions::summaryOf($action), 200)];
             }
         }
+        foreach ($entrances as $id => $name) {
+            $options[] = ['id' => $id, 'description' => self::entranceText($name)];
+        }
         if ($options === [] || trim($playerText) === '' || trim($reply) === '' || $cancelWhen()) {
             return '';
         }
         if ($this->choices === null) {
-            return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen);
+            return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $entrances);
         }
         try {
             $result = $this->choices->choose(new ChoiceQuestion(
@@ -298,9 +309,9 @@ final class ActionResolver
                 noneDescription: 'The player asked for none of these orders, only talked, asked a question or spoke of later or of someone else, or the NPC did not agree.',
             ));
             if (in_array($result->reason, self::RETRY_REASONS, true)) {
-                return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen);
+                return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $entrances);
             }
-            $floor = self::AGREED_ORDERS[$result->chosen] ?? null;
+            $floor = self::AGREED_ORDERS[$result->chosen] ?? (isset($entrances[$result->chosen]) ? self::AGREED_ENTRANCE_FLOOR : null);
 
             return $floor !== null && $result->isFromModel() && $result->probabilityOf($result->chosen) >= $floor && !$cancelWhen()
                 ? $result->chosen : '';
@@ -320,12 +331,13 @@ final class ActionResolver
      * @param list<string> $orders
      * @param (Closure(): bool) $cancelWhen
      */
-    private function chatAgreedOrder(array $orders, string $playerText, string $reply, Closure $cancelWhen): string
+    private function chatAgreedOrder(array $orders, string $playerText, string $reply, Closure $cancelWhen, array $entrances = []): string
     {
         if ($this->chatComplete === null || $cancelWhen()) {
             return '';
         }
-        $definitions = implode("\n", array_map(static fn (string $order): string => "- {$order}: " . self::AGREED_ORDER_TEXTS[$order], $orders));
+        $definitions = implode("\n", array_map(static fn (string $order): string => "- {$order}: "
+            . (self::AGREED_ORDER_TEXTS[$order] ?? self::entranceText($entrances[$order])), $orders));
         try {
             $parser = new AgreedOrderParser($orders);
             $answer = ($this->chatComplete)(new LLMRequest(
@@ -372,6 +384,12 @@ final class ActionResolver
         $request = self::plainWords(is_string($answer['request'] ?? null) ? $answer['request'] : '');
 
         return $request !== '' && str_contains(' ' . self::plainWords($playerText) . ' ', " {$request} ") ? $order : '';
+    }
+
+    /** What going through one entrance means as an agreed order. The name says where it leads. */
+    private static function entranceText(string $name): string
+    {
+        return 'the NPC goes on its own through this way in or out now: ' . $name . '.';
     }
 
     /** Returns the words of a text in lowercase with single spaces, so a copied phrase matches whatever its punctuation. */
@@ -711,7 +729,7 @@ final class ActionResolver
         // Other actions also store unrelated values such as pace and task status in target and item.
         if (isset($question->context['recent_dialogue'])
             && $result->probabilityOf($result->chosen) < self::MIN_REFERENCE_CONFIDENCE
-            && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION], true)
+            && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION, GoThroughAction::ACTION], true)
                 || in_array(ActionRegistry::find($chosen['action'])?->resolution, [
                     'actor', 'follow_actor', 'gear', 'consume', 'sale', 'give_gold_to', 'give_item_to',
                     CombatAction::RESOLUTION_TARGET, VampireFeedAction::RESOLUTION, CastKnownSpellAction::ACTION,
@@ -1236,7 +1254,7 @@ final class ActionResolver
         }
         $choices = ActionChoices::of($action);
         if ($choices !== null) {
-            // A closed choice frozen on this line: one complete option per attested label (travel_to, move_to, pick_up_item, set_pace).
+            // A closed choice frozen on this line: one complete option per attested label (travel_to, go_through, move_to, pick_up_item, set_pace).
             return array_map(
                 static fn (string $label): array => ['action' => $name, 'target' => $label, 'item' => '', 'amount' => 0],
                 $choices

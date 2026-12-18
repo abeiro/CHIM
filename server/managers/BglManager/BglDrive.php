@@ -48,6 +48,10 @@
  * A list never copies an assignment onto a row that did not already hold that
  * token. Return home from dialogue stays on its own calls.
  *
+ * A travel the NPC agreed to in conversation (travel_to, args.requested) needs neither bgl.enabled nor
+ * bgl.control: it runs for any NPC, is never sent as an automatic mode, and only a driven NPC stays at the
+ * destination. Any other NPC is released there (reason arrived) and goes back to its own AI.
+ *
  * Refusals of a proposal (rejection_reason): not_driven, unknown_place,
  * already_there, already_staying, no_place, no_home, already_home, too_tired,
  * going_home (a travel to another place while a return home is under way)
@@ -385,6 +389,8 @@ final class BglDrive
             || !is_int($dialogue['closing_message_id'] ?? null) || $dialogue['closing_message_id'] <= 0)) {
             throw new \InvalidArgumentException('A dialogue drive requires a load and actor bound to a return home or a travel.');
         }
+        // What the player and the NPC agreed on in conversation does not depend on Background Life moving the NPC.
+        $requested = $dialogue !== null && $action['name'] === self::TRAVEL;
         $row = [
             'playthrough_id' => $playthroughId,
             'character_id' => $characterId,
@@ -441,7 +447,8 @@ final class BglDrive
         // The person a find in the same place goes to: the NPC keeps to the place, close to that person.
         $near = null;
         $control = $this->config->explain(ConfigManager::BGL_CONTROL, $characterId);
-        if ($control['value'] !== 'drive') {
+        $driven = $control['value'] === 'drive';
+        if (!$driven && !$requested) {
             $row['rejection_reason'] = 'not_driven';
         } elseif (isset($this->meetupsNear($playthroughId, $gamets)[$characterId])) {
             // The NPC is due at a meetup with another NPC: its schedule takes it there, not a drive.
@@ -499,8 +506,9 @@ final class BglDrive
                 $row['rejection_reason'] = 'going_home';
             } elseif ($target === null) {
                 $row['rejection_reason'] = $this->isAround($currentLocationId, $wanted) ? 'already_there' : 'unknown_place';
-            } elseif ($this->tooTired($playthroughId, $characterId, $gamets)) {
-                // Going home stays allowed; a new journey waits until the NPC has slept.
+            } elseif ($driven && $this->tooTired($playthroughId, $characterId, $gamets)) {
+                // Going home stays allowed; a new journey waits until the NPC has slept. Without Background Life
+                // driving it, CHIM does not know when the NPC sleeps.
                 $row['rejection_reason'] = 'too_tired';
             }
         } else {
@@ -553,7 +561,10 @@ final class BglDrive
         if (isset($binding)) {
             $row['args']['dialogue'] = $binding;
         }
-        if ($row['status'] === BglHistory::PROPOSED && $control['source'] === 'automatic') {
+        if ($requested) {
+            $row['args']['requested'] = true;
+        }
+        if ($row['status'] === BglHistory::PROPOSED && !$requested && $control['source'] === 'automatic') {
             $row['args']['automatic'] = true;
         }
         $row['id'] = BglHistory::insert($row);
@@ -970,6 +981,15 @@ final class BglDrive
         $done = ['sent' => 0, 'arrived' => 0, 'moved' => 0, 'resent' => 0, 'stuck' => 0, 'released' => 0];
         $byId = array_column($roster, null, 'character_id');
         $states = $this->states($playthroughId);
+        foreach ($states as $characterId => $state) {
+            // An NPC off the roster that agreed to a travel is followed like one Background Life only observes.
+            if (!isset($byId[$characterId]) && self::isRequested($state)) {
+                $byId[$characterId] = ['character_id' => $characterId, 'control' => 'observe', 'actors' => array_map(
+                    static fn (NpcActor $actor): array => ['plugin' => $actor->getPlugin(), 'refid' => $actor->getRefId()],
+                    NpcActor::findByCharacterId($characterId)
+                )];
+            }
+        }
         $positions = BglPosition::findLatest($playthroughId, array_keys($states));
         $meetups = $states === [] ? [] : $this->meetupsNear($playthroughId, $now);
         foreach ($states as $characterId => $state) {
@@ -1001,7 +1021,7 @@ final class BglDrive
                 }
                 continue;
             }
-            if ($npc === null || $npc['control'] !== 'drive') {
+            if (!self::isRequested($state) && ($npc === null || $npc['control'] !== 'drive')) {
                 $actors = $npc['actors'] ?? array_map(
                     static fn (NpcActor $actor): array => ['plugin' => $actor->getPlugin(), 'refid' => $actor->getRefId()],
                     NpcActor::findByCharacterId($characterId)
@@ -1018,7 +1038,7 @@ final class BglDrive
             $started = (int) ($state['args']['started_gamets'] ?? $state['gamets']);
             if ($position !== null && (int) $position['gamets'] > $started && $position['location_id'] !== null
                 && in_array($target, $this->around((int) $position['location_id'], self::point($position)), true)) {
-                $this->arrived($playthroughId, $characterId, $state, $npc['actors'], $now);
+                $this->arrived($playthroughId, $characterId, $state, $npc['actors'], $now, $npc['control'] === 'drive');
                 $done['arrived']++;
                 continue;
             }
@@ -1051,16 +1071,22 @@ final class BglDrive
     }
 
     /**
-     * Settles an arrival: a travel home releases the slot (reason home), any other travel becomes a stay there.
+     * Settles an arrival: a travel home releases the slot (reason home), any other travel becomes a stay there. An NPC
+     * Background Life does not drive ($driven false) is released there instead (reason arrived).
      *
      * @param array<string, mixed> $state The executed travel.
      * @param list<array{plugin: string, refid: string}> $actors
      */
-    private function arrived(string $playthroughId, int $characterId, array $state, array $actors, int $now): void
+    private function arrived(string $playthroughId, int $characterId, array $state, array $actors, int $now, bool $driven = true): void
     {
         $target = (int) $state['args']['location_id'];
         if (!empty($state['args']['return_home'])) {
             $this->releaseRow($playthroughId, $characterId, $actors, $now, 'home', ['place' => $state['args']['place'] ?? null], $state);
+
+            return;
+        }
+        if (!$driven) {
+            $this->releaseRow($playthroughId, $characterId, $actors, $now, 'arrived', ['place' => $state['args']['place'] ?? null], $state);
 
             return;
         }
@@ -1193,6 +1219,16 @@ final class BglDrive
     }
 
     /**
+     * Tells whether the row is a travel the NPC agreed to in conversation (travel_to), which needs no Background Life.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function isRequested(array $row): bool
+    {
+        return $row['action'] === self::TRAVEL && !empty($row['args']['requested']);
+    }
+
+    /**
      * Tells whether the drive state is a return home still under way (not yet arrived or released).
      *
      * @param array<string, mixed>|null $state
@@ -1301,7 +1337,8 @@ final class BglDrive
     private function drive(array $actor, array &$args, int $characterId): array
     {
         // Check again for delayed replies and retries. An older client must reject an automatic mode.
-        $automatic = $this->config->automaticBglControl($characterId);
+        // A travel agreed in conversation is the player's, so it neither needs that control nor yields like it.
+        $automatic = empty($args['requested']) ? $this->config->automaticBglControl($characterId) : null;
         if ($automatic === null && !empty($args['automatic'])) {
             $now = $this->config->valuesForCharacterNow($characterId, ConfigManager::BGL_ENABLED, ConfigManager::BGL_CONTROL);
             if ($now[ConfigManager::BGL_ENABLED] !== true || $now[ConfigManager::BGL_CONTROL] !== 'drive') {
@@ -1441,7 +1478,7 @@ final class BglDrive
         $failure = null;
         if (isset($state['args']['dialogue']) && $this->dialoguePlayback($state) === 'cancelled') {
             $failure = 'dialogue_not_played';
-        } elseif ($npc === null || $npc['control'] !== 'drive') {
+        } elseif (!self::isRequested($state) && ($npc === null || $npc['control'] !== 'drive')) {
             $failure = 'not_driven';
         } elseif ($now - (int) $state['gamets'] > self::PENDING_MAX_HOURS * BglPositionResolver::GAMETS_PER_HOUR) {
             $failure = 'expired';
@@ -1540,6 +1577,7 @@ final class BglDrive
                 'manual' => "{$name} was released from the plan (from the UI)",
                 'player' => "{$name} was released from the plan (by the player)",
                 'home' => "{$name} got back home to " . ($place ?? 'home'),
+                'arrived' => "{$name} arrived at " . ($place ?? 'the place'),
                 'stuck' => "{$name} gave up the way to " . ($place ?? 'somewhere'),
                 'not_started' => "{$name} never set out for " . ($place ?? 'somewhere'),
                 'meetup' => "{$name} left to keep an agreed meetup",
