@@ -3646,7 +3646,8 @@ window.ChimSettings = (() => {
                 star.className = 'setting-action';
                 star.dataset.favorite = '';
                 star.setAttribute('aria-label','Show ' + (labelOf.get(key) || key) + ' on the Common tab');
-                (form.querySelector('[data-actions]') || form.querySelector('.setting-control') || form).prepend(star);
+                // The star leads the title row, left of the setting's icon; rows without a title keep it with their actions.
+                (form.querySelector('.provider-title') || form.querySelector('[data-actions]') || form.querySelector('.setting-control') || form).prepend(star);
                 star.addEventListener('click', async () => {
                     const keys = listed();
                     const value = (keys.includes(key) ? keys.filter((item) => item !== key) : [...keys,key]).join(',');
