@@ -45,6 +45,13 @@ Profile rules apply once, when an NPC first registers. They never run again on t
 
 For followers, use **While following you** at the top of the rules (the **Follower profile** setting, also under Settings → Conversations → How NPCs reply). While an NPC is in your party, that profile applies in place of its own; when it leaves, its own profile applies again. Nothing is reassigned. See the ConfigManager README, "Follower profile".
 
-To give likely companions a profile the first time they are seen, add a "Possible followers" rule (faction `Skyrim.esm|0005C84D`). That assigns the profile at registration and stays after they leave your party.
+How the game decides who is in your party:
+
+- A follower is an NPC the game flags as the player's teammate, or one in `CurrentFollowerFaction` with a rank of 0 or more. Vanilla followers, quest companions such as Serana and follower frameworks that set the teammate flag all count.
+- Summoned creatures, reanimated thralls and other commanded actors also carry the teammate flag. They never count.
+- A follower that is not loaded, such as one told to wait at home or left in another cell, still counts. The plugin remembers up to 16 followers. It drops one when it is seen and is no longer a follower, when another save is loaded, or after 3 game days unseen if the game no longer holds it in memory.
+- When someone joins or leaves, the plugin sends a `player.action` `party_changed` event within a few seconds, so the follower profile switches without waiting for another event.
+
+To give likely companions a profile the first time they are seen, add a "Possible followers" rule (faction `Skyrim.esm|0005C84D`, PotentialFollowerFaction). That assigns the profile at registration and stays after they leave your party. It catches a mod follower only if the mod adds it to that faction. **While following you** works for any follower the game flags as a teammate.
 
 The Doctrine migration creates an empty rule table. Apply normal migrations before serving the updated application. Rolling back the migration removes rules and keeps profile IDs already assigned to NPCs.

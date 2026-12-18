@@ -68,6 +68,19 @@ are read, so no NPC row, snapshot or history changes.
   and `time.skip`, as the plugin API's `party()` reads it). The server stores no other
   follower state. That event must have been recorded in the last hour (real time), so a
   party seen before the game was closed stops counting after an hour.
+- The plugin decides who is in that party (`PlayerFollowers::isFollower()`): an NPC the
+  game flags as the player's teammate (vanilla followers, quest companions and follower
+  frameworks that set the flag), or one in `CurrentFollowerFaction` with a rank of 0 or
+  more. Summoned creatures, reanimated thralls and other commanded actors are left out.
+  A follower that is not loaded, such as one told to wait at home, is still listed: the
+  plugin remembers up to 16 followers until one is seen and is no longer a follower,
+  another save is loaded, or, when the game no longer holds it in memory, 3 game days
+  pass without seeing it.
+- When the followers change (a recruit or a dismissal), the plugin sends one
+  `player.action` with `action` `party_changed` within a few seconds, naming who joined
+  and who left. Like any event it carries the party, so the follower profile switches at
+  once and the hour above starts again. In the first seconds after a load the plugin
+  sends none, because the load's own events carry its party.
 - A `ConfigManager` instance reads the party once per NPC with the rest of that NPC's
   levels (`ownerOf()`); the live readers (`valuesForCharacterNow()`,
   `effectiveValuesForCharacter()`, `rechatActionsEnabled()` and the live Prompt sections

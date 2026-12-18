@@ -305,7 +305,7 @@ namespace chim {
             const auto actor = turn.follower.get();
             const auto* cell = player.GetParentCell();
             if (!cell || cell->GetFormID() != turn.playerCell || !canListen(actor.get()) ||
-                actor->IsDisabled() || actor->IsDeleted() || !actor->IsPlayerTeammate() ||
+                actor->IsDisabled() || actor->IsDeleted() || !PlayerFollowers::isFollower(*actor) ||
                 actor->GetParentCell() != cell || RE::TESForm::LookupByID<RE::Actor>(actor->GetFormID()) != actor.get() ||
                 !(distanceToPlayer(actor.get()) <= maxDistance)) {
                 return false;
@@ -2126,7 +2126,7 @@ namespace chim {
                     }
                     std::lock_guard lock(observationMutex);
                     const bool journal = journalUpdateReady.load() && QuestJournal::supported() && connection && cell &&
-                        argListener->IsPlayerTeammate() && argListener->GetParentCell() == cell;
+                        PlayerFollowers::isFollower(*argListener) && argListener->GetParentCell() == cell;
                     if ((journal || !factions.is_null() || !nearbyItems.is_null()) &&
                         observationGeneration.load() == observationTicket && LoadEpoch::matches(argSession) &&
                         ServerSocket::get().connectionEpoch() == connection && ServerSocket::get().clientId() == socketId) {
@@ -4050,7 +4050,7 @@ namespace chim {
                     }
                 }
             }
-            if (actor->IsPlayerTeammate()) {
+            if (PlayerFollowers::isFollower(*actor)) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }
         }

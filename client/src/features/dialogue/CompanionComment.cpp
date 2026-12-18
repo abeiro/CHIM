@@ -27,6 +27,7 @@
 #include <algorithm>
 #include "skyrim/GameTask.h"
 #include "skyrim/SpeakerEligibility.h"
+#include "skyrim/PlayerFollowers.h"
 #include <cmath>
 #include <map>
 #include <regex>
@@ -220,9 +221,9 @@ namespace chim {
         }
 
         // Companions that leave the player or cannot be resolved are never eligible to speak.
-        bool nearbyCompanion(const RE::PlayerCharacter& player, const RE::Actor& actor) {
+        bool nearbyCompanion(const RE::PlayerCharacter& player, RE::Actor& actor) {
             const float distance = Config::get().listenDistance;
-            return !actor.IsPlayerRef() && !actor.IsDead() && actor.Is3DLoaded() && actor.IsPlayerTeammate() &&
+            return !actor.IsPlayerRef() && !actor.IsDead() && actor.Is3DLoaded() && PlayerFollowers::isFollower(actor) &&
                 sharesSpace(actor, player) &&
                 actor.GetPosition().GetSquaredDistance(player.GetPosition()) <= distance * distance;
         }
@@ -570,7 +571,7 @@ namespace chim {
                 if (!actor || fighting(*actor)) {
                     continue;
                 }
-                const bool follower = actor->IsPlayerTeammate();
+                const bool follower = PlayerFollowers::isFollower(*actor);
                 if (overheard && (!follower || std::any_of(speakers.begin(), speakers.end(), [&](const auto& speaker) {
                         return speaker.get() == actor.get() ||
                             speaker->GetPosition().GetSquaredDistance(actor->GetPosition()) > hearing * hearing;
