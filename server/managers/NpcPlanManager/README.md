@@ -264,8 +264,8 @@ the filter, and the saved script with these arguments, at once. The player, the 
 - The game holds 16 condition watches, which scripts share, so triggers hold at most 6 (`TRIGGER_WATCHES`). Triggers
   waiting for the same condition share one watch: its id is made from the condition (`trigger:<sha1 of it>`), so every
   `combat_start` and `combat_end` trigger uses at most two watches, and `sees` triggers two per NPC. When more conditions
-  are wanted than that, the others queue (`state.queued_at`, the longest waiting first), and while one waits each
-  watch gives way after 60 seconds (`WATCH_TURN_SECONDS`), so every trigger gets its turn. A moment that comes and goes
+  are wanted than that, the others queue (`state.queued_at`, the longest waiting first), and while one waits a
+  watch running 60 seconds (`WATCH_TURN_SECONDS`) gives way, one per pass, so every trigger gets its turn. A moment that comes and goes
   while its condition waits is missed. `releaseWatch()` keeps a watch another active trigger still holds.
 - `enter`, `dialogue` and `event` keep a cursor on `core_context_event.id`, starting at the newest event when the trigger
   is added. Each worker run reads the events after it (an index range on the primary key).

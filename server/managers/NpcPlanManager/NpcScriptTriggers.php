@@ -27,7 +27,7 @@
  * condition not to hold, so a fight already running when the trigger is added does not count as a start. After a load
  * the watch starts again from that arming step. Triggers waiting for the same condition share one game watch (its id is
  * made from the condition), and triggers together hold at most TRIGGER_WATCHES watches; when more conditions are
- * wanted, the others queue and each watch gives way after WATCH_TURN_SECONDS, so every trigger gets its turn.
+ * wanted, the others queue and, one per pass, a watch running WATCH_TURN_SECONDS gives way, so every trigger gets its turn.
  *
  * Triggers fire only while a game is loaded: the pass runs after the game answered the clock, which a closed game and
  * the main menu do not. Nothing missed meanwhile is replayed: on the first pass of each load the cursor triggers start
@@ -106,6 +106,8 @@ final class NpcScriptTriggers
     private array $watches = [];
     // In one pass: a trigger waits for a watch, so watches that ran their turn give way.
     private bool $waiting = false;
+    // Whether a watch already gave way in this pass: one at a time, so the others keep watching.
+    private bool $turned = false;
 
     /** Uses the application connection; the game client is needed by the worker pass and to let a watch go. */
     public function __construct(private readonly Connection $connection, private readonly ?GameRpcClient $game = null)
@@ -404,6 +406,7 @@ final class NpcScriptTriggers
         // The game watches triggers hold in this load, and whether a trigger waits for one (watched()).
         $this->watches = [];
         $this->waiting = false;
+        $this->turned = false;
         foreach ($rows as $row) {
             if (in_array($row['event'], self::WATCH_EVENTS, true) && ($row['state']['session_id'] ?? null) === $scope['session_id']) {
                 if (isset($row['state']['watch_id'])) {
@@ -458,7 +461,11 @@ final class NpcScriptTriggers
                 );
                 if ((int) $updated === 0) {
                     // Removed, switched off or hidden during this pass: a watch started meanwhile has no row left to be let go from.
-                    $this->releaseWatch($row['state'] + ['playthrough_id' => $scope['playthrough_id']]);
+                    // Later triggers in this pass must not join a watch just let go.
+                    if ($this->releaseWatch($row['state'] + ['playthrough_id' => $scope['playthrough_id']])
+                        && isset($this->watches[$row['state']['watch_id']])) {
+                        $this->watches[$row['state']['watch_id']]['state'] = 'failed';
+                    }
                 }
             }
         }
@@ -1067,6 +1074,9 @@ final class NpcScriptTriggers
         }
         unset($state['retry_at']);
         try {
+            // No trigger holds this id, but the game may still (a release that never arrived), and it would answer a start
+            // with that old, maybe met, watch. Let it go first, so the new watch never fires for a moment that is over.
+            $this->letGo($ids['playthrough_id'], $ids['session_id'], $watchId);
             $this->game->call('script.watch.start', $ids + [
                 'watch_id' => $watchId, 'condition' => $condition, 'poll_ms' => self::WATCH_POLL_MS, 'timeout_s' => self::WATCH_SECONDS,
             ], self::TIMEOUT_MS);
@@ -1111,8 +1121,9 @@ final class NpcScriptTriggers
             }
             $watch['state'] = in_array($result['state'] ?? null, ['running', 'met'], true) ? $result['state'] : 'failed';
             $watch['reason'] = (string) ($result['reason'] ?? $result['state'] ?? '-');
-            if ($watch['state'] === 'running' && $this->waiting && time() - $watch['since'] >= self::WATCH_TURN_SECONDS) {
+            if ($watch['state'] === 'running' && $this->waiting && !$this->turned && time() - $watch['since'] >= self::WATCH_TURN_SECONDS) {
                 $watch['state'] = 'turn';
+                $this->turned = true;
             }
             $this->watches[$watchId] = $watch;
         }
@@ -1194,17 +1205,20 @@ final class NpcScriptTriggers
      * uses it for the triggers a deleted script takes with it.
      *
      * @param array<string, mixed> $state The trigger's state, with playthrough_id.
+     * @return bool Whether the watch was let go.
      */
-    public function releaseWatch(array $state): void
+    public function releaseWatch(array $state): bool
     {
         if (!isset($state['watch_id'], $state['session_id'], $state['playthrough_id']) || $this->game === null) {
-            return;
+            return false;
         }
         if ($this->connection->fetchOne("SELECT 1 FROM core_npc_script_trigger WHERE playthrough_id = ? AND status = 'active' AND NOT plugin_hidden "
             . "AND state->>'watch_id' = ? LIMIT 1", [$state['playthrough_id'], $state['watch_id']]) !== false) {
-            return;
+            return false;
         }
         $this->letGo((string) $state['playthrough_id'], (string) $state['session_id'], (string) $state['watch_id']);
+
+        return true;
     }
 
     /** Asks the game to let one watch go. */
