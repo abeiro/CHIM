@@ -1435,6 +1435,16 @@ it with `changed_meanwhile`. A locked profile is `profile_locked`. `item` holds
 `shadowed`: the rewritten fields the NPC's dynamic profile shows its own
 evolved text for in dialogue.
 
+**Recent dialogue.** `GET /npc/{id}/biography/dialogue` (`no-store`, no query
+parameters) returns `item` with `lines` (oldest first, each `date`, `time`,
+`speaker`, `listener`, `text`) and `max_lines`: the NPC's recent spoken lines in
+the active playthrough (`BiographyDialogue::recent()`, at most 40 lines and
+6000 characters; empty when no game is loaded). The editor's dialog shows them
+before the request. With `"dialogue": true` in the generate body (with or
+without `overwrite`), the server reads them again itself and adds them to the
+prompt under "Recent dialogue in the game"; the browser never sends dialogue
+text. `dialogue` must be a boolean, otherwise `400`.
+
 ### Dynamic profile
 
 The dynamic profile (`workers/README.md`, `dynamic-biography`) has three

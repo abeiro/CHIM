@@ -74,6 +74,15 @@ and existing text do not refuse it; a locked profile does. It saves through the
 ordinary NPC edit with `expected_profile_hash`, so Profile versions keep the
 profile from before, and an edit made meanwhile refuses it (`changed_meanwhile`).
 
+With **Include recent dialogue** ticked, the dialog first lists the lines from
+`GET .../biography/dialogue`, and the request asks the server to add them:
+`BiographyDialogue::recent()` reads the spoken lines (dialogue, ambient and menu
+dialogue, Background Life conversations) the NPC was present for in the active
+playthrough, as a dialogue with the NPC reads its history, keeps the newest 40
+within 6000 characters, and both `BiographyGenerator` and `BiographyRewrite`
+send them as evidence, never as instructions. Without the box no game history
+is read.
+
 ## Profile evolution report
 
 `NpcProfileEvolutionReport::report()` reads one NPC's retained profile

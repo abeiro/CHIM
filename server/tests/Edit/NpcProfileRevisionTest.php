@@ -558,7 +558,8 @@ final class NpcProfileRevisionTest extends TestCase
         $rewrite = new BiographyRewrite($this->editor, $model, static fn (): bool => true, static function (): void {
         });
 
-        $item = $rewrite->rewrite($id, ['npc_static_bio'], 'He reveals he is a Thalmor spy.');
+        $dialogue = [['date' => '17th of Last Seed, 4E 201', 'time' => '9:00 PM', 'speaker' => 'Brand', 'listener' => 'Player', 'text' => 'I was never a farmer.']];
+        $item = $rewrite->rewrite($id, ['npc_static_bio'], 'He reveals he is a Thalmor spy.', $dialogue);
         self::assertSame(['character_id' => $id, 'rewritten' => ['npc_static_bio'], 'npc_static_bio' => 'Brand is a Thalmor agent who posed as a farmer near Whiterun.'], $item);
         $stored = $this->editor->read('npc', [(string) $id]);
         self::assertSame('Brand is a Thalmor agent who posed as a farmer near Whiterun.', $stored['npc_static_bio']);
@@ -571,6 +572,8 @@ final class NpcProfileRevisionTest extends TestCase
         self::assertStringContainsString('Background (to rewrite): Brand grew up on a farm near Whiterun.', $prompts[0][1]['content']);
         self::assertStringContainsString('Personality (kept): Quiet and careful.', $prompts[0][1]['content']);
         self::assertStringContainsString('He reveals he is a Thalmor spy.', $prompts[0][1]['content']);
+        self::assertStringContainsString("# Recent dialogue in the game, oldest first\n\n- 17th of Last Seed, 4E 201, 9:00 PM: Brand (to Player): I was never a farmer.", $prompts[0][1]['content']);
+        self::assertStringContainsString('Recent dialogue from the game', $prompts[0][0]['content']);
 
         $during = function () use ($id): void {
             $this->editor->update('npc', [(string) $id], ['personality' => 'Edited meanwhile.']);

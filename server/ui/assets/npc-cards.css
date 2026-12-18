@@ -182,6 +182,9 @@
 .npc-bio-generate-dialog label.npc-bio-generate-check { display:flex; align-items:center; gap:.4rem; margin:.35rem 0 0; font-weight:normal; }
 .npc-bio-generate-dialog .npc-bio-generate-fields { display:flex; flex-wrap:wrap; gap:0 1rem; padding-left:1.4rem; }
 .npc-bio-generate-dialog .npc-bio-generate-fields[hidden] { display:none; }
+.npc-bio-generate-dialog .npc-bio-generate-dialogue { max-height:14rem; overflow:auto; margin:.35rem 0 0; padding-left:1.6rem; font-size:.9em; }
+.npc-bio-generate-dialog .npc-bio-generate-dialogue[hidden] { display:none; }
+.npc-bio-generate-dialog .npc-bio-generate-dialogue li { margin:.15rem 0; }
 .npc-bio-generate-dialog .npc-bio-generate-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; margin-top:1rem; }
 .npc-line { color:#e0e0e0; font-size:13px; line-height:1.35; }
 .npc-muted { color:#9a9a9a; }

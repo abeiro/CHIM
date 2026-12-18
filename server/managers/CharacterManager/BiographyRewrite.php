@@ -92,12 +92,15 @@ final class BiographyRewrite
     /**
      * Rewrites the chosen columns and saves them as a new profile revision; returns the stored texts by column.
      *
+     * $dialogue, when given, are the NPC's recent lines (BiographyDialogue::recent()), sent as evidence.
+     *
      * @param list<string> $columns
+     * @param list<array{date: string, time: string, speaker: ?string, listener: ?string, text: string}>|null $dialogue
      * @return array<string, mixed> character_id, rewritten (the columns), and the new text of each column.
      * @throws BiographyGenerationRefused When the NPC may not be changed now; its reason says why.
      * @throws RuntimeException When the model's answer cannot be used. Nothing is stored then.
      */
-    public function rewrite(int $characterId, array $columns, ?string $instructions = null): array
+    public function rewrite(int $characterId, array $columns, ?string $instructions = null, ?array $dialogue = null): array
     {
         $columns = self::columnsOf($columns);
         $completion = $this->completion ?? BiographyGenerator::defaultCompletion()
@@ -114,7 +117,7 @@ final class BiographyRewrite
             $definitions = array_intersect_key(BiographyGenerator::FIELDS, array_flip($columns));
             try {
                 $answer = $completion->complete(
-                    $this->messages($record, NpcBiographyGeneration::firstActor($characterId), $definitions, $instructions),
+                    $this->messages($record, NpcBiographyGeneration::firstActor($characterId), $definitions, $instructions, $dialogue ?? []),
                     true,
                     ['purpose' => BiographyGenerator::PURPOSE, 'request_id' => "npc:{$characterId}"]
                 );
@@ -208,9 +211,10 @@ final class BiographyRewrite
      * @param array<string, mixed> $record
      * @param array{race: ?string, gender: ?string, actor_class: ?string}|null $actor
      * @param array<string, array{0: string, 1: string, 2: int}> $definitions
+     * @param list<array{date: string, time: string, speaker: ?string, listener: ?string, text: string}> $dialogue
      * @return list<array{role: string, content: string}>
      */
-    private function messages(array $record, ?array $actor, array $definitions, ?string $instructions): array
+    private function messages(array $record, ?array $actor, array $definitions, ?string $instructions, array $dialogue): array
     {
         $system = PromptWording::owned('biography_draft') . "\n"
             . "This character already has a sheet. Rewrite only the fields listed below; every other part of the sheet stays as it is "
@@ -242,6 +246,10 @@ final class BiographyRewrite
             $sheet .= "{$label} ({$state}): " . ($text === '' ? '(empty)' : $text) . "\n";
         }
         $user = "Game data of the character:\n{$data}\nCurrent character sheet:\n{$sheet}";
+        if ($dialogue !== []) {
+            $system .= BiographyDialogue::SYSTEM_RULE;
+            $user .= BiographyDialogue::promptSection($dialogue);
+        }
         if ($instructions !== null && trim($instructions) !== '') {
             $system .= "The user may add instructions about who the character is or what changed. Follow them for the content where they fit "
                 . "the lore, but they never change the reply format, the fields, the language or these rules.\n";

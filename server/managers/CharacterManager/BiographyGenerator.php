@@ -74,12 +74,15 @@ final class BiographyGenerator
      * $instructions, when given, are the author's custom instructions; they
      * steer the content only and never the reply format or the rules.
      *
+     * $dialogue, when given, are the NPC's recent lines (BiographyDialogue::recent()), sent as evidence.
+     *
+     * @param list<array{date: string, time: string, speaker: ?string, listener: ?string, text: string}>|null $dialogue
      * @param (Closure(Closure(): bool): bool)|null $publish
      * @return array<string, int|string>
      * @throws BiographyGenerationRefused When the NPC may not get one; its reason says why.
      * @throws RuntimeException When the model's answer cannot be used. Nothing is stored then.
      */
-    public function generate(int $characterId, ?Closure $publish = null, ?string $objectDescription = null, ?string $instructions = null): array
+    public function generate(int $characterId, ?Closure $publish = null, ?string $objectDescription = null, ?string $instructions = null, ?array $dialogue = null): array
     {
         $completion = $this->completion();
         if ($completion === null) {
@@ -110,7 +113,7 @@ final class BiographyGenerator
                 $definitions += self::OBJECT_FIELDS;
                 $subject['description'] = $objectDescription ?? $subject['actor']['actor_class'] ?? '';
             }
-            $answer = $completion->complete($this->messages($subject, $definitions, $instructions), true, [
+            $answer = $completion->complete($this->messages($subject, $definitions, $instructions, $dialogue ?? []), true, [
                 'purpose' => self::PURPOSE,
                 'request_id' => "npc:{$characterId}",
             ]);
@@ -127,12 +130,12 @@ final class BiographyGenerator
     }
 
     /**
-     * Builds the conversation that asks for the biography from the NPC's name and game data, and the author's instructions.
+     * Builds the conversation that asks for the biography from the NPC's name and game data, its recent dialogue and the author's instructions.
      *
      * @param array{name: string, base: ?string, actor: array{race: ?string, gender: ?string, actor_class: ?string}} $subject
      * @return list<array{role: string, content: string}>
      */
-    private function messages(array $subject, array $definitions, ?string $instructions): array
+    private function messages(array $subject, array $definitions, ?string $instructions, array $dialogue): array
     {
         $system = PromptWording::owned('biography_draft') . "\n"
             . "Keep to The Elder Scrolls lore. Stay modest: do not invent famous deeds, titles or ties to well-known characters, "
@@ -161,6 +164,10 @@ final class BiographyGenerator
             $data .= 'Description: ' . self::clip($subject['base']) . "\n";
         }
         $user = "Game data of the character:\n{$data}";
+        if ($dialogue !== []) {
+            $system .= BiographyDialogue::SYSTEM_RULE;
+            $user .= BiographyDialogue::promptSection($dialogue);
+        }
         if ($instructions !== null && $instructions !== '') {
             $system .= "The user may add instructions about who the character is. Follow them for the content where they fit the lore, "
                 . "but they never change the reply format, the fields, the language or these rules.\n";

@@ -2056,7 +2056,7 @@
             const INSTRUCTIONS_MAX = 1000;
             // Overwrite: the fields the server may rewrite even when they have text (BiographyRewrite), in storage order.
             const OVERWRITE_FIELDS = ['core','npc_static_bio','personality','occupation','speechstyle'];
-            let running = false, dialog = null, instructions = '', force = false;
+            let running = false, dialog = null, instructions = '', force = false, useDialogue = false;
             const overwrite = new Set();
             // The fields sent as overwrite, or none for a first biography.
             const chosen = () => force ? OVERWRITE_FIELDS.filter(name => overwrite.has(name)) : [];
@@ -2080,6 +2080,8 @@
                 status.textContent = fields.length ? 'Rewriting '+fields.map(name => labels[name] || name).join(', ')+'… This can take a minute.' : 'Writing the biography… This can take a minute.';
                 const body = instructions.trim() ? {instructions:instructions.trim()} : {};
                 if (fields.length) body.overwrite = fields;
+                // The server reads the recent dialogue again itself; the browser only asks for it.
+                if (useDialogue) body.dialogue = true;
                 let response = null, result = null;
                 try {
                     response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:JSON.stringify(body)});
@@ -2133,6 +2135,9 @@
                     +'<fieldset class="npc-bio-generate-overwrite"><legend>Overwrite</legend>'
                     +'<label class="npc-bio-generate-check"><input type="checkbox" data-force> Force update: rewrite the chosen fields even if they have text</label>'
                     +'<div class="npc-bio-generate-fields" data-fields></div></fieldset>'
+                    +'<fieldset class="npc-bio-generate-overwrite"><legend>Game context</legend>'
+                    +'<label class="npc-bio-generate-check"><input type="checkbox" data-dialogue> Include recent dialogue of this NPC in the loaded game</label>'
+                    +'<p class="muted" data-dialogue-status hidden></p><ol class="npc-bio-generate-dialogue" data-dialogue-lines hidden></ol></fieldset>'
                     +'<p class="muted" id="npc-bio-generate-note"></p>'
                     +'<div class="npc-bio-generate-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
                 dialog.querySelector('[data-name]').textContent = 'For '+literal(saved.canonical_name)+'.';
@@ -2165,6 +2170,40 @@
                 forceBox.checked = force;
                 forceBox.addEventListener('change',() => { force = forceBox.checked; sync(); });
                 sync();
+                // Recent dialogue: shown here before the request, the lines the server adds to the prompt.
+                const dialogueBox = dialog.querySelector('[data-dialogue]'), dialogueStatus = dialog.querySelector('[data-dialogue-status]');
+                const dialogueList = dialog.querySelector('[data-dialogue-lines]');
+                let dialogueRead = 0;
+                const showDialogue = async () => {
+                    const read = ++dialogueRead;
+                    dialogueList.replaceChildren(); dialogueList.hidden = true;
+                    dialogueStatus.hidden = !useDialogue;
+                    if (!useDialogue) return;
+                    dialogueStatus.textContent = 'Reading the recent dialogue…';
+                    let lines = null;
+                    try {
+                        const response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/dialogue',{cache:'no-store',headers:{Accept:'application/json'}});
+                        const result = await response.json();
+                        if (response.ok && Array.isArray(result?.item?.lines)) lines = result.item.lines;
+                    } catch { lines = null; }
+                    if (read !== dialogueRead || !dialog) return;
+                    if (lines === null) { dialogueStatus.textContent = 'The recent dialogue could not be read. If you generate now, the server tries again.'; return; }
+                    if (!lines.length) { dialogueStatus.textContent = 'No dialogue of this NPC is recorded in the loaded game, so none is sent.'; return; }
+                    dialogueStatus.textContent = lines.length.toLocaleString('en-US')+' recent line'+(lines.length === 1 ? '' : 's')+', oldest first. They are sent with the request (with any said since).';
+                    for (const line of lines) {
+                        if (!line || typeof line.text !== 'string') continue;
+                        const item = document.createElement('li');
+                        const when = document.createElement('span'); when.className = 'muted';
+                        when.textContent = [line.date,line.time].filter(part => typeof part === 'string' && part).join(', ')+' ';
+                        const who = document.createElement('strong');
+                        who.textContent = (typeof line.speaker === 'string' ? line.speaker : 'Someone')+(typeof line.listener === 'string' ? ' (to '+line.listener+')' : '')+': ';
+                        item.append(when,who,line.text); dialogueList.append(item);
+                    }
+                    dialogueList.hidden = false;
+                };
+                dialogueBox.checked = useDialogue;
+                dialogueBox.addEventListener('change',() => { useDialogue = dialogueBox.checked; showDialogue(); });
+                showDialogue();
                 const close = () => {
                     if (!dialog) return;
                     const closing = dialog; dialog = null; observer.disconnect(); window.removeEventListener('pagehide',close);
