@@ -5,8 +5,9 @@
  *
  * The filter runs once for every line, with the line's text after core cut the reply into lines and took out any
  * stage directions it removes. What withText() sets is the line everywhere: the subtitle, the voice (tts.text still
- * runs on it), the dialogue history, the memories made from it and dialogue.reply.completed. Use it for translation,
- * censoring or a speech style.
+ * runs on it), the dialogue history, the memories made from it and dialogue.reply.completed. Use it for fast local
+ * changes: word lists, censoring or a speech style. It cannot call a model, so translation belongs in a prompt section
+ * or fragment that asks the model to answer in that language.
  *
  * A reply is rewritten line by line, never whole: a streamed reply sends its first lines while the model still
  * writes the rest. $index is the line's place in the reply, from 0. A short reply is one line. With inline narration

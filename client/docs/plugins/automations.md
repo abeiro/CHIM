@@ -38,7 +38,7 @@ up as loaded. Text is replaced whole.
 | `{"actor": "Hulda"}` | An NPC CHIM knows, by name. `"player"` is the player. |
 | `{"role": "innkeeper"}` | The nearest NPC with that role around the player when the script starts: `innkeeper`, `merchant`, `guard`, `trainer` or `follower` (below) |
 | `{"ref": "player"}` | The player |
-| `{"form": "Skyrim.esm:0x0001A66E"}` | Any form by game file and form id; `"0xFF000ABC"` for one made in game |
+| `{"form": "Skyrim.esm:0x0001A66E"}` | Any form by game file and [local form id](layout.md#form-ids) (`0x` optional; load order digits are ignored); `"0xFF000ABC"` for one made in game |
 | `{"var": "name"}` | A variable's value |
 | `{"none": true}` or `null` | Papyrus None |
 
@@ -70,8 +70,11 @@ bench or camp stool) and is done once it sits. The NPC stays seated, also while 
 `approach` an object (it waits there and follows again after) and `approach` the player; `give`,
 `follow_player` and `approach` to another actor refuse a follower. A bedroll is not a seat.
 
-Every node takes `on_fail`: `abort` (the default: the script ends failed) or `skip`. NPC steps also
-take `retries` and `timeout_minutes`. Conditions are `{"left", "op", "right"}` with `==`, `!=`, `<`,
+Every node takes `on_fail`: `abort` (the script ends failed), `skip` (go on with the next node) or
+`retry`. NPC steps (`travel`, `stay`, `wait`, `say`, `approach`, `give`, `follow_player`, `sit`) also
+take `retries` (0 to 3) and `timeout_minutes`; on any other node `retry` acts as `abort`. Without
+`on_fail`, `travel`, `stay`, `approach`, `give`, `follow_player` and `sit` retry twice, `wait`, `say`
+and `wait_until` skip, and every other node aborts. Conditions are `{"left", "op", "right"}` with `==`, `!=`, `<`,
 `<=`, `>` or `>=`, `{"left"}` alone, or `{"all": [...]}`, `{"any": [...]}` and `{"not": {...}}`, up to 3
 deep; an operand may be `{"call": {script, function, self?, args?}}`.
 
@@ -140,9 +143,13 @@ the assistant have no limit either.
 | Scripts running at once, everyone's | 5 |
 | One script | 200 nodes, blocks 6 deep, 6 parallel branches, 5,000 instructions, 2 hours, 20 placed references, 4 model calls |
 
-`combat_start`, `combat_end` and `sees` triggers are checked by the game's condition watches. Triggers
-that wait for the same thing share one watch, so all `combat_*` triggers use at most two. When many
-`sees` triggers watch different NPCs, they take turns, so a very short moment can be missed.
+The full per-script list, with the calls a script may not make, is under Limits in
+[script-help.md](../../../server/managers/NpcPlanManager/script-help.md#limits).
+
+`combat_start`, `combat_end` and `sees` triggers are checked by the game's condition watches, at most 6
+at once for all triggers. Triggers that wait for the same thing share one watch, so all `combat_*`
+triggers use at most two. When more are wanted, the others queue and a watch that ran 60 seconds gives
+way, so many `sees` triggers on different NPCs take turns and a very short moment can be missed.
 
 A trigger that fails its checks (an NPC or place the playthrough does not know) is not added; a shipped
 one is tried again at the next load.

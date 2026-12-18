@@ -92,7 +92,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - Papyrus `CHIM_API` ([game-api.md](game-api.md)): context events, turns the game asks for, actions run
   in game, player confirmation, actor state, the Interact chooser, the load hook, argument and setting
   readers, `CallRoute` and `Ask`, and mod events, including the `game_events` happenings. Register for
-  mod events in the load hook, `OnChimGameLoaded`, which runs after every load and new game.
+  most mod events in the load hook, `OnChimGameLoaded`, which runs after every load and new game;
+  `CHIM_Ready`, `CHIM_PluginRemoved` and a sync's `CHIM_PluginsReady` come before it.
 - C++ `ChimApiV1` table (message `CHI1`) with the same functions, by `RE::` pointer or by form id.
   `GetApiVersion()` returns 1.
 - `CHIM_Ready` carries the game client id `chim4` in `strArg`.
@@ -101,6 +102,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 
 - `php bin/plugins.php new`, `link`, `unlink` and `pack`; `build.ps1`; `PluginTestCase`
   ([author-kit.md](author-kit.md)). `pack` fails on a hook the code registers but `hooks` leaves out.
+  `new --with npc_tab` writes an NPC editor tab that saves per-NPC data through the plugin's own routes.
 - Sync: the game hashes and uploads each plugin folder on connect, and CHIM installs, updates and
   removes plugins by itself ([sync.md](sync.md)). The sync names the game (`game`) and the game
   client (`host`).

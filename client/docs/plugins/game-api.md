@@ -6,7 +6,8 @@ opens its own HTTP connection to the server; `chim.dll` does that.
 
 - **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
   mod ships it.
-- **C++:** include [CHIM_API.h](CHIM_API.h) ([C++ API](#c-api)).
+- **C++:** include [CHIM_API.h](CHIM_API.h) ([C++ API](#c-api)). The CHIM 4 mod ships it in
+  `Source\CHIM`, next to `plugin.schema.json`.
 
 Both files are byte copies of the ones `chim.dll` is built from (`papyrus/Source/CHIM_API.psc` and
 `src/features/plugins/CHIM_API.h`).
@@ -70,8 +71,8 @@ answers in `plugin.turn.requested` with a short line, a full turn or a skip
 | `numArg` | Status | When |
 |---|---|---|
 | 1 | `spoken` | The line played |
-| 0 | `skipped` | No line: the game's own check (such as `busy`, `push_to_talk`, `no_speaker`), or the server's skip and its reason |
-| -1 | `failed` | Accepted but never played: `interrupted`, `not_played`, `retired`, `cancelled`, `refused` |
+| 0 | `skipped` | No line: the game's own check (such as `busy`, `push_to_talk`, `no_speaker`), no free moment to speak in time (`no_floor`), a load (`load`), or the server's skip and its reason |
+| -1 | `failed` | Accepted but never played: `interrupted`, `not_played`, `retired`, `cancelled`, `refused`, `busy` (too many plugin turns waiting), `not_pushed` (the server never sent it), `no_reply` (its reply never came) |
 
 `sender` is the speaker. `strArg` is
 `{"plugin_id", "event", "turn_id", "speaker_character_id", "status", "reason", "in_combat"}`. When your
@@ -91,7 +92,9 @@ Bool Function EndOverride(String scopeId) Global Native
   it does not pick the NPC for an unprompted line. Marks end on a load.
 - **Overrides:** keys `mute`, `busy`, `listen_distance`, `comment_cooldown`
   ([server-api.md](server-api.md#overrides)). `scopeId` is 1 to 64 characters of `[A-Za-z0-9_.:-]`,
-  not starting with `mouth:`. They end on `EndOverride`, a load or a change of cell or worldspace.
+  not starting with `mouth:`. `BeginOverride` refuses the player. Overrides end on `EndOverride`, a load,
+  or when the player enters another interior cell or worldspace; walking between exterior cells of one
+  worldspace keeps them.
 
 ## Release an NPC from CHIM
 
@@ -109,7 +112,8 @@ so your scene can move it. `ResumeActor` gives it back. A release also ends on a
 Bool Function Confirm(Actor npc, String text, String token) Global Native
 ```
 
-Shows CHIM's Allow and Cancel prompt with `text` (1 to 200 characters). The answer arrives as mod
+Shows CHIM's Allow and Cancel prompt with `text` (1 to 200 characters). `token` is at most 128 bytes.
+The answer arrives as mod
 event `CHIM_Confirmed`: `strArg` = `token`, `numArg` 1 allowed, 0 cancelled, -1 no answer in 30
 seconds, `sender` = `npc`. `False` means the prompt cannot be shown; treat it as cancelled.
 
@@ -124,7 +128,7 @@ String Function GetPluginSetting(String id, String key) Global Native
 
 | Code | State |
 |---|---|
-| 0 | absent: not in this game, or unknown |
+| 0 | disabled: off and not by the player (new and waiting to be turned on, its mod not in the last sync, unlinked, or its bundled folder missing), or unknown here |
 | 1 | pending: sync not finished |
 | 2 | enabled |
 | 3 | user_disabled: the player turned it off |
@@ -226,10 +230,14 @@ script's global `OnChimGameLoaded()`, with no arguments, on the game thread.
 - It is called only while the plugin is enabled (`GetPluginStatus` 2). When the sync status arrives
   after the load is ready, the call comes when the status does.
 - At most once per plugin and load. A load that ends first cancels it.
-- This is where a plugin registers for mod events: registrations do not survive a load, and this
+- This is where a plugin registers for most mod events: registrations do not survive a load, and this
   runs after every load and new game. It is a global function, so reach your quest or alias first and
-  register on it (sample under [Plugin routes and asks](#plugin-routes-and-asks)). Do not register in
-  `OnInit` or a player alias's `OnPlayerLoadGame` as well.
+  register on it (sample under [Plugin routes and asks](#plugin-routes-and-asks)).
+- `CHIM_Ready`, `CHIM_PluginRemoved` and the `CHIM_PluginsReady` of a sync are sent before
+  `OnChimGameLoaded` runs, so a registration made there never hears them for that load. To hear them,
+  register in a quest's `OnInit` and a player alias's `OnPlayerLoadGame`, as for
+  [Interact chooser actions](#interact-chooser-actions). In the load hook itself, read
+  `GetPluginStatus` instead of waiting for `CHIM_PluginsReady`.
 - The log shows `plugin_load_hook_called plugin=<id> script=<script>`, or
   `plugin_load_hook_refused` with a reason such as `script_unavailable` when the script is missing.
 
@@ -283,8 +291,8 @@ Bool Function CallRoute(String pluginId, String method, String path, String quer
 Bool Function Ask(String pluginId, String askName, String argsJson, String token) Global Native
 ```
 
-Neither waits. `True` means the call was sent, and exactly one answer event follows with your
-`token`. `False` means it was refused (bad arguments, no game loaded, or 16 calls and asks already
+Neither waits. `token` is at most 128 bytes. `True` means the call was sent, and exactly one answer
+event follows with your `token`. `False` means it was refused (bad arguments, no game loaded, or 16 calls and asks already
 waiting); the reason is in the log.
 
 - **`CallRoute`** calls a route your server half registered (`path` is what follows
@@ -335,14 +343,16 @@ EndEvent
 ## Mod events
 
 Register with `RegisterForModEvent` in your [load hook](#load-hook), `OnChimGameLoaded`:
-registrations do not survive a load, and the hook runs after every load and new game. The signature is `Event OnX(String eventName, String strArg, Float numArg, Form sender)`
+registrations do not survive a load, and the hook runs after every load and new game. `CHIM_Ready`,
+`CHIM_PluginRemoved` and a sync's `CHIM_PluginsReady` come before the hook, so register for those in
+`OnInit` and `OnPlayerLoadGame` ([load hook](#load-hook)). The signature is `Event OnX(String eventName, String strArg, Float numArg, Form sender)`
 unless stated.
 
 | Event | When | Arguments |
 |---|---|---|
 | `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `strArg` = the game client id, `chim4` for CHIM 4; `numArg` = 1 |
-| `CHIM_PluginsReady` | After each sync, and after status changes the server pushes | `numArg` = enabled plugins |
-| `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal) | `strArg` = plugin id. Use it to clean up, such as removing your spells. |
+| `CHIM_PluginsReady` | After each sync that did not fail, and after status changes the server pushes | `numArg` = enabled plugins |
+| `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal), after `CHIM_Ready` | `strArg` = plugin id. A mod uninstalled whole takes its scripts with it, so a plugin does not hear its own removal; another plugin can react, such as one that used the removed plugin's features. |
 | `CHIM_PluginTurnResult` | A `RequestTurn` ended | [Above](#events-and-turns) |
 | `CHIM_RouteAnswered`, `CHIM_AskAnswered` | A `CallRoute` or `Ask` was answered | [Above](#plugin-routes-and-asks) |
 | `CHIM_Plugin_<snake id>_<name>` | Your server half called `game()->sendModEvent()` | `strArg` = JSON object, `numArg` = number |

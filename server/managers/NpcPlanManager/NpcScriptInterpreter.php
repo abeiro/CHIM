@@ -416,7 +416,7 @@ final class NpcScriptInterpreter
             return true;
         }
         if (in_array($function, ['setstage', 'delete'], true) && !($function === 'delete' && is_array($self) && ($self['plugin'] ?? '') === '')) {
-            Logger::log(Logger::WARNING, 'NpcScript', "npc_script_risky_call script={$script['plan_id']} node={$node['path']} call={$node['script']}.{$node['function']}");
+            Logger::log(Logger::WARN, 'NpcScript', "npc_script_risky_call script={$script['plan_id']} node={$node['path']} call={$node['script']}.{$node['function']}");
         }
         $callId = 'script:' . substr($script['plan_id'], 0, 8) . ':c' . (++$script['vars']['$calls']);
         $script['threads'][$index]['op'] = [
@@ -909,7 +909,7 @@ final class NpcScriptInterpreter
             try {
                 $this->asks->start($op['ask_id'], $op['request']);
             } catch (Throwable $error) {
-                Logger::log(Logger::WARNING, 'NpcScript', "npc_script_ask_not_started script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
+                Logger::log(Logger::WARN, 'NpcScript', "npc_script_ask_not_started script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
                 $script['threads'][$index]['op'] = null;
                 $this->askSettled($script, $index, $node, $scope, ['error' => 'model_failed']);
 
@@ -989,7 +989,7 @@ final class NpcScriptInterpreter
 
             return;
         } catch (Throwable $error) {
-            Logger::log(Logger::WARNING, 'NpcScript', "npc_script_power_failed script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
+            Logger::log(Logger::WARN, 'NpcScript', "npc_script_power_failed script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
             $this->nodeFailed($script, $index, $node, $scope, "{$node['type']}_failed");
 
             return;
@@ -1129,7 +1129,7 @@ final class NpcScriptInterpreter
                 $op['until'] = time() + (int) ceil(count(preg_split('/\s+/u', trim($text)) ?: []) / self::WORDS_PER_SECOND) + 1;
             }
         } catch (Throwable $error) {
-            Logger::log(Logger::WARNING, 'NpcScript', "npc_script_narrate_failed script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
+            Logger::log(Logger::WARN, 'NpcScript', "npc_script_narrate_failed script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
         }
         if ($op['until'] === null) {
             $op = null;

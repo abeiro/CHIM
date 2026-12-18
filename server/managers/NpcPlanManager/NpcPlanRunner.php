@@ -498,7 +498,7 @@ final class NpcPlanRunner
             try {
                 $sent = $this->speech->say($characterId, $step['text']);
             } catch (Throwable $error) {
-                Logger::log(Logger::WARNING, 'NpcPlan', 'npc_plan_say_failed (' . $error::class . ')');
+                Logger::log(Logger::WARN, 'NpcPlan', 'npc_plan_say_failed (' . $error::class . ')');
                 $sent = false;
             }
             if (!$sent) {
