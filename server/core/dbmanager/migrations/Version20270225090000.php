@@ -19,8 +19,8 @@ use Doctrine\Migrations\AbstractMigration;
 
 final class Version20270225090000 extends AbstractMigration
 {
-    // A row a plugin's "content.lore" made, as OghmaCustom::pluginOf() tells it.
-    private const LORE_ROW = "(source = 'import' AND jsonb_typeof(provenance -> 'plugin') = 'string')";
+    // A row a plugin's "content.lore" made, as OghmaCustom::pluginOf() tells it; never NULL, so NOT works on it.
+    private const LORE_ROW = "COALESCE(source = 'import' AND jsonb_typeof(provenance -> 'plugin') = 'string', false)";
 
     /**
      * Describes the migration in the status list.

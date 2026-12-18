@@ -121,9 +121,11 @@ final class PluginHostTest extends TestCase
         }, 1);
 
         self::assertSame('Hi alpha', $host->filter(Hooks::TTS_TEXT, new TextPayload('Hi'))->text);
-        self::assertSame(PluginSchemas::SYNC_TIMEOUT_MS, $timeout);
+        // In a hook the game waits on, SQL gets only what is left of the 500 ms budget.
+        self::assertGreaterThanOrEqual(PluginSchemas::MIN_HOOK_TIMEOUT_MS, $timeout);
+        self::assertLessThanOrEqual(PluginHost::SYNC_BUDGET_MS, $timeout);
         self::assertSame('alpha', $this->failures[0][0] ?? null);
-        self::assertStringContainsString('statement timeout', $this->failures[0][1]);
+        self::assertStringContainsString('budget and was stopped', $this->failures[0][1]);
         self::assertSame(0, PluginSchemas::takeTimeouts('alpha'));
     }
 
