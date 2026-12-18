@@ -522,9 +522,11 @@ An ordinary player line or a Rechat follow-up of a conversation
 reads the player's current line and at most 8 delivered lines of the same
 conversation taken from the context `buildPromptMessages()` already loaded
 (300 characters a line, 3 KB in all), within 1000 ms and with no lock held.
-The line must still be pending, the playthrough active with the same load and
-a follow-up's exchange open, before the call and after it. A server-written
-cue for an allowlisted genre is then inserted as one user message before the
+It runs after the reply and its action are published and keeps the genre on
+the reply's event (`scene_genre`); the next turn of the conversation uses it.
+Only a Multichat follow-up asks before its reply, because the same decision
+picks its timing. A server-written
+cue for an allowlisted genre is inserted as one user message before the
 answer format, after the prompt plugin hook; any failure or stale turn
 only leaves it out. Observations, books, action readings and companion
 comments never get one, and nothing changes in the request, the result or
@@ -2178,10 +2180,10 @@ Every admitted player line and Rechat follow-up writes one `DialogueTiming` info
 
 Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
 absent. Stages: `received`, `admitted`, `player_speech` (player line recorded and voiced), `minime`, `game_reads`
-(journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `scene_classified`, `llm_sent`,
+(journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `llm_sent`,
 `llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts_start` (first plain NPC voice attempt),
 `line1_tts` (audio processing finished), `line1_published`,
-`game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed` and `end` (after the
+`game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed`, `scene_classified` (asked after the reply) and `end` (after the
 memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.

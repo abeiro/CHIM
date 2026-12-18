@@ -231,6 +231,17 @@ final class ContextEventDAO
         ) === 1;
     }
 
+    /** Keeps the genre read after a reply on that reply's event, for the next turn's scene cue. */
+    public static function noteSceneGenre(int $id, string $playthrough, string $request, string $genre): bool
+    {
+        return self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = (CASE WHEN jsonb_typeof(context_metadata) = 'object' "
+            . "THEN context_metadata ELSE '{}' END) || jsonb_build_object('scene_genre', CAST(:genre AS text)) "
+            . 'WHERE id = :id AND playthrough_id = :playthrough AND request_id = :request AND event_type = :dialogue',
+            ['id' => $id, 'playthrough' => $playthrough, 'request' => $request, 'genre' => $genre, 'dialogue' => self::DIALOGUE]
+        ) === 1;
+    }
+
     /** Records the first presentation outcome without changing the original input event. */
     public static function recordPlayerPresentation(
         int $id, string $playthrough, string $request, string $chain, array $presentation

@@ -4298,7 +4298,6 @@ function processDialogue(
     $deferredPlayerSpeech = null;
     // The player's line voicing while the NPC reply is prepared; null once published, or when there is none.
     $pendingPlayerSpeech = null;
-    $pendingScene = null;
     // The respeech rewrite of the player's line, asked before the NPC reply and used only when the NPC's action allows it.
     $respeechRewrite = null;
     // Publishes the player's line as soon as its voice is ready. $wait is used right before an NPC line goes out,
@@ -5399,17 +5398,6 @@ function processDialogue(
             if ($thoughtOwner !== null && $prompt !== $rendered['messages']) {
                 $rendered['ownLines'] = [];
             }
-            // One decision can run while we finish the independent readings. Its tone changes this
-            // very prompt, so generation must still join it. Rechat also needs the speaker and timing.
-            if ($sceneLane !== null && $prompt !== [] && !isset($input['turn_decision'])
-                && ($input['type'] ?? null) === 'dialogue.request' && $playerText !== null) {
-                $sceneLines = $rendered['sceneLines'];
-                $pendingScene = new Fiber(static fn (): ?string => sceneToneCue(
-                    $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $sceneLines,
-                    $playerSpeechPoll, afterSend: static fn () => Fiber::suspend()
-                ));
-                $pendingScene->start();
-            }
             // Private inventory identifiers only go to the provider after the hook.
             if ($offersEquip && $prompt !== [] && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
                 if (!$twoStep) {
@@ -5758,8 +5746,10 @@ function processDialogue(
         }
         DialogueStageTiming::mark('context_built');
         $publishReadyPlayerSpeech();
-        // Join the scene reading after the other freshness checks and before the prompt is sent.
+        // The tone read after an earlier reply of this conversation. Only a Multichat follow-up asks now: the same
+        // decision also says whether this NPC cuts in, which has to be known before the reply.
         $timing = 'wait';
+        $classifyAfterReply = false;
         if (!DialogueRechat::backgroundCurrent($input)) {
             throw new GenerationCancelled('Nearby conversation ended before the scene cue.');
         }
@@ -5769,14 +5759,12 @@ function processDialogue(
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($input['turn_decision']['cue'])]);
             }
         } elseif ($sceneLane !== null && $prompt !== [] && ($input['type'] ?? null) !== 'dialogue.background') {
-            if ($pendingScene?->isSuspended()) {
-                $pendingScene->resume();
-            }
-            $sceneCue = $pendingScene !== null ? $pendingScene->getReturn() : sceneToneCue(
+            $classifyAfterReply = $rechat === null || !isset($input['multichat']);
+            $sceneCue = $classifyAfterReply ? $rendered['sceneCue'] : sceneToneCue(
                 $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll,
-                $rechat !== null && isset($input['multichat']) ? implode(' ', $rechat['lines']) : null, $timing
+                implode(' ', $rechat['lines']), $timing
             );
-            if ($sceneCue !== null && ($pendingScene === null || sceneTurnStillOwned($input, $playthroughId, $dialogueId))) {
+            if ($sceneCue !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
         }
@@ -5787,7 +5775,6 @@ function processDialogue(
                 : 'Start speaking over the last few words. Give one short spontaneous reaction of at most ten words.';
             array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $guidance]]);
         }
-        DialogueStageTiming::mark('scene_classified');
         $publishReadyPlayerSpeech();
         // The NPC's own newest requested or automatic diary entry, after the scene classification, only on an ordinary direct typed or
         // spoken line to the admitted NPC, with or without action choices and alongside any of the line's other readings.
@@ -7870,7 +7857,18 @@ function processDialogue(
         if ($pluginTurn !== null) {
             GameBridge::completeTurn($pluginTurn['turn_id'], TurnCompletedEvent::SPOKEN);
         }
+        // The reply and its action are already with the game: the scene is read now, for the next turn's tone.
+        $classifyScene = static function () use (
+            &$thoughtEventId, $classifyAfterReply, $sceneLane, $input, $messages, $request, $playthroughId, $playerText, $rendered, $npcId, $spokenText
+        ): void {
+            if ($classifyAfterReply && $thoughtEventId !== null) {
+                storeSceneGenre($sceneLane, $input, $messages, $request, $playthroughId, $thoughtEventId, $playerText,
+                    $rendered['sceneLines'], $npcId, $spokenText);
+                DialogueStageTiming::mark('scene_classified');
+            }
+        };
         if ($rechat !== null) {
+            $classifyScene();
             return;
         }
         if (!$journalGrounded && $playerText !== null && $npcId !== null) {
@@ -7888,6 +7886,7 @@ function processDialogue(
                 is_string($replyData['emotion'] ?? null) ? $replyData['emotion'] : ''
             );
         }
+        $classifyScene();
     } catch (GenerationCancelled) {
         // A lost connection can cancel a later segment after an earlier one has been published.
         Playthrough::withActivePlaythrough($playthroughId, static function () use ($messages, $request): void {
@@ -7931,8 +7930,6 @@ function processDialogue(
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
         $release?->__invoke();
-        // Dropping a suspended decision unwinds the transport's finally and closes its connection.
-        $pendingScene = null;
         // Release a prepared voice even when validation, cancellation or an empty reply skipped delivery.
         $lineAhead = null;
         $respeech?->cancelRewrite($respeechRewrite);
@@ -8775,7 +8772,7 @@ function checkLineStillWanted(array $input, int $messageId): void
 function sceneToneCue(
     array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId,
     int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null, ?string $speech = null,
-    ?string &$timing = null, ?Closure $afterSend = null
+    ?string &$timing = null
 ): ?string {
     try {
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
@@ -8784,7 +8781,6 @@ function sceneToneCue(
         $superseded = supersededCheck($messages, $request);
         $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
             : static fn (): bool => $whileWaiting() || $superseded(),
-            service: $afterSend === null ? null : TypedChoice::forDecisionConnector($lane['connector_id'], afterSend: $afterSend),
             speech: $speech, timing: $choice);
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
             return null;
@@ -8795,6 +8791,37 @@ function sceneToneCue(
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene tone', $exception);
         return null;
+    }
+}
+
+/**
+ * Classifies the scene once the reply is out and keeps the genre on the reply's first event for the next turn's cue.
+ *
+ * Nothing waits for it. It reads the player's line, the delivered lines and this reply. A newer line abandons the call,
+ * and nothing is stored once another playthrough or load is active. Any failure only leaves the earlier genre in use.
+ *
+ * @param array{lane: string, connector_id: int} $lane
+ * @param list<string> $lines The bounded delivered lines buildPromptMessages() read from its loaded context.
+ */
+function storeSceneGenre(
+    array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId, int $eventId,
+    ?string $playerText, array $lines, ?int $npcId, string $reply
+): void {
+    try {
+        $current = static fn (): bool => is_string($input['session_id'] ?? null)
+            && Playthrough::findActiveSession() === ['playthrough_id' => $playthroughId, 'session_id' => $input['session_id']];
+        if (!$current() || $messages->isSuperseded($request)) {
+            return;
+        }
+        $name = $npcId === null ? null : Npc::findByCharacterId($npcId)?->getCanonicalName();
+        $genre = SceneClassifier::genreAfterReply(
+            $lane, $playerText, $lines, ($name ?? 'NPC') . ': ' . $reply, $request->requestId, supersededCheck($messages, $request)
+        );
+        if ($genre !== null && $current()) {
+            ContextEvent::noteSceneGenre($eventId, $playthroughId, $request->requestId, $genre);
+        }
+    } catch (Throwable $exception) {
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene after the reply', $exception);
     }
 }
 
@@ -9657,7 +9684,7 @@ function rememberActionOffer(
  *     carries no player_held_object of its own.
  * @return array{messages: array<int, array{role: string, content: string}>, nearbyFact: string, dialogueNearbyFact: string,
  *     actions: list<mixed>, inventoryKeys: array<int, array{string, int, string, string}>|null,
- *     selection: PromptContextSelection|null, sceneLines: list<string>,
+ *     selection: PromptContextSelection|null, sceneLines: list<string>, sceneCue: string|null,
  *     equipment: array{role: string, anchor: string, text: string}|null, ownLines: array<int, string>} inventoryKeys gives
  *     the catalog keys when the private inventory was left out. The private inventory uses the same selection as the main
  *     prompt. equipment is the block of messages that the provider-only rendering with equipped items changes, and its
@@ -9750,7 +9777,7 @@ function buildPromptMessages(
 ): array {
     if ($playthroughId === null) {
         return ['messages' => buildLlmMessages($input, $speaker, $extraFields), 'nearbyFact' => '', 'dialogueNearbyFact' => '', 'actions' => [],
-            'inventoryKeys' => null, 'selection' => null, 'sceneLines' => [], 'equipment' => null, 'ownLines' => []];
+            'inventoryKeys' => null, 'selection' => null, 'sceneLines' => [], 'sceneCue' => null, 'equipment' => null, 'ownLines' => []];
     }
 
     $routing = $input['routing'];
@@ -10007,7 +10034,9 @@ function buildPromptMessages(
 
     // Only loaded history lines the prompt still shows unchanged; no other query is made for these lines.
     $sceneLines = [];
+    $sceneCue = null;
     if ($sceneRequestId !== null) {
+        $sceneCue = SceneClassifier::storedCue($loadedContext->recentEvents, $input['conversation_id'] ?? null);
         $shownHistory = is_array($context->sections['history'] ?? null) ? $context->sections['history'] : [];
         $loadedHistory = is_array($loadedContext->sections['history'] ?? null) ? $loadedContext->sections['history'] : [];
         $visibleHistory = array_values(array_filter($loadedHistory, static fn (mixed $line): bool => in_array($line, $shownHistory, true)));
@@ -10363,7 +10392,7 @@ function buildPromptMessages(
     return ['messages' => $messages, 'historyMode' => $historyMode, 'nearbyFact' => $nearbyFact, 'dialogueNearbyFact' => $dialogueNearbyFact, 'actions' => $offeredActions,
         'admitted_action_offers' => $admittedActionOffers,
         'policy_withheld' => $policyWithheld,
-        'inventoryKeys' => $inventoryKeys, 'selection' => $selection, 'sceneLines' => $sceneLines, 'equipment' => $equipment,
+        'inventoryKeys' => $inventoryKeys, 'selection' => $selection, 'sceneLines' => $sceneLines, 'sceneCue' => $sceneCue, 'equipment' => $equipment,
         'ownLines' => $ownHistory, 'forcedReplyFields' => DialogueTurnHooks::replyFields($contextPayload?->forcedReplyFields() ?? [])];
 }
 
