@@ -182,7 +182,8 @@ final class GroupWillingness {
         }
         return GroupDecisionBatch::ask(
             'group_willingness', self::encodeState($state, $questions), $questions,
-            ActionResolver::decisionConnectors($config), $deadline, $stop, $loadActive
+            // Not an action choice: llm.action_fallback_always does not send it to the chat connector.
+            ActionResolver::decisionConnectors($config, false), $deadline, $stop, $loadActive
         );
     }
 

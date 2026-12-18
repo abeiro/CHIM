@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Chim\Tests\ActionsManager;
 
 use Chim\Managers\ActionsManager\ActionCatalog;
+use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\ActionMetadataEditor;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
@@ -79,6 +80,44 @@ final class ActionMetadataPersistenceTest extends TestCase
         self::assertContains('wait_here', $roster['n2']['actions']);
         self::assertContains('follow_actor', $roster['n1']['actions']);
         self::assertNotContains('follow_actor', $roster['n2']['actions']);
+    }
+
+    /** llm.action_fallback_always sends action choices to the chat connector; group decisions keep the decision model first. */
+    public function testChatAlwaysAppliesToActionChoicesOnly(): void {
+        $connector = fn (string $model): int => (int) $this->connection->fetchOne(
+            "INSERT INTO core_llm_connector (label, driver, url, model, provider) VALUES (?, 'openai', 'http://127.0.0.1:9/v1', ?, 'openai') RETURNING id",
+            [$model, $model]
+        );
+        $decision = $connector(\Chim\Drivers\Llm\Drivers\DecisionModelDriver::ROUTER_MODEL);
+        $chat = $connector('stub-chat');
+        $config = new ConfigManager();
+        $config->set(ConfigManager::DECISIONS_ENABLED, true);
+        $config->set(ConfigManager::LLM_DECISIONS, $decision);
+        $config->set(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID, $chat);
+        $config->set(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS, true);
+        $config = new ConfigManager();
+        self::assertSame([null, $chat], ActionResolver::decisionConnectors($config));
+        self::assertSame([$decision, $chat], ActionResolver::decisionConnectors($config, false));
+
+        $members = [];
+        foreach (['FF000001' => 'Lydia', 'FF000002' => 'Aela'] as $rid => $name) {
+            $id = (int) $this->connection->fetchOne(
+                "INSERT INTO core_npc (canonical_name, metadata) VALUES (?, '{}') RETURNING character_id", [$name]
+            );
+            $this->connection->insert('core_npc_actor', ['character_id' => $id, 'plugin' => '', 'refid' => $rid]);
+            $members[] = ['rid' => $rid, 'character_id' => $id, 'name' => $name, 'orders' => true];
+        }
+        $asked = null;
+        GroupOrders::plan(
+            ['members' => $members], ['actors' => ['present' => $members], 'gamets' => 1000, 'dialogue' => ['text' => 'Everyone wait here.']],
+            '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
+            static fn (): bool => false, static fn (): bool => true,
+            static function (string $purpose, string $json, array $questions, array $connectors) use (&$asked): array {
+                $asked = $connectors;
+                return ['scope' => ['normal' => 100, 'all' => 0]];
+            }
+        );
+        self::assertSame([$decision, $chat], $asked);
     }
 
     /** A failed decision leaves ordinary dialogue alone. Only a recognized group order needs clarification. */

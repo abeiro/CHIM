@@ -127,10 +127,12 @@ final class ActionResolver
     }
 
     /** Keep single and batched decisions on the same configured connectors, including chat-only mode. */
-    public static function decisionConnectors(ConfigManager $config): array {
+    public static function decisionConnectors(ConfigManager $config, bool $actionChoice = true): array {
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
         $fallbackId = ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID));
-        if ($fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
+        // llm.action_fallback_always applies to choosing an action only. Group decisions (group_plan, group_willingness) keep
+        // the decision model first and use the chat connector only as its fallback.
+        if ($actionChoice && $fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
             $connectorId = null;
         }
 
@@ -145,7 +147,8 @@ final class ActionResolver
      * off publishes no action. With neither connector set, nothing resolves.
      *
      * llm.action_fallback_always (off by default) skips the decision lane while a usable chat fallback is
-     * set, so every choice goes to that chat connector. It exists to compare the decision model with a chat model.
+     * set, so every action choice goes to that chat connector. It exists to compare the decision model with a chat model.
+     * Group decisions (GroupOrders plan, GroupWillingness) are not action choices and keep the decision lane first.
      */
     public static function forDecisions(bool $privateContext = false): self
     {

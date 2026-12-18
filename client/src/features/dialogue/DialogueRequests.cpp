@@ -2390,7 +2390,14 @@ namespace chim {
                 body[CompanionOrders::SLEEP_CAPABILITY] = 1;
             }
         }
-        if (groupTicket && actionReceiptsGeneration && ServerHandshake::get().groupOrdersGeneration() == actionReceiptsGeneration) {
+        // A line to an NPC the player aims at or picked (crosshair, Scene drawer, spoken name) is for that NPC alone: it carries
+        // no group roster, so the server makes no group_plan call and any order stays the listener's own. A group order is
+        // given without aiming at anyone (docs: server/managers/ActionsManager/README.md, "Multiple companions").
+        const bool targeted = std::string_view(argReason) == "crosshair" || std::string_view(argReason) == "chosen";
+        if (groupTicket && targeted) {
+            spdlog::info("group_orders_skipped reason=targeted listener={:08X} chain_id={}", argListener->GetFormID(), chainId);
+        }
+        if (groupTicket && !targeted && actionReceiptsGeneration && ServerHandshake::get().groupOrdersGeneration() == actionReceiptsGeneration) {
             // An explicit group is a hard boundary. Without one only active followers hear collective orders.
             const auto& selected = currentGroup(argSession, *player);
             const auto nearby = selected.empty() ? groupCandidates(argSession) : std::vector<GroupMember>{};

@@ -702,7 +702,7 @@ their own decision connector use `TypedChoice::forDecisionConnector()`.
 | --- | --- | --- | --- |
 | `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
-| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. Without a usable chat fallback it has no effect. |
+| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. It covers choosing an action only: the group decisions (`group_plan`, `group_willingness`) still ask the decision model first. Without a usable chat fallback it has no effect. |
 
 The default whole-call limit is 1500 ms (`TypedChoice::TIMEOUT_MS`). A caller
 can supply a limit for its question. Older settings and presets skip the

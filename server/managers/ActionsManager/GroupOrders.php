@@ -54,7 +54,8 @@ final class GroupOrders {
             if ($config->get(ConfigManager::DECISIONS_ENABLED) !== true || $stop() || !$loadActive()) {
                 return [null, []];
             }
-            $connectors = ActionResolver::decisionConnectors($config);
+            // A group decision is not an action choice: llm.action_fallback_always does not send it to the chat connector.
+            $connectors = ActionResolver::decisionConnectors($config, false);
             if ($ask === null && $connectors === [null, null]) {
                 return [null, []];
             }

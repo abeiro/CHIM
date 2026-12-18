@@ -69,6 +69,13 @@ receipts. The client captures two to five actors, their registrations and suppor
 thread. An explicit group replaces the active follower list. A speaker can answer without taking an order.
 The API keeps the original roster away from request filters and drops it if the direct line changes.
 
+The roster goes only on a line nobody was picked for. A line to an NPC the player aims at with the crosshair,
+chose in the Scene drawer or addressed by name (routing reason `crosshair` or `chosen`) is for that NPC alone:
+the client sends no `group_orders` (it logs `group_orders_skipped reason=targeted`), the server makes no
+`group_plan` call, and an order in it is that NPC's own, through the single-companion offer. To give a group
+order, the player speaks without aiming at anyone. This also keeps the extra decision call (about 2 s on a
+chat model) off every line said to one NPC.
+
 For an action-capable player turn with a roster, one decision request classifies the line and
 checks the explicit action and target for each companion against the player's words. The server
 offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
@@ -83,6 +90,8 @@ member out of the roster unless it is the line's listener, so "come here" to an 
 wakes another.
 The plan request is saved in `core_llm_request_log` (purpose
 `decision` on the decision model, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
+The plan and the willingness request always ask the decision model first, even with `llm.action_fallback_always` on:
+that switch is for choosing an action, and the chat connector only retries a group decision the decision model could not give.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
 The decision model sees their profiles, player relationships and recalled memories together, keyed
 by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
@@ -654,6 +663,8 @@ and every fallback request is saved in `core_llm_request_log`.
 `llm.action_fallback_always` ("Use always fallback chat connector", off by default) sends every
 choice to that chat connector and never asks the decision model, so the two can be compared from the request log.
 It applies only while a usable chat fallback is set; without one, the decision model is asked as usual.
+It covers choosing an action only. The group decisions (`group_plan` and `group_willingness`, see "Multiple
+companions on one player line") ignore it: the decision model is asked first and the chat connector only when that fails.
 A direct single-step line uses that same choice. Its dialogue reply does not keep a model-written
 action, target, item or price; book controls still write their own names. It is logged as
 `decision.dialogue.action`. A Director order is the same choice, logged as `decision.director.order`,

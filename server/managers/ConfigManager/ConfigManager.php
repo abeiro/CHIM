@@ -1028,7 +1028,7 @@ final class ConfigManager
         ],
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Needs a chat fallback connector; without one the decision model is used as usual.',
+            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Only for choosing an action: group order decisions still ask the Decision connector first. Needs a chat fallback connector; without one the decision model is used as usual.',
         ],
         self::SPEECH_TARGET_CONNECTOR_ID => [
             'unit' => 'connector',
