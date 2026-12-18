@@ -98,9 +98,10 @@ machine that can reach the server.
   `ConfigManagerView::MAX_SETTINGS` in `client/src/ui/ConfigManagerView.h`. When a change adds
   settings or grows any list the plugin reads, check that limit in the same change and keep at least
   double the new count as headroom. Raise it in a paired plugin PR when it is short.
-- The profile named by `default_profile_id` (1) is the fallback for every NPC without a profile.
-  Cleanup and test scripts must never delete it; they remove only rows they created. Check after any
-  cleanup: `GET /chim/api/v1/edit/profile/1/settings` answers 200.
+- On an existing install not yet settings-migrated, the profile named by `default_profile_id` (1) is
+  the fallback for every NPC without a profile. Fresh installs have no such row: those NPCs use the
+  hidden NPC defaults and Global. Cleanup and test scripts must never delete that profile or the NPC
+  defaults row; they remove only rows they created.
 
 ## Testing budget and shared test resources
 

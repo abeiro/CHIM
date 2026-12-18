@@ -78,7 +78,7 @@ final class PlayerDiaries
     /** @var Closure(LlmConnector, LlmRequestRecorder): LLMWrapper */
     private readonly Closure $wrapperFor;
     private readonly string $lockDirectory;
-    private readonly int $profileId;
+    private readonly ?int $profileId;
 
     /**
      * Creates the manager.
@@ -86,14 +86,15 @@ final class PlayerDiaries
      * @param Closure(LlmConnector, LlmRequestRecorder): LLMWrapper|null $wrapperFor Builds the wrapper of the checked
      *        connector with the given recorder; tests pass scripted ones. By default it calls the connector over the network.
      * @param string|null $lockDirectory Where the per-playthrough lock files live; the server cache by default.
-     * @param int|null $profileId The default profile whose Diary Connector is used; ConfigManager::defaultProfileId() by default.
+     * @param int|null $profileId The legacy fallback profile whose Diary Connector is used first; by default
+     *        ConfigManager::settingsFallbackProfileId(), none on a fresh or migrated install, which uses the Global diary model.
      */
     public function __construct(?Closure $wrapperFor = null, ?string $lockDirectory = null, ?int $profileId = null)
     {
         $this->wrapperFor = $wrapperFor
             ?? static fn (LlmConnector $connector, LlmRequestRecorder $recorder): LLMWrapper => LLMWrapper::fromConnector($connector, null, $recorder);
         $this->lockDirectory = $lockDirectory ?? dirname(__DIR__, 2) . '/cache';
-        $this->profileId = $profileId ?? ConfigManager::defaultProfileId();
+        $this->profileId = ConfigManager::settingsFallbackProfileId(configured: $profileId);
     }
 
     /**
