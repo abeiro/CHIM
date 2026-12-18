@@ -99,8 +99,32 @@ and the player, like the weapon events.
 | `read_book` | `book` | Book menu opening (`MenuOpenCloseEvent`) | player; payload `title`, `book_rid`, `read_from` (`world` or `inventory`) | Sent as `POST /api/v1/books/read` with the text (features/books/BookReads); the server stores the book and records this event itself. |
 | `mount`, `dismount` | `infoaction` | `TESActivateEvent` | player; payload `mount_name`, `mount_rid` | The player activating a mount: mounting when not on one, dismounting otherwise. Old wording ("The party rides now"). |
 | `pull_lever` | (none) | `TESActivateEvent` | actor (player or tracked NPC); payload `lever_kind` (`lever` or `pull_chain`), `lever_name`, `lever_rid` | An activator whose model path holds `lever` or `pullchain` (same in every game language). Same actor and lever within 3 s count once. Whether the gate opened or closed is not known, so the text only says "pulls the Lever". |
+| `rotate_pillar`, `use_claw_door`, `pray_shrine`, `standing_stone`, `press_button` | (none) | `TESActivateEvent` | actor (player or tracked NPC); payload `object_rid`, `object_name` | Same model-path check as levers, read from the vanilla records: `puzzlepillar` (Nordic and Sky Haven puzzle pillars), `puzzledoorkeyhole` (claw doors), `\shrines\` (Divine shrines), `powershrines\` or `standingstone` (standing stones), `dwebutton` or `impbutton`. Which symbol a pillar shows lives in its script, so the text only says it turned. Repeats: pillar 1 s, shrine and stone 30 s, others 3 s. Pressure plates are stepped on, never activated, so they are not seen. |
+| `unlock_with_key` | (none) | `TESLockChangedEvent` | player; payload `object_rid`, `object_name`, `key_name` | A lock that opens within 600 units of the player, while the lockpicking menu is closed, whose key the player carries. Picked locks stay `lockpick`. |
+| `location_discovered` | (none) | `LocationDiscovery::Event` | player; payload `place` | The map marker's name. |
+| `spell_learned`, `disease_contracted` | (none) | `SpellsLearned::Event` and `TESMagicEffectApplyEvent` on the player | player; payload `spell`/`spell_rid` or `disease`/`disease_rid` | The player's added spells are compared with the last reading of the same load; the first reading after a load is only remembered. New spells and powers are `spell_learned`, new diseases `disease_contracted`; abilities are left out. |
+| `soul_trapped` | (none) | `SoulsTrapped::Event` | player; the victim as `target` | |
+| `craft_items` | (none) | `ItemCrafted::Event` | player; payload `items` (`item_name`, `count`), `station` | Counted per station and sent once when the player leaves it, so ten daggers are one event. At most 8 different items are listed. |
+| `skill_increase` | (none) | `SkillIncrease::Event` | player; payload `skill`, `level` | Only every 5th level. |
+| `consume_item` | (none) | `TESEquipEvent` of an alchemy item by the player | player; payload `item_name`, `item_rid`, `kind` (`food`, `potion` or `poison`) | The same item within 30 s counts once. |
+| `harvest` | (none) | `TESHarvestedEvent::ItemHarvested` | player; payload `item_name`, `item_rid` | The same produce within 30 s counts once. |
+| `persuade`, `intimidate`, `bribe` | (none) | `TESTrackedStatsEvent` `Persuasions`, `Intimidations`, `Bribes` | player; the dialogue speaker as `target` | Pickpocketing is already reported by CrimeEvents. |
+| `jailed`, `jail_escape` | (none) | `TESTrackedStatsEvent` `Times Jailed`, `Jail Escapes` | player | |
 | `fast_travel` | (none) | `TESFastTravelEndEvent` | player; payload `hours` | The `location` event that follows says where. |
 | `transform` | `switchrace` | `TESSwitchRaceCompleteEvent` | actor; payload `race` | Werewolf, vampire lord. |
+
+### Small gameplay events (`DetailEvents`)
+
+From `pull_lever` to `jailed` above, the rows are sent by `features/context/DetailEvents`, not `ActionEvents`. The
+server's global `context.detail_events.*` settings (Config Hub, Context & Memory, card "Small gameplay events") switch
+them all off with `context.detail_events.enabled`, or one by one: `pull_lever`, `rotate_pillar`, `use_claw_door`,
+`pray_shrine`, `standing_stone`, `press_button`, `unlock_with_key`, `location_discovered`, `spell_learned`,
+`disease_contracted`, `soul_trapped`, `craft_items`, `skill_increase`, `consume_item`, `harvest`, `speech` (persuade,
+intimidate, bribe) and `jail` (jailed, jail_escape). `skill_step`, `consume_repeat_seconds` and
+`harvest_repeat_seconds` replace the fixed 5 levels and 30 s windows. The game reads them once per load from
+`GET /api/v1/context/detail-events` (`{"type":"context.detail_events","enabled":…,"events":{…},…}`); an answer of
+the wrong shape, an old server or no answer yet leaves every event on with the defaults. A switched-off event is
+never sent.
 
 ### Time skips (`time.skip`)
 
@@ -189,7 +213,7 @@ the player that are dead in that save, so a revival is never reported twice and 
 | Action | Old type | Game source | Why it needs care |
 |---|---|---|---|
 | `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). So are gifts to any NPC. Other exchanges, barter and theft remain open. |
-| `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). Mounts and levers are done (see above). |
+| `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). Mounts, levers, puzzle pillars, claw doors, shrines, standing stones and buttons are done (see above); doors and chests stay unreported. |
 | `equip` | `book`, `shout` | `TESEquipEvent` | Noisy (outfits on load). Worn changes in the player's InventoryMenu and in follower exchanges are now sent as `equipment_changed` (see above). Hotkeys, Favorites and spells remain open. |
 | `hit` | (none sent) | `TESHitEvent` | Many per second in combat. Proposal: skip, combat start/end and deaths say enough. |
 
