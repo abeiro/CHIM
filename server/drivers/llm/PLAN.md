@@ -538,7 +538,15 @@ OpenRouter-specific options:
 - `top_k`, `min_p`, `top_a`, `repetition_penalty` when set;
 - `provider: {order: [<provider column>]}` when `provider` is set (for
   example `deepinfra/fp8`);
-- `reasoning: {exclude: true}` when `reasoning_model = 1`;
+- `reasoning` from `metadata.reasoning`, an object with any of `enabled`
+  (bool), `effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`),
+  `max_tokens` (whole number of at least 1), `exclude` (bool) and `mode`
+  (`standard` or `pro`). Only the keys set are sent. OpenRouter takes either
+  `effort` or `max_tokens`, so `max_tokens` wins when both are set; with
+  `enabled: false` only `enabled` and `exclude` are sent. `reasoning_model = 1`
+  adds `exclude: true` when `metadata.reasoning` does not set `exclude`. Any
+  other key or value is a configuration error when the driver is created. The
+  connector editor's "Reasoning (OpenRouter)" box writes this object;
 - `safety_settings` with `BLOCK_NONE` for Google/Gemini models when
   `metadata.block_none` is `true`;
 - `usage: {include: true}`;

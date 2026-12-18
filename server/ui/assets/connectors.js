@@ -158,6 +158,13 @@
         json_schema:'Guide/validate the JSON structure with a schema. Best used with Enforce JSON.',
         prefill_json:'Send a starter JSON object to steer field names/shape in the response.',
         turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On NanoGPT, choosing providers bills pay-as-you-go, outside a subscription.'};
+    // Same lists as OpenRouterJsonDriver::REASONING_EFFORTS and REASONING_MODES.
+    const reasoningEfforts = ['none','minimal','low','medium','high','xhigh'];
+    const reasoningTips = {enabled:'On turns reasoning on with the model defaults (medium effort). Off turns it off.',
+        effort:'How hard the model thinks. Not every model offers every level. Ignored when Reasoning max tokens is set.',
+        max_tokens:'Caps the reasoning tokens directly. Best on Anthropic, Gemini and Qwen thinking models; on effort-only models OpenRouter turns it into an effort level. Wins over Effort.',
+        exclude:'Hide runs and bills the reasoning but leaves its text out of the reply. CHIM never uses that text, so hiding only saves traffic. Default follows Reasoning Model Fix.',
+        mode:'pro sends supported models to their deeper multi-pass -pro variant. Slower and dearer.'};
     const flagLabels = {reasoning_model:'Reasoning Model Fix',enforce_json:'Enforce JSON',json_schema:'JSON Schema',prefill_json:'Prefill JSON',turbo:'Turbo'};
     const advancedNames = ['presence_penalty','frequency_penalty','repetition_penalty','top_p','top_k','min_p','top_a'];
     // Same rule as LLMWrapper::isDecisionOnly(): the decision models and the legacy OpenRouter decisions endpoint.
@@ -514,7 +521,7 @@
             if (!meta && !rest.length) return '';
             placed.add('metadata');
             return `<details class="collapsible connector-metadata"><summary class="collapsible-header">Metadata (JSON)</summary><div class="collapsible-content">
-                ${meta ? `<div class="field-block"><label for="c-metadata">Metadata JSON</label><textarea id="c-metadata" name="metadata" rows="10" aria-describedby="help-metadata">${escape(value('metadata') === '' ? '' : JSON.stringify(value('metadata'),null,2))}</textarea><div class="field-help" id="help-metadata">Editing this object replaces the saved metadata. Other fields are saved only when changed.${isLlm ? ' The original server’s disable_streaming, remove_action_prompt, extra_parameters and extra_parameters_enabled options are kept here but this server does not apply them.' : ''}</div></div>` : ''}
+                ${meta ? `<div class="field-block"><label for="c-metadata">Metadata JSON</label><textarea id="c-metadata" name="metadata" rows="10" aria-describedby="help-metadata">${escape(value('metadata') === '' ? '' : JSON.stringify(value('metadata'),null,2))}</textarea><div class="field-help" id="help-metadata">Editing this object replaces the saved metadata. Other fields are saved only when changed.${isLlm ? ' The original server’s disable_streaming, remove_action_prompt, extra_parameters and extra_parameters_enabled options are kept here but this server does not apply them. reasoning holds the OpenRouter reasoning settings from the Reasoning box.' : ''}</div></div>` : ''}
                 ${rest.map((field) => `<div class="field-block"><label for="c-${field.name}">${escape(fieldLabel(field.name))}</label>${genericInput(field)}</div>`).join('')}
             </div></details>`;
         };
@@ -547,6 +554,21 @@
             };
             // Donor max_tokens box: a whole number of at least 0.
             const maxTokensInput = () => { placed.add('max_tokens'); return `<input type="number" id="c-max_tokens" name="max_tokens" min="0" step="1" value="${escape(value('max_tokens'))}">`; };
+            // OpenRouter reasoning settings: unnamed controls that write metadata.reasoning (see bindReasoning below).
+            const reasoningBox = () => {
+                const choice = (key,label,options) => `<div><label for="reasoning-${key}"><span class="tip-label" data-tip="${escape(reasoningTips[key])}">${label}</span></label></div>
+                    <div><select id="reasoning-${key}" data-reasoning="${key}"><option value="">Default</option>${options.map(([optionValue,optionLabel]) => `<option value="${optionValue}">${optionLabel}</option>`).join('')}</select></div>`;
+                return `<div class="advanced-box" id="reasoning_box" role="group" aria-labelledby="reasoning-title"><div class="advanced-box-title" id="reasoning-title">Reasoning (OpenRouter)</div>
+                    <small class="hint">Saved in metadata.reasoning. Default leaves the setting out, so the model uses its own. Reasoning tokens count toward Max Tokens on most models.</small>
+                    <div class="kv-grid">
+                        ${choice('enabled','Reasoning',[['true','On'],['false','Off']])}
+                        ${choice('effort','Effort',reasoningEfforts.map((effort) => [effort,effort]))}
+                        <div><label for="reasoning-max_tokens"><span class="tip-label" data-tip="${escape(reasoningTips.max_tokens)}">Reasoning max tokens</span></label></div>
+                        <div><input type="number" class="inline-num" id="reasoning-max_tokens" data-reasoning="max_tokens" min="1" step="1" placeholder="Default"></div>
+                        ${choice('exclude','Reasoning text',[['true','Hide from the reply'],['false','Keep in the reply']])}
+                        ${choice('mode','Mode',[['standard','standard'],['pro','pro']])}
+                    </div></div>`;
+            };
             const tiles = llmServices.filter((service) => service.id === 'custom' || setup.drivers.includes(service.driver));
             placed.add('service');
             html = `<div class="form-container wide-centered"><form id="connector-form" novalidate>${unknownDriver}
@@ -578,6 +600,7 @@
                         <small class="hint">If a value is left empty, the API provider's recommended default will be used. 0 is saved as 0.</small>
                         <div class="kv-grid">${advancedNames.map(slider).join('')}</div></div>
                     <div style="margin-top:10px;display:flex;gap:8px;align-items:center;"><button type="button" class="btn-danger" data-clear-advanced>Clear advanced settings</button></div>` : ''}
+                    ${has('metadata') ? reasoningBox() : ''}
                     ${metadataBlock()}
                 </div></div></form></div>`;
         } else {
@@ -735,6 +758,9 @@
                 // Turbo needs a service that can pin providers; a stored On stays visible so it can be turned off.
                 show('#turbo_row',(['openrouter','nanogpt'].includes(current) && !decisionOnly(form.elements.namedItem('model')?.value,urlInput?.value))
                     || form.elements.namedItem('turbo')?.value === '1');
+                // Reasoning settings are OpenRouter's; stored settings stay visible so they can be cleared.
+                show('#reasoning_box',current === 'openrouter' || driver?.value === 'openrouterjson'
+                    || /"reasoning"\s*:/.test(form.elements.namedItem('metadata')?.value || ''));
                 // Donor hides JSON Schema for Groq; a stored On stays visible so it can be turned off.
                 show('[data-flag-row="json_schema"]',current !== 'groq' || form.elements.namedItem('json_schema')?.value === '1');
             };
@@ -867,6 +893,53 @@
         renderProviderOptions();
         // Editing the raw JSON rebuilds the fields when the textarea loses focus (change), not on every keystroke.
         metadata?.addEventListener('change',renderProviderOptions);
+
+        // Reasoning box (LLM): each control writes one key of metadata.reasoning; editing the raw JSON refills the controls.
+        const reasoningControls = [...form.querySelectorAll('[data-reasoning]')];
+        const readMetadata = () => {
+            const parsed = metadata.value === '' ? {} : JSON.parse(metadata.value);
+            if (parsed === null) return {};
+            if (typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Metadata is not an object.');
+            return parsed;
+        };
+        const storedReasoning = (values) => values.reasoning && typeof values.reasoning === 'object' && !Array.isArray(values.reasoning) ? values.reasoning : {};
+        const fillReasoning = () => {
+            let stored;
+            try { stored = storedReasoning(readMetadata()); } catch { return; }
+            for (const control of reasoningControls) {
+                const current = stored[control.dataset.reasoning];
+                control.value = current === undefined || current === null ? '' : String(current);
+                invalidProviderValues.delete(control);
+            }
+            refresh();
+        };
+        for (const control of reasoningControls) control.addEventListener('input',() => {
+            try {
+                const next = readMetadata();
+                const reasoning = {...storedReasoning(next)};
+                const name = control.dataset.reasoning;
+                if (control.value === '') delete reasoning[name];
+                else if (name === 'max_tokens') {
+                    const tokens = Number(control.value);
+                    if (!Number.isInteger(tokens) || tokens < 1) throw new Error('Reasoning max tokens must be a whole number of at least 1.');
+                    reasoning[name] = tokens;
+                } else if (name === 'enabled' || name === 'exclude') reasoning[name] = control.value === 'true';
+                else reasoning[name] = control.value;
+                if (Object.keys(reasoning).length) next.reasoning = reasoning; else delete next.reasoning;
+                // Clearing every setting of a connector saved without metadata leaves the field empty, not {}.
+                metadata.value = Object.keys(next).length || original.get('metadata') !== '' ? JSON.stringify(next,null,2) : '';
+                invalidProviderValues.delete(control);
+                metadata.dispatchEvent(new Event('input',{bubbles:true}));
+            } catch {
+                invalidProviderValues.add(control);
+                feedback.textContent = 'Enter a valid reasoning value (max tokens: a whole number of at least 1), or correct the Metadata JSON. The previous metadata is kept.';
+                refresh();
+            }
+        });
+        if (reasoningControls.length) {
+            fillReasoning();
+            metadata?.addEventListener('change',fillReasoning);
+        }
 
         // Named setups (new STT/ITT): fill only empty or earlier-filled fields; a key never follows a changed endpoint.
         const presetSelect = form.querySelector('[data-preset]');

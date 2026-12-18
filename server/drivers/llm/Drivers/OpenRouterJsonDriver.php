@@ -20,6 +20,9 @@ final class OpenRouterJsonDriver extends OpenAiJsonDriver
         'HARM_CATEGORY_SEXUALLY_EXPLICIT',
         'HARM_CATEGORY_DANGEROUS_CONTENT',
     ];
+    // Values OpenRouter accepts in reasoning.effort and reasoning.mode.
+    private const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+    private const REASONING_MODES = ['standard', 'pro'];
 
     /**
      * Returns the driver name stored in the connector.
@@ -33,8 +36,10 @@ final class OpenRouterJsonDriver extends OpenAiJsonDriver
      * Adds the OpenRouter-only parameters to the common request body.
      *
      * The connector's provider value, such as "deepinfra/fp8", becomes the
-     * preferred upstream provider. Reasoning models are asked to leave their
-     * reasoning text out of the reply, so it cannot break the JSON output.
+     * preferred upstream provider. The reasoning object comes from the
+     * connector's metadata.reasoning; "Reasoning Model Fix" (reasoning_model)
+     * still asks the model to leave its reasoning text out of the reply when
+     * metadata.reasoning does not set exclude itself.
      *
      * @param array<int, array{role: string, content: string}> $messages
      * @return array<string, mixed>
@@ -55,8 +60,9 @@ final class OpenRouterJsonDriver extends OpenAiJsonDriver
             $openRouterOptions['provider'] = ['order' => [$provider]];
         }
 
-        if ($this->settings->reasoningModel) {
-            $openRouterOptions['reasoning'] = ['exclude' => true];
+        $reasoning = $this->buildReasoning();
+        if ($reasoning !== []) {
+            $openRouterOptions['reasoning'] = $reasoning;
         }
 
         if (($this->settings->metadata['block_none'] ?? false) === true && $this->isGoogleModel()) {
@@ -83,18 +89,100 @@ final class OpenRouterJsonDriver extends OpenAiJsonDriver
     }
 
     /**
-     * Requires an API key in addition to the common settings, since OpenRouter rejects anonymous requests.
+     * Requires an API key in addition to the common settings, since OpenRouter rejects anonymous requests,
+     * and a valid metadata.reasoning object when the connector has one.
      *
      * @throws DriverConfigurationException
      */
     protected function validateSettings(): void
     {
         parent::validateSettings();
+        $this->validateReasoning();
 
         if ($this->settings->getApiKey() === '') {
             throw new DriverConfigurationException(
                 "{$this->settings->describe()} needs an API key; assign an API badge to the connector."
             );
+        }
+    }
+
+    /**
+     * Builds OpenRouter's reasoning object from metadata.reasoning and the reasoning_model flag.
+     *
+     * Only the keys the connector sets are sent, so the model keeps its own
+     * default for the rest. OpenRouter takes either effort or max_tokens, so
+     * max_tokens wins when both are set. With enabled false only enabled and
+     * exclude are sent.
+     *
+     * @return array<string, bool|int|string>
+     */
+    private function buildReasoning(): array
+    {
+        $configured = $this->settings->metadata['reasoning'] ?? null;
+        $configured = is_array($configured) ? $configured : [];
+        $reasoning = [];
+
+        foreach (['enabled', 'exclude'] as $flag) {
+            if (is_bool($configured[$flag] ?? null)) {
+                $reasoning[$flag] = $configured[$flag];
+            }
+        }
+        if (!array_key_exists('exclude', $reasoning) && $this->settings->reasoningModel) {
+            $reasoning['exclude'] = true;
+        }
+        if (($reasoning['enabled'] ?? null) === false) {
+            return $reasoning;
+        }
+
+        $maxTokens = $configured['max_tokens'] ?? null;
+        if (is_int($maxTokens) && $maxTokens > 0) {
+            $reasoning['max_tokens'] = $maxTokens;
+        } elseif (is_string($configured['effort'] ?? null) && in_array($configured['effort'], self::REASONING_EFFORTS, true)) {
+            $reasoning['effort'] = $configured['effort'];
+        }
+        if (is_string($configured['mode'] ?? null) && in_array($configured['mode'], self::REASONING_MODES, true)) {
+            $reasoning['mode'] = $configured['mode'];
+        }
+
+        return $reasoning;
+    }
+
+    /**
+     * Rejects a metadata.reasoning value OpenRouter would refuse or this driver would ignore.
+     *
+     * @throws DriverConfigurationException
+     */
+    private function validateReasoning(): void
+    {
+        if (!array_key_exists('reasoning', $this->settings->metadata) || $this->settings->metadata['reasoning'] === null) {
+            return;
+        }
+
+        $reasoning = $this->settings->metadata['reasoning'];
+        $where = "{$this->settings->describe()} metadata.reasoning";
+        if (!is_array($reasoning) || ($reasoning !== [] && array_is_list($reasoning))) {
+            throw new DriverConfigurationException("{$where} must be an object.");
+        }
+
+        $unknown = array_diff(array_keys($reasoning), ['enabled', 'effort', 'max_tokens', 'exclude', 'mode']);
+        if ($unknown !== []) {
+            throw new DriverConfigurationException(
+                "{$where} has unknown keys: " . implode(', ', $unknown) . '. Use enabled, effort, max_tokens, exclude or mode.'
+            );
+        }
+        foreach (['enabled', 'exclude'] as $flag) {
+            if (isset($reasoning[$flag]) && !is_bool($reasoning[$flag])) {
+                throw new DriverConfigurationException("{$where}.{$flag} must be true or false.");
+            }
+        }
+        if (isset($reasoning['effort']) && !in_array($reasoning['effort'], self::REASONING_EFFORTS, true)) {
+            throw new DriverConfigurationException("{$where}.effort must be one of: " . implode(', ', self::REASONING_EFFORTS) . '.');
+        }
+        if (isset($reasoning['max_tokens']) && (!is_int($reasoning['max_tokens']) || $reasoning['max_tokens'] < 1)) {
+            throw new DriverConfigurationException("{$where}.max_tokens must be a whole number of at least 1.");
+        }
+        if (isset($reasoning['mode']) && !in_array($reasoning['mode'], self::REASONING_MODES, true)) {
+            throw new DriverConfigurationException("{$where}.mode must be standard or pro.");
         }
     }
 
