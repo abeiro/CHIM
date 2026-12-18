@@ -58,7 +58,12 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | GET | `/edit/{entity}/{key...}` | Reads one record. |
 | PATCH | `/edit/{entity}/{key...}` | Changes the given columns. Body: object of column => value. |
 | DELETE | `/edit/{entity}/{key...}` | Deletes the record. |
-| DELETE | `/edit/npc-profile-rule/{id}/reviewed` | Deletes only the rule matching all nine reviewed fields in `expected`. |
+| DELETE | `/edit/npc-profile-rule/{id}/reviewed` | Deletes only the rule matching all ten reviewed fields in `expected`. |
+| POST | `/edit/npc-profile-rule/preview` | Who a draft rule catches among the NPCs met, and what each enabled rule decides. Body `{}` or `{"draft": {...}}`. |
+| GET | `/edit/npc-profile-rule/choices` | Races, classes, plugins and factions (with counts) for the rule pickers, and the Basic shortcut factions found. |
+| POST | `/edit/npc-profile-rule/order` | Puts every rule in the given order, priorities 10 apart, in one transaction. Body `{"rules": [{"id", "priority"}]}`. |
+| POST | `/edit/npc-profile-rule/apply-preview` | Lists exactly which NPCs met earlier the rules would change now. Body `{"include_assigned": bool}`. |
+| POST | `/edit/npc-profile-rule/apply` | Changes those NPCs, or with `"undo": true` puts the old profiles back. Body `{"rows": [...]}`. |
 | GET | `/edit/playthrough` | Lists playthroughs ("saves" in the UI). Each item adds `label` and `label_detail` from `SaveLabel`; `last_played_at` stays raw for the browser's relative time. |
 | POST | `/edit/save-name` | Sets the player's name for a save. Body: `playthrough_id` and `save_name` (trimmed, at most 80 characters, no control characters; `""` clears it). Active and inactive saves; writes only `save_name`. Local, same-origin (`save-name`). |
 | GET | `/edit/playthrough/{playthrough_id}/background` | Reads a playthrough's player background. |
@@ -115,15 +120,55 @@ legacy values refuse the read. Diagnostic reports, schema-version details and
 timezone-free client connection times are excluded. These are saved values,
 not current liveness, installed-build or client/plugin-version verification.
 
-The dedicated Rules dialog uses the reviewed-delete route with an object
+The Assignment rules dialog uses the reviewed-delete route with an object
 containing only `expected`: label, enabled, priority, profile_id, race, gender,
-actor_class, plugin and local_formid. All nine fields are required, with their
+actor_class, plugin, local_formid and faction. All ten fields are required, with their
 saved JSON types and nulls, and no normalization. One conditional SQL deletion
 compares them with the ID. Success returns `{"deleted":true}`; a changed or
 missing rule returns 409. Invalid fields/types/ID/path/query options return 400;
 other methods return 405. Responses are not cached. This is a current-value
 guard, not a revision history or guarded-save API. The generic delete route is
 unchanged; recreation still receives a new ID.
+
+### Assignment rule tools
+
+The four POST routes need same-origin JSON with `X-Chim-Request:
+npc-profile-rules` (otherwise 403 `invalid_origin`). None takes query options
+(400); other methods answer 405. Answers are not cached. Body limits: 16 KiB
+for preview and order, 1 KiB for apply-preview, 128 KiB for apply.
+
+- `POST /edit/npc-profile-rule/preview` matches every NPC met with the
+  conditions registration uses (`NpcProfileRuleDAO::matches()`), on the inputs
+  registration would have used (see `managers/NpcRegistration/profile-rules.md`).
+  It answers `known` (NPCs considered), `decides` (enabled rule ID: NPCs it
+  would give a profile now) and, for a draft, `draft.matches`, `draft.decides`,
+  up to eight `sample` names and `taken_by` (rules above that take some of them,
+  with counts). A draft has the rule fields and an optional saved `id` it
+  replaces. It is checked like a save, but label and profile may be blank.
+  Read-only. Refused (409) above 50,000 NPCs.
+- `GET /edit/npc-profile-rule/choices` lists at most 300 each of the races,
+  classes and plugins of the NPCs met (`{value, count}`), the factions seen
+  (`{key, name, members}`), and `shortcuts` (`followers`, `guards`,
+  `shopkeepers`: a faction key, or null when this install has not seen it).
+- `POST /edit/npc-profile-rule/order` takes `rules`: every rule, top first, each
+  with the priority the client last saw. A rule added, removed or reprioritized
+  since then refuses the whole reorder (409). Otherwise the priorities become
+  `n*10` down to `10` in one transaction, under the lock rule creation takes.
+- `POST /edit/npc-profile-rule/apply-preview` answers `items` (at most 500): the
+  NPCs whose rule-chosen profile differs from their stored one, with
+  `character_id`, `name`, `profile_id` (now), `new_profile_id`, `rule_id` and
+  `rule_label`. Only NPCs without a profile unless `include_assigned`. `total`
+  counts all of them, `assigned` those that have a profile, and
+  `locked`/`locked_total` the locked ones, which are never changed.
+- `POST /edit/npc-profile-rule/apply` takes `rows` (1 to 500) of `{character_id,
+  expected_profile_id, profile_id}`. In one transaction each NPC is locked and
+  changed through the NPC save path, or skipped with a reason: `missing`,
+  `locked`, `changed` (its profile is not the expected one) or, without undo,
+  `rules_changed` (the rules now choose another profile). With `"undo": true`
+  the rows put old profiles back (null allowed) with the same guards except the
+  rule check. It answers `changed` (with `old_profile_id`) and `skipped`. A lock
+  wait or deadlock rolls back the batch (409). More than 500 rows: 400, nothing
+  changed.
 
 ### Listing options
 

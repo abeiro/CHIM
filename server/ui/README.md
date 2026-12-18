@@ -735,15 +735,16 @@ The Oghma page separates supplied articles from authored additions. Search or
 open a topic, then edit only your own basic/advanced text and tags. Supplied
 text stays read-only. See [evidence and remaining workflows](evidence/knowledge.md).
 
-### Profile Rules
+### Assignment rules
 
-Profiles > Rules opens the registration-rule dialog. Create or edit exact-match
-conditions, select a profile and set priority. Existing NPCs keep their profile.
-Previous, Next and Refresh List read 50 rules at a time in priority/ID order;
-paging preserves the open draft or deleted-rule recovery. Rules beyond the first
-500 are reachable without loading the whole rule store into the browser.
-Deletion can be restored within the open dialog under a new rule ID; leaving
-the rule discards that recovery. See [evidence and limits](evidence/profile-rules.md).
+Profiles > Assignment rules opens the dialog that chooses which profile a new
+NPC gets the first time it is met. Left, the follower profile and the ladder of
+rules down to "Otherwise Global"; right, the selected rule as one sentence
+(Basic) or its exact fields (Advanced), with a live preview of the NPCs it
+catches. "Apply to existing NPCs" lists exactly what would change and can be
+undone. Under 760 px the panes swap with "← All rules"; at 480 px and below the
+dialog fills the screen. See [the rules](../managers/NpcRegistration/profile-rules.md)
+and [evidence and limits](evidence/profile-rules.md).
 
 ### New profiles
 

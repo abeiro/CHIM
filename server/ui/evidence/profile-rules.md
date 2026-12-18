@@ -1,126 +1,53 @@
-# Profile Rules dialog evidence
+# Assignment rules dialog evidence
 
-Profiles > Rules now opens a native dialog with the rule list, New Rule,
-editing, Delete and in-dialog Restore. Rules use the existing
-`/api/v1/edit/npc-profile-rule` API. The existing rule editor remains linked.
+Profiles → **Assignment rules** opens a native dialog laid out as a ladder (left) and a rule editor (right).
+It replaced the earlier paged list and form. Rules use the existing `/api/v1/edit/npc-profile-rule` API; the
+dialog adds the routes listed in `api/v1/editing/README.md` (preview, choices, order, apply-preview, apply).
 
-Supported fields are label, enabled, priority, target profile, race, gender,
-class, base/template plugin and local FormID. Lists follow priority descending,
-then ID ascending. All target profiles are paged in. Saved and missing profile
-IDs remain explicit. No registration, memory, gameplay or worker code changed.
+## What the dialog does
 
-The dialog states that rules affect only newly registered NPCs and that all
-filled conditions must match. Updates send changed fields only. Inputs lock
-during writes, failed validation retains drafts, and unknown outcomes prevent
-retry. Closing or changing rules asks before discarding drafts or in-dialog
-recovery. Disposal invalidates late responses; asynchronous rule reads do not
-replace a newer selection.
+- Left: **While following you → [profile]** edits `profiles.follower_profile_id` through the config API with its
+  expected presence and value. Below it, "Rules run once, when you first meet an NPC", then "A new NPC appears",
+  each rule as a sentence with "catches N NPCs now", an on/off switch and a ⋯ menu (Duplicate, Move up, Move
+  down, Turn off, Delete…), "+ Add a rule", "Otherwise → Global" and **Apply to existing NPCs…**.
+- Reorder by drag or by Move up/down. Every reorder goes through `POST /npc-profile-rule/order`, which renumbers
+  all rules 10 apart in one transaction and refuses a list that changed since it was read.
+- Right, Basic: "When a new [who] appears, give them [profile]" with "Only: Anyone / Women / Men". The Guards and
+  Shopkeepers shortcuts come from factions the server has seen (`GET /npc-profile-rule/choices`); a shortcut that
+  cannot be resolved on this install is not offered. A rule with a class, a record ID or more than one "who"
+  shows an **Exact conditions** pill and a link to Advanced; its profile can still be changed in Basic.
+- Right, Advanced: all ten fields (name, profile, race ID, gender, class, mod plugin file, record ID, faction,
+  priority, on/off) with plain hints and the tie-break note. Switching modes keeps the open draft.
+- Names are made from the sentence unless typed. "Unsaved changes" shows while the draft differs from the saved
+  rule; leaving asks first. Validation is inline (no modal); the server checks the same rules again.
+- Live preview: "This catches N of the M NPCs you have met", up to eight names, and a warning naming the rules
+  above that take some of them.
+- No rules: three example cards (Companions, Guards, Shopkeepers) with live counts open a ready rule; a fourth
+  starts a blank one. "An NPC no rule matches gets your Global settings."
+- Delete asks in a small confirmation; the toast offers Undo, which recreates the rule under a new ID.
+- Phones: under 760 px the list and the editor swap with "← All rules"; at 480 px and below the dialog fills the
+  screen. No horizontal scroll at 420 px (checked).
+- Removed: Previous/Next/Refresh paging (the hard limit is 128 rules, all shown), "Open existing rule editor in
+  another tab", the donor regex note and the internal concurrency wording in the header.
 
-Delete now submits all nine reviewed fields to the dedicated atomic
-`/npc-profile-rule/{id}/reviewed` DELETE route. A conditional SQL statement
-refuses changed or missing rules without deleting them; the earlier separate
-browser check/delete race is closed. This is a current-value guard, not a
-revision model or guarded rule save; see `profile-rule-delete-guard.md`. Restore
-recreates the known-deleted rule through normal validation with a new ID, so
-priority ties may change. Recovery exists only until this dialog is left or
-closed, and the UI warns before discarding it. Unknown delete/restore outcomes
-require checking the saved state; no automatic retry or duplicate restore.
+## Apply to existing NPCs
 
-Validation used the isolated migrated database and disposable rules. Create,
-normalization, partial update, invalid-combination rejection, delete/read-404,
-restore under a new ID, exact restored fields and unchanged existing NPC
-records passed. Exact callback VM probes with form doubles covered untouched
-saves, dirty-only bodies, pending input locking, unknown draft retention/no
-retry, changed-record deletion refusal and delete/restore without the old ID.
-Existing settings binding probes passed. Twelve HTTP route/byte comparisons
-passed at root and two nested prefixes, plus JavaScript/PHP syntax/whitespace.
-No new test files were committed.
+Off until the button is pressed. `apply-preview` returns the exact list (NPC, now, gets, rule). Only NPCs without
+a profile by default; "Also change NPCs that already have a profile" adds them, with a note that the server
+cannot tell a rule-chosen profile from a hand-picked one. Locked NPCs are listed as skipped. The confirmation
+shows the count and the list and says "Change N NPCs". `apply` sends each NPC's expected profile and skips
+(and reports) NPCs that changed since, are locked, or whose rule now chooses differently. Writes go through
+`EntityEditor::changeRecord()`, the NPC save path, in one transaction. At most 500 per run. Undo sends the old
+profiles back with the same expected-value guard. The follower profile and per-NPC settings are not touched.
 
-These are not browser or DOM tests. Native dialog focus, Escape, keyboard,
-backdrop, responsive layout and donor visual comparison remain unverified.
-Donor regex, multiple alternatives per field, NPC-name/faction matching and
-metadata actions have no CHIM 4 registration equivalent. The dialog identifies
-those gaps; it does not translate them into different matching semantics.
-No deployment, provider calls, in-game verification or full parity claimed.
+## Validation (codex/assignment-editor-ladder)
 
-## Bounded rule navigation
-
-The original dialog requested at most 500 rules and offered no next page. Its
-list now requests 50 rows with explicit offset and descending priority; the
-existing edit API appends ascending ID order for ties. Previous/Next and Refresh
-List update only the list, preserving the same open editor, dirty state,
-unknown-write state and temporary deleted-rule recovery. Pending writes disable
-list actions; paging itself performs no write or discard confirmation.
-
-Page responses validate total/offset/limit, complete bounded row count, unique
-IDs and required scalar metadata. Refused/malformed reads retain the previous
-page and editor. Removing the last row on the last page repositions to the last
-remaining page, with at most one reposition retry if concurrent changes shrink
-the store again. Empty stores reset navigation. Closed/replaced dialogs ignore
-late pages; disposal also stops further initial profile-choice reads.
-
-External evidence under `chim-web-profile-rule-pages/` in the controller's CHIM
-artifacts:
-
-- 18 full-module DOM scenarios cover beyond-500 reachability, exact detail IDs,
-  full dirty-form preservation, deletion/recovery on the last page, read failures,
-  invalid pages, duplicate/pending locks, late close/reopen responses, unknown
-  writes/deletes, disposal, empty/shrinking stores and existing dirty-only/stale
-  delete guards. A PostgreSQL-serialized page renders exact identities; a live
-  nested-mount read/refresh performs no writes. Other mutations are mocked.
-- 23 PostgreSQL checks against the existing EntityEditor in an owned temporary
-  schema page all 701 rules in 15 reads, compare every ID to SQL priority/ID
-  order, verify repeat tied-page order, out-of-range/empty responses and unchanged
-  rule data. The shared browser fixture remains unchanged. The schema is dropped
-  in cleanup. The 15 page reads took about 20 ms in this fixture, not a production
-  capacity benchmark.
-- 15 read-only HTTP route/asset/page checks pass at root, `/chim` and nested
-  mounts. JavaScript syntax and diff checks pass. No new test files, dependencies,
-  schema, registration workers or API behavior are committed.
-
-DOM focus, select, form and dialog behavior is simulated. Real-browser layout,
-keyboard/Escape and network fault acceptance remain blocked by the Windows
-browser URL-policy gate. Claude quota remains unavailable; the authorized Codex
-fallback was used, with no independent-review claim. Profiles sidebar pagination
-was delivered separately; the profile-choice follow-up is below. No production
-deployment or merge.
-
-## Bounded profile choices
-
-The Rules dialog no longer downloads every profile before opening. It loads the
-rule page first and reads only 50 profiles, ordered by ID, for the current form.
-Previous/Next Profiles can reach the full catalog; Refresh Profiles starts at
-the first page. Changing rule-list pages keeps the same editor and choice page.
-
-The current selected ID stays pinned when outside the choice page. This is not
-proof that an off-page profile exists, and it is not labeled missing. Paging
-does not change any draft field, dirty state, saved assignment or recovery data.
-Choice selection is captured when a read completes, preserving user changes
-made during that read. A blank choice stays blank, with no automatic assignment.
-The selected option is deduplicated when it enters the current page.
-
-The client checks exact page shape, identities, labels and stable ID order before
-replacing choices. Read failure retains prior options/selection and permits retry.
-Pending reads suppress duplicate requests; replaced/closed/disposed forms ignore
-late replies. Pending writes and deleted-rule recovery lock choice navigation.
-One removed-last-page reposition is allowed. There is no API/schema, registration
-or existing-NPC reassignment change, and no new dependency or test file.
-
-External evidence: `artifacts/chim-web-rule-profile-picker-pages` in CHIM.
-Twenty-five full-module DOM scenarios pass: the existing 18 rule-list/save/delete/
-recovery scenarios plus seven picker scenarios using 701 profiles. Coverage
-includes off-page selection, literal labels, complete navigation, draft retention,
-unrelated-field PATCH without reassignment, later-page selection saved by exact
-ID, blank selection, invalid/failed reads and late old-form responses. Writes are
-mocked; the existing live nested native read/refresh remains read-only.
-Twelve HTTP checks verify the actual Profiles route, exact served script and
-native 50-row profile-page metadata at root and nested mounts. JavaScript syntax
-and diff checks pass. DOM select/focus/form behavior remains simulated; browser
-acceptance and independent review remain open. The recorded browser URL-policy
-gate and Claude quota fallback are unchanged. No production deployment or merge.
-
-The later NPC assigned-profile filter found that native profile labels may be
-null. Both choice pickers now accept that valid shape and display Profile #ID
-instead of refusing the whole page. The 25-scenario Rules regression passes
-with a null label among 701 choices; see `npc-actions.md` and controller
-`artifacts/chim-web-npc-profile-filter/rules-regression-dom.json`.
+- `php -l` on the changed PHP, `node --check` on `profile-rules.js`.
+- Throwaway server on the 5433 regress cluster with seeded NPCs, actors, factions and profiles: real HTTP calls
+  to every new route (success, validation errors, stale order, changed-since-preview, locked skip, oversized
+  batch, wrong origin and missing marker, query options, wrong method).
+- Headless Chrome click-through at 1440 and 420 px: example card, sentence editing, Advanced and back without
+  data loss, reorder by menu and drag, disable, duplicate, delete with confirmation, follower row, preview, apply
+  with confirmation, undo. Screenshots are attached to the pull request.
+- Not checked: the game itself, real installs with thousands of NPCs (only the 50,000 cap and the count query
+  shape), and screen readers.

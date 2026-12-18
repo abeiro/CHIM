@@ -211,7 +211,7 @@ not expose server files, keys or private narrator data through new public APIs.
 | Profile Slots | Profile `slot` column | Distinct from four chat models. Do not claim game-wheel support from an editable column. |
 | Default NPC / Narrator flags | Dropped (`core_profiles.default_npc`, `default_narrator`) versus runtime `default_profile_id` | The stored display flags were never read and are gone. A default-switch control needs an explicit supported runtime configuration operation. The selected narrator is chosen per save in CHIM Chat. Old profile files that carry the keys still import; the keys are ignored. |
 | Profile override / revert to inherit | `/edit/profile/{id}/settings/{key}` | Guarded one-key PATCH with previous revision; preserves other metadata. Verify false, zero, blank, stale writes and reload. |
-| Rules dialog | `/edit/npc-profile-rule`; dedicated reviewed DELETE | Dedicated dialog #115 supports exact registration conditions, authoring and temporary recreate recovery; existing NPCs remain assigned. Rule lists and profile choices page 50 rows, preserving drafts/recovery and off-page selections. Dedicated deletion now atomically compares all nine saved fields; rule saves/generic deletion remain unguarded. Browser acceptance and donor regex/name/faction/metadata semantics remain open. See `evidence/profile-rules.md` and `evidence/profile-rule-delete-guard.md`. |
+| Assignment rules dialog | `/edit/npc-profile-rule`; reviewed DELETE; preview, choices, order, apply-preview, apply | A ladder of rules with a Basic sentence editor and Advanced exact fields, live preview, atomic reorder and a reviewed, undoable "Apply to existing NPCs". Dedicated deletion compares all ten saved fields; rule saves remain unguarded. Donor regex, name and metadata semantics have no CHIM 4 equivalent. See `evidence/profile-rules.md` and `evidence/profile-rule-delete-guard.md`. |
 | Profile Import, Export, Clone | `/edit/profile` create/read | Adapter copies saved name, prompt, six active connectors and valid behavior overrides; explicit connector mapping on import. Transfer connector choices now page 50 records and retain off-page mappings; see `evidence/settings-transfer-connectors.md`. Slot/default flags/other metadata stay local. Decoder and isolated API checked; browser acceptance pending. |
 | Global Settings and Player Export, Import | `/edit/config` read; staged rows, then existing guarded saves | `settings-transfer.js` `bindValues`: Global exports the saved value or "not set" of every shown row except connector choices, the chat mode, service URLs and audio devices; Player exports its voice rows (not the voice connector) and the open save's character text. Import refuses while edits are unsaved, then stages values as unsaved edits; retired, connector and unknown keys are skipped and listed. Nothing writes until Save All, the voice row Save or Save character. |
 | Profile Delete | `/edit/profile/{id}` guarded DELETE | User-selected atomic reference/default guard #121 and dedicated confirmation #122 implemented. Disposable deletion and refusal passed scoped browser checks; no recreate/reassignment recovery is promised. See `evidence/profile-delete.md`. |
@@ -368,12 +368,12 @@ creation/editing now use the existing domain API. No catalog or gameplay writes
 were added. See [evidence/knowledge.md](evidence/knowledge.md) for validation and
 remaining donor actions; browser and full-parity acceptance remain open.
 
-## Profile Rules adapter
+## Assignment rules adapter
 
-Profiles now opens a Rules dialog for the existing exact-match registration API,
-including creation/editing and in-dialog deletion recovery under a new ID.
-Donor regex/alternatives/name/faction/metadata actions remain unsupported by the
-registration contract. See [evidence/profile-rules.md](evidence/profile-rules.md).
+Profiles opens the Assignment rules dialog for the exact-match registration API
+(race, gender, class, plugin, record ID and faction). Donor regex, alternatives,
+name matches and metadata actions remain unsupported by the registration
+contract. See [evidence/profile-rules.md](evidence/profile-rules.md).
 
 ## Profile creation adapter
 
