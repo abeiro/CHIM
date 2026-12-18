@@ -280,6 +280,9 @@ every default. At most 64.
 | `confirmation` | `none` | `ask`: the player sees Allow and Cancel in game first. The same values as content actions ([actions.md](actions.md), [skyrim.md](skyrim.md#player-confirmation)). |
 | `game.script` | none | A Papyrus script with a global `OnChimAction` ([game-api.md](game-api.md#actions-run-in-game)). The action then runs in game after its server handler. |
 
+An action's arguments, `target`, `item` and typed ones the model fills in, are declared in PHP by its
+`ActionContract` ([server-api.md](server-api.md#actions)), not here.
+
 ### workers
 
 Every worker registered with `$registrar->worker()` needs an entry, keyed by its name (lowercase words
@@ -384,8 +387,8 @@ Each is a `.json` file under `assets/`, at most 2 MiB. They are listed below in 
   "when"}]}`, at most 8. Each fragment is one Markdown file that dialogue prompts show as its own
   section. See [Prompt fragments](#prompt-fragments) below.
 - **`actions`:** NPC actions run by your own Papyrus script, without PHP, `{"actions": [{"id",
-  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings`. See
-  [actions.md](actions.md).
+  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings` and
+  typed `params` the model fills in. See [actions.md](actions.md).
 - **`asks`:** questions your game script asks a model with `CHIM_API.Ask`
   ([game-api.md](game-api.md#plugin-routes-and-asks)), `{"asks": [...]}`, at most 32. Each ask has:
   - `name`: 1 to 32 lowercase letters, digits or `_`, starting with a letter.

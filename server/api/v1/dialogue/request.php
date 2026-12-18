@@ -192,6 +192,7 @@ use Chim\Managers\ContextManager\EventCommentCatalog;
 use Chim\Managers\ContextManager\EventCommentSpeaker;
 use Chim\Managers\ContextManager\NpcRecentHistory;
 use Chim\Managers\ContextManager\UnpromptedLine;
+use Chim\Managers\PluginManager\Api\ActionArgument;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
@@ -6634,6 +6635,12 @@ function processDialogue(
                     . 'Never promise a change with empty action. Questions about status require no action. Use only the timetable, even if an earlier promise differs. '
                     . 'For every N days, state the interval and start date without listing weekdays. Mon is Morndas, Tue Tirdas, Wed Middas, Thu Turdas, Fri Fredas, Sat Loredas, Sun Sundas.'];
             }
+        }
+        // A plugin action with typed arguments lists them on its line; the model writes the chosen one's in action_args.
+        if (array_filter($offeredActions, static fn (mixed $row): bool => is_array($row) && is_array($row['action_args'] ?? null)
+            && $row['action_args'] !== []) !== []) {
+            $extraFields[ActionArgument::REPLY_FIELD] = 'Arguments of the action you take, if its line lists action_args: '
+                . 'name=value pairs separated by ";", such as speed=2; style=slow. Omit it for any other action.';
         }
         $dialogueParser = new DialogueResponseParser(
             $extraFields,

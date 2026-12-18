@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Chim\Drivers\Llm\Response;
 
 use Chim\Drivers\Llm\ResponseParser;
+use Chim\Managers\PluginManager\Api\ActionArgument;
 
 final class DialogueResponseParser extends ResponseParser
 {
@@ -96,6 +97,11 @@ final class DialogueResponseParser extends ResponseParser
     {
         if ($name === 'gesture' && $value !== '' && !in_array($value, $this->gestures, true)) {
             return '';
+        }
+
+        // A model may write the plugin action arguments as a JSON object; the action reads that form too.
+        if ($name === ActionArgument::REPLY_FIELD && is_array($value)) {
+            return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
         }
 
         // Keep the spoken line when a loose connector returns a number for the optional text field.
