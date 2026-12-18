@@ -41,7 +41,8 @@ final class ActionMetadata
 
     /** Action categories, in the order the catalog shows them. Each action has one; the user may change it. */
     public const CATEGORIES = [
-        'movement', 'companion', 'combat', 'trade', 'items', 'social', 'services', 'crime', 'books_music', 'narrator', 'custom',
+        'movement', 'companion', 'combat', 'magic', 'trade', 'items', 'social', 'services', 'crime', 'plans', 'books_music',
+        'narrator', 'other', 'custom',
     ];
 
     /**
@@ -202,6 +203,9 @@ final class ActionMetadata
         };
         if ($fields === null) {
             return null;
+        }
+        if (isset($fields['label'])) {
+            $fields['label']['default'] = self::defaultLabel($id);
         }
         $fields += self::sharedFields($id, '', self::defaultCategory($id), self::confirmable($id) ? 'none' : null);
 
@@ -1112,15 +1116,30 @@ final class ActionMetadata
         return match (true) {
             in_array($id, ['travel_to', 'move_to', 'set_pace', 'follow_actor', 'return_back_home', 'come_closer'], true) => 'movement',
             in_array($id, ['follow_player', 'wait_here', 'end_order', 'take_seat', 'go_to_sleep', 'make_follower'], true) => 'companion',
-            in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon', 'cast_known_spell'], true) => 'combat',
-            in_array($id, ['offer_sale', 'take_gold_from_player', 'open_inventory', 'accept_gift', 'give_gold_to', 'give_item_to'], true) => 'trade',
-            in_array($id, ['equip_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
+            in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon'], true) => 'combat',
+            in_array($id, ['cast_known_spell', 'use_soulgaze'], true) => 'magic',
+            in_array($id, ['offer_sale', 'take_gold_from_player', 'give_gold_to', 'give_item_to'], true) => 'trade',
+            in_array($id, ['open_inventory', 'accept_gift', 'equip_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
+            in_array($id, ['toast', 'end_conversation'], true) => 'social',
             in_array($id, ['rent_room', 'hire_carriage', 'hire_ferry', 'training'], true) => 'services',
             in_array($id, ['forgive_crime', 'add_bounty', 'pay_bounty', 'arrest_player'], true) => 'crime',
+            in_array($id, [...array_keys(ScheduleAction::ACTIONS), NpcTaskAction::CREATE, NpcTaskAction::RESOLVE], true) => 'plans',
             in_array($id, ['perform_song', 'read_book', 'resume_reading', 'stop_reading'], true) => 'books_music',
             in_array($id, NarratorActions::ACTIONS, true) => 'narrator',
-            default => 'social',
+            // Inspect, inspect surroundings and any built-in added later without a category of its own.
+            default => 'other',
         };
+    }
+
+    /**
+     * Returns a built-in's shipped label: the label its ActionDefinitions family declares when the family is that one
+     * action, otherwise a plain reading of the ID. A family label such as "Companion orders" names several actions.
+     */
+    public static function defaultLabel(string $id): string
+    {
+        $definition = ActionDefinitions::forAction($id);
+
+        return $definition !== null && $definition->family === $id ? $definition->label : ucfirst(str_replace('_', ' ', $id));
     }
 
     /**

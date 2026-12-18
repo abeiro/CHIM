@@ -909,6 +909,16 @@ faction lists and the context rules). One **Save** writes the metadata and then
 the offer policy at the revision the first write returned, because both share one
 row revision; **Reset to default** resets both. Read-only details (wire name,
 owner, inputs, confirmation family, plugin facts) sit under **Advanced**.
+Advanced shows plain names (ID, owner such as Core, Companion orders, NPC Plans
+or Narrator, where it is used, outcome, confirmation); the code's own names, the
+game flag and migration IDs sit in a collapsed **Technical** fold.
+A switched-on action that another setting still holds back (`ActionCatalog::needs()`:
+Soulgaze, a music service, the per-NPC Background Life travel and return-home
+settings) shows **Not offered yet** or **Needs an NPC setting** and an "Also needs"
+line with a link. When neither a decision connector nor an action fallback is
+usable, or decisions are switched off (`ActionCatalog::choosing()`), a notice at the
+top says no actions will be chosen. Settings and connector rows are read; no
+connector is called. The Narrator group links to the Narrators page.
 A content action has no Delete: disable or uninstall its plugin. **Test an NPC** opens
 the offer preview, which names the rule that hid an action on the recorded turn.
 Interact recipes sit in a collapsed panel at the bottom.

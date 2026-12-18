@@ -58,6 +58,27 @@ final class ActionMetadataTest extends TestCase
         $this->assertNull(HireFerryAction::policyFor(['cost_gold' => 0], true));
     }
 
+    /** Built-ins ship in an explicit category, never Social by default, with the label their family declares. */
+    public function testBuiltinsShipWithExplicitCategoriesAndDeclaredLabels(): void
+    {
+        $this->assertSame('magic', ActionMetadata::defaultCategory('cast_known_spell'));
+        $this->assertSame('items', ActionMetadata::defaultCategory('open_inventory'));
+        $this->assertSame('items', ActionMetadata::defaultCategory('accept_gift'));
+        $this->assertSame('plans', ActionMetadata::defaultCategory('create_schedule'));
+        $this->assertSame('social', ActionMetadata::defaultCategory('toast'));
+        $this->assertSame('other', ActionMetadata::defaultCategory('inspect'));
+        $this->assertSame('other', ActionMetadata::defaultCategory('a_later_action'));
+        $this->assertContains('other', ActionMetadata::CATEGORIES);
+
+        $this->assertSame('Return home', ActionMetadata::defaultLabel('return_back_home'));
+        $this->assertSame('Cast spell', ActionMetadata::defaultLabel('cast_known_spell'));
+        $this->assertSame('Grant item', ActionMetadata::defaultLabel(NarratorActions::SPAWN_ITEM));
+        // A family label such as "Companion orders" names several actions, so each keeps its own reading.
+        $this->assertSame('Follow player', ActionMetadata::defaultLabel('follow_player'));
+        $this->assertSame('Offer sale', ActionMetadata::defaultLabel(ConfirmedTrading::ACTION));
+        $this->assertSame('Return home', ActionMetadata::definition(ActionMetadata::OWNER, 'return_back_home')['fields']['label']['default']);
+    }
+
     /** Keeps the sale defaults, bounds and immutable names separate. */
     public function testOfferSaleDeclaresTheEditableFields(): void
     {

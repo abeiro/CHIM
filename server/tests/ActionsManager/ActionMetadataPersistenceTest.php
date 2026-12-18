@@ -345,6 +345,34 @@ final class ActionMetadataPersistenceTest extends TestCase
     }
 
     /**
+     * The Actions page names the setting an on action still waits for, and says when no action can be chosen.
+     */
+    public function testCatalogNamesOtherGatesAndAMissingChooser(): void
+    {
+        $byId = static fn (array $catalog): array => array_column($catalog['builtins'], null, 'id');
+        $catalog = (new ActionCatalog())->read();
+        $this->assertSame(['ready' => false, 'reason' => 'no_connector'], $catalog['choosing']);
+        $actions = $byId($catalog);
+        $this->assertFalse($actions['use_soulgaze']['needs'][0]['ready']);
+        $this->assertStringContainsString('#setting-global-actions-use-soulgaze-authorized', $actions['use_soulgaze']['needs'][0]['href']);
+        $this->assertFalse($actions['perform_song']['needs'][0]['ready']);
+        $this->assertNull($actions['travel_to']['needs'][0]['ready']);
+        $this->assertNull($actions['return_back_home']['needs'][0]['ready']);
+        $this->assertSame([], $actions['follow_player']['needs']);
+        $this->assertSame('Companion orders', $actions['follow_player']['owner_label']);
+        $this->assertSame('Narrator', $actions['narrator_spawn_item']['owner_label']);
+        $this->assertSame('NPC Plans', $actions['create_schedule']['owner_label']);
+        $this->assertSame('Core', $actions['inspect']['owner_label']);
+
+        $config = new ConfigManager();
+        $config->set(ConfigManager::USE_SOULGAZE_AUTHORIZED, true);
+        $config->set(ConfigManager::DECISIONS_ENABLED, false);
+        $this->assertTrue($byId((new ActionCatalog())->read())['use_soulgaze']['needs'][0]['ready']);
+        // With no connector at all, the missing connector is the reason, not the switch.
+        $this->assertSame('no_connector', ActionCatalog::choosing($config)['reason']);
+    }
+
+    /**
      * A batch of two declared actions that conflicts on the second writes neither change.
      */
     public function testBatchConflictAcrossTwoActionsWritesNothing(): void

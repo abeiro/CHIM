@@ -281,7 +281,6 @@ final class ActionDefinitions
                 owner: InspectAction::class,
                 rows: static fn (): array => InspectAction::actions(),
                 scopes: ['npc'],
-                candidates: ['inspect_candidates'],
                 resolution: 'actor',
                 receipt: [ActionReceiptShapes::class, 'inspect'],
                 receiptField: InspectAction::RESULT_FIELD,
@@ -773,7 +772,11 @@ final class ActionDefinitions
             // (NarratorActions), never by a dialogue line, so no row is ever listed on an NPC or Director turn.
             ...array_map(static fn (string $action): ActionDefinition => new ActionDefinition(
                 family: $action,
-                label: ucfirst(str_replace('_', ' ', $action)),
+                label: match ($action) {
+                    NarratorActions::SPAWN_ITEM => 'Grant item',
+                    NarratorActions::GIVE_GOLD => 'Grant gold',
+                    default => 'Teleport player',
+                },
                 owner: NarratorActions::class,
                 rows: static fn (): array => NarratorActions::rowsFor($action),
                 scopes: NarratorActions::SCOPES,
