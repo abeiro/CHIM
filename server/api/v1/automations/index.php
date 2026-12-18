@@ -49,6 +49,7 @@ declare(strict_types=1);
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
@@ -284,7 +285,8 @@ try {
             // A closed game keeps its session, so ask the game itself; a paused one still takes the run.
             $wait = (new BglGameState())->waitReason();
             if ($wait !== null && !str_starts_with($wait, 'the game is paused')) {
-                throw new InvalidArgumentException("Run now needs your game, but {$wait}. Load a save in Skyrim, then try again.");
+                throw new InvalidArgumentException("Run now needs your game, but {$wait}. Load a save in "
+                    . GameProfile::current()->name() . ', then try again.');
             }
             $saved = NpcScriptLibrary::create()->program($input['name'] ?? null, $input['args'] ?? null);
 

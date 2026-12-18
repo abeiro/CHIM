@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Lib\GameProfile;
 use Chim\Managers\ActionsManager\ContentActionFile;
 use Chim\Managers\ContextManager\EventTypeDefinition;
 use Chim\Managers\PluginManager\Api\PluginApi;
@@ -30,13 +31,15 @@ final class ManifestReader
     private const ID_PATTERN = PluginApi::ID_PATTERN;
     private const MAX_ID_LENGTH = PluginApi::MAX_ID_LENGTH;
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
-    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
+    // "skse" is a key of "requires" ("game_files" and "script_extender" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
     // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
     // "drafts" is also the plugin store folder that holds assistant drafts.
     private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases', 'drafts'];
-    // Game files (.esm, .esp, .esl) and SKSE plugins in "requires", which only the game checks.
+    // Game files (.esm, .esp, .esl) and script extender plugins in "requires", which only the game checks.
     private const MAX_REQUIRED_GAME_FILES = 32;
-    private const MAX_REQUIRED_SKSE = 16;
+    private const MAX_REQUIRED_SCRIPT_EXTENDER = 16;
+    // "requires.skse" is the Skyrim name of "requires.script_extender"; both mean the same and may be combined.
+    private const SCRIPT_EXTENDER_KEYS = ['script_extender', 'skse'];
     private const SETTING_NAME_PATTERN = '/^[a-z][a-z0-9_]{0,63}$/';
     public const ROUTE_PATTERN = '#^(GET|POST|PUT|PATCH|DELETE) (?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\})(?:/(?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\}))*$#';
 
@@ -45,7 +48,7 @@ final class ManifestReader
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
-        'game_events',
+        'game_events', 'games',
     ];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
@@ -97,7 +100,10 @@ final class ManifestReader
     // Whether an action's cooldown counts per acting NPC or across every NPC.
     public const ACTION_COOLDOWN_SCOPES = ['actor', 'all'];
     public const ACTION_AUDIENCES = ['npc', 'follower', 'narrator'];
-    public const ACTION_CONFIRMATIONS = ['none', 'prisma_action'];
+    // "player_confirm" asks the player first; "prisma_action" is its older name and is read as "player_confirm".
+    public const ACTION_CONFIRMATIONS = ['none', 'player_confirm', 'prisma_action'];
+    public const CONFIRM_PLAYER = 'player_confirm';
+    private const CONFIRM_ALIAS = 'prisma_action';
     public const MAX_ACTIONS = 64;
     private const MAX_ACTION_COOLDOWN = 86400;
     private const SCRIPT_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,63}$/';
@@ -186,6 +192,7 @@ final class ManifestReader
             && (!is_string($data['load_script']) || preg_match(self::SCRIPT_PATTERN, $data['load_script']) !== 1)) {
             $problems[] = '"load_script" must be a Papyrus script name: a letter or _, then up to 63 letters, digits or _.';
         }
+        $games = $this->games($data, $problems);
         $gameEvents = $this->stringList($data, 'game_events', $problems);
         foreach (array_diff($gameEvents, array_keys(CoreEvents::GAME_EVENTS)) as $unknown) {
             $problems[] = "\"game_events\" lists \"{$unknown}\"; use " . implode(', ', array_keys(CoreEvents::GAME_EVENTS)) . '.';
@@ -232,8 +239,37 @@ final class ManifestReader
             $suggests,
             $persistentWorkers,
             $gameApiLevel,
-            array_values(array_unique($gameEvents))
+            array_values(array_unique($gameEvents)),
+            $games
         );
+    }
+
+    /**
+     * Checks "games": the games the plugin is made for, a non-empty list of unique known game keys.
+     *
+     * Returns ["skyrim"] when the manifest has none, so every plugin made before the field keeps working.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $problems
+     * @return list<string>
+     */
+    private function games(array $data, array &$problems): array
+    {
+        if (!array_key_exists('games', $data)) {
+            return [GameProfile::DEFAULT_GAME];
+        }
+        $games = $data['games'];
+        if (!is_array($games) || $games === [] || !array_is_list($games)
+            || array_filter($games, static fn (mixed $game): bool => !is_string($game)) !== []
+            || count(array_unique($games)) !== count($games)) {
+            $problems[] = '"games" must be a list of unique game keys: ' . implode(', ', GameProfile::KNOWN_GAMES) . '.';
+            return [GameProfile::DEFAULT_GAME];
+        }
+        foreach (array_diff($games, GameProfile::KNOWN_GAMES) as $unknown) {
+            $problems[] = "\"games\" lists \"{$unknown}\"; use " . implode(', ', GameProfile::KNOWN_GAMES) . '.';
+        }
+
+        return array_values($games);
     }
 
     /**
@@ -537,11 +573,20 @@ final class ManifestReader
 
         $result = [];
         if ($field === 'requires') {
-            // Game files, SKSE plugins and the game API level are checked by the game during its scan; chim only
-            // checks their form (game_api_level in gameApiLevel()).
+            // Game files, script extender plugins and the game API level are checked by the game during its scan;
+            // chim only checks their form (game_api_level in gameApiLevel()).
             $this->gameRequirements($value['game_files'] ?? null, 'game_files', self::MAX_REQUIRED_GAME_FILES, $problems);
-            $this->gameRequirements($value['skse'] ?? null, 'skse', self::MAX_REQUIRED_SKSE, $problems);
-            unset($value['game_files'], $value['skse'], $value['game_api_level']);
+            $extender = 0;
+            foreach (self::SCRIPT_EXTENDER_KEYS as $key) {
+                $this->gameRequirements($value[$key] ?? null, $key, self::MAX_REQUIRED_SCRIPT_EXTENDER, $problems);
+                $extender += is_array($value[$key] ?? null) ? count($value[$key]) : 0;
+                unset($value[$key]);
+            }
+            if ($extender > self::MAX_REQUIRED_SCRIPT_EXTENDER) {
+                $problems[] = '"requires.script_extender" and "requires.skse" together may name at most '
+                    . self::MAX_REQUIRED_SCRIPT_EXTENDER . ' plugins.';
+            }
+            unset($value['game_files'], $value['game_api_level']);
         }
         foreach ($value as $id => $range) {
             $id = (string) $id;
@@ -559,7 +604,8 @@ final class ManifestReader
     }
 
     /**
-     * Checks "requires.game_files" or "requires.skse": a list of names the game must have loaded.
+     * Checks "requires.game_files", "requires.script_extender" or its Skyrim alias "requires.skse": a list of names the
+     * game must have loaded.
      *
      * @param list<string> $problems
      */
@@ -577,7 +623,7 @@ final class ManifestReader
                 && ($key !== 'game_files' || preg_match('/\.(esp|esm|esl)$/i', $name) === 1);
             if (!$valid) {
                 $problems[] = "\"requires.{$key}\" lists " . json_encode($name) . ', which is not a '
-                    . ($key === 'game_files' ? 'game file name ending in .esp, .esm or .esl.' : 'SKSE plugin name.');
+                    . ($key === 'game_files' ? 'game file name ending in .esp, .esm or .esl.' : 'script extender plugin name.');
             }
         }
     }
@@ -750,7 +796,8 @@ final class ManifestReader
      *
      * An action registered with action() must have an entry here; {} keeps every default. cooldown_seconds is 0 to
      * 86,400, cooldown_scope actor (the default) or all, available_to a non-empty list of npc, follower and narrator,
-     * confirmation none or prisma_action, and game.script a Papyrus script name.
+     * confirmation none or player_confirm (its older name prisma_action is read as player_confirm), and game.script a
+     * game script name.
      *
      * @param list<string> $problems
      * @return array<string, array{cooldown_seconds: int, cooldown_scope: string, available_to: list<string>, confirmation: string, script: ?string}>
@@ -814,7 +861,8 @@ final class ManifestReader
                 'cooldown_seconds' => is_int($cooldown) ? $cooldown : 0,
                 'cooldown_scope' => is_string($scope) && in_array($scope, self::ACTION_COOLDOWN_SCOPES, true) ? $scope : 'actor',
                 'available_to' => array_values($audience),
-                'confirmation' => is_string($confirmation) ? $confirmation : 'none',
+                'confirmation' => !is_string($confirmation) ? 'none'
+                    : ($confirmation === self::CONFIRM_ALIAS ? self::CONFIRM_PLAYER : $confirmation),
                 'script' => $script,
             ];
         }

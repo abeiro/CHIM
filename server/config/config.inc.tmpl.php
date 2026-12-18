@@ -37,6 +37,8 @@ return [
     // The name of the player's character. The server stores it in place of "Player".
     // It is set by hand for now; in the future the DLL will send it and this setting will go away.
     'player_name' => '',
+    // The game this server serves: skyrim (the default). Plugins made for another game are refused (GameProfile).
+    'game' => 'skyrim',
     // Speech input (push-to-talk) is not set here: it uses the STT connector chosen
     // by the stt.connector_id setting; see drivers/stt/PLAN.md. An older 'stt'
     // block in this file is no longer read.

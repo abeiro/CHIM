@@ -49,8 +49,9 @@ final class NpcReader
      * first) and relationshipToPlayer ({affinity, type} from relationship()->get(), or null). chim stores no
      * relationship tier label and no in-game AI package task, so neither is given.
      *
-     * isChild is true when the race the game sent at registration is a child race (its editor ID holds
-     * "Child", as every Skyrim child race's does), false for another race, and null when the game sent no race.
+     * isChild is true when the race the game sent at registration is a child race by the game's profile
+     * (GameProfile::isChildRace(); in Skyrim its editor ID holds "Child"), false for another race, and null when the
+     * game sent no race.
      *
      * isEssential tells whether the game marked the first registered actor essential when it last
      * registered it, or null when the game never said (an older game, or an NPC not registered since the upgrade).

@@ -1,6 +1,7 @@
-# Game API
+# Game API (Skyrim)
 
-`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API level 1. A game half never
+`CHIM_API`: what a plugin's game half calls in `chim.dll`, CHIM 4's game client for Skyrim. Game API
+level 1. The Skyrim overview is [skyrim.md](skyrim.md). A game half never
 opens its own HTTP connection to the server; `chim.dll` does that.
 
 - **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
@@ -174,7 +175,7 @@ Bool Function CompleteRequest(String requestId, String status, String detail) Gl
 - `asAction` is the wire name. For an action an NPC chose in dialogue, `akTarget` is the loaded actor
   nearest the player whose name the model gave as `target` (as `FindNearbyActor` finds it within 4,096
   units), or `None` when no such actor is near. `argsJson` holds the checked arguments and your `ActionOutcome` data.
-- With `"confirmation": "prisma_action"` the player sees Allow and Cancel first. Cancel or no answer
+- With `"confirmation": "player_confirm"` (or its older name `prisma_action`) the player sees Allow and Cancel first. Cancel or no answer
   ends the request as `skipped`, and `OnChimAction` is not called.
 - Answer once with `CompleteRequest(requestId, status, detail)`: `succeeded`, `failed`, `skipped` or
   `unknown`; `detail` at most 200 bytes. No answer within 15 seconds gives `expired`.
@@ -325,7 +326,7 @@ unless stated.
 
 | Event | When | Arguments |
 |---|---|---|
-| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `numArg` = 1 |
+| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `strArg` = the game client id, `chim4` for CHIM 4; `numArg` = 1 |
 | `CHIM_PluginsReady` | After each sync, and after status changes the server pushes | `numArg` = enabled plugins |
 | `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal) | `strArg` = plugin id. Use it to clean up, such as removing your spells. |
 | `CHIM_PluginTurnResult` | A `RequestTurn` ended | [Above](#events-and-turns) |
@@ -416,6 +417,24 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 - The table starts with `size` (the `sizeof` the struct `chim.dll` built) and `level` (the same value as
   `GetApiLevel()`). It only gains fields at the end: check `size` before you read a field added after
   level 1.
+
+### Form-id entries
+
+Each entry that takes an `RE::Actor*` or `RE::TESForm*` has a twin that takes the form's runtime id
+(load order included), for a DLL that does not use CommonLibSSE. An id that is 0 or not a loaded
+actor (or form, for a handler) counts as a null pointer.
+
+| Entry | Twin of |
+|---|---|
+| `formIdOf(plugin, localId)` | Gives the runtime id of `localId` in a game file, such as `("Skyrim.esm", 0x14)`; 0 when the file is not loaded. |
+| `sendContextEventById` | `sendContextEvent`, with `actorFormIds` |
+| `requestTurnById`, `setMouthBusyById`, `isMouthBusyById` | `requestTurn`, `setMouthBusy`, `isMouthBusy` |
+| `beginOverrideById`, `releaseActorById`, `confirmById` | `beginOverride`, `releaseActor`, `confirm` |
+| `setActorStateById`, `clearActorStateById` | `setActorState`, `clearActorState` |
+| `findNearbyActorId` | `findNearbyActor`; answers the actor's id, 0 for none |
+| `registerInteractActionById`, `unregisterInteractActionById`, `isInteractActionPendingById`, `completeInteractActionById` | The Interact chooser entries, by the handler form's id |
+
+They are part of level 1, so `size` always covers them in this release.
 
 ## Wire messages
 

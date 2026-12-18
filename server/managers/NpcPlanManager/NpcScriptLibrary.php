@@ -23,6 +23,7 @@ namespace Chim\Managers\NpcPlanManager;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Doctrine\DBAL\Connection;
@@ -318,7 +319,7 @@ final class NpcScriptLibrary
         if (!$ok) {
             throw new InvalidArgumentException("{$label} must be " . match ($type) {
                 'int' => 'a whole number', 'float' => 'a number', 'bool' => 'true or false', 'string' => 'text',
-                'actor' => 'an NPC\'s name', 'form' => 'a form such as "Skyrim.esm:0x0001A66E"', default => 'a place name',
+                'actor' => 'an NPC\'s name', 'form' => 'a form such as "' . GameProfile::current()->formExample() . '"', default => 'a place name',
             } . '.');
         }
 

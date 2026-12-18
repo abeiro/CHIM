@@ -9,8 +9,10 @@
  * - enter {place}: a location event of the player (core_context_event) at that catalogue place, or of its name;
  * - dialogue {text}: a line the player said or typed (a dialogue event the player speaks) containing the text;
  * - time {hour, minute?}: the game clock passed that time of day, read once per worker run;
- * - combat_start, combat_end: the player's Actor.IsInCombat changes, checked in game by a condition watch;
- * - sees {npc}: Actor.HasLOS(player) of that NPC turns true, checked in game the same way;
+ * - combat_start, combat_end: the player's combat call of the game's profile (Skyrim: Actor.IsInCombat) changes,
+ *   checked in game by a condition watch;
+ * - sees {npc}: the profile's sees call (Skyrim: Actor.HasLOS(player)) of that NPC turns true, checked in game the
+ *   same way;
  * - event {type, where?, actor?}: a context event of that type (a core type or a plugin's plugin.<id>.<name>, as
  *   EventTypeRegistry lists them), with each where field of its payload equal to the value and, with actor, that
  *   character among its characters;
@@ -48,6 +50,7 @@ namespace Chim\Managers\NpcPlanManager;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\EventTypeRegistry;
@@ -451,7 +454,8 @@ final class NpcScriptTriggers
      */
     public static function filter(string $event, array $filter, ?Connection $connection, string $playthrough, ?string $script = null): array
     {
-        $player = ['form' => NpcScriptValidator::PLAYER, 'label' => 'player'];
+        $player = ['form' => NpcScriptValidator::player(), 'label' => 'player'];
+        $game = GameProfile::current();
         switch ($event) {
             case 'enter':
                 try {
@@ -477,14 +481,16 @@ final class NpcScriptTriggers
 
                 return [['hour' => $hour, 'minute' => $minute], sprintf('every day when the game clock passes %02d:%02d', $hour, $minute), []];
             case 'sees':
-                $node = ['type' => 'papyrus', 'script' => 'Actor', 'function' => 'HasLOS', 'self' => ['actor' => $filter['npc'] ?? null], 'args' => [['ref' => 'player']]];
+                $sees = $game->seesCall();
+                $node = ['type' => 'papyrus', 'script' => $sees['script'], 'function' => $sees['function'], 'self' => ['actor' => $filter['npc'] ?? null],
+                    'args' => [['ref' => 'player']]];
                 try {
                     $self = (new NpcScriptValidator($connection, $playthrough))->normalize([$node])['program'][0]['self'];
                 } catch (InvalidArgumentException $error) {
                     throw new InvalidArgumentException(preg_replace('/^program\[0\]\.self\.actor:/', 'filter.npc:', $error->getMessage()) ?? $error->getMessage());
                 }
 
-                return [['npc' => $self['label'], 'condition' => self::call('HasLOS', $self['form'], [$player['form']])], "when {$self['label']} sees the player", []];
+                return [['npc' => $self['label'], 'condition' => self::call($sees, $self['form'], [$player['form']])], "when {$self['label']} sees the player", []];
             case 'event':
                 return self::eventFilter($filter, $connection);
             case 'memory':
@@ -545,7 +551,7 @@ final class NpcScriptTriggers
 
                 return [$checked, 'when ' . (isset($checked['script']) ? "the script {$checked['script']}" : 'a script') . " {$ends}", ['script', 'status', 'reason']];
             default:
-                $condition = self::call('IsInCombat', $player['form'], []);
+                $condition = self::call($game->combatCall(), $player['form'], []);
 
                 return [['condition' => $condition], $event === 'combat_start' ? 'when the player gets into a fight' : 'when the player\'s fight ends', []];
         }
@@ -1176,15 +1182,16 @@ final class NpcScriptTriggers
     }
 
     /**
-     * A one-call condition as the game evaluates it.
+     * A one-call condition as the game evaluates it: $call {script, function} on $self with $args.
      *
+     * @param array{script: string, function: string} $call
      * @param array<string, string> $self
      * @param list<mixed> $args
      * @return array<string, mixed>
      */
-    private static function call(string $function, array $self, array $args): array
+    private static function call(array $call, array $self, array $args): array
     {
-        return ['left' => ['call' => ['script' => 'Actor', 'function' => $function, 'self' => $self, 'args' => $args]]];
+        return ['left' => ['call' => ['script' => $call['script'], 'function' => $call['function'], 'self' => $self, 'args' => $args]]];
     }
 
     /** JSON for a jsonb column; objects stay objects. */

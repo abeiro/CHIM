@@ -21,6 +21,7 @@ declare(strict_types=1);
 namespace Chim\Managers\NpcPlanManager;
 
 use Chim\Core\Entities\System\Npc;
+use Chim\Lib\GameProfile;
 use Chim\Managers\ContextManager\ContextEventInput;
 use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\ContextManager\NearbyActorCustomState;
@@ -61,14 +62,8 @@ final class NpcScriptValidator
     public const MAX_EVENT_ACTORS = 8;
     // Core event types a script may record, with the payload field and the character role each needs.
     public const SCRIPT_EVENTS = ['npc.action' => ['action', 'actor'], 'player.action' => ['action', null]];
-    // The player's reference, Skyrim.esm 0x14.
-    public const PLAYER = ['plugin' => 'Skyrim.esm', 'id' => '00000014'];
-    // Calls refused on the player (self), and global calls refused outright: they end the game or break the player.
-    private const PLAYER_DENIED = ['delete', 'disable', 'disablenowait', 'setrace', 'kill'];
-    private const GLOBAL_DENIED = ['debug.quitgame', 'game.quittomainmenu'];
-    // Console verbs refused outright, and verbs refused with the player selected.
-    private const CONSOLE_DENIED = ['qqq', 'quitgame', 'save', 'load'];
-    private const CONSOLE_PLAYER_DENIED = ['disable', 'markfordelete'];
+    // The player's reference, the calls refused on the player or outright, and the form examples come from the
+    // game's profile (GameProfile::current()).
     private const OPERATORS = ['==', '!=', '<', '<=', '>', '>='];
     private const ON_FAIL = ['abort', 'skip', 'retry'];
 
@@ -113,10 +108,11 @@ final class NpcScriptValidator
     public static function deniedCall(string $script, string $function, ?array $self): ?string
     {
         $name = strtolower($function);
-        if ($self === null && in_array(strtolower($script) . '.' . $name, self::GLOBAL_DENIED, true)) {
+        $denied = GameProfile::current()->deniedCalls();
+        if ($self === null && in_array(strtolower($script) . '.' . $name, $denied['global'], true)) {
             return "{$script}.{$function} would end the game.";
         }
-        if ($self !== null && in_array($name, self::PLAYER_DENIED, true) && self::isPlayer($self)) {
+        if ($self !== null && in_array($name, $denied['player'], true) && self::isPlayer($self)) {
             return "{$function} on the player would break the game for good.";
         }
 
@@ -130,20 +126,33 @@ final class NpcScriptValidator
         $dot = strrpos($first, '.');
         $prefix = $dot === false ? '' : substr($first, 0, $dot);
         $verb = $dot === false ? $first : substr($first, $dot + 1);
-        if (in_array($verb, self::CONSOLE_DENIED, true)) {
+        $denied = GameProfile::current()->deniedCalls();
+        if (in_array($verb, $denied['console'], true)) {
             return "The console command {$verb} is not allowed in a script (it quits, saves or loads the game).";
         }
-        if (in_array($verb, self::CONSOLE_PLAYER_DENIED, true) && ($prefix === 'player' || ($prefix === '' && $self !== null && self::isPlayer($self)))) {
+        if (in_array($verb, $denied['console_player'], true) && ($prefix === 'player' || ($prefix === '' && $self !== null && self::isPlayer($self)))) {
             return "{$verb} on the player would break the game for good.";
         }
 
         return null;
     }
 
+    /**
+     * The player's reference in its {plugin, id} form, from the game's profile.
+     *
+     * @return array{plugin: string, id: string}
+     */
+    public static function player(): array
+    {
+        return GameProfile::current()->playerForm();
+    }
+
     /** True for the player's reference in its {plugin, id} form. */
     public static function isPlayer(array $form): bool
     {
-        return strcasecmp((string) ($form['plugin'] ?? ''), self::PLAYER['plugin']) === 0 && strcasecmp((string) ($form['id'] ?? ''), self::PLAYER['id']) === 0;
+        $player = self::player();
+
+        return strcasecmp((string) ($form['plugin'] ?? ''), $player['plugin']) === 0 && strcasecmp((string) ($form['id'] ?? ''), $player['id']) === 0;
     }
 
     /**
@@ -563,7 +572,7 @@ final class NpcScriptValidator
             $name = $name['actor'];
         }
         if ($placed && is_string($name) && strcasecmp(trim($name), 'player') === 0) {
-            return ['character_id' => 0, 'name' => 'player', 'form' => self::PLAYER];
+            return ['character_id' => 0, 'name' => 'player', 'form' => self::player()];
         }
         if ($placed) {
             $claimed = $this->actors;
@@ -690,11 +699,11 @@ final class NpcScriptValidator
             return ['none' => true];
         }
         if (($value['ref'] ?? null) === 'player') {
-            return ['form' => self::PLAYER, 'label' => 'player'];
+            return ['form' => self::player(), 'label' => 'player'];
         }
         if (array_key_exists('actor', $value)) {
             if (is_string($value['actor']) && strcasecmp(trim($value['actor']), 'player') === 0) {
-                return ['form' => self::PLAYER, 'label' => 'player'];
+                return ['form' => self::player(), 'label' => 'player'];
             }
             $npc = $this->npc($value['actor'], "{$path}.actor");
 
@@ -716,12 +725,14 @@ final class NpcScriptValidator
     private function form(mixed $text, string $path): array
     {
         if (!is_string($text) || preg_match('/\A(?:(?<plugin>[^:\/\\\\]{1,120}\.(?:esp|esm|esl)):)?(?:0x)?(?<id>[0-9A-Fa-f]{1,8})\z/i', trim($text), $match) !== 1) {
-            throw new InvalidArgumentException("{$path} must look like \"Skyrim.esm:0x0001A66E\" (plugin and form id), or \"0xFF000ABC\" for a form made in game.");
+            throw new InvalidArgumentException("{$path} must look like \"" . GameProfile::current()->formExample()
+                . '" (plugin and form id), or "0xFF000ABC" for a form made in game.');
         }
         $id = RuntimeId::tryParse($match['id']);
         $plugin = $match['plugin'] ?? '';
         if ($plugin === '' && !$id->isRuntime()) {
-            throw new InvalidArgumentException("{$path}: name the plugin, as in \"Skyrim.esm:0x{$id->value}\"; only forms made in game (FF...) go without one.");
+            throw new InvalidArgumentException("{$path}: name the plugin, as in \"" . GameProfile::current()->formExample($id->value)
+                . '"; only forms made in game (FF...) go without one.');
         }
 
         return ['plugin' => $plugin, 'id' => $plugin === '' ? $id->value : $id->localFormId()];

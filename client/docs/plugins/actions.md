@@ -65,7 +65,7 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `available_to` | no | `["npc"]`, `["follower"]` or both (default). The same as `rules.available_to`; when both are set, the rule wins. |
 | `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. The decision model fills `target` with the name of a living NPC nearby. |
 | `item_options` | no | Up to 24 texts the decision model may choose for `item`, such as `["Archer", "Mercenary"]`. Without it the model can only choose the action without an item. |
-| `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. PHP actions in `plugin.json` use `prisma_action` for the same thing; the values differ on purpose. |
+| `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. PHP actions in `plugin.json` use `player_confirm` (older name `prisma_action`) for the same thing ([skyrim.md](skyrim.md#player-confirmation)). |
 | `rules` | no | When the action is offered (below). |
 | `enabled` | no | `false` ships the action switched off. Default `true`. |
 | `settings` | no | Values the player can change (below). |

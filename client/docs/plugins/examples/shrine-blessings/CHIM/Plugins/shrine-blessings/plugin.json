@@ -53,7 +53,7 @@
     "GrantBlessing": {
       "cooldown_seconds": 1800,
       "available_to": ["npc", "follower"],
-      "confirmation": "prisma_action",
+      "confirmation": "player_confirm",
       "game": {"script": "ShrineBlessingsChim"}
     }
   },

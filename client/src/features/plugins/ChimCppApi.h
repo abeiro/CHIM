@@ -124,6 +124,27 @@ namespace chim {
         static float settingFloat(const char* argArgsJson, const char* argName, float argDefault);
         static bool settingBool(const char* argArgsJson, const char* argName, bool argDefault);
         static bool ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext);
+        // The form-id entries: each looks the form up and calls its pointer entry above.
+        static std::uint32_t formIdOf(const char* argPlugin, std::uint32_t argLocalId);
+        static bool sendContextEventById(const char* argEventType, const std::uint32_t* argActorFormIds, const char* const* argRoles, std::uint32_t argCount,
+            const char* argPayloadJson);
+        static bool requestTurnById(std::uint32_t argSpeakerFormId, const char* argEventType, const char* argDetailsJson, bool argInCombat,
+            ChimApi::TurnResultCallback argCallback, void* argContext);
+        static bool setMouthBusyById(std::uint32_t argActorFormId, bool argBusy);
+        static bool isMouthBusyById(std::uint32_t argActorFormId);
+        static bool beginOverrideById(std::uint32_t argActorFormId, const char* argKey, const char* argValue, const char* argScopeId);
+        static bool releaseActorById(std::uint32_t argActorFormId, const char* argScopeId);
+        static bool confirmById(std::uint32_t argActorFormId, const char* argText, const char* argToken, ChimApi::ConfirmCallback argCallback,
+            void* argContext);
+        static bool setActorStateById(std::uint32_t argActorFormId, const char* argKey, const char* argText, std::uint32_t argTtlSeconds);
+        static bool clearActorStateById(std::uint32_t argActorFormId, const char* argKey);
+        static std::uint32_t findNearbyActorId(const char* argName, float argRadius);
+        static std::int32_t registerInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId, const char* argDescription,
+            std::int32_t argTargetFlags, std::int32_t argItemRequirement, float argMinValue, float argMaxValue, bool argWholeNumber);
+        static bool unregisterInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId);
+        static bool isInteractActionPendingById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep);
+        static bool completeInteractActionById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep, const char* argStatus,
+            const char* argDetail);
 
         // Takes one place among the route calls and asks waiting for the server; false when MAX_ROUTE_CALLS wait already.
         bool reserveRoute();
