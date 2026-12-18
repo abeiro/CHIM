@@ -72,6 +72,8 @@ final class ConfigManager
     // none, and how long the first attempt may take to send its first words while a fallback exists.
     public const DIALOGUE_FALLBACK_CONNECTOR_ID = 'llm.dialogue_fallback_connector_id';
     public const DIALOGUE_FIRST_TEXT_SECONDS = 'llm.dialogue_first_text_seconds';
+    // The prompt size Quickstart last applied; it only labels the preset, the settings it wrote decide the prompt.
+    public const QUICKSTART_PROMPT_SIZE = 'quickstart.prompt_size';
     // Chat connector two-step action resolution asks when the decision model choice cannot answer.
     public const ACTION_RESOLUTION_CHAT_CONNECTOR_ID = 'llm.action_fallback_connector_id';
     // When on, two-step action resolution asks only that chat connector and skips the decision choice.
@@ -1053,6 +1055,12 @@ final class ConfigManager
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Chat connector an NPC reply tries once when its chat model is down, returns an error, or is slower than the first-reply deadline. An NPC profile\'s own fallback connector comes first. Empty means only profile fallbacks.',
+        ],
+        self::QUICKSTART_PROMPT_SIZE => [
+            'type' => 'choice', 'choices' => ['recommended', 'reduced', 'simple', 'custom'],
+            'choice_labels' => ['Recommended', 'Reduced', 'Simple', 'Custom'],
+            'default' => 'recommended', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The prompt size Quickstart last applied. Quickstart shows Custom when the prompt settings no longer match it. Changing this label changes no other setting.',
         ],
         self::DIALOGUE_FIRST_TEXT_SECONDS => [
             'unit' => 'seconds',

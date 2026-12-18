@@ -43,7 +43,62 @@
                     <datalist id="qs-models"></datalist>
                     <p>This model handles Standard, Powerful, Director and background tasks. Default vision and Decisions will be off.</p>
                 </div>
-                <label data-nano hidden><input type="checkbox" data-turbo> Enable Turbo</label>
+                <div data-context hidden>
+                    <label for="qs-context">Context window</label>
+                    <select id="qs-context" aria-describedby="qs-context-note">
+                        <option value="">Choose…</option>
+                        <option value="under8k">Less than 8K</option>
+                        <option value="8k">8K</option>
+                        <option value="16k">16K</option>
+                        <option value="32k">32K</option>
+                        <option value="64k">64K or more</option>
+                    </select>
+                    <p id="qs-context-note" data-context-note>Load models to detect it, or choose the context length your model is loaded with in LM Studio.</p>
+                    <p class="qs-warn" data-thinking hidden>Thinking models are slow and may break replies. Prefer an instruct model.</p>
+                </div>
+                <fieldset class="qs-size" data-sizes>
+                    <legend>Prompt size <small data-size-current></small></legend>
+                    {% for id, item in {
+                        recommended: ['Recommended', 'Full context for the best roleplay. About 4,900 tokens on a typical scene.'],
+                        reduced: ['Reduced', 'About 65% of Recommended, with lighter lore and history.'],
+                        simple: ['Simple', 'About 35% of Recommended. No lore, short history, fewer scene details.']
+                    } %}
+                        <label><input type="radio" name="qs-size" value="{{ id }}" {{ loop.first ? 'checked' }}> <span><b data-size-name="{{ id }}">{{ item[0] }}</b> <small>{{ item[1] }}</small></span></label>
+                    {% endfor %}
+                    <p class="qs-warn" data-size-warn hidden>Larger prompts make local replies slower and can exceed your model's context.</p>
+                    <details data-simple-list hidden>
+                        <summary>What Simple leaves out</summary>
+                        <ul>
+                            <li>Lore articles, Short-Term Memory (Compact) and gap memories</li>
+                            <li>History cut to the last 10 events (about 500 tokens) and 1 recalled memory</li>
+                            <li>The NPC's skills text, appearance and what it can see</li>
+                            <li>Doors and passages, nearby creatures and loose items, and item descriptions</li>
+                            <li>Nearby people's gear, summaries and looks, and the quest journal</li>
+                        </ul>
+                    </details>
+                </fieldset>
+                <div data-bundle hidden>
+                    <p>Paused for local speed: Background Life, relationship updates, rumors.</p>
+                    <details>
+                        <summary>Everything that changes</summary>
+                        <ul>
+                            <li>Background Life: no AI-planned days and no automatic enrolment</li>
+                            <li>Relationship updates and the rumor scanner are paused</li>
+                            <li>Recollections wait for 20 memories instead of 10</li>
+                            <li>Fewer unprompted remarks: event comments 25, at most 2 unprompted lines per 10 minutes, overheard remarks 5%</li>
+                            <li>One reply at a time, waiting up to 45 seconds for the first words</li>
+                            <li>Still on: NPC replies, combat barks, quest and book comments, memory summaries, Recollections, biography autofill and memory search</li>
+                        </ul>
+                    </details>
+                </div>
+                <div data-turbo-box hidden>
+                    <label><input type="checkbox" data-turbo> Turbo replies</label>
+                    <div data-turbo-warn hidden>
+                        <p class="qs-warn">Turbo sends each NPC line to up to three providers at once and uses the fastest. Every provider asked may bill you, so a line can cost up to 3x the prompt cost, sometimes more. Applies to Standard and Powerful dialogue only.</p>
+                        <p class="qs-warn" data-turbo-nano hidden>Turbo picks providers directly, so NanoGPT bills these replies pay-as-you-go, outside any subscription.</p>
+                        <p>To turn it off later, open <a href="{{ ui_base_path|e }}/configuration?tab=llm" target="_blank" rel="noopener">LLM Connectors ↗</a>, edit the Standard or Powerful connector and clear Turbo.</p>
+                    </div>
+                </div>
                 <details data-details>
                     <summary>View recommended models</summary>
                 {% for provider, models in {
@@ -62,9 +117,13 @@
                     </dl>
                 {% endfor %}
                 </details>
-                <p data-race>Turbo requests faster replies from up to three providers. Each may charge you.</p>
                 <div class="qs-line"><button type="button" data-test>Test dialogue</button></div>
                 <p role="status" data-test-result></p>
+                <div class="qs-review" data-review hidden>
+                    <div data-conflicts></div>
+                    <ul data-pins></ul>
+                    <p data-overrides></p>
+                </div>
             </section>
             <section class="qs-panel">
                 <h2><span>3</span> Speech &amp; microphone</h2>
@@ -91,7 +150,7 @@
     </div>
     <section class="qs-panel" data-done hidden>
         <h2 tabindex="-1">Settings saved</h2>
-        <p data-summary></p>
+        <ul data-summary></ul>
         <p>Start Skyrim with CHIM enabled and load a save. Open chat to speak to an NPC or bind Push to Talk in the game settings.</p>
         <div class="qs-line"><a class="qs-primary" href="{{ ui_base_path|e }}/?section=home">Go to Home →</a><a href="{{ ui_base_path|e }}/configuration?tab=player">Edit player biography</a></div>
     </section>
