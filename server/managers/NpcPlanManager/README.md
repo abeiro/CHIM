@@ -109,6 +109,12 @@ A plan remembers the load session it last ran in and the game time it was made. 
 - a load from before the plan was made marks it `rewound`;
 - otherwise the first step finished after the loaded time, and every later step, run again.
 
+A plan or script of an earlier load that has not moved for 2 minutes was left behind by a game that closed or went to
+the main menu while it ran (the worker moves every active one while a game answers, and none without). The first
+worker run of the next load ends it `cancelled` with reason `game_closed` (`NpcPlanStore::endStale`, through the same
+finish and tidy-up path as Stop), so Running now and the 5-script cap are right again. A quick load inside a running
+game still rewinds as above.
+
 `core_npc_plan` rows go with their playthrough (foreign key and `PlaythroughDeleteDAO`).
 
 ## Statuses
@@ -197,6 +203,7 @@ A checkpoint is kept at every top-level node (its index, the game time and the v
 goes back to its last checkpoint at or before the loaded time; `script.refs.check` tells which references in its
 variables the game no longer has (missing, deleted, or an FF id now used by a form of another base), and those
 variables become stale: a node that uses one fails with `stale_ref`. A load from before the script marks it `rewound`.
+A script the game closed on ends `cancelled` with reason `game_closed` instead (see [Saves and loads](#saves-and-loads)).
 
 ### Game side
 
@@ -276,13 +283,19 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   (`npc_trigger_skipped`), never queued, when 5 scripts are active, when this trigger's previous script still runs (same
   name), within `cooldown_minutes` of game time after its last firing, or when the program refuses the arguments. The
   trigger keeps the reason in `last_result`, and each firing, started or skipped, in `history` (the last 10). `once` makes it `spent` after the first firing that started a script.
+- Triggers fire only while a game is loaded: the worker runs the trigger pass after the game answered
+  `schedule.clock.get`, which a closed game and the main menu do not. Nothing missed meanwhile is replayed: on the first
+  pass of each load (`state.session_id`), `enter`, `dialogue`, `event` and happening triggers move their cursor to the
+  newest row, so events and happenings recorded while the game was closed, in the main menu or loading never fire. A
+  `time` trigger counts only game time that passes while the game runs, and a watch arms again.
 - The worker keeps running every 2 seconds while a trigger is active and a game is loaded (its pending count includes
   the active triggers). Each run costs one query per event or happening trigger (plus a prune and a max-id read when a
   happening trigger is active) and one `script.watch.status` per watch trigger.
 - Log lines: `npc_trigger_added`, `npc_trigger_edited`, `npc_trigger_fired`, `npc_trigger_skipped`, `npc_trigger_removed`,
   `npc_trigger_watch_failed` (debug); `npc_script_saved`, `npc_script_deleted`.
 - Limits: a `once` trigger stays spent after loading an earlier save. `enter` may fire when a load puts the player in
-  the place, if the game reports the location then. A trigger fires at most once per worker run.
+  the place, if the game reports the location after the worker's first run of that load. A trigger fires at most once
+  per worker run.
 
 ### Plugin scripts and triggers
 
@@ -344,14 +357,20 @@ player what the assistant and plugins set up in the active playthrough, in plain
   `NpcScriptTriggers::HISTORY_KEEP` (10) firings, newest first, written by the worker pass with the trigger row. Each
   has the game time, real time, what matched, started or skipped with the reason, and the script id;
   `overview()` adds how that script ended (`outcome`), read from `core_npc_plan`.
-- **Start from an idea**: ready-made automations from `automation-starters.json` (`NpcScriptStarters`, `GET
-  /api/v1/automations/starters`, `POST /api/v1/automations/starter {id, args}`). The player fills in the NPCs and
-  places; Add saves the script as the player's own with those values as its defaults (or reuses a saved script of
-  the same name with the same program) and adds its trigger through `NpcScriptTriggers::add`, so the normal caps
-  apply. A trigger that is refused removes the script it just saved. Starters use only the events and steps above.
+- **New automation**: a template list and a When / Who / What form. The templates are `automation-starters.json`
+  (`NpcScriptStarters`, `GET /api/v1/automations/starters`); none names an NPC or place, so the player fills those
+  in, with suggestions from the edit API's NPC and location searches (`/api/v1/edit/npc?q=`,
+  `/api/v1/edit/locations?q=`). Picking one fills the form. Add (`POST /api/v1/automations/starter {id, args}`, no
+  assistant) is offered while only the names changed: it saves the script as the player's own with those values as
+  its defaults (or reuses a saved script of the same name with the same program) and adds its trigger through
+  `NpcScriptTriggers::add`, so the normal caps apply; an empty NPC or place is refused, and a trigger that is refused
+  removes the script it just saved. Send to assistant writes the form as a request into the assistant chat, for a
+  changed template or "Describe your own". The plugin event box lists the event types enabled plugins declare
+  (`GET /api/v1/automations/plugin-events`); any name can still be typed. Templates use only the events and steps
+  above.
 
 Search and filter chips (All, On, Off, From plugins, Mine) narrow the cards. With nothing set up, the page explains
-automations and offers example requests that it puts into the assistant chat.
+automations in a sentence with short examples and points to New automation. The page adds no automation by itself.
 
 Changes need a page of this server (`X-Chim-Request: automations`); nothing is limited to one machine.
 

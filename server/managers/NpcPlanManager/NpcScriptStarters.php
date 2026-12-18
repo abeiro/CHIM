@@ -1,8 +1,9 @@
 <?php
 
 /**
- * Starter automations: ready-made saved scripts with a trigger each (automation-starters.json), which the player adds
- * from the Automations page with one click after naming the NPCs and places they use.
+ * Automation templates: ready-made saved scripts with a trigger each (automation-starters.json), which the player picks
+ * in the Automations page's New automation form and adds after naming the NPCs and places they use. A template names
+ * no NPC or place of its own: those fields have no default and must be filled in.
  *
  * Adding one saves its script as the player's own (no plugin owner, as npc_script save does) with the player's values
  * as its defaults, and adds its trigger to the active playthrough through NpcScriptTriggers::add(), so every normal
@@ -29,21 +30,22 @@ final class NpcScriptStarters
     }
 
     /**
-     * The starters as the page shows them: id, title, description, the event and the fields to fill.
+     * The templates as the page shows them: id, title, description, the trigger's event, filter and rules, and the
+     * fields to fill.
      *
-     * @return list<array{id: string, title: string, description: string, event: string, filter: array<string, mixed>, fields: list<array<string, mixed>>, script: string}>
+     * @return list<array{id: string, title: string, description: string, event: string, filter: array<string, mixed>, once: bool, cooldown_minutes: int, fields: list<array<string, mixed>>, script: string}>
      */
     public static function list(): array
     {
         return array_map(static fn (array $starter): array => [
             'id' => $starter['id'], 'title' => $starter['title'], 'description' => $starter['description'], 'event' => $starter['trigger']['event'],
-            'filter' => $starter['trigger']['filter'], 'fields' => $starter['fields'], 'script' => $starter['script']['name'],
+            'filter' => $starter['trigger']['filter'], 'once' => $starter['trigger']['once'], 'cooldown_minutes' => $starter['trigger']['cooldown_minutes'], 'fields' => $starter['fields'], 'script' => $starter['script']['name'],
         ], self::all());
     }
 
     /**
      * Saves a starter's script (or reuses the same one) and adds its trigger with $args, field name => value; a field
-     * left out or empty takes its default.
+     * left out or empty takes its default, and one without a default (every NPC and place) is refused.
      *
      * @return array{script: string, trigger_id: string, when: string, reused: bool}
      */
@@ -58,7 +60,7 @@ final class NpcScriptStarters
         $values = [];
         foreach ($starter['fields'] as $field) {
             $value = $args[$field['name']] ?? '';
-            $value = is_string($value) && trim($value) !== '' ? trim($value) : $field['default'];
+            $value = is_string($value) && trim($value) !== '' ? trim($value) : ($field['default'] ?? throw new InvalidArgumentException("Fill in {$field['label']}."));
             if (!is_string($value) || mb_strlen($value) > 120) {
                 throw new InvalidArgumentException("{$field['label']} must be text of up to 120 characters.");
             }

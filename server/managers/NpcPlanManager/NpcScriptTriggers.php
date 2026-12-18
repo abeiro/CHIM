@@ -23,6 +23,11 @@
  * condition not to hold, so a fight already running when the trigger is added does not count as a start. After a load
  * the watch starts again from that arming step.
  *
+ * Triggers fire only while a game is loaded: the pass runs after the game answered the clock, which a closed game and
+ * the main menu do not. Nothing missed meanwhile is replayed: on the first pass of each load the cursor triggers start
+ * at the newest row, a time trigger only takes the clock reading (game time that passes while the game runs), and a
+ * watch arms again.
+ *
  * Firing starts the script through NpcScripts::run as a normal script row, named after the saved script and the
  * trigger. An argument may hold {{field}} placeholders filled from the event's values (the third item filter()
  * returns); one that is a single placeholder takes the value with its type. A script_finished trigger never watches
@@ -140,7 +145,7 @@ final class NpcScriptTriggers
             $table = in_array($event, self::HAPPENINGS, true) ? 'core_npc_trigger_happening' : 'core_context_event';
             $newest = (int) $this->connection->fetchOne("SELECT COALESCE(max(id), 0) FROM {$table}");
             // floor: events before the trigger existed never fire it, even inside the cursor margin.
-            $state = ['cursor' => $newest, 'floor' => $newest, 'seen' => []];
+            $state = ['cursor' => $newest, 'floor' => $newest, 'seen' => [], 'session_id' => self::loadOf($playthrough)];
         }
         $triggerId = $this->connection->transactional(function () use ($playthrough, $saved, $event, $checked, $args, $once, $cooldown, $state, $plugin, $byPlayer): string {
             // Locks the playthrough row, so the trigger counts below hold until the insert.
@@ -394,6 +399,13 @@ final class NpcScriptTriggers
                 $this->connection->executeStatement('DELETE FROM core_npc_trigger_happening WHERE created_at < now() - make_interval(secs => ?)',
                     [self::HAPPENING_KEEP_SECONDS]);
                 $happenings = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_npc_trigger_happening');
+            }
+            if (in_array($row['event'], ['enter', 'dialogue', 'event', ...self::HAPPENINGS], true) && ($row['state']['session_id'] ?? null) !== $scope['session_id']) {
+                // The first pass of a load: what was recorded before it (while the game was closed, in the main menu
+                // or loading) is not replayed. The cursor and its margin start at the newest row.
+                $newest = in_array($row['event'], self::HAPPENINGS, true) ? (int) $happenings
+                    : (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
+                $row['state'] = ['cursor' => $newest, 'floor' => $newest, 'seen' => [], 'session_id' => $scope['session_id']];
             }
             try {
                 $found = match ($row['event']) {
@@ -1010,6 +1022,14 @@ final class NpcScriptTriggers
         return true;
     }
 
+    /** The load (session) the playthrough is played in now, or null when it is not the active one. */
+    private static function loadOf(string $playthrough): ?string
+    {
+        $session = Playthrough::findActiveSession();
+
+        return $session !== null && $session['playthrough_id'] === $playthrough ? $session['session_id'] : null;
+    }
+
     /**
      * Records a firing that started nothing.
      *
@@ -1140,7 +1160,7 @@ final class NpcScriptTriggers
                 if (in_array($row['event'], self::HAPPENINGS, true)) {
                     self::mark([$row['event'] => 1]);
                 }
-                $state = isset(json_decode((string) $row['state'], true)['cursor']) ? ['cursor' => $newest, 'floor' => $newest, 'seen' => []] : [];
+                $state = isset(json_decode((string) $row['state'], true)['cursor']) ? ['cursor' => $newest, 'floor' => $newest, 'seen' => [], 'session_id' => self::loadOf($playthrough)] : [];
                 $this->connection->executeStatement("UPDATE core_npc_script_trigger SET status = 'active', state = ?, last_result = 'switched on by the player', "
                     . 'updated_at = now() WHERE trigger_id = ?', [self::json((object) $state), $id]);
             });

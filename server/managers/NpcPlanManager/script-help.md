@@ -350,7 +350,10 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 - A firing is skipped, never queued, when 5 scripts already run, when this trigger's last script still runs, in its
   cooldown, or when the arguments no longer fit the program. `npc_trigger list` shows each trigger's last result.
 - The player can also change a trigger's NPCs, places, text, run once and rest time on the Automations page, run a
-  saved script there, and add ready-made starters. Those are the player's own; `npc_trigger list` shows them as usual.
+  saved script there, and add a template from New automation. Those are the player's own; `npc_trigger list` shows them
+  as usual.
+- Triggers fire only while the game is loaded. Events from while the game was closed or in the main menu are not
+  replayed when it comes back. A script the game closed on ends `cancelled` (`game_closed`) at the next load.
 - `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
   already going when the trigger is added is not a start. After a load they arm again.
 - `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.

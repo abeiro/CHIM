@@ -93,10 +93,8 @@
 /* Empty state: what automations are, and three requests to give the assistant. */
 .automations-page .auto-empty { padding: 18px; border: 1px dashed #4a4a4a; border-radius: 8px; background: #1d1d1d; }
 .automations-page .auto-empty > p { max-width: 70ch; margin: 0 0 8px; color: #ccc; }
-.automations-page .auto-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; margin: 6px 0 0; padding: 0; list-style: none; }
-.automations-page .auto-examples li { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #3a3a3a; border-radius: 6px; background: #222; }
-.automations-page .auto-examples p { flex: 1; margin: 0; color: #eee; font-style: italic; }
-.automations-page .auto-examples .btn-base { align-self: flex-start; margin: 0 !important; }
+.automations-page .auto-empty-new { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.automations-page .auto-empty-new .btn-base { margin: 0 !important; }
 
 /* Dialogs: steps and confirmations, in the Server Plugins dialog look. */
 .automations-page .auto-dialog { width: min(720px, 94vw); max-height: min(88vh, 900px); padding: 0; border: 1px solid #3a3a3a; border-radius: 10px; background: #1c1c1c; color: #f2f2f2; box-shadow: 0 20px 50px rgba(0, 0, 0, .45); }
@@ -121,7 +119,12 @@
 .automations-page .auto-new .auto-dialog-body { display: grid; gap: 12px; }
 .automations-page .auto-new .auto-lead, .automations-page .auto-new h3, .automations-page .auto-new .auto-dialog-actions { margin: 0; }
 .automations-page .auto-new-when { display: grid; gap: 10px; margin: 0; padding: 10px 12px 12px; border: 1px solid #3a3a3a; border-radius: 6px; }
-.automations-page .auto-new-when legend { padding: 0 4px; color: #ddd; font-weight: 600; }
+.automations-page :is(.auto-new-when, .auto-templates) legend { padding: 0 4px; color: #ddd; font-weight: 600; }
+.automations-page .auto-templates { margin: 0; padding: 8px 12px 10px; border: 1px solid #3a3a3a; border-radius: 6px; }
+.automations-page .auto-templates .btn-base { margin: 0 !important; }
+.automations-page .auto-template-note { margin: 0; }
+/* The form hides boxes a template does not use; display rules above would otherwise win over [hidden]. */
+.automations-page .auto-new [hidden] { display: none !important; }
 .automations-page .auto-new-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .automations-page .auto-new-fields:empty { display: none; }
 .automations-page .auto-field { display: grid; gap: 4px; min-width: 0; margin: 0; color: #ccc; font-size: .9em; }
@@ -145,7 +148,7 @@
 .automations-page .auto-raw-toggle { margin-top: 14px; }
 .automations-page .auto-raw { max-height: 40vh; margin: 8px 0 0; padding: 10px; overflow: auto; border-radius: 6px; background: #141414; color: #ddd; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* Run now, Edit, Recent runs and the starter gallery: tools that need no chat. */
+/* Run now, Edit and Recent runs: tools that need no chat. */
 .automations-page .auto-script-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .automations-page .auto-history { margin-top: 6px; font-size: .85em; }
 .automations-page .auto-history summary { color: #bbb; cursor: pointer; }
@@ -162,16 +165,6 @@
 .automations-page .auto-field > span { color: #ddd; }
 .automations-page .auto-field input { width: 100%; box-sizing: border-box; }
 .automations-page .auto-check { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: .9em; }
-.automations-page .auto-starters > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 10px; cursor: pointer; list-style: none; }
-.automations-page .auto-starters > summary::-webkit-details-marker { display: none; }
-.automations-page .auto-starters > summary h2 { margin: 0; }
-.automations-page .auto-starters > summary h2::before { content: '▸ '; color: #999; }
-.automations-page .auto-starters[open] > summary h2::before { content: '▾ '; }
-.automations-page .auto-starters > summary:focus-visible { outline: 2px solid rgba(242, 124, 17, .8); outline-offset: 2px; }
-.automations-page .auto-starter .auto-card-main { display: flex; flex-direction: column; gap: 4px; }
-.automations-page .auto-starter-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 0 10px; }
-.automations-page .auto-starter-fields .auto-field { margin-top: 4px; }
-.automations-page .auto-starter [type=submit] { align-self: flex-start; margin: 8px 0 0 !important; }
 
 /* Phones: a card's switch and buttons move under its text, so nothing scrolls sideways. */
 @media (max-width: 560px) {
