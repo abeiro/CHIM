@@ -93,4 +93,4 @@ accepts a `narrator_action` result only with that owner and no `character_id`.
 ## Not done
 
 - Not tested in game.
-- There is no INI switch on the game side. The server metadata switch (off by default) decides.
+- There is no INI switch on the game side. The server metadata switch (off by default) decides, and a narrator whose own `narrator_actions_enabled` is false gets none of them (Narrators page, Behaviour tab).

@@ -1510,6 +1510,16 @@ offered a console command; console commands are the in-game assistant's (`Assist
 They are offered only on a private narrator reply to the player, and all three ship **disabled**
 (catalog metadata `enabled` defaults to `false`; turn each on in Configuration → Actions).
 
+**Per narrator.** The Actions page decides first: the global switch and the caps. Then the speaking
+narrator's own settings can take them away: `narrator_actions_enabled` `false` (Narrators page,
+Behaviour tab, "Narrator actions") keeps every narrator-scoped action from that narrator, so none is
+offered to the decision model, and a choice for one is never published. Absent counts as on, so a
+narrator saved before the switch existed follows the Actions page alone. The value is read from the
+applied checkpoint (`narrators[id].settings`), like the narrator's name, so a change reaches the game
+with the next sync. `NarratorActions::narratorAllows()` checks every action registered with the
+`narrator` scope, not a list of names, so a new narrator action is covered without a change there.
+The in-game assistant's item, gold and teleport tools (`AssistantTools`) check neither switch.
+
 | Action | What the game does | Built from | Metadata cap |
 |---|---|---|---|
 | `narrator_spawn_item` | Adds `count` of one item to the player. | A closed catalog of 28 vanilla `Skyrim.esm` forms (`NarratorActions::ITEM_CATALOG`, checked with xEdit), each with its own cap: potions, arrows, lockpicks, torches, food, soul gems, ingots, leather, firewood. | `max_count`, default 5, 1-100 |

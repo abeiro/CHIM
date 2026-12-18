@@ -25,7 +25,8 @@
  * the profile does not choose connectors.
  *
  * Every ordinary setting is edited here: the base fields and read_all_history, plus the optional welcome, random, bored,
- * quest, book and books-only settings and the seven prompt texts. An optional setting the narrator does not store yet is
+ * quest, book, books-only and narrator actions settings and the seven prompt texts. The Behaviour tab also reads
+ * GET {api}/action-metadata once, only to say when every narrator-scoped action is off on the Actions page. An optional setting the narrator does not store yet is
  * sent only once it differs from its default, so an untouched one stays as Skyrim has it. Retire posts
  * {playthrough_id, narrator_id, expected_revision, action: 'retire'} after a confirm; a retired narrator (retired: true) is
  * hidden unless "Show retired" is on, and is read-only. The built-in narrator cannot be retired.
@@ -84,6 +85,7 @@
         bored_enabled: {label: 'Bored remarks when idle', tab: 'behaviour', hint: 'A chance to speak once the game has been quiet for a while.'},
         quest_comment_enabled: {label: 'Quest comments', tab: 'behaviour', hint: 'Comments on a quest update when no nearby NPC does.'},
         books_only_narrator: {label: 'Summarize open books', tab: 'behaviour', hint: 'Pressing the Chat key on its own while a book is open asks this narrator for a short summary of it.'},
+        narrator_actions_enabled: {label: 'Narrator actions', tab: 'behaviour', hint: 'Off stops this narrator from granting items, gold or travel, even when the Actions page turns them on.'},
     };
     const NUMBERS = {
         welcome_cooldown: {label: 'Welcome cooldown (minutes)', tab: 'behaviour', min: 1, max: 1440, hint: 'At most one welcome per load, and none within this many minutes of the last.'},
@@ -97,7 +99,7 @@
     const BOOK_MODES = [['auto', 'Keep reading'], ['stop', 'Stop after each batch']];
     const DEFAULTS = {welcome_enabled: false, welcome_cooldown: 10, random_enabled: false, random_chance: 15, random_cooldown: 2, bored_enabled: false,
         bored_chance: 25, quest_comment_enabled: false, quest_comment_chance: 10, quest_comment_cooldown: 3, book_mode: 'auto', book_lines_per_batch: 8,
-        books_only_narrator: false, prompt_head: '', goals: '', oghma_knowledge_tags: '', welcome_prompt: '', random_prompt: '', bored_prompt: '', quest_comment_prompt: ''};
+        books_only_narrator: false, narrator_actions_enabled: true, prompt_head: '', goals: '', oghma_knowledge_tags: '', welcome_prompt: '', random_prompt: '', bored_prompt: '', quest_comment_prompt: ''};
     const OPTIONAL = Object.keys(DEFAULTS);
     const DRAFT_STATES = ['untargeted', 'next_load', 'pending', 'awaiting_ack', 'applied', 'other_branch'];
     // applied has no chip of its own: "Confirmed by Skyrim" already says it.
@@ -194,6 +196,15 @@
         if (error.status) return 'The server refused the request (HTTP ' + error.status + ').';
         return error.message || 'Something went wrong.';
     };
+
+    // Whether every narrator-scoped action is off on the Actions page: true or false, or null when it cannot be read.
+    // Read once per page; a failed read is not kept.
+    let narratorActionsOffGlobally = null;
+    const readNarratorActionsOffGlobally = () => narratorActionsOffGlobally ??= api('/action-metadata').then((value) => {
+        const narrated = Array.isArray(value.actions) ? value.actions.filter((action) => Array.isArray(action?.scopes) && action.scopes.includes('narrator')) : [];
+        return narrated.length === 0 ? null
+            : narrated.every((action) => action.fields?.enabled?.effective !== true || action.blocked_by_invalid_override === true);
+    }).catch(() => { narratorActionsOffGlobally = null; return null; });
 
     // ---- Reading answers
     const isId = (value) => typeof value === 'string' && value !== '';
@@ -1450,6 +1461,14 @@
                 el('label', {class: 'npc-row', for: 'narrators-g-limit'}, el('span', {class: 'npc-row-name'}, 'Extra replies',
                     tip('Extra replies', 'The most extra narrator lines after one reply.', 'narrators-g-limit-hint')), group.limit)),
             group.status);
+        // The per-narrator switch; the actions themselves, their caps and the global switch stay on the Actions page.
+        const globalOff = el('p', {class: 'hint narrators-actions-global', role: 'status', hidden: true, text: 'Narrator actions are off globally on the Actions page.'});
+        readNarratorActionsOffGlobally().then((off) => { globalOff.hidden = off !== true; });
+        const actionsCard = section('Narrator actions',
+            el('p', {class: 'hint', text: 'Lets this narrator grant you items, gold or travel when its reply offers them.'}),
+            behaviour('narrator_actions_enabled'), globalOff,
+            el('p', {class: 'hint'}, 'Which actions exist, their caps and the global on/off are on the ',
+                el('a', {href: UI + '/configuration?tab=actions'}, 'Actions page'), '.'));
         const voiceLater = voice ? null : el('p', {class: 'hint narrators-voice-later', text: 'Voice preview appears here once this narrator is created: it plays the saved voice through its profile.'});
         panel('general', el('div', {class: 'npc-sec-cols'},
             el('div', {class: 'npc-sec-col'},
@@ -1476,6 +1495,7 @@
                     behaviour('quest_comment_enabled'), behaviour('quest_comment_chance'), behaviour('quest_comment_cooldown'))),
             el('div', {class: 'npc-sec-col'},
                 section('Books', behaviour('books_only_narrator'), behaviour('book_lines_per_batch'), behaviour('book_mode')),
+                actionsCard,
                 group.card)));
         panel('prompts', el('div', {class: 'npc-sec-cols'},
             section('Direction', text('prompt_head'), text('goals'), text('oghma_knowledge_tags')),

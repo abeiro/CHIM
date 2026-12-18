@@ -21,8 +21,8 @@
  * schedules a draft for that checkpoint. A POST without a target only stores
  * the draft. A stale target is 409. Reapply must be explicit and target a
  * witnessed checkpoint. Applied means the native sync acknowledged it.
- * Settings may also carry the optional welcome, book, random, bored, quest and
- * books-only settings and the seven prompt texts (NarratorAuthoring::EXTRA_FIELDS).
+ * Settings may also carry the optional welcome, book, random, bored, quest,
+ * books-only and narrator actions settings and the seven prompt texts (NarratorAuthoring::EXTRA_FIELDS).
  * While no checkpoint has been reported, a save is a next_load draft that the
  * next witnessed sync applies. POST {playthrough_id, narrator_id,
  * expected_revision, action: "retire"} retires one narrator (409 built_in for
