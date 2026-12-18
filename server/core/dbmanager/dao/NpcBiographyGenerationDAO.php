@@ -97,6 +97,18 @@ final class NpcBiographyGenerationDAO
     }
 
     /**
+     * Returns the race, gender and class of the NPC's first actor link, or null when it has none.
+     *
+     * @return array{race: ?string, gender: ?string, actor_class: ?string}|null
+     */
+    public static function firstActor(int $characterId): ?array
+    {
+        $actor = self::connection()->fetchAssociative(sprintf(self::FIRST_ACTOR_SQL, ':characterId'), ['characterId' => $characterId]);
+
+        return $actor === false ? null : ['race' => $actor['race'], 'gender' => $actor['gender'], 'actor_class' => $actor['actor_class']];
+    }
+
+    /**
      * Stores a generated biography only if the profile is unlocked and every authored field is still empty; returns whether it did.
      *
      * One conditional UPDATE is both the check and the write, so text saved

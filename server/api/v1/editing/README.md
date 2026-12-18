@@ -1419,6 +1419,22 @@ from a page of this server (`SameOriginRequest` with
 `X-Chim-Request: biography-generate`); otherwise it is `403 invalid_origin`
 before any check or model call. See `managers/CharacterManager/README.md`.
 
+**Overwrite (forced rewrite).** The body may also hold `"overwrite"`: a list of
+distinct fields among `core`, `npc_static_bio`, `personality`, `occupation` and
+`speechstyle` (an empty list means no overwrite; anything else is `400`). Then
+`BiographyRewrite` rewrites only those fields, even when they have text, with
+the same model chain, lock and `in_progress` refusal. The whole current sheet
+(those five fields and appearance, each marked "to rewrite" or "kept"), the
+actor's game data and the instructions go to the model, so it can keep what
+still holds, for example when an NPC reveals that their identity was a cover.
+`has_biography`, `template_available` and `no_actor` do not apply. The write is
+the ordinary NPC edit with `expected_profile_hash`: the previous profile is
+kept in profile versions, and an edit saved while the model answered refuses
+it with `changed_meanwhile`. A locked profile is `profile_locked`. `item` holds
+`character_id`, `rewritten` (the fields), the new text of each field, and
+`shadowed`: the rewritten fields the NPC's dynamic profile shows its own
+evolved text for in dialogue.
+
 ### Dynamic profile
 
 The dynamic profile (`workers/README.md`, `dynamic-biography`) has three

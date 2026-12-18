@@ -35,6 +35,16 @@ final class NpcBiographyGeneration
         return NpcBiographyGenerationDAO::findSubject($characterId);
     }
 
+    /**
+     * Returns the race, gender and class of the NPC's first actor link, or null when it has none.
+     *
+     * @return array{race: ?string, gender: ?string, actor_class: ?string}|null
+     */
+    public static function firstActor(int $characterId): ?array
+    {
+        return NpcBiographyGenerationDAO::firstActor($characterId);
+    }
+
     /** Stop scheduling a fully written or template-protected object. */
     public static function retireObject(int $characterId): void {
         NpcBiographyGenerationDAO::retireObject($characterId);

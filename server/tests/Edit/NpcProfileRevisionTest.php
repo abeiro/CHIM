@@ -15,6 +15,8 @@ use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Core\Entities\Base\AbstractNpcCustom;
 use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
 use Chim\Core\Entities\System\NpcProfileRevision;
+use Chim\Managers\CharacterManager\BiographyGenerationRefused;
+use Chim\Managers\CharacterManager\BiographyRewrite;
 use Chim\Managers\CharacterManager\NpcHypnosis;
 use Chim\Managers\CharacterManager\NpcHypnosisRefused;
 use Chim\Managers\CharacterManager\NpcHypnosisRequest;
@@ -523,6 +525,89 @@ final class NpcProfileRevisionTest extends TestCase
         Database::getEntityManager()->clear();
         self::assertSame('Proud.', $this->editor->read('npc', [(string) $id])['personality']);
         self::assertSame(0, $this->versionCount($id));
+    }
+
+    /**
+     * Generate biography with overwrite rewrites only the chosen fields from the current sheet, as one revision, and refuses a lock or an edit made meanwhile.
+     */
+    public function testBiographyRewriteReplacesOnlyTheChosenFields(): void
+    {
+        $id = (int) $this->editor->create('npc', [
+            'canonical_name' => 'Brand',
+            'core' => 'A humble farmer.',
+            'npc_static_bio' => 'Brand grew up on a farm near Whiterun.',
+            'personality' => 'Quiet and careful.',
+        ])['character_id'];
+        $prompts = [];
+        $during = null;
+        $model = new class ($prompts, $during) implements TextCompletion {
+            public function __construct(private array &$prompts, private ?\Closure &$during)
+            {
+            }
+
+            public function complete(array $messages, bool $json, array $meta): string
+            {
+                $this->prompts[] = $messages;
+                if ($this->during !== null) {
+                    ($this->during)();
+                }
+
+                return '{"background":"Brand is a Thalmor agent who posed as a farmer near Whiterun.","personality":"ignored"}';
+            }
+        };
+        $rewrite = new BiographyRewrite($this->editor, $model, static fn (): bool => true, static function (): void {
+        });
+
+        $item = $rewrite->rewrite($id, ['npc_static_bio'], 'He reveals he is a Thalmor spy.');
+        self::assertSame(['character_id' => $id, 'rewritten' => ['npc_static_bio'], 'npc_static_bio' => 'Brand is a Thalmor agent who posed as a farmer near Whiterun.'], $item);
+        $stored = $this->editor->read('npc', [(string) $id]);
+        self::assertSame('Brand is a Thalmor agent who posed as a farmer near Whiterun.', $stored['npc_static_bio']);
+        self::assertSame('Quiet and careful.', $stored['personality']);
+        self::assertSame('A humble farmer.', $stored['core']);
+        self::assertSame(1, $this->versionCount($id));
+        self::assertCount(1, $prompts);
+        self::assertStringContainsString('- background:', $prompts[0][0]['content']);
+        self::assertStringNotContainsString('- personality:', $prompts[0][0]['content']);
+        self::assertStringContainsString('Background (to rewrite): Brand grew up on a farm near Whiterun.', $prompts[0][1]['content']);
+        self::assertStringContainsString('Personality (kept): Quiet and careful.', $prompts[0][1]['content']);
+        self::assertStringContainsString('He reveals he is a Thalmor spy.', $prompts[0][1]['content']);
+
+        $during = function () use ($id): void {
+            $this->editor->update('npc', [(string) $id], ['personality' => 'Edited meanwhile.']);
+        };
+        try {
+            $rewrite->rewrite($id, ['npc_static_bio']);
+            self::fail('An edit saved while the model answers must win.');
+        } catch (BiographyGenerationRefused $refusal) {
+            self::assertSame(BiographyGenerationRefused::CHANGED_MEANWHILE, $refusal->reason);
+        }
+        $during = null;
+        Database::getEntityManager()->clear();
+        $stored = $this->editor->read('npc', [(string) $id]);
+        self::assertSame('Edited meanwhile.', $stored['personality']);
+        self::assertSame('Brand is a Thalmor agent who posed as a farmer near Whiterun.', $stored['npc_static_bio']);
+        // Only the author's edit stored a version; the dropped rewrite stored none.
+        self::assertSame(2, $this->versionCount($id));
+
+        $this->connection->executeStatement('UPDATE core_npc SET lock_profile = 1 WHERE character_id = ?', [$id]);
+        Database::getEntityManager()->clear();
+        try {
+            $rewrite->rewrite($id, ['npc_static_bio']);
+            self::fail('A locked profile must be refused.');
+        } catch (BiographyGenerationRefused $refusal) {
+            self::assertSame(BiographyGenerationRefused::LOCKED, $refusal->reason);
+        }
+        self::assertCount(2, $prompts);
+
+        self::assertSame(['core', 'speechstyle'], BiographyRewrite::columnsOf(['speechstyle', 'core']));
+        foreach ([[], ['appearance'], ['core', 'core'], 'core', [1]] as $invalid) {
+            try {
+                BiographyRewrite::columnsOf($invalid);
+                self::fail('An unusable overwrite list must be refused.');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
     }
 
     /**

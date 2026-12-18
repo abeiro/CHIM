@@ -65,6 +65,15 @@ matches the actor or its base. All five texts are stored in one conditional
 `UPDATE` that requires every authored field to be still empty and the profile
 unlocked; otherwise nothing is stored (`changed_meanwhile`).
 
+With **Overwrite** ticked in the editor's dialog, the request names the fields
+to rewrite (`overwrite`), and `BiographyRewrite::rewrite()` replaces only those
+of the five, even when they have text. It sends the current sheet as context
+(each field marked "to rewrite" or "kept") with the author's instructions, so
+a revealed identity can turn the old background into a former cover. Templates
+and existing text do not refuse it; a locked profile does. It saves through the
+ordinary NPC edit with `expected_profile_hash`, so Profile versions keep the
+profile from before, and an edit made meanwhile refuses it (`changed_meanwhile`).
+
 ## Profile evolution report
 
 `NpcProfileEvolutionReport::report()` reads one NPC's retained profile
