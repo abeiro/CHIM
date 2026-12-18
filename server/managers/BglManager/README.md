@@ -971,7 +971,7 @@ prompts, whether or not Background Life is on (see PromptManager).
 location name such as `Elysium Estate`, matched to the catalog in any case;
 a custom location typed City, Town or Home counts too, as the game location it
 hangs from) names its home. The NPC editor's Background Life tab sets this NPC's
-own value (Rules > Home Place, saved at once; an empty field removes it). Empty, or a name the catalog does not know, means where the
+own value (Rules > Home Place, a search box over the location catalog, saved at once; an empty field removes it). Empty, or a name the catalog does not know, means where the
 drive started. Every travel and stay row keeps `home_location_id`: that home,
 or where the NPC was when the drive started (the first travel or stay after a
 release). While the NPC is driven and away from it, the prompt names that

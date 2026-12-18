@@ -3739,17 +3739,18 @@
             const hourlyNote = make('p',{class:'npc-bgl-rule-note',id:'npc-bgl-hourly-note','data-bgl-hourly-note':''});
             const hourlyReason = make('p',{class:'npc-bgl-rule-reason',id:'npc-bgl-hourly-reason','data-bgl-hourly-reason':''});
             const hourlyStatus = make('p',{class:'npc-bgl-rule-status',id:'npc-bgl-hourly-status','data-bgl-hourly-status':'',role:'status','aria-live':'polite'});
-            // Rules > Home Place: the effective bgl.home as text; in Edit NPC a field and its own Save button once a settings
-            // read defines the key.
+            // Rules > Home Place: the effective bgl.home as text; in Edit NPC a search box over the location catalog
+            // (location-picker.js) and its own Save button once a settings read defines the key.
             const homeText = make('span',{'data-bgl-home-text':'',text:'Loading…'});
             const homeInput = make('input',{type:'text',maxlength:String(BGL_HOME_MAX),'data-bgl-home-input':'',hidden:true,disabled:true,
-                'aria-labelledby':'npc-bgl-home-label','aria-describedby':'npc-bgl-home-note npc-bgl-home-status',placeholder:'Where the trip started'});
+                'aria-labelledby':'npc-bgl-home-label','aria-describedby':'npc-bgl-home-note npc-bgl-home-status',placeholder:'Search a location'});
+            const homePicker = window.ChimLocationPicker.attach(homeInput,{apiBase:shell?.dataset.apiBase,label:'Locations for the Home Place'});
             const homeButton = make('button',{type:'button',class:'secondary npc-bgl-request','data-bgl-home-save':'',hidden:true,disabled:true,text:'Save Home'});
             const homeNote = make('p',{class:'npc-bgl-rule-note',id:'npc-bgl-home-note','data-bgl-home-note':''});
             const homeStatus = make('p',{class:'npc-bgl-rule-status',id:'npc-bgl-home-status','data-bgl-home-status':'',role:'status','aria-live':'polite'});
             const homeBlock = make('div',{class:'npc-bgl-home','data-bgl-home':''},
                 make('p',{class:'npc-bgl-home-label',id:'npc-bgl-home-label'},make('strong',{text:'Home Place'}),' ',homeText),
-                make('div',{class:'npc-bgl-inception npc-bgl-home-edit'},homeInput,homeButton),homeNote,homeStatus);
+                make('div',{class:'npc-bgl-inception npc-bgl-home-edit'},homePicker.element,homeButton),homeNote,homeStatus);
             // Rules > Auto Actions (first, as in the donor; each of the three toggled rules has a subtitle): read-only until a settings read defines
             // bgl.auto_actions, then On/Off (a toggle in Edit NPC). The note gives the rule's scope; it never claims an action ran.
             const autoText = make('span',{'data-bgl-auto-text':'',text:'Loading…'});
@@ -4005,7 +4006,7 @@
                     return;
                 }
                 homeText.textContent = homing ? 'Saving…' : home === undefined || enrollReading ? '…' : home ? homeWord() : 'Unknown';
-                homeNote.textContent = 'Where return home takes this NPC when it is driven, and a place it may always travel to. Type the place as the Locations page names it, for example Shoal\'s Rest Farm. '
+                homeNote.textContent = 'Where return home takes this NPC when it is driven, and a place it may always travel to. Search the places of the Locations page and choose one. '
                     +(editable ? 'Save Home stores it for this NPC at once, apart from Save; an empty field removes this NPC\'s own value.' : 'Read-only here.');
                 if (!editable) return;
                 if (homeInput.hidden) {
@@ -4105,7 +4106,7 @@
             // Home Place rule: home is this NPC's bgl.home as the last settings read or write gave it (undefined unread, null
             // unusable), as {override, effective} with a string effective value; homeSupported once any read defined it;
             // homing while its PATCH is out.
-            let home, homeSupported = false, homing = false;
+            let home, homeSupported = false, homing = false, homeChecking = false;
             const homeOf = response => {
                 const entry = Array.isArray(response?.settings) ? response.settings.find(setting => setting?.key === BGL_HOME_KEY) : null;
                 const override = entry?.override, effective = entry?.effective;
@@ -4823,7 +4824,8 @@
             // Rules > Home Place: one PATCH .../settings/bgl.home {present, value, expected: the override revision last read},
             // by the same path as Hourly Tracking (Save held, never repeated, Save base reconciled for that key). A non-empty
             // name is stored for this NPC; an empty field removes its own value ({present:false}). The roster carries no home,
-            // so it is not read again.
+            // so it is not read again. A typed name must be one the location list has, since the server ignores any other; when
+            // the list cannot be read, the name is stored as typed.
             const homeExpected = () => home ? {present:home.override.present,value:home.override.valid ? home.override.value : null} : null;
             const homeConfirmed = (answer,value) => {
                 if (answer.status !== 200) return null;
@@ -4837,11 +4839,25 @@
                 ? 'Saved: this NPC has no Home Place of its own now.'+(home && home.effective.value.trim() !== '' ? ' It uses '+home.effective.value.trim()+homeSourceText() : ' Return home goes back to where its trip started.')
                 : 'Saved: '+value+' is this NPC\'s Home Place. It is offered as a destination, and return home goes there, from its next Background Life run.';
             async function saveHome() {
-                if (homeButton.disabled || homing || tracking || ruling || enrolling || enrollReading || reading || busy || !home) return;
-                const value = homeInput.value.trim();
+                const homeHeld = () => homeButton.disabled || homing || tracking || ruling || enrolling || enrollReading || reading || busy || !home;
+                if (homeHeld() || homeChecking) return;
+                homePicker.close();
+                let value = homeInput.value.trim();
                 if (/[\x00-\x1F\x7F]/.test(value)) { sayHome('The Home Place must be plain text on one line.','error'); return; }
                 const stored = home.override.present && home.override.valid ? home.override.value : null;
                 if ((value === '' && !home.override.present) || (value !== '' && stored === value)) { sayHome('Nothing to save: that is already this NPC\'s Home Place.',''); return; }
+                if (value !== '') {
+                    const typed = homeInput.value;
+                    homeChecking = true; sayHome('Looking up '+value+'…','busy');
+                    const match = await homePicker.resolve(value);
+                    homeChecking = false;
+                    if (!form.isConnected) return;
+                    // Another write started or the field changed meanwhile: nothing is saved.
+                    if (homeHeld() || homeInput.value !== typed) { sayHome('Not saved. Use Save Home again.','warn'); return; }
+                    if (match.ok && match.name === '') { sayHome('No location NPCs can be sent to is named '+value+'. Choose one from the list.','error'); return; }
+                    if (match.ok) homeInput.value = value = match.name;
+                    if (value === stored) { sayHome('Nothing to save: that is already this NPC\'s Home Place.',''); return; }
+                }
                 const base = metadataHost ? metadataHost.base() : {editable:false};
                 const blocked = enrollBlocked(base,BGL_HOME_KEY,'the Home Place');
                 if (blocked) { sayHome(blocked,'error'); return; }
