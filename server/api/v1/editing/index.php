@@ -1519,7 +1519,12 @@ function handleConfigEdit(string $method, array $key): void
             'limit' => count($items),
             'offset' => 0,
             'connectors' => EntityEditor::createDefault()->globalConnectors(),
-            'choices' => EntityEditor::createDefault()->globalConnectorChoices(),
+            'choices' => EntityEditor::createDefault()->globalConnectorChoices() + [
+                // Named profiles only: the NPC defaults row cannot be the follower profile.
+                ConfigManager::FOLLOWER_PROFILE_ID => Database::getEntityManager()->getConnection()->fetchAllAssociative(
+                    'SELECT id, label FROM core_profiles WHERE settings_role IS NULL ORDER BY label, id'
+                ),
+            ],
             'llm_routing' => EntityEditor::createDefault()->llmRouting(),
             // The NPC defaults profile, edited at /profile/{id}/settings/{key}; null before its migration.
             'npc_defaults_profile_id' => $manager->npcDefaultsProfileId(),

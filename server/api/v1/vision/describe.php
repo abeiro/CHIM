@@ -74,8 +74,7 @@ try {
             return null;
         }
         $listenerNpc = ['id' => (int) $resolution->stableId, 'name' => $npc->getCanonicalName()];
-        $config = require __DIR__ . '/../../../config/config.inc.php';
-        $id = NpcVision::connectorFor($npc->getProfileId(), (int) ($config['default_profile_id'] ?? 1))['connector_id'];
+        $id = NpcVision::connectorFor($npc->getProfileId())['connector_id'];
 
         return $id === null ? null : IttConnector::findById($id);
     });

@@ -37,6 +37,13 @@ class ProfileDAO
         return self::getInstance()->getRepository()->findAll();
     }
 
+    /** Says whether an ordinary profile (not the NPC defaults row) is stored with this ID, read past the entity cache. */
+    public static function ordinaryExists(int $id): bool
+    {
+        return self::getInstance()->entityManager->getConnection()
+            ->fetchOne('SELECT 1 FROM core_profiles WHERE id = ? AND settings_role IS NULL', [$id]) !== false;
+    }
+
     /** Returns the server-owned NPC defaults profile, or null before migration Version20261125120000 adds it. */
     public static function findNpcDefaults(): ?AbstractProfile
     {
