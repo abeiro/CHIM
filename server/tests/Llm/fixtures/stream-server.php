@@ -85,6 +85,26 @@ switch ($route) {
         ], JSON_PRESERVE_ZERO_FRACTION));
         break;
 
+    case '/api/v1/decisions':
+        // Imitates NanoGPT's documented decisions reply; "malformed" answers with probabilities that do not sum to 1.
+        $request = json_decode((string) file_get_contents('php://input'), true);
+        $criteria = $request['questions']['q1']['criteria'] ?? null;
+        if (!str_starts_with($_SERVER['HTTP_AUTHORIZATION'] ?? '', 'Bearer ') || ($request['model'] ?? null) !== DecisionModelDriver::MODEL
+            || !is_array($request['state'] ?? null) || !is_array($criteria)) {
+            http_response_code(400);
+            break;
+        }
+        $probabilities = array_fill_keys(array_keys($criteria), 0.02);
+        $probabilities['o1'] = isset($_GET['malformed']) ? 0.5 : 0.98;
+        header('Content-Type: application/json');
+        sendNow(json_encode([
+            'id' => 'decision_1',
+            'model' => DecisionModelDriver::MODEL,
+            'answers' => ['q1' => ['type' => 'choice', 'choice' => 'o1', 'confidence' => 0.98, 'probabilities' => $probabilities]],
+            'usage' => ['input_tokens' => 126, 'output_tokens' => 8, 'estimated_cost' => 0.000005292],
+        ], JSON_PRESERVE_ZERO_FRACTION));
+        break;
+
     default:
         http_response_code(404);
 }

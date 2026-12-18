@@ -49,7 +49,7 @@
                 {% for provider, models in {
                     openrouter: ['DeepSeek V4 Flash', 'GLM 5.2', 'DeepSeek V4 Flash', 'Gemini 3.1 Flash Lite', 'DeepSeek V4 Pro', 'Decision model', 'Gemini 3.5 Flash Lite'],
                     ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Off', 'Off'],
-                    nanogpt: ['DeepSeek V4 Flash 0423', 'GLM 5.2', 'DeepSeek V4 Flash 0423', 'GLM 5.3 Flash', 'DeepSeek V4 Pro 0423', 'Off', 'GLM 5.3 Flash']
+                    nanogpt: ['DeepSeek V4 Flash 0423', 'GLM 5.2', 'DeepSeek V4 Flash 0423', 'GLM 5.3 Flash', 'DeepSeek V4 Pro 0423', 'Decision model', 'GLM 5.3 Flash']
                 } %}
                     <dl data-defaults="{{ provider }}" {% if provider != 'openrouter' %}hidden{% endif %}>
                         <dt>Standard &amp; default background</dt><dd>{{ models[0] }}</dd>

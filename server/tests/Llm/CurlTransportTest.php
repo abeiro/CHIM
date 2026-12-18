@@ -12,6 +12,7 @@ use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
 use Chim\Drivers\Llm\Exception\DriverRequestException;
 use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
 use Chim\Drivers\Llm\Http\CurlTransport;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\Response\DialogueResponseParser;
@@ -202,6 +203,19 @@ final class CurlTransportTest extends TestCase
         } catch (DriverTimeoutException) {
             $this->assertLessThan(2.0, microtime(true) - $startedAt);
         }
+    }
+
+    /**
+     * A NanoGPT-shaped decisions reply passes the strict checks, and a malformed one is refused, not guessed.
+     */
+    public function testNanoGptShapedDecisionReplyOverHttp(): void
+    {
+        $criteria = ['o1' => 'Lydia answers.', 'o2' => 'Faendal answers.'];
+        $probabilities = $this->decisionDriver('/api/v1/decisions')->choose('{"player_line":"Lydia?"}', 'Decide who answers.', $criteria, 8.0, 4096);
+        $this->assertSame(['o1' => 0.98, 'o2' => 0.02], $probabilities);
+
+        $this->expectException(ResponseParseException::class);
+        $this->decisionDriver('/api/v1/decisions?malformed=1')->choose('{"player_line":"Lydia?"}', 'Decide who answers.', $criteria, 8.0, 4096);
     }
 
     /**

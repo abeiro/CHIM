@@ -39,6 +39,9 @@ final class DecisionModelDriver
 
     public const DEFAULT_ENDPOINT = 'https://openrouter.ai/api/alpha/decisions';
 
+    /** NanoGPT's documented decisions endpoint; Quickstart points NanoGPT setups here. */
+    public const NANOGPT_ENDPOINT = 'https://api.nano-gpt.com/api/v1/decisions';
+
     /** The longest request body sent; game state beyond this is a mistake of the caller. */
     public const MAX_REQUEST_BYTES = 16384;
 

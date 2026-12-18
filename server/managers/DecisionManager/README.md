@@ -107,6 +107,14 @@ fallback. The time limit and the confidence floor still apply either way.
   A configured URL ending in `/decisions` is used as supplied. OpenRouter's
   HTTPS chat URL maps to `https://openrouter.ai/api/alpha/decisions`. HTTP is
   accepted only on loopback for local fixtures.
+- Quickstart points OpenRouter setups at OpenRouter's decisions endpoint and
+  NanoGPT setups at `https://api.nano-gpt.com/api/v1/decisions`
+  (`DecisionModelDriver::NANOGPT_ENDPOINT`), with the chat connectors' key, and
+  turns `decisions.enabled` on. "Use one custom model", Ploofy and local leave
+  Decisions off. NanoGPT documents the same request and reply shape, and its
+  reply passes the checks below. NanoGPT lists other decision models too; the
+  driver still always sends the one pinned model, so offering them is a
+  possible follow-up.
 - One POST with provider fallback disabled. `model` is always `DecisionModelDriver::MODEL`, `state` is
   the question's `contextJson`, and `questions` holds one question `q1` of
   type `choice` whose `criteria` use the same short keys (`o1`, `o2`, ...,

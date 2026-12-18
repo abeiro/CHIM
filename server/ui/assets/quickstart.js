@@ -155,7 +155,8 @@
                 status.textContent = 'The model returned a valid dialogue sample.';
             } else {
                 key.value = '';
-                find('[data-summary]').textContent = 'Standard mode now uses ' + data.model + '.';
+                find('[data-summary]').textContent = 'Standard mode now uses ' + data.model + '.'
+                    + (data.decisions ? ' Decisions use the decision model.' : ' Decisions are off.');
                 find('[data-setup]').hidden = find('[data-skip]').hidden = true;
                 find('[data-done]').hidden = false;
                 find('[data-done] h2').focus();

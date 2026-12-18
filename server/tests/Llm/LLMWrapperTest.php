@@ -9,6 +9,7 @@ namespace Chim\Tests\Llm;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\ApiKeyPolicy;
 use Chim\Core\Entities\Base\AbstractApiBadge;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\DriverSettings;
@@ -229,6 +230,34 @@ final class LLMWrapperTest extends TestCase
 
         // The dialogue guard is unchanged: a decision connector still cannot generate dialogue.
         $this->assertTrue(LLMWrapper::isDecisionOnly(DecisionModelDriver::MODEL, []));
+
+        $nano = LLMWrapper::forDecisionConnector(new TestLlmConnector(['url' => DecisionModelDriver::NANOGPT_ENDPOINT, 'model' => DecisionModelDriver::MODEL] + $seeded));
+        $this->assertSame(DecisionModelDriver::NANOGPT_ENDPOINT, $nano->getEndpoint());
+    }
+
+    /**
+     * Each decision origin takes only its own provider's global keys; every other host takes none.
+     */
+    public function testDecisionKeyPolicyKeepsEachKeyOnItsOrigin(): void
+    {
+        $use = static fn (string $url): array => ApiKeyPolicy::connectorUse('llm', ['driver' => 'openaijson', 'url' => $url, 'model' => DecisionModelDriver::MODEL]);
+
+        $nano = $use(DecisionModelDriver::NANOGPT_ENDPOINT);
+        $this->assertSame([ApiKeyPolicy::NANOGPT_DECISION_DRIVER, 'https://api.nano-gpt.com'], [$nano['driver'], $nano['origin']]);
+        $this->assertTrue(ApiKeyPolicy::allows('llm', $nano['driver'], 'custom_openai'));
+        $this->assertFalse(ApiKeyPolicy::allows('llm', $nano['driver'], 'openrouter'));
+        $this->assertFalse(ApiKeyPolicy::allows('llm', $nano['driver'], 'ploofy'));
+
+        $router = $use(DecisionModelDriver::DEFAULT_ENDPOINT);
+        $this->assertSame(ApiKeyPolicy::OPENROUTER_DECISION_DRIVER, $router['driver']);
+        $this->assertFalse(ApiKeyPolicy::allows('llm', $router['driver'], 'custom_openai'));
+
+        foreach (['http://api.nano-gpt.com/api/v1/decisions', 'https://api.nano-gpt.com:8443/api/v1/decisions',
+            'https://nano-gpt.com/api/v1/decisions', 'https://api.nano-gpt.com.example.com/api/v1/decisions',
+            'https://example.com/api/v1/decisions'] as $url) {
+            $this->assertSame([], $use($url)['providers'], $url);
+        }
+        $this->assertArrayNotHasKey(ApiKeyPolicy::NANOGPT_DECISION_DRIVER, ApiKeyPolicy::table()['llm']);
     }
 
     /**

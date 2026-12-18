@@ -206,8 +206,14 @@ final class Quickstart
             } else {
                 $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, $routes['small']);
             }
-            if ($router) {
-                $decisions = self::connector($db, $editor, 'https://openrouter.ai/api/alpha/decisions', $driver, DecisionModelDriver::MODEL, $badge);
+            // OpenRouter and NanoGPT presets get the decision model on the chat key. Custom, Ploofy and local leave it off.
+            $decisionsUrl = match (true) {
+                $router => DecisionModelDriver::DEFAULT_ENDPOINT,
+                $provider === 'nanogpt' && $preset !== [] => DecisionModelDriver::NANOGPT_ENDPOINT,
+                default => null,
+            };
+            if ($decisionsUrl !== null) {
+                $decisions = self::connector($db, $editor, $decisionsUrl, $driver, DecisionModelDriver::MODEL, $badge);
                 $settings->set(ConfigManager::LLM_DECISIONS, $decisions);
             } else {
                 $settings->set(ConfigManager::LLM_DECISIONS, null, null, false);
@@ -230,7 +236,7 @@ final class Quickstart
             } else {
                 $settings->set(ConfigManager::VISION_CONNECTOR_ID, null, null, false);
             }
-            $settings->set(ConfigManager::DECISIONS_ENABLED, $router);
+            $settings->set(ConfigManager::DECISIONS_ENABLED, $decisionsUrl !== null);
             if (($body['speech'] ?? false) === true) {
                 $tts = $db->fetchOne("SELECT id FROM core_tts_connector WHERE driver = 'pockettts' AND url = 'http://127.0.0.1:8086'
                     AND metadata->>'model' = 'pocket-tts' AND metadata->>'api_format' = 'audio_cpp' ORDER BY id LIMIT 1");
@@ -243,7 +249,7 @@ final class Quickstart
                 $settings->set(ConfigManager::STT_CONNECTOR_ID, (int) $stt);
             }
             ConfigSetting::saveValue('internal.quickstart.pending', null, null, false);
-            return ['ok' => true, 'model' => $model];
+            return ['ok' => true, 'model' => $model, 'decisions' => $decisionsUrl !== null];
         });
     }
 

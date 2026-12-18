@@ -12,9 +12,10 @@
  * read, no provider is guessed from a URL, and a refused key is never
  * retried under another provider. A decision
  * connector whose effective decisions endpoint is on OpenRouter's official
- * HTTPS origin may use OpenRouter keys there; drivers without a family (other
- * decision connectors, local TTS services and local Whisper) keep working
- * with local badges only.
+ * HTTPS origin may use OpenRouter keys there, and one on NanoGPT's official
+ * HTTPS origin may use the keys NanoGPT chat connectors use there; drivers
+ * without a family (other decision connectors, local TTS services and local
+ * Whisper) keep working with local badges only.
  */
 declare(strict_types=1);
 
@@ -28,7 +29,7 @@ final class ApiKeyPolicy
 {
     public const KINDS = ['llm', 'tts', 'stt', 'itt'];
 
-    /** The driver name policy uses for LLM decision connectors off OpenRouter's origin, which never take a global key. */
+    /** The driver name policy uses for LLM decision connectors off the OpenRouter and NanoGPT origins, which never take a global key. */
     public const DECISION_DRIVER = 'decision';
 
     /** The driver name policy uses for LLM decision connectors whose decisions endpoint is on OpenRouter's official origin. */
@@ -36,6 +37,15 @@ final class ApiKeyPolicy
 
     /** The only providers an OpenRouter decision connector may use; kept out of table() so clients offer no new choice. */
     private const OPENROUTER_DECISION_PROVIDERS = ['openrouter'];
+
+    /** The driver name policy uses for LLM decision connectors whose decisions endpoint is on NanoGPT's official origin. */
+    public const NANOGPT_DECISION_DRIVER = 'decision_nanogpt';
+
+    /**
+     * The providers a NanoGPT decision connector may use: those of the openaijson NanoGPT chat connectors, without Ploofy.
+     * The key's origin must still be exactly NanoGPT's, so no other host receives it. Kept out of table() like OpenRouter's.
+     */
+    private const NANOGPT_DECISION_PROVIDERS = ['openai', 'custom_openai'];
 
     /** Kind => connector driver => the Core provider IDs whose global keys it may use. */
     private const PROVIDERS = [
@@ -79,6 +89,9 @@ final class ApiKeyPolicy
         if ($kind === 'llm' && $driver === self::OPENROUTER_DECISION_DRIVER) {
             return self::OPENROUTER_DECISION_PROVIDERS;
         }
+        if ($kind === 'llm' && $driver === self::NANOGPT_DECISION_DRIVER) {
+            return self::NANOGPT_DECISION_PROVIDERS;
+        }
 
         return self::PROVIDERS[$kind][$driver] ?? [];
     }
@@ -109,7 +122,8 @@ final class ApiKeyPolicy
      * resolved and bound for the actual call, never for a URL a client typed.
      * A decision connector's endpoint is DecisionModelDriver's effective URL
      * (a legacy OpenRouter chat URL maps to the decisions URL); only when that
-     * URL is on OpenRouter's official HTTPS origin may it take an OpenRouter key.
+     * URL is on OpenRouter's official HTTPS origin may it take an OpenRouter key,
+     * and only on NanoGPT's official HTTPS origin may it take a NanoGPT chat key.
      *
      * @param array<string, mixed> $row
      * @return array{kind: string, driver: string, endpoint: string, origin: ?string, providers: list<string>}
@@ -121,9 +135,12 @@ final class ApiKeyPolicy
         if ($kind === 'llm' && LLMWrapper::isDecisionOnly(is_string($row['model'] ?? null) ? $row['model'] : null, parse_url($url) ?: [])) {
             $effective = DecisionModelDriver::effectiveEndpoint($url);
             $url = $effective ?? $url;
-            $driver = $effective !== null && self::origin($effective) === self::origin(DecisionModelDriver::DEFAULT_ENDPOINT)
-                ? self::OPENROUTER_DECISION_DRIVER
-                : self::DECISION_DRIVER;
+            $origin = $effective === null ? null : self::origin($effective);
+            $driver = match ($origin) {
+                self::origin(DecisionModelDriver::DEFAULT_ENDPOINT) => self::OPENROUTER_DECISION_DRIVER,
+                self::origin(DecisionModelDriver::NANOGPT_ENDPOINT) => self::NANOGPT_DECISION_DRIVER,
+                default => self::DECISION_DRIVER,
+            };
         }
         if ($kind === 'tts') {
             $url = TTSWrapper::effectiveUrl($driver, $url);

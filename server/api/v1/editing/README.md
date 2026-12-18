@@ -1317,7 +1317,12 @@ a global `cartesia` key under the same exact-origin rule. A decision connector t
 an `openrouter` key only when the URL its driver posts to (a legacy OpenRouter
 chat URL maps to `https://openrouter.ai/api/alpha/decisions`) is on
 `https://openrouter.ai`, and the key is bound and resolved for that URL; its
-policy driver is `decision_openrouter`, which `policy` does not list. Other decision
+policy driver is `decision_openrouter`, which `policy` does not list. A decision
+connector whose decisions URL is on `https://api.nano-gpt.com` (Quickstart
+uses `https://api.nano-gpt.com/api/v1/decisions`) takes the `openai` or
+`custom_openai` key a NanoGPT chat connector takes there, never a `ploofy` or
+`openrouter` key, under the same exact-origin rule; its policy driver is
+`decision_nanogpt`, which `policy` does not list either. Other decision
 connectors (another host or port, local), local
 TTS services and local Whisper have no provider family: they refuse linked
 badges and keep working with local ones. A global Ploofy key (`ploofy`)
