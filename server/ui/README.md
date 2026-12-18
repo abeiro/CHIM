@@ -22,8 +22,9 @@ separately from the main NPC Save; the displayed choices come from the server.
 
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
-(CHIM Home), four menus from `nav.menus` in `ui/nav.php` (**Playthrough**;
-**World**: Characters and Places & Lore; **Settings**: Settings (Models, Voice, Conversation, Knowledge, Memory, World, Lore), Tools (Prompts Manager, Server Plugins),
+(CHIM Home), three menus from `nav.menus` in `ui/nav.php` (**Roleplay**: Playthrough (Home,
+Player, Events and the other pages of one playthrough), then Characters and Places & Lore;
+**Settings**: Settings (Common, Models, Conversations, Context & Memory, World & Lore, Profiles), Tools (Prompts Manager, Server Plugins, Automations),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
 in the CHIM title face with an icon, and left of the logo the assistant's own
@@ -33,8 +34,8 @@ only. Each menu lists its pages
 with their icons, its sections side by side; one opens at a time and Escape or an
 outside click closes it, and double-clicking a menu title opens its first page
 (`assets/top-nav.js`). Under the bar, a row shows the
-pages of the current page's menu, one box per section
-(`components/chim-nav.twig`). The pages of the Settings menu show one **Settings
+pages of the current page's menu, one box per section; on Roleplay pages it shows
+only the section that holds the page (`components/chim-nav.twig`). The pages of the Settings menu show one **Settings
 bar** there instead (`components/settings-nav.twig`, `assets/settings-shell.css`),
 in the top bar's format: every section of the menu side by side under a small
 heading, the current page underlined in orange, and a Search button at the right
@@ -51,7 +52,7 @@ prompt catalog and the installed plugins; profiles and NPCs are asked of the
 server while typing. A setting found on the Settings page opens in place through
 its row link (`#setting-global-<key>`), which keeps unsaved drafts; other
 results are links that page's unsaved-changes guard still checks. The legacy Narration position is the Narrators
-page of the World menu's Characters section (see Narrators below), a working page. The
+page of the Roleplay menu's Characters section (see Narrators below), a working page. The
 legacy Action Editor position now opens the read-only
 Action Catalog, and the Prompts Manager position opens the Prompts Manager
 (see below).
@@ -264,6 +265,15 @@ blank and stays distinct from 0. A key toward the end the thumb already
 sits at still chooses that end. A limit above 10 saved before the slider is
 shown as saved and sent back unchanged until the slider or field is edited;
 the stored range (0 to 1000) is unchanged.
+
+In Unprompted speech, each occasional comment has one chance slider (0 to
+100%, 0 is off) and no separate switch: After-fight comments, Overheard
+conversation remarks and Quest comments, next to Idle chatter chance. They
+show on Global, Profiles, NPC defaults and NPCs, like the switches they
+replaced. How often NPCs react to events uses the same slider but scales each
+event's own chance (50 as set per event), so its caption reads "1× each event's
+chance". In Per-event chance and wait, the overheard row has only a wait; its
+chance is the Overheard conversation remarks slider, and the row greys out at 0.
 
 Before the settings migration is applied
 (`llm_routing.legacy_fallback_profile_id`), a note at the top of the Global
@@ -624,18 +634,18 @@ with Small (`llm.background.small_connector_id`) and Large
 database assigns Gemini 3.1 Flash Lite to Small and DeepSeek V4 Pro to Large.
 An explicit task connector or Off setting takes precedence over a group default.
 
-Settings > Connectors has one Decisions card. Its Decisions connector (JEV),
-`llm.decisions_connector_id`, is the global JEV used by Director orders and NPC
+Settings > Connectors has one Decisions card. Its Decisions connector,
+`llm.decisions_connector_id`, is the global decision model used by Director orders and NPC
 action decisions; empty is Off. Director text keeps its Director chat model under
 Task connectors. A collapsed Overrides disclosure holds the per-feature pickers:
 Scene classification and its connector (empty uses the Decisions connector),
 Quest Engine (Off saves an explicit 0; empty uses the Decisions connector once
 the server declares no default, otherwise Off stays the only empty choice), STT
 targeting (empty is local targeting only) and Oghma routing (empty is built-in
-matching only). Decision pickers list only JEV connectors: the server's list
-keyed by the setting, else the general LLM list filtered by the JEV models. A
-stored ID that is not a listed JEV connector stays selected, is named
-"not JEV" and the row says "Choose a JEV connector."; nothing is replaced or
+matching only). Decision pickers list only decision connectors: the server's list
+keyed by the setting, else the general LLM list filtered by the decision models. A
+stored ID that is not a listed decision connector stays selected, is named
+"not a decision model" and the row says "Choose a decision connector."; nothing is replaced or
 saved until the user chooses. Settings import maps these connectors like the
 other connector settings and skips retired settings from older exports.
 Decisions uses a fixed server time limit, so Settings has no Decision time
@@ -653,7 +663,7 @@ Playthroughs entity editor for the full paged list. See [evidence and limits](ev
 Narrators is the narrator directory; its URLs keep `tab=narration`.
 `?tab=narration` opens the newest playthrough's directory, `&playthrough=<uuid>` names one, `&entity=<uuid>` opens
 a narrator's own page (or a talking object's read-only page) and `&entity=new`
-starts a new narrator, each with Narrators marked in the World menu. Unknown or malformed
+starts a new narrator, each with Narrators marked in the Roleplay menu. Unknown or malformed
 IDs show "not found" instead of another record. The directory has cards only;
 the editor is a full page with General (name, profile, voice, the
 Off-by-default shared-history switch and what it sends to the AI provider),
@@ -947,7 +957,7 @@ reset. A subpath install serves the page at
 
 ### Locations
 
-Configuration → World & Behavior → Locations (`/ui/configuration?tab=locations`)
+Roleplay → Places & Lore → Locations (`/ui/configuration?tab=locations`)
 renders `locations.twig` with `locations.js`/`locations.css`, both served from
 the asset allowlist. The tab link carries no `#entity/…` fragment; the page
 keeps its own state in the query (`location_kind`, `location_offset`,

@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
+use Chim\Managers\NpcPlanManager\NpcScriptStarters;
+use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
+use Chim\Managers\PluginManager\PluginDrafts;
+use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\PluginSync;
@@ -139,6 +144,151 @@ final class PluginSyncTest extends TestCase
 
         $this->deliver($this->modCopy('1.0.0'));
         self::assertSame([], $this->manager->problems()->gameProblems());
+    }
+
+    public function testAnAssistantDraftChecksRunsInPlaceOutlivesASyncAndExports(): void
+    {
+        $drafts = new PluginDrafts($this->manager);
+        $drafts->create('ledger', 'Ledger', 'Guards remark on stolen goods.');
+        $drafts->put('ledger', 'assets/lore.json', (string) json_encode(['articles' => [[
+            'topic' => 'stolen_goods', 'basic_text' => 'Guards notice stolen goods.', 'basic_tags' => 'guards',
+            'advanced_text' => '', 'advanced_tags' => '',
+        ]]]));
+        $drafts->put('ledger', 'assets/actions.json', (string) json_encode(['actions' => [[
+            'id' => 'remark', 'description' => 'Remark on stolen goods the player carries.', 'script' => 'LedgerChim',
+        ]]]));
+        $manifest = json_decode((string) file_get_contents($this->workDirectory . '/store/drafts/ledger/plugin.json'), true);
+        $manifest['content'] = ['lore' => 'assets/lore.json', 'actions' => 'assets/missing.json'];
+        $put = $drafts->put('ledger', 'plugin.json', (string) json_encode($manifest));
+        self::assertNotSame([], $put['problems']);
+
+        $manifest['content']['actions'] = 'assets/actions.json';
+        self::assertSame([], $drafts->put('ledger', 'plugin.json', (string) json_encode($manifest))['problems']);
+        self::assertSame('enabled', $drafts->enable('ledger')['state']);
+        self::assertSame(PluginManager::SOURCE_STUDIO, Plugin::find('ledger')?->getSource());
+
+        // The game's own copy waits while the draft runs.
+        $answer = $this->sync->sync($this->request([$this->modCopy('1.0.0')]));
+        self::assertSame([], $answer['need']);
+        self::assertSame(PluginManager::SOURCE_STUDIO, $answer['status']->ledger['source']);
+
+        $zip = new \ZipArchive();
+        $file = $drafts->export('ledger');
+        self::assertTrue($zip->open($file));
+        $names = [];
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $names[] = $zip->getNameIndex($index);
+        }
+        $zip->close();
+        unlink($file);
+        sort($names);
+        self::assertSame(['CHIM/Plugins/ledger/assets/actions.json', 'CHIM/Plugins/ledger/assets/lore.json', 'CHIM/Plugins/ledger/plugin.json'], $names);
+
+        $drafts->delete('ledger');
+        self::assertNull(Plugin::find('ledger'));
+        self::assertSame([], $drafts->all());
+    }
+
+    public function testTheAssistantsScriptsAndTriggersBecomeADraftWithTheScriptsTheyNeed(): void
+    {
+        $db = Database::getEntityManager()->getConnection();
+        $playthrough = '5c0a2e8e-0000-4000-8000-000000000001';
+        $db->executeStatement('INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (?, true, NOW(), NOW())', [$playthrough]);
+        $program = (string) json_encode([['type' => 'wait', 'seconds' => 1]]);
+        $defs = [];
+        foreach (['tavern brawl', 'brawl aftermath'] as $name) {
+            $defs[$name] = (string) $db->fetchOne("INSERT INTO core_npc_script_def (def_id, name, description, program) VALUES (gen_random_uuid(), ?, '', ?) RETURNING def_id",
+                [$name, $program]);
+        }
+        $trigger = static fn (string $script, string $event, array $filter): string => (string) $db->fetchOne(
+            'INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter) VALUES (gen_random_uuid(), ?, ?, ?, ?) RETURNING trigger_id',
+            [$playthrough, $defs[$script], $event, json_encode((object) $filter)]
+        );
+        $chain = $trigger('brawl aftermath', 'script_finished', ['script' => 'tavern brawl', 'status' => 'completed']);
+        $start = $trigger('tavern brawl', 'event', ['type' => 'location']);
+        $bell = $trigger('tavern brawl', 'event', ['type' => 'plugin.brawl.bell_rung']);
+        $drafts = new PluginDrafts($this->manager);
+        $drafts->create('brawl', 'Brawl', 'A tavern brawl and its aftermath.');
+
+        try {
+            $drafts->fromLibrary('brawl', [], [$chain], false);
+            self::fail('A trigger whose scripts are left out is refused without include_dependencies.');
+        } catch (\InvalidArgumentException $error) {
+            self::assertStringContainsString('include_dependencies', $error->getMessage());
+        }
+        $copied = $drafts->fromLibrary('brawl', [], [$chain, $start, $bell]);
+        self::assertSame([], $copied['problems']);
+        self::assertSame(['brawl aftermath', 'tavern brawl'], $copied['added_dependencies']);
+        // A second copy adds no trigger twice.
+        self::assertSame([], $drafts->fromLibrary('brawl', ['tavern brawl'], [$start])['problems']);
+        $folder = $this->workDirectory . '/store/drafts/brawl';
+        self::assertCount(3, json_decode((string) file_get_contents($folder . '/assets/triggers.json'), true)['triggers']);
+        $manifest = json_decode((string) file_get_contents($folder . '/plugin.json'), true);
+        $manifest['event_types'] = ['bell_rung' => ['description' => 'The tavern bell rang.']];
+        self::assertSame([], $drafts->put('brawl', 'plugin.json', (string) json_encode($manifest))['problems']);
+
+        // A process host built before the enable still lets the plugin's trigger on its own event type in.
+        PluginHost::setShared(new PluginHost($this->manager->loadRegistry(), $this->workDirectory . '/plugins', $this->manager));
+        try {
+            self::assertSame('enabled', $drafts->enable('brawl')['state']);
+        } finally {
+            PluginHost::setShared(null);
+        }
+        self::assertEqualsCanonicalizing(['brawl.brawl aftermath', 'brawl.tavern brawl'],
+            $db->fetchFirstColumn("SELECT name FROM core_npc_script_def WHERE plugin_id = 'brawl'"));
+        self::assertEqualsCanonicalizing(['script_finished', 'event', 'event'],
+            $db->fetchFirstColumn("SELECT event FROM core_npc_script_trigger WHERE plugin_id = 'brawl' AND playthrough_id = ?", [$playthrough]));
+        $zip = new \ZipArchive();
+        $file = $drafts->export('brawl');
+        self::assertTrue($zip->open($file));
+        self::assertNotFalse($zip->locateName('CHIM/Plugins/brawl/assets/scripts.json'));
+        self::assertNotFalse($zip->locateName('CHIM/Plugins/brawl/assets/triggers.json'));
+        $zip->close();
+        unlink($file);
+        // And back: the draft's script overwrites the assistant's own copy only with replace.
+        self::assertTrue($drafts->toLibrary('brawl', ['tavern brawl'], true)['saved'][0]['replaced']);
+    }
+
+    public function testTheAutomationsPageAddsAStarterAndEditsOnlyThePlayersTriggers(): void
+    {
+        $db = Database::getEntityManager()->getConnection();
+        $playthrough = '5c0a2e8e-0000-4000-8000-000000000002';
+        $db->executeStatement('INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (?, true, NOW(), NOW())', [$playthrough]);
+        $triggers = new NpcScriptTriggers($db);
+        $starters = new NpcScriptStarters($db, $triggers);
+
+        try {
+            $starters->add('battle-cry', ['who' => ' ']);
+            self::fail('A template names no NPC of its own.');
+        } catch (\InvalidArgumentException $error) {
+            self::assertSame('Fill in Follower.', $error->getMessage());
+        }
+        $added = $starters->add('nightfall', []);
+        self::assertFalse($added['reused']);
+        // Adding it again reuses the same saved script for a second trigger.
+        self::assertTrue($starters->add('nightfall', [])['reused']);
+        $edited = $triggers->edit($added['trigger_id'], null, true, 30);
+        self::assertSame([true, 30], [$edited['once'], $edited['cooldown_minutes']]);
+        // npc_trigger edit may also change the filter, checked as add checks it; the trigger stays the player's own.
+        self::assertStringContainsString('22:00', $triggers->edit($added['trigger_id'], null, null, null, ['hour' => 22])['when']);
+        $row = array_column($triggers->overview($playthrough), null, 'trigger_id')[$added['trigger_id']];
+        self::assertSame([22, true, 30, 'player'], [$row['filter']['hour'], $row['once'], $row['cooldown_minutes'], $row['added_by']]);
+        foreach ([[['who' => 'Hulda'], null, 'no such parameter', null], [null, -5, 'cooldown_minutes', null], [null, null, 'hour', ['hour' => 30]]] as [$args, $cooldown, $message, $filter]) {
+            try {
+                $triggers->edit($added['trigger_id'], $args, null, $cooldown, $filter);
+                self::fail("Refused: {$message}");
+            } catch (\InvalidArgumentException $error) {
+                self::assertStringContainsString($message, $error->getMessage());
+            }
+        }
+        // A firing whose script row is gone has no outcome.
+        $db->executeStatement('UPDATE core_npc_script_trigger SET history = ? WHERE trigger_id = ?',
+            [json_encode([['gamets' => 1, 'started' => true, 'what' => '21:00', 'script_id' => '5c0a2e8e-0000-4000-8000-000000000009']]), $added['trigger_id']]);
+        $history = array_column($triggers->overview($playthrough), 'history', 'trigger_id')[$added['trigger_id']];
+        self::assertNull($history[0]['outcome']);
+        $db->executeStatement("UPDATE core_npc_script_trigger SET plugin_id = 'ledger' WHERE trigger_id = ?", [$added['trigger_id']]);
+        $this->expectExceptionMessage('only be switched on or off');
+        $triggers->edit($added['trigger_id'], null, false, null);
     }
 
     /**

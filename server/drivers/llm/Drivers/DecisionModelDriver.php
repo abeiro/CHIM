@@ -3,7 +3,7 @@
 /**
  * Sends one or more closed-choice questions to the configured decision connector and checks the answers.
  *
- * This is not a chat driver: Jev takes a state, questions keyed by question ID and criteria keyed by
+ * This is not a chat driver: The decision model takes a state, questions keyed by question ID and criteria keyed by
  * option, and answers each question with a choice and a probability per option. One bounded POST, no
  * retry. The request log records the body and reply. The key travels only in the authorization
  * header, and no error message quotes the provider body.
@@ -25,12 +25,14 @@ use Chim\Lib\Logger;
 use Closure;
 use JsonException;
 
-final class JevDecisionsDriver
+final class DecisionModelDriver
 {
     /** The model every request names, whatever model the connector stores. */
     // The purpose decision requests carry in the LLM request log.
     public const LOG_PURPOSE = 'decision';
     public const MODEL = 'typesafe/jev-1.13';
+    /** The seeded OpenRouter alias of the decision model; a connector storing it is a decision connector. */
+    public const ROUTER_MODEL = 'typesafe/jev-router';
 
     /** The ID used by single-question callers; short and stable, the model never copies it. */
     public const QUESTION_ID = 'q1';
@@ -54,7 +56,7 @@ final class JevDecisionsDriver
     /**
      * Creates the driver for a decision connector and rejects any other.
      *
-     * @throws DriverConfigurationException When the connector is not a Jev connector, has no key or no usable endpoint.
+     * @throws DriverConfigurationException When the connector is not a decision connector, has no key or no usable endpoint.
      */
     public function __construct(
         private readonly DriverSettings $settings,
@@ -235,7 +237,7 @@ final class JevDecisionsDriver
     /**
      * Checks a complete reply body and returns the probability of every key, in the order given.
      *
-     * Refused: invalid JSON, a duplicate key anywhere, a field Jev does not document, another
+     * Refused: invalid JSON, a duplicate key anywhere, a field the decision model does not document, another
      * question, another model, a missing or unknown option, a probability outside 0 to 1, a sum
      * away from 1, and a "choice" that is not one of the most likely options.
      *

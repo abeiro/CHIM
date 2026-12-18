@@ -13,6 +13,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
 use Chim\Managers\ContextManager\DialogueRechat;
@@ -269,7 +270,7 @@ try {
                     // Every sealed part was a direction. Nothing was spoken for a successor to answer.
                     DialogueRechat::close($receipt);
                 } elseif ($state === DialogueRechat::REPLY_PLAYED && !DialogueRechat::isLastTurn($root, $segment['rechat']['ordinal'] ?? null)) {
-                    if (($root['request_payload']['turn_policy'] ?? null) === 'jev') {
+                    if (ConfigManager::isDecisionTurnPolicy($root['request_payload']['turn_policy'] ?? null)) {
                         $reserved = DialogueRechatChoice::reserveTurn($receipt, $root, $reply);
 
                         return [$result, null, false];

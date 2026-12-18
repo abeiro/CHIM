@@ -1114,6 +1114,13 @@ final class BglDriveTest extends TestCase
 
         self::assertSame([['speaker' => 'Lydia', 'text' => 'Hello there.'], ['speaker' => 'Farengar Secret-Fire', 'text' => 'Busy.']], $result['lines']);
         self::assertSame('Lydia and Farengar Secret-Fire talked.', $result['summary']);
+        self::assertNull($result['meet']);
+        // A meetup they agreed on is read when every part is usable; anything else is no meetup, never a failed talk.
+        $meet = '"meet": {"place": "The Bannered Mare", "time": "18:30", "minutes": "90", "day": "tomorrow"}';
+        self::assertSame(['place' => 'The Bannered Mare', 'time' => '18:30', 'minutes' => 90, 'day' => 'tomorrow'],
+            BglConversation::parse(substr($answer, 0, -1) . ', ' . $meet . '}', 'Lydia', 'Farengar Secret-Fire')['meet']);
+        self::assertNull(BglConversation::parse(substr($answer, 0, -1) . ', ' . str_replace('tomorrow', 'next week', $meet) . '}',
+            'Lydia', 'Farengar Secret-Fire')['meet']);
         $this->expectException(\InvalidArgumentException::class);
         BglConversation::parse('{"lines": [{"speaker": "Lydia", "text": "Alone."}]}', 'Lydia', 'Farengar');
     }

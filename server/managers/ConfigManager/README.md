@@ -23,7 +23,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `decisions` | `decisions.enabled`, `decisions.confidence_floor`. The time limit is fixed at 1500 ms. |
 | `bgl` | `bgl.enabled`, `bgl.schedule`, `bgl.control`, `bgl.relation`, `bgl.letters`, `bgl.llm_enabled`, `bgl.llm_connector_id`, `bgl.courier.*`, `bgl.track.*`, `bgl.standard.period_hours`, `bgl.budget.calls_per_hour`, `bgl.economy`, `bgl.job`, `bgl.trade.*`, `bgl.anomaly.gold_delta` |
 | `relationship` | `relationship.evaluation.enabled`, `relationship.evaluation.connector_id` |
-| `quest` | `quest.engine.enabled`, `quest.engine.connector_id`, `quest.dialogue_intent.enabled`, `quest.ai_progression.enabled`, `quest.player_only_advancement`, `quest.vanilla.enabled`, `quest.vanilla.shadow`, `quest.npc_comments.enabled`, `quest.npc_comments.chance`, `quest.npc_comments.cooldown_minutes` |
+| `quest` | `quest.engine.enabled`, `quest.engine.connector_id`, `quest.dialogue_intent.enabled`, `quest.ai_progression.enabled`, `quest.player_only_advancement`, `quest.vanilla.enabled`, `quest.vanilla.shadow`, `quest.npc_comments.chance`, `quest.npc_comments.cooldown_minutes` |
 | `location` | `location.vicinity`, `location.near_radius`, `location.around_radius` |
 | `relationships` | `relationships.update_chance`, `relationships.never_clear_data` |
 | `interact` | `interact.enabled`, `interact.freetext`, `interact.max_range`, `interact.max_steps`, `interact.npc_reaction`, `interact.rate_per_minute` (all global) |
@@ -141,7 +141,7 @@ the player's line names is considered, under the same visibility, conditions
 and caps. See
 [Oghma retrieval settings](../OghmaManager/README.md#retrieval-settings).
 
-`oghma.routing_connector_id` (Jev decision connector ID, default empty) is
+`oghma.routing_connector_id` (decision connector ID, default empty) is
 global only. Empty inherits Decisions. Zero keeps built-in matching only.
 Built-in matching runs first. A usable connector is asked only for an eligible
 explicit lore question that names no known topic, and only among a shortlist
@@ -287,7 +287,7 @@ mode and edits the game's maximum follow-ups (`rechat_max_turns`). These
 values are read once, when the root line is admitted, and stored with it.
 Follow-ups use the stored values. None of them changes the first reply.
 
-`dialogue.rechat.jev_decision`, `dialogue.rechat.jev_connector_id` and
+The two old Rechat decision settings (`ConfigManager::OLD_DECISION_SETTING_KEYS`) and
 `dialogue.rechat.end_conversation_cooldown` are retired. They are not
 definitions, connector settings or readable values. Rows and old global or
 profile presets that name them exactly stay stored and are skipped. A fresh
@@ -298,6 +298,14 @@ in-game authority are unchanged. See
 - Settings → Global → Conversations controls NPC turns and nearby groups.
   Mode, follow-up limit and chance rows remain stored for rollback.
   See [Conversations](../../../client/docs/design/multi-conversation.md).
+- `conversations.interrupt` and `conversations.overlap_enabled` (global, on by
+  default) let the decision model time a follow-up reply. Interrupt cuts the
+  line before it off, for danger or words a listener cannot let pass, such as
+  an objection, a correction or a lie called out. Overlap starts a quick
+  reaction over the last words, such as a laugh or eager agreement. Off, the
+  decision model is not offered that timing and the reply waits. With both
+  off, no timing question is asked. `conversations.overlap` (chance) and
+  `conversations.overlap_ms` still shape overlaps in the game.
 - `dialogue.rechat.strict_reply` (global, off by default) stores
   `rechat_strict: true` with the root line. Each follow-up is then asked to
   answer the NPC it answers directly, and all its lines and its Rechat
@@ -688,13 +696,13 @@ name, kept apart from `minime-384`.
 These settings drive `TypedChoice` (see `managers/DecisionManager/README.md`).
 Both are global. The connector is `llm.decisions_connector_id`. Empty is off.
 A saved chat connector is not asked and is not rewritten. Callers that name
-their own Jev connector use `TypedChoice::forJevConnector()`.
+their own decision connector use `TypedChoice::forDecisionConnector()`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
-| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never Jev. Without a usable chat fallback it has no effect. |
+| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. Without a usable chat fallback it has no effect. |
 
 The default whole-call limit is 1500 ms (`TypedChoice::TIMEOUT_MS`). A caller
 can supply a limit for its question. Older settings and presets skip the
@@ -717,7 +725,7 @@ These settings drive `SceneClassifier` (see
 global. The switch defaults on and the connector inherits Decisions. The
 connector is an LLM connector reference (checked on save, mapped on settings
 import, left out of global presets). A cue is added only when
-`decisions.enabled` and `scene.classifier.enabled` are both on and a Jev
+`decisions.enabled` and `scene.classifier.enabled` are both on and a decision
 connector is usable: `scene.classifier.connector_id` when that row is one,
 otherwise `llm.decisions_connector_id`. A saved chat ID is left as stored and
 is not asked. Stored `scene.classifier.legacy_enabled` and
@@ -726,7 +734,7 @@ is not asked. Stored `scene.classifier.legacy_enabled` and
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `scene.classifier.enabled` | boolean | `true` | With Decisions on, lets the scene connector give NPC dialogue a short scene tone cue. Off, or with Decisions off, no cue is added. |
-| `scene.classifier.connector_id` | integer, LLM connector ID | unset | Jev override while both gates are on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked. |
+| `scene.classifier.connector_id` | integer, LLM connector ID | unset | Decision override while both gates are on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked. |
 
 ### Interact
 
@@ -786,9 +794,9 @@ does not start an encounter.
 The Quest Engine settings below are global. The Quest Engine works only on CHIM quests the player activated.
 AI quest progression needs three switches on, `quest.engine.enabled`,
 `quest.dialogue_intent.enabled` and `quest.ai_progression.enabled`, and a
-usable Jev connector. No stored `quest.engine.connector_id` inherits
+usable decision connector. No stored `quest.engine.connector_id` inherits
 `llm.decisions_connector_id`. An explicit `0` is off. A saved chat ID is not
-a connector and is not rewritten. Turning off `decisions.enabled` also stops Jev quest
+a connector and is not rewritten. Turning off `decisions.enabled` also stops decision quest
 decisions without changing the quest settings.
 
 The Settings page shows the engine switch and connector in Connectors, "Quest
@@ -798,7 +806,7 @@ and player-only quest advancement in Memory & Others, "Quests".
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `quest.engine.enabled` | boolean | `false` | Turns on the Quest Engine for CHIM quests the player activated. Turning it off keeps the chosen connector. |
-| `quest.engine.connector_id` | integer | unset | Jev decision connector for the Quest Engine. Empty inherits the Decisions connector. `0` (Off) asks no model. A saved chat connector is left as stored and is not asked. |
+| `quest.engine.connector_id` | integer | unset | decision connector for the Quest Engine. Empty inherits the Decisions connector. `0` (Off) asks no model. A saved chat connector is left as stored and is not asked. |
 | `quest.dialogue_intent.enabled` | boolean | `false` | Reads supported dialogue for quest intent with the Quest Engine connector. |
 | `quest.ai_progression.enabled` | boolean | `false` | Moves an activated CHIM quest to its next step from supported dialogue. |
 | `quest.player_only_advancement` | boolean | `true` | On by default: only dialogue from the player can move a quest forward. Turn it off to let an NPC deliver an eligible quest step. |
@@ -815,8 +823,7 @@ page shows both in Memory & Others, "Quests".
 
 | Key | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
-| `quest.npc_comments.enabled` | boolean | `false` | global, profile, npc | Lets this NPC be chosen to comment on a quest when the game offers it. |
-| `quest.npc_comments.chance` | integer 0 to 100 | `10` | global, profile, npc | Percent chance that the NPC chosen to comment on a quest speaks: `0` never, `100` always. |
+| `quest.npc_comments.chance` | integer 0 to 100 | `10` | global, profile, npc | Percent chance that the NPC chosen to comment on a quest speaks: `0` never picks this NPC, `100` always speaks. |
 | `quest.npc_comments.cooldown_minutes` | integer 0 to 60 | `3` | global | Minimum real minutes between two NPC quest comments in a playthrough. `0` means no cooldown. |
 
 `QuestCommentSpeaker::choose()` takes at most 16 positive character IDs the
@@ -1021,7 +1028,7 @@ that inserts `core_config_setting`. Connectors are chosen by OpenRouter
 driver, exact model and canonical endpoint, not by a fixed id. Standard and
 Director use `deepseek/deepseek-v4-flash`. Fast and Small use
 `google/gemini-3.1-flash-lite`. Powerful uses `z-ai/glm-5.2`. Experimental
-uses `deepseek/deepseek-v4-pro`. Decisions uses `typesafe/jev-1.13` at
+uses `deepseek/deepseek-v4-pro`. Decisions uses the pinned decision model (`DecisionModelDriver::MODEL`) at
 `https://openrouter.ai/api/alpha/decisions`; the seeded alias on row 12 is
 corrected only in that fresh run. Player TTS stays off
 (`PLAYER_TTS` false); `player.tts_connector_id` is not written. NPC voice
@@ -1115,9 +1122,8 @@ See [Automatic NPC diaries, "Auto Diary setting"](../Diary/WAIT.md#auto-diary-se
 
 ## Post-combat companion comments
 
-`dialogue.companion_comments.enabled` (off by default) and
-`dialogue.companion_comments.chance` (0–100, default 50) can be set through the
-existing editing API at the global, profile, or NPC scope. Post-combat
+`dialogue.companion_comments.chance` (0–100, default 10, `0` off) can be set
+through the existing editing API at the global, profile, or NPC scope. Post-combat
 comments, game event comments and bored lines share the unprompted-speech
 limits below. A refusal is logged and returned with its reason (`stale`,
 `no_model`, `disabled`, `gap_or_budget`, `busy`, `chance`).
@@ -1125,6 +1131,18 @@ limits below. A refusal is logged and returned with its reason (`stale`,
 The prompts of comments, bored lines, greetings and barks ask for one brief
 sentence, but the answer is spoken however long it is; only an empty one is
 dropped (`UnpromptedLine`). A plugin's line keeps the limit its plugin set.
+
+Occasional comments share one control: a plain percent chance per kind of
+line, where `0` is off. After-fight comments
+(`dialogue.companion_comments.chance`), overheard conversation remarks
+(`dialogue.interjections.chance`) and quest comments
+(`quest.npc_comments.chance`) each default to 10. Their old on/off switches
+(`*.enabled`) were removed by `Version20270220090000`, which kept every saved
+choice: a switch saved as off became a chance of 0. An older export or preset
+that still carries a switch is mapped the same way on import
+(`ConfigManager::withRetiredCommentSwitches()`). The one exception is
+`dialogue.event_comments.chance`, which scales each event's own chance (`50` as
+set per event) rather than being a percent.
 
 ## Unprompted speech limits
 
@@ -1152,7 +1170,7 @@ is about, its rank, who may say it and its default chance and cooldown.
 | `fast_travel_arrival` (also vanilla and hired carriages) | 10 | 10 min | followers |
 | `location_entered` | 5 | 15 min | followers |
 | `lockpick` | 5 | 30 min | followers |
-| `overheard_conversation` (ranked last) | 10 | 5 min | followers who heard both speakers, never one of the speakers |
+| `overheard_conversation` (ranked last) | `dialogue.interjections.chance` | 5 min | followers who heard both speakers, never one of the speakers |
 
 The game records each event in context whatever these settings say. Once the
 player is out of combat and nobody is speaking, it offers up to eight idle
@@ -1162,14 +1180,15 @@ and the server picks the speaker (`EventCommentSpeaker`):
 1. the unprompted-speech gap and budget above;
 2. the event's cooldown in this playthrough;
 3. the NPCs who have the event on (`dialogue.event_comments.types`; an
-   overheard conversation needs `dialogue.interjections.enabled`), followers
+   overheard conversation needs `dialogue.interjections.chance` above 0), followers
    only for a party event;
 4. the per-NPC cooldown;
 5. a score: follower +3, the last unprompted speaker −2, up to −2 for distance,
    +0.5 when it sees the player;
 6. **one chance roll** of the event's chance, scaled by the top-scored NPC's
-   readiness. Most events end here;
-7. **Jev picks.** Only when the roll hit, and when a Jev decision connector is
+   readiness; an overheard conversation rolls that NPC's
+   `dialogue.interjections.chance` as is. Most events end here;
+7. **The decision model picks.** Only when the roll hit, and when a decision connector is
    saved and decisions are on, the decision model is asked with the four best
    NPCs. It answers with one of them, or with nobody. It sees what happened and
    what the top NPC recently witnessed. When it gives no usable answer (timeout,
@@ -1177,14 +1196,14 @@ and the server picks the speaker (`EventCommentSpeaker`):
 
 `mighty_kill` follows a fight in which the party brought down a dragon or a far
 stronger foe, and is guaranteed: the budget, the per-NPC cooldown, the chance
-roll, readiness and Jev are skipped. A follower may say it when
+roll, readiness and the decision model are skipped. A follower may say it when
 `dialogue.event_comments.types` lists it (the default) or
-`dialogue.companion_comments.enabled` is on, since the game asks for it in place
+`dialogue.companion_comments.chance` is above 0, since the game asks for it in place
 of that fight's post-combat comment. The gap, the event's own cooldown and a rule
 chance of `0` still hold it back.
 
 Each refusal is logged with its reason (`gap`, `budget`, `cooldown`, `disabled`,
-`npc_cooldown`, `jev_none`, `chance`, `busy`, `stale`) and returned as
+`npc_cooldown`, `decision_none`, `chance`, `busy`, `stale`) and returned as
 `{"status": "skipped", "reason"}`. A cooldown counts only an admitted line; a
 failed or cancelled attempt does not start one. The line sees the speaker's
 last six witnessed context lines, so it can mention where they are or what was
@@ -1194,9 +1213,9 @@ said.
 | --- | --- | --- | --- | --- |
 | `dialogue.event_comments.types` | `event_comment_type_list` | every event except `overheard_conversation` | global, profile, NPC | Events this NPC may comment on. `[]` comments on none. |
 | `dialogue.event_comments.chance` | int 0–100 | `50` | global, profile, NPC | How readily this NPC comments: `50` keeps each event's chance, `0` never, `100` doubles it (at most 100%). |
-| `dialogue.event_comments.rules` | `event_comment_rules` | `{}` | global | Per-event overrides `{"event": {"chance": 0–100, "cooldown_seconds": 0–86400}}`; an event left out uses the table above. |
+| `dialogue.event_comments.rules` | `event_comment_rules` | `{}` | global | Per-event overrides `{"event": {"chance": 0–100, "cooldown_seconds": 0–86400}}`; an event left out uses the table above. `overheard_conversation` takes only `cooldown_seconds`; a chance there is dropped. |
 | `dialogue.event_comments.npc_cooldown_seconds` | int 0–3600 | `90` | global | Seconds after an NPC's event comment before the same NPC gives another. |
-| `dialogue.interjections.enabled` | bool | `false` | global, profile, NPC | Lets this follower remark on two NPCs' conversation it overheard. Chance and cooldown are the `overheard_conversation` row. |
+| `dialogue.interjections.chance` | int 0–100 | `10` | global, profile, NPC | Percent chance that this follower remarks on two NPCs' conversation it overheard. `0` is off. Its wait is the `overheard_conversation` row. |
 
 An older game that sends one `speaker_rid` and `speaker_character_id` still
 works: that NPC is the only candidate and counts as a follower. An event

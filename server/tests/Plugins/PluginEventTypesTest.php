@@ -177,6 +177,25 @@ final class PluginEventTypesTest extends TestCase
     }
 
     /**
+     * A text_template (API 2.1) makes text optional and writes the line; an unknown placeholder refuses the manifest.
+     */
+    public function testTextTemplateWritesTheLineAndRefusesUnknownPlaceholders(): void
+    {
+        $declaration = json_decode((string) file_get_contents(self::FIXTURES . '/omens/plugin.json'), true)['event_types']['omen_seen'];
+        $declaration['text_template'] = '{{witness}} saw a **{{omen}}** (repeated: {{repeated}}){{brightness}}.';
+        $type = EventTypeDefinition::fromPlugin('omens', 'omen_seen', $declaration, true);
+
+        self::assertFalse($type->fields[0]['required']);
+        $type->checkPayload(['omen' => 'comet', 'repeated' => true]);
+        self::assertSame('Lydia saw a **comet** (repeated: true).', $type->textFromTemplate(['omen' => 'comet', 'repeated' => true], ['witness' => 'Lydia', 'player' => 'Dovahkiin']));
+        self::assertNull(EventTypeDefinition::fromPlugin('omens', 'omen_seen', ['text_template' => null] + $declaration, true)->textFromTemplate([], []));
+
+        $problems = [];
+        EventTypeDefinition::checkTextTemplate('{{omen}} by {{player}} and {{colour}}', ['omen'], ['witness'], 'Event type "omen_seen"', $problems);
+        self::assertSame(['Event type "omen_seen" has "text_template" with an unknown placeholder {{colour}}; use {{omen}}, {{witness}}, {{player}}.'], $problems);
+    }
+
+    /**
      * Builds a game event of the omen type, seen by the player as a witness.
      *
      * @param array<string, mixed> $payload

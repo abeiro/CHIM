@@ -117,6 +117,13 @@ if ($route === 'bgl/positions' && $method === 'POST') {
     return;
 }
 
+// The Automations page: reads answer GET, changes POST with the same-origin marker (the script answers 405 otherwise).
+if (in_array($route, ['automations', 'automations/script', 'automations/stop', 'automations/trigger', 'automations/script/delete',
+    'automations/starters', 'automations/plugin-events', 'automations/script/run', 'automations/trigger/edit', 'automations/starter'], true)) {
+    require __DIR__ . '/v1/automations/index.php';
+    return;
+}
+
 // Run now and the journal belong to the UI; each script checks LocalAccess (and the same-origin marker for POST).
 if ($route === 'bgl/run' && $method === 'POST') {
     require __DIR__ . '/v1/bgl/run.php';
@@ -140,6 +147,11 @@ if ($route === 'bgl/inception' && $method === 'POST') {
 
 if ($route === 'bgl/journal' && $method === 'GET') {
     require __DIR__ . '/v1/bgl/journal.php';
+    return;
+}
+
+if ($route === 'bgl/trips' && $method === 'GET') {
+    require __DIR__ . '/v1/bgl/trips.php';
     return;
 }
 
@@ -434,6 +446,7 @@ if (in_array(
         'bgl/drive',
         'bgl/inception',
         'bgl/journal',
+        'bgl/trips',
     ],
     true
 )) {

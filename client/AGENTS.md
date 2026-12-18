@@ -31,6 +31,14 @@ window shows a load error even though the server answered 200.
 - Check: compare the live count with the limit, for example the length of `settings` in
   `GET /chim/api/v1/edit/npc/<id>/settings` against `MAX_SETTINGS`.
 
+## Release packages
+
+- Build every CHIM 4 release installer with `-DCHIM_SKQE_W=<skqe-w.exe>`, so the `installer`
+  target checks `CHIM.esp` and the staged scripts and assets before it writes the archive. See
+  "Build the pictured installer" in [docs/build-and-deploy.md](docs/build-and-deploy.md).
+- A refusal is fixed in the source, never bypassed by building without the setting. Report the
+  skqe-w version used and its findings with the release.
+
 ## Scope and existing gaps
 
 The supplied coding standards are kept in both `client/coding_standards.txt` and `server/coding-standards.txt`. Keep both copies synchronized when the user changes the standards.

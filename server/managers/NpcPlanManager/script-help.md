@@ -1,6 +1,8 @@
 # language
 
-An NPC script is a list of nodes the game runs while the player plays. Send it as `program` to `npc_script_run`.
+An NPC script is a list of nodes the game runs while the player plays. Send it as `program` to `npc_script run`.
+`npc_script run {...}` here means the `npc_script` tool with `action: "run"` and those arguments; `npc_trigger` and
+`npc_plan` work the same way.
 Every node is an object with a `type`. Nodes run in order; blocks hold lists of nodes.
 
 ## Values
@@ -33,10 +35,11 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
 - NPC plan steps, each with `actor` (the NPC who does it): `travel {actor, place}`, `stay {actor, place, minutes}`,
   `say {actor, text, mode}` (mode `line` or `improvise`), `approach {actor, target}` (an actor near the NPC, or
   "player"), `give {actor, target, item, count}` or `give {actor, target, note {title, body}}`, `follow_player {actor}`.
-  They take `on_fail` (`skip`, `abort` or `retry`), `retries` and `timeout_minutes` as in `npc_plan_create`.
+  They take `on_fail` (`skip`, `abort` or `retry`), `retries` and `timeout_minutes` as in `npc_plan create`.
   `approach` and `follow_player` also take `{"actor": {"var": "guard"}}` for an NPC the script placed. Give it a few
   seconds (`wait {seconds: 5}`) first, so CHIM has picked it up. For a named NPC, use its name, so the script
   claims it and its daily schedule waits.
+- CHIM powers: `decide`, `ask`, `remember`, `event`, `narrate` and `state` (topic `powers`).
 
 ## Blocks
 
@@ -58,8 +61,12 @@ ignoring case; forms compare by plugin and id.
 ## Failures
 
 Every node takes `on_fail`: `abort` (default; the script ends failed and names the node, as in
-`program[2].then[0]: bad_args: ...`) or `skip` (go on). `npc_script_status` shows each thread, where it is, what it
+`program[2].then[0]: bad_args: ...`) or `skip` (go on). `npc_script status` shows each thread, where it is, what it
 waits on, the variables and the log.
+
+An `approach` or `give` fails at once with `target_other_cell` when the NPC and the target are on two sides of a
+load door (one inside a house or inn, the other outside or elsewhere, or not loaded at all). No walk crosses a door: put a `travel` step to
+the target's place before it, for example `travel {actor: "Olava the Feeble", place: "The Bannered Mare"}`.
 
 ## Limits
 
@@ -78,6 +85,88 @@ the script (and in `actors`) skip their daily schedule while it runs.
 After the player loads a save, the script goes back to its last top-level node at or before the loaded time, with
 the variables it had then. A placed reference the game no longer has is stale: a node that uses it fails with
 `stale_ref`. A load from before the script started ends it (`rewound`).
+
+# powers
+
+Nodes that use CHIM itself, as a plugin can. Texts take `{{name}}` for a variable's value. Each script may make 4
+model calls (`decide`, `ask`, improvised `narrate`; at most 2 start per worker run), 8 memories, 8 events, 20 narrator
+lines and 20 state changes; past that a node fails with `model_limit`, `memory_limit` and so on (a `decide` takes its
+first option). NPCs named here are not claimed: their daily schedule goes on.
+
+## decide
+
+`decide {question, options, about?, into}`: CHIM's decision model picks one of 2-8 options (one line each, up to 60
+characters) into a variable, for `if` to branch on. `about` names the NPC it is about. It always answers: the first
+option when the model is off, unsure, fails or takes over 20 seconds. The script waits for it without holding others.
+
+```json
+{"type": "decide", "question": "Is the player rude to Hulda?", "options": ["no", "yes"], "about": "Hulda", "into": "rude"}
+```
+
+## ask
+
+`ask {prompt, into, max_words?}`: a short free-text answer from the Global dialogue model (`max_words` 1-200, default
+40), for a line or a later prompt. Fails with `model_failed` or `model_timeout` (60 seconds); give `on_fail: "skip"` to
+go on without it.
+
+```json
+{"type": "ask", "prompt": "Name a dish a Whiterun innkeeper would boast about.", "max_words": 8, "into": "dish"}
+```
+
+## remember
+
+`remember {npc, text}`: a memory the NPC recalls in later dialogue, like its own. It belongs to the game time it was
+made, so loading an earlier save removes it.
+
+```json
+{"type": "remember", "npc": "Hulda", "text": "The player helped me chase a thief out of the Bannered Mare."}
+```
+
+## event
+
+`event {event_type, text?, fields?, actors?}`: records a context event, so NPCs nearby hear of it and triggers can
+react. `event_type` is `npc.action` (needs `fields.action` and an actor), `player.action` (needs `fields.action`) or
+a plugin's `plugin.<id>.<name>` (its declared fields and roles). `actors` lists `{npc, role?}` (role `actor` by
+default; `npc` may be `"player"`). `text` is what NPCs read.
+
+```json
+{"type": "event", "event_type": "npc.action", "fields": {"action": "toast"}, "actors": [{"npc": "Hulda"}],
+ "text": "Hulda raised a toast to the player."}
+```
+
+## narrate
+
+`narrate {text, mode?}`: the narrator says `text` (mode `line`, the default, up to 500 characters), or one short line
+in its own words about it (`improvise`, a model call). The script goes on once it was spoken.
+
+```json
+{"type": "narrate", "text": "A hush falls over the tavern.", "mode": "line"}
+```
+
+## state
+
+`state {npc, key, value?, minutes?}`: a short public fact about an NPC or `"player"` (up to 160 characters) that
+prompts and content action rules see. A bare `key` is stored as `script.<key>`; `<plugin id>.<name>` sets a plugin's
+own. `minutes` (1-60, real time) lets it expire; without it, it stays until cleared. No `value` clears it.
+
+```json
+{"type": "state", "npc": "Hulda", "key": "mood", "value": "beaming after the toast", "minutes": 30}
+```
+
+A full example, deciding, branching, remembering, recording and narrating:
+
+```json
+[
+  {"type": "decide", "question": "Would Hulda forgive the player for the broken mug?", "options": ["forgive", "grudge"], "about": "Hulda", "into": "verdict"},
+  {"type": "if", "cond": {"left": {"var": "verdict"}, "op": "==", "right": "forgive"},
+   "then": [{"type": "say", "actor": "Hulda", "text": "Accidents happen. Next round is on you."},
+            {"type": "remember", "npc": "Hulda", "text": "The player broke a mug and I forgave them."}],
+   "else": [{"type": "state", "npc": "Hulda", "key": "grudge", "value": "still cross about the broken mug"}]},
+  {"type": "event", "event_type": "npc.action", "fields": {"action": "mug_verdict"}, "actors": [{"npc": "Hulda"}],
+   "text": "Hulda made up her mind about the broken mug: {{verdict}}."},
+  {"type": "narrate", "text": "The tavern returns to its noise."}
+]
+```
 
 # papyrus
 
@@ -121,7 +210,8 @@ Methods take `self`; global functions do not. Every argument is required.
 Two NPCs of the same faction may refuse to fight. `StartCombat` both ways is usually enough; `SetRelationshipRank`
 to -4 makes them real enemies who fight to the death (seen in game), so only use it for a real fight. For a brawl,
 make both fighters essential first (`ActorBase.SetEssential`) and set it back afterwards, and check `IsBleedingOut`
-or `IsDead`. Skyrim restores health when combat ends, so read health before `StopCombat`. Guards may join a brawl.
+or `IsDead`. Skyrim restores health when combat ends, so read health before `StopCombat`. Heal both and wait until
+neither is bleeding out before setting essential back, or the loser dies (seen in game). Guards may join a brawl.
 
 # examples
 
@@ -147,6 +237,11 @@ A brawl that nobody dies in, stopped when one fighter is nearly beaten, and won 
   {"type": "papyrus", "script": "Actor", "function": "GetActorValuePercentage", "self": {"actor": "Hulda"}, "args": ["Health"], "into": "hulda_hp"},
   {"type": "papyrus", "script": "Actor", "function": "StopCombat", "self": {"actor": "Sinmir"}},
   {"type": "papyrus", "script": "Actor", "function": "StopCombat", "self": {"actor": "Hulda"}},
+  {"type": "papyrus", "script": "Actor", "function": "RestoreActorValue", "self": {"actor": "Sinmir"}, "args": ["Health", 1000.0]},
+  {"type": "papyrus", "script": "Actor", "function": "RestoreActorValue", "self": {"actor": "Hulda"}, "args": ["Health", 1000.0]},
+  {"type": "wait_until", "timeout_s": 30, "cond": {"all": [
+    {"not": {"left": {"call": {"script": "Actor", "function": "IsBleedingOut", "self": {"actor": "Sinmir"}}}}},
+    {"not": {"left": {"call": {"script": "Actor", "function": "IsBleedingOut", "self": {"actor": "Hulda"}}}}}]}},
   {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "sinmir_base"}, "args": [false]},
   {"type": "papyrus", "script": "ActorBase", "function": "SetEssential", "self": {"var": "hulda_base"}, "args": [false]},
   {"type": "if", "cond": {"left": {"var": "hulda_hp"}, "op": ">", "right": {"var": "sinmir_hp"}},
@@ -191,3 +286,101 @@ By the hour of the day:
    "else": [{"type": "travel", "actor": "Carlotta Valentia", "place": "Whiterun Marketplace"}]}
 ]
 ```
+
+# saved
+
+A saved script is a program with a name and parameters that runs again, with other arguments, in any save.
+
+- `npc_script save {name, description, params, program, replace?}`. `params` is a list of
+  `{name, type, default, description?}`; `type` is `string`, `int`, `float`, `bool`, `actor` (an NPC's name), `form`
+  (`"Plugin.esp:0xID"`) or `place` (a place name). Every parameter needs a `default`: saving checks the whole program
+  with the defaults, and a run that leaves a parameter out uses it. Up to 10 parameters.
+- In the program, `{"param": "name"}` stands for the argument anywhere a value goes. An `actor` or `form` parameter is
+  the name or form text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` or
+  `{form: text}` everywhere else, so the same parameter works as a step's actor and as a Papyrus argument. Text is
+  replaced whole; there is no `{x}` inside a sentence.
+- `npc_script run {use: name, args: {param: value}}` runs it (with `name`, `actors`, `cleanup`, `replace` as usual; the
+  script is named after the saved one unless `name` is given). Each run checks the program again with its arguments.
+- `npc_script list`, `npc_script show {name}`, `npc_script delete {name}` (also removes the triggers that run it, in
+  every save).
+
+```json
+{"name": "greeter", "description": "An NPC walks up to the player and says a line.",
+ "params": [{"name": "who", "type": "actor", "default": "Hulda"}, {"name": "text", "type": "string", "default": "Welcome, traveller."}],
+ "program": [
+  {"type": "approach", "actor": {"param": "who"}, "target": "player"},
+  {"type": "say", "actor": {"param": "who"}, "text": {"param": "text"}}
+ ]}
+```
+
+Run it: `npc_script run {"use": "greeter", "args": {"who": "Ysolda", "text": "Fresh bread today!"}}`.
+
+# triggers
+
+A trigger runs a saved script, with its arguments, when something happens in this save.
+`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list`;
+`npc_trigger edit {trigger_id, args?, once?, cooldown_minutes?, filter?}`; `npc_trigger remove {trigger_id}`.
+
+| event | filter | fires when |
+|---|---|---|
+| `enter` | `{place}` (a catalogue place) | the player arrives at the place |
+| `time` | `{hour: 0-23, minute?: 0-59}` | the game clock passes that time of day (once a day; waiting or sleeping past it counts) |
+| `combat_start` | `{}` | the player gets into a fight |
+| `combat_end` | `{}` | the player's fight ends |
+| `sees` | `{npc}` | that NPC gets a line of sight to the player |
+| `dialogue` | `{text}` | the player says or types a line containing the text (any case) |
+| `event` | `{type, where?, actor?}` | a context event of that type is recorded (a core type such as `location`, or a plugin's `plugin.<id>.<name>`); each `where` field of its payload equals the value (text in any case); `actor` must be among its characters |
+| `memory` | `{npc?}` | an NPC stores a new memory, also from a script's `remember` (never from this trigger's own script) |
+| `diary` | `{npc?, source?}` | a diary entry is written; `npc: "player"` is the player's diary; `source` is `player`, `requested` or `wait` |
+| `relationship` | `{npc?, direction?}` | the game applies a change to how the NPC sees someone; `direction` `up` or `down` (affinity rose or fell) |
+| `script_finished` | `{script?, status?}` | a run of that saved script ends; `status` `completed`, `failed`, `cancelled` or `rewound` |
+
+- An argument can take a value of the event: `"{{field}}"` puts it in with its type, text around it is kept
+  (`"Hello {{npc}}"`). Values: `enter` place; `dialogue` text; `event` type and the payload's fields; `memory` npc,
+  type, text, source; `diary` npc, source, text; `relationship` npc, target, direction, before, after, change, type;
+  `script_finished` script, status, reason. An unknown field or `where` field is refused and the valid ones listed.
+- A `script_finished` trigger cannot watch its own script; without `script` it ignores its own script's end. Two
+  triggers that start each other still loop until a cooldown or the 5-script cap stops them, so give such a chain a
+  cooldown.
+- `once: true` fires one time; `cooldown_minutes` (game minutes) spaces firings out.
+- To change a trigger, `npc_trigger edit` it: give only what changes. It keeps its id, fired count, recent runs and
+  on/off or spent state, and checks new values as `add` does. The event cannot change; for another event, add a new
+  trigger and remove the old one. A plugin's trigger cannot be edited, only switched off.
+- Each firing starts a normal script named `<saved name> t<trigger id start>`; follow it with `npc_script status`.
+- A firing is skipped, never queued, when 5 scripts already run, when this trigger's last script still runs, in its
+  cooldown, or when the arguments no longer fit the program. `npc_trigger list` shows each trigger's last result.
+- The player can also change a trigger's NPCs, places, text, run once and rest time on the Automations page, run a
+  saved script there, and add a template from New automation. Those are the player's own; `npc_trigger list` shows them
+  as usual.
+- Triggers fire only while the game is loaded. Events from while the game was closed or in the main menu are not
+  replayed when it comes back. A script the game closed on ends `cancelled` (`game_closed`) at the next load.
+- `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
+  already going when the trigger is added is not a start. After a load they arm again.
+- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.
+
+```json
+{"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}
+{"event": "event", "filter": {"type": "plugin.shrines.prayed", "where": {"shrine": "Mara"}}, "script": "blessing", "cooldown_minutes": 60}
+{"event": "relationship", "filter": {"npc": "Lydia", "direction": "up"}, "script": "greeter", "args": {"who": "{{npc}}", "text": "I trust you more now."}}
+{"event": "script_finished", "filter": {"script": "patrol", "status": "completed"}, "script": "report back"}
+```
+
+# share
+
+Saved scripts and triggers can become a plugin draft that anyone can install.
+
+1. Build and test first: `npc_script save` each script, `npc_trigger add` its triggers, and watch them run in the game.
+2. Make a draft with chim_api: `POST plugins/drafts {"id": "tavern-brawl", "name": "Tavern Brawl", "description": "..."}`.
+3. Copy them in: `POST plugins/drafts/<id>/from-library {"scripts": ["tavern brawl"], "triggers": ["<trigger id>"]}`
+   (ids from `npc_trigger list`). The scripts go to `assets/scripts.json`, the triggers to `assets/triggers.json`, and
+   plugin.json names both. A trigger's script, and the script a `script_finished` trigger watches, come along by
+   themselves; send `"include_dependencies": false` to be told instead. Only your own scripts and triggers can go in.
+   Copying again replaces a script of the same name and skips a trigger the draft already holds.
+4. The answer lists `problems`; fix them (`PUT plugins/drafts/<id>/files`) until there are none.
+5. `POST plugins/drafts/<id>/enable`, then give the user the download link: the CHIM web address with
+   `/api/v1/plugins/drafts/<id>/export` after the install folder.
+
+Inside the plugin a script keeps its name; once enabled it runs as `<plugin id>.<name>` (`npc_script run {"use":
+"tavern-brawl.tavern brawl"}`) and its triggers are added to each save. Your own copies stay too: remove your triggers
+with `npc_trigger remove` if both would fire. To change a draft's scripts, `POST plugins/drafts/<id>/to-library
+{"scripts"?: [names], "replace"?: false}` saves them as your own, then edit and copy them back with from-library.

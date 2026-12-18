@@ -96,7 +96,7 @@ final class PromptTemplateEndpoint
     public function handle(array $server, string $method, string $route): array
     {
         try {
-            if (preg_match('#^prompt-templates(?:/([a-z_]{1,64})(/override)?)?$#D', $route, $match) !== 1) {
+            if (preg_match('#^prompt-templates(?:/([a-z][a-z0-9_]{0,79})(/override)?)?$#D', $route, $match) !== 1) {
                 return self::refusal('not_found');
             }
             $id = $match[1] ?? '';

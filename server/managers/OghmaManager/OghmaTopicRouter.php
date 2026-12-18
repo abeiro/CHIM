@@ -1,16 +1,16 @@
 <?php
 
 /**
- * Asks a Jev decision connector which shortlisted Oghma topic a player's line is about.
+ * Asks a decision connector which shortlisted Oghma topic a player's line is about.
  *
  * Built-in matching still runs first. When the line names no topic, the shortlist is the topics
  * that share a content word with the line (OghmaRules::decisionShortlist()). The connector picks
  * one of those, or none. An empty shortlist, a fallback, a failure or an ID outside the shortlist
  * keeps the native order. The line is the only game text sent. Nothing the provider returns is
- * logged, and the Jev lane records no request.
+ * logged, and the decision lane records no request.
  *
  * OghmaManager creates one only after built-in matching, and only for a line its caller marked
- * eligible that names no topic, asks an explicit lore question, and has a usable Jev connector in
+ * eligible that names no topic, asks an explicit lore question, and has a usable decision connector in
  * oghma.routing_connector_id. The request is fixed at 2500 ms. A saved chat connector is not asked.
  */
 declare(strict_types=1);
@@ -50,15 +50,15 @@ final class OghmaTopicRouter
     }
 
     /**
-     * Returns a router for one saved Jev connector, loaded only when a shortlist is asked.
+     * Returns a router for one saved decision connector, loaded only when a shortlist is asked.
      *
-     * A connector that is missing or not a Jev connector fails that choice, so the native order is kept.
+     * A connector that is missing or not a decision connector fails that choice, so the native order is kept.
      * The Decisions switch still applies: off, the choice is the fallback and the native topics stay.
      */
     public static function forConnector(int $connectorId, int $timeoutMs = self::DEFAULT_TIMEOUT_MS, ?Closure $afterSend = null): self
     {
         return new self(static function (ChoiceQuestion $question) use ($connectorId, $afterSend): ChoiceResult {
-            return TypedChoice::forJevConnector($connectorId, afterSend: $afterSend)->choose($question);
+            return TypedChoice::forDecisionConnector($connectorId, afterSend: $afterSend)->choose($question);
         }, $timeoutMs);
     }
 

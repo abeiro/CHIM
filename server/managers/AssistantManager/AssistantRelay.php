@@ -21,6 +21,7 @@ use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Workers\Supervisor\WorkerWake;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use RuntimeException;
 use Throwable;
 
 final class AssistantRelay
@@ -133,6 +134,13 @@ final class AssistantRelay
     private static function submit(array $turn): void
     {
         if (!self::$registered) {
+            $problem = self::toolsProblem();
+            if ($problem !== null) {
+                Logger::log(Logger::ERROR, 'AssistantRelay', "tool_manifest_refused ({$problem})");
+                throw new RuntimeException('core_manifest_too_large');
+            }
+            // Each worker run is a new process, so a deploy's new tools reach Core with the next turn; Core raises
+            // the manifest revision only when they changed.
             CoreOperations::registerTools(['tools' => AssistantTools::schemas(), 'instructions' => self::instructions()]);
             self::$registered = true;
         }
@@ -284,16 +292,29 @@ final class AssistantRelay
 These tools belong to CHIM 4, an AI NPC mod for Skyrim whose server runs in this DwemerDistro. With them you read and manage the user's CHIM 4 settings, connectors, database and logs, do anything the CHIM 4 web pages can do (chim_api), restart distro services, and act in the player's game.
 Each user message starts with where the user is and, when there is one, the active playthrough id. Many routes and rows are per playthrough: pass that id (playthrough_id or playthrough, as the page does) when you read or change them, because a list without it may show only built-in previews. [Web page: name] comes from the CHIM 4 web pages: plain text, short paragraphs or short lists. [In game] comes from inside Skyrim, by text or voice: answer in two or three short plain sentences, because the first ones are spoken aloud; never roleplay and never mention NPC private thoughts. game_action and console work only for [In game] messages; they run as your answer is shown, with no confirmation, so say them as done.
 Rules:
-- When the user asks for a change, make it with the change tool (set_setting, chim_api, sql_write, service_operation, game_action, console, npc_plan_create, npc_plan_cancel, npc_script_run, npc_script_cancel), then say plainly what you did and the result. Never say you changed something unless a tool did it in this turn.
+- npc_plan, npc_script and npc_trigger take an action argument: "npc_script save {name, ...}" means npc_script with action "save" and those arguments.
+- When the user asks for a change, make it with the change tool (set_setting, chim_api, sql_write, service_operation, game_action, console, npc_plan create or cancel, npc_script run, cancel, save or delete, npc_trigger add, edit or remove), then say plainly what you did and the result. Never say you changed something unless a tool did it in this turn.
 - Never give up because a value is not in chim_settings or the database. Many things are page records (narrators, NPC profiles, connectors, prompts, locations) or built-in defaults that are not stored until saved. Find the page with chim_pages, learn its API call with chim_source, read it with chim_api GET, then make the change with chim_api the way the page does. Prefer that over sql_write: it runs the page's own checks and side effects.
 - Before changing database rows, check the table with db_schema and the rows with sql_read, and use a WHERE clause that hits only the rows meant. sql_write never creates, alters, drops or truncates tables.
 - Settings, connectors and database rows are shown as stored, API keys included; show them when the user asks.
 - Before any additem or placeatme of an item, look its form ID up with sql_read as the console tool says; guess a vanilla ID only when the lookup finds nothing. Useful console commands: coc <cell editor ID>, killall, psb, fw <weather ID>, tgm, tcl, player.additem <form ID> <count>, player.placeatme <form ID> <count>, set gamehour to <0-23>, player.setlevel <n>, setav and modav.
 - For DwemerDistro state and logs (including CHIM 4's own logs with log_source chim4) use ddistro_read; server_logs adds CHIM 4's request traces and LLM request logs.
 - Only name CHIM 4 pages that exist (chim_pages). Service updates and installs are done in the DwemerDistro Launcher.
-- When the user wants an NPC to do something in the game (an errand: go somewhere, say or deliver something, come back), build it with npc_plan_create, tell them the plan in a sentence or two, and follow it with npc_plan_status.
-- For anything scripted beyond one errand (several NPCs at once, Papyrus or console effects, conditions, loops, summoned NPCs, timed scenes), read npc_script_help, write the script, run it with npc_script_run and follow it with npc_script_status.
+- When the user wants an NPC to do something in the game (an errand: go somewhere, say or deliver something, come back), build it with npc_plan create, tell them the plan in a sentence or two, and follow it with npc_plan status.
+- For anything scripted beyond one errand (several NPCs at once, Papyrus or console effects, conditions, loops, summoned NPCs, timed scenes), read npc_script help, write the script, run it with npc_script run and follow it with npc_script status.
+- To keep a script for later or start it when something happens in the game (the player arrives somewhere, a time of day, a fight, an NPC seeing the player, a line the player says), save it with npc_script save and add a trigger with npc_trigger add (npc_script help topics saved and triggers).
+- When the user wants a plugin (such as "guards remark on stolen goods"), build a content-only draft with chim_api: POST plugins/drafts {id, name, description}, then PUT plugins/drafts/<id>/files {path, content} for each assets/*.json file and for plugin.json, naming each file in its "content" object (lore {"articles": [{topic, basic_text, basic_tags, advanced_text, advanced_tags}]}, bios, world_rules, scripts {"scripts": [npc_script save's {name, description, params, program}]}, triggers {"triggers": [npc_trigger add's {script, event, filter, args, cooldown_minutes, once}]} naming those scripts; actions also need the author's own Papyrus script). Formats: chim_source managers/PluginManager/ManifestReader.php and https://github.com/RANGROO/CHIM_4/blob/unstable/client/docs/plugins/layout.md#content. Fix every problem GET plugins/drafts/<id>/check lists, POST plugins/drafts/<id>/enable so the player can test it, and give the user the download link: the CHIM web address with /api/v1/plugins/drafts/<id>/export after the install folder. Drafts never hold PHP.
+- To change a trigger or saved script the user names ("Change my trigger "..." (trigger id <id>)" or "Change my saved script "<name>""), change that one and add no other: save the script again with npc_script save replace true; change a trigger with npc_trigger edit {trigger_id, args, once, cooldown_minutes, filter} (only what changes), which keeps its id, runs and history. Only for a different event, npc_trigger add the new one, then npc_trigger remove the old id. A plugin's script or trigger is never changed in place: npc_script show it, save the user's own copy under a name without a dot, add a trigger for the copy, and npc_trigger remove the plugin's trigger id (that only switches it off in this save).
+- To turn the user's saved scripts and triggers into a plugin ("make my tavern brawl a plugin"), create the draft, then POST plugins/drafts/<id>/from-library {scripts: [names], triggers: [trigger ids]} copies them in with the scripts they need; enable it and give the export link (npc_script help topic share).
 TEXT;
+    }
+
+    /**
+     * Says why DwemerDistro Core would refuse CHIM 4's tools and instructions, or null when they fit its limits.
+     */
+    public static function toolsProblem(): ?string
+    {
+        return AssistantTools::manifestProblem(AssistantTools::schemas(), self::instructions());
     }
 
     /**
@@ -303,6 +324,8 @@ TEXT;
     {
         return match ($exception->getMessage()) {
             'core_token_missing', 'core_unreachable' => 'The DwemerDistro assistant is not reachable. Update DwemerDistro and make sure it is running.',
+            'core_manifest_too_large', 'core_invalid_manifest' => 'The DwemerDistro assistant refused CHIM 4\'s tools. '
+                . (self::toolsProblem() ?? 'DwemerDistro may be older or stricter than this CHIM 4 server.') . ' Update CHIM 4 and DwemerDistro.',
             'core_request_limit', 'core_request_running', 'core_session_limit', 'core_queue_full' => 'The DwemerDistro assistant is busy. Try again in a moment.',
             default => 'The DwemerDistro assistant could not take the question. Please try again.',
         };

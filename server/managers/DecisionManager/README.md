@@ -4,7 +4,7 @@
 one service, `TypedChoice`: pick one of a closed list of options, give every
 option a probability, and always answer in time.
 
-Set `llm.decisions_connector_id` once to supply Jev for action resolution,
+Set `llm.decisions_connector_id` once to supply the decision model for action resolution,
 voice targeting, scene classification, lore routing and eligible quests.
 Each role runs only when its own conditions are met. Global Decisions
 defaults on and can be disabled without removing saved assignments.
@@ -86,19 +86,19 @@ and generic texts below apply.
 ## The connector
 
 `TypedChoice::forConnector(?int $connectorId, ?LlmRequestRecorder $recorder)`
-uses the Decisions model, `llm.decisions_connector_id`, when that row names a Jev
-decision connector. Empty is off. A saved chat connector is not asked and is
+uses the Decisions model, `llm.decisions_connector_id`, when that row names a decision
+connector. Empty is off. A saved chat connector is not asked and is
 not rewritten. `$connectorId` and `$recorder` stay so existing callers still
 compile; they no longer select a chat fallback. Actions name their own
-connector with `forJevConnector()`.
+connector with `forDecisionConnector()`.
 
 There is no hidden default connector.
 
-## The Jev lane
+## The decision lane
 
-`TypedChoice::forJevConnector(int $connectorId, bool $honorDecisionsSwitch = true, ?Closure $afterSend = null)`
+`TypedChoice::forDecisionConnector(int $connectorId, bool $honorDecisionsSwitch = true, ?Closure $afterSend = null)`
 asks the same `ChoiceQuestion` through the configured decision connector
-(`JevDecisionsDriver`) instead of chat JSON. The caller names a Jev connector.
+(`DecisionModelDriver`) instead of chat JSON. The caller names a decision connector.
 The default still reads `decisions.enabled`. A caller that has already decided
 the choice runs passes `false`, so that switch cannot turn the call into the
 fallback. The time limit and the confidence floor still apply either way.
@@ -107,7 +107,7 @@ fallback. The time limit and the confidence floor still apply either way.
   A configured URL ending in `/decisions` is used as supplied. OpenRouter's
   HTTPS chat URL maps to `https://openrouter.ai/api/alpha/decisions`. HTTP is
   accepted only on loopback for local fixtures.
-- One POST with provider fallback disabled. `model` is always `typesafe/jev-1.13`, `state` is
+- One POST with provider fallback disabled. `model` is always `DecisionModelDriver::MODEL`, `state` is
   the question's `contextJson`, and `questions` holds one question `q1` of
   type `choice` whose `criteria` use the same short keys (`o1`, `o2`, ...,
   `none`). The body is at most 16384 bytes, the reply at most 4096; the time
@@ -115,21 +115,21 @@ fallback. The time limit and the confidence floor still apply either way.
   before the HTTP deadline starts.
 - The reply must answer exactly `q1` with `type` `choice`, a `choice` that is
   one of the most likely keys, and a probability from 0 to 1 for every key and
-  no other, summing to 1 (within 0.01). A duplicate key anywhere, a field Jev
+  no other, summing to 1 (within 0.01). A duplicate key anywhere, a field the decision model
   does not document, another model or an invalid `confidence` is
   `invalid_answer`.
 - The probabilities are kept as sent, not rounded. The floor, the tie rule and
-  `none` work as above, on the top probability; Jev's own `confidence` is
+  `none` work as above, on the top probability; the decision model's own `confidence` is
   checked but not used.
 - Nothing of the request or reply is logged or stored in
   `core_llm_request_log`; only the usual INFO line is written.
 
 ## Rechat next speaker
 
-Rechat does not ask a decision connector. `dialogue.rechat.jev_decision` and
-`dialogue.rechat.jev_connector_id` are retired settings. A stored exchange that
+Rechat does not ask a decision connector. The two old Rechat decision settings
+(`ConfigManager::OLD_DECISION_SETTING_KEYS`) are retired. A stored exchange that
 already advertised finished-playback reports continues in the usual
-`DialogueRechat` order and never calls JEV. `llm.decisions_connector_id` and
+`DialogueRechat` order and never calls the decision model. `llm.decisions_connector_id` and
 `speech.target_connector_id` are unchanged. See
 [Retired finished-playback reports](../../api/v1/dialogue/PLAN.md#retired-finished-playback-reports).
 
@@ -139,10 +139,10 @@ already advertised finished-playback reports continues in the usual
 HerikaServer's scene classifier (`processor/postrequest.php` at `47eaae9`).
 It defaults on. It runs only when both `decisions.enabled` and
 `scene.classifier.enabled` are on. The connector is
-`scene.classifier.connector_id` when that row names a Jev decision connector,
+`scene.classifier.connector_id` when that row names a decision connector,
 otherwise `llm.decisions_connector_id` when that row does. A saved chat ID is
 not that override, is not rewritten, and is not asked. With either gate off,
-or with no usable Jev connector, nothing is asked. Older
+or with no usable decision connector, nothing is asked. Older
 `scene.classifier.legacy_enabled` and `scene.classifier.legacy_connector_id`
 values are not read. Push-to-talk listener selection and two-step action
 resolution are unchanged.
@@ -190,14 +190,14 @@ cue out: the reply is never refused for it.
 
 **Logging.** Nothing of the classifier request or reply is written to
 `core_llm_request_log` or the driver's debug log (`omit_payload_logs`); the
-Jev lane logs nothing of it either. Only the usual INFO line
+decision lane logs nothing of it either. Only the usual INFO line
 `decision.scene.classifier chose "<genre>" ...` is written. Nothing is stored:
 there is no schema, wire field or worker for it.
 
 ## Push-to-talk listener selection
 
 Voice targeting inherits `llm.decisions_connector_id` by default. Set
-`speech.target_connector_id` to a separate Jev connector or zero for local targeting.
+`speech.target_connector_id` to a separate decision connector or zero for local targeting.
 `llm.decisions_connector_id` continues to select the action-resolution model.
 `speech.target_enabled` is not a setting. A stored row of that exact key is
 ignored, and a fresh preset write that names it is refused.
@@ -215,7 +215,7 @@ returns {"type":"speech.ambiguous","id":null}. Updated clients ask the player
 to look at the intended listener and repeat. Older clients keep local fallback.
 The transcript and typed dialogue stay unchanged.
 
-Only unresolved lines use Jev. The global Decisions switch gates the call.
+Only unresolved lines use the decision model. The global Decisions switch gates the call.
 A tie or a result below the confidence floor asks the player to clarify.
 A confident choice of nobody, a timeout or a failed call returns no ID and
 leaves local routing available. Without a connector there is no
@@ -252,7 +252,7 @@ to copy an ID:
 ```
 
 With `noneDescription` set, that text replaces the generic `none` line here and
-the `none` criterion of the Jev lane.
+the `none` criterion of the decision lane.
 
 It replies with one flat JSON object: one whole number from 0 to 100 per key.
 
@@ -334,7 +334,7 @@ and [`ConfigManager`](../ConfigManager/README.md#scene-classification).
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `scene.classifier.enabled` | boolean | `true` | With Decisions on, lets the scene connector give a cue. |
-| `scene.classifier.connector_id` | LLM connector ID | unset | Jev override while both gates are on. Empty uses the Decisions connector. |
+| `scene.classifier.connector_id` | LLM connector ID | unset | Decision override while both gates are on. Empty uses the Decisions connector. |
 
 ## Logging
 
@@ -346,20 +346,20 @@ decision.speaker chose "faendal" (probability 0.70), source model, reason none, 
 
 Each model call is one row of `core_llm_request_log` with purpose
 `decision.<purpose>` and the caller's `request_id`, so it can be replayed.
-The explicit chat factory and the Jev lane record no row; scene classification
-uses the Jev lane.
+The explicit chat factory and the decision lane record no row; scene classification
+uses the decision lane.
 
 ## Cost and limits
 
 One short call per choice, at most 12 options (32 for a question that opts
 in, as Quest Engine does) and 4096 response bytes, no retries.
-Turning off `decisions.enabled` stops Jev calls for dialogue actions,
+Turning off `decisions.enabled` stops decision calls for dialogue actions,
 voice targeting, scene classification, lore and quests. Each feature keeps
 its own settings. Turning Decisions on does not activate disabled quests.
 
 ## Tests
 
 `tests/DecisionManager/` (suite `decisions`): `vendor/bin/phpunit --testsuite decisions`.
-`SceneClassifierTest` covers the scene gates, a Jev override, inheritance of
+`SceneClassifierTest` covers the scene gates, a decision override, inheritance of
 the Decisions connector, a saved chat ID left unused, the bounded dialogue and
 the cue.

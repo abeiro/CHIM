@@ -10,6 +10,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/references/PluginEditorIds.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "net/ApiClient.h"
@@ -123,6 +124,7 @@ namespace chim {
         ++runId;
         stopRequested = false;
         exportServer = Config::get().apiUrl;
+        editorIdsKnown = PluginEditorIds::get().isFinished();
         // A full export reads the doors again, so doors a mod added since the last export are included.
         buildDoorIndex();
         queue = std::move(locations);
@@ -211,6 +213,12 @@ namespace chim {
             spdlog::info("location_auto_sync_skipped reason=export_running");
             return;
         }
+        if (!PluginEditorIds::get().isFinished()) {
+            // Comes back here, on the game thread, once the plugin files are read; the load is checked again then.
+            spdlog::info("location_auto_sync_waiting reason=editor_ids");
+            PluginEditorIds::get().whenFinished([argEpoch, argReason]() { LocationExport::get().onSyncNeeded(argEpoch, argReason); });
+            return;
+        }
         spdlog::info("location_auto_sync_started reason={}", argReason.empty() ? "unknown" : argReason);
         begin(true);
     }
@@ -253,8 +261,13 @@ namespace chim {
         // Name, editor ID, parent, keywords and cleared flag, then the markers, each reference once.
         nlohmann::json record{{"rid", ReferenceResolver::toRid(argLocation->GetFormID())},
             {"name", Text::limit(Text::from(argLocation->GetFullName()), MAX_NAME_BYTES)}, {"cleared", argLocation->IsCleared()}};
-        if (const auto editorId = usableEditorId(argLocation->GetFormEditorID()); !editorId.empty()) {
-            record["editor_id"] = editorId;
+        // The game keeps editor IDs only with a mod that keeps them; without one the plugin file's is used.
+        auto editorId = usableEditorId(argLocation->GetFormEditorID());
+        if (editorId.empty()) {
+            editorId = usableEditorId(PluginEditorIds::get().locationEditorId(argLocation->GetFormID()));
+        }
+        if (!editorId.empty()) {
+            record["editor_id"] = std::move(editorId);
         }
         if (const auto* parent = namedParentOf(argLocation)) {
             record["parent_rid"] = ReferenceResolver::toRid(parent->GetFormID());
@@ -625,8 +638,9 @@ namespace chim {
         }
         progress.sent += argCount;
         if (argStatus == 200) {
-            // Only one batch is on its way at a time, so this is the final batch's answer: the export is complete.
-            if (finalSent) {
+            // Only one batch is on its way at a time, so this is the final batch's answer: the export is complete. One
+            // that began before the editor IDs were known does not count, so the next load sends them.
+            if (finalSent && editorIdsKnown) {
                 saveExportedFormat(exportServer);
             }
             progress.stored += argStored;

@@ -5,9 +5,8 @@
  * and the changes it makes directly.
  *
  * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
- * change tools (set_setting, sql_write, chim_api, service_operation, game_action, console, npc_plan_create, npc_plan_cancel,
- * npc_script_run, npc_script_cancel) run at once, with no approval, and
- * write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
+ * change tools (set_setting, sql_write, chim_api, service_operation, game_action, console, and the CHANGE_ACTIONS of
+ * npc_plan, npc_script and npc_trigger) run at once, with no approval, and write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
  * included; only the distro and server logs are still redacted. chim_api calls any CHIM 4 web API route as a page
  * would, and chim_source reads the server's own code so the model can find what a page sends. Writing files, shell
  * and DDL stay out of reach.
@@ -29,7 +28,9 @@ use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\NpcPlanManager\NpcPlans;
 use Chim\Managers\NpcPlanManager\NpcPlanValidator;
+use Chim\Managers\NpcPlanManager\NpcScriptLibrary;
 use Chim\Managers\NpcPlanManager\NpcScripts;
+use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Doctrine\DBAL\Exception as DbalException;
 use InvalidArgumentException;
 use RuntimeException;
@@ -38,8 +39,24 @@ use Throwable;
 final class AssistantTools
 {
     /** Tools that change something; only a turn that ran one may say it made a change. */
-    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'chim_api', 'service_operation', 'game_action', 'console', 'npc_plan_create',
-        'npc_plan_cancel', 'npc_script_run', 'npc_script_cancel'];
+    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'chim_api', 'service_operation', 'game_action', 'console'];
+    /** The tools that take an action argument, with their actions; each action runs the handler of the old tool <tool>_<action>. */
+    public const ACTIONS = [
+        'npc_plan' => ['create', 'status', 'cancel'],
+        'npc_script' => ['run', 'status', 'cancel', 'help', 'save', 'list', 'show', 'delete'],
+        'npc_trigger' => ['add', 'list', 'edit', 'remove'],
+    ];
+    /** The actions that change something. */
+    public const CHANGE_ACTIONS = ['npc_plan' => ['create', 'cancel'], 'npc_script' => ['run', 'cancel', 'save', 'delete'], 'npc_trigger' => ['add', 'edit', 'remove']];
+    /**
+     * DwemerDistro Core's limits on a web client's tool manifest (ddistro_agent CLIENT_TOOLS, CLIENT_DESCRIPTION,
+     * CLIENT_TOOL_SPEC_BYTES and CLIENT_INSTRUCTIONS). Core refuses a larger manifest with invalid_manifest and every
+     * turn fails, so registration checks them first (manifestProblem). Add actions to an existing tool before a new tool.
+     */
+    public const MAX_CORE_TOOLS = 32;
+    public const MAX_CORE_DESCRIPTION = 4096;
+    public const MAX_CORE_SCHEMA_BYTES = 16384;
+    public const MAX_CORE_INSTRUCTIONS = 16384;
     /** The most console commands one answer may run. */
     public const MAX_CONSOLE_COMMANDS = 20;
     /** The most characters one console command may have. */
@@ -115,40 +132,64 @@ final class AssistantTools
             'set_setting' => ['description' => 'CHANGE: sets any CHIM 4 setting, at once.', 'args' => ['key' => 'setting key from chim_settings', 'value' => 'new value of the setting\'s type; null removes the stored value']],
             'sql_write' => ['description' => 'CHANGE: runs one INSERT, UPDATE or DELETE on the CHIM 4 database, at once, and returns the affected row count. Never CREATE, ALTER, DROP or TRUNCATE.', 'args' => ['sql' => 'one INSERT, UPDATE or DELETE statement']],
             'service_operation' => ['description' => 'CHANGE: restarts, starts or stops a distro service or component through DwemerDistro, at once (use operation_targets first).', 'args' => ['target' => 'target id from operation_targets', 'verb' => 'restart, start or stop']],
-            'npc_plan_create' => [
-                'description' => 'CHANGE: gives one NPC an errand of 1-' . NpcPlanValidator::MAX_STEPS . ' steps that it carries out in the game, one after another,'
+            'npc_plan' => [
+                'description' => 'NPC errands; "npc_plan create" means action create. create (CHANGE) gives one NPC an errand of 1-' . NpcPlanValidator::MAX_STEPS . ' steps that it carries out in the game, one after another,'
                     . ' while the player keeps playing. The NPC must be loaded for most steps; spawned NPCs and player followers cannot run plans.'
                     . ' Compose lively, believable errands: walk somewhere, say something there, linger, deliver a note, come back to the player.'
                     . ' Step types: travel {place}; stay {place, minutes} (walks there, then lingers); wait {minutes} (the NPC goes about its day);'
                     . ' say {text, mode} (mode "line" speaks text exactly; mode "improvise" lets the NPC voice its own line about text);'
                     . ' approach {actor_name} (walks up to an actor near the NPC, or "player"; an actor other than the player must be within about'
-                    . ' 1000 units, so put a travel step to their place first); give {actor_name, note {title, body}} hands over a written note,'
+                    . ' 1000 units, so put a travel step to their place first; an NPC inside a building cannot walk to an actor outside it or in another'
+                    . ' building, so put a travel step to the place of the target first too); give {actor_name, note {title, body}} hands over a written note,'
                     . ' or give {actor_name, item, count} an item the NPC carries (it walks up to the recipient first); follow_player (the NPC then follows the player).'
                     . ' A place is a name from the location catalogue, such as "The Bannered Mare" or "Dragonsreach"; an unclear name is refused with the matches.'
                     . ' Minutes are game minutes, 1-' . NpcPlanValidator::MAX_MINUTES . '. Optional on every step: on_fail skip, abort or retry; retries 0-' . NpcPlanValidator::MAX_RETRIES
-                    . '; timeout_minutes for steps that move (defaults: travel and stay 360, approach and give 60). Tell the player the plan in a sentence or two.',
+                    . '; timeout_minutes for steps that move (defaults: travel and stay 360, approach and give 60). Tell the player the plan in a sentence or two.'
+                    . ' status: how a plan is going, its status and each step\'s state and reason. cancel (CHANGE): stops a plan at once; the NPC goes back to its own routine.',
                 'args' => [
-                    'npc' => 'name of the NPC (or its character id)',
-                    'steps' => 'list of step objects, for example [{"type":"travel","place":"The Bannered Mare"},{"type":"say","text":"Drinks are on me tonight!"},{"type":"stay","place":"The Bannered Mare","minutes":60}]',
-                    'replace' => 'optional true to cancel the NPC\'s current plan and start this one',
+                    'action' => 'create, status or cancel',
+                    'npc' => 'name of the NPC (or its character id); for status or cancel it picks the NPC\'s newest or active plan',
+                    'steps' => 'create: list of step objects, for example [{"type":"travel","place":"The Bannered Mare"},{"type":"say","text":"Drinks are on me tonight!"},{"type":"stay","place":"The Bannered Mare","minutes":60}]',
+                    'replace' => 'create: optional true to cancel the NPC\'s current plan and start this one',
+                    'plan_id' => 'status or cancel: plan id from create',
                 ],
             ],
-            'npc_plan_status' => ['description' => 'How an NPC plan is going: its status and each step\'s state and reason.', 'args' => ['plan_id' => 'plan id from npc_plan_create', 'npc' => 'or the NPC\'s name, for its newest plan']],
-            'npc_plan_cancel' => ['description' => 'CHANGE: stops an NPC plan at once; the NPC goes back to its own routine.', 'args' => ['plan_id' => 'plan id from npc_plan_create', 'npc' => 'or the NPC\'s name, for its active plan']],
-            'npc_script_run' => [
-                'description' => 'CHANGE: runs an NPC script in the game: any Papyrus calls, console lines and NPC plan steps, with variables, if/else,'
-                    . ' loops, waiting for a condition and NPCs acting in parallel (brawls, summoned NPCs, dances, timed scenes). Read npc_script_help first.',
+            'npc_script' => [
+                'description' => 'NPC scripts: any Papyrus calls, console lines and NPC plan steps, with variables, if/else, loops, waiting for a condition and'
+                    . ' NPCs acting in parallel (brawls, summoned NPCs, dances, timed scenes). "npc_script run" means action run. Read help first.'
+                    . ' run (CHANGE): runs a program, or a saved script by use and args. status: a script\'s status, threads, variables and log; with no'
+                    . ' script_id or name, lists the scripts. cancel (CHANGE): stops a script at once and lets its NPCs go. help {topic}: the language.'
+                    . ' save (CHANGE): saves a named script with parameters to run again in any save (help topic saved first). list: the saved scripts.'
+                    . ' show {name}: one saved script. delete (CHANGE) {name}: deletes a saved script and every trigger that runs it.',
                 'args' => [
-                    'program' => 'list of script nodes (see npc_script_help)',
-                    'name' => 'optional short name to find it again',
-                    'actors' => 'optional list of more NPC names whose daily schedule waits while it runs',
-                    'cleanup' => 'optional true: references it placed are disabled and deleted when it ends',
-                    'replace' => 'optional true to cancel a running script of the same name',
+                    'action' => 'run, status, cancel, help, save, list, show or delete',
+                    'program' => 'run or save: list of script nodes (see help); in save, {param: "name"} stands for an argument',
+                    'use' => 'run: or the name of a saved script to run',
+                    'args' => 'run with use: parameter name => value',
+                    'name' => 'run: optional short name to find it again; status or cancel: or the script\'s name; save, show or delete: the saved script\'s name',
+                    'script_id' => 'status or cancel: id from run',
+                    'actors' => 'run: optional list of more NPC names whose daily schedule waits while it runs',
+                    'cleanup' => 'run: optional true: references it placed are disabled and deleted when it ends',
+                    'replace' => 'run: optional true to cancel a running script of the same name; save: optional true to overwrite one of that name',
+                    'topic' => 'help: language (default; nodes, values, conditions, limits), powers (decisions, model answers, memories, events, narration, actor states), papyrus (common signatures), examples, saved, triggers or share (making them a plugin)',
+                    'description' => 'save: what it does',
+                    'params' => 'save: list of {name, type, default, description?}; type string, int, float, bool, actor, form or place',
                 ],
             ],
-            'npc_script_status' => ['description' => 'How an NPC script is going: status, each thread\'s place and wait, variables and log. With no args, lists the scripts.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
-            'npc_script_cancel' => ['description' => 'CHANGE: stops an NPC script at once and lets its NPCs go.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
-            'npc_script_help' => ['description' => 'The NPC script language: nodes, values, conditions and limits (topic language), common Papyrus signatures (papyrus) and full scripts (examples).', 'args' => ['topic' => 'language (default), papyrus or examples']],
+            'npc_trigger' => [
+                'description' => 'Script triggers of this save; "npc_trigger add" means action add. add (CHANGE): runs a saved NPC script when something happens'
+                    . ' (read npc_script help topic triggers first). list: the triggers with what each last did. edit (CHANGE): changes a trigger in place,'
+                    . ' keeping its id, runs and history. remove (CHANGE): removes a trigger;'
+                    . ' a plugin\'s trigger is switched off in this save and its plugin keeps it.',
+                'args' => [
+                    'action' => 'add, list, edit or remove',
+                    'event' => 'add: enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary, relationship or script_finished',
+                    'filter' => 'add: the event\'s filter, such as {place}, {hour} or {type, where}; edit: optional new filter for the same event',
+                    'script' => 'add: saved script name', 'args' => 'add, edit: parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'add, edit: optional true: fires one time only',
+                    'cooldown_minutes' => 'add, edit: optional game minutes between firings',
+                    'trigger_id' => 'edit, remove: id from list',
+                ],
+            ],
             'papyrus_describe' => ['description' => 'Live Papyrus signatures from the running game: one function, or every function a script declares (mods included).', 'args' => ['script' => 'Papyrus script name such as Actor', 'function' => 'optional function name']],
         ];
         if ($context['surface'] === 'game' && ($context['game_actions'] ?? false) === true) {
@@ -224,7 +265,7 @@ final class AssistantTools
         }
         // A GET through chim_api only reads (a method left out without a body is a GET).
         $apiMethod = strtoupper(trim((string) ($args['method'] ?? '')));
-        $change = in_array($tool, self::CHANGE_TOOLS, true)
+        $change = (in_array($tool, self::CHANGE_TOOLS, true) || in_array($args['action'] ?? null, self::CHANGE_ACTIONS[$tool] ?? [], true))
             && !($tool === 'chim_api' && ($apiMethod === 'GET' || ($apiMethod === '' && !isset($args['body']))));
         $collected['changed'] = $collected['changed'] || $change;
         if (isset($result['game_action'])) {
@@ -257,10 +298,16 @@ final class AssistantTools
                 'on_fail' => ['type' => 'string', 'enum' => ['skip', 'abort', 'retry']], 'retries' => ['type' => 'integer'], 'timeout_minutes' => ['type' => 'integer'],
             ]]],
             'replace' => ['type' => 'boolean'],
-            // npc_script_run: the nodes are checked by NpcScriptValidator, which names the path of a bad one.
+            // npc_script run: the nodes are checked by NpcScriptValidator, which names the path of a bad one.
             'program' => ['type' => 'array', 'minItems' => 1, 'items' => ['type' => 'object', 'required' => ['type'], 'properties' => ['type' => ['type' => 'string']]]],
             'actors' => ['type' => 'array', 'items' => ['type' => 'string']], 'cleanup' => ['type' => 'boolean'],
             'body' => ['type' => 'object'], 'start' => ['type' => 'integer'],
+            // npc_script save and npc_trigger add: checked by NpcScriptLibrary and NpcScriptTriggers.
+            'params' => ['type' => 'array', 'items' => ['type' => 'object', 'required' => ['name', 'type', 'default'], 'properties' => [
+                'name' => ['type' => 'string'], 'type' => ['type' => 'string', 'enum' => NpcScriptLibrary::TYPES], 'default' => ['description' => 'a value of the parameter type'], 'description' => ['type' => 'string'],
+            ]]],
+            'event' => ['type' => 'string', 'enum' => NpcScriptTriggers::EVENTS], 'filter' => ['type' => 'object'], 'once' => ['type' => 'boolean'],
+            'cooldown_minutes' => ['type' => 'integer'],
             // A setting's value has the setting's own type, or null.
             'value' => [],
         ];
@@ -268,16 +315,45 @@ final class AssistantTools
         foreach (self::definitions(['surface' => 'game', 'game_actions' => true, 'console' => true]) as $tool => $definition) {
             $properties = [];
             foreach ($definition['args'] as $arg => $description) {
-                $properties[$arg] = ($types[$arg] ?? ['type' => 'string']) + ['description' => $description];
+                $properties[$arg] = ($arg === 'action' && isset(self::ACTIONS[$tool]) ? ['type' => 'string', 'enum' => self::ACTIONS[$tool]] : ($types[$arg] ?? ['type' => 'string']))
+                    + ['description' => $description];
+            }
+            $schema = ['type' => 'object', 'properties' => $properties === [] ? new \stdClass() : $properties];
+            if (isset(self::ACTIONS[$tool])) {
+                $schema['required'] = ['action'];
             }
             $schemas[] = [
                 'name' => $tool,
                 'description' => $definition['description'] . (in_array($tool, ['game_action', 'console'], true) ? ' Only when the player talks from inside Skyrim.' : ''),
-                'inputSchema' => ['type' => 'object', 'properties' => $properties === [] ? new \stdClass() : $properties],
+                'inputSchema' => $schema,
             ];
         }
 
         return $schemas;
+    }
+
+    /**
+     * Says why DwemerDistro Core would refuse this tool manifest (too many tools, a description or schema too long,
+     * instructions too long), or null when it fits Core's limits.
+     *
+     * @param list<array{name: string, description: string, inputSchema: array<string, mixed>}> $tools
+     */
+    public static function manifestProblem(array $tools, string $instructions): ?string
+    {
+        if (count($tools) > self::MAX_CORE_TOOLS) {
+            return 'CHIM 4 has ' . count($tools) . ' assistant tools and DwemerDistro takes at most ' . self::MAX_CORE_TOOLS . '.';
+        }
+        foreach ($tools as $tool) {
+            if (strlen($tool['description']) > self::MAX_CORE_DESCRIPTION) {
+                return "The description of the assistant tool {$tool['name']} is longer than DwemerDistro takes (" . self::MAX_CORE_DESCRIPTION . ' characters).';
+            }
+            if (strlen((string) json_encode($tool['inputSchema'])) > self::MAX_CORE_SCHEMA_BYTES) {
+                return "The arguments of the assistant tool {$tool['name']} are larger than DwemerDistro takes (" . self::MAX_CORE_SCHEMA_BYTES . ' bytes).';
+            }
+        }
+
+        return strlen($instructions) > self::MAX_CORE_INSTRUCTIONS
+            ? 'The assistant instructions are longer than DwemerDistro takes (' . self::MAX_CORE_INSTRUCTIONS . ' characters).' : null;
     }
 
     /**
@@ -290,6 +366,15 @@ final class AssistantTools
      */
     public static function call(string $tool, array $args, array $context): array
     {
+        // An action tool runs the handler of its action, with the same arguments.
+        if (isset(self::ACTIONS[$tool])) {
+            $action = $args['action'] ?? null;
+            if (!in_array($action, self::ACTIONS[$tool], true)) {
+                throw new InvalidArgumentException("{$tool} needs action: one of " . implode(', ', self::ACTIONS[$tool]) . '.');
+            }
+            $tool .= '_' . $action;
+        }
+
         return match ($tool) {
             'distro_status' => self::distro('status', self::optionalProduct($args), 'distro status'),
             'distro_health' => self::distro('health', self::optionalProduct($args), 'distro health'),
@@ -319,6 +404,14 @@ final class AssistantTools
             'npc_script_status' => self::npcScriptStatus($args),
             'npc_script_cancel' => self::npcScriptCancel($args, $context['surface']),
             'npc_script_help' => ['summary' => 'NPC script help', 'text' => NpcScripts::help($args['topic'] ?? null)],
+            'npc_script_save' => self::npcScriptSave($args, $context['surface']),
+            'npc_script_list' => ['summary' => 'Saved NPC scripts', 'text' => self::forModel(['scripts' => NpcScriptLibrary::create()->list()])],
+            'npc_script_show' => ['summary' => 'Saved NPC script', 'text' => self::forModel(array_diff_key(NpcScriptLibrary::create()->show($args['name'] ?? null), ['def_id' => true]))],
+            'npc_script_delete' => self::npcScriptDelete($args, $context['surface']),
+            'npc_trigger_add' => self::npcTriggerAdd($args, $context['surface']),
+            'npc_trigger_list' => ['summary' => 'NPC script triggers', 'text' => self::forModel(['triggers' => NpcScriptTriggers::create()->list()])],
+            'npc_trigger_edit' => self::npcTriggerEdit($args, $context['surface']),
+            'npc_trigger_remove' => self::npcTriggerRemove($args, $context['surface']),
             'papyrus_describe' => self::papyrusDescribe($args),
             default => throw new InvalidArgumentException('Unknown tool.'),
         };
@@ -922,7 +1015,7 @@ final class AssistantTools
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_plan', 'target' => "{$plan['npc']}: " . count($plan['steps']) . ' steps', 'outcome' => 'created']);
 
         return ['summary' => "NPC plan for {$plan['npc']}", 'text' => self::forModel($plan + [
-            'note' => 'The plan starts within seconds while the game runs. Use npc_plan_status to follow it.',
+            'note' => 'The plan starts within seconds while the game runs. Use npc_plan status to follow it.',
         ])];
     }
 
@@ -966,12 +1059,22 @@ final class AssistantTools
                 throw new InvalidArgumentException("{$flag} must be true or false.");
             }
         }
-        $script = NpcScripts::create()->run($args['program'] ?? null, $args['actors'] ?? null, $args['name'] ?? null, $args['replace'] ?? false,
+        $program = $args['program'] ?? null;
+        $name = $args['name'] ?? null;
+        if (isset($args['use'])) {
+            if ($program !== null) {
+                throw new InvalidArgumentException('Give program or use, not both.');
+            }
+            $saved = NpcScriptLibrary::create()->program($args['use'], $args['args'] ?? null);
+            $program = $saved['program'];
+            $name ??= $saved['name'];
+        }
+        $script = NpcScripts::create()->run($program, $args['actors'] ?? null, $name, $args['replace'] ?? false,
             $args['cleanup'] ?? false, "assistant:{$surface}");
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script', 'target' => ($script['name'] ?? $script['script_id']) . ": {$script['nodes']} nodes", 'outcome' => 'created']);
 
         return ['summary' => 'NPC script ' . ($script['name'] ?? $script['script_id']), 'text' => self::forModel($script + [
-            'note' => 'The script starts within seconds while the game runs. Use npc_script_status to follow it.',
+            'note' => 'The script starts within seconds while the game runs. Use npc_script status to follow it.',
         ])];
     }
 
@@ -1000,6 +1103,82 @@ final class AssistantTools
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script', 'target' => $result['script_id'], 'outcome' => 'cancelled']);
 
         return ['summary' => 'Cancelled NPC script', 'text' => self::forModel($result)];
+    }
+
+    /**
+     * Saves a named NPC script with parameters and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcScriptSave(array $args, string $surface): array
+    {
+        if (!is_bool($args['replace'] ?? false)) {
+            throw new InvalidArgumentException('replace must be true or false.');
+        }
+        $saved = NpcScriptLibrary::create()->save($args['name'] ?? null, $args['description'] ?? null, $args['params'] ?? null, $args['program'] ?? null,
+            $args['replace'] ?? false);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script_saved', 'target' => $saved['name'], 'outcome' => $saved['replaced'] ? 'replaced' : 'created']);
+
+        return ['summary' => "Saved NPC script {$saved['name']}", 'text' => self::forModel($saved + ['note' => 'Run it with npc_script run use and args, or start it from npc_trigger add.'])];
+    }
+
+    /**
+     * Deletes a saved NPC script with its triggers and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcScriptDelete(array $args, string $surface): array
+    {
+        $result = NpcScriptLibrary::create()->delete($args['name'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script_saved', 'target' => $result['name'], 'outcome' => 'deleted']);
+
+        return ['summary' => "Deleted NPC script {$result['name']}", 'text' => self::forModel($result)];
+    }
+
+    /**
+     * Adds a script trigger to the active playthrough and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcTriggerAdd(array $args, string $surface): array
+    {
+        $trigger = NpcScriptTriggers::create()->add($args['event'] ?? null, $args['filter'] ?? null, $args['script'] ?? null, $args['args'] ?? null,
+            $args['once'] ?? null, $args['cooldown_minutes'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => "{$trigger['script']} {$trigger['when']}", 'outcome' => 'created']);
+
+        return ['summary' => "Trigger: {$trigger['script']} {$trigger['when']}", 'text' => self::forModel($trigger)];
+    }
+
+    /**
+     * Changes a script trigger in place, as the Automations page's Edit does, and audits it; what is left out stays.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcTriggerEdit(array $args, string $surface): array
+    {
+        $result = NpcScriptTriggers::create()->edit($args['trigger_id'] ?? null, $args['args'] ?? null, $args['once'] ?? null, $args['cooldown_minutes'] ?? null,
+            $args['filter'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => $result['trigger_id'], 'outcome' => 'edited']);
+
+        return ['summary' => 'Changed script trigger', 'text' => self::forModel($result)];
+    }
+
+    /**
+     * Removes a script trigger and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcTriggerRemove(array $args, string $surface): array
+    {
+        $result = NpcScriptTriggers::create()->remove($args['trigger_id'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_trigger', 'target' => $result['trigger_id'], 'outcome' => 'removed']);
+
+        return ['summary' => 'Removed script trigger', 'text' => self::forModel($result)];
     }
 
     /**

@@ -102,6 +102,15 @@ An ordinary NPC reply may carry inline narration parts (server capability `inlin
 
 When the server reports `narrator_retire`, **Retire** appears beside **Select narrator** for the definition chosen in the list, ordinary or bound object, except the shipped default narrator (`6e617272-6174-4f72-8d65-6661756c7401`), which the server refuses to retire. Retire asks in the panel first, never in a browser dialog. Confirming sends an ordinary exclusive mutation, `{"action": "retire", "playthrough_id", "session_id", "parent", "operation_id", "narrator_id"}`, answered like `select` and `edit` with a child manifest that leaves the entry out. Its history stays on the server. Retiring the selected narrator moves the selection to the default narrator, or to none when the default is not in the manifest. Each manifest is a complete snapshot, so one with fewer narrators is accepted as it is. A target that named the retired entry (an addressed object, or the narrator target once nothing is selected) is dropped when the child applies, and again when the chat opens, which also covers an entry retired from the web editor and synced on load. Older saves keep their older manifests, so loading one restores the retired narrator.
 
+## Plugin narrators
+
+A server plugin can ship private narrators in its `content.narrators` file (plugin API 2.1, see
+`docs/plugins/layout.md`). The narrator sync of the next load adds each one to that playthrough's
+offline narrators with the plugin as owner and applies it to the load's checkpoint, exactly as a
+narrator created on the Narrators page with no checkpoint target. The game sees an ordinary narrator:
+nothing changes in the plugin or the save format. Disabling the plugin retires its narrators at the next
+load and enabling it shows them again; a narrator the player retired stays retired.
+
 ## Typed narrator actions
 
 A reply to the player's own line may also offer `narrator_spawn_item`, `narrator_give_gold` and

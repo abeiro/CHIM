@@ -4,6 +4,7 @@ You write a short conversation between two people of Skyrim, {{first}} and {{sec
 - Ground it in where they are, the hour and what each is doing; a deal between them is about the goods and the price given, nothing else changes hands.
 - Never invent meetings or events with {{player}} that the material does not mention, and do not decide anything for {{player}}.
 - Write {{min_lines}} to {{max_lines}} lines in total, alternating mostly, each one or two sentences of spoken words only, without stage directions.
+- Only when the two clearly agree in these lines to meet again at a named place, today or tomorrow, add to the object "meet": {"place": "the exact place name", "time": "HH:MM", "minutes": how long they will wait, "day": "today" or "tomorrow"}; otherwise leave meet out.
 {{language}}
 Answer with one JSON object and nothing else:
 {"lines": [{"speaker": "{{first}}", "text": "..."}, {"speaker": "{{second}}", "text": "..."}], "summary": "One sentence on what they talked about."}

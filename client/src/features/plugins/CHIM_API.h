@@ -1,5 +1,6 @@
-// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 2, level 2.
-// chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API".
+// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 2, level 4.
+// chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API". Fields after callRoute came with
+// level 4; read them only when size covers them.
 #pragma once
 
 #include <cstddef>
@@ -7,6 +8,7 @@
 
 namespace RE {
     class Actor;
+    class TESForm;
 }
 
 namespace ChimApi {
@@ -20,7 +22,9 @@ namespace ChimApi {
     // What one push to a listener carries.
     enum class PushKind : std::uint32_t {
         // game()->sendModEvent() of the listener's plugin. name is the part after CHIM_Plugin_<snake>_; json is
-        // {"str_arg": "<text>", "num_arg": <number>}. The Papyrus mod event is sent as well.
+        // {"str_arg": "<text>", "num_arg": <number>}. The Papyrus mod event is sent as well. From level 3 it is also
+        // one of chim's own happenings the plugin lists in plugin.json "game_events"; name is then the full event name,
+        // such as CHIM_MemoryAdded.
         MOD_EVENT = 1,
         // A plugin action run in game. name is the action's wire name; json is {"request_id", "actor_form_id",
         // "target_form_id" (0 for none), "value", "args_json"}. Answer with completeRequest. While the plugin has a
@@ -42,6 +46,7 @@ namespace ChimApi {
     // bodyJson are its answer. Otherwise routeStatus is 0 and bodyJson is the server's error ({"error": "..."}): 404
     // plugin not enabled or no such route, 409 another load, 400 bad call, 500 server error; httpStatus 0 with bodyJson
     // "null" when no answer came (no connection, or a new load began). bodyJson is valid only during the call.
+    // ask (level 4) answers the same way: routeStatus and bodyJson are the ask's status and answer.
     using RouteCallback = void (*)(int httpStatus, int routeStatus, const char* bodyJson, void* context);
 
     // Function table sent once at kPostPostLoad. The pointer stays valid until the process exits.
@@ -121,5 +126,38 @@ namespace ChimApi {
         // called once.
         bool (*callRoute)(const char* pluginId, const char* method, const char* path, const char* queryJson, const char* bodyJson,
                           RouteCallback callback, void* context);
+
+        // ----- Level 4. Check size before reading any field below. -----
+
+        // Same as CHIM_API.FindNearbyActor. Game thread only; nullptr on any other thread.
+        RE::Actor* (*findNearbyActor)(const char* name, float radius);
+
+        // Same rules as CHIM_API.ClearActorStateForAll.
+        bool (*clearActorStateForAll)(const char* key);
+
+        // Same rules and codes as CHIM_API.RegisterInteractAction, UnregisterInteractAction, IsInteractActionPending and
+        // CompleteInteractAction. handler is a form whose script has Event OnChimInteractAction; the action runs there.
+        // Game thread only; registerInteractAction answers 0 and the others false on any other thread.
+        std::int32_t (*registerInteractAction)(RE::TESForm* handler, const char* actionId, const char* description, std::int32_t targetFlags,
+                                               std::int32_t itemRequirement, float minValue, float maxValue, bool wholeNumber);
+        bool (*unregisterInteractAction)(RE::TESForm* handler, const char* actionId);
+        bool (*isInteractActionPending)(RE::TESForm* handler, const char* requestId, std::int32_t step);
+        bool (*completeInteractAction)(RE::TESForm* handler, const char* requestId, std::int32_t step, const char* status, const char* detail);
+
+        // Same as CHIM_API.GetArgString and GetSettingString, written like pluginSetting.
+        std::size_t (*argString)(const char* argsJson, const char* name, char* buffer, std::size_t bufferSize);
+        std::size_t (*settingString)(const char* argsJson, const char* name, const char* defaultValue, char* buffer, std::size_t bufferSize);
+
+        // Same as CHIM_API.GetSettingInt, GetSettingFloat and GetSettingBool.
+        std::int32_t (*settingInt)(const char* argsJson, const char* name, std::int32_t defaultValue);
+        float (*settingFloat)(const char* argsJson, const char* name, float defaultValue);
+        bool (*settingBool)(const char* argsJson, const char* name, bool defaultValue);
+
+        // Asks one question askName of pluginId's "content.asks" file, with argsJson (a JSON object of at most 2 KiB
+        // filling the prompt's {{name}} values, or nullptr or "" for none). The server asks the model and the answer
+        // reaches callback once, on the game thread: routeStatus 200 and bodyJson {"ask", "kind": "talk", "text"} or
+        // {"ask", "kind": "decide", "choice", "source", "reason", "probability"}; otherwise {"error": "..."}. Counts
+        // against the same 16 waiting calls as callRoute. Any thread. False when refused, with no callback.
+        bool (*ask)(const char* pluginId, const char* askName, const char* argsJson, RouteCallback callback, void* context);
     };
 }

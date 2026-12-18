@@ -9,7 +9,7 @@
  * and the NPC reply are read from the server's own confirmed context events
  * of that reply and its request. The model then gets the whole offered list,
  * so it can tell a line that sets a stage from a similar one that does not,
- * and makes one closed choice through the Quest Engine's Jev connector, with
+ * and makes one closed choice through the Quest Engine's decision connector, with
  * "none" allowed and a 0.6 confidence floor. The pick is refused when another
  * offered line has the same words (the player cannot be told apart), when the
  * hand-kept rules block it (VanillaQuestRules) or when it has no fragment and
@@ -24,7 +24,7 @@
  * through the same scope and floor, so the log shows what live would do.
  *
  * On unless quest.vanilla.enabled is stored off (it is on by default), and
- * only when the Quest Engine connector resolves to a Jev connector; the other Quest Engine switches do not gate it.
+ * only when the Quest Engine connector resolves to a decision connector; the other Quest Engine switches do not gate it.
  * One decision is stored per reply: a retry gets the stored one back and the
  * model is not asked again. The timeline (active playthrough and load session)
  * is checked before anything is read and again, in the same transaction, when
@@ -111,7 +111,7 @@ final class VanillaQuestDecision
             self::confirmedExchange(...),
             VanillaQuestDecisionLog::rules(...),
             static fn (ChoiceQuestion $question, int $connectorId): ChoiceResult
-                => TypedChoice::forJevConnector($connectorId)->choose($question),
+                => TypedChoice::forDecisionConnector($connectorId)->choose($question),
             VanillaQuestDecisionLog::record(...),
             VanillaQuestDecisionLog::runsInLastHour(...),
         );

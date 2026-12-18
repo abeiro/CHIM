@@ -13,6 +13,7 @@ use Chim\Core\Entities\System\ApiBadge;
 use Chim\Core\Entities\System\ApiKeyAdmin;
 use Chim\Core\Entities\System\ApiKeyPolicy;
 use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Lib\SharedKeyStore;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -206,7 +207,7 @@ final class Quickstart
                 $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, $routes['small']);
             }
             if ($router) {
-                $decisions = self::connector($db, $editor, 'https://openrouter.ai/api/alpha/decisions', $driver, 'typesafe/jev-1.13', $badge);
+                $decisions = self::connector($db, $editor, 'https://openrouter.ai/api/alpha/decisions', $driver, DecisionModelDriver::MODEL, $badge);
                 $settings->set(ConfigManager::LLM_DECISIONS, $decisions);
             } else {
                 $settings->set(ConfigManager::LLM_DECISIONS, null, null, false);

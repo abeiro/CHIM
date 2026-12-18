@@ -107,13 +107,13 @@ final class TypedChoiceSettingsTest extends TestCase
     }
 
     /**
-     * The global switch also gates Jev when a caller selects an explicit connector.
+     * The global switch also gates the decision model when a caller selects an explicit connector.
      */
-    public function testExplicitJevConnectorHonorsTheDecisionsSwitch(): void
+    public function testExplicitDecisionConnectorHonorsTheDecisionsSwitch(): void
     {
         (new ConfigManager())->set(ConfigManager::DECISIONS_ENABLED, false);
 
-        $gated = TypedChoice::forJevConnector(404)->choose($this->question());
+        $gated = TypedChoice::forDecisionConnector(404)->choose($this->question());
 
         $this->assertSame(ChoiceResult::REASON_DISABLED, $gated->reason);
     }

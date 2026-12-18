@@ -30,9 +30,10 @@ final class ManifestReader
     private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
     private const MAX_ID_LENGTH = 64;
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
-    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog" and
-    // "releases" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id.
-    private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases'];
+    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
+    // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
+    // "drafts" is also the plugin store folder that holds assistant drafts (API 2.1).
+    private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases', 'drafts'];
     // Game files (.esm, .esp, .esl) and SKSE plugins in "requires", which only the game checks.
     private const MAX_REQUIRED_GAME_FILES = 32;
     private const MAX_REQUIRED_SKSE = 16;
@@ -44,11 +45,15 @@ final class ManifestReader
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
+        'game_events',
     ];
+    // API 2.1: core happenings a plugin asks chim to announce to the game as mod events (CoreEvents::GAME_EVENTS).
+    public const GAME_EVENTS = ['memory', 'diary', 'relationship', 'plan'];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
-    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0.
-    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions'];
+    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
+    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0, "scripts" and "triggers" since 2.1.0, "asks" since 2.1.0.
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators', 'scripts', 'triggers', 'asks'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -81,7 +86,7 @@ final class ManifestReader
     public const DEFAULT_PAGE_ICON = '🧩';
 
     // What one entry of "event_types" may hold, and what one of its payload fields may hold.
-    private const EVENT_TYPE_FIELDS = ['description', 'fields', 'roles', 'visible_to_npcs', 'lifetime_hours'];
+    private const EVENT_TYPE_FIELDS = ['description', 'fields', 'roles', 'visible_to_npcs', 'lifetime_hours', 'text_template'];
     private const EVENT_FIELD_FIELDS = ['type', 'required', 'description', 'options'];
     private const EVENT_NAME_PATTERN = '/^[a-z][a-z0-9_]{0,31}$/';
     private const EVENT_ROLE_PATTERN = '/^[a-z][a-z_]{0,31}$/';
@@ -177,12 +182,16 @@ final class ManifestReader
         $page = $this->page($data['page'] ?? null, $directory, $web, $problems);
         $actions = $this->actions($data['actions'] ?? [], $problems);
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
-        $content = $this->content($data['content'] ?? [], $directory, $id, $problems);
+        $content = $this->content($data['content'] ?? [], $directory, $id, $settings, $problems);
         $image = $this->image($data['image'] ?? null, $directory, $problems);
         // The game calls <load_script>.OnChimGameLoaded() once per game load (game API level 1); chim only checks the name.
         if (array_key_exists('load_script', $data)
             && (!is_string($data['load_script']) || preg_match(self::SCRIPT_PATTERN, $data['load_script']) !== 1)) {
             $problems[] = '"load_script" must be a Papyrus script name: a letter or _, then up to 63 letters, digits or _.';
+        }
+        $gameEvents = $this->stringList($data, 'game_events', $problems);
+        foreach (array_diff($gameEvents, self::GAME_EVENTS) as $unknown) {
+            $problems[] = "\"game_events\" lists \"{$unknown}\"; use " . implode(', ', self::GAME_EVENTS) . '.';
         }
         if (!array_key_exists('entry', $data) && ($hooks !== [] || $actions !== [] || $workerNames !== [])) {
             $problems[] = '"entry" is required for a plugin with "hooks", "actions" or "workers".';
@@ -225,7 +234,8 @@ final class ManifestReader
             $image,
             $suggests,
             $persistentWorkers,
-            $gameApiLevel
+            $gameApiLevel,
+            array_values(array_unique($gameEvents))
         );
     }
 
@@ -257,18 +267,29 @@ final class ManifestReader
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
      * "bios" (API 1.8.1) names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
      * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
-     * checked here by PluginWorldRules::read() against the plugin's $id.
+     * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" (API 2.1) names
+     * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
+     * "narrators" (API 2.1) names {"narrators": [...]}, at most 8 private narrators, each checked here by
+     * PluginNarrators::read().
+     * "scripts" (API 2.1) names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" (API 2.1) names
+     * {"triggers": [...]}, at most 20 triggers that start them; both are checked here by PluginScripts, the triggers
+     * against the plugin's own scripts.
+     * "asks" (API 2.1) names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
+     * PluginAsks::read() against the declared $settings.
      *
+     * @param array<string, array<string, mixed>> $settings
      * @param list<string> $problems
      * @return array<string, string> Kind => path relative to the plugin folder.
      */
-    private function content(mixed $content, string $directory, string $id, array &$problems): array
+    private function content(mixed $content, string $directory, string $id, array $settings, array &$problems): array
     {
         if (!is_array($content) || ($content !== [] && array_is_list($content))) {
             $problems[] = '"content" must map content kinds to files.';
             return [];
         }
         $checked = [];
+        $scripts = [];
+        $triggers = null;
         foreach ($content as $kind => $path) {
             $where = "\"content.{$kind}\"";
             if (!in_array($kind, self::CONTENT_KINDS, true)) {
@@ -301,11 +322,48 @@ final class ManifestReader
                 }
                 continue;
             }
+            if ($kind === 'asks') {
+                $before = count($problems);
+                PluginAsks::read($file, $where, $directory, $settings, $problems);
+                if (count($problems) === $before) {
+                    $checked['asks'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'narrators') {
+                $before = count($problems);
+                PluginNarrators::read($file, $where, $problems);
+                if (count($problems) === $before) {
+                    $checked['narrators'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'scripts') {
+                $before = count($problems);
+                $scripts = PluginScripts::readScripts($file, $where, $problems);
+                if (count($problems) === $before) {
+                    $checked['scripts'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'triggers') {
+                // Checked after the loop, against this plugin's scripts.
+                $triggers = [$file, $where, $path];
+                continue;
+            }
             if ($kind === 'world_rules') {
                 $before = count($problems);
                 PluginWorldRules::read($file, $where, $id, $problems);
                 if (count($problems) === $before) {
                     $checked['world_rules'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'prompt_fragments') {
+                $before = count($problems);
+                PluginPromptFragments::read($directory, $path, $where, $id, $problems);
+                if (count($problems) === $before) {
+                    $checked['prompt_fragments'] = $path;
                 }
                 continue;
             }
@@ -316,6 +374,13 @@ final class ManifestReader
                 continue;
             }
             $checked[(string) $kind] = $path;
+        }
+        if ($triggers !== null) {
+            $before = count($problems);
+            PluginScripts::readTriggers($triggers[0], $triggers[1], $scripts, $problems);
+            if (count($problems) === $before) {
+                $checked['triggers'] = $triggers[2];
+            }
         }
 
         return $checked;
@@ -829,7 +894,7 @@ final class ManifestReader
      *
      * @param array<string, array<string, mixed>> $settings The checked settings; the derived switches are added here.
      * @param list<string> $problems
-     * @return array<string, array{description: string, fields: array<string, array<string, mixed>>, roles: list<string>, visible_to_npcs: bool, lifetime_hours: int|float|null}>
+     * @return array<string, array{description: string, fields: array<string, array<string, mixed>>, roles: list<string>, visible_to_npcs: bool, lifetime_hours: int|float|null, text_template: string|null}>
      */
     private function eventTypes(mixed $eventTypes, array &$settings, array &$problems): array
     {
@@ -887,6 +952,11 @@ final class ManifestReader
                 $problems[] = "{$where} has a setting \"{$switch}\", its switch for prompts, that is not a boolean.";
             }
             $fields = $this->eventFields($declaration['fields'] ?? [], $where, $problems);
+            // API 2.1: the Markdown line the server writes when the game sends no "text".
+            $template = $declaration['text_template'] ?? null;
+            if ($template !== null && is_array($roles)) {
+                EventTypeDefinition::checkTextTemplate($template, array_keys($fields), $roles, $where, $problems);
+            }
             if (count($problems) === $before) {
                 $result[$name] = [
                     'description' => $description,
@@ -894,6 +964,7 @@ final class ManifestReader
                     'roles' => $roles,
                     'visible_to_npcs' => $declaration['visible_to_npcs'] ?? true,
                     'lifetime_hours' => $lifetime,
+                    'text_template' => $template,
                 ];
             }
         }

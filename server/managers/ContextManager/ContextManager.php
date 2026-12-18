@@ -671,7 +671,7 @@ final class ContextManager
         $memories = [];
         $knowledge = [];
         if ($npcId !== null) {
-            // A lore shortlist may need Jev. Use its network wait to read memories once.
+            // A lore shortlist may need the decision model. Use its network wait to read memories once.
             // Surface a recall error here instead of letting the decision driver treat it as a failed choice.
             $memories = null;
             $memoryError = null;
@@ -1286,7 +1286,18 @@ final class ContextManager
     {
         $payload = $input->payload;
         if ($input->eventType === null) {
-            // A plugin event always brings its own text; the server has no words for a type it does not know.
+            // A plugin event brings its own text, or its type's text_template (API 2.1) writes it from the payload.
+            if (!array_key_exists(EventTypeDefinition::TEXT_FIELD, $payload) && $input->pluginType?->textTemplate !== null) {
+                $names = [EventTypeDefinition::TEMPLATE_PLAYER => PlayerName::forDisplay()];
+                foreach ($input->pluginType->roles as $role) {
+                    $names[$role] = self::roleName($characters, $role);
+                }
+                $text = $input->pluginType->textFromTemplate($payload, $names);
+                if ($text !== null) {
+                    $payload[EventTypeDefinition::TEXT_FIELD] = $text;
+                }
+            }
+
             return $payload;
         }
         $actorName = self::roleName($characters, 'actor');

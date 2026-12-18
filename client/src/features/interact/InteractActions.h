@@ -154,6 +154,9 @@ namespace chim {
         void setCompletionHandler(CompletionHandler argHandler);
 
     private:
+        // The C++ interface table calls the same natives (ChimApiV2, game API level 4).
+        friend class ChimCppApi;
+
         struct Entry {
             Descriptor descriptor;
             std::uint64_t generation = 0;

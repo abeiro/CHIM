@@ -160,7 +160,7 @@
         turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On NanoGPT, choosing providers bills pay-as-you-go, outside a subscription.'};
     const flagLabels = {reasoning_model:'Reasoning Model Fix',enforce_json:'Enforce JSON',json_schema:'JSON Schema',prefill_json:'Prefill JSON',turbo:'Turbo'};
     const advancedNames = ['presence_penalty','frequency_penalty','repetition_penalty','top_p','top_k','min_p','top_a'];
-    // Same rule as LLMWrapper::isDecisionOnly(): the Jev models and the legacy OpenRouter decisions endpoint.
+    // Same rule as LLMWrapper::isDecisionOnly(): the decision models and the legacy OpenRouter decisions endpoint.
     const decisionOnly = (model,endpoint) => {
         if (['typesafe/jev-router','typesafe/jev-1.13'].includes(String(model || '').trim().toLowerCase())) return true;
         try { const parts = new URL(String(endpoint || '').trim()); return parts.hostname.toLowerCase() === 'openrouter.ai' && parts.pathname === '/api/alpha/decisions'; }

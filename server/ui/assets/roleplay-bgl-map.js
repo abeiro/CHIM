@@ -15,7 +15,11 @@
    window.ChimBglMap.create(host, {map, maps, onMap, places, terrain, tileUrl, apiRoot, onSelect}) returns {setNpcs, select, focusNpc, openPlace, setFilter,
    destroy}. places are bgl/map rows; npcs are {id, name, state, x, y, locationId, doing, route} with x and y null when
    the NPC is not on this map, and route the [[x, y], ...] line of a travel's navmesh route (or null): the part still
-   ahead of the NPC is drawn as a dashed line behind its pin. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place', ...} or null. */
+   ahead of the NPC is drawn as a dashed line behind its pin. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place'|'trip', ...} or null.
+   setTrips(list) (optional; Home never calls it) draws scheduled trips in purple: {id, name, label, phase: 'upcoming'|'travel'|'activity',
+   toId (the destination's location id), from {x, y}|null, to {x, y}, at {x, y, pin?}|null (the NPC's pin, when it has one here; pin: true draws a small purple dot there, for a seen position of an NPC off the roster), route [[x, y], ...]|null}. A trip under way is a
+   dashed line along its cached route (else straight from its last stop), a coming one a faint dotted line, and the destination a ring
+   (filled while the NPC is there). focusTrip(id) centres its destination. */
 (() => {
     'use strict';
     // Tamriel's frame when the catalog has nothing placed yet (the in-game map's MAP constant).
@@ -33,6 +37,10 @@
     const TOWN_UNITS = 11000;
     const PIN = 7;
     const STATE_COLOURS = {travel: '#f27c11', stay: '#50aaff', own: '#c9ccd1'};
+    // Scheduled trips (setTrips), apart from Background Life's own travel.
+    const TRIP_COLOUR = '#b48cff';
+    // A destination ring's radius: outside a city icon (11 plus its 13.5 outer ring), so the icon stays visible inside it.
+    const TRIP_RING = 17;
     const HOLD_TINTS = ['#5b7397', '#5f8270', '#7f8a99', '#93a6bd', '#93714f', '#a6924f', '#875f78', '#4f8455', '#a86d3a', '#6f6a9a', '#7a8f4a', '#9a5f5f'];
     // Terrain tiles from the player's own game (bgl/map terrain, served by bgl/map-tile): level L covers L x L cells of
     // 4096 units in 256 pixels, named after its south-west cell. A level is used while its pixels are at most 1.5 times
@@ -209,7 +217,8 @@
         zoom.innerHTML = '<button type="button" data-zoom="in" title="Zoom in" aria-label="Zoom in">+</button><button type="button" data-zoom="out" title="Zoom out" aria-label="Zoom out">−</button><button type="button" data-zoom="fit" title="Whole map" aria-label="Show the whole map">⤢</button>';
         const legend = document.createElement('div');
         legend.className = 'bgl-map-legend';
-        legend.innerHTML = '<span><span class="bgl-dot bgl-travel"></span>Travelling</span><span><span class="bgl-dot bgl-stay"></span>Kept by Background Life</span><span><span class="bgl-dot bgl-own"></span>Own routine</span>';
+        const LEGEND = '<span><span class="bgl-dot bgl-travel"></span>Travelling</span><span><span class="bgl-dot bgl-stay"></span>Kept by Background Life</span><span><span class="bgl-dot bgl-own"></span>Own routine</span>';
+        legend.innerHTML = LEGEND;
         const hint = document.createElement('p');
         hint.className = 'bgl-map-hint';
         const tip = document.createElement('div');
@@ -224,7 +233,9 @@
         let townId = null;
         // The hold the player opened, named in the breadcrumb while the camera stays over it.
         let openedHold = null, openedTown = null;
-        let npcs = [], filter = 'all', selected = null, frame = 0;
+        let npcs = [], trips = [], filter = 'all', selected = null, frame = 0;
+        // The places a trip ring is drawn round; their names move out past the ring.
+        let ringed = new Set();
         const hits = [];
         const activeView = () => view;
         const zoomLevel = () => view.s / fitScale;
@@ -369,6 +380,58 @@
                 ctx.stroke();
             }
             ctx.restore();
+        };
+        // Draws each scheduled trip's way still ahead on this map: dashed while under way, dotted before it starts.
+        // Drawn under the places; the destination rings (drawTripRings) go over them.
+        const drawTripLines = () => {
+            ctx.save();
+            ctx.strokeStyle = TRIP_COLOUR; ctx.fillStyle = TRIP_COLOUR;
+            for (const t of trips) {
+                if (!t.to || !Number.isFinite(t.to.x) || !Number.isFinite(t.to.y)) continue;
+                const chosen = Boolean(selected && selected.kind === 'trip' && selected.id === t.id);
+                let path = Array.isArray(t.route) && t.route.length >= 2 ? t.route : t.from ? [[t.from.x, t.from.y], [t.to.x, t.to.y]] : null;
+                if (path && t.phase !== 'activity') {
+                    // Under way with a pin here: only the part after the route point nearest the NPC, from the NPC.
+                    if (t.phase === 'travel' && t.at) {
+                        let nearest = 0;
+                        path.forEach(([x, y], i) => { if (Math.hypot(x - t.at.x, y - t.at.y) < Math.hypot(path[nearest][0] - t.at.x, path[nearest][1] - t.at.y)) nearest = i; });
+                        path = [[t.at.x, t.at.y], ...path.slice(nearest + 1)];
+                    }
+                    ctx.globalAlpha = t.phase === 'upcoming' ? 0.5 : 0.9;
+                    ctx.lineWidth = chosen ? 3.5 : 2;
+                    ctx.setLineDash(t.phase === 'upcoming' ? [2, 5] : [6, 4]);
+                    ctx.beginPath();
+                    path.forEach(([x, y], i) => { const [sx, sy] = toScreen(x, y); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
+        };
+        // Draws a ring round each trip's destination, over the place icon there (filled while the NPC is there), and
+        // returns the rings as click targets. A ring takes a click only on its band, so the place inside still opens.
+        const drawTripRings = () => {
+            const targets = [];
+            ctx.save();
+            ctx.strokeStyle = TRIP_COLOUR; ctx.fillStyle = TRIP_COLOUR;
+            for (const t of trips) {
+                // A seen position of an NPC with no roster pin here: a small dot that also selects the trip.
+                if (t.at && t.at.pin && Number.isFinite(t.at.x) && Number.isFinite(t.at.y)) {
+                    const [px, py] = toScreen(t.at.x, t.at.y);
+                    ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill();
+                    ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.strokeStyle = TRIP_COLOUR;
+                    targets.push({kind: 'trip', trip: t, x: px, y: py, r: 7});
+                }
+                if (!t.to || !Number.isFinite(t.to.x) || !Number.isFinite(t.to.y)) continue;
+                const chosen = Boolean(selected && selected.kind === 'trip' && selected.id === t.id);
+                const [sx, sy] = toScreen(t.to.x, t.to.y), r = TRIP_RING;
+                ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2);
+                if (t.phase === 'activity') { ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1; }
+                ctx.lineWidth = chosen ? 3.5 : 2.5; ctx.stroke();
+                if (chosen) { ctx.beginPath(); ctx.arc(sx, sy, r + 5, 0, Math.PI * 2); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); ctx.strokeStyle = TRIP_COLOUR; }
+                targets.push({kind: 'trip', trip: t, x: sx, y: sy, r: r + 5, inner: r - 3});
+            }
+            ctx.restore();
+            return targets;
         };
         // Draws NPC pins; with names (first pass: the names claim their space, the pins become clickable) or without
         // (second pass, after the places: the pins are painted again on top of any place icon).
@@ -670,6 +733,7 @@
             }
             const z = zoomLevel(), town = townId !== null ? byId.get(townId) : null;
             if (town) drawTown(town);
+            drawTripLines();
             drawRoutes(visibleNpcs().filter(n => Number.isFinite(n.x) && Number.isFinite(n.y)));
             // NPC pins and their names come before the places, so a place name gives way to an NPC's.
             const pinHits = hits.length;
@@ -696,7 +760,8 @@
                 drawIcon(ctx, sx, sy, size, p.kind, selected && selected.kind === 'place' && selected.id === p.id, p.map_icon);
                 taken.push(iconBox);
                 if (city || (townLike && z >= ZOOM.townNames) || z >= marks.placeNames) {
-                    placeLabel(p.name, sx + size + 5, sy, {font: font(city ? 13 : 11, city ? 600 : 500), colour: city || townLike ? '#f1c86d' : '#e2d8bf'});
+                    // A trip's destination ring is wider than the icon, so the name starts past the ring.
+                    placeLabel(p.name, sx + (ringed.has(p.id) ? TRIP_RING + 6 : size + 5), sy, {font: font(city ? 13 : 11, city ? 600 : 500), colour: city || townLike ? '#f1c86d' : '#e2d8bf'});
                 }
                 hits.push({kind: 'place', place: p, x: sx, y: sy, r: size + 3});
             }
@@ -707,9 +772,10 @@
                     placeLabel(holdName(h).toUpperCase(), sx, sy, {font: font(z < 1.6 ? 11 : 13, 600), align: 'center', colour: 'rgba(221, 181, 116, 0.8)'});
                 }
             }
+            const tripHits = drawTripRings();
             // The pins on top of any place icon, and clicks reach them first (hits are tested from the end).
             drawPins(pinItems, false);
-            hits.push(...pins);
+            hits.push(...tripHits, ...pins);
             const units =[500, 1000, 5000, 10000, 50000].find(u => u * view.s > 60) || 50000, px = units * view.s;
             ctx.fillStyle = 'rgba(232, 228, 218, 0.8)'; ctx.fillRect(width - 20 - px, height - 40, px, 2);
             label(units >= 1000 ? `${units / 1000}k units` : `${units} units`, width - 20 - px / 2, height - 50, {font: font(10), align: 'center', colour: '#aaa69e'});
@@ -735,7 +801,7 @@
                 hits.push({kind: 'building', place: b, x: sx, y: sy, r: 12});
             }
             drawn.sort((a, b) => b.isSelected - a.isSelected);
-            for (const {b, sx, sy, isSelected} of drawn) placeLabel(b.name, sx, sy + 20, {font: font(11, isSelected ? 700 : 500), align: 'center', colour: isSelected ? '#fff' : '#e8e4da'});
+            for (const {b, sx, sy, isSelected} of drawn) placeLabel(b.name, sx, sy + (ringed.has(b.id) ? TRIP_RING + 12 : 20), {font: font(11, isSelected ? 700 : 500), align: 'center', colour: isSelected ? '#fff' : '#e8e4da'});
         };
         const draw = () => {
             cancelAnimationFrame(frame);
@@ -831,6 +897,15 @@
             if (!Number.isFinite(npc.x) || !Number.isFinite(npc.y)) { draw(); return; }
             animateTo({x: npc.x, y: npc.y, s: clampScale(Math.max(view.s, fitScale * 8))});
         };
+        // Selects a scheduled trip and centres its destination.
+        const focusTrip = (id, quiet) => {
+            const trip = trips.find(t => t.id === id);
+            if (!trip) return;
+            selected = {kind: 'trip', id};
+            if (!quiet) onSelect({kind: 'trip', id});
+            if (!trip.to || !Number.isFinite(trip.to.x) || !Number.isFinite(trip.to.y)) { draw(); return; }
+            animateTo({x: trip.to.x, y: trip.to.y, s: clampScale(Math.max(view.s, fitScale * 4))});
+        };
         const stepOut = () => {
             const back = crumbs.querySelectorAll('button:not([aria-current])');
             if (back.length) back[back.length - 1].click();
@@ -850,12 +925,20 @@
             draw();
         };
         const local = event => { const rect = canvas.getBoundingClientRect(); return [event.clientX - rect.left, event.clientY - rect.top]; };
-        const hitAt = (x, y) => { for (let i = hits.length - 1; i >= 0; i--) if (Math.hypot(hits[i].x - x, hits[i].y - y) <= hits[i].r) return hits[i]; return null; };
+        // The topmost target under the point; a target with an inner radius (a trip ring) is hit only on its band.
+        const hitAt = (x, y) => {
+            for (let i = hits.length - 1; i >= 0; i--) {
+                const d = Math.hypot(hits[i].x - x, hits[i].y - y);
+                if (d <= hits[i].r && d >= (hits[i].inner || 0)) return hits[i];
+            }
+            return null;
+        };
         const hover = (x, y) => {
             const hit = hitAt(x, y);
             canvas.style.cursor = hit ? 'pointer' : '';
             let text = '';
             if (hit && hit.kind === 'npcs') text = hit.npcs.map(n => `${n.name}: ${n.doing}`).join(' · ');
+            else if (hit && hit.kind === 'trip') text = `${hit.trip.name}: ${hit.trip.label}`;
             else if (hit) text = hit.place.name;
             else if (zoomLevel() < ZOOM.holdView) { const h = land.holdAt(...toWorld(x, y)); if (h && shown(h)) text = holdName(h); }
             tip.hidden = text === '';
@@ -868,6 +951,7 @@
                 else { selected = {kind: 'group', ids: hit.npcs.map(n => n.id)}; onSelect(selected); draw(); }
                 return;
             }
+            if (hit && hit.kind === 'trip') { selected = {kind: 'trip', id: hit.trip.id}; onSelect(selected); draw(); return; }
             if (hit) { openPlace(hit.place.id); return; }
             if (zoomLevel() < ZOOM.holdView) { const h = land.holdAt(...toWorld(x, y)); if (h && shown(h)) openPlace(h.id); }
         };
@@ -937,6 +1021,13 @@
 
         return {
             setNpcs(list) { npcs = Array.isArray(list) ? list : []; draw(); },
+            setTrips(list) {
+                trips = Array.isArray(list) ? list : [];
+                ringed = new Set(trips.filter(t => t.to).map(t => t.toId));
+                legend.innerHTML = LEGEND + (trips.length ? '<span><span class="bgl-dot bgl-trip"></span>Scheduled trip</span>' : '');
+                draw();
+            },
+            focusTrip,
             setFilter(state) { filter = state; draw(); },
             select(next) { selected = next; draw(); },
             focusNpc,

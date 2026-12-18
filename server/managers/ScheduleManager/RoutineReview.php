@@ -37,7 +37,7 @@ final class RoutineReview {
     public static function prepare(string $play, int $npc, int $time, ConfigManager $config): ?array {
         try {
             $run = ['character_id' => $npc, 'gamets' => $time, 'playthrough_id' => $play];
-            $view = ScheduleManager::offer($play, $npc, $config, SkyrimRoutines::read($play, $npc), $time);
+            $view = ScheduleManager::offer($play, $npc, $config, SkyrimRoutines::read($play, $npc), $time, 'background');
             $view['review'] = self::eligible($run, $config);
             return $view;
         } catch (Throwable $exception) {
@@ -58,7 +58,7 @@ final class RoutineReview {
             if (!$proposal || $connector === null) {
                 return null;
             }
-            $answer = TypedChoice::forJevConnector($connector, record: false)->choose(new ChoiceQuestion(
+            $answer = TypedChoice::forDecisionConnector($connector, record: false)->choose(new ChoiceQuestion(
                 purpose: 'schedule.review',
                 instruction: 'Accept only if the thought clearly supports the requested time and frequency. Keep for a conflicting duty, lost promise or uncertainty.',
                 context: ['thought' => mb_substr($result['thought'], 0, 750), 'change' => $change['action'] . ' ' . $change['item'],

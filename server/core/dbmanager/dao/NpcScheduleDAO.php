@@ -23,6 +23,7 @@ use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;
+use RuntimeException;
 
 final class NpcScheduleDAO
 {
@@ -32,11 +33,20 @@ final class NpcScheduleDAO
     public const NAME_MAX_LENGTH = 80;
     // Schedules one NPC may have in one playthrough, disabled ones included.
     public const MAX_PER_CHARACTER = 12;
+    // A one-time Stay that waits for the player; the only meeting a writer may set.
+    public const MEETING_PLAYER = 'player';
+    // One half of a meetup between two NPCs; only writeLinked() creates it, with the partner and a shared link.
+    public const MEETING_NPC = 'npc';
+    // What became of a meeting, decided once per revision by ScheduleOutcome.
+    public const MEETING_OUTCOMES = ['met', 'no_show', 'npc_missed'];
 
     // Every write sends all of these, and nothing else.
     private const FIELDS = ['name', 'kind', 'destination_location_id', 'arrive_minute', 'travel_minutes', 'duration_minutes', 'enabled'];
     private const COLUMNS = 'schedule_id, playthrough_id, character_id, revision, name, kind, destination_location_id, '
-        . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence';
+        . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence, '
+        . 'meeting, meeting_outcome, meeting_outcome_at, meet_partner_id, meet_link';
+    // A change to any of these makes a meeting a new appointment, so its earlier outcome no longer applies.
+    public const MEETING_TERMS = ['kind', 'destination_location_id', 'arrive_minute', 'travel_minutes', 'duration_minutes', 'recurrence', 'meeting'];
 
     // Only the canonical lowercase form; PostgreSQL would also accept braces, upper case or no dashes.
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -116,7 +126,25 @@ final class NpcScheduleDAO
      *   as destination_changed when it is not the key the location has now;
      * - an enabled schedule must not overlap the travel or activity window of
      *   any other enabled schedule of the same NPC, midnight rollover
-     *   included (overlap, with conflict_schedule_id).
+     *   included (overlap, with conflict_schedule_id);
+     * - a meeting must be a Stay with a once: rule (meeting_rules). A write
+     *   without the meeting key keeps the row's meeting, as an omitted
+     *   recurrence keeps the row's rule. Only writeLinked() starts a meetup
+     *   with another NPC (meeting 'npc'; meeting_rules here otherwise); its
+     *   partner and link are only ever cleared here (below);
+     * - a meetup row may only be switched off, with every other field
+     *   unchanged, reclaimed (below) or left as it is (linked otherwise). Switching it off
+     *   switches its partner's row off too, in the same transaction, with
+     *   both NPCs locked lowest ID first; the partner is read before the
+     *   locks and checked again under them (stale_revision when it differs).
+     *   The partner takes this write's origin too, so both halves stay in one
+     *   origin class for a load. A decided or switched-off meetup row may
+     *   also be rewritten without meeting 'npc' while its partner's row has
+     *   nothing left to decide (not enabled and undecided): it becomes an
+     *   ordinary schedule, its partner and link cleared, freeing the slot.
+     * A written change keeps a meeting's outcome only when its kind, times,
+     * destination, rule and meeting stay the same (switching it off or
+     * renaming it); otherwise the outcome is cleared with the new revision.
      * A change that is written also cancels, as superseded, the open
      * occurrence reserved from an older revision of the schedule.
      *
@@ -133,8 +161,138 @@ final class NpcScheduleDAO
         mixed $rebindKey = null,
         string $origin = 'author'
     ): array {
+        return $this->writeOne($playthroughId, $characterId, $scheduleId, $fields, $expectedRevision, $rebindKey, $origin, null);
+    }
+
+    /**
+     * Writes a new meetup between two NPCs: one row for each, with meeting 'npc', the other NPC as partner and one shared link, all or nothing.
+     *
+     * Both NPCs are locked first, lowest ID first. Each row then goes through
+     * every check of write() (NPC, count, destination, once-expiry, overlap);
+     * the first refusal writes nothing for either NPC and is returned with the
+     * character_id it belongs to. Both rows must be a Stay at the same place,
+     * arrival, duration and once: rule, without a meeting of their own; each
+     * keeps its own travel time and name.
+     *
+     * @param array<string, mixed> $firstFields
+     * @param array<string, mixed> $secondFields
+     * @return array{outcome: string, reason?: string, character_id?: int, changed?: bool, link?: string, schedules?: array<int, array<string, mixed>>}
+     * @throws InvalidArgumentException When an owner or a field is invalid, or the two rows are not one meetup.
+     */
+    public function writeLinked(mixed $playthroughId, mixed $first, mixed $firstFields, mixed $second, mixed $secondFields, string $origin): array
+    {
+        $this->checkOwner($playthroughId, $first);
+        $this->checkOwner($playthroughId, $second);
+        $a = $this->checkFields($firstFields);
+        $b = $this->checkFields($secondFields);
+        if ($first === $second) {
+            throw new InvalidArgumentException('A meetup needs two different NPCs.');
+        }
+        foreach ([$a, $b] as $values) {
+            if (($values['meeting'] ?? null) !== null || $values['kind'] !== 'stay' || !str_starts_with($values['recurrence'] ?? '', 'once:')) {
+                throw new InvalidArgumentException('A meetup is a Stay with a once: rule and no meeting of its own.');
+            }
+            // A meetup row can never be switched back on, so one created off could never be used.
+            if (!$values['enabled']) {
+                throw new InvalidArgumentException('A new meetup must be enabled.');
+            }
+        }
+        foreach (['destination_location_id', 'arrive_minute', 'duration_minutes', 'recurrence'] as $key) {
+            if ($a[$key] !== $b[$key]) {
+                throw new InvalidArgumentException('Both halves of a meetup need the same place, arrival, duration and date.');
+            }
+        }
+        $bytes = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+        $link = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+        $refusal = null;
+        try {
+            return $this->connection->transactional(function () use ($playthroughId, $first, $firstFields, $second, $secondFields, $origin, $link, &$refusal): array {
+                $this->lockPair($first, $second);
+                $stored = [];
+                foreach ([[$first, $firstFields, $second], [$second, $secondFields, $first]] as [$self, $fields, $partner]) {
+                    $result = $this->writeOne($playthroughId, $self, null, $fields, null, null, $origin, ['partner' => $partner, 'link' => $link]);
+                    if ($result['outcome'] !== self::ACCEPTED) {
+                        // Throwing rolls back the first half too; the refusal itself is returned below.
+                        $refusal = $result + ['character_id' => $self];
+                        throw new RuntimeException('meetup_refused');
+                    }
+                    $stored[$self] = $result['schedule'];
+                }
+
+                return ['outcome' => self::ACCEPTED, 'changed' => true, 'link' => $link, 'schedules' => $stored];
+            });
+        } catch (RuntimeException $exception) {
+            if ($refusal === null) {
+                throw $exception;
+            }
+
+            return $refusal;
+        }
+    }
+
+    /**
+     * Takes the schedule locks a change of this schedule needs until the caller's transaction ends: the character's,
+     * and for a meetup row its partner's too, lowest ID first.
+     *
+     * Every path that locks both NPCs of a meetup takes them in ascending
+     * order, so two changes of one meetup never wait on each other in a
+     * cycle. It must run inside a transaction.
+     */
+    public function lockForChange(string $playthroughId, int $characterId, ?int $scheduleId): void
+    {
+        $this->lockPair($characterId, $scheduleId === null ? null : $this->partnerOf($playthroughId, $characterId, $scheduleId));
+    }
+
+    /**
+     * Returns the NPCs of a playthrough whose enabled, undecided meetup with another NPC sets off within $leadGamets or is under way.
+     *
+     * Background Life drive reads it to let such an NPC go, so the game can
+     * hand it to the schedule in time. One query per call, no lock.
+     *
+     * @return array<int, true> By character ID.
+     */
+    public function meetupsNear(string $playthroughId, int $now, int $leadGamets): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT ' . self::COLUMNS . ' FROM core_npc_schedule WHERE playthrough_id = :playthrough AND enabled '
+            . 'AND meeting = :meeting AND meeting_outcome IS NULL',
+            ['playthrough' => $playthroughId, 'meeting' => self::MEETING_NPC]
+        );
+        $near = [];
+        foreach ($rows as $row) {
+            $schedule = $this->view($row);
+            $window = ScheduleClock::occurrenceAt($schedule, max(0, $now), WorldManager::startOffset());
+            if ($window !== null && $window['travel_starts_at'] - $leadGamets <= $now) {
+                $near[$schedule['character_id']] = true;
+            }
+        }
+
+        return $near;
+    }
+
+    /**
+     * write() itself. $link, given only by writeLinked() for a new row, makes the row one half of a meetup.
+     *
+     * @param array{partner: int, link: string}|null $link
+     * @return array<string, mixed>
+     */
+    private function writeOne(
+        mixed $playthroughId,
+        mixed $characterId,
+        mixed $scheduleId,
+        mixed $fields,
+        mixed $expectedRevision,
+        mixed $rebindKey,
+        string $origin,
+        ?array $link
+    ): array {
         $this->checkOwner($playthroughId, $characterId);
         $values = $this->checkFields($fields);
+        if ($link !== null && $scheduleId !== null) {
+            throw new InvalidArgumentException('Only a new schedule becomes half of a meetup.');
+        }
         if ($scheduleId !== null) {
             $this->checkScheduleId($scheduleId);
             if (!is_int($expectedRevision) || $expectedRevision < 1) {
@@ -145,8 +303,11 @@ final class NpcScheduleDAO
             throw new InvalidArgumentException('A destination rebind key must be a non-empty string, given only for a change.');
         }
 
-        return $this->connection->transactional(function () use ($playthroughId, $characterId, $scheduleId, $values, $expectedRevision, $rebindKey, $origin): array {
-            $this->lockCharacter($characterId);
+        // A meetup row's partner is read before the locks, so both NPCs are locked lowest ID first; it is checked again below.
+        $partner = $scheduleId === null ? ($link['partner'] ?? null) : $this->partnerOf($playthroughId, $characterId, $scheduleId);
+
+        return $this->connection->transactional(function () use ($playthroughId, $characterId, $scheduleId, $values, $expectedRevision, $rebindKey, $origin, $link, $partner): array {
+            $this->lockPair($characterId, $partner);
             $owner = ['playthrough' => $playthroughId, 'character' => $characterId];
 
             $current = null;
@@ -173,6 +334,10 @@ final class NpcScheduleDAO
                     return $this->refused('not_found');
                 }
                 $current = $this->view($row);
+                // The partner is set only when a meetup row is created, so a difference means the row was replaced meanwhile.
+                if ($current['meet_partner_id'] !== $partner) {
+                    return $this->refused('stale_revision') + ['schedule' => $current];
+                }
                 if ($current['revision'] !== $expectedRevision) {
                     return $this->refused('stale_revision') + ['schedule' => $current];
                 }
@@ -180,6 +345,42 @@ final class NpcScheduleDAO
 
             // Older editors omit recurrence, including when toggling an existing plan.
             $values['recurrence'] ??= $current['recurrence'] ?? 'daily';
+            // A writer that does not know meetings (an older editor, a toggle) keeps the row's meeting as it is.
+            if (!array_key_exists('meeting', $values)) {
+                $values['meeting'] = $current['meeting'] ?? null;
+            }
+            if ($link !== null) {
+                $values['meeting'] = self::MEETING_NPC;
+            } elseif ($values['meeting'] === self::MEETING_NPC && ($current['meeting'] ?? null) !== self::MEETING_NPC) {
+                // Only writeLinked() starts a meetup, with its partner and link.
+                return $this->refused('meeting_rules') + ($current === null ? [] : ['schedule' => $current]);
+            }
+            if ($values['meeting'] !== null && ($values['kind'] !== 'stay' || !str_starts_with($values['recurrence'], 'once:'))) {
+                return $this->refused('meeting_rules') + ($current === null ? [] : ['schedule' => $current]);
+            }
+            // A meetup row is only switched off (its partner then too), reused once over, or left as it is: no one-sided change of an agreement.
+            $switchOffLinked = false;
+            $unlink = false;
+            if (($current['meet_link'] ?? null) !== null && !$this->sameValues($current, $values)) {
+                $switchOffLinked = $current['enabled'] && !$values['enabled'] && $this->sameValues($current, ['enabled' => true] + $values);
+                // A decided or switched-off meetup frees its slot by becoming an ordinary schedule, once the partner's half
+                // has nothing left to decide (it would otherwise find no partner and count a no-show).
+                $unlink = !$switchOffLinked && $values['meeting'] !== self::MEETING_NPC
+                    && ($current['meeting_outcome'] !== null || !$current['enabled'])
+                    && $this->connection->fetchOne(
+                        'SELECT 1 FROM core_npc_schedule WHERE playthrough_id = :playthrough AND character_id = :character '
+                        . 'AND meet_link = :link AND enabled AND meeting_outcome IS NULL',
+                        ['playthrough' => $playthroughId, 'character' => $current['meet_partner_id'], 'link' => $current['meet_link']],
+                        ['character' => ParameterType::INTEGER]
+                    ) === false;
+                if (!$switchOffLinked && !$unlink) {
+                    return $this->refused('linked') + ['schedule' => $current];
+                }
+            }
+            // A rebind changes destination_key, which the check above cannot see: it would move one half of an agreement alone.
+            if (($current['meet_link'] ?? null) !== null && !$unlink && $rebindKey !== null && $rebindKey !== $current['destination_key']) {
+                return $this->refused('linked') + ['schedule' => $current];
+            }
             $destination = $this->destination($playthroughId, $values['destination_location_id']);
             if ($rebindKey !== null && ($destination === null || $destination['key'] !== $rebindKey)) {
                 return $this->refused('destination_changed') + ['schedule' => $current]
@@ -232,20 +433,91 @@ final class NpcScheduleDAO
 
             // A manual edit takes ownership, so AI cannot revert it later.
             $values['origin'] = $origin;
-            $stored = $this->store($owner, $scheduleId, $current, $values);
+            $stored = $this->store($owner, $scheduleId, $current, $values, $link, $unlink);
             if ($current !== null) {
                 // An occurrence reserved from the older revision ends here, under the same lock, instead of running beside the new one.
-                $this->connection->executeStatement(
-                    "UPDATE core_npc_schedule_occurrence SET state = 'cancelled', cancel_reason = 'superseded' "
-                    . 'WHERE schedule_id = :id AND playthrough_id = :playthrough AND character_id = :character '
-                    . "AND revision <> :revision AND state IN ('reserved', 'deferred', 'dispatched')",
-                    $owner + ['id' => $scheduleId, 'revision' => $stored['revision']],
-                    ['id' => ParameterType::INTEGER, 'character' => ParameterType::INTEGER, 'revision' => ParameterType::INTEGER]
-                );
+                $this->cancelSuperseded($owner, $scheduleId, $stored['revision']);
+            }
+            if ($switchOffLinked) {
+                $this->switchOffPartner($playthroughId, $current, $origin);
             }
 
             return ['outcome' => self::ACCEPTED, 'changed' => true, 'schedule' => $stored];
         });
+    }
+
+    /**
+     * Cancels, as superseded, the open occurrence a schedule reserved from any revision but $revision; the caller holds the lock.
+     *
+     * @param array{playthrough: string, character: int} $owner
+     */
+    private function cancelSuperseded(array $owner, int $scheduleId, int $revision): void
+    {
+        $this->connection->executeStatement(
+            "UPDATE core_npc_schedule_occurrence SET state = 'cancelled', cancel_reason = 'superseded' "
+            . 'WHERE schedule_id = :id AND playthrough_id = :playthrough AND character_id = :character '
+            . "AND revision <> :revision AND state IN ('reserved', 'deferred', 'dispatched')",
+            $owner + ['id' => $scheduleId, 'revision' => $revision],
+            ['id' => ParameterType::INTEGER, 'character' => ParameterType::INTEGER, 'revision' => ParameterType::INTEGER]
+        );
+    }
+
+    /**
+     * Switches off the enabled other half of a meetup whose own row was just switched off; both locks are already held.
+     *
+     * Its revision moves on by 1, its open occurrence is cancelled as
+     * superseded, and its name and outcome stay. It takes the switch-off's
+     * $origin, as the first half did, so a load always keeps both halves
+     * (author) or restores both from the same snapshot (not author). A
+     * missing or already disabled partner row is left alone.
+     *
+     * @param array<string, mixed> $current The row that was switched off, as it was before.
+     */
+    private function switchOffPartner(string $playthroughId, array $current, string $origin): void
+    {
+        $row = $this->connection->fetchAssociative(
+            'SELECT ' . self::COLUMNS . ' FROM core_npc_schedule WHERE playthrough_id = :playthrough AND character_id = :character '
+            . 'AND meet_link = :link AND enabled FOR UPDATE',
+            ['playthrough' => $playthroughId, 'character' => $current['meet_partner_id'], 'link' => $current['meet_link']],
+            ['character' => ParameterType::INTEGER]
+        );
+        if ($row === false) {
+            return;
+        }
+        $partner = $this->view($row);
+        if ($partner['revision'] === PHP_INT_MAX) {
+            return;
+        }
+        $owner = ['playthrough' => $playthroughId, 'character' => $partner['character_id']];
+        $values = array_intersect_key($partner, array_flip([...self::FIELDS, 'destination_key', 'recurrence', 'meeting']));
+        $stored = $this->store($owner, $partner['schedule_id'], $partner, ['enabled' => false, 'origin' => $origin] + $values);
+        $this->cancelSuperseded($owner, $partner['schedule_id'], $stored['revision']);
+    }
+
+    /**
+     * Returns the meetup partner of a schedule as stored now, read without a lock; null for any other schedule or none.
+     */
+    private function partnerOf(string $playthroughId, int $characterId, int $scheduleId): ?int
+    {
+        $partner = $this->connection->fetchOne(
+            'SELECT meet_partner_id FROM core_npc_schedule WHERE schedule_id = :id AND playthrough_id = :playthrough AND character_id = :character',
+            ['id' => $scheduleId, 'playthrough' => $playthroughId, 'character' => $characterId],
+            ['id' => ParameterType::INTEGER, 'character' => ParameterType::INTEGER]
+        );
+
+        return $partner === false || $partner === null ? null : (int) $partner;
+    }
+
+    /**
+     * Takes the schedule locks of one or two characters, lowest ID first.
+     */
+    private function lockPair(int $characterId, ?int $partnerId): void
+    {
+        $ids = array_unique(array_filter([$characterId, $partnerId], 'is_int'));
+        sort($ids);
+        foreach ($ids as $id) {
+            $this->lockCharacter($id);
+        }
     }
 
     /**
@@ -262,6 +534,39 @@ final class NpcScheduleDAO
             ['character' => $characterId],
             ['character' => ParameterType::INTEGER]
         );
+    }
+
+    /**
+     * Stores what became of one meeting revision, once: returns the stored schedule, or null when it was already decided.
+     *
+     * Under the character's lock, so it must run inside a transaction. Only a
+     * meeting row of exactly this owner and revision that has no outcome yet
+     * is written; a later revision, another owner or a second writer gets
+     * null and writes nothing. That null is the exactly-once marker for the
+     * NPC's memory of the meeting.
+     *
+     * @return array<string, mixed>|null
+     * @throws InvalidArgumentException When the owner, the ID, the revision, the outcome or the game time is invalid.
+     */
+    public function recordMeetingOutcome(string $playthroughId, int $characterId, int $scheduleId, int $revision, string $outcome, int $gamets): ?array
+    {
+        $this->checkOwner($playthroughId, $characterId);
+        $this->checkScheduleId($scheduleId);
+        if ($revision < 1 || $gamets < 0 || !in_array($outcome, self::MEETING_OUTCOMES, true)) {
+            throw new InvalidArgumentException('A meeting outcome needs a revision, a game time and one of: ' . implode(', ', self::MEETING_OUTCOMES) . '.');
+        }
+        $this->lockCharacter($characterId);
+        $row = $this->connection->fetchAssociative(
+            'UPDATE core_npc_schedule SET meeting_outcome = :outcome, meeting_outcome_at = :gamets '
+            . 'WHERE schedule_id = :id AND playthrough_id = :playthrough AND character_id = :character AND revision = :revision '
+            . 'AND meeting IS NOT NULL AND meeting_outcome IS NULL RETURNING ' . self::COLUMNS,
+            ['outcome' => $outcome, 'gamets' => $gamets, 'id' => $scheduleId, 'playthrough' => $playthroughId,
+                'character' => $characterId, 'revision' => $revision],
+            ['gamets' => ParameterType::INTEGER, 'id' => ParameterType::INTEGER, 'character' => ParameterType::INTEGER,
+                'revision' => ParameterType::INTEGER]
+        );
+
+        return $row === false ? null : $this->view($row);
     }
 
     /**
@@ -295,6 +600,7 @@ final class NpcScheduleDAO
         $row = $this->connection->fetchAssociative(
             'SELECT s.schedule_id, s.playthrough_id, s.character_id, s.revision, s.name, s.kind, s.destination_location_id, '
             . 's.destination_key, s.arrive_minute, s.travel_minutes, s.duration_minutes, s.enabled, s.origin, s.recurrence, '
+            . 's.meeting, s.meeting_outcome, s.meeting_outcome_at, s.meet_partner_id, s.meet_link, '
             . 'COALESCE(p.active, FALSE) AS playthrough_active, '
             . "COALESCE(jsonb_typeof(n.metadata) = 'object' AND n.metadata -> 'active' = 'true'::jsonb, FALSE) AS character_active "
             . 'FROM core_npc_schedule s '
@@ -378,33 +684,45 @@ final class NpcScheduleDAO
     /**
      * Inserts a new schedule at revision 1, or replaces a locked one at the next revision, and returns what is stored.
      *
+     * A meetup's partner and link are written only on insert ($link) and only ever cleared afterwards ($unlink), when
+     * the row becomes an ordinary schedule.
+     *
      * @param array{playthrough: string, character: int} $owner
      * @param array<string, mixed>|null $current
      * @param array<string, mixed> $values
+     * @param array{partner: int, link: string}|null $link
      * @return array<string, mixed>
      */
-    private function store(array $owner, ?int $scheduleId, ?array $current, array $values): array
+    private function store(array $owner, ?int $scheduleId, ?array $current, array $values, ?array $link = null, bool $unlink = false): array
     {
         $types = ['enabled' => ParameterType::BOOLEAN, 'revision' => ParameterType::INTEGER];
         if ($current === null) {
             $row = $this->connection->fetchAssociative(
                 'INSERT INTO core_npc_schedule (playthrough_id, character_id, revision, name, kind, destination_location_id, '
-                . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence) VALUES (:playthrough, :character, '
+                . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence, meeting, meet_partner_id, meet_link) '
+                . 'VALUES (:playthrough, :character, '
                 . ':revision, :name, :kind, :destination_location_id, :destination_key, :arrive_minute, :travel_minutes, '
-                . ':duration_minutes, :enabled, :origin, :recurrence) RETURNING ' . self::COLUMNS,
-                $owner + $values + ['revision' => 1],
-                $types + ['character' => ParameterType::INTEGER]
+                . ':duration_minutes, :enabled, :origin, :recurrence, :meeting, :meet_partner_id, :meet_link) RETURNING ' . self::COLUMNS,
+                $owner + $values + ['revision' => 1, 'meet_partner_id' => $link['partner'] ?? null, 'meet_link' => $link['link'] ?? null],
+                $types + ['character' => ParameterType::INTEGER, 'meet_partner_id' => ParameterType::INTEGER]
             );
 
             return $this->view($row);
         }
+        // Switching a meeting off or renaming it keeps its outcome; a new time, place or rule is a new appointment.
+        $keep = $this->sameValues($current, array_intersect_key($values, array_flip(self::MEETING_TERMS)));
         $row = $this->connection->fetchAssociative(
             'UPDATE core_npc_schedule SET revision = :revision, name = :name, kind = :kind, '
             . 'destination_location_id = :destination_location_id, destination_key = :destination_key, '
             . 'arrive_minute = :arrive_minute, travel_minutes = :travel_minutes, duration_minutes = :duration_minutes, '
-            . 'enabled = :enabled, origin = :origin, recurrence = :recurrence WHERE schedule_id = :id RETURNING ' . self::COLUMNS,
-            $values + ['revision' => $current['revision'] + 1, 'id' => $scheduleId],
-            $types + ['id' => ParameterType::INTEGER]
+            . 'enabled = :enabled, origin = :origin, recurrence = :recurrence, meeting = :meeting, '
+            . 'meeting_outcome = :meeting_outcome, meeting_outcome_at = :meeting_outcome_at, '
+            . 'meet_partner_id = :meet_partner_id, meet_link = :meet_link WHERE schedule_id = :id RETURNING ' . self::COLUMNS,
+            $values + ['revision' => $current['revision'] + 1, 'id' => $scheduleId,
+                'meeting_outcome' => $keep ? $current['meeting_outcome'] : null,
+                'meeting_outcome_at' => $keep ? $current['meeting_outcome_at'] : null,
+                'meet_partner_id' => $unlink ? null : $current['meet_partner_id'], 'meet_link' => $unlink ? null : $current['meet_link']],
+            $types + ['id' => ParameterType::INTEGER, 'meet_partner_id' => ParameterType::INTEGER]
         );
 
         return $this->view($row);
@@ -475,6 +793,14 @@ final class NpcScheduleDAO
         if (array_key_exists('recurrence', $fields)) {
             ScheduleRule::parse($fields['recurrence']);
             $expected[] = 'recurrence';
+        }
+        // Optional, like recurrence: null for an ordinary schedule, a meeting with the player, or 'npc' as a meetup row already
+        // has it (a toggle sends the row back as it was). write() checks its kind and rule, and that 'npc' is never new.
+        if (array_key_exists('meeting', $fields)) {
+            if (!in_array($fields['meeting'], [null, self::MEETING_PLAYER, self::MEETING_NPC], true)) {
+                throw new InvalidArgumentException('A schedule meeting must be null, "' . self::MEETING_PLAYER . '" or "' . self::MEETING_NPC . '".');
+            }
+            $expected[] = 'meeting';
         }
         sort($expected);
         if ($keys !== $expected) {
@@ -589,6 +915,11 @@ final class NpcScheduleDAO
             'travel_minutes' => (int) $row['travel_minutes'],
             'duration_minutes' => (int) $row['duration_minutes'],
             'enabled' => (bool) $this->connection->convertToPHPValue($row['enabled'], 'boolean'),
+            'meeting' => $row['meeting'] === null ? null : (string) $row['meeting'],
+            'meeting_outcome' => $row['meeting_outcome'] === null ? null : (string) $row['meeting_outcome'],
+            'meeting_outcome_at' => $row['meeting_outcome_at'] === null ? null : (int) $row['meeting_outcome_at'],
+            'meet_partner_id' => $row['meet_partner_id'] === null ? null : (int) $row['meet_partner_id'],
+            'meet_link' => $row['meet_link'] === null ? null : (string) $row['meet_link'],
         ];
     }
 }

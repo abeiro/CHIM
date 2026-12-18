@@ -90,7 +90,7 @@ try {
             return 'The Director instruction belongs to an old game or was already received.';
         }
         $config = new ConfigManager();
-        // The order is a JEV choice on the global Decisions connector. A chat Director model is not a fallback.
+        // The order is a decision choice on the global Decisions connector. A chat Director model is not a fallback.
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
         if ($connectorId === null) {
             return 'Choose a Decision connector in Global Settings.';
@@ -159,8 +159,8 @@ try {
             return $cancelledDuringCall;
         };
         $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
-        // JEV only: the two-step chat fallback connector is never asked for a Director order.
-        $resolver = ActionResolver::forJevDecisions();
+        // Decision model only: the two-step chat fallback connector is never asked for a Director order.
+        $resolver = ActionResolver::forDecisionModel();
         // Follow and Wait are withheld separately while each one's own hold is still running. Release and Sit stay.
         // Sleep is added only for this negotiated request, then kept or dropped by its own policy.
         $offered = CompanionOrders::rowsForOffer(

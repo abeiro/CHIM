@@ -1,5 +1,5 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 2, level 2. chim.dll registers these natives.
+{Game API for CHIM 4 plugins, game API 2, level 4. chim.dll registers these natives.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/plugins/game-api.md}
 
@@ -10,14 +10,17 @@ Int Function GetApiVersion() Global Native
 
 ; Returns the additive level within version 2. Level 0 is the first release of version 2; level 1 added
 ; FindNearbyActor, action targets, SetActorState ttlSeconds 0, the load hook and the argument readers; level 2
-; added ClearActorStateForAll.
+; added ClearActorStateForAll; level 3 added the mod events CHIM_MemoryAdded, CHIM_DiaryWritten,
+; CHIM_RelationshipSettled and CHIM_PlanFinished for plugins that list them in plugin.json "game_events".
+; Level 4 added CallRoute and Ask.
 Int Function GetApiLevel() Global Native
 
 ; ----- Events and turns -----
 
 ; Records one context event "plugin.<id>.<name>" declared by an enabled plugin. actors and roles have
 ; the same length, at most 16. payloadJson is a JSON object of at most 16 KiB with a "text".
-; Returns True when queued.
+; Returns True when sent. The server may still refuse the event; its log then names the plugin
+; (plugin_event_refused, with the reason).
 Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
 
 ; Asks speaker to take one turn about a plugin event "plugin.<id>.<name>". The owner plugin answers on the
@@ -162,3 +165,23 @@ Actor Function FindNearbyActor(String name, Float radius) Global Native
 
 ; Returns True while a CHIM window (chat, prompts, menus) has the keyboard, so hotkeys should not act.
 Bool Function IsInputCaptured() Global Native
+
+; ----- Plugin routes and asks (level 4) -----
+
+; Calls a route of pluginId's server half, for the load being played. method is GET, POST, PUT, PATCH or DELETE;
+; path is what follows /api/v1/plugin/<id>/, at most 512 bytes, without "?", and is lowercased (Papyrus may change a
+; string's case, so send case-sensitive values in bodyJson). queryJson is a JSON object of string values or "";
+; bodyJson is any JSON value or "". At most 16 calls and asks wait at once. Returns True when sent. Every True return
+; ends with one mod event CHIM_RouteAnswered: strArg = JSON {token, plugin_id, http_status, route_status, body},
+; where body is the route's answer as JSON text (cut, with "truncated": true, so strArg stays within 4 KiB), and
+; numArg = route_status. http_status 200 means the route ran; 0 means no answer came (no connection, or a new load).
+Bool Function CallRoute(String pluginId, String method, String path, String queryJson, String bodyJson, String token) Global Native
+
+; Asks one question askName of pluginId's "content.asks" file. argsJson is a JSON object of at most 2 KiB whose values
+; fill the prompt's {{name}} placeholders, or "". A talk ask answers model text; a decide ask answers one of its
+; options, picked by CHIM's decision model, or its fallback. Never waits: returns True when sent, and every True return
+; ends with one mod event CHIM_AskAnswered: strArg = JSON {token, plugin_id, ask, http_status, status, kind, choice,
+; source, error, text}, every field a string except the two statuses, so GetArgString reads them; numArg = status:
+; 200 answered, 400 bad or missing args, 404 unknown ask or plugin not enabled, 429 over the plugin's ask rate, 503 the
+; model failed (talk only), 0 no answer came.
+Bool Function Ask(String pluginId, String askName, String argsJson, String token) Global Native

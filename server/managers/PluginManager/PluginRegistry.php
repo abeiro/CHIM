@@ -154,12 +154,22 @@ final class PluginRegistry
                 'suggests' => $manifest->suggests,
                 // API 1.14: workers the supervisor keeps running instead of planning bounded runs.
                 'persistent_workers' => $manifest->persistentWorkers,
+                // API 2.1: core happenings announced to the game as mod events while this plugin is enabled.
+                'game_events' => $manifest->gameEvents,
                 // API 1.8.1: the NPC biographies of "content.bios" by NPC key, read once here so a request never opens the file.
                 'npc_bios' => self::npcBios($manifest),
                 // The World Oghma rules of "content.world_rules" and their panel labels, read once here as well.
                 'world_rules' => self::readWorldRules($manifest),
                 // The data-only actions of "content.actions", checked and read once here as well.
                 'content_actions' => self::readContentActions($manifest),
+                // API 2.1: the Markdown prompt sections of "content.prompt_fragments", their text read once here as well.
+                'prompt_fragments' => self::readPromptFragments($manifest),
+                // API 2.1: the private narrators of "content.narrators", read once here as well.
+                'narrators' => self::readNarrators($manifest),
+                // API 2.1: the saved NPC scripts and triggers of "content.scripts" and "content.triggers", read once here as well.
+                'npc_scripts' => self::readNpcScripts($manifest),
+                // API 2.1: the questions of "content.asks" with their prompt text, checked and read once here as well.
+                'asks' => self::readAsks($manifest),
             ];
         }
 
@@ -252,6 +262,124 @@ final class PluginRegistry
     }
 
     /**
+     * Reads the plugin's "content.asks" file, already checked when its manifest was read; none without one.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function readAsks(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['asks'])) {
+            return [];
+        }
+        $problems = [];
+
+        return PluginAsks::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['asks'], '"content.asks"', $manifest->directory,
+            $manifest->settings, $problems);
+    }
+
+    /**
+     * Reads the plugin's "content.prompt_fragments" file and its Markdown files, already checked when its manifest was
+     * read; none without one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function readPromptFragments(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['prompt_fragments'])) {
+            return [];
+        }
+        $problems = [];
+
+        return PluginPromptFragments::read($manifest->directory, $manifest->content['prompt_fragments'], '"content.prompt_fragments"', $manifest->id, $problems);
+    }
+
+    /**
+     * Returns the prompt fragments of every enabled plugin, by plugin id, in load order, with the plugin's name.
+     *
+     * A registry compiled before API 2.1 has none.
+     *
+     * @return array<string, array{name: string, fragments: list<array<string, mixed>>}>
+     */
+    public function promptFragments(): array
+    {
+        $fragments = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (($plugin['prompt_fragments'] ?? []) !== []) {
+                $fragments[(string) $id] = ['name' => (string) $plugin['name'], 'fragments' => $plugin['prompt_fragments']];
+            }
+        }
+
+        return $fragments;
+    }
+
+    /**
+     * Reads the plugin's "content.narrators" file, already checked when its manifest was read; none without one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function readNarrators(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['narrators'])) {
+            return [];
+        }
+        $problems = [];
+
+        return PluginNarrators::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['narrators'], '"content.narrators"', $problems);
+    }
+
+    /**
+     * Returns the private narrators every enabled plugin ships, by plugin id, in load order. A registry compiled
+     * before plugins could ship narrators has none.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function narrators(): array
+    {
+        $narrators = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (($plugin['narrators'] ?? []) !== []) {
+                $narrators[(string) $id] = $plugin['narrators'];
+            }
+        }
+
+        return $narrators;
+    }
+
+    /**
+     * Reads the plugin's "content.scripts" and "content.triggers" files, already checked when its manifest was read.
+     *
+     * @return array{scripts: list<array<string, mixed>>, triggers: list<array<string, mixed>>}
+     */
+    private static function readNpcScripts(PluginManifest $manifest): array
+    {
+        $problems = [];
+        $scripts = isset($manifest->content['scripts'])
+            ? PluginScripts::readScripts($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['scripts'], '"content.scripts"', $problems)
+            : [];
+        $triggers = isset($manifest->content['triggers'])
+            ? PluginScripts::readTriggers($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['triggers'], '"content.triggers"', $scripts, $problems)
+            : [];
+
+        return ['scripts' => $scripts, 'triggers' => $triggers];
+    }
+
+    /**
+     * Returns the saved NPC scripts and triggers every enabled plugin ships, by plugin id, in load order. Every enabled
+     * plugin is listed, so PluginScripts::sync() tells an enabled plugin that ships none from a disabled one.
+     *
+     * @return array<string, array{scripts: list<array<string, mixed>>, triggers: list<array<string, mixed>>}>
+     */
+    public function npcScripts(): array
+    {
+        $shipped = [];
+        foreach ($this->plugins as $id => $plugin) {
+            $shipped[(string) $id] = $plugin['npc_scripts'] ?? ['scripts' => [], 'triggers' => []];
+        }
+
+        return $shipped;
+    }
+
+    /**
      * Returns the data-only actions of every enabled plugin, by plugin id, in load order.
      *
      * @return array<string, list<array<string, mixed>>>
@@ -336,6 +464,25 @@ final class PluginRegistry
         $ids = [];
         foreach ($this->plugins as $id => $plugin) {
             if (in_array($hook, $plugin['hooks'], true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Returns the ids of the enabled plugins that listed a core happening in "game_events", in load order.
+     *
+     * A registry compiled before API 2.1 has none, so nothing is announced until it is rebuilt.
+     *
+     * @return list<string>
+     */
+    public function idsForGameEvent(string $gameEvent): array
+    {
+        $ids = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (in_array($gameEvent, $plugin['game_events'] ?? [], true)) {
                 $ids[] = $id;
             }
         }

@@ -31,6 +31,7 @@ use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\EventTypeRegistry;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
@@ -275,6 +276,9 @@ final class IndividualMemoryWorker implements WorkerInterface
 
             return $stored;
         });
+        if ($published['outcome'] === Playthrough::ACCEPTED && $published['result'] === true) {
+            CoreEvents::memoriesStored((string) $capture['playthrough_id'], MemoryDAO::SOURCE_INDIVIDUAL, [(string) $work['source_key']]);
+        }
 
         return $published['outcome'] === Playthrough::ACCEPTED ? $published['result'] : null;
     }

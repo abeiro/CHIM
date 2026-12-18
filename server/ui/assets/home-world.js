@@ -2,7 +2,7 @@
   Home's world blocks (home.twig): the Background Life board, the latest Adventure log chapter, the newest NPC diary
   entry, the Chronicle of counts,
   rumors, the Civil War holds, the newest letter, Soulgaze picture and bard song. Each one reads what its own page reads (Background Life,
-  the Adventure view in Events, Dynamic Oghma, Gallery, Bard Songs) and draws that page's markup, so the page's own CSS styles
+  the Adventure view in Events, Dynamic Oghma, Gallery, Songs) and draws that page's markup, so the page's own CSS styles
   it. A block stays hidden until it has something to show; a failed read leaves it hidden, and its page shows why.
   Every request is a GET: nothing here changes data, calls an AI provider or asks the game.
 */
@@ -199,9 +199,9 @@
     // portraits are captures too, so the newest few are read and the first that is not a portrait is shown. ----
     const showSoulgaze = async scope => {
         const data = await get(apiBase + '/gallery?' + query({limit: 12, offset: 0, playthrough: scope, media: 'image', source: 'captures'}));
-        // Captures include the automatic portraits, so their own total is taken off.
-        const portraits = await get(apiBase + '/gallery?' + query({limit: 1, offset: 0, playthrough: scope, media: 'image', source: 'portrait'}));
-        counted('soulgaze', Math.max(0, Number(data.total) - Number(portraits.total)));
+        // The tile counts every picture in the Soulgaze library (captures, portraits and the rest), not only captures.
+        const library = await get(apiBase + '/gallery?' + query({limit: 1, offset: 0, playthrough: scope, media: 'image'}));
+        counted('soulgaze', library.total);
         const item = (Array.isArray(data.items) ? data.items : []).find(entry => entry.source !== 'portrait') ?? null;
         if (!item?.image_id) return;
         const title = item.subject_name || item.location_name || 'Soulgaze';
@@ -209,7 +209,7 @@
             <figcaption><b>${escape(title)}</b>${item.location_name && item.location_name !== title ? ` · ${escape(item.location_name)}` : ''}${item.description ? `<span>${escape(String(item.description).slice(0, 160))}</span>` : ''}</figcaption></figure>`);
     };
 
-    // ---- Last song: the newest bard performance of this playthrough (Bard Songs), with its recording. ----
+    // ---- Last song: the newest bard performance of this playthrough (Songs), with its recording. ----
     const showSong = async scope => {
         const data = await get(apiRoot + '/music/songs?' + query({offset: 0, playthrough_id: scope}));
         counted('songs', data.total);
@@ -239,7 +239,7 @@
         ['npcs', 'CHIM NPCs', '/configuration?tab=npc#entity/npc'],
         ['lines', 'Lines spoken', '/?section=roleplay&tab=events'],
         ['player', 'Your words', '/?section=roleplay&tab=events'],
-        ['memories', 'Memories kept', '/?section=roleplay&tab=memory'],
+        ['memories', 'Memories', '/?section=roleplay&tab=memory'],
         ['diary', 'Diary pages', '/configuration?tab=player'],
         ['books', 'Books read', '/?section=roleplay&tab=events'],
         ['deaths', 'Deaths seen', '/?section=roleplay&tab=events'],

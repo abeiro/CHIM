@@ -369,6 +369,39 @@ final class MemoryDAO
     }
 
     /**
+     * Returns the stored memories of some batches of one source, oldest first, for the memory.recorded hook (API 2.1).
+     *
+     * The marker row of a window without dialogue is left out. Texts are cut to $maxCharacters.
+     *
+     * @param list<string> $sourceKeys
+     * @return list<array{id: int, owner_character_id: int|null, character_ids: list<int>, type: string, text: string, gamets: int, source_key: string}>
+     */
+    public static function findStoredBatches(string $playthroughId, string $sourceType, array $sourceKeys, int $maxCharacters, int $limit): array
+    {
+        if ($sourceKeys === []) {
+            return [];
+        }
+        $rows = self::getInstance()->connection()->fetchAllAssociative(
+            'SELECT id, owner_character_id, character_ids, memory_type, LEFT(text, :characters) AS text, gamets, source_key FROM core_memory '
+            . 'WHERE playthrough_id = :playthrough AND source_type = :source AND source_key IN (:keys) AND status <> :skipped '
+            . 'ORDER BY id LIMIT ' . max(1, $limit),
+            ['characters' => $maxCharacters, 'playthrough' => $playthroughId, 'source' => $sourceType, 'keys' => $sourceKeys,
+                'skipped' => self::STATUS_SKIPPED],
+            ['keys' => ArrayParameterType::STRING]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'owner_character_id' => $row['owner_character_id'] === null ? null : (int) $row['owner_character_id'],
+            'character_ids' => array_values(array_map('intval', json_decode((string) $row['character_ids'], true) ?: [])),
+            'type' => (string) $row['memory_type'],
+            'text' => (string) $row['text'],
+            'gamets' => (int) $row['gamets'],
+            'source_key' => (string) $row['source_key'],
+        ], $rows);
+    }
+
+    /**
      * Returns the episodes of the last summarized context window, in order.
      *
      * @return array<int, string>
@@ -780,6 +813,20 @@ final class MemoryDAO
 
             return $memory;
         }, $rows);
+    }
+
+    /**
+     * Deletes one memory a plugin added (source_type $sourceType and its plugin_id), and tells whether it was there.
+     *
+     * Any other memory, including one another plugin added, is left alone and the answer is false. A memory that
+     * reinforced it keeps its own row; its link becomes null (ON DELETE SET NULL).
+     */
+    public static function deletePluginMemory(int $memoryId, string $sourceType, string $pluginId): bool
+    {
+        return self::getInstance()->connection()->executeStatement(
+            'DELETE FROM core_memory WHERE id = :id AND source_type = :source AND plugin_id = :plugin',
+            ['id' => $memoryId, 'source' => $sourceType, 'plugin' => $pluginId]
+        ) === 1;
     }
 
     /**

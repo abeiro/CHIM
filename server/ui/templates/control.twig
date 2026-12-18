@@ -5,7 +5,8 @@
   Management makes and restores playthrough copies (control-playthrough-copies.twig, playthrough-copies.js) and answers
   rollbacks kept as other timelines (control-timelines.twig, timelines.js), and deletes an inactive save after a
   backup (control-save-delete.twig, save-delete.js). Database lists the database backups kept on
-  this server and makes a new one on request (control-database.twig, database-backups.js).
+  this server and makes a new one on request (control-database.twig, database-backups.js). Automations moved to
+  Configuration (automations.twig); ui/public/index.php redirects its old tab link.
   Rendered in the pilot shell (herika-shell.twig): its .herika-embed#main-content is the scrolling frame, so this page adds
   no <main> of its own. .control-page keeps tabindex="-1" as the focus fallback when a dialog's opener is gone.
 #}
@@ -28,7 +29,7 @@
     cache: 'Generated speech stored on this server, by cache key',
     database: 'Back up, restore and maintain the CHIM database',
 } %}
-<div class="control-page" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-ui-base="{{ ui_base_path|e }}" data-control-tab="{{ control_tab|e }}">
+<div class="control-page" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}" data-control-tab="{{ control_tab|e }}">
 {{ ui.page_head(control_tabs[control_tab].label|default('Control Panel'), control_notes[control_tab]|default(control_tabs[control_tab].gap is defined ? 'Not available in CHIM 4 yet' : null)) }}
 <div class="control-card">
 {% if control_tab == 'requests' %}

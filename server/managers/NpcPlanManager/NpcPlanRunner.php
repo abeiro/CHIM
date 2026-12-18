@@ -30,6 +30,7 @@ use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\PluginManager\Api\GameNotConnectedException;
 use Chim\Managers\PluginManager\Api\GameService;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\ScheduleManager\ScheduleWorker;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
@@ -112,7 +113,12 @@ final class NpcPlanRunner
             } elseif ($plan['session_id'] !== $scope['session_id']) {
                 $this->rewind($plan, $scope);
                 if ($plan['status'] !== NpcPlanStore::ACTIVE) {
-                    return $this->store->save($plan) ? $plan['status'] : 'plan_changed';
+                    if (!$this->store->save($plan)) {
+                        return 'plan_changed';
+                    }
+                    CoreEvents::planFinished($plan);
+
+                    return $plan['status'];
                 }
             }
             $result = 'running';
@@ -128,6 +134,7 @@ final class NpcPlanRunner
             }
             if ($plan['status'] !== NpcPlanStore::ACTIVE) {
                 Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_ended plan={$planId} status={$plan['status']} reason=" . ($plan['reason'] ?? '-'));
+                CoreEvents::planFinished($plan);
             }
 
             return $result;
@@ -584,8 +591,9 @@ final class NpcPlanRunner
         if (in_array($release['state'] ?? null, ['arrived', 'stayed'], true)) {
             return 'schedule_pending';
         }
+        // Keep a meeting's stay_seen on the occurrence, so the meeting is still decided from when the NPC waited there.
         if (!(new NpcScheduleOccurrenceDAO($this->connection))->interrupt(
-            $scope['playthrough_id'], $characterId, $scope['session_id'], $token, $scope['gamets']
+            $scope['playthrough_id'], $characterId, $scope['session_id'], $token, $scope['gamets'], $pending['stay_seen'] ?? null
         )) {
             return 'schedule_pending';
         }

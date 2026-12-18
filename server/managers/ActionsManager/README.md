@@ -82,12 +82,12 @@ A sleeping companion hears only what is said to it: the client leaves a sleeping
 member out of the roster unless it is the line's listener, so "come here" to an awake companion never
 wakes another.
 The plan request is saved in `core_llm_request_log` (purpose
-`decision` on JEV, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
+`decision` on the decision model, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
 The decision model sees their profiles, player relationships and recalled memories together, keyed
 by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
 and missing decisions do not authorize actions. The speaker receives outcomes without private reasons.
-The configured chat fallback can retry a failed Jev request once for the whole group within the
+The configured chat fallback can retry a failed decision request once for the whole group within the
 same five-second budget. Private recall and decision payloads stay out of the logs.
 Ordinary replies keep the single-action resolver.
 
@@ -526,7 +526,7 @@ Not verified against a live donor database, a model, or a game.
 
 ## Grouped selectors
 
-The closed JEV choice can show a donor selector and mode when two or more of that group's leaves are already checked for the line. The table is HerikaServer `2bdde7173c133a70153a80a17d415c2767c689d1` `lib/core/action_groups.php`. `ActionGroups` holds the rows. `ActionRegistry::donorActionGroups()` returns them. Single-step dialogue, two-step dialogue, Rechat sleep and a single-actor Director order all enter through `ActionResolver::resolve()`. One call is still the whole choice. The opaque keys, the 8 second limit, the context bound, cancellation and the confidence floor are unchanged.
+The closed decision choice can show a donor selector and mode when two or more of that group's leaves are already checked for the line. The table is HerikaServer `2bdde7173c133a70153a80a17d415c2767c689d1` `lib/core/action_groups.php`. `ActionGroups` holds the rows. `ActionRegistry::donorActionGroups()` returns them. Single-step dialogue, two-step dialogue, Rechat sleep and a single-actor Director order all enter through `ActionResolver::resolve()`. One call is still the whole choice. The opaque keys, the 8 second limit, the context bound, cancellation and the confidence floor are unchanged.
 
 The model-facing line is `Selector; mode <mode>;` plus the leaf summary and the arguments that line already proved. Inventory adds `no item filter`: the native read ignores a search string, so the choice does not grow an item-filtered inventory option. The selected key returns the checked leaf and its fields. The published action is `inspect`, `take_seat`, `follow_player`, `open_inventory` and the other existing wire names. It is never `Observe`, `Rest`, `Follow`, `Exchange` or another group name. Receipts, prices, recipients, targets and policies stay on those leaves.
 
@@ -544,7 +544,7 @@ These donor modes have no leaf here and are not offered:
 
 Travel `home` is the existing `return_back_home` leaf. It stays ungrouped until a destination leaf exists. Return home's own request gate is unchanged.
 
-Multi-actor Director continues to use individual action names in the scene schema, stored plans and JEV approval. Scene admission and receipts still bind to the exact speaker and action.
+Multi-actor Director continues to use individual action names in the scene schema, stored plans and decision approval. Scene admission and receipts still bind to the exact speaker and action.
 
 ## Two-step actions
 
@@ -566,7 +566,7 @@ follow-up turn) is not the player's words and resolves no action this way
 
 When a two-step reply names no action but orders were offered, `ActionResolver::agreedOrder()` asks one
 short question: which order (sit, follow, wait or sleep) the player's line asks for and the reply agrees
-to in words, such as "I'll sit". It asks the JEV lane (`ActionResolver::forAgreedOrder()`), and
+to in words, such as "I'll sit". It asks the decision lane (`ActionResolver::forAgreedOrder()`), and
 `llm.action_fallback_always` sends it to the chat connector instead, which gets its own prompt and must quote the
 player's request. A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
 answer sends nothing. The reply's last line waits for it.
@@ -577,7 +577,7 @@ answer sends nothing. The reply's last line waits for it.
    book controls are the exception: the reply still writes `read_book`, `resume_reading` or
    `stop_reading` and `action_item` exactly, as in single mode. The lines stream as usual.
 2. When the intent is empty or only talk (`Talk`, `none`...), nothing else happens. Otherwise
-   `ActionResolver` asks one JEV choice (`TypedChoice::forJevConnector` on the global
+   `ActionResolver` asks one decision choice (`TypedChoice::forDecisionConnector` on the global
    `llm.decisions_connector_id`). The options are complete actions built from the line: bare
    orders, one captured actor or form, an attested destination, and a price or count only when
    the line states one amount of gold or the action already has a game price. The player's own
@@ -598,13 +598,13 @@ answer sends nothing. The reply's last line waits for it.
    player also said "come here".
    When the options do not fit one choice (more than 32, or over the 12 000-byte budget), the
    resolver narrows them instead of giving up. An intent that is exactly an offered action name
-   keeps that action. Otherwise, with two or more actions left, one short JEV choice
+   keeps that action. Otherwise, with two or more actions left, one short decision choice
    (`dialogue.action_family`) picks the kind of action, and its `none` is the final answer. One
    action that still has too many options keeps those sharing a name word with the player's line,
    the NPC's reply or the named item, best match first; with no such word, actor options are kept
    nearest first and item options are not guessed. A list that still does not fit goes to the chat
    fallback when one is set, and is otherwise no action. Each step of the call has its own 8-second limit. The whole call
-   stops at 8 seconds and is not retried. When no JEV Decisions connector is set, or the JEV call
+   stops at 8 seconds and is not retried. When no decision connector is set, or the decision call
    fails, times out or gives an unusable answer, the same options go once to the chat connector
    in `llm.action_fallback_connector_id` (see below). Without that setting, a disabled switch, a
    tie, a stale turn or a failed call resolves to no action. The NPC's chat model is not a
@@ -637,23 +637,23 @@ answer sends nothing. The reply's last line waits for it.
 `companion_order` and `trade_offer` have the shapes described above. A failed or cancelled second
 call (a newer line supersedes the request) means no action; the NPC has already spoken.
 
-The choice uses the global Decisions connector (`llm.decisions_connector_id`) through JEV.
+The choice uses the global Decisions connector (`llm.decisions_connector_id`) through the decision model.
 `llm.action_fallback_connector_id` (Settings, Connectors, Decisions, "Two-step actions chat
-fallback") names an optional chat connector. `ActionResolver` does not send it the JEV question.
+fallback") names an optional chat connector. `ActionResolver` does not send it the decision question.
 It gets a chat prompt instead: the full definitions of the offered actions (with their offered
 forms, recipients and targets), then the line's data as JSON (player line, NPC, reply, intent,
 the first call's `action_item` as `intent_item`, nearby actors, inventory with offered base ids,
 nearby items, cast choices). It answers one strict `{action, target, item, amount}` object
 (`ActionResolutionParser`), which `fieldsFor()` checks like any other answer. A price or gold
 amount it writes for a sale, take gold, give gold or a custom bounty must equal the amount the
-JEV options could have offered (the same rule as above), or the answer is no action. It is asked when
-the JEV choice reports no connector, a failed call, a timeout or an invalid answer. It is not
-asked when JEV answers, says `none`, falls under the confidence floor or the turn was cancelled.
-`decisions.enabled` and the confidence floor apply to it too. A JEV connector is refused there,
+decision options could have offered (the same rule as above), or the answer is no action. It is asked when
+the decision choice reports no connector, a failed call, a timeout or an invalid answer. It is not
+asked when decision answers, says `none`, falls under the confidence floor or the turn was cancelled.
+`decisions.enabled` and the confidence floor apply to it too. A decision connector is refused there,
 and every fallback request is saved in `core_llm_request_log`.
 `llm.action_fallback_always` ("Use always fallback chat connector", off by default) sends every
-choice to that chat connector and never asks JEV, so the two can be compared from the request log.
-It applies only while a usable chat fallback is set; without one, JEV is asked as usual.
+choice to that chat connector and never asks the decision model, so the two can be compared from the request log.
+It applies only while a usable chat fallback is set; without one, the decision model is asked as usual.
 A direct single-step line uses that same choice. Its dialogue reply does not keep a model-written
 action, target, item or price; book controls still write their own names. It is logged as
 `decision.dialogue.action`. A Director order is the same choice, logged as `decision.director.order`,
@@ -1564,7 +1564,7 @@ Director, scenes and automatic narrator lines never offer them.
 
 **Choice.** The reply is generated, committed and announced exactly as before. Only then does the
 route build options from the offered, enabled actions and the player's line (at most 8 items and 8
-places), and ask the decision lane once (`ActionResolver::chooseClosed()`: JEV, then the action chat
+places), and ask the decision lane once (`ActionResolver::chooseClosed()`: the decision model, then the action chat
 fallback; 8 s; `none` allowed). The context is the narrator's configured name, the player's line
 and the narrator's reply. The model never writes a form, count, amount, place or console text, and
 nothing is chosen when no option exists, no lane is set, the lane fails, or the answer is `none`.

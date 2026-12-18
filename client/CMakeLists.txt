@@ -112,7 +112,8 @@ target_compile_definitions(chim_terrain PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN
 target_compile_options(chim_terrain PRIVATE /utf-8 /permissive- /W4)
 
 # skqe (github.com/cecell/skyrim-query-engine, GPL-3.0), a Skyrim plugin file reader, pinned to an immutable commit
-# (skqe 0.98). It reads the navmeshes, their links and the load doors of the plugin files for the Background Life navmesh graph. Only the library
+# (skqe 0.98). It reads the navmeshes, their links and the load doors of the plugin files for the Background Life navmesh graph,
+# and the faction and location editor IDs (PluginEditorIds). Only the library
 # target linked below is built (EXCLUDE_FROM_ALL). SKQE_DYNAMIC_CRT: skqe defaults to the static CRT, chim.dll uses /MD.
 # SKQE_MIMALLOC=OFF: its allocator is for its own executables. Its headers are system headers here, so /W4 below
 # reports chim's own code only. Notices: THIRD_PARTY_NOTICES.md.
@@ -191,6 +192,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/skyrim/ActorApproach.cpp src/skyrim/ActorApproach.h
 		src/skyrim/QuestAliasHelpers.cpp src/skyrim/QuestAliasHelpers.h
+		src/features/references/PluginEditorIds.cpp src/features/references/PluginEditorIds.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
@@ -648,6 +650,11 @@ add_custom_target(
 add_dependencies(deploy chim papyrus companion_orders_plugin)
 
 # Stage a clean copy separately so an installer never reads a player's deployed settings.
+set(CHIM_SKQE_W "" CACHE FILEPATH "skqe-w.exe. When set, the installer target refuses a CHIM.esp or scripts it finds broken.")
+set(installerCheck "")
+if(CHIM_SKQE_W)
+	set(installerCheck --skqe-w "${CHIM_SKQE_W}" --data "${CHIM_SKYRIM_DIR}/Data")
+endif()
 if(consolidatedPlugin AND EXISTS "${CHIM_PAPYRUS_COMPILER}")
 	set(installerCore "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/Core")
 	add_custom_target(installer
@@ -660,7 +667,7 @@ if(consolidatedPlugin AND EXISTS "${CHIM_PAPYRUS_COMPILER}")
 			"-DCHIM_CONSOLIDATED_PLUGIN=${consolidatedPlugin}"
 			-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
 		COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/installer/package.py"
-			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}"
+			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}" ${installerCheck}
 		COMMENT "Packaging CHIM with selectable interface themes"
 		VERBATIM
 	)

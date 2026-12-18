@@ -2274,7 +2274,7 @@ slot. Each generated reply uses the ordinary speech and receipt path without
 a player utterance, action offers or narrator guests. Socket changes retire
 the work. A turn may refresh the cast but cannot change an earlier receipt.
 
-Jev reserves the sealed reply, chooses genre, timing and speaker or end in
+The decision model reserves the sealed reply, chooses genre, timing and speaker or end in
 one call outside the transaction, then revalidates and stores the decision.
 System selects a random legacy ordering once per chain. Both consume only
 delivered, witnessed speech. See [Conversations](../../../../client/docs/design/multi-conversation.md).
@@ -2441,7 +2441,7 @@ containing uncounted segments.
 
 ### Retired finished-playback reports
 
-`dialogue.rechat.jev_decision`, `dialogue.rechat.jev_connector_id` and
+The two old Rechat decision settings (`ConfigManager::OLD_DECISION_SETTING_KEYS`) and
 `dialogue.rechat.end_conversation_cooldown` are retired. The settings API does
 not define or return them. Stored rows and old global or profile presets that
 spell them exactly are left in place and skipped. Fresh preset writes that
@@ -2453,7 +2453,7 @@ puts `result.rechat.completion` on a reply. Follow-ups use
 `DialogueRechat::next()` from start receipts, including strict mode, the
 stored mode and in-game roster, exclusions and registration. The server does
 not ask the model to end the exchange and does not record or enforce a
-cooldown. Other JEV consumers, including action resolution and speech target,
+cooldown. Other decision consumers, including action resolution and speech target,
 are unchanged.
 
 **Private fields.** `rechat_completion` and `rechat_choice` stay off plugin
@@ -3404,7 +3404,7 @@ speaker. A speaker granted only one mode of a group keeps the unlabeled
 summary, including when another speaker in the same scene has the missing
 mode. The prefix is not an action id. The response schema, the stored plan,
 the queue message, sealed room fields, target fields, eligibility and receipts
-are unchanged. The scene is still approved by the one existing JEV call.
+are unchanged. The scene is still approved by the one existing decision call.
 
 The Director model sets the scene and writes no dialogue. It turns the direction
 into beats, one instruction per line for the NPC that plays it, and returns JSON:

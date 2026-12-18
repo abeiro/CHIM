@@ -100,6 +100,7 @@ window.ChimSettingControls = (() => {
             if (chance) values = [min, 5, 25, 50, max];
             if (spec.unit === 'percent' && max === 60) values = [10, 25, 40, 60];
             if (unit === 'turns') values = [0, 2, 5, 10, max];
+            if (unit === 'readiness') values = [min, 25, 50, max];
             for (const n of new Set(values.map(v => Number(v.toFixed(integer ? 0 : 2))))) {
                 if (n < min || n > max) continue;
                 const text = n + (unit === 'percent' ? '%' : '');
@@ -115,7 +116,7 @@ window.ChimSettingControls = (() => {
             track.setAttribute('aria-valuetext', valid ? String(value) + (unit === 'percent' ? '%' : '') : 'Not set');
             if (!valid) word.textContent = '';
             else if (chance) word.textContent = frequency(value);
-            else if (unit === 'readiness') word.textContent = value / 50 + '× event chance';
+            else if (unit === 'readiness') word.textContent = value === 0 ? 'Never' : value / 50 + '× each event’s chance';
             for (const tick of ticks.children) tick.disabled = input.disabled;
         };
     };

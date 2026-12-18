@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace Chim\Managers\ScheduleManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSchedule;
 use Chim\Core\Entities\System\NpcScheduleOccurrence;
 use Chim\Lib\LocalAccess;
@@ -92,13 +94,14 @@ final class ScheduleEditor
     }
 
     /**
-     * Checks a write body: a flat JSON object with the seven fields and optional recurrence, plus expected_revision and rebind_key for a change.
+     * Checks a write body: a flat JSON object with the seven fields and optional recurrence and meeting, plus expected_revision and rebind_key for a change.
      *
      * destination_location_id and expected_revision are decimal text;
-     * rebind_key is null or the key to move the schedule to. The values
-     * themselves are checked by NpcScheduleDAO.
+     * rebind_key is null or the key to move the schedule to. A create may
+     * also give meet_partner_id (decimal text): the other NPC of a meetup.
+     * The values themselves are checked by NpcScheduleDAO.
      *
-     * @return array{fields: array<string, mixed>, expected_revision: int|null, rebind_key: string|null}
+     * @return array{fields: array<string, mixed>, expected_revision: int|null, rebind_key: string|null, meet_partner_id?: int}
      * @throws InvalidArgumentException When the body or one of its keys is not usable.
      */
     public static function readBody(string|false $body, bool $change): array
@@ -113,8 +116,10 @@ final class ScheduleEditor
             throw new InvalidArgumentException('The request body must be one flat JSON object.');
         }
         $expected = $change ? [...self::FIELDS, ...self::CHANGE_KEYS] : self::FIELDS;
-        if (is_array($values) && array_key_exists('recurrence', $values)) {
-            $expected[] = 'recurrence';
+        foreach ($change ? ['recurrence', 'meeting'] : ['recurrence', 'meeting', 'meet_partner_id'] as $optional) {
+            if (is_array($values) && array_key_exists($optional, $values)) {
+                $expected[] = $optional;
+            }
         }
         sort($expected);
         $keys = is_array($values) ? array_map('strval', array_keys($values)) : [];
@@ -125,10 +130,17 @@ final class ScheduleEditor
         if (!is_string($values['destination_location_id']) || !self::isDecimal($values['destination_location_id'], self::MAX_BIGINT)) {
             throw new InvalidArgumentException('The destination_location_id must be a location ID in decimal text.');
         }
-        $fields = array_intersect_key($values, array_flip([...self::FIELDS, 'recurrence']));
+        $fields = array_intersect_key($values, array_flip([...self::FIELDS, 'recurrence', 'meeting']));
         $fields['destination_location_id'] = (int) $values['destination_location_id'];
         if (!$change) {
-            return ['fields' => $fields, 'expected_revision' => null, 'rebind_key' => null];
+            if (!array_key_exists('meet_partner_id', $values)) {
+                return ['fields' => $fields, 'expected_revision' => null, 'rebind_key' => null];
+            }
+            if (!is_string($values['meet_partner_id']) || !self::isDecimal($values['meet_partner_id'], self::MAX_CHARACTER_ID)) {
+                throw new InvalidArgumentException('The meet_partner_id must be a character ID in decimal text.');
+            }
+
+            return ['fields' => $fields, 'expected_revision' => null, 'rebind_key' => null, 'meet_partner_id' => (int) $values['meet_partner_id']];
         }
         if (!is_string($values['expected_revision']) || !self::isDecimal($values['expected_revision'], self::MAX_BIGINT)) {
             throw new InvalidArgumentException('The expected_revision must be the revision text the schedule was read with.');
@@ -183,7 +195,13 @@ final class ScheduleEditor
             $now = PlaythroughDAO::latestGamets([$path['playthrough_id']])[$path['playthrough_id']] ?? null;
             $today = $now === null ? null : WorldManager::calendarDay($now);
             $travel = new ScheduleTravel();
+            $partners = array_values(array_filter(array_column($items, 'meet_partner_id'), 'is_int'));
+            $partnerNames = $partners === [] ? [] : $db->fetchAllKeyValue('SELECT character_id, canonical_name FROM core_npc WHERE character_id IN (?)',
+                [$partners], [\Doctrine\DBAL\ArrayParameterType::INTEGER]);
             foreach ($items as &$item) {
+                // The other NPC of a meetup, by name, for the row's chip and status.
+                $item['meet_partner'] = $item['meet_partner_id'] === null ? null
+                    : ($partnerNames[$item['meet_partner_id']] ?? "NPC #{$item['meet_partner_id']}");
                 $item['conflict'] = SkyrimRoutines::conflict($item, $rows);
                 // The walk from the previous stop is shown, never written: the travel time stays the stored one.
                 $route = $item['enabled'] ? $travel->fromPrevious($item, $items, $item['schedule_id']) : null;
@@ -215,6 +233,18 @@ final class ScheduleEditor
                     && ScheduleClock::occurrenceAt($item, $now, WorldManager::startOffset()) === null) {
                     $status = 'Expired';
                 }
+                // A decided meeting says what became of it, even after it was switched off.
+                $other = $item['meet_partner'] ?? 'Player';
+                $decided = match ($item['meeting_outcome']) {
+                    'met' => $item['meet_partner'] === null ? 'Player came' : "Met {$other}",
+                    'no_show' => "{$other} did not come",
+                    'npc_missed' => 'Did not get there',
+                    default => null,
+                };
+                if ($decided !== null) {
+                    $item['runtime_status'] = $decided . ' · ' . ScheduleRule::describe($item['recurrence']);
+                    continue;
+                }
                 $item['runtime_status'] = $item['enabled'] ? $status : 'Disabled';
                 if ($item['recurrence'] !== 'daily') {
                     $item['runtime_status'] .= ' · ' . ScheduleRule::describe($item['recurrence']);
@@ -228,6 +258,8 @@ final class ScheduleEditor
         }
         $result = match (true) {
             $write === null => NpcSchedule::read($path['playthrough_id'], $path['character_id'], $path['schedule_id']),
+            $path['schedule_id'] === null && isset($write['meet_partner_id'])
+                => self::createMeetup($path['playthrough_id'], $path['character_id'], $write['fields'], $write['meet_partner_id']),
             $path['schedule_id'] === null => NpcSchedule::create($path['playthrough_id'], $path['character_id'], $write['fields']),
             default => NpcSchedule::update(
                 $path['playthrough_id'],
@@ -250,6 +282,10 @@ final class ScheduleEditor
             if (isset($result['conflict_schedule_id'])) {
                 $body['conflict_schedule_id'] = (string) $result['conflict_schedule_id'];
             }
+            // A meetup refusal names the NPC it belongs to: this one or the partner.
+            if (isset($result['character_id'])) {
+                $body['character_id'] = $result['character_id'];
+            }
 
             return ['status' => $result['reason'] === 'not_found' ? 404 : 409, 'body' => $body];
         }
@@ -259,6 +295,40 @@ final class ScheduleEditor
         }
 
         return ['status' => $path['schedule_id'] === null ? 201 : 200, 'body' => $body + ['changed' => $result['changed']]];
+    }
+
+    /**
+     * Creates a meetup between this NPC and another from one editor form, as the player's own (origin author).
+     *
+     * Both halves get the form's place, arrival, duration and once: date.
+     * This NPC keeps the form's name and travel; the partner is named
+     * "Meet {this NPC}" and takes the walk from its previous stop when a known
+     * route fits, else the form's travel. The answer is this NPC's row, or the
+     * first refusal with the character_id it belongs to.
+     *
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>
+     * @throws InvalidArgumentException When a value is refused, or the form also sets a meeting.
+     */
+    private static function createMeetup(string $playthroughId, int $characterId, array $fields, int $partnerId): array
+    {
+        if (($fields['meeting'] ?? null) !== null) {
+            throw new InvalidArgumentException('A meetup with another NPC takes no meeting value.');
+        }
+        unset($fields['meeting']);
+        $name = Npc::findByCharacterId($characterId)?->getCanonicalName();
+        $partnerFields = ['name' => mb_substr('Meet ' . (is_string($name) && trim($name) !== '' ? trim($name) : "NPC #{$characterId}"), 0,
+            NpcSchedule::NAME_MAX_LENGTH)] + $fields;
+        $route = (new ScheduleTravel())->fromPrevious(['enabled' => true] + $fields, NpcSchedule::listForCharacter($playthroughId, $partnerId), null);
+        if ($route !== null && $route['minutes'] !== null && $route['fits'] === true) {
+            $partnerFields['travel_minutes'] = $route['minutes'];
+        }
+        $result = (new NpcScheduleDAO(Database::getEntityManager()->getConnection()))
+            ->writeLinked($playthroughId, $characterId, $fields, $partnerId, $partnerFields, 'author');
+
+        return $result['outcome'] === NpcSchedule::ACCEPTED
+            ? ['outcome' => NpcSchedule::ACCEPTED, 'changed' => true, 'schedule' => $result['schedules'][$characterId]]
+            : $result;
     }
 
     /**

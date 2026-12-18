@@ -16,13 +16,14 @@
  * mighty_kill follows a fight in which the party brought down a dragon or a far
  * stronger foe. Its row is guaranteed: a follower may say it when its
  * dialogue.event_comments.types lists it or its
- * dialogue.companion_comments.enabled is on, and no budget, NPC cooldown,
+ * dialogue.companion_comments.chance is above 0, and no budget, NPC cooldown,
  * chance roll or decision model holds it back (EventCommentSpeaker). The
  * unprompted-speech gap, its own cooldown and a rule chance of 0 still do.
  *
  * overheard_conversation is a follower's interjection in two NPCs' talk. It is
- * gated by dialogue.interjections.* instead of dialogue.event_comments.types,
- * so it is not one of the NPC_SELECTABLE events.
+ * gated and rolled by dialogue.interjections.chance instead of
+ * dialogue.event_comments.types and its row's chance, so it is not one of the
+ * NPC_SELECTABLE events; its row's cooldown still applies.
  */
 declare(strict_types=1);
 

@@ -96,6 +96,54 @@ Give the plugin folder itself (named after the id). `link` installs it at once (
 
 For Papyrus, recompile and reload the save as usual.
 
+## Build a plugin with the assistant
+
+The CHIM 4 assistant can build a content-only plugin for you. Ask it something like "make a plugin
+where guards remark on stolen goods". It writes a draft, checks it, switches it on and gives you a
+download link.
+
+A draft ships only [content](layout.md#content): lore, NPC biographies, world rules and data-only
+actions. It never holds PHP. Data-only actions still need your own Papyrus script
+([actions.md](actions.md)).
+
+The assistant uses these routes through `chim_api`. You can call them yourself too:
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/plugins/drafts` | Lists the drafts |
+| `POST /api/v1/plugins/drafts` | Creates one from `{"id", "name", "description"}` |
+| `GET /api/v1/plugins/drafts/<id>` | Describes one, with every problem |
+| `PUT /api/v1/plugins/drafts/<id>/files` | Writes `{"path", "content"}`: `plugin.json` or a `.json`/`.md` file under `assets/` |
+| `GET /api/v1/plugins/drafts/<id>/check` | `{"ok", "problems"}`, checked like any installed plugin |
+| `POST /api/v1/plugins/drafts/<id>/enable`, `/disable` | Runs it in place, or switches it off |
+| `POST /api/v1/plugins/drafts/<id>/from-library` | Copies the assistant's saved NPC scripts and triggers in: `{"scripts": [names], "triggers": [trigger ids], "include_dependencies"?: true}` |
+| `POST /api/v1/plugins/drafts/<id>/to-library` | Saves the draft's scripts as the assistant's own: `{"scripts"?: [names], "replace"?: false}` |
+| `GET /api/v1/plugins/drafts/<id>/export` | Downloads a mod-manager zip with `CHIM\Plugins\<id>\…` at its root |
+| `DELETE /api/v1/plugins/drafts/<id>` | Uninstalls it (data kept) and deletes the draft |
+
+While enabled, Server Plugins shows the draft as **Assistant draft**. A file written to an enabled
+draft that checks out is used at once. Sync and scan leave it alone, so install the exported zip in
+your mod manager and delete the draft to switch to the mod's copy.
+
+### NPC scripts and triggers
+
+Build and test an NPC script with the assistant first: it saves the script (`npc_script save`) and
+adds its triggers (`npc_trigger add`) in your save. Then ask "turn my tavern brawl and its trigger
+into a plugin". The assistant creates a draft and calls `from-library`:
+
+- The scripts go to `assets/scripts.json` and the triggers to `assets/triggers.json`, in the
+  [`content.scripts` and `content.triggers`](layout.md#content) formats. `plugin.json` names both.
+- A trigger's script, and the script a `script_finished` trigger watches, come along too. With
+  `"include_dependencies": false` the copy is refused instead and names the missing script.
+- A trigger keeps only what `npc_trigger add` takes: each save looks its NPCs and places up again.
+- Names stay the same. Once enabled, a script runs as `<plugin id>.<name>`.
+- Copying again replaces a script of the same name and skips a trigger the draft already holds.
+- Only the assistant's own scripts and triggers can go in, not another plugin's.
+
+The answer holds the draft's problems, like `check`. Enable the draft to test it and export it as
+usual. `to-library` goes the other way: it saves the draft's scripts as the assistant's own, so it
+can change them and copy them back.
+
 ## `build.ps1`
 
 ```text

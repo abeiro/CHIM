@@ -3,9 +3,9 @@
 /**
  * Turns one NPC request or Director order into a single checked action.
  *
- * The choice is a closed JEV question (TypedChoice::forJevConnector) on the global Decisions
+ * The choice is a closed decision question (TypedChoice::forDecisionConnector) on the global Decisions
  * connector, with an optional chat connector (llm.action_fallback_connector_id) asked when the
- * JEV lane has no connector or cannot answer. Each option is a complete action the line can already prove: a bare order, or one
+ * decision lane has no connector or cannot answer. Each option is a complete action the line can already prove: a bare order, or one
  * target, item and amount taken from the captured actors, inventory, destinations or the stated
  * amount (the player's number, or the NPC's own number where amountFor() allows it). When two or more modes of one donor group are among those answers, the choice
  * text names that selector and mode. The stored answer is still the checked leaf. The model
@@ -17,10 +17,10 @@
  * else to the kind of action a short family choice picks, else to the options that share a word
  * with the turn.
  *
- * A chat connector is not asked the JEV question. resolve() gives it a chat prompt instead: the full
+ * A chat connector is not asked the decision question. resolve() gives it a chat prompt instead: the full
  * definitions of the offered actions and the line's data as JSON, answered with one strict
  * {action, target, item, amount} object (ActionResolutionParser), the format two-step resolution used
- * before JEV. fieldsFor() then checks that answer the same way.
+ * before the decision model. fieldsFor() then checks that answer the same way.
  *
  * fieldsFor() is unchanged, so the quote, offer and confirm checks stay where they are. A
  * server-owned action with no arguments stays one bare option, which is the seam a later order uses.
@@ -29,7 +29,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
@@ -54,7 +54,7 @@ final class ActionResolver
     /** One whole-call limit for the choice. The provider is not asked again. */
     private const DEADLINE_MS = 8000;
 
-    /** Leave room for the JEV envelope around the state, instruction and criteria. */
+    /** Leave room for the decision envelope around the state, instruction and criteria. */
     private const MAX_CHOICE_BYTES = 12000;
     private const MIN_REFERENCE_CONFIDENCE = 0.75;
     private const REFERENCE_RULE = ' Use recent_dialogue only to identify an offered person or item referenced now. '
@@ -66,7 +66,7 @@ final class ActionResolver
     private const CHAT_READ_TIMEOUT = 6.0;
     private const CHAT_MAX_RESPONSE_BYTES = 8192;
 
-    /** Why a JEV choice goes on to the chat connector: JEV gave no usable answer. */
+    /** Why a decision choice goes on to the chat connector: The decision model gave no usable answer. */
     private const RETRY_REASONS = [
         ChoiceResult::REASON_NO_CONNECTOR,
         ChoiceResult::REASON_CALL_FAILED,
@@ -78,7 +78,7 @@ final class ActionResolver
     private const AGREED_ORDER_TIMEOUT_MS = 2500;
 
     /**
-     * Orders agreedOrder() may choose, with the lowest JEV probability accepted for each. On 260 logged lines no
+     * Orders agreedOrder() may choose, with the lowest decision probability accepted for each. On 260 logged lines no
      * sit choice was wrong, while a wrong follow, wait or sleep kept a probability up to 0.92.
      */
     private const AGREED_ORDERS = [
@@ -138,14 +138,14 @@ final class ActionResolver
     }
 
     /**
-     * Asks the global Decisions connector through the JEV lane, then the two-step chat fallback
-     * (llm.action_fallback_connector_id) when the JEV choice cannot answer.
+     * Asks the global Decisions connector through the decision lane, then the two-step chat fallback
+     * (llm.action_fallback_connector_id) when the decision choice cannot answer.
      *
      * The NPC's dialogue model is not a fallback. decisions.enabled still applies to both lanes:
      * off publishes no action. With neither connector set, nothing resolves.
      *
-     * llm.action_fallback_always (off by default) skips the JEV lane while a usable chat fallback is
-     * set, so every choice goes to that chat connector. It exists to compare JEV with a chat model.
+     * llm.action_fallback_always (off by default) skips the decision lane while a usable chat fallback is
+     * set, so every choice goes to that chat connector. It exists to compare the decision model with a chat model.
      */
     public static function forDecisions(bool $privateContext = false): self
     {
@@ -164,14 +164,14 @@ final class ActionResolver
             };
 
         return new self(
-            $connectorId === null ? null : TypedChoice::forJevConnector($connectorId, record: !$privateContext),
+            $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, record: !$privateContext),
             $fallbackId === null ? null : TypedChoice::forChatFallbackConnector($fallbackId, record: !$privateContext),
             $chatComplete,
         );
     }
 
     /**
-     * Asks one caller-built closed question through the same lanes: JEV, then the chat fallback's typed choice.
+     * Asks one caller-built closed question through the same lanes: The decision model, then the chat fallback's typed choice.
      * Null when neither lane is set. The narrator actions use it; the dialogue resolver keeps its own path.
      */
     public function chooseClosed(ChoiceQuestion $question): ?ChoiceResult
@@ -184,19 +184,19 @@ final class ActionResolver
     }
 
     /**
-     * Asks only the global Decisions connector through the JEV lane for orders.
+     * Asks only the global Decisions connector through the decision lane for orders.
      *
      * The two-step chat fallback (llm.action_fallback_connector_id) and llm.action_fallback_always do not
-     * apply here: these orders never go to a chat model. With no usable JEV connector, nothing resolves.
+     * apply here: these orders never go to a chat model. With no usable decision connector, nothing resolves.
      */
-    public static function forJevDecisions(?Closure $afterSend = null): self {
+    public static function forDecisionModel(?Closure $afterSend = null): self {
         $connectorId = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
 
-        return new self($connectorId === null ? null : TypedChoice::forJevConnector($connectorId, afterSend: $afterSend));
+        return new self($connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, afterSend: $afterSend));
     }
 
     /**
-     * The resolver for agreedOrder(): the JEV lane, as forJevDecisions(), unless llm.action_fallback_always sends every
+     * The resolver for agreedOrder(): the decision lane, as forDecisionModel(), unless llm.action_fallback_always sends every
      * action choice to the chat fallback connector. Then agreedOrder() asks that connector with its own chat prompt.
      */
     public static function forAgreedOrder(?Closure $afterSend = null): self {
@@ -206,11 +206,11 @@ final class ActionResolver
             return self::forDecisions();
         }
 
-        return self::forJevDecisions($afterSend);
+        return self::forDecisionModel($afterSend);
     }
 
     /**
-     * Asks the JEV lane, then the chat fallback when the JEV lane has no connector, fails, times out or
+     * Asks the decision lane, then the chat fallback when the decision lane has no connector, fails, times out or
      * gives an unusable answer. A model answer, "none" and a low-confidence choice are kept as they are,
      * and a cancelled or disabled choice is not asked again.
      */
@@ -260,8 +260,8 @@ final class ActionResolver
      * Returns the companion order the player asked for and the NPC agreed to in words only, or '' when there is none.
      *
      * A dialogue model often answers "I'll sit" and names no action, so nothing happened in the game. This asks only
-     * for the orders offered on the line that take no argument, on the same connectors as resolve(): JEV, then the chat
-     * connector when JEV is not set or cannot answer. A failed, late or unsure answer gives ''.
+     * for the orders offered on the line that take no argument, on the same connectors as resolve(): The decision model, then the chat
+     * connector when the decision model is not set or cannot answer. A failed, late or unsure answer gives ''.
      *
      * @param list<array<string, mixed>> $actions The resolvable actions offered on the line.
      * @param (Closure(): bool) $cancelWhen True abandons the call.
@@ -467,7 +467,7 @@ final class ActionResolver
     }
 
     /**
-     * Resolve via JEV or chat before checking ambiguous names and named gear.
+     * Resolve via the decision model or chat before checking ambiguous names and named gear.
      *
      * @param list<array{rid: string, name: string, dead: bool}> $inspectCandidates
      * @param list<array{heard: string, name: string}> $nameHints
@@ -528,7 +528,7 @@ final class ActionResolver
             $identifiedInventory, $consumeInventory, $giveGoldRecipients, $giveGoldStock,
             $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $recentDialogue, $nameHints
         );
-        // Without JEV, or with "always use the chat fallback", the chat connector gets its own prompt.
+        // Without the decision model, or with "always use the chat fallback", the chat connector gets its own prompt.
         if ($this->choices === null && $this->chatComplete !== null) {
             return $viaChat();
         }
@@ -726,7 +726,7 @@ final class ActionResolver
     }
 
     /**
-     * Builds the action question, or returns null when the options do not fit one JEV choice.
+     * Builds the action question, or returns null when the options do not fit one decision choice.
      *
      * @param array<string, mixed> $context
      * @param list<array{id: string, description: string, answer: array<string, mixed>}> $options
@@ -774,7 +774,7 @@ final class ActionResolver
      * Cuts an option list that does not fit one choice down to the kind of action the turn asked for.
      *
      * 1. A spoken intent that is exactly an offered action name keeps that action's options.
-     * 2. Otherwise, with more than one action left, a short JEV question picks the kind of action.
+     * 2. Otherwise, with more than one action left, a short decision question picks the kind of action.
      *    "None" there is the final answer.
      * 3. One action with too many options keeps those whose names share a word with the player's
      *    line, the NPC's reply or the named item. Without a match, actor options are kept nearest
@@ -1549,11 +1549,11 @@ final class ActionResolver
     }
 
     /**
-     * Rough size of the JEV body. Over the cap, the choice is not asked.
+     * Rough size of the decision body. Over the cap, the choice is not asked.
      */
     private static function choiceBytes(ChoiceQuestion $question): int
     {
-        $bytes = strlen($question->contextJson) + strlen($question->instruction) + strlen(JevDecisionsDriver::MODEL);
+        $bytes = strlen($question->contextJson) + strlen($question->instruction) + strlen(DecisionModelDriver::MODEL);
         foreach ($question->options as $option) {
             $bytes += strlen($option['id']) + strlen($option['description']) + 24;
         }
@@ -1904,7 +1904,7 @@ final class ActionResolver
         $consumeForms = ConsumeAction::offeredForms(is_array($consumeInventory) ? $consumeInventory : null);
         $resolution = ActionRegistry::find(is_string($answer['action'] ?? null) ? $answer['action'] : '')?->resolution;
         if (in_array($resolution, ['sale', 'take_gold', 'give_gold_to', 'add_bounty'], true) && self::answerUsesAmount($answer)) {
-            // The chat lane is held to the amount the JEV lane could offer: none stated is no action.
+            // The chat lane is held to the amount the decision lane could offer: none stated is no action.
             $amount = self::amountFor($resolution, self::statedAmounts(self::playerText($input, $intent, $meta), $reply, $meta));
             if ($amount === null) {
                 return ['action' => ''];

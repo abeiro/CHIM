@@ -5,6 +5,8 @@
  * of the settings the plugin's plugin.json declares. It reads them from GET /api/v1/plugins/<id> and saves the
  * changed ones with PATCH /api/v1/plugins/<id>/settings, the same routes "bin/plugins.php settings" uses.
  * Plain script with no chim page code, so Twig pages and a web folder's own pages can both load it.
+ * The Server Plugins page mounts the same form in each card with window.ChimPluginSettings.mount(element) when its
+ * Settings section first opens; data-chim-settings-inline leaves out the form's own Settings heading there.
  */
 (() => {
     'use strict';
@@ -108,7 +110,8 @@
             const row = document.createElement('div');
             row.className = 'chim-settings-row';
             const input = inputFor(name, setting, data.connectors || {});
-            input.id = 'chim-setting-' + name;
+            // The plugin id keeps ids unique when several plugins' forms share one page.
+            input.id = 'chim-setting-' + match[2] + '-' + name;
             const label = document.createElement('label');
             label.htmlFor = input.id;
             label.textContent = setting.label || name;
@@ -193,7 +196,8 @@
                 save.disabled = false;
             }
         });
-        root.replaceChildren(heading, form);
+        if (root.hasAttribute('data-chim-settings-inline')) root.replaceChildren(form);
+        else root.replaceChildren(heading, form);
     };
 
     if (!document.getElementById('chim-settings-style')) {
@@ -202,5 +206,6 @@
         style.textContent = STYLE;
         document.head.append(style);
     }
+    window.ChimPluginSettings = {mount};
     for (const root of document.querySelectorAll('[data-chim-settings]')) mount(root);
 })();

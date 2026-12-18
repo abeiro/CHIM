@@ -461,7 +461,7 @@ final class DynamicBiographyWorker implements WorkerInterface
                 'relationships' => $input['relationships'],
                 'player_attitude' => $input['player'],
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $answers = LLMWrapper::forJevConnectorId($connectorId)->chooseMany($state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096);
+            $answers = LLMWrapper::forDecisionConnectorId($connectorId)->chooseMany($state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096);
 
             // A tie keeps the writer's opportunity to decide.
             return array_values(array_filter($fields, static fn (string $field): bool => $answers[$field]['update'] >= 0.5));

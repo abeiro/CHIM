@@ -334,6 +334,20 @@ An NPC is due when it has no sample or its newest one is older than its max
 age, measured against the playthrough's newest game time. It asks the game
 with `bgl.position.get`, 20 NPCs per call.
 
+It also reads NPCs off the roster while the game runs one of their schedule
+windows (a live `core_npc_schedule_execution` row of the current load, other
+than `blocked` or `travel_no_marker`): due with no sample, a sample older than
+the trip's start, or one older than a quarter game hour while travelling and
+one game hour while staying (`BglManager::dueScheduledPositions()`). They go
+in batches of their own, without the `roster` flag (so the game never
+resynchronizes its roster for them), at most one such batch per run, and
+`recordPositions` stores their samples for those NPCs only. A failure is
+logged at INFO. Their samples then count like any stored position (seen
+places, Locations NPC lists). `GET /api/v1/bgl/trips` gives each trip `at`,
+the newest sample since the trip set off, and leaves it null when the
+destination or the sample's place is undiscovered; the map draws it as a
+small purple pin with a Seen line in the trip panel.
+
 After a successful auto-enrollment batch, `bgl-enroll` asks the game once
 to synchronize the roster (`bgl.roster.sync`). A roster position read also
 requests a sync if a resolved actor is absent from the plugin roster.
@@ -1072,6 +1086,10 @@ Each `bgl-track` run then settles drive mode (`BglDrive::supervise()`):
   order, so it is sent once more, and released as `not_started` the next time;
 - an NPC whose control went back to `observe`, or that left the roster, is
   released (`not_driven`, `off_roster`);
+- an NPC whose meetup with another NPC sets off within one game hour, or is
+  under way, is released (`meetup`), and a new drive for it is refused
+  (`meetup_due`) until the meetup ends, so the game can hand it to its schedule
+  (see ScheduleManager, Meetups between NPCs);
 - `bgl.drive.list` is compared with the drive states, and every slot held by
   an NPC the server does not drive at this point of the timeline (an older
   save) is released, and an executed travel or stay that no slot holds (the
@@ -1197,7 +1215,11 @@ race, class, guard, merchant), the scene (date, time, place, what the NPC is
 doing, the deal) and `dialogue.reply_language`. The answer is
 `{"lines": [{"speaker", "text"}], "summary"}`: 2 to 8 lines said by the two
 people (other speakers and empty lines are dropped; a name may be given by its
-first word), each at most 400 characters.
+first word), each at most 400 characters. An optional
+`"meet": {"place", "time": "HH:MM", "minutes", "day": "today"|"tomorrow"}` is a
+meetup they agreed on; with a partner CHIM knows it may become linked schedules
+for both (ScheduleManager README, Meetups between NPCs). An unusable `meet` is
+ignored and never fails the conversation.
 
 It is stored in `core_bgl_conversation` (`character_id` the roster NPC,
 `partner_character_id` or null, `partner_name`, the partner's plugin and

@@ -217,10 +217,16 @@ namespace chim {
             return reference && reference->GetFormID() == argFormId ? reference.get() : nullptr;
         }
 
+        // A persistent reference in an exterior cell that is not loaded has no parent cell, only the one the save keeps.
+        RE::TESObjectCELL* cellOf(const RE::TESObjectREFR& argReference) {
+            auto* cell = argReference.GetParentCell();
+            return cell ? cell : argReference.GetSaveParentCell();
+        }
+
         // The distance between two references in the same interior cell or the same exterior world.
         std::optional<float> sameAreaDistance(RE::TESObjectREFR& argFrom, RE::TESObjectREFR& argTo) {
-            const auto* fromCell = argFrom.GetParentCell();
-            const auto* toCell = argTo.GetParentCell();
+            const auto* fromCell = cellOf(argFrom);
+            const auto* toCell = cellOf(argTo);
             if (!fromCell || !toCell) {
                 return std::nullopt;
             }
@@ -891,7 +897,7 @@ namespace chim {
             return RpcOutcome::failure("in_other_quest_alias", "Another quest controls this actor's movement.");
         }
         // Persistent, so the marker stays in memory, and its alias fill stays valid, when its cell unloads.
-        if (target->As<RE::Actor>() || !isMarker(*target) || target->IsDisabled() || !target->IsPersistent() || !target->GetParentCell()) {
+        if (target->As<RE::Actor>() || !isMarker(*target) || target->IsDisabled() || !target->IsPersistent() || !cellOf(*target)) {
             return RpcOutcome::failure("target_unavailable", "The target is not an enabled, persistent, placed XMarker or XMarkerHeading.");
         }
         if (!self.ensureRunning()) {

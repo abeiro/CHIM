@@ -3,10 +3,10 @@
 /**
  * Decides whether one of the NPCs the game offers may comment on a quest.
  *
- * Each NPC's quest.npc_comments.enabled and quest.npc_comments.chance are read
- * on the server through the usual NPC, profile, NPC defaults, Global and
- * default levels. One enabled NPC is picked with equal odds, and its chance
- * decides whether it speaks. When no NPC speaks, the result only makes the
+ * Each NPC's quest.npc_comments.chance is read on the server through the
+ * usual NPC, profile, NPC defaults, Global and default levels. One NPC with a
+ * chance above 0 is picked with equal odds, and its chance decides whether it
+ * speaks. When no NPC speaks, the result only makes the
  * quest eligible for the narrator's comment, which its own settings still
  * gate; it does not promise that the narrator speaks.
  *
@@ -19,8 +19,8 @@
  * canonical character IDs they have resolved themselves. This class neither
  * looks IDs up, checks who is present, nor remembers former party members.
  * ConfigManager resolves an ID without an NPC row through the NPC defaults,
- * Global and default levels, so an unchecked ID could be chosen once those
- * turn comments on.
+ * Global and default levels, so an unchecked ID could be chosen while those
+ * leave the chance above 0.
  *
  * A single random draw decides both the NPC and the chance, so a comment is
  * rolled exactly once. Whether a connector exists or generation succeeds is
@@ -97,7 +97,7 @@ final class QuestCommentSpeaker
         }
         $enabled = array_values(array_filter(
             $unique,
-            fn (int $characterId): bool => $this->config->isOn(ConfigManager::QUEST_NPC_COMMENTS_ENABLED, $characterId)
+            fn (int $characterId): bool => $this->config->getForCharacter(ConfigManager::QUEST_NPC_COMMENTS_CHANCE, $characterId) > 0
         ));
         if ($enabled === []) {
             return ['speaker' => self::NARRATOR, 'character_id' => null, 'reason' => self::NO_ENABLED_NPC];

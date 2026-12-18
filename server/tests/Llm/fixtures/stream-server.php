@@ -5,6 +5,11 @@
  */
 declare(strict_types=1);
 
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
+
+// Only the pinned model name is read from the driver.
+require_once __DIR__ . '/../../../drivers/llm/Drivers/DecisionModelDriver.php';
+
 $route = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 
 /**
@@ -58,14 +63,14 @@ switch ($route) {
         break;
 
     case '/api/alpha/decisions':
-        // Imitates the Jev Decisions API: answers question "q1" for the pinned model, or stalls when asked to.
+        // Imitates the decision model API: answers question "q1" for the pinned model, or stalls when asked to.
         if (isset($_GET['stall'])) {
             sleep(3);
             break;
         }
         $request = json_decode((string) file_get_contents('php://input'), true);
         $criteria = $request['questions']['q1']['criteria'] ?? null;
-        if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') === '' || ($request['model'] ?? null) !== 'typesafe/jev-1.13' || !is_array($criteria)) {
+        if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') === '' || ($request['model'] ?? null) !== DecisionModelDriver::MODEL || !is_array($criteria)) {
             http_response_code(400);
             break;
         }
@@ -73,7 +78,7 @@ switch ($route) {
         $probabilities['o2'] = 1.0;
         header('Content-Type: application/json');
         sendNow(json_encode([
-            'model' => 'typesafe/jev-1.13-20260917',
+            'model' => DecisionModelDriver::MODEL . '-20260917',
             'answers' => ['q1' => ['type' => 'choice', 'choice' => 'o2', 'probabilities' => $probabilities, 'confidence' => 1]],
             'id' => 'gen-dec-1',
             'provider' => 'TypeSafe',

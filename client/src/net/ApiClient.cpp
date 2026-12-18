@@ -436,6 +436,12 @@ namespace chim {
             64 * 1024);
     }
 
+    ApiResponse ApiClient::postPluginAsk(const std::string& argBody, std::stop_token argStop) const {
+        // One model call on the server; the answer is a short JSON object.
+        return postBinary("/api/v1/plugins/ask", argBody, "application/json", argStop, {}, std::chrono::seconds(PLUGIN_ASK_TIMEOUT_SECONDS),
+            64 * 1024);
+    }
+
     ApiResponse ApiClient::putPluginChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const {
         // A chunk is at most 1 MiB; the answer is a short JSON object.
         return postBinary(argPath, argBytes, "application/octet-stream", argStop, {}, std::chrono::seconds(PLUGIN_CHUNK_TIMEOUT_SECONDS),

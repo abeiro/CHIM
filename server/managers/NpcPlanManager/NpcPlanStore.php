@@ -27,6 +27,9 @@ final class NpcPlanStore
     public const SCRIPT = 'script';
     // Active scripts one playthrough may run at once.
     public const MAX_ACTIVE_SCRIPTS = 5;
+    // The reason of a run endStale() ends, and how long a run of an earlier load must have stood still for it.
+    public const GAME_CLOSED = 'game_closed';
+    private const STALE_SECONDS = 120;
 
     /** Uses the application connection. */
     public function __construct(private readonly Connection $connection)
@@ -45,7 +48,7 @@ final class NpcPlanStore
     {
         return $this->connection->transactional(function () use ($playthroughId, $characterId, $steps, $gamets, $origin, $replace, &$replaced): string {
             $current = $this->connection->fetchAssociative(
-                "SELECT plan_id, release FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? AND status = 'active' FOR UPDATE",
+                "SELECT plan_id, release, origin FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? AND status = 'active' FOR UPDATE",
                 [$playthroughId, $characterId]
             );
             if ($current !== false) {
@@ -54,7 +57,7 @@ final class NpcPlanStore
                 }
                 // The replaced plan's held task stays on its row so the worker still lets it go.
                 $this->finish((string) $current['plan_id'], 'cancelled', 'replaced');
-                $replaced = ['plan_id' => (string) $current['plan_id']];
+                $replaced = ['plan_id' => (string) $current['plan_id'], 'origin' => (string) $current['origin']];
             }
             $planId = self::uuid();
             try {
@@ -192,7 +195,7 @@ final class NpcPlanStore
                 "SELECT count(*) FROM core_npc_plan WHERE playthrough_id = ? AND kind = 'script' AND status = 'active'", [$playthroughId]
             );
             if ($active >= self::MAX_ACTIVE_SCRIPTS) {
-                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE_SCRIPTS . ' scripts are running. Cancel one first (npc_script_status lists them).');
+                throw new InvalidArgumentException('Already ' . self::MAX_ACTIVE_SCRIPTS . ' scripts are running. Cancel one first (npc_script status lists them).');
             }
             $scriptId = self::uuid();
             $this->connection->executeStatement(
@@ -240,6 +243,34 @@ final class NpcPlanStore
     }
 
     /**
+     * Ends, as cancelled with reason game_closed, the active plans and scripts of the playthrough that last ran in
+     * another load and have not moved for STALE_SECONDS: the game closed or went to the main menu while they ran, as
+     * the worker moves every active one while a game answers. A quick load inside a running game stays a rewind. Their
+     * held game tasks stay on the row for the worker, which drops those of an old load. Returns the ended rows.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function endStale(string $playthroughId, string $sessionId): array
+    {
+        $ids = $this->connection->fetchFirstColumn(
+            "SELECT plan_id FROM core_npc_plan WHERE playthrough_id = ? AND status = 'active' AND session_id IS NOT NULL AND session_id <> ? "
+            . 'AND updated_at < now() - make_interval(secs => ?) ORDER BY created_at LIMIT 100',
+            [$playthroughId, $sessionId, self::STALE_SECONDS]
+        );
+        $ended = [];
+        foreach ($ids as $id) {
+            $row = $this->find((string) $id);
+            $done = $row !== null && ($row['kind'] === self::SCRIPT ? $this->finishScript($row['plan_id'], 'cancelled', self::GAME_CLOSED)
+                : $this->finish($row['plan_id'], 'cancelled', self::GAME_CLOSED));
+            if ($done) {
+                $ended[] = ['status' => 'cancelled', 'reason' => self::GAME_CLOSED] + $row;
+            }
+        }
+
+        return $ended;
+    }
+
+    /**
      * The scripts of a playthrough, active ones first, then the newest, up to $limit.
      *
      * @return list<array<string, mixed>>
@@ -249,6 +280,18 @@ final class NpcPlanStore
         return array_map(self::decode(...), $this->connection->fetchAllAssociative(
             "SELECT * FROM core_npc_plan WHERE playthrough_id = ? AND kind = 'script' ORDER BY status = 'active' DESC, created_at DESC LIMIT {$limit}",
             [$playthroughId]
+        ));
+    }
+
+    /**
+     * The active plans and scripts of a playthrough, oldest first, for the Automations page.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function active(string $playthroughId): array
+    {
+        return array_map(self::decode(...), $this->connection->fetchAllAssociative(
+            "SELECT * FROM core_npc_plan WHERE playthrough_id = ? AND status = 'active' ORDER BY created_at LIMIT 100", [$playthroughId]
         ));
     }
 

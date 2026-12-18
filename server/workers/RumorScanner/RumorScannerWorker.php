@@ -51,9 +51,10 @@ final class RumorScannerWorker implements WorkerInterface
     private const MAX_TEXT = 200;
     private const MAX_LINE = 240;
     private const EVERYWHERE_TOPIC = 'skyrim';
-    // Actions worth a line in the log; the rest (weapons, spells, items, levers, travel) are noise.
+    // Actions worth a line in the log; the rest (weapons, spells, items, levers, travel) are noise. stood_up is an NPC left
+    // waiting at a meetup with another NPC (ScheduleOutcome::STOOD_UP_ACTION).
     private const NOTABLE_ACTIONS = ['killed', 'died', 'crime', 'dragon_soul', 'shout', 'transform', 'reanimate', 'reanimated', 'shout_learned',
-        'word_learned', 'level_up'];
+        'word_learned', 'level_up', 'stood_up'];
     // Log sections by priority: what is kept first when the day is too long.
     private const FIRST = 0;
     private const THEN = 1;

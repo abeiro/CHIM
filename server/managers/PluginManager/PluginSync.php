@@ -112,8 +112,8 @@ final class PluginSync
                 $forget[] = $id;
                 $refused = null;
             }
-            if ($row !== null && $row->getSource() === PluginManager::SOURCE_DEV) {
-                // A folder linked in dev mode runs instead of the game's copy until it is unlinked (API 1.8.2).
+            if ($row !== null && in_array($row->getSource(), PluginManager::LINKED_SOURCES, true)) {
+                // A folder linked in dev mode (API 1.8.2) or an assistant draft (API 2.1) runs instead of the game's copy.
                 $status[$id] = PluginStatus::of($row);
                 continue;
             }

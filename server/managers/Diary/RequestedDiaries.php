@@ -30,6 +30,8 @@ use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Closure;
@@ -232,6 +234,7 @@ final class RequestedDiaries
                     RequestedDiary::release($operationId);
                 }
             }
+            CoreEvents::diaryWritten($input['playthrough_id'], DiaryPublishedEvent::REQUESTED, $entry, (int) $entry['character_id']);
 
             return ['type' => 'diary.entry', 'created' => true, 'entry' => $entry];
         });

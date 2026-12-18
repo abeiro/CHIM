@@ -36,6 +36,7 @@ declare(strict_types=1);
 namespace Chim\Workers\MemoryContext;
 
 use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\DbManager\Dao\MemoryDAO;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Memory;
@@ -50,6 +51,7 @@ use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\ContextManager\QuestProgressText;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
 use Chim\Workers\TextCompletion;
@@ -792,6 +794,9 @@ final class MemoryContextWorker implements WorkerInterface
 
                 return $stored;
             });
+            if ($published['outcome'] === Playthrough::ACCEPTED && $published['result'] === true) {
+                CoreEvents::memoriesStored($playthroughId, MemoryDAO::SOURCE_CONTEXT, ["{$work['first_id']}-{$work['last_id']}"]);
+            }
         } catch (UnexpectedValueException) {
             // Another run stored this window first; the whole publication was rolled back.
             $published = Playthrough::withCurrentWorkerCapture($capture, static function () use ($clear): bool {

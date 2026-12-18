@@ -1,6 +1,6 @@
 {#
-  Home in the released HerikaServer shell (herika-shell.twig). Home is the first page of the Playthrough menu, so the shell's
-  Playthrough row (components/chim-nav.twig) sits above it. The shell's .herika-embed is the page's only #main-content and
+  Home in the released HerikaServer shell (herika-shell.twig). Home is the first page of the Roleplay menu's Playthrough section, so
+  the shell's Playthrough row (components/chim-nav.twig) sits above it. The shell's .herika-embed is the page's only #main-content and
   its scroller; this page adds no second main landmark.
 
   The front page of the playthrough, everything on one page: the active playthrough and one overall status, anything
@@ -133,7 +133,7 @@
             <div class="hd-card-body" data-body></div>
         </section>
         <section class="hd-card" data-home-scoped data-home-song aria-labelledby="home-song-heading" hidden>
-            <div class="hd-card-head"><h2 id="home-song-heading">Last song</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=bardsongs">Bard Songs</a></div>
+            <div class="hd-card-head"><h2 id="home-song-heading">Last song</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=bardsongs">Songs</a></div>
             <div class="hd-card-body" data-body></div>
         </section>
         {# The quests the loaded save tracks (active-quests.js); the full list with quest IDs is on the Player page. #}

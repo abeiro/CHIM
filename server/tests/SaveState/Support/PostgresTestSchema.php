@@ -214,6 +214,26 @@ final class PostgresTestSchema
         'Version20261216040000' => ['core_npc_plan'],
         // NPC scripts share core_npc_plan (kind 'script'); no new table.
         'Version20261216230000' => [],
+        // Saved NPC scripts (every playthrough) and their triggers (one playthrough).
+        'Version20270203090000' => ['core_npc_script_def', 'core_npc_script_trigger'],
+        // Adds the plugin owner and plugin-hidden marker to offline narrator rows; no new table.
+        'Version20270210120000' => [],
+        // Widens the plugin push kind check to core_event (plugin API 2.1); no new table.
+        'Version20270216090000' => [],
+        // Adds the plugin owner to saved NPC scripts and their triggers; no new table.
+        'Version20270216150000' => [],
+        // NPC script triggers on context events and core happenings, and their happening queue.
+        'Version20270217120000' => ['core_npc_trigger_happening'],
+        // Adds the player meeting columns and their checks to core_npc_schedule, and the meeting evidence to
+        // core_npc_schedule_occurrence; no new table.
+        'Version20270217130000' => [],
+        // Adds the linked meetup columns (meet_partner_id, meet_link), their check and index to core_npc_schedule, and
+        // reach_refused_at to core_npc_schedule_occurrence; no new table.
+        'Version20270217140000' => [],
+        // Recent firings of NPC script triggers, a column of core_npc_script_trigger; no new table.
+        'Version20270218090000' => [],
+        // Who added each NPC script trigger, a column of core_npc_script_trigger; no new table.
+        'Version20270219120000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

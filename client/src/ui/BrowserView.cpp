@@ -41,6 +41,8 @@ namespace chim {
                 return "/ui/?section=roleplay&tab=backgroundlife";
             case BrowserView::Page::BACKGROUND_LIFE_HISTORY:
                 return "/ui/?section=roleplay&tab=backgroundlife&bgl_tab=history";
+            case BrowserView::Page::SERVER_PLUGINS:
+                return "/ui/configuration?tab=serverplugins";
             }
             return nullptr;
         }

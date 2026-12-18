@@ -224,12 +224,14 @@ final class BglManager
      * Stores position samples of roster NPCs for the playthrough and returns what was stored and refused.
      *
      * Each sample is refused alone, with a reason, when it is malformed or
-     * its actor is not a BGL NPC; the others are stored.
+     * its actor is not a BGL NPC; the others are stored. $alsoAllowed names
+     * NPCs off the roster whose samples are stored too (bgl-track's scheduled NPCs).
      *
      * @param mixed $samples The samples list of a bgl.positions request or of a tracking answer.
+     * @param list<int> $alsoAllowed
      * @return array{stored: int, refused: list<array{index: int, reason: string}>, character_ids: list<int>}
      */
-    public function recordPositions(string $playthroughId, string $source, mixed $samples): array
+    public function recordPositions(string $playthroughId, string $source, mixed $samples, array $alsoAllowed = []): array
     {
         if (!in_array($source, self::SOURCES, true)) {
             throw new InvalidArgumentException('source must be one of: ' . implode(', ', self::SOURCES) . '.');
@@ -237,7 +239,7 @@ final class BglManager
         if (!is_array($samples) || !array_is_list($samples) || count($samples) > self::MAX_SAMPLES) {
             throw new InvalidArgumentException('samples must be a list of at most ' . self::MAX_SAMPLES . ' samples.');
         }
-        $rosterIds = array_column(BglPosition::findRoster(), 'character_id');
+        $rosterIds = [...array_column(BglPosition::findRoster(), 'character_id'), ...$alsoAllowed];
 
         $stored = 0;
         $refused = [];
@@ -334,6 +336,43 @@ final class BglManager
         usort($due, static fn (array $a, array $b): int => $a['last'] <=> $b['last']);
 
         return array_map(static fn (array $npc): array => ['character_id' => $npc['character_id'], 'actors' => $npc['actors']], $due);
+    }
+
+    /**
+     * Returns the NPCs off the roster whose schedule the game runs now and whose position is due, oldest first.
+     *
+     * An NPC counts while it has a live schedule execution row in the current
+     * load. It is due with no sample, with one older than the trip's start,
+     * or with one older than a quarter game hour while travelling and one game
+     * hour while staying. Ages are measured like duePositions, so a paused game costs nothing.
+     *
+     * @return list<array{character_id: int, actors: list<array{plugin: string, refid: string}>, scheduled: true}>
+     */
+    public function dueScheduledPositions(string $playthroughId): array
+    {
+        $newest = BglPosition::findNewestGamets($playthroughId);
+        if ($newest === null) {
+            return [];
+        }
+        $rosterIds = array_column(BglPosition::findRoster(), 'character_id');
+        $running = array_values(array_filter(BglPosition::findScheduledActors($playthroughId), static fn (array $row): bool => !in_array($row['character_id'], $rosterIds, true)));
+        $latest = BglPosition::findLatest($playthroughId, array_column($running, 'character_id'));
+
+        $due = [];
+        foreach ($running as $row) {
+            $last = isset($latest[$row['character_id']]) ? (int) $latest[$row['character_id']]['gamets'] : null;
+            $maxAge = str_starts_with($row['phase'], 'travel') ? self::TRAVEL_TRACK_GAMETS : BglPositionResolver::GAMETS_PER_HOUR;
+            if ($last === null || $last < $row['travel_starts_at'] || $newest - $last >= $maxAge) {
+                $due[] = ['character_id' => $row['character_id'], 'actors' => [['plugin' => $row['plugin'], 'refid' => $row['refid']]],
+                    'scheduled' => true, 'last' => $last ?? -1];
+            }
+        }
+        usort($due, static fn (array $a, array $b): int => $a['last'] <=> $b['last']);
+
+        return array_map(static function (array $npc): array {
+            unset($npc['last']);
+            return $npc;
+        }, $due);
     }
 
     /**
@@ -506,28 +545,50 @@ final class BglManager
                 'map_icon' => $icons[$id] ?? null,
             ];
         }
-        $visited = $this->config->get(ConfigManager::BGL_MAP_REVEAL_ALL) === true ? [] : array_fill_keys(Location::visitedIds($playthroughId), true);
-        if ($visited === []) {
+        $found = $this->discovered($playthroughId, array_column($places, 'id'));
+        if ($found === null) {
             return $places;
         }
-        // A place counts as visited when the player has been to it or to any place it lies in (a house in Whiterun).
-        $parents = array_column($rows, 'parent_location_id', 'location_id');
-        $seen = static function (?int $id) use ($parents, $visited): bool {
-            for ($depth = 0; $depth < 16 && $id !== null; $depth++) {
-                if (isset($visited[$id])) {
-                    return true;
-                }
-                $id = $parents[$id] ?? null;
-            }
-
-            return false;
-        };
         foreach ($places as &$place) {
-            $place['discovered'] = $place['hold'] === $place['id'] || $seen($place['id']);
+            $place['discovered'] = $place['hold'] === $place['id'] || $found[$place['id']];
         }
         unset($place);
 
         return $places;
+    }
+
+    /**
+     * Says which of the places the player has discovered: been to it, or to any place it lies in (a house in Whiterun).
+     *
+     * Returns null when every place counts as discovered: bgl.map_reveal_all
+     * is on, or the game has reported no visit for the playthrough yet.
+     *
+     * @param list<int> $locationIds
+     * @return array<int, bool>|null
+     */
+    public function discovered(string $playthroughId, array $locationIds): ?array
+    {
+        $visited = $this->config->get(ConfigManager::BGL_MAP_REVEAL_ALL) === true ? [] : array_fill_keys(Location::visitedIds($playthroughId), true);
+        if ($visited === []) {
+            return null;
+        }
+        $rows = array_filter(Location::allLocations(), static fn (array $row): bool => !$row['hidden']
+            && ($row['kind'] !== Location::KIND_PLAYER || $row['playthrough_id'] === $playthroughId));
+        $parents = array_column($rows, 'parent_location_id', 'location_id');
+        $found = [];
+        foreach ($locationIds as $locationId) {
+            $id = $locationId;
+            $found[$locationId] = false;
+            for ($depth = 0; $depth < 16 && $id !== null; $depth++) {
+                if (isset($visited[$id])) {
+                    $found[$locationId] = true;
+                    break;
+                }
+                $id = $parents[$id] ?? null;
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -631,7 +692,7 @@ final class BglManager
      * @param array<string, mixed>|null $position A row of BglPosition::findLatest().
      * @return array{skyrim: bool, map_id: ?string, x: float, y: float, interior: bool, confidence: string}|null
      */
-    private static function mapPosition(?array $position, ?int $skyrimMap, BglMapRegistry $maps): ?array
+    public static function mapPosition(?array $position, ?int $skyrimMap, BglMapRegistry $maps): ?array
     {
         if ($position === null || $position['map_worldspace_id'] === null || $position['map_x'] === null || $position['map_y'] === null) {
             return null;

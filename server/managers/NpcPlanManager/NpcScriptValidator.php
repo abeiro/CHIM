@@ -5,7 +5,9 @@
  *
  * A script is a list of nodes. Leaves: the plan steps (travel, stay, wait, say, approach, give, follow_player) for a
  * named NPC, papyrus (any Papyrus function, global or on a form), console, set, log, and wait with seconds. Blocks:
- * if/else, repeat (times or until), wait_until and parallel. Conditions compare values (literals, variables or Papyrus
+ * if/else, repeat (times or until), wait_until and parallel. Power leaves use CHIM's own services: decide (a decision
+ * model picks one option), ask (a short model answer), remember (a memory for an NPC), event (a context event),
+ * narrate (a narrator line) and state (an actor state fact). Conditions compare values (literals, variables or Papyrus
  * calls) and join with all/any/not. Values name NPCs ({actor}), forms ({form: "Plugin.esp:0xID"}), the player
  * ({ref: "player"}), variables ({var}) or nothing ({none: true}).
  *
@@ -19,6 +21,12 @@ declare(strict_types=1);
 namespace Chim\Managers\NpcPlanManager;
 
 use Chim\Core\Entities\System\Npc;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\EventTypeRegistry;
+use Chim\Managers\ContextManager\NearbyActorCustomState;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\PluginManager\ActorStates;
+use Chim\Managers\PluginManager\PluginAsks;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
@@ -41,7 +49,18 @@ final class NpcScriptValidator
     public const MAX_WATCH_SECONDS = 3600;
     public const MAX_TEXT = 2000;
     public const PLAN_LEAVES = ['travel', 'stay', 'wait', 'say', 'approach', 'give', 'follow_player'];
-    public const TYPES = [...self::PLAN_LEAVES, 'papyrus', 'console', 'set', 'log', 'if', 'repeat', 'wait_until', 'parallel'];
+    public const POWER_LEAVES = ['decide', 'ask', 'remember', 'event', 'narrate', 'state'];
+    public const TYPES = [...self::PLAN_LEAVES, 'papyrus', 'console', 'set', 'log', 'if', 'repeat', 'wait_until', 'parallel', ...self::POWER_LEAVES];
+    public const MIN_OPTIONS = 2;
+    public const MAX_OPTIONS = 8;
+    public const MAX_PROMPT = 1000;
+    public const DEFAULT_ASK_WORDS = 40;
+    public const MAX_NARRATION = 500;
+    public const MAX_STATE_MINUTES = 60;
+    public const MAX_EVENT_FIELDS = 16;
+    public const MAX_EVENT_ACTORS = 8;
+    // Core event types a script may record, with the payload field and the character role each needs.
+    public const SCRIPT_EVENTS = ['npc.action' => ['action', 'actor'], 'player.action' => ['action', null]];
     // The player's reference, Skyrim.esm 0x14.
     public const PLAYER = ['plugin' => 'Skyrim.esm', 'id' => '00000014'];
     // Calls refused on the player (self), and global calls refused outright: they end the game or break the player.
@@ -59,8 +78,11 @@ final class NpcScriptValidator
     /** @var array<string, true> */
     private array $vars = [];
 
-    /** Reads NPCs and places from the same database the scripts are stored in. */
-    public function __construct(private readonly Connection $connection, private readonly string $playthroughId)
+    /**
+     * Reads NPCs and places from the same database the scripts are stored in. Without a connection NPC and place names
+     * are only checked as names (a plugin's script, checked when its manifest is read); every run checks them again.
+     */
+    public function __construct(private readonly ?Connection $connection, private readonly string $playthroughId)
     {
     }
 
@@ -175,6 +197,20 @@ final class NpcScriptValidator
             'repeat' => $this->repeat($node, $path, $depth),
             'wait_until' => $this->waitUntil($node, $path),
             'parallel' => $this->parallel($node, $path, $depth),
+            'decide' => $this->decide($node, $path),
+            'ask' => [
+                'prompt' => $this->text($node['prompt'] ?? null, "{$path}.prompt", self::MAX_PROMPT),
+                'max_words' => array_key_exists('max_words', $node)
+                    ? $this->number($node['max_words'], "{$path}.max_words", 1, PluginAsks::MAX_WORDS) : self::DEFAULT_ASK_WORDS,
+                'into' => $this->varName($node['into'] ?? null, "{$path}.into", true),
+            ],
+            'remember' => [
+                'npc' => $this->named($node['npc'] ?? null, "{$path}.npc", false),
+                'text' => $this->text($node['text'] ?? null, "{$path}.text", self::MAX_TEXT),
+            ],
+            'event' => $this->event($node, $path),
+            'narrate' => $this->narrate($node, $path),
+            'state' => $this->state($node, $path),
             default => $this->planLeaf($node, $path),
         };
         $onFail = $node['on_fail'] ?? ($type === 'wait_until' ? 'skip' : 'abort');
@@ -364,6 +400,195 @@ final class NpcScriptValidator
     }
 
     /**
+     * decide {question, options, about?, into}: a decision model picks one of 2 to 8 options into a variable; the first
+     * option when no model gives a usable answer.
+     *
+     * @param array<mixed> $node
+     * @return array<string, mixed>
+     */
+    private function decide(array $node, string $path): array
+    {
+        $options = $node['options'] ?? null;
+        $valid = is_array($options) && array_is_list($options) && count($options) >= self::MIN_OPTIONS && count($options) <= self::MAX_OPTIONS;
+        $seen = [];
+        foreach ($valid ? $options : [] as $option) {
+            $valid = $valid && is_string($option) && $option !== '' && trim($option) === $option && mb_strlen($option) <= PluginAsks::MAX_CHOICE_LENGTH
+                && strcasecmp($option, ChoiceQuestion::NONE) !== 0 && preg_match('/\p{C}/u', $option) !== 1 && !isset($seen[mb_strtolower($option)]);
+            $seen[mb_strtolower(is_string($option) ? $option : '')] = true;
+        }
+        if (!$valid) {
+            throw new InvalidArgumentException("{$path}.options must be a list of " . self::MIN_OPTIONS . ' to ' . self::MAX_OPTIONS
+                . ' different one-line choices of at most ' . PluginAsks::MAX_CHOICE_LENGTH . ' characters (not "none"); the first is the fallback.');
+        }
+
+        return [
+            'question' => $this->text($node['question'] ?? null, "{$path}.question", self::MAX_PROMPT),
+            'options' => $options,
+            'about' => array_key_exists('about', $node) ? $this->named($node['about'], "{$path}.about", false) : null,
+            'into' => $this->varName($node['into'] ?? null, "{$path}.into", true),
+        ];
+    }
+
+    /**
+     * event {event_type, text?, fields?, actors?}: a context event of a core type a script may record (SCRIPT_EVENTS)
+     * or of a type an enabled plugin declared (plugin.<id>.<name>). actors are {npc, role?}: role actor by default, npc
+     * may be "player".
+     *
+     * @param array<mixed> $node
+     * @return array<string, mixed>
+     */
+    private function event(array $node, string $path): array
+    {
+        $type = $node['event_type'] ?? null;
+        if (!is_string($type) || (!isset(self::SCRIPT_EVENTS[$type]) && !EventTypeRegistry::isPluginTypeName($type))) {
+            throw new InvalidArgumentException("{$path}.event_type must be " . implode(', ', array_keys(self::SCRIPT_EVENTS))
+                . ' or a plugin event type plugin.<plugin id>.<name>.');
+        }
+        $fields = $node['fields'] ?? [];
+        if (!is_array($fields) || ($fields !== [] && array_is_list($fields)) || count($fields) > self::MAX_EVENT_FIELDS) {
+            throw new InvalidArgumentException("{$path}.fields must be an object of at most " . self::MAX_EVENT_FIELDS . ' fields.');
+        }
+        foreach ($fields as $name => $value) {
+            if (!is_string($name) || preg_match('/\A[a-z][a-z0-9_]{0,31}\z/', $name) !== 1) {
+                throw new InvalidArgumentException("{$path}.fields: a field name is lowercase letters, digits and _ (up to 32).");
+            }
+            if (is_string($value)) {
+                $fields[$name] = $this->text($value, "{$path}.fields.{$name}", self::MAX_TEXT, true);
+            } elseif (!is_int($value) && !is_float($value) && !is_bool($value)) {
+                throw new InvalidArgumentException("{$path}.fields.{$name} must be text, a number or true/false.");
+            }
+        }
+        if (array_key_exists('text', $node)) {
+            $fields['text'] = $this->text($node['text'], "{$path}.text", self::MAX_TEXT);
+        }
+        $actors = $node['actors'] ?? [];
+        if (!is_array($actors) || !array_is_list($actors) || count($actors) > self::MAX_EVENT_ACTORS) {
+            throw new InvalidArgumentException("{$path}.actors must be a list of at most " . self::MAX_EVENT_ACTORS . ' {npc, role?}.');
+        }
+        $characters = [];
+        foreach ($actors as $index => $actor) {
+            $at = "{$path}.actors[{$index}]";
+            $role = is_array($actor) ? ($actor['role'] ?? 'actor') : null;
+            if (!is_string($role) || preg_match('/\A[a-z][a-z_]{0,31}\z/', $role) !== 1) {
+                throw new InvalidArgumentException("{$at} must be {npc, role?}; role is lowercase letters and _ (actor by default).");
+            }
+            $npc = $actor['npc'] ?? null;
+            $npc = is_array($npc) && count($npc) === 1 && array_key_exists('actor', $npc) ? $npc['actor'] : $npc;
+            $characters[] = is_string($npc) && strcasecmp(trim($npc), 'player') === 0
+                ? ['player' => true, 'role' => $role]
+                : ['character_id' => $this->named($npc, "{$at}.npc", false)['character_id'], 'role' => $role];
+        }
+        if (isset(self::SCRIPT_EVENTS[$type])) {
+            [$field, $role] = self::SCRIPT_EVENTS[$type];
+            if (!is_string($fields[$field] ?? null) || trim($fields[$field]) === '') {
+                throw new InvalidArgumentException("{$path}.fields.{$field}: a {$type} event needs it, as text.");
+            }
+            if ($role !== null && !in_array($role, array_column($characters, 'role'), true)) {
+                throw new InvalidArgumentException("{$path}.actors: a {$type} event needs an actor with the role {$role}.");
+            }
+        } elseif ($this->connection !== null) {
+            // The live check: an enabled plugin declares the type, and the fields and roles fit its declaration.
+            $registry = EventTypeRegistry::createDefault();
+            if ($registry->find($type) === null) {
+                throw new InvalidArgumentException("{$path}.event_type: no enabled plugin declares the event type {$type}.");
+            }
+            try {
+                ContextEventInput::fromArray([
+                    'playthrough_id' => '00000000-0000-0000-0000-000000000000', 'event_type' => $type, 'gamets' => 0, 'gametm' => 0,
+                    'payload' => $fields,
+                    'characters_present' => array_map(static fn (array $character): array => isset($character['player'])
+                        ? ['rid' => RuntimeId::PLAYER, 'role' => $character['role']] : $character, $characters),
+                ], $registry);
+            } catch (InvalidArgumentException $error) {
+                throw new InvalidArgumentException("{$path}: {$error->getMessage()}");
+            }
+        }
+
+        return ['event_type' => $type, 'fields' => $fields, 'actors' => $characters];
+    }
+
+    /**
+     * narrate {text, mode?}: a narrator line, said as written (mode line, the default) or in the narrator's own words
+     * about the text (improvise).
+     *
+     * @param array<mixed> $node
+     * @return array<string, mixed>
+     */
+    private function narrate(array $node, string $path): array
+    {
+        $mode = $node['mode'] ?? 'line';
+        if ($mode !== 'line' && $mode !== 'improvise') {
+            throw new InvalidArgumentException("{$path}.mode must be line or improvise.");
+        }
+
+        return ['text' => $this->text($node['text'] ?? null, "{$path}.text", $mode === 'line' ? self::MAX_NARRATION : self::MAX_PROMPT), 'mode' => $mode];
+    }
+
+    /**
+     * state {npc, key, value?, minutes?}: sets a short public fact about an NPC or the player for prompts and content
+     * action rules, or clears it without a value. A bare key is stored as script.<key>; minutes (1 to 60, real time)
+     * make it expire, otherwise it stays until cleared.
+     *
+     * @param array<mixed> $node
+     * @return array<string, mixed>
+     */
+    private function state(array $node, string $path): array
+    {
+        $key = $node['key'] ?? null;
+        if (is_string($key) && preg_match('/\A[a-z][a-z0-9_]{0,31}\z/', $key) === 1) {
+            $key = "script.{$key}";
+        }
+        if (!is_string($key) || preg_match(ActorStates::KEY_PATTERN, $key) !== 1) {
+            throw new InvalidArgumentException("{$path}.key must be a name (lowercase letters, digits and _, stored as script.<name>) or <plugin id>.<name>.");
+        }
+
+        return [
+            'npc' => $this->named($node['npc'] ?? null, "{$path}.npc", true),
+            'key' => $key,
+            'value' => ($node['value'] ?? null) === null ? '' : $this->text($node['value'], "{$path}.value", NearbyActorCustomState::MAX_CHARS, true),
+            'minutes' => array_key_exists('minutes', $node) ? $this->number($node['minutes'], "{$path}.minutes", 1, self::MAX_STATE_MINUTES) : null,
+        ];
+    }
+
+    /**
+     * An NPC a power node only names: resolved like a step's actor but not claimed, so its daily schedule goes on.
+     * $placed also needs its one placed actor (for state), and then also takes "player".
+     *
+     * @return array{character_id: int, name: string, form?: array{plugin: string, id: string}}
+     */
+    private function named(mixed $name, string $path, bool $placed): array
+    {
+        // {actor: name}, as a saved script's actor parameter reads outside the name keys.
+        if (is_array($name) && array_key_exists('actor', $name) && count($name) === 1) {
+            $name = $name['actor'];
+        }
+        if ($placed && is_string($name) && strcasecmp(trim($name), 'player') === 0) {
+            return ['character_id' => 0, 'name' => 'player', 'form' => self::PLAYER];
+        }
+        if ($placed) {
+            $claimed = $this->actors;
+            $npc = $this->npc($name, $path);
+            $this->actors = $claimed;
+
+            return $npc;
+        }
+        if ($this->connection === null) {
+            if (!is_int($name) && (!is_string($name) || trim($name) === '' || mb_strlen($name) > 120)) {
+                throw new InvalidArgumentException("{$path}: npc must name an NPC (or give its character id).");
+            }
+
+            return ['character_id' => 0, 'name' => trim((string) $name)];
+        }
+        try {
+            [$characterId, $canonical] = NpcPlans::npc($name);
+        } catch (InvalidArgumentException $error) {
+            throw new InvalidArgumentException("{$path}: {$error->getMessage()}");
+        }
+
+        return ['character_id' => $characterId, 'name' => $canonical];
+    }
+
+    /**
      * A condition: {left, op, right}, {left} alone (true when left is true), {all: [...]}, {any: [...]} or {not: ...}.
      * An operand is a value or {call: {script, function, self?, args?}}.
      *
@@ -509,6 +734,13 @@ final class NpcScriptValidator
      */
     private function npc(mixed $name, string $path): array
     {
+        if ($this->connection === null) {
+            if (!is_int($name) && (!is_string($name) || trim($name) === '' || mb_strlen($name) > 120)) {
+                throw new InvalidArgumentException("{$path}: npc must name an NPC (or give its character id).");
+            }
+
+            return ['character_id' => 0, 'name' => trim((string) $name), 'form' => ['plugin' => '', 'id' => '00000000']];
+        }
         try {
             [$characterId, $canonical] = NpcPlans::npc($name);
         } catch (InvalidArgumentException $error) {

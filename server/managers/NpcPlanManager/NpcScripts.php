@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Runs, reports and cancels NPC scripts for the assistant tools (npc_script_run, npc_script_status, npc_script_cancel),
- * and answers npc_script_help and papyrus_describe.
+ * Runs, reports and cancels NPC scripts for the assistant tools (npc_script run, npc_script status, npc_script cancel),
+ * and answers npc_script help and papyrus_describe.
  *
  * A script runs in the active load. Running one checks the whole program first (NpcScriptValidator), stores it and
  * wakes the npc-plan worker, which carries it out (NpcScriptInterpreter). Every refusal is an InvalidArgumentException
@@ -18,6 +18,7 @@ use Chim\Lib\Logger;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Workers\NpcPlan\NpcPlanWorker;
 use Chim\Workers\Supervisor\WorkerWake;
 use Doctrine\DBAL\Connection;
@@ -26,7 +27,7 @@ use InvalidArgumentException;
 final class NpcScripts
 {
     private const HELP_FILE = __DIR__ . '/script-help.md';
-    private const HELP_TOPICS = ['language', 'papyrus', 'examples'];
+    private const HELP_TOPICS = ['language', 'powers', 'papyrus', 'examples', 'saved', 'triggers', 'share'];
 
     private NpcPlanStore $store;
 
@@ -136,11 +137,12 @@ final class NpcScripts
         }
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_cancelled script={$script['plan_id']}");
+        CoreEvents::planFinished(['status' => 'cancelled', 'reason' => 'cancelled'] + $script);
 
         return ['script_id' => $script['plan_id'], 'cancelled' => true];
     }
 
-    /** One topic of the script language reference (script-help.md): language, papyrus or examples. */
+    /** One topic of the script language reference (script-help.md): language, powers, papyrus, examples, saved or triggers. */
     public static function help(mixed $topic): string
     {
         $topic = $topic === null || $topic === '' ? 'language' : $topic;
@@ -206,7 +208,7 @@ final class NpcScripts
                 return $script;
             }
         }
-        throw new InvalidArgumentException('No script of this playthrough has that name; give script_id, or call npc_script_status with nothing to list them.');
+        throw new InvalidArgumentException('No script of this playthrough has that name; give script_id, or call npc_script status with nothing to list them.');
     }
 
     /** "program[2].then[0]" for a frame's list and index. */

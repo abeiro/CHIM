@@ -7,7 +7,7 @@ namespace Chim\Managers\ActionsManager;
 
 use Chim\Core\Entities\Relationships\RelationshipPair;
 use Chim\Core\Entities\System\Npc;
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\MemoryManager\DialogueIntent;
@@ -170,7 +170,7 @@ final class GroupWillingness {
         return $text;
     }
 
-    /** Ask once for the whole group. Retry only a failed Jev batch on the configured chat fallback. */
+    /** Ask once for the whole group. Retry only a failed decision batch on the configured chat fallback. */
     private static function ask(array $state, ConfigManager $config, int $deadline, Closure $stop, Closure $loadActive): array {
         $keys = array_keys($state['companions']);
         $questions = [];
@@ -186,11 +186,11 @@ final class GroupWillingness {
         );
     }
 
-    /** Fit Jev's byte limit fairly across companions without shortening the player line, orders or targets. */
+    /** Fit the decision model's byte limit fairly across companions without shortening the player line, orders or targets. */
     private static function encodeState(array $state, array $questions): string {
         $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
         // Reserve space for the driver envelope and the choice type it adds to each question.
-        $budget = JevDecisionsDriver::MAX_REQUEST_BYTES - strlen(json_encode($questions, $flags)) - 512;
+        $budget = DecisionModelDriver::MAX_REQUEST_BYTES - strlen(json_encode($questions, $flags)) - 512;
         $json = json_encode($state, $flags);
         // Trim general background first. Keep goals, personality and recent events longer,
         // and only shorten recalled memories if the compact profiles still do not fit.

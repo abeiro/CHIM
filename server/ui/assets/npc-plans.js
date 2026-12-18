@@ -221,14 +221,14 @@
             const reload = el('button', {type: 'button', class: 'secondary', text: 'Refresh', 'aria-label': 'Refresh schedules'});
             const editorHost = el('div');
             node.append(el('div', {class: 'npc-plans-head'}, el('h3', {id: 'npc-schedules-title', text: 'Schedules'}), el('div', {class: 'npc-plans-head-actions'}, reload, editable ? add : null)),
-                el('p', {class: 'muted npc-plans-hint', text: 'Choose when the NPC visits or stays at a place. Dates use the Skyrim calendar and refer to arrival, even if travel starts the night before. Refresh to see the last reported activity. Travel requires a reachable marker within the destination. Turn a schedule off to stop it.'}),
+                el('p', {class: 'muted npc-plans-hint', text: 'Choose when the NPC visits or stays at a place, or waits once to meet the player or another NPC there until the end of its time. Dates use the Skyrim calendar and refer to arrival, even if travel starts the night before. Refresh to see the last reported activity. Travel requires a reachable marker within the destination. Turn a schedule off to stop it; a meetup with another NPC can only be turned off, and that turns it off for both; once it is decided or off, Edit reuses its slot.'}),
                 status, rows, editorHost);
             let gameDate = '', items = [], skyrim = [], availability = "", max = 12, reading = false, draft = null;
             const live = () => current(token) && node.isConnected;
             const validItem = item => item && DECIMAL.test(item.schedule_id) && DECIMAL.test(item.revision) && typeof item.name === 'string'
                 && ['visit', 'stay'].includes(item.kind) && DECIMAL.test(item.destination_location_id)
                 && isInt(item.arrive_minute, 0, 1439) && isInt(item.travel_minutes, 0, 720) && isInt(item.duration_minutes, 1, 1440)
-                && typeof item.enabled === 'boolean';
+                && typeof item.enabled === 'boolean' && [undefined, null, 'player', 'npc'].includes(item.meeting);
             const held = () => Boolean(draft && (draft.phase === 'saving' || draft.phase === 'unknown'));
             const controls = () => {
                 add.disabled = reading || Boolean(draft) || items.length >= max;
@@ -246,14 +246,33 @@
                             el('p', {class: 'npc-plans-row-detail', text: native.detail}));
                     }
                     const row = el('li', {class: 'npc-plans-row' + (item.enabled ? '' : ' is-off')});
+                    const partner = item.meeting === 'npc' ? (typeof item.meet_partner === 'string' && item.meet_partner ? item.meet_partner : 'another NPC') : null;
+                    let what = `${item.kind === 'stay' ? 'stays' : 'visit window'} ${item.duration_minutes} min`;
+                    if (item.meeting === 'player') what = `waits for the player ${clock(item.arrive_minute)}–${clock((item.arrive_minute + item.duration_minutes) % 1440)}`;
+                    if (partner) what = `meets ${partner} ${clock(item.arrive_minute)}–${clock((item.arrive_minute + item.duration_minutes) % 1440)}`;
                     row.append(el('div', {class: 'npc-plans-row-head'},
                         el('strong', {text: item.name}),
-                        el('span', {class: 'npc-plans-chip', text: item.kind === 'visit' ? 'Visit' : 'Stay'}),
+                        el('span', {class: 'npc-plans-chip', text: partner ? `Meeting · ${partner}` : (item.meeting ? 'Meeting' : (item.kind === 'visit' ? 'Visit' : 'Stay'))}),
                         el('span', {class: 'npc-plans-chip' + (item.enabled ? ' is-on' : ''), text: 'CHIM · ' + (item.runtime_status || (item.enabled ? 'On' : 'Off'))})),
-                    el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${item.kind === 'stay' ? 'stays' : 'visit window'} ${item.duration_minutes} min · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
+                    el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${what} · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
                     if (item.conflict) row.append(el('p', {class: 'npc-plans-row-detail', text: item.conflict}));
                     if (typeof item.route?.text === 'string') row.append(el('p', {class: 'npc-plans-row-detail' + (item.route.fits === false ? ' npc-plans-error' : ''), text: item.route.text}));
-                    if (editable) {
+                    if (editable && partner) {
+                        // A meetup agreed between two NPCs is never edited one-sided: it can only be turned off, for both.
+                        // Once decided or off, Edit reuses its slot as an ordinary schedule (the server checks the other half).
+                        const actions = [];
+                        if (item.enabled) {
+                            const off = el('button', {type: 'button', class: 'secondary', text: 'Turn off', 'aria-label': `Turn off meetup ${item.name} for both NPCs`});
+                            off.addEventListener('click', () => quickToggle(item));
+                            actions.push(off);
+                        }
+                        if (!item.enabled || item.meeting_outcome) {
+                            const edit = el('button', {type: 'button', class: 'secondary', text: 'Edit', 'aria-label': `Reuse meetup ${item.name} as a new schedule`});
+                            edit.addEventListener('click', () => openEditor(item));
+                            actions.push(edit);
+                        }
+                        if (actions.length) row.append(el('div', {class: 'npc-plans-actions'}, ...actions));
+                    } else if (editable) {
                         const edit = el('button', {type: 'button', class: 'secondary', text: 'Edit', 'aria-label': `Edit schedule ${item.name}`});
                         const toggle = el('button', {type: 'button', class: 'secondary', text: item.enabled ? 'Turn off' : 'Turn on', 'aria-label': `${item.enabled ? 'Turn off' : 'Turn on'} schedule ${item.name}`});
                         edit.addEventListener('click', () => openEditor(item));
@@ -294,16 +313,22 @@
                 if (answer.status === 403) return 'Not saved: the server refused the change.';
                 if (reason === 'not_found') return 'Not saved: the schedule, playthrough or NPC no longer exists. Reload schedules.';
                 if (reason === 'stale_revision') return `Not saved: this schedule changed elsewhere${validItem(body.item) ? ` and is now at revision ${body.item.revision}` : ''}. Your draft is kept.`;
-                if (reason === 'limit_reached') return `Not saved: this NPC already has ${max} schedules.`;
+                if (reason === 'limit_reached') return Number.isSafeInteger(body.character_id) && body.character_id !== characterId
+                    ? `Not saved: the other NPC already has ${max} schedules.` : `Not saved: this NPC already has ${max} schedules.`;
+                if (reason === 'overlap' && Number.isSafeInteger(body.character_id) && body.character_id !== characterId)
+                    return 'Not saved: the time overlaps another enabled schedule of the other NPC. Change the times.';
                 if (reason === 'expired') return 'That appointment has already ended or travel starts before the game begins. Choose a later time.';
                 if (reason === 'overlap') return `Not saved: the travel or activity time overlaps another enabled schedule${DECIMAL.test(body.conflict_schedule_id || '') ? ` (#${body.conflict_schedule_id})` : ''}. Change the times or turn one off.`;
                 if (reason === 'invalid_destination') return 'Not saved: that location cannot be a destination (it needs a named game location with a marker, or a named place with its own centre). Only turning the schedule off is accepted until you choose another.';
                 if (reason === 'destination_changed') return 'Not saved: the location behind this ID changed since the schedule was written.';
                 if (reason === 'revision_exhausted') return 'Not saved: this schedule cannot take more revisions.';
-                return `Not saved (${typeof reason === 'string' ? reason : 'HTTP ' + answer.status}).`;
+                if (reason === 'meeting_rules') return 'Not saved: a meeting is a stay on one date. Choose Once, or change the kind.';
+                if (reason === 'linked') return 'Not saved: a meetup with another NPC can only be turned off, which turns it off for both, or reused with Edit once both halves are decided or off. Reload schedules.';
+                const other = Number.isSafeInteger(body.character_id) && body.character_id !== characterId ? ' (for the other NPC)' : '';
+                return `Not saved${other} (${typeof reason === 'string' ? reason : 'HTTP ' + answer.status}).`;
             };
             const fieldsOf = item => ({name: item.name, kind: item.kind, destination_location_id: item.destination_location_id,
-                arrive_minute: item.arrive_minute, travel_minutes: item.travel_minutes, duration_minutes: item.duration_minutes, recurrence: item.recurrence, enabled: item.enabled});
+                arrive_minute: item.arrive_minute, travel_minutes: item.travel_minutes, duration_minutes: item.duration_minutes, recurrence: item.recurrence, meeting: item.meeting ?? null, enabled: item.enabled});
             const quickToggle = async item => {
                 if (!live() || draft || reading) return;
                 reading = true; controls(); status.textContent = `${item.enabled ? 'Turning off' : 'Turning on'} ${item.name}…`;
@@ -321,7 +346,38 @@
                 const isNew = !item;
                 const form = el('form', {class: 'npc-plans-editor', novalidate: true, 'aria-label': isNew ? 'New schedule' : `Edit schedule ${item.name}`});
                 const nameInput = el('input', {name: 'name', maxlength: '80', required: true, autocomplete: 'off'});
-                const kind = el('select', {name: 'kind'}, el('option', {value: 'visit', text: 'Visit (released on arrival)'}), el('option', {value: 'stay', text: 'Stay (kept there until the end)'}));
+                const kind = el('select', {name: 'kind'}, el('option', {value: 'visit', text: 'Visit (released on arrival)'}), el('option', {value: 'stay', text: 'Stay (kept there until the end)'}),
+                    el('option', {value: 'meet', text: 'Meet the player (waits there once, until the end)'}),
+                    isNew ? el('option', {value: 'meetnpc', text: 'Meet another NPC (both wait there once, until the end)'}) : null);
+                // The other NPC of a new meetup: a name search over GET /edit/npc, pages of 20; the server checks the choice.
+                const partnerFind = el('input', {type: 'search', autocomplete: 'off', placeholder: 'Type a name', 'aria-label': 'Find the other NPC'});
+                const partnerPick = el('select', {name: 'partner', 'aria-label': 'Other NPC'}, el('option', {value: '', text: 'Choose an NPC'}));
+                const partnerSearch = el('button', {type: 'button', class: 'secondary', text: 'Find'});
+                const partnerStatus = el('span', {role: 'status'});
+                const partnerRow = el('div', {class: 'npc-plans-times', hidden: true},
+                    el('label', {}, 'Meet with', partnerFind), partnerSearch, el('label', {}, 'Other NPC', partnerPick), partnerStatus);
+                let partnerToken = 0;
+                // Enter in the box searches instead of saving the form, and new text drops a stale choice so it can never be saved.
+                partnerFind.addEventListener('keydown', event => {
+                    if (event.key === 'Enter') { event.preventDefault(); partnerSearch.click(); }
+                });
+                partnerFind.addEventListener('input', () => {
+                    partnerPick.replaceChildren(el('option', {value: '', text: 'Choose an NPC'}));
+                });
+                partnerSearch.addEventListener('click', async () => {
+                    const query = partnerFind.value.trim();
+                    if (query.length < 2) { partnerStatus.textContent = 'Type at least 2 letters of a name.'; return; }
+                    const asked = ++partnerToken; partnerSearch.disabled = true; partnerStatus.textContent = 'Searching…';
+                    const answer = await call('/npc?' + new URLSearchParams({q: query, limit: '20', offset: '0'}));
+                    if (!live() || asked !== partnerToken) return;
+                    partnerSearch.disabled = false;
+                    const found = answer.ok && Array.isArray(answer.body.items) ? answer.body.items.filter(npc => isInt(npc?.character_id, 1, 2147483647)
+                        && npc.character_id !== characterId && typeof npc.canonical_name === 'string') : null;
+                    if (!found) { partnerStatus.textContent = 'NPCs could not be listed. Try again.'; return; }
+                    partnerPick.replaceChildren(el('option', {value: '', text: 'Choose an NPC'}),
+                        ...found.map(npc => el('option', {value: String(npc.character_id), text: `${npc.canonical_name.trim() || 'NPC'} (#${npc.character_id})`})));
+                    partnerStatus.textContent = found.length ? `${found.length} found.` : `No other NPC matches "${query}".`;
+                });
                 const destination = el('input', {name: 'destination', inputmode: 'numeric', autocomplete: 'off', placeholder: 'Location ID'});
                 const arrive = el('input', {name: 'arrive', type: 'time', step: '60', required: true});
                 const travel = el('input', {name: 'travel', type: 'number', min: '0', max: '720', step: '1', required: true});
@@ -360,8 +416,19 @@
                     }
                     if (repeat.value === 'monthly') options.append(el('label', {}, 'Dates separated by commas (skip missing dates)', month));
                 };
+                // A meeting happens on one date: the other repeat rules are off while Meet the player is chosen.
+                const meetRule = () => {
+                    const meeting = kind.value === 'meet' || kind.value === 'meetnpc';
+                    for (const option of repeat.options) option.disabled = meeting && option.value !== 'once';
+                    if (meeting && repeat.value !== 'once') { repeat.value = 'once'; showRule(); }
+                    partnerRow.hidden = kind.value !== 'meetnpc';
+                    // A meetup can never be turned on later, so it is always created on.
+                    if (kind.value === 'meetnpc') enabled.checked = true;
+                    enabled.disabled = kind.value === 'meetnpc';
+                };
                 showRule();
                 repeat.addEventListener('change', showRule);
+                kind.addEventListener('change', meetRule);
                 const recurrence = () => {
                     switch (repeat.value) {
                         case 'once': return 'once:' + date.value.trim();
@@ -371,10 +438,11 @@
                         default: return 'daily';
                     }
                 };
-                nameInput.value = values.name; kind.value = values.kind; destination.value = values.destination_location_id;
+                nameInput.value = values.name; kind.value = values.meeting === 'player' ? 'meet' : values.kind; destination.value = values.destination_location_id;
                 arrive.value = clock(values.arrive_minute); travel.value = String(values.travel_minutes); duration.value = String(values.duration_minutes); enabled.checked = values.enabled;
+                meetRule();
                 form.append(
-                    el('label', {}, 'Name', nameInput), el('label', {}, 'Kind', kind),
+                    el('label', {}, 'Name', nameInput), el('label', {}, 'Kind', kind), partnerRow,
                     el('label', {}, 'Destination location ID', destination), locationPicker(destination, [['game', 'Game locations'], ['named', 'Named places']],
                         'Named places follow the active playthrough. The server accepts a game location with an enabled marker, a curated place, or a player place of this playthrough.', playthroughId),
                     el('div', {class: 'npc-plans-times'}, el('label', {}, 'Arrive at (game time)', arrive), el('label', {}, 'Travel minutes before', travel), el('label', {}, 'Minutes there', duration)),
@@ -386,7 +454,7 @@
                     if (destination.value.trim() !== item.destination_location_id) { error.textContent = 'The route is for the saved destination. Save the new destination, then edit again to see its route.'; return; }
                     travel.value = String(routeMinutes); error.textContent = ''; travel.focus();
                 });
-                const snapshot = () => JSON.stringify([nameInput.value, kind.value, destination.value, arrive.value, travel.value, duration.value, enabled.checked, rebind.checked, recurrence()]);
+                const snapshot = () => JSON.stringify([nameInput.value, kind.value, partnerPick.value, destination.value, arrive.value, travel.value, duration.value, enabled.checked, rebind.checked, recurrence()]);
                 const initial = snapshot();
                 draft = {phase: 'editing', revision: item?.revision ?? null, rebindKey: null,
                     dirty: () => draft.phase === 'saving' || draft.phase === 'unknown' || snapshot() !== initial,
@@ -417,6 +485,8 @@
                         if (!/^\d{4}-\d\d-\d\d$/.test(date.value.trim()) || !year || m < 1 || m > 12 || day < 1 ||
                             day > [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) return [date, 'Enter a Skyrim date as YYYY-MM-DD.'];
                     }
+                    if (['meet', 'meetnpc'].includes(kind.value) && repeat.value !== 'once') return [repeat, 'A meeting happens once: choose Once and its date.'];
+                    if (kind.value === 'meetnpc' && !DECIMAL.test(partnerPick.value)) return [partnerFind, 'Find and choose the other NPC.'];
                     if (repeat.value === 'every' && !/^[1-9]\d{0,2}$/.test(interval.value)) return [interval, 'Choose 1 to 999 days.'];
                     if (repeat.value === 'weekly' && !week.some(box => box.checked)) return [week[0], 'Choose at least one weekday.'];
                     if (repeat.value === 'monthly') {
@@ -424,8 +494,12 @@
                         if (list.some(value => !/^([1-9]|[12]\d|3[01])$/.test(value)) || new Set(list).size !== list.length)
                             return [month, 'List days from 1 to 31 without duplicates.'];
                     }
-                    return {name: title, recurrence: recurrence(), kind: kind.value, destination_location_id: destination.value.trim(), arrive_minute: Number(minutes[1]) * 60 + Number(minutes[2]),
+                    const times = {destination_location_id: destination.value.trim(), arrive_minute: Number(minutes[1]) * 60 + Number(minutes[2]),
                         travel_minutes: travelValue, duration_minutes: durationValue, enabled: enabled.checked};
+                    // Both NPCs get a linked stay; the server names the other NPC's row and works out its travel.
+                    if (kind.value === 'meetnpc') return {name: title, recurrence: recurrence(), kind: 'stay', meet_partner_id: partnerPick.value, ...times};
+                    const meeting = kind.value === 'meet';
+                    return {name: title, recurrence: recurrence(), kind: meeting ? 'stay' : kind.value, meeting: meeting ? 'player' : null, ...times};
                 };
                 form.addEventListener('input', () => { if (draft?.phase === 'editing') error.textContent = ''; });
                 adopt.addEventListener('click', () => {

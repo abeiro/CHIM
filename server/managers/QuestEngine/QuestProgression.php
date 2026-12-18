@@ -4,7 +4,7 @@
  * Lets one confirmed dialogue line move at most one active AI quest one step forward.
  *
  * Off unless the Quest Engine, its dialogue intent switch and AI progression
- * are all on and a Jev connector is resolved: a nonzero quest.engine.connector_id
+ * are all on and a decision connector is resolved: a nonzero quest.engine.connector_id
  * when that row names one, or llm.decisions_connector_id when the quest row is
  * absent. An explicit 0 is off. A saved chat ID is not asked and is not rewritten.
  * With player-only advancement on (the default) only player lines count.
@@ -119,7 +119,7 @@ final class QuestProgression
     /**
      * Reads the quest switches and the connector the model may use, in one fresh read of the settings table.
      *
-     * No stored quest connector inherits a Jev Decisions connector. An explicit 0 is off, including when
+     * No stored quest connector inherits a decision connector. An explicit 0 is off, including when
      * Decisions has a connector. A stored chat ID is not a connector and is not rewritten. $config keeps
      * the call shape used by prepare(); the table read is what separates a missing row from a stored 0.
      *
@@ -547,6 +547,6 @@ final class QuestProgression
      */
     private static function askConnector(ChoiceQuestion $question, int $connectorId): ChoiceResult
     {
-        return TypedChoice::forJevConnector($connectorId)->choose($question);
+        return TypedChoice::forDecisionConnector($connectorId)->choose($question);
     }
 }

@@ -372,11 +372,11 @@
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .connector-section .provider-title { flex-wrap: wrap; row-gap: 6px; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .connector-section .provider-body { width: 100%; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .connector-section .provider-help { margin-top: 0; }
-/* chim: the Decisions card's collapsed per-feature JEV overrides span the card; the summary keeps the subsection look. */
+/* chim: the Decisions card's collapsed per-feature decision overrides span the card; the summary keeps the subsection look. */
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .settings-overrides { grid-column: 1 / -1; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .settings-overrides > summary { display: list-item; cursor: pointer; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .settings-overrides[open] > summary { margin-bottom: 10px; }
-.chim-settings .setting-help .setting-jev-status { color: #ffb4a8; font-weight: 600; }
+.chim-settings .setting-help .setting-decision-status { color: #ffb4a8; font-weight: 600; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .provider-head { display: flex; align-items: center; gap: 10px; margin-bottom: 0; min-width: 0; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .provider-title { display: flex; align-items: center; gap: 10px; color: #e0e0e0; min-width: 0; width: 100%; flex-wrap: nowrap; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .provider-icon { width: 24px; height: 24px; border-radius: 6px; background: linear-gradient(135deg, rgba(58, 58, 58, 0.9), rgba(48, 48, 48, 0.9)); display: flex; align-items: center; justify-content: center; font-size: 14px; flex: 0 0 auto; }
@@ -827,10 +827,10 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 .chim-settings .cx-root .setting-actions { flex: 0 0 auto; flex-wrap: nowrap; margin-left: auto; }
 .chim-settings .cx-root form.cx-picked [data-reset] { display: none; }
 .chim-settings .cx-root .setting-help { display: none; grid-column: 1 / -1; min-width: 0; }
-.chim-settings .cx-root .setting-help:has(> .setting-status:not(:empty), > .setting-summary.is-issue:not([hidden]), > .setting-summary.has-issue, > .setting-jev-status:not([hidden])) { display: block; }
+.chim-settings .cx-root .setting-help:has(> .setting-status:not(:empty), > .setting-summary.is-issue:not([hidden]), > .setting-summary.has-issue, > .setting-decision-status:not([hidden])) { display: block; }
 .chim-settings .cx-root .setting-help > * { display: none; }
-.chim-settings .cx-root .setting-help > :is(.setting-status:not(:empty), .setting-summary.is-issue:not([hidden]), .setting-summary.has-issue, .setting-jev-status:not([hidden])) { display: block; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-.chim-settings .cx-root .setting-help > .setting-summary:is(.is-issue, .has-issue, .setting-jev-status) { color: #ff9ca4; }
+.chim-settings .cx-root .setting-help > :is(.setting-status:not(:empty), .setting-summary.is-issue:not([hidden]), .setting-summary.has-issue, .setting-decision-status:not([hidden])) { display: block; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.chim-settings .cx-root .setting-help > .setting-summary:is(.is-issue, .has-issue, .setting-decision-status) { color: #ff9ca4; }
 .chim-settings .cx-root .is-readonly > .setting-control { color: #9fb1c9; font-size: 12.5px; overflow-wrap: anywhere; }
 /* The native select stays in the row as its value holder, visually replaced by the current value and Choose…. */
 .chim-settings .setting-value.cx-native { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -932,6 +932,8 @@ body .chim-settings button.settings-more[aria-expanded="true"] { color: rgb(242,
 /* The Common tab star: an icon-only toggle, gold while starred. */
 body .chim-settings button.setting-action[data-favorite] { min-width: var(--chim-btn-height-sm, 28px); padding: 2px 6px !important; font-size: 16px !important; line-height: 1; }
 body .chim-settings button.setting-action[data-favorite][aria-pressed="true"] { color: var(--chim-gold, #ddb574) !important; }
+/* In the title row the star sits left of the icon and does not shrink or take the row's label space. */
+body .chim-settings .provider-title > button.setting-action[data-favorite] { flex: 0 0 auto; margin: 0 2px 0 0; }
 /* Checklists and tables (settings.js compactGroups): short rows several to a line. */
 :where(.herika-pilot [data-settings-page="globals"]) .settings-group.is-compact .provider-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 /* In a compact card each row stacks, as the two-column connector cards do: name and control, then its description. */

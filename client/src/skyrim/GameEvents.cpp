@@ -93,6 +93,7 @@
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/assistant/AssistantDialogue.h"
+#include "features/references/PluginEditorIds.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/RollbackPrompt.h"
@@ -914,6 +915,8 @@ namespace chim {
                 QuestDialogue::get().buildIndex();
                 // Background Life travel times: the navmesh graph is copied now and completed on a background thread.
                 BglNavGraph::get().start();
+                // Faction and location editor IDs for the exports, read from the plugin files on a background thread.
+                PluginEditorIds::get().start();
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
                 // update too, so select a source even when push-to-talk, orders and trading are all off.
                 {

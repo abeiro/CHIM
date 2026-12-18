@@ -78,6 +78,9 @@ final class PluginHost
 
     private ?string $lastFailure = null;
 
+    /** @var array<string, array{types: array<string, array<string, mixed>>, settings: array<string, mixed>}>|null Set by registryRebuilt(). */
+    private ?array $rebuiltEventTypes = null;
+
     /**
      * Creates a host for a compiled registry; tests pass their own registry and failure counter.
      *
@@ -121,6 +124,20 @@ final class PluginHost
     public static function setShared(?self $host): void
     {
         self::$shared = $host;
+    }
+
+    /**
+     * Gives an already built process host the event types of a registry just compiled in this process.
+     *
+     * Without it, a request that enables a plugin would check that plugin's triggers against the event
+     * types of the registry it started with. Code, hooks and routes still follow the old registry until
+     * the next process; only the event type descriptions move.
+     */
+    public static function registryRebuilt(PluginRegistry $registry): void
+    {
+        if (self::$shared !== null) {
+            self::$shared->rebuiltEventTypes = $registry->eventTypes();
+        }
     }
 
     /**
@@ -486,6 +503,16 @@ final class PluginHost
     }
 
     /**
+     * Returns the enabled plugins that listed a core happening in "game_events" (API 2.1), in load order.
+     *
+     * @return list<string>
+     */
+    public function gameEventListeners(string $gameEvent): array
+    {
+        return $this->registry->idsForGameEvent($gameEvent);
+    }
+
+    /**
      * Tells whether one enabled plugin declared the hook and still runs in this process; for hooks only its owner hears.
      */
     public function isUsedBy(string $id, string $hook): bool
@@ -505,7 +532,7 @@ final class PluginHost
      */
     public function eventTypes(): array
     {
-        return array_diff_key($this->registry->eventTypes(), $this->stopped);
+        return array_diff_key($this->rebuiltEventTypes ?? $this->registry->eventTypes(), $this->stopped);
     }
 
     /**
@@ -586,6 +613,19 @@ final class PluginHost
         }
 
         return null;
+    }
+
+    /**
+     * Runs one "content.asks" question of an enabled plugin for the game (API 2.1), or returns null when the plugin is not
+     * enabled. Asks need no PHP, so the plugin is not registered for them; the answer is PluginAsks::answer()'s.
+     *
+     * @param array<string, mixed> $args
+     */
+    public function answerAsk(string $id, string $name, array $args): ?ApiResponse
+    {
+        $plugin = $this->registry->plugin($id);
+
+        return $plugin === null ? null : PluginAsks::answer($id, $plugin, $name, $args);
     }
 
     /**

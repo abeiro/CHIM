@@ -207,16 +207,12 @@ final class ConfigManagerTest extends TestCase
         $manager->get('speech.target_enabled');
     }
 
-    /** The Rechat JEV choice and end-conversation cooldown are retired settings, not connector or dialogue controls. */
-    public function testRechatJevAndCooldownSettingsAreRetired(): void
+    /** The Rechat decision choice and end-conversation cooldown are retired settings, not connector or dialogue controls. */
+    public function testRechatDecisionAndCooldownSettingsAreRetired(): void
     {
         $manager = new ConfigManager();
         $definitions = array_column($manager->definitions(), 'key');
-        foreach ([
-            'dialogue.rechat.jev_decision',
-            'dialogue.rechat.jev_connector_id',
-            'dialogue.rechat.end_conversation_cooldown',
-        ] as $key) {
+        foreach ([...ConfigManager::OLD_DECISION_SETTING_KEYS, 'dialogue.rechat.end_conversation_cooldown'] as $key) {
             self::assertContains($key, ConfigManager::RETIRED_SETTING_KEYS);
             self::assertNotContains($key, $definitions);
             try {
@@ -816,17 +812,16 @@ final class ConfigManagerTest extends TestCase
     }
 
     /**
-     * Quest comments are off with a 10% chance by default; a saved profile and per-NPC overrides decide one enabled NPC with a single draw.
+     * Quest comments have a 10% chance by default and 0 is off; a saved profile and per-NPC overrides decide one NPC with a single draw.
      */
     public function testQuestCommentSpeakerReadsProfileAndNpcOverridesWithOneDraw(): void
     {
         $manager = new ConfigManager();
         $definitions = array_column($manager->definitions(), null, 'key');
-        self::assertFalse($manager->get(ConfigManager::QUEST_NPC_COMMENTS_ENABLED));
         self::assertSame(10, $manager->get(ConfigManager::QUEST_NPC_COMMENTS_CHANCE));
-        foreach ([ConfigManager::QUEST_NPC_COMMENTS_ENABLED, ConfigManager::QUEST_NPC_COMMENTS_CHANCE] as $key) {
-            self::assertSame([ConfigManager::SCOPE_GLOBAL, ConfigManager::SCOPE_PROFILE, ConfigManager::SCOPE_NPC], $definitions[$key]['scopes'], $key);
-        }
+        self::assertSame([ConfigManager::SCOPE_GLOBAL, ConfigManager::SCOPE_PROFILE, ConfigManager::SCOPE_NPC],
+            $definitions[ConfigManager::QUEST_NPC_COMMENTS_CHANCE]['scopes']);
+        self::assertArrayNotHasKey('quest.npc_comments.enabled', $definitions);
 
         $entityManager = Database::getEntityManager();
         (new SchemaTool($entityManager))->createSchema([
@@ -835,9 +830,9 @@ final class ConfigManagerTest extends TestCase
         ]);
         $db = $entityManager->getConnection();
         $db->insert('core_config_setting', ['config_key' => ConfigManager::SETTINGS_MIGRATION_KEY, 'config_value' => '{}', 'updated_at' => '2026-11-20 00:00:00.000000']);
-        // The profile turns comments on at 40%; Lydia raises her own chance, Faendal turns them off, Ralof keeps the default.
+        // Global turns comments off; the profile sets 40%, Lydia raises her own chance, Faendal turns them off, Ralof keeps Global.
+        $manager->set(ConfigManager::QUEST_NPC_COMMENTS_CHANCE, 0);
         $db->insert('core_profiles', ['id' => 3, 'label' => 'Talkative', 'metadata' => json_encode(['settings' => [
-            ConfigManager::QUEST_NPC_COMMENTS_ENABLED => true,
             ConfigManager::QUEST_NPC_COMMENTS_CHANCE => 40,
         ]])]);
         $npc = static fn (int $id, string $name, ?int $profile, array $settings): int => $db->insert('core_npc', [
@@ -845,7 +840,7 @@ final class ConfigManagerTest extends TestCase
             'metadata' => json_encode(['settings' => (object) $settings]),
         ]);
         $npc(42, 'Lydia', 3, [ConfigManager::QUEST_NPC_COMMENTS_CHANCE => 90]);
-        $npc(43, 'Faendal', 3, [ConfigManager::QUEST_NPC_COMMENTS_ENABLED => false]);
+        $npc(43, 'Faendal', 3, [ConfigManager::QUEST_NPC_COMMENTS_CHANCE => 0]);
         $npc(44, 'Camilla', 3, []);
         $npc(45, 'Ralof', null, []);
 
@@ -870,17 +865,15 @@ final class ConfigManagerTest extends TestCase
         self::assertSame($fallback(QuestCommentSpeaker::CHANCE_MISSED), $speaker(141)->choose([42, 44]));
         self::assertSame([[1, 200], [1, 200], [1, 200], [1, 200]], $draws);
 
-        // Global turns comments on at 0%; the protected NPC defaults profile raises a profile-less NPC's chance to 100, and an NPC's own 0 still wins.
-        $manager->set(ConfigManager::QUEST_NPC_COMMENTS_ENABLED, true);
-        $manager->set(ConfigManager::QUEST_NPC_COMMENTS_CHANCE, 0);
+        // The protected NPC defaults profile raises a profile-less NPC's chance to 100, and an NPC's own 0 still wins.
         $db->insert('core_profiles', ['id' => 9, 'label' => 'NPC defaults', 'settings_role' => ConfigManager::NPC_DEFAULTS_ROLE,
             'metadata' => json_encode(['settings' => [ConfigManager::QUEST_NPC_COMMENTS_CHANCE => 100]])]);
         $npc(46, 'Hadvar', null, [ConfigManager::QUEST_NPC_COMMENTS_CHANCE => 0]);
         $draws = [];
         self::assertSame($fallback(QuestCommentSpeaker::NO_ENABLED_NPC), $speaker()->choose([43]));
         self::assertSame($chosen(45), $speaker(100)->choose([45]));
-        self::assertSame($fallback(QuestCommentSpeaker::CHANCE_MISSED), $speaker(1)->choose([46]));
-        self::assertSame([[1, 100], [1, 100]], $draws);
+        self::assertSame($fallback(QuestCommentSpeaker::NO_ENABLED_NPC), $speaker()->choose([46]));
+        self::assertSame([[1, 100]], $draws);
 
         // Non-positive or non-integer IDs, and more than the cap, are refused before anything is drawn; exactly the cap is accepted.
         $draws = [];

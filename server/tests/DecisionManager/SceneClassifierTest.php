@@ -13,6 +13,7 @@ use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Core\Entities\Base\AbstractContextEvent;
 use Chim\Core\Entities\Base\AbstractLlmConnector;
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueContext;
@@ -83,6 +84,34 @@ final class SceneClassifierTest extends TestCase
             }
         }
         $this->assertNull(SceneClassifier::laneFor($config));
+    }
+
+    /**
+     * Interrupt and overlap are global and on by default. Each one switched off is not offered, and both off asks no timing question.
+     */
+    public function testTimingSwitchesDropTheirChoice(): void
+    {
+        $config = new ConfigManager();
+        $definitions = array_column($config->definitions(), null, 'key');
+        foreach ([ConfigManager::CONVERSATIONS_INTERRUPT, ConfigManager::CONVERSATIONS_OVERLAP_ENABLED] as $key) {
+            $this->assertTrue($config->get($key), $key);
+            $this->assertSame([ConfigManager::SCOPE_GLOBAL], $definitions[$key]['scopes'], $key);
+        }
+        $this->assertSame(['interrupt', 'overlap', 'wait'], array_keys(SceneClassifier::timingQuestion($config)['criteria']));
+
+        $config->set(ConfigManager::CONVERSATIONS_INTERRUPT, false);
+        $question = SceneClassifier::timingQuestion($config);
+        $this->assertSame(['overlap', 'wait'], array_keys($question['criteria']));
+        $this->assertStringNotContainsString('Interrupt', $question['instructions']);
+
+        $config->set(ConfigManager::CONVERSATIONS_INTERRUPT, true);
+        $config->set(ConfigManager::CONVERSATIONS_OVERLAP_ENABLED, false);
+        $question = SceneClassifier::timingQuestion($config);
+        $this->assertSame(['interrupt', 'wait'], array_keys($question['criteria']));
+        $this->assertStringNotContainsString('Overlap', $question['instructions']);
+
+        $config->set(ConfigManager::CONVERSATIONS_INTERRUPT, false);
+        $this->assertNull(SceneClassifier::timingQuestion($config));
     }
 
     /**
@@ -168,7 +197,7 @@ final class SceneClassifierTest extends TestCase
             $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 8);
             $this->fail('A chat connector was stored for the Quest Engine.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString('Jev', $exception->getMessage());
+            $this->assertStringContainsString('decision connector', $exception->getMessage());
         }
         $this->assertSame(7, $config->get(ConfigManager::QUEST_ENGINE_CONNECTOR_ID));
         $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, null, null, false);
@@ -331,16 +360,16 @@ final class SceneClassifierTest extends TestCase
     }
 
     /**
-     * The seeded decision alias is a scene connector. A chat connector is refused on write, and a missing Jev connector adds no cue.
+     * The seeded decision alias is a scene connector. A chat connector is refused on write, and a missing decision connector adds no cue.
      */
-    public function testSceneUsesTheSeededJevAliasAndRefusesChat(): void
+    public function testSceneUsesTheSeededDecisionAliasAndRefusesChat(): void
     {
         $config = new ConfigManager();
         $this->storeConnectors([5, 6]);
         $connection = $this->entityManager->getConnection();
         $connection->update('core_llm_connector', [
             'url' => 'https://openrouter.ai/api/v1/chat/completions',
-            'model' => 'typesafe/jev-router',
+            'model' => DecisionModelDriver::ROUTER_MODEL,
         ], ['id' => 5]);
         $connection->update('core_llm_connector', [
             'url' => 'https://openrouter.ai/api/v1/chat/completions',
@@ -356,7 +385,7 @@ final class SceneClassifierTest extends TestCase
             $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, 6);
             $this->fail('A chat connector was stored for scene classification.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString('Jev', $exception->getMessage());
+            $this->assertStringContainsString('decision connector', $exception->getMessage());
         }
         $this->assertSame(5, $config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
     }
@@ -397,9 +426,9 @@ final class SceneClassifierTest extends TestCase
         foreach ($ids as $id) {
             $this->entityManager->getConnection()->insert('core_llm_connector', [
                 'id' => $id,
-                'label' => 'Jev ' . $id,
+                'label' => 'Decision ' . $id,
                 'url' => 'https://openrouter.ai/api/v1/chat/completions',
-                'model' => 'typesafe/jev-router',
+                'model' => DecisionModelDriver::ROUTER_MODEL,
                 'driver' => 'openrouterjson',
                 'enforce_json' => 1,
                 'prefill_json' => 0,

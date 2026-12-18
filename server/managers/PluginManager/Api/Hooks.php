@@ -15,10 +15,14 @@ namespace Chim\Managers\PluginManager\Api;
 
 use Chim\Managers\PluginManager\Api\Payload\CoreActionCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
+use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 
 final class Hooks
@@ -55,6 +59,16 @@ final class Hooks
     // A dialogue line was really heard: the player's own line, or an NPC line the game reported as played
     // (also when interrupted part way). game.event.recorded fires earlier, when the line is stored before playback.
     public const DIALOGUE_LINE_SPOKEN = 'dialogue.line.spoken';
+    // API 2.1: core's own happenings. Memories stored, a diary entry written, a relationship change the game applied
+    // and an NPC plan that ended (deferred); the speech transcript, the validated reply's plugin fields and the reply
+    // voice (filters).
+    public const MEMORY_RECORDED = 'memory.recorded';
+    public const DIARY_PUBLISHED = 'diary.published';
+    public const RELATIONSHIP_SETTLED = 'relationship.settled';
+    public const NPC_PLAN_FINISHED = 'npc.plan.finished';
+    public const SPEECH_TRANSCRIPT = 'speech.transcript';
+    public const DIALOGUE_REPLY_CHECKED = 'dialogue.reply.checked';
+    public const TTS_VOICE = 'tts.voice';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -77,6 +91,13 @@ final class Hooks
         self::PLAYTHROUGH_DELETED => self::DEFERRED_EVENT,
         self::PLUGIN_TURN_COMPLETED => self::DEFERRED_EVENT,
         self::DIALOGUE_LINE_SPOKEN => self::DEFERRED_EVENT,
+        self::MEMORY_RECORDED => self::DEFERRED_EVENT,
+        self::DIARY_PUBLISHED => self::DEFERRED_EVENT,
+        self::RELATIONSHIP_SETTLED => self::DEFERRED_EVENT,
+        self::NPC_PLAN_FINISHED => self::DEFERRED_EVENT,
+        self::SPEECH_TRANSCRIPT => self::FILTER,
+        self::DIALOGUE_REPLY_CHECKED => self::FILTER,
+        self::TTS_VOICE => self::FILTER,
     ];
 
     // The payload class of every deferred event, rebuilt by the plugin-events worker from the stored row.
@@ -89,6 +110,10 @@ final class Hooks
         self::PLAYTHROUGH_DELETED => PlaythroughDeletedEvent::class,
         self::PLUGIN_TURN_COMPLETED => TurnCompletedEvent::class,
         self::DIALOGUE_LINE_SPOKEN => GameEventRecordedEvent::class,
+        self::MEMORY_RECORDED => MemoryRecordedEvent::class,
+        self::DIARY_PUBLISHED => DiaryPublishedEvent::class,
+        self::RELATIONSHIP_SETTLED => RelationshipSettledEvent::class,
+        self::NPC_PLAN_FINISHED => NpcPlanFinishedEvent::class,
     ];
 
     /**
