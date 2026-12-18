@@ -240,7 +240,7 @@ Context event types the game may send as `plugin.<id>.<name>`.
 | Name | Lowercase snake_case, at most 32 characters. At most 16 types. |
 | `description` | Required, at most 500 bytes of UTF-8. |
 | `fields` | At most 16. Each `{type, required, description, options}`; types `string`, `integer`, `number`, `boolean`, `enum` (needs `options`, 1 to 32 values). `text` is always there and is not declared. |
-| `roles` | At most 8 lowercase words, such as `witness`. |
+| `roles` | At most 8 lowercase words, such as `witness`. Every role you declare is required: each event needs at least one character with each of them, or the server refuses it (`plugin_event_refused`). Declare only the roles every event fills. |
 | `visible_to_npcs` | Default `true`. |
 | `lifetime_hours` | Above 0, at most 744. |
 | `text_template` | Optional. Markdown of at most 500 characters. |
@@ -486,7 +486,9 @@ Answer yes only if the player has done the shrine a service.
     10080) and `once` are optional.
   - `event` can also be one of these (capability `trigger_events`):
     - `event`, `{"type", "where", "actor"}`: a context event of that type is recorded. `type` is a core
-      type such as `location`, or a plugin type `plugin.<id>.<name>` (yours or another plugin's).
+      type such as `location`, or a plugin type `plugin.<id>.<name>` (yours or another plugin's). The
+      core types and their fields are listed in [automations.md](automations.md#core-event-types).
+      There is no quest-completed event; the same section says how to send your own.
       `where` (optional) maps up to 5 declared payload fields to the value each must equal; text
       compares in any case. `actor` (optional) is an NPC that must be among the event's characters.
       A core type or field that does not exist refuses the manifest. Another plugin's type and fields
@@ -532,7 +534,7 @@ Automations** (filter **From plugins**), where they can switch a trigger on or o
 | `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. With your plugin id it makes `plugin_<snake id>__<id>`, which must stay within 80 characters, so a long plugin id needs a short fragment id. |
 | `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
 | `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
-| `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. |
+| `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. No rule tests the type of place (`Inn`, `City`): `location_type` is only `interior` or `exterior`, and `allow_locations` matches place names. To act when the player arrives at any place of a type, use an `enter` trigger with `place_type` ([automations.md](automations.md#triggers)). |
 | `kinds` | Optional. The [turn kinds](server-api.md#turn-kinds) the fragment goes into, such as `["player", "bored"]` or `["profile_update"]`. Without it: the full prompts of `player`, `rechat` and `plugin_turn`; a short plugin turn gets it only when `kinds` names `plugin_turn`. |
 
 - The text may use `{{npc}}` (the answering NPC), `{{player}}` and `{{location}}`. Any other

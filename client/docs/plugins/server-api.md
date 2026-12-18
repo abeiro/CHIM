@@ -181,7 +181,12 @@ $registrar->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, $handler, turnKinds: [TurnKi
 ```
 
 - `$turnKinds = []` (the default) means every kind but the background ones. A list means exactly
-  those kinds, background or not. An unknown kind refuses the plugin at load.
+  those kinds, background or not. `TurnKind::ALL` lists every kind, background ones included, and
+  `TurnKind::BACKGROUND` the three background ones. An unknown kind refuses the plugin at load.
+- A `bgl_conversation` prompt is about the Background Life NPC whose talk it is: `npcCharacterId` and
+  `npcName` are that NPC, and `speakerCharacterId` and `speakerName` are null. The partner (another NPC
+  or a merchant) is not in the payload. `dialogue.reply.text` then runs once per line, with the NPC who
+  says it as `npcCharacterId` (null for a partner CHIM has not registered).
 - Background prompts have no core sections. Your sections and fragments go in as one message before
   the prompt's last message, headed as notes for the task. `dialogue.prompt.messages` sees the
   finished messages and may change them.
@@ -355,7 +360,23 @@ $registrar->filter(Hooks::PLUGIN_ACTION_COMPLETED, function (ActionCompletedPayl
 ```
 
 `status` is `succeeded`, `failed`, `skipped`, `unknown` or `expired`. `followUp()` is a short turn;
-core drops it after a cancelled, unanswered or expired action.
+core drops it after a cancelled, unanswered or expired action. The payload also has `requestId`,
+`actorCharacterId` (the NPC that acted, or null when CHIM has not registered it), `detail` (what your
+script answered) and `firstResult`.
+
+**Who acts, and on whom.** `execute()` gets no character id. It has the names the model wrote:
+
+| Value | Holds |
+|---|---|
+| `$call->reply->data['character']` | The acting NPC's name |
+| `$call->reply->data['listener']` | Who the NPC speaks to |
+| `$call->arguments['target']` | The target's name, when you declare a `target` argument |
+
+Look a name up with `$context->core()->npcs()->byName($name)`; when two NPCs share a name it returns
+the one with the lowest character id. For the exact NPCs, give the action a `game.script`:
+`OnChimAction` gets the acting `akActor` and the `akTarget` the game found
+([game-api.md](game-api.md#actions-run-in-game)), and `plugin.action.completed` gets
+`actorCharacterId`.
 
 `ActionContract::server($wireName, $arguments = [], $capabilities = [], $metadata = null)` takes two
 optional parts:
@@ -395,6 +416,35 @@ Methods that return `bool` return false when the push was dropped (no game, or o
 are per plugin, per 10 seconds: `notify()` 4, `say()` 4, `interrupt()` 4, `sendModEvent()` 8,
 `giveLetter()` 2, `director()` 2 and `startTurn()` 4 (follow-up turns count too).
 `delay_seconds` (1 to 3,600) holds the push in chim unless the game loads or disconnects first.
+
+### Make an NPC speak from the game
+
+`CHIM_API` has no call that speaks a line; your server half writes it. Two ways:
+
+- **An AI line:** declare an event type, call `CHIM_API.RequestTurn(npc, "plugin.<id>.<name>",
+  detailsJson, inCombat)`, and answer in a `plugin.turn.requested` filter
+  ([turns the game asks for](#turns-the-game-asks-for)). List `plugin.turn.requested` in `hooks`.
+  Without a handler in the plugin that declares the event type, or for an NPC CHIM has not registered,
+  the turn is skipped with reason `unsupported`.
+- **A fixed line:** call a route of yours with `CHIM_API.CallRoute`, and call `game()->say()` in it.
+  A route is not a hook the game waits on, so `say()` voices the line there; the route answers once
+  the voice is made. The line is not written to history; call `core()->recordEvent()` too if NPCs
+  should remember it.
+
+```php
+$registrar->route('POST', 'say', function (PluginRoute $route) use ($context): ApiResponse {
+    $npc = $context->core()->npcs()->byName((string) ($route->json()['npc'] ?? ''));
+    if ($npc === null) {
+        return new ApiResponse(404, ['error' => 'unknown_npc']);
+    }
+
+    return new ApiResponse(200, ['sent' => $context->game()->say($npc['characterId'], 'The bridge is out. Go around.')]);
+});
+```
+
+```papyrus
+CHIM_API.CallRoute("my-mod", "POST", "say", "", "{\"npc\": \"" + akNpc.GetDisplayName() + "\"}", "say-1")
+```
 
 ## Overrides
 

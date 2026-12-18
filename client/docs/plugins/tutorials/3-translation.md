@@ -16,7 +16,9 @@ In the DwemerDistro WSL distro (`wsl -d DwemerAI4Skyrim3`):
 php /opt/chim/bin/plugins.php new reply-language --with section /mnt/c/Mods
 ```
 
-Replace `plugin.json` and `src/ReplyLanguagePlugin.php` with the files below.
+Replace `plugin.json` and `src/ReplyLanguagePlugin.php` with the files below. The skeleton's
+`CHIM/Plugins/reply-language/README.md` ships in the mod: write your own text there (what the plugin
+does for players), or delete it.
 
 ## 2. plugin.json
 

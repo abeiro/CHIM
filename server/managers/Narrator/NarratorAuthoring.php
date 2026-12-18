@@ -652,6 +652,18 @@ final class NarratorAuthoring
                 return ['status' => 409, 'body' => ['error' => 'awaiting_ack']];
             }
             if (!$store->isRetired($command['narrator_id'])) {
+                // The retire gets a revision of its own, so a checkpoint that already holds the current one does not
+                // count it as applied.
+                $settings = null;
+                foreach ($store->rows() as $row) {
+                    if ($row['id'] === $command['narrator_id']) {
+                        $settings = $row['settings'];
+                    }
+                }
+                $current = $settings === null ? null : $store->replace($command['narrator_id'], $current, $settings);
+                if ($current === null) {
+                    return ['status' => 409, 'body' => ['error' => 'stale_revision']];
+                }
                 $store->markRetired($command['narrator_id'], true);
                 $store->stageDraft($command['narrator_id'], $current, [self::RETIRE_CHANGE => true], null, true);
             }

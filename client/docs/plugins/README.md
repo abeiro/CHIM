@@ -75,6 +75,8 @@ bridge.
 | A tab in the NPC editor, with per-NPC data | Manifest `npc_tab`, your own routes and `npcData()` | [server-api.md](server-api.md#npc-editor-tab), [author-kit.md](author-kit.md#call-your-routes-from-a-page), [Tutorial 2](tutorials/2-php-and-papyrus.md#6-the-npc-editor-tab) |
 | Rewrite NPC reply lines: translation, censoring, a speech style | PHP `dialogue.reply.text` filter | [server-api.md](server-api.md#rewrite-reply-lines), [Tutorial 3](tutorials/3-translation.md) |
 | Tell CHIM what happened in your mod, and start automations from it | Manifest `event_types` plus `CHIM_API.SendContextEvent`, and an `event` trigger | [game-api.md](game-api.md#events-and-turns), [Tutorial 1](tutorials/1-content-only.md#6-the-papyrus-bridge) |
+| Pass another mod's SKSE mod events to CHIM | Your own Papyrus `RegisterForModEvent` that calls `CHIM_API.SendContextEvent` | [game-api.md](game-api.md#pass-another-mods-events-to-chim) |
+| Make an NPC say something when your game script asks | `CHIM_API.RequestTurn` plus a PHP `plugin.turn.requested` filter, or `CHIM_API.CallRoute` to a route that calls `game()->say()` | [server-api.md](server-api.md#make-an-npc-speak-from-the-game) |
 | Anything more: own data, routes, pages, workers, hooks | PHP (`entry` and `hooks`) | [server-api.md](server-api.md) |
 
 Content files need no PHP. Start with content, and add PHP only for what content cannot do.
@@ -85,7 +87,7 @@ You need two numbers:
 
 | Number | What you write |
 |---|---|
-| Plugin API | `"api": "^1.0"` in `plugin.json`. Keep the range the scaffold wrote. A server whose plugin API is outside the range does not load the plugin. |
+| Plugin API | `"api": "^1.0.0"` in `plugin.json`, as the scaffold writes it. Keep that range. A server whose plugin API is outside the range does not load the plugin. |
 | Game API level | 1 now, with every function in [game-api.md](game-api.md). Set `requires.game_api_level` in `plugin.json`, or check `CHIM_API.GetApiLevel()`, only for a function a later level adds. |
 
 Your own `version` in `plugin.json` is your release number. Raise it for every release.
