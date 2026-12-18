@@ -572,6 +572,13 @@ answer sends nothing. The reply's last line waits for it.
    the dead bandit"`), or an empty string. Its schema has no target, item or price fields. The
    book controls are the exception: the reply still writes `read_book`, `resume_reading` or
    `stop_reading` and `action_item` exactly, as in single mode. The lines stream as usual.
+   With `dialogue.actions.family_lines` on (off by default), `DialogueActions::familyRows()` folds
+   the offered rows of each family (schedule, task, reading, order, move, look, give, exchange,
+   crime) into one line such as `order: Follow the player, wait here or sit down.`; a family with
+   one offered member keeps its own line, and the reading line still names each control. Only
+   this list changes: the decision options below still name each leaf ID. A reply that writes
+   the family name `schedule` reads as an empty schedule intent, so its `action_item` prefix
+   still names the operation. The family name `reading` is not accepted.
 2. When the intent is empty or only talk (`Talk`, `none`...), nothing else happens. Otherwise
    `ActionResolver` asks one decision choice (`TypedChoice::forDecisionConnector` on the global
    `llm.decisions_connector_id`). The options are complete actions built from the line: bare

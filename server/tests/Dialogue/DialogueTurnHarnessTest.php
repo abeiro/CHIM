@@ -155,7 +155,8 @@ final class DialogueTurnHarnessTest extends TestCase
 
     /**
      * Each schedule operation the reply names, with its action_item, is published as that schedule action and plan,
-     * and the chat messages carry the schedule rules once.
+     * and the chat messages carry the schedule rules once. With family lines on, the four schedule actions are one
+     * chat line and a reply that names the family is still published as the operation its action_item names.
      */
     public function testScheduleRepliesArePublishedAsTheirPlans(): void
     {
@@ -182,8 +183,14 @@ final class DialogueTurnHarnessTest extends TestCase
                 ['id' => 1, 'kind' => 'stay', 'name' => 'Fishing', 'arrive_minute' => 600, 'duration_minutes' => 120, 'enabled' => false]],
             'resume' => ['resume_schedule', 'R2', 'o4',
                 ['id' => 2, 'kind' => 'stay', 'name' => 'Reading', 'arrive_minute' => 1200, 'duration_minutes' => 60, 'enabled' => true]],
-        ] as $operation => [$action, $item, $choice, $plan]) {
-            $turn = $this->harness->run(['llm' => self::reply($action, $item), 'minime_action' => 'TRIGGER', 'decision' => ['q1' => $choice]], [
+            'family' => [DialogueActions::SCHEDULE_FAMILY, 'R1|stay|Riverwood|08:00|90|Fishing', 'o2',
+                ['id' => 1, 'kind' => 'stay', 'name' => 'Fishing', 'arrive_minute' => 480, 'duration_minutes' => 90, 'enabled' => true]],
+        ] as $operation => [$written, $item, $choice, $plan]) {
+            if ($operation === 'family') {
+                $this->harness->setting(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES, true);
+            }
+            $action = $operation === 'family' ? 'update_schedule' : $written;
+            $turn = $this->harness->run(['llm' => self::reply($written, $item), 'minime_action' => 'TRIGGER', 'decision' => ['q1' => $choice]], [
                 DialogueActions::CAPABILITY => 1,
                 ActionReceipt::CAPABILITY => 1,
                 NpcTaskAction::CAPABILITY => 1,
@@ -203,6 +210,10 @@ final class DialogueTurnHarnessTest extends TestCase
             $chat = implode("\n", array_column(json_decode($turn['llm_bodies'][0], true, flags: JSON_THROW_ON_ERROR)['messages'], 'content'));
             $this->assertSame(1, substr_count($chat, 'new|stay|PLACE|HH:MM'), $operation);
         }
+        $this->assertStringContainsString('schedule: Agree to visit, stay at or meet the player at a place, change a plan, cancel a plan or resume a plan.', $chat);
+        $this->assertDoesNotMatchRegularExpression('/^update_schedule: /m', $chat);
+        $decision = array_values(array_filter($turn['calls'], static fn (array $call): bool => str_contains($call['body'], 'spoken_intent')));
+        $this->assertStringContainsString('"spoken_intent":"update_schedule"', $decision[0]['body'] ?? '');
     }
 
     /**

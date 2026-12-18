@@ -6983,6 +6983,10 @@ function processDialogue(
             $actionIntent = DialogueActions::intentOf($chatAction);
             // The first call's item goes to the resolver as a hint only. It never becomes the action's item by itself.
             $firstCallItem = is_string($modelData['action_item'] ?? null) ? $modelData['action_item'] : null;
+            // The schedule family name of the family action lines reads like an empty intent: the item names the operation.
+            if ($scheduleOffer && strtolower($actionIntent) === DialogueActions::SCHEDULE_FAMILY) {
+                $actionIntent = '';
+            }
             // Some models supply the routine fields but omit the free-text intent. The resolver
             // must still select the action independently from the player's line and the reply.
             if ($scheduleOffer && is_string($firstCallItem)
@@ -10226,6 +10230,9 @@ function buildPromptMessages(
     if (($twoStep || $rechatSleepAction === 'intent' || $rechatToastAction === 'intent') && $offeredActions !== []) {
         $sections = $context->sections;
         $sections['actions'] = DialogueActions::summarized($offeredActions);
+        if ($twoStep && $config->isOn(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES)) {
+            $sections['actions'] = DialogueActions::familyRows($sections['actions']);
+        }
         $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);
     }
 

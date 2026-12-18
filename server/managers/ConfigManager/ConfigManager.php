@@ -155,6 +155,7 @@ final class ConfigManager
     // PrivateThoughts::SETTING. Exact JSON boolean only: the NPC, then its assigned named profile, then Global (see isExactLayeredFlag()).
     public const DIALOGUE_PRIVATE_THOUGHTS_ENABLED = 'dialogue.private_thoughts.enabled';
     public const DIALOGUE_COMPACT_PROMPT_INFO = 'dialogue.compact_prompt_info';
+    public const DIALOGUE_ACTIONS_FAMILY_LINES = 'dialogue.actions.family_lines';
     // The emotion words an NPC reply may use; an empty list leaves the choice to the model, as without the setting.
     public const DIALOGUE_EMOTIONS = 'dialogue.emotions';
     private const MAX_DIALOGUE_EMOTIONS = 32;
@@ -2498,6 +2499,11 @@ final class ConfigManager
             // MiniMe v2 (memory and action triggers, embeddings) on its local port; tests/memory-eval.php recalls best with it on.
             'type' => 'url', 'default' => 'http://127.0.0.1:8092', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Base address of MiniMe v2, such as http://127.0.0.1:8092.',
+        ],
+        // Off until benchmarked: only the chat model's action list changes, never the decision options or the action IDs.
+        self::DIALOGUE_ACTIONS_FAMILY_LINES => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lists related actions as one line in the NPC prompt, such as one line for all companion orders. Off lists each action on its own line.',
         ],
         self::MINIME_ACTION_TRIGGER => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
