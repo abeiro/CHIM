@@ -64,7 +64,7 @@ Make `ShrineBlessings.esp` in the Creation Kit, with `Skyrim.esm` as its only ma
    ```text
    .\build.ps1 -ModFolder "<MO2 folder>\mods\Shrine Blessings" -Compile
      -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe"
-     -ImportDirs "<CHIM_4>\client\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"
+     -ImportDirs "<CHIM mod folder>\Source\Scripts;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"
    ```
 
    It checks the server half with `pack`, compiles the script and copies the ESP, the `.pex` and the

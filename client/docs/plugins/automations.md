@@ -53,14 +53,34 @@ it as skipped. A role cannot be a step's `target`.
 
 ## Nodes
 
-| Kind | Nodes |
-|---|---|
-| Game calls | `papyrus {script, function, self?, args?, into?, timeout_s?}`, `console {command, self?}` |
-| Variables and log | `set {var, value}` or `set {var, add}`, `log {text}` |
-| Waiting | `wait {seconds}` (1 to 3,600 real seconds) or `wait {minutes}` (game minutes), `wait_until {cond, timeout_s, poll_ms?}` |
-| NPC steps | `travel {actor, place}`, `stay {actor, place, minutes}`, `say {actor, text, mode}`, `approach {actor, target}`, `give {actor, target, item, count}`, `follow_player {actor}`, `sit {actor, furniture}`, `stand {actor}` |
-| CHIM powers | `decide`, `ask`, `remember`, `event`, `narrate`, `state` |
-| Blocks | `if {cond, then, else?}`, `repeat {times or until, body}`, `parallel {branches, join?}` |
+| Node | Key fields | Default `on_fail` |
+|---|---|---|
+| `papyrus` | `script`, `function`, `self?`, `args?` (every parameter, in order), `into?`, `timeout_s?` (default 30, up to 600) | `abort` |
+| `console` | `command`, `self?` | `abort` |
+| `set` | `var`, and `value` or `add` | `abort` |
+| `log` | `text` | `abort` |
+| `wait` | `seconds` (1 to 3,600 real seconds) or `minutes` (game minutes) | `skip` |
+| `wait_until` | `cond`, `timeout_s`, `poll_ms?` (250 or more, default 500) | `skip`: a timeout goes on |
+| `travel` | `actor`, `place` | `retry`, twice |
+| `stay` | `actor`, `place`, `minutes` | `retry`, twice |
+| `say` | `actor`, `text`, `mode` (`line` or `improvise`) | `skip` |
+| `approach` | `actor`, `target` (an NPC name, `"player"`, `{"form": ...}` or `{"var": ...}`) | `retry`, twice |
+| `give` | `actor`, `target`, and `item` with `count`, or `note {title, body}` | `retry`, twice |
+| `follow_player` | `actor` | `retry`, twice |
+| `sit` | `actor`, `furniture` | `retry`, twice |
+| `stand` | `actor` | `abort` |
+| `decide` | `question`, `options` (2 to 8), `about?`, `into` | `abort`, but it always answers: its first option when no model does |
+| `ask` | `prompt`, `into`, `max_words?` (1 to 200, default 40) | `abort` |
+| `remember` | `npc`, `text` | `abort` |
+| `event` | `event_type`, `text?`, `fields?`, `actors?` (`[{npc, role?}]`) | `abort` |
+| `narrate` | `text`, `mode?` (`line` or `improvise`) | `abort` |
+| `state` | `npc`, `key`, `value?`, `minutes?` (1 to 60) | `abort` |
+| `if` | `cond`, `then`, `else?` | `abort` |
+| `repeat` | `times` (1 to 100) or `until` (at most 500 rounds), `body` | `abort` |
+| `parallel` | `branches` (2 to 6 lists), `join?` (`all` or `any`) | `abort` |
+
+`decide`, `ask`, `remember`, `event`, `narrate` and `state` are the CHIM powers: they use CHIM itself,
+as a plugin can.
 
 `approach` walks to an actor by name, or to a placed object: `"target": {"form": ...}` or
 `{"var": ...}` (a reference a `papyrus` node returned, such as one it placed). `sit` makes the NPC use
@@ -78,9 +98,10 @@ and `wait_until` skip, and every other node aborts. Conditions are `{"left", "op
 `<=`, `>` or `>=`, `{"left"}` alone, or `{"all": [...]}`, `{"any": [...]}` and `{"not": {...}}`, up to 3
 deep; an operand may be `{"call": {script, function, self?, args?}}`.
 
-Each node's fields, the powers and worked examples are in the assistant's script reference,
-[script-help.md](../../../server/managers/NpcPlanManager/script-help.md) (topics `language`, `powers`,
-`examples`). Its JSON shapes are the ones above; ignore the `npc_script` tool names.
+The table above is a summary. Every field, the powers and worked examples are in the assistant's
+script reference, [script-help.md](../../../server/managers/NpcPlanManager/script-help.md) (topics
+`language`, `powers`, `examples`), in the CHIM 4 repository outside these docs. Its JSON shapes are
+the ones above; ignore the `npc_script` tool names.
 
 ## Triggers
 
@@ -128,6 +149,76 @@ gives `{{actor.camper}}`); witnesses, the NPCs the game added nearby, are `{{act
 first NPC with that role, or `"player"` when only the player has it. Alone in an `actor` argument it is
 that exact NPC, found by its character id, so two NPCs with one name are not mixed up; as a step's
 `target` the game still finds it by its name. Anywhere else it is the NPC's name.
+
+### Core event types
+
+An `event` trigger takes a plugin type (`plugin.<id>.<name>`, with its declared fields and roles) or
+one of these core types. `where` takes the fields listed, except list fields; the same fields are the
+trigger's `{{...}}` values.
+
+| `type` | Recorded when | Fields | Roles |
+|---|---|---|---|
+| `dialogue` | A line of a conversation: the player's, or part of an NPC reply | `text`, `speaker_name`, `listener_name`, `mood`, `emotion_intensity`, `gesture`, `lang` | `speaker` |
+| `ambient_dialogue` | A line the game played on its own, such as a bark | `text`, `topic` | `speaker` |
+| `menu_dialogue` | A line in the game's own dialogue menu | `text` | `speaker` |
+| `location` | The player changed location | `name`, `location_rid`, `cell_rid`, `interior`, `hold`, `weather`, `description`, `text` | none |
+| `npc.action` | An NPC did something | `action` (a short word, such as `draw_weapon`), `description`, `target_name`, `weapon`, `spell`, `unarmed`, `finisher`, `foe`, `duration_game_hours`, `direction`, `text`; `items` is a list | `actor` |
+| `player.action` | The player did something | `action`, `description`, `target_name`, `weapon`, `spell`, `unarmed`, `finisher`, `foe`, `duration_game_hours`, `text` | none |
+| `book.read` | The player read a book, note or letter | `title`, `book_id`, `kind`, `book_rid`, `read_from` (`world` or `inventory`), `description`, `text` | `actor` |
+| `time.skip` | The player waited or slept | `cause`, `hours`, `interrupted`, `text` | none |
+| `quest.objective_displayed` | The game showed a quest objective as new, completed or failed (below) | `plugin`, `baseid`, `objective_index`, `instance_id`, `state` (`displayed`, `completed` or `failed`), `quest_name`, `objective_text`, `text` | none |
+
+Witnesses of any type are `{{actor.present}}`. For arriving somewhere, an `enter` trigger is simpler
+than `location`. CHIM itself also records `memory.recall`, `bgl.thought`, `bgl.conversation`,
+`editor.event` and `quest.journal`; for memories and diaries use the `memory` and `diary` triggers.
+
+**There is no quest-completed event.** `quest.objective_displayed` with
+`"where": {"state": "completed"}` fires when one objective is completed, and only while a follower is
+near the player: the game sends it only then. To react when a quest ends, watch it in your own Papyrus
+and send an event type of your own. When the quest is yours, send it from the stage fragment that
+completes it. For another mod's quest, check it now and then:
+
+```papyrus
+; On your own quest. WatchedQuest is set in the Creation Kit. plugin.json declares "quest_done"
+; with the role "hero"; an event trigger with "type": "plugin.my-mod.quest_done" reacts to it.
+Event OnUpdate()
+    If !WatchedQuest.IsCompleted()
+        RegisterForSingleUpdate(30.0)
+        Return
+    EndIf
+    Actor[] actors = new Actor[1]
+    actors[0] = Game.GetPlayer()
+    String[] roles = new String[1]
+    roles[0] = "hero"
+    CHIM_API.SendContextEvent("plugin.my-mod.quest_done", actors, roles, "{\"text\": \"The player finished " + WatchedQuest.GetName() + ".\"}")
+EndEvent
+```
+
+### Several NPCs on one event
+
+`{{actor.<role>}}` is one NPC: the first with that role. `{"role": "follower"}` is one NPC too: the
+follower nearest the player. A script cannot loop over a list of NPCs: `say` and the other steps act
+for one NPC each, named or from a parameter (a variable holds an NPC only for `approach`,
+`follow_player`, `sit` and `stand`). To have several companions act:
+
+- **A fixed number:** declare one role per companion in your event type (`companion`, `companion_2`)
+  and give the script one `actor` parameter for each. Every declared role is required, so every event
+  must send all of them.
+- **Any number:** send one event per companion, with a declared integer field such as `slot` (1, 2,
+  3, ...), and ship one trigger per slot:
+
+  ```json
+  {"triggers": [
+    {"script": "rest", "event": "event", "filter": {"type": "plugin.my-mod.camp_made", "where": {"slot": 1}}, "args": {"who": "{{actor.companion}}"}},
+    {"script": "rest", "event": "event", "filter": {"type": "plugin.my-mod.camp_made", "where": {"slot": 2}}, "args": {"who": "{{actor.companion}}"}}
+  ]}
+  ```
+
+  Each trigger has its own cooldown and its own run, so the companions act side by side. With one
+  trigger for every event, the second firing is skipped while the first run still runs. Each event is
+  also a line NPCs may see; `"visible_to_npcs": false` keeps them out of prompts.
+
+At most 5 scripts run at once, everyone's.
 
 A trigger fires only while the game is loaded, and only for what happens after it was added. A firing
 is skipped, never queued, when 5 scripts already run, its own last run still runs, it is in its
