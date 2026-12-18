@@ -7,12 +7,16 @@ namespace Chim\Managers\ScheduleManager;
 
 use Chim\Core\DbManager\Dao\NpcScheduleDAO;
 use Chim\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\SoftFailure;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
+use Throwable;
 
 final class ScheduleWorker
 {
@@ -163,7 +167,7 @@ final class ScheduleWorker
             return $use['reason'] ?? 'actor_changed';
         }
         if ($run['scheduled'] ?? false) {
-            return $this->followSchedule($scope, $run, $controlArgs);
+            return $this->followSchedule($scope, $run, $controlArgs, $use['schedule']);
         }
         if ($phase === 'travel_release') {
             $this->broker->release(...$controlArgs);
@@ -284,8 +288,11 @@ final class ScheduleWorker
         return $run['phase'] === 'travel_release' ? $this->advance($scope, $run) : $run['phase'];
     }
 
-    /** Reconcile one game-owned window. An unanswered apply is retried only after status says not held. */
-    private function followSchedule(array $scope, array $run, array $args): string {
+    /**
+     * Reconcile one game-owned window. An unanswered apply is retried only after status says not held.
+     * $schedule is the revision checkUse() just read; for a meeting with the player it also records what this run saw.
+     */
+    private function followSchedule(array $scope, array $run, array $args, array $schedule): string {
         $o = $run['occurrence'];
         $id = $o['character_id'];
         $playthrough = $scope['playthrough_id'];
@@ -314,7 +321,15 @@ final class ScheduleWorker
                 throw $error;
             }
             if (!$pending || $now >= $o['ends_at']) {
-                $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
+                // Seen holding the Stay outranks an earlier refused off-screen arrival: the NPC got there after all.
+                if (isset($run['stay_seen'])) {
+                    $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_STAYED, $run['stay_seen']);
+                } elseif (!empty($run['reach_refused']) && $now >= $o['ends_at']) {
+                    $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_UNREACHABLE);
+                }
+                // A refused off-screen arrival is kept too, so a meetup closed later does not blame this NPC.
+                $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now, $run['stay_seen'] ?? null,
+                    null, empty($run['reach_refused']) ? null : $now);
                 return 'operation_lost';
             }
             $current = (new NpcScheduleDAO($this->connection))->markerCandidates($playthrough, $id, $o['schedule_id'], $o['revision']);
@@ -335,6 +350,10 @@ final class ScheduleWorker
                     $run['phase'] = 'travel_no_marker';
                     $this->save($scope, $run);
                     return 'no_eligible_marker';
+                }
+                if ($refusal->errorCode === 'player_teammate') {
+                    // A follower who agreed to meet the player is with the player already.
+                    $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_FOLLOWER);
                 }
                 if (($run['reason'] ?? null) !== $refusal->errorCode) {
                     $run['reason'] = $refusal->errorCode;
@@ -379,7 +398,17 @@ final class ScheduleWorker
                 $run['observed_arrival'] = $sample;
                 return $this->finish($scope, $run, $stay);
             }
-            $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
+            $follower = ($reply['reason'] ?? null) === 'player_follower';
+            if ($follower) {
+                $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_FOLLOWER);
+            } elseif (isset($run['stay_seen'])) {
+                $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_STAYED, $run['stay_seen']);
+            } elseif (!empty($run['reach_refused']) && $now >= $o['ends_at']) {
+                $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_UNREACHABLE);
+            }
+            // Kept on the occurrence, so closeDue() can still decide from it when this hint came too early to.
+            $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now,
+                $run['stay_seen'] ?? null, $follower ? $now : null, empty($run['reach_refused']) ? null : $now);
             return 'native_ended';
         }
         $next = $run;
@@ -388,12 +417,28 @@ final class ScheduleWorker
         $next['target_rid'] = $target;
         $next['phase'] = $reply['mode'] === 'stay' ? 'stay_active' : 'travel_active';
         $next['present'] = ($reply['package_observed'] ?? false) && ($reply['within_radius'] ?? false);
+        // When the NPC was first seen holding the Stay at its marker: only from then does the player's location count.
+        if ($reply['mode'] === 'stay' && $next['present'] && !isset($run['stay_seen'])) {
+            $next['stay_seen'] = $now;
+        }
+        // A meeting is met once the waiting NPC is loaded at its marker, so near the player, and the player is inside a
+        // game place (one way up its parents). A curated or player place has no location events, so loaded there counts,
+        // and so it does while the player's place is unknown: a load into the place sends no location until they move.
+        if (($schedule['meeting'] ?? null) === NpcScheduleDAO::MEETING_PLAYER && $schedule['meeting_outcome'] === null && $reply['mode'] === 'stay'
+            && $next['present'] && ($reply['actor_loaded'] ?? false) === true && $now >= $o['arrives_at'] && $now < $o['ends_at']) {
+            $game = str_starts_with($schedule['destination_key'], 'game:');
+            $player = $game ? ContextEvent::findLocationIdAt($playthrough, $now, PHP_INT_MAX) : null;
+            if (!$game || $player === null || Location::isWithin($player, $o['destination_location_id'])) {
+                $this->meetingOutcome($scope, $schedule, ScheduleOutcome::HINT_SEEN);
+            }
+        }
         // Nobody sees a distant NPC arrive. Once its whole walk has passed, counted from a late start too, the game
         // moves it to the marker off-screen as Background Life does. It refuses while either is near the player.
         $walk = $o['arrives_at'] - $o['travel_starts_at'];
         // A refusal (the player is near, combat) is asked again only after ARRIVE_RETRY_GAMETS.
         if ($next['phase'] === 'travel_active' && ($reply['actor_loaded'] ?? true) === false && empty($run['offscreen_unsupported'])
             && $now >= max($o['arrives_at'], $run['requested_at'] + $walk, $run['arrive_retry_at'] ?? 0)) {
+            unset($next['reach_refused']);
             try {
                 $this->broker->arrive(...$args);
             } catch (GameCallFailedException $refusal) {
@@ -402,12 +447,29 @@ final class ScheduleWorker
                 } else {
                     $next['arrive_retry_at'] = $now + self::ARRIVE_RETRY_GAMETS;
                 }
+                // The player waits at the place, so the game will not move the distant NPC there: not the NPC's fault.
+                if ($refusal->errorCode === 'target_loaded') {
+                    $next['reach_refused'] = true;
+                }
             }
         }
         if ($next !== $run) {
             $this->save($scope, $next);
         }
         return $next['phase'];
+    }
+
+    /** Records a player meeting's outcome from what this run saw; a failure is logged and never stops the run. */
+    private function meetingOutcome(array $scope, array $schedule, string $hint, ?int $stayedAt = null): void
+    {
+        if (($schedule['meeting'] ?? null) !== NpcScheduleDAO::MEETING_PLAYER || $schedule['meeting_outcome'] !== null) {
+            return;
+        }
+        try {
+            ScheduleOutcome::close($scope['playthrough_id'], $scope['session_id'], $schedule, $scope['gamets'], $hint, $stayedAt);
+        } catch (Throwable $exception) {
+            SoftFailure::log('ScheduleWorker', 'Recording a meeting with the player', $exception);
+        }
     }
 
     /** Rejects a reply about any other actor, marker, mode or Stay deadline. */

@@ -199,6 +199,14 @@ as `worried`, and so on), else no emotion. `neutral`, the reply's usual word,
 is no emotion on purpose. The same mapping reads the memory worker's answer,
 so both sides of the emotion bonus use one list.
 
+Copied entries also come from meetings with the player and meetups between NPCs
+(`ScheduleManager/ScheduleOutcome.php`): source_type `schedule_outcome`,
+source_key `{schedule_id}:{travel_starts_at}:{arrives_at}:{ends_at}:{destination_location_id}:{character_id}`,
+one private memory per appointment for the NPC that waited (for a meetup, one for each NPC), written with the
+outcome on the schedule row and an `editor.event` to the same NPC. When that
+memory already exists, no second event is written. Loading an earlier save deletes it with the
+other memories after the save point, and the meeting is decided again.
+
 ## Time labels
 
 Each memory in the prompt starts with how long before the line it happened,

@@ -112,6 +112,9 @@ final class ScheduleEditorTest extends TestCase
         $this->assertNull($change['rebind_key']);
         $rebind = ScheduleEditor::readBody(json_encode($fields + ['expected_revision' => '3', 'rebind_key' => 'curated:31']), true);
         $this->assertSame('curated:31', $rebind['rebind_key']);
+        // meeting is optional like recurrence; NpcScheduleDAO checks its value.
+        $meeting = ScheduleEditor::readBody(json_encode($fields + ['meeting' => 'player']), false);
+        $this->assertSame('player', $meeting['fields']['meeting']);
 
         foreach ([
             'extra key' => [$fields + ['playthrough_id' => self::PLAYTHROUGH], false],

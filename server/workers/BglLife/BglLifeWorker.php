@@ -101,7 +101,12 @@ use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\ScheduleManager\RoutineReview;
+use Chim\Managers\ScheduleManager\ScheduleManager;
+use Chim\Managers\ScheduleManager\SkyrimRoutines;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\BglTrack\BglTrackWorker;
 use Chim\Workers\LlmTextCompletion;
@@ -1485,9 +1490,99 @@ final class BglLifeWorker implements WorkerInterface
             ));
             if ($published['outcome'] === Playthrough::ACCEPTED) {
                 Logger::log(Logger::DEBUG, 'BglLifeWorker', "{$first['name']} talked with {$second['name']} ({$kind}): {$result['summary']}");
+                // A meetup they agreed on in the talk, with someone CHIM knows, may become linked schedules for both.
+                if ($result['meet'] !== null && $partnerId !== null) {
+                    $this->arrangeMeetup($capture, $characterId, $partnerId, $first['name'], $second['name'], $input['gamets'], $result);
+                }
             }
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'BglLifeWorker', "{$input['name']}: no conversation this run: {$exception->getMessage()}");
+        }
+    }
+
+    /**
+     * Turns a meetup two NPCs agreed on in a conversation into a linked one-time Stay for each, when a decision model accepts it.
+     *
+     * Both NPCs need schedules.background, and the roster NPC bgl.auto_actions
+     * and bgl.control drive as for a routine review; the partner need not be
+     * on the roster. Each side is checked as its own create_schedule proposal
+     * (place, route fit, overlap, Skyrim routines), and a refusal on either
+     * side drops the meetup (logged at DEBUG). The same keep or accept
+     * Decisions question as the routine review (purpose schedule.meetup)
+     * gates it: only a model's accept counts. Both rows are then written in
+     * one transaction under the run's capture, with origin background. A
+     * failure is logged and never fails the run.
+     *
+     * @param array<string, mixed> $capture
+     * @param array{lines: list<array{speaker: string, text: string}>, summary: string, meet: array{place: string, time: string, minutes: int, day: string}} $result
+     */
+    private function arrangeMeetup(array $capture, int $characterId, int $partnerId, string $name, string $partnerName, int $gamets, array $result): void
+    {
+        $meet = $result['meet'];
+        $connector = ConfigManager::usableDecisionConnectorId($this->config->get(ConfigManager::LLM_DECISIONS));
+        if ($characterId === $partnerId || $connector === null || $this->paused() || $this->budgetLeft() <= 0) {
+            return;
+        }
+        // The roster NPC must be eligible for new movements as for a routine review (RoutineReview::eligible()); the partner needs schedules.background only.
+        $allowed = static function (ConfigManager $config) use ($characterId, $partnerId): bool {
+            $self = $config->valuesForCharacterNow($characterId, ConfigManager::SCHEDULE_BACKGROUND,
+                ConfigManager::BGL_AUTO_ACTIONS, ConfigManager::BGL_CONTROL);
+
+            return $self[ConfigManager::SCHEDULE_BACKGROUND] && $self[ConfigManager::BGL_AUTO_ACTIONS]
+                && $self[ConfigManager::BGL_CONTROL] === 'drive'
+                && $config->valuesForCharacterNow($partnerId, ConfigManager::SCHEDULE_BACKGROUND)[ConfigManager::SCHEDULE_BACKGROUND];
+        };
+        try {
+            if (!$allowed($this->config)) {
+                return;
+            }
+            $playthroughId = (string) $capture['playthrough_id'];
+            $item = "new|stay|{$meet['place']}|{$meet['time']}|{$meet['minutes']}||once:{$meet['day']}";
+            $sides = [];
+            foreach ([[$characterId, $partnerName], [$partnerId, $name]] as [$id, $other]) {
+                $offer = ScheduleManager::offer($playthroughId, $id, $this->config, SkyrimRoutines::read($playthroughId, $id), $gamets);
+                $proposal = ScheduleManager::propose('create_schedule', $item, $offer, $playthroughId);
+                if ($proposal === null) {
+                    Logger::log(Logger::DEBUG, 'BglLifeWorker', "{$name} and {$partnerName}: the meetup at {$meet['place']} does not fit one of them.");
+                    return;
+                }
+                $proposal['fields']['name'] = mb_substr('Meet ' . $other, 0, NpcScheduleDAO::NAME_MAX_LENGTH);
+                $sides[$id] = $proposal + ['lines' => $offer['lines']];
+            }
+            $talk = implode("\n", array_map(static fn (array $line): string => "{$line['speaker']}: {$line['text']}", $result['lines']));
+            $answer = TypedChoice::forJevConnector($connector, record: false)->choose(new ChoiceQuestion(
+                purpose: 'schedule.meetup',
+                instruction: 'Accept only if both clearly agreed in the conversation to meet at this place and time and it fits both timetables. Keep for a joke, doubt, a conflicting duty or uncertainty.',
+                context: ['conversation' => mb_substr($talk, 0, 750),
+                    'meetup' => "{$name} and {$partnerName} meet at {$meet['place']} {$meet['day']} at {$meet['time']} for {$meet['minutes']} minutes",
+                    'timetables' => mb_substr("{$name}:\n" . implode("\n", $sides[$characterId]['lines']) . "\n{$partnerName}:\n"
+                        . implode("\n", $sides[$partnerId]['lines']), 0, 2200)],
+                options: [['id' => 'keep', 'description' => 'Do not arrange the meetup.'],
+                    ['id' => 'accept', 'description' => 'Arrange the meetup for both.']],
+                fallback: 'keep', timeoutMs: 6000
+            ));
+            if (!$answer->isFromModel() || $answer->chosen !== 'accept') {
+                return;
+            }
+            $published = Playthrough::withCurrentWorkerCapture($capture, function () use ($playthroughId, $characterId, $partnerId, $sides, $allowed): ?array {
+                $dao = new NpcScheduleDAO(Database::getEntityManager()->getConnection());
+                // A switch turned off or a place changed while the model answered wins.
+                if (!$allowed($this->config)) {
+                    return null;
+                }
+                foreach ($sides as $side) {
+                    if (($dao->destination($playthroughId, $side['fields']['destination_location_id'])['key'] ?? null) !== $side['destination_key']) {
+                        return null;
+                    }
+                }
+
+                return $dao->writeLinked($playthroughId, $characterId, $sides[$characterId]['fields'], $partnerId, $sides[$partnerId]['fields'], 'background');
+            });
+            $written = $published['result'] ?? null;
+            Logger::log(Logger::DEBUG, 'BglLifeWorker', "{$name} and {$partnerName}: meetup at {$meet['place']} "
+                . (($written['outcome'] ?? null) === NpcScheduleDAO::ACCEPTED ? 'arranged.' : 'not written (' . ($written['reason'] ?? 'refused') . ').'));
+        } catch (Throwable $exception) {
+            Logger::log(Logger::INFO, 'BglLifeWorker', "{$name} and {$partnerName}: no meetup: {$exception->getMessage()}");
         }
     }
 

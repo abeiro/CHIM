@@ -201,6 +201,8 @@
     const tripText = trip => {
         const to = stopName(trip.to_discovered, trip.to);
         if (trip.phase === 'travel') return `on the way to ${to}, arrives ${trip.arrives.time}`;
+        if (trip.phase === 'activity' && trip.meeting && trip.meeting.with === 'npc') return `meeting ${trip.meeting.partner || 'another NPC'} at ${to} until ${trip.ends.time}`;
+        if (trip.phase === 'activity' && trip.meeting) return `waiting for you at ${to} until ${trip.ends.time}`;
         if (trip.phase === 'activity') return `${trip.kind === 'stay' ? 'staying at' : 'visiting'} ${to} until ${trip.ends.time}`;
         return `leaves for ${to} at ${trip.starts.time}`;
     };
@@ -232,6 +234,13 @@
         if (!state.trips.length) return '';
         return `<h3>Scheduled trips</h3><ul class="bgl-roster">${state.trips.map(tripRow).join('')}</ul><p class="bgl-muted">${asOf()}</p>`;
     };
+    // A meetup's other NPC: a link to that NPC's trip when it is listed, else the name.
+    const meetingPartner = trip => {
+        if (!trip.meeting || trip.meeting.with !== 'npc') return '';
+        const name = escape(trip.meeting.partner || 'another NPC');
+        const partner = Number.isInteger(trip.meeting.partner_id) ? tripOf(trip.meeting.partner_id) : null;
+        return `<dt>Meeting</dt><dd>${partner ? `<button type="button" class="bgl-link" data-trip="${partner.character_id}">${name}</button>` : name}</dd>`;
+    };
     const tripPanel = trip => {
         const npc = npcOf(trip.character_id);
         let route = 'Not worked out yet: the map shows a straight line';
@@ -244,12 +253,13 @@
             <dl class="bgl-facts">
                 <dt>Now</dt><dd>${escape(tripText(trip))}${trip.status ? `<br><small class="bgl-muted">${escape(trip.status)}</small>` : ''}</dd>
                 <dt>From</dt><dd>${trip.from_location_id === null ? 'No stop before it' : escape(stopName(trip.from_discovered, trip.from))}</dd>
-                <dt>To</dt><dd>${escape(stopName(trip.to_discovered, trip.to))} (${trip.kind === 'stay' ? 'stay' : 'visit'})</dd>
+                <dt>To</dt><dd>${escape(stopName(trip.to_discovered, trip.to))} (${trip.meeting ? 'meeting' : (trip.kind === 'stay' ? 'stay' : 'visit')})</dd>
                 <dt>Leaves</dt><dd>${when(trip.starts)}</dd>
                 <dt>Arrives</dt><dd>${when(trip.arrives)}</dd>
                 <dt>Ends</dt><dd>${when(trip.ends)}</dd>
                 <dt>Route</dt><dd>${route}</dd>
                 ${trip.at ? `<dt>Seen</dt><dd>${when(trip.at)}</dd>` : ''}
+                ${meetingPartner(trip)}
             </dl>
             <p class="bgl-muted">The stop before is where the schedule had the NPC, not a seen position. ${asOf()}</p>
             ${npc ? `<p><button type="button" class="bgl-link" data-npc="${npc.character_id}">${escape(npc.name)} on the roster →</button></p>` : ''}`;

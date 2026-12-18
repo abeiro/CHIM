@@ -54,10 +54,12 @@ final class ScheduleTrips
      * from_location_id and from (null when there is no stop before it),
      * to_discovered and from_discovered (false: the name is null and there
      * is no route), here (both stops in one town), starts, arrives and ends
-     * ({date, time, gamets}), route ([[x, y], ...] from the cache, or null) and
+     * ({date, time, gamets}), route ([[x, y], ...] from the cache, or null),
      * at, where the NPC was last seen on this trip ({map_id, x, y, interior,
      * confidence, date, time, gamets} from its newest position sample since
-     * the trip set off), or null when there is none or it would show an undiscovered place.
+     * the trip set off), or null when there is none or it would show an undiscovered place,
+     * and meeting ({with: 'player', outcome: null|'met'|'no_show'|'npc_missed'} for a meeting with the player,
+     * {with: 'npc', partner_id, partner, outcome} for a meetup with another NPC, else null).
      *
      * @return array{as_of: array{date: string, time: string, gamets: int}|null, trips: list<array<string, mixed>>}
      */
@@ -69,12 +71,14 @@ final class ScheduleTrips
         }
         $rows = $this->connection->fetchAllAssociative(
             "SELECT s.schedule_id, s.character_id, s.revision, s.name, s.kind, s.destination_location_id, s.arrive_minute,
-                    s.travel_minutes, s.duration_minutes, s.recurrence, n.canonical_name AS npc_name, l.name AS place_name,
+                    s.travel_minutes, s.duration_minutes, s.recurrence, s.meeting, s.meeting_outcome, s.meet_partner_id,
+                    n.canonical_name AS npc_name, pn.canonical_name AS partner_name, l.name AS place_name,
                     o.state AS occurrence_state, e.execution->>'phase' AS run_phase, e.execution->>'reason' AS run_reason,
                     (e.execution->>'present')::boolean AS run_present
                FROM core_npc_schedule s
                JOIN core_playthrough p ON p.playthrough_id = s.playthrough_id
                LEFT JOIN core_npc n ON n.character_id = s.character_id
+               LEFT JOIN core_npc pn ON pn.character_id = s.meet_partner_id
                LEFT JOIN core_location l ON l.location_id = s.destination_location_id
                LEFT JOIN core_npc_schedule_occurrence o ON o.playthrough_id = s.playthrough_id AND o.character_id = s.character_id
                     AND o.schedule_id = s.schedule_id AND o.revision = s.revision AND o.state IN ('reserved', 'deferred', 'dispatched')
@@ -151,7 +155,14 @@ final class ScheduleTrips
             'phase' => $best['window']['phase'], 'status' => self::status($row), 'to_location_id' => $toId,
             'to' => $row['place_name'], 'from_location_id' => $fromId, 'from' => null, 'here' => false,
             'starts' => self::time($best['window']['travel_starts_at']), 'arrives' => self::time($best['window']['arrives_at']),
-            'ends' => self::time($best['window']['ends_at']), 'route' => null];
+            'ends' => self::time($best['window']['ends_at']), 'route' => null,
+            'meeting' => match ($row['meeting']) {
+                'player' => ['with' => 'player', 'outcome' => $row['meeting_outcome']],
+                'npc' => ['with' => 'npc', 'partner_id' => $row['meet_partner_id'] === null ? null : (int) $row['meet_partner_id'],
+                    'partner' => $row['partner_name'] ?? ($row['meet_partner_id'] === null ? null : "NPC #{$row['meet_partner_id']}"),
+                    'outcome' => $row['meeting_outcome']],
+                default => null,
+            }];
         if ($fromId === null) {
             return $trip;
         }

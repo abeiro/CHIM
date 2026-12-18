@@ -198,12 +198,16 @@ final class BglConversation
     }
 
     /**
-     * Reads the model's answer: MIN_LINES to MAX_LINES lines said by the two people, and a summary.
+     * Reads the model's answer: MIN_LINES to MAX_LINES lines said by the two people, a summary, and the meetup they agreed on, if any.
      *
      * A line whose speaker is neither person, or that has no text, is left out;
-     * extra lines past MAX_LINES are dropped.
+     * extra lines past MAX_LINES are dropped. meet is null unless the answer
+     * gives an object with a place name (no pipe, at most 80 characters), a
+     * 24-hour time, 1 to 1440 minutes and the day today or tomorrow; an
+     * unusable meet never fails the conversation.
      *
-     * @return array{lines: list<array{speaker: string, text: string}>, summary: string}
+     * @return array{lines: list<array{speaker: string, text: string}>, summary: string,
+     *     meet: array{place: string, time: string, minutes: int, day: string}|null}
      * @throws InvalidArgumentException when the answer is not that object or has too few usable lines.
      */
     public static function parse(string $answer, string $first, string $second): array
@@ -236,8 +240,19 @@ final class BglConversation
             throw new InvalidArgumentException('the conversation has fewer than ' . self::MIN_LINES . ' usable lines');
         }
         $summary = is_string($data['summary'] ?? null) ? trim($data['summary']) : '';
+        $meet = $data['meet'] ?? null;
+        $minutes = $meet['minutes'] ?? null;
+        if (is_string($minutes) && preg_match('/\A[1-9]\d{0,3}\z/', $minutes) === 1) {
+            $minutes = (int) $minutes;
+        }
+        $place = is_array($meet) && is_string($meet['place'] ?? null) ? trim($meet['place']) : '';
+        $meet = $place !== '' && mb_strlen($place) <= 80 && !str_contains($place, '|') && preg_match('/[\x00-\x1F\x7F]/', $place) !== 1
+            && is_string($meet['time'] ?? null) && preg_match('/\A([01]\d|2[0-3]):[0-5]\d\z/', $meet['time']) === 1
+            && is_int($minutes) && $minutes >= 1 && $minutes <= 1440 && in_array($meet['day'] ?? null, ['today', 'tomorrow'], true)
+            ? ['place' => $place, 'time' => $meet['time'], 'minutes' => $minutes, 'day' => $meet['day']] : null;
 
-        return ['lines' => $lines, 'summary' => mb_substr($summary !== '' ? $summary : "{$first} and {$second} talked.", 0, self::MAX_SUMMARY_LENGTH)];
+        return ['lines' => $lines, 'summary' => mb_substr($summary !== '' ? $summary : "{$first} and {$second} talked.", 0, self::MAX_SUMMARY_LENGTH),
+            'meet' => $meet];
     }
 
     /**

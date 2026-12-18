@@ -37,7 +37,7 @@ final class RoutineReview {
     public static function prepare(string $play, int $npc, int $time, ConfigManager $config): ?array {
         try {
             $run = ['character_id' => $npc, 'gamets' => $time, 'playthrough_id' => $play];
-            $view = ScheduleManager::offer($play, $npc, $config, SkyrimRoutines::read($play, $npc), $time);
+            $view = ScheduleManager::offer($play, $npc, $config, SkyrimRoutines::read($play, $npc), $time, 'background');
             $view['review'] = self::eligible($run, $config);
             return $view;
         } catch (Throwable $exception) {

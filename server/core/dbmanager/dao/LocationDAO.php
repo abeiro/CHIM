@@ -371,6 +371,28 @@ final class LocationDAO
     }
 
     /**
+     * Tells whether $outer is $inner itself or one of its parents, up to 16 levels.
+     *
+     * One way only: a destination counts as reached when the player's place is
+     * inside it, never when the player is merely in a place that contains it.
+     */
+    public static function isWithin(int $inner, int $outer): bool
+    {
+        if ($inner === $outer) {
+            return true;
+        }
+
+        return self::getInstance()->connection()->fetchOne(
+            'WITH RECURSIVE up (location_id, depth) AS ('
+            . 'SELECT parent_location_id, 1 FROM core_location WHERE location_id = :inner AND parent_location_id IS NOT NULL '
+            . 'UNION ALL SELECT l.parent_location_id, up.depth + 1 FROM core_location l JOIN up ON l.location_id = up.location_id '
+            . 'WHERE l.parent_location_id IS NOT NULL AND up.depth < 16) '
+            . 'SELECT 1 FROM up WHERE location_id = :outer LIMIT 1',
+            ['inner' => $inner, 'outer' => $outer]
+        ) !== false;
+    }
+
+    /**
      * Returns the hold of each of the given locations, by location ID, in one read; null for a location outside any hold.
      *
      * A location that does not exist has no entry.

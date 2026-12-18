@@ -224,6 +224,12 @@ final class PostgresTestSchema
         'Version20270216150000' => [],
         // NPC script triggers on context events and core happenings, and their happening queue.
         'Version20270217120000' => ['core_npc_trigger_happening'],
+        // Adds the player meeting columns and their checks to core_npc_schedule, and the meeting evidence to
+        // core_npc_schedule_occurrence; no new table.
+        'Version20270217130000' => [],
+        // Adds the linked meetup columns (meet_partner_id, meet_link), their check and index to core_npc_schedule, and
+        // reach_refused_at to core_npc_schedule_occurrence; no new table.
+        'Version20270217140000' => [],
         // Recent firings of NPC script triggers, a column of core_npc_script_trigger; no new table.
         'Version20270218090000' => [],
     ];
