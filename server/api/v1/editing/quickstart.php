@@ -136,46 +136,21 @@ final class Quickstart
         if ($action === 'plan') {
             return self::plan(new ConfigManager(), self::size($body), $local);
         }
-        // Match the same provider and origin as normal dispatch. Setup only reads metadata, never the global secret.
-        $badge = null;
-        $source = $local ? 'local' : 'missing';
-        if (!$local && ApiBadge::sharedKeys()->state() === SharedKeyStore::AVAILABLE) {
-            $source = ApiBadge::validating(static function () use ($driver, $url): string {
-                $catalog = ApiBadge::catalog();
-                if (ApiBadge::connectorKey(null, 'llm', ['driver' => $driver, 'url' => $url]) !== null) {
-                    return 'distro';
-                }
-                foreach ($catalog as $entry) {
-                    if (ApiKeyPolicy::origin($entry['origin']) === ApiKeyPolicy::origin($url)
-                        && ApiKeyPolicy::allows('llm', $driver, $entry['provider'])) {
-                        throw EditError::conflict('Choose a single active key for this provider in DwemerDistro.');
-                    }
-                }
-                return 'missing';
-            });
-        }
-        // Shared keys were checked above. A stale link must never count as a usable local key.
         $label = 'Quickstart ' . $provider;
-        if ($source === 'missing') {
-            $badges = $db->fetchAllKeyValue(
-                "SELECT DISTINCT b.id, b.label FROM core_api_badge b JOIN core_llm_connector c ON c.api_badge_id = b.id
-                 WHERE c.url = ? AND c.driver = ? AND b.shared_key_id IS NULL AND btrim(b.api_key) <> ''",
-                [$url, $driver]
-            );
-            $owned = array_search($label, $badges, true);
-            if ($owned === false) {
-                $replacements = preg_grep('/^' . preg_quote($label, '/') . ' [0-9]+$/D', $badges);
-                $owned = count($replacements) === 1 ? array_key_first($replacements) : false;
-            }
-            if ($owned !== false || count($badges) === 1) {
-                $badge = (int) ($owned !== false ? $owned : array_key_first($badges));
-                $source = 'saved';
-            }
+        [$source, $badge] = $local ? ['local', null] : self::keySource($db, $driver, $url, $label, true);
+        // Other providers borrow OpenRouter for the slots they cannot fill. Its key serves OpenRouter connectors only.
+        $routerUrl = self::SERVICES['openrouter'] . '/chat/completions';
+        [$routerSource, $routerBadge] = $router || !in_array($action, ['status', 'apply'], true)
+            ? [null, null] : self::keySource($db, 'openrouterjson', $routerUrl, 'Quickstart openrouter', false);
+        $routerSecret = $body['routerSecret'] ?? '';
+        if (!is_string($routerSecret) || ($routerSecret !== '' && ($router || !preg_match('/\A[!-~]{1,4096}\z/', $routerSecret)))) {
+            throw EditError::invalid('Check the OpenRouter key for spaces or line breaks.');
         }
         if ($action === 'status') {
-            return ['source' => $source];
+            return ['source' => $source, 'router' => $routerSource];
         }
-        if (($body['source'] ?? $source) !== $source || ($source !== 'missing' && $secret !== '')) {
+        if (($body['source'] ?? $source) !== $source || ($source !== 'missing' && $secret !== '')
+            || ($body['routerSource'] ?? $routerSource) !== $routerSource || ($routerSource !== 'missing' && $routerSecret !== '')) {
             throw EditError::conflict('The available key changed. Reload Quickstart before continuing.');
         }
         if ($source === 'missing' && $secret === '') {
@@ -258,14 +233,20 @@ final class Quickstart
         // Turbo races Standard and Powerful only, on the two services that can pin providers.
         $turbo = (int) (($router || $provider === 'nanogpt') && ($body['turbo'] ?? false) === true);
         $strict = (int) ($local && ($body['strict_json'] ?? false) === true);
+        // The OpenRouter fallback is the user's choice, so a local model never reaches it unasked.
+        $routerUse = !$router && ($body['routerUse'] ?? false) === true;
+        if ($routerUse && $routerSource === 'missing' && $routerSecret === '') {
+            throw EditError::invalid('Enter an OpenRouter key or clear "Use OpenRouter".');
+        }
         // Serialize repeated submissions. A missing voice or invalid connector must roll back the entire setup.
-        return $db->transactional(static function (Connection $db) use ($editor, $body, $provider, $label, $router, $local, $secret, $badge, $driver, $url, $model, $preset, $size, $keep, $turbo, $strict): array {
+        return $db->transactional(static function (Connection $db) use ($editor, $body, $provider, $label, $router, $local, $secret, $badge, $driver, $url, $model, $preset, $size, $keep, $turbo, $strict,
+            $routerUse, $routerBadge, $routerSecret, $routerUrl): array {
             $modes = $db->fetchAllKeyValue("SELECT mode_key, id FROM core_chat_mode WHERE mode_key IN ('standard','powerful') ORDER BY id FOR UPDATE");
             if (!isset($modes['standard'])) {
                 throw EditError::conflict('Standard chat mode is missing.');
             }
-            if ($secret !== '') {
-                // Cleared or linked badges may still belong to other connectors. Leave them untouched.
+            // Cleared or linked badges may still belong to other connectors. Leave them untouched.
+            $newBadge = static function (string $label, string $secret) use ($db): int {
                 $taken = array_fill_keys($db->fetchFirstColumn(
                     'SELECT label FROM core_api_badge WHERE label = ? OR label LIKE ?',
                     [$label, $label . ' %']
@@ -274,7 +255,10 @@ final class Quickstart
                 for ($suffix = 2; isset($taken[$name]); ++$suffix) {
                     $name = $label . ' ' . $suffix;
                 }
-                $badge = ApiKeyAdmin::create(['label' => $name, 'secret' => $secret])['badge']['id'];
+                return (int) ApiKeyAdmin::create(['label' => $name, 'secret' => $secret])['badge']['id'];
+            };
+            if ($secret !== '') {
+                $badge = $newBadge($label, $secret);
             }
             $settings = new ConfigManager();
             // Refuses before any other write when a setting changed since the page read it.
@@ -298,43 +282,63 @@ final class Quickstart
                 $routes[$role] = $task === $model && $turbo === 0 ? $standard : self::connector($db, $editor, $url, $driver, $task, $badge, 0);
                 $settings->set($setting, $routes[$role]);
             }
-            // The small model backs up a failed NPC reply. A provider whose small model is Standard has no backup.
-            if (($preset['small'] ?? $model) === $model) {
-                $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, null, null, false);
-            } else {
-                $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, $routes['small']);
-            }
-            // OpenRouter and NanoGPT presets get the decision model on the chat key. Custom, Ploofy and local leave it off.
+            // OpenRouter and NanoGPT presets get the decision model on the chat key. Custom, Ploofy and local have none.
             $decisionsUrl = match (true) {
                 $router => DecisionModelDriver::DEFAULT_ENDPOINT,
                 $provider === 'nanogpt' && $preset !== [] => DecisionModelDriver::NANOGPT_ENDPOINT,
                 default => null,
             };
+            // Slots the provider leaves empty take OpenRouter's preset when the user chose it, and stay off otherwise.
+            $gaps = array_keys(array_filter([
+                'decisions' => $decisionsUrl === null,
+                'vision' => !isset($preset['vision']),
+                'backup' => ($preset['small'] ?? $model) === $model,
+            ]));
+            $borrow = $gaps !== [] && $routerUse;
+            if ($borrow && $routerSecret !== '') {
+                $routerBadge = $newBadge('Quickstart openrouter', $routerSecret);
+            }
+            $openrouter = self::PRESETS['openrouter'];
+            // The small model backs up a failed NPC reply. A provider whose small model is Standard has no backup of its own.
+            // OpenRouter's rows here never race, so Turbo stays off on them.
+            if (!in_array('backup', $gaps, true)) {
+                $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, $routes['small']);
+            } elseif ($borrow) {
+                $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID,
+                    self::connector($db, $editor, $routerUrl, 'openrouterjson', $openrouter['small'], $routerBadge, 0));
+            } else {
+                $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, null, null, false);
+            }
             if ($decisionsUrl !== null) {
                 $decisions = self::connector($db, $editor, $decisionsUrl, $driver, DecisionModelDriver::MODEL, $badge, 0);
                 $settings->set(ConfigManager::LLM_DECISIONS, $decisions);
+            } elseif ($borrow) {
+                $settings->set(ConfigManager::LLM_DECISIONS,
+                    self::connector($db, $editor, DecisionModelDriver::DEFAULT_ENDPOINT, 'openrouterjson', DecisionModelDriver::MODEL, $routerBadge, 0));
             } else {
                 $settings->set(ConfigManager::LLM_DECISIONS, null, null, false);
             }
-            if (isset($preset['vision'])) {
-                $visionDriver = $router ? 'openrouter' : 'openai';
+            [$visionPreset, $visionUrl, $visionBadge] = isset($preset['vision']) || !$borrow
+                ? [$preset, $url, $badge] : [$openrouter, $routerUrl, $routerBadge];
+            if (isset($visionPreset['vision'])) {
+                $visionDriver = $visionUrl === $routerUrl ? 'openrouter' : 'openai';
                 // Core binds custom OpenAI-compatible global keys to the local vision driver.
-                if (!$router && $badge === null && ApiBadge::validating(static fn () =>
+                if ($visionDriver === 'openai' && $badge === null && ApiBadge::validating(static fn () =>
                     ApiBadge::connectorKey(null, 'itt', ['driver' => 'local', 'url' => $url]) !== null
                 )) {
                     $visionDriver = 'local';
                 }
                 $vision = $db->fetchOne("SELECT id FROM core_itt_connector WHERE driver = ? AND url = ?
                     AND metadata->>'model' = ? AND api_badge_id IS NOT DISTINCT FROM ? ORDER BY id LIMIT 1",
-                    [$visionDriver, $url, $preset['vision'], $badge]);
+                    [$visionDriver, $visionUrl, $visionPreset['vision'], $visionBadge]);
                 $settings->set(ConfigManager::VISION_CONNECTOR_ID, (int) ($vision ?: $editor->create('itt-connector', [
-                    'label' => $preset['visionLabel'], 'driver' => $visionDriver, 'url' => $url,
-                    'metadata' => ['model' => $preset['vision']], 'api_badge_id' => $badge,
+                    'label' => $visionPreset['visionLabel'], 'driver' => $visionDriver, 'url' => $visionUrl,
+                    'metadata' => ['model' => $visionPreset['vision']], 'api_badge_id' => $visionBadge,
                 ])['id']));
             } else {
                 $settings->set(ConfigManager::VISION_CONNECTOR_ID, null, null, false);
             }
-            $settings->set(ConfigManager::DECISIONS_ENABLED, $decisionsUrl !== null);
+            $settings->set(ConfigManager::DECISIONS_ENABLED, $decisionsUrl !== null || $borrow);
             if (($body['speech'] ?? false) === true) {
                 $tts = $db->fetchOne("SELECT id FROM core_tts_connector WHERE driver = 'pockettts' AND url = 'http://127.0.0.1:8086'
                     AND metadata->>'model' = 'pocket-tts' AND metadata->>'api_format' = 'audio_cpp' ORDER BY id LIMIT 1");
@@ -349,10 +353,52 @@ final class Quickstart
             ConfigSetting::saveValue('internal.quickstart.pending', null, null, false);
             $models = $db->fetchAllKeyValue('SELECT id, model FROM core_llm_connector WHERE id IN (?, ?, ?, ?)',
                 [$standard, $powerful, $routes['small'], $routes['large']]);
-            return ['ok' => true, 'model' => $model, 'decisions' => $decisionsUrl !== null, 'turbo' => $turbo === 1,
+            return ['ok' => true, 'model' => $model, 'decisions' => $decisionsUrl !== null || $borrow, 'turbo' => $turbo === 1,
+                'openrouter' => $borrow ? $gaps : [], 'off' => $borrow ? [] : $gaps,
                 'models' => ['standard' => $models[$standard], 'powerful' => $models[$powerful],
                     'small' => $models[$routes['small']], 'large' => $models[$routes['large']]]] + $applied;
         });
+    }
+
+    /**
+     * Find the key a provider's connectors would use: its one DwemerDistro key, one saved CHIM key, or none.
+     * Setup only reads metadata, never the global secret. A strict lookup refuses several global keys for the provider.
+     *
+     * @return array{0: string, 1: ?int} The source (distro, saved or missing) and the saved badge.
+     */
+    private static function keySource(Connection $db, string $driver, string $url, string $label, bool $strict): array
+    {
+        // Match the same provider and origin as normal dispatch.
+        if (ApiBadge::sharedKeys()->state() === SharedKeyStore::AVAILABLE && ApiBadge::validating(static function () use ($driver, $url, $strict): bool {
+            $catalog = $strict ? ApiBadge::catalog() : [];
+            if (ApiBadge::connectorKey(null, 'llm', ['driver' => $driver, 'url' => $url]) !== null) {
+                return true;
+            }
+            foreach ($catalog as $entry) {
+                if (ApiKeyPolicy::origin($entry['origin']) === ApiKeyPolicy::origin($url)
+                    && ApiKeyPolicy::allows('llm', $driver, $entry['provider'])) {
+                    throw EditError::conflict('Choose a single active key for this provider in DwemerDistro.');
+                }
+            }
+            return false;
+        })) {
+            return ['distro', null];
+        }
+        // Shared keys were checked above. A stale link must never count as a usable local key.
+        $badges = $db->fetchAllKeyValue(
+            "SELECT DISTINCT b.id, b.label FROM core_api_badge b JOIN core_llm_connector c ON c.api_badge_id = b.id
+             WHERE c.url = ? AND c.driver = ? AND b.shared_key_id IS NULL AND btrim(b.api_key) <> ''",
+            [$url, $driver]
+        );
+        $owned = array_search($label, $badges, true);
+        if ($owned === false) {
+            $replacements = preg_grep('/^' . preg_quote($label, '/') . ' [0-9]+$/D', $badges);
+            $owned = count($replacements) === 1 ? array_key_first($replacements) : false;
+        }
+        if ($owned !== false || count($badges) === 1) {
+            return ['saved', (int) ($owned !== false ? $owned : array_key_first($badges))];
+        }
+        return ['missing', null];
     }
 
     /** Reads the chosen prompt size. Without one, Quickstart keeps the full prompt. */

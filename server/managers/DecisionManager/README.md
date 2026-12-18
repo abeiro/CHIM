@@ -116,7 +116,11 @@ fallback. The time limit and the confidence floor still apply either way.
   NanoGPT setups at `https://api.nano-gpt.com/api/v1/decisions`
   (`DecisionModelDriver::NANOGPT_ENDPOINT`), with the chat connectors' key, and
   turns `decisions.enabled` on, with the default model. "Use one custom model",
-  Ploofy and local leave Decisions off. NanoGPT documents the same request and
+  Ploofy and local have no decisions endpoint of their own: when the user
+  chooses "Use OpenRouter", Quickstart gives them OpenRouter's decision
+  connector (`openrouterjson`, the default model) on an OpenRouter key alone
+  (the single DwemerDistro OpenRouter key, a saved CHIM OpenRouter key, or one
+  entered in Quickstart), and leaves Decisions off otherwise. NanoGPT documents the same request and
   reply shape, and its reply passes the checks below.
 - One POST with provider fallback disabled. `model` is the connector's model
   (`DecisionModelDriver::requestModel()`): a connector that stores no model or

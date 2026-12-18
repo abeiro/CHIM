@@ -4,9 +4,10 @@
     const root = document.querySelector('.qs');
     const find = selector => root.querySelector(selector);
     const key = find('#qs-key'), model = find('#qs-model'), speech = find('[data-speech]');
+    const routerKey = find('#qs-router'), routerUse = find('[data-router-use]');
     const buttons = [...root.querySelectorAll('[data-provider]')];
     const context = find('#qs-context'), turbo = find('[data-turbo]'), sizes = [...root.querySelectorAll('[name=qs-size]')];
-    let selected = buttons[0], source = null, busy = false, selection = 0, microphone, stopTimer;
+    let selected = buttons[0], source = null, routerSource = null, busy = false, selection = 0, microphone, stopTimer;
     // plan is the server's read of the managed settings; strictJson holds only for the model last tested.
     let plan = null, planned = 0, loaded = {}, strictJson = null, sizeTouched = false;
     const provider = () => selected.dataset.provider;
@@ -23,7 +24,7 @@
     };
     window.addEventListener('pagehide', () => {
         stopMic();
-        key.value = '';
+        key.value = routerKey.value = '';
     });
 
     // Only explicit model requests and the final save receive a key.
@@ -38,6 +39,10 @@
             Object.assign(body, {revision:plan?.revision, strict_json:strictJson === model.value.trim(),
                 keep:[...root.querySelectorAll('[data-keep-group]:checked')].map(input => input.dataset.keepGroup)});
             if (provider() === 'local') body.context = context.value;
+            // The OpenRouter key only fills slots the chosen provider leaves empty, so only the save sends it.
+            body.routerSource = routerSource;
+            body.routerUse = !find('[data-router]').hidden && routerUse.checked;
+            if (body.routerUse && routerSource === 'missing' && routerKey.value.trim()) body.routerSecret = routerKey.value.trim();
         }
         if (source === 'missing' && key.value.trim() && ['test','models','apply'].includes(action)) body.secret = key.value.trim();
         const response = await fetch(root.dataset.apiBase + '/quickstart', {
@@ -78,8 +83,21 @@
             list.hidden = custom || list.dataset.defaults !== provider();
         });
         find('[data-test-result]').textContent = '';
+        showRouter();
     }
     find('[data-single]').onchange = showModels;
+
+    // Ploofy, local and one-model setups have no decisions, vision or reply backup. OpenRouter can fill them on its own key.
+    function showRouter() {
+        const note = find('[data-router-note]');
+        find('[data-router]').hidden = !routerSource || provider() === 'nanogpt' && !find('[data-single]').checked;
+        find('[data-router-entry]').hidden = !routerUse.checked || routerSource !== 'missing';
+        note.classList.toggle('qs-connected', routerUse.checked && routerSource !== 'missing');
+        note.textContent = !routerUse.checked ? 'Without it these stay off.'
+            : routerSource === 'distro' ? 'Uses your DwemerDistro OpenRouter key, for these only.'
+            : routerSource === 'saved' ? 'Uses your saved OpenRouter key, for these only.'
+            : 'Saved for CHIM and used for these only.';
+    }
 
     // The context window caps the prompt size on a local model. Under 8K nothing fits.
     const allowedSizes = {under8k:[], '8k':['simple'], '16k':['simple','reduced'], '32k':sizes.map(input => input.value), '64k':sizes.map(input => input.value)};
@@ -201,14 +219,14 @@
         const id = ++selection;
         selected = button;
         buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-        key.value = model.value = '';
-        turbo.checked = false;
+        key.value = routerKey.value = model.value = '';
+        turbo.checked = routerUse.checked = false;
         loaded = {};
         strictJson = null;
         context.value = '';
         find('#qs-models').replaceChildren();
         find('[data-error]').textContent = find('[data-test-result]').textContent = '';
-        source = null;
+        source = routerSource = null;
         const router = provider() === 'openrouter', local = provider() === 'local';
         find('[data-heading]').textContent = 'Connect ' + name();
         find('[data-cloud]').hidden = local;
@@ -232,13 +250,23 @@
         showSizes();
         refreshPlan();
         find('[data-entry]').hidden = true;
-        if (local) { source = 'local'; updateChecks(); return; }
-        key.placeholder = 'Paste your ' + name() + ' key';
+        showRouter();
         const note = find('[data-key-note]');
-        note.textContent = 'Checking DwemerDistro…';
-        note.classList.remove('qs-connected');
+        if (local) {
+            source = 'local';
+            updateChecks();
+        } else {
+            key.placeholder = 'Paste your ' + name() + ' key';
+            note.textContent = 'Checking DwemerDistro…';
+            note.classList.remove('qs-connected');
+        }
         send('status').then(data => {
             if (selection !== id) return;
+            // A found OpenRouter key fills the empty slots by default. A local model uses it only when the user ticks the box.
+            routerSource = data.router;
+            routerUse.checked = !local && !!routerSource && routerSource !== 'missing';
+            showRouter();
+            if (local) return;
             source = data.source;
             updateChecks();
             find('[data-entry]').hidden = source !== 'missing';
@@ -247,13 +275,20 @@
                 : source === 'saved' ? 'Using your saved CHIM key'
                 : 'No matching key in DwemerDistro. Add one there and reload, or save a key here for CHIM only.';
         }).catch(error => {
-            if (selection !== id) return;
+            // A local model needs no key, so a failed OpenRouter check only leaves its slots off.
+            if (selection !== id || local) return;
             updateChecks('AI check failed');
             note.textContent = error.message || 'Could not check DwemerDistro. Reload to retry.';
         });
     }
     buttons.forEach(button => button.onclick = () => { if (selected !== button) choose(button); });
     turbo.onchange = () => find('[data-turbo-warn]').hidden = !turbo.checked;
+    routerUse.onchange = () => {
+        find('[data-error]').textContent = '';
+        showRouter();
+        if (routerUse.checked && routerSource === 'missing') routerKey.focus();
+    };
+    routerKey.oninput = () => find('[data-error]').textContent = '';
     for (const input of [key, model]) input.oninput = () => {
         find('[data-test-result]').textContent = find('[data-error]').textContent = '';
         updateChecks('');
@@ -277,6 +312,9 @@
                 context.focus();
                 status.textContent = context.value ? 'Reload the model with at least 8K context in LM Studio.' : 'Choose the context window your model is loaded with.';
                 return;
+            }
+            if (action === 'apply' && !find('[data-router]').hidden && routerUse.checked && routerSource === 'missing' && !routerKey.value.trim()) {
+                routerKey.focus(); status.textContent = 'Enter an OpenRouter key or clear "Use OpenRouter".'; return;
             }
             if (action === 'apply' && !plan) { status.textContent = 'Wait for the settings check or reload Quickstart.'; return; }
         }
@@ -308,15 +346,20 @@
                     status.textContent += data.strict_json ? ' Strict JSON: supported.' : ' Strict JSON: not supported.';
                 }
             } else {
-                key.value = '';
+                key.value = routerKey.value = '';
+                const slots = list => list.map(slot => ({decisions:'decisions', vision:'vision', backup:'the reply backup'})[slot])
+                    .join(', ').replace(/, (?=[^,]*$)/, ' and ');
                 const models = data.models, lines = [
                     'Provider: ' + name(),
                     'Models: Standard ' + models.standard + (models.powerful !== models.standard ? ', Powerful ' + models.powerful : '')
                         + ', small background ' + models.small + ', large background ' + models.large,
                     'Prompt size: ' + sizeNames[data.size] + (data.prompt_size === 'custom' ? ' (your kept values make it Custom)' : ''),
                     'Turbo: ' + (data.turbo ? 'on for Standard and Powerful' : 'off'),
-                    data.decisions ? 'Decisions use the decision model' : 'Decisions are off',
-                ];
+                    data.openrouter.length ? 'OpenRouter handles ' + slots(data.openrouter)
+                        : data.decisions ? 'Decisions use the decision model' : null,
+                    data.off.length ? 'Off: ' + slots(data.off) + (provider() === 'openrouter' ? ''
+                        : '. Tick "Use OpenRouter" and save Quickstart again to turn ' + (data.off.length > 1 ? 'them' : 'it') + ' on') : null,
+                ].filter(Boolean);
                 if (data.paused.length) lines.push('Paused for local speed: ' + data.paused.join(', '));
                 if (data.kept.length) lines.push('Kept your values: ' + data.kept.join(', '));
                 find('[data-summary]').replaceChildren(...lines.map(line => Object.assign(document.createElement('li'), {textContent:line})));

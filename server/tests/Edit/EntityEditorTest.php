@@ -2407,6 +2407,63 @@ final class EntityEditorTest extends TestCase
             $standard = $db->fetchAssociative('SELECT * FROM core_llm_connector WHERE id = (SELECT connector_id FROM core_chat_mode WHERE mode_key = ?)', ['standard']);
             self::assertSame(['deepinfra', 0, 1, 300], [$standard['provider'], (int) $standard['turbo'], (int) $standard['enforce_json'], (int) $standard['max_tokens']]);
             self::assertSame(0, (int) $db->fetchOne('SELECT turbo FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::LLM_DECISIONS)]));
+
+            // Ploofy fills decisions, vision and the reply backup from OpenRouter on the OpenRouter key alone, only when chosen.
+            $db->insert('core_api_badge', ['label' => 'Quickstart ploofy', 'api_key' => 'ploofy-key', 'revision' => 0]);
+            $ploofyBadge = (int) $db->lastInsertId();
+            $db->insert('core_llm_connector', ['label' => 'seed', 'driver' => 'openaijson', 'url' => 'https://ploofy.ai/llm/v1/chat/completions',
+                'model' => 'seed', 'api_badge_id' => $ploofyBadge, 'turbo' => 0, 'enforce_json' => 0]);
+            self::assertSame(['source' => 'saved', 'router' => 'saved'], $run(['action' => 'status', 'provider' => 'ploofy']));
+            self::assertNull($run(['action' => 'status', 'provider' => 'openrouter'])['router']);
+            $fallback = static function (array $body) use ($run): array {
+                $plan = $run(['action' => 'plan', 'provider' => $body['provider'], 'size' => 'recommended']);
+                return $run($body + ['action' => 'apply', 'source' => 'saved', 'routerSource' => 'saved', 'size' => 'recommended',
+                    'keep' => [], 'revision' => $plan['revision']]);
+            };
+            $off = $fallback(['provider' => 'ploofy']);
+            self::assertSame([[], ['decisions', 'vision', 'backup'], false], [$off['openrouter'], $off['off'], $off['decisions']]);
+            self::assertSame(['absent', 'absent', 'absent', false], array_map($stored, [ConfigManager::LLM_DECISIONS,
+                ConfigManager::VISION_CONNECTOR_ID, ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, ConfigManager::DECISIONS_ENABLED]));
+            $this->assertEditError(409, fn () => $fallback(['provider' => 'ploofy', 'routerSource' => 'missing', 'routerUse' => true]));
+            $this->assertEditError(409, fn () => $fallback(['provider' => 'ploofy', 'routerUse' => true, 'routerSecret' => 'other-key']));
+            $on = $fallback(['provider' => 'ploofy', 'routerUse' => true]);
+            self::assertSame([['decisions', 'vision', 'backup'], [], true], [$on['openrouter'], $on['off'], $on['decisions']]);
+            $decisions = $db->fetchAssociative('SELECT * FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::LLM_DECISIONS)]);
+            self::assertSame([DecisionModelDriver::DEFAULT_ENDPOINT, 'openrouterjson', $routerBadge, 0],
+                [$decisions['url'], $decisions['driver'], (int) $decisions['api_badge_id'], (int) $decisions['turbo']]);
+            $backup = $db->fetchAssociative('SELECT * FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID)]);
+            self::assertSame(['google/gemma-4-31b-it', $openrouter, $routerBadge, 0],
+                [$backup['model'], $backup['url'], (int) $backup['api_badge_id'], (int) $backup['turbo']]);
+            $vision = $db->fetchAssociative('SELECT * FROM core_itt_connector WHERE id = ?', [$stored(ConfigManager::VISION_CONNECTOR_ID)]);
+            self::assertSame(['openrouter', $openrouter, $routerBadge], [$vision['driver'], $vision['url'], (int) $vision['api_badge_id']]);
+            self::assertTrue($stored(ConfigManager::DECISIONS_ENABLED));
+            // Each key stays on its own host: Ploofy chat rows keep the Ploofy key, OpenRouter rows the OpenRouter key.
+            self::assertSame($ploofyBadge, (int) $db->fetchOne('SELECT api_badge_id FROM core_llm_connector WHERE id = (SELECT connector_id FROM core_chat_mode WHERE mode_key = ?)', ['standard']));
+            self::assertSame(0, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE api_badge_id = ? AND url NOT LIKE 'https://openrouter.ai/%'", [$routerBadge]));
+            self::assertSame(0, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE api_badge_id = ? AND url NOT LIKE 'https://ploofy.ai/%'", [$ploofyBadge]));
+
+            // One custom NanoGPT model with Turbo: the chat rows race, the OpenRouter rows never do.
+            $result = $fallback(['provider' => 'nanogpt', 'model' => 'nano-custom', 'turbo' => true, 'routerUse' => true]);
+            self::assertSame([true, ['decisions', 'vision', 'backup']], [$result['turbo'], $result['openrouter']]);
+            self::assertSame([1, 0, 0], array_map('intval', [$connector('nano-custom', 1)['turbo'],
+                $db->fetchOne('SELECT turbo FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::LLM_DECISIONS)]),
+                $db->fetchOne('SELECT turbo FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID)])]));
+
+            // A local model reaches OpenRouter only when the user opts in; a key entered here gets its own badge.
+            $db->executeStatement("UPDATE core_api_badge SET api_key = '' WHERE id = ?", [$routerBadge]);
+            self::assertSame('missing', $run(['action' => 'status', 'provider' => 'local'])['router']);
+            $local = ['provider' => 'local', 'model' => 'local-chat-4k', 'source' => 'local', 'routerSource' => 'missing', 'context' => '8k', 'size' => 'simple'];
+            $result = $fallback($local);
+            self::assertSame([[], ['decisions', 'vision', 'backup']], [$result['openrouter'], $result['off']]);
+            self::assertSame('absent', $stored(ConfigManager::LLM_DECISIONS));
+            $this->assertEditError(400, fn () => $fallback($local + ['routerUse' => true]));
+            $result = $fallback($local + ['routerUse' => true, 'routerSecret' => 'router-key-2']);
+            self::assertSame(['decisions', 'vision', 'backup'], $result['openrouter']);
+            $entered = (int) $db->fetchOne("SELECT id FROM core_api_badge WHERE label = 'Quickstart openrouter 2'");
+            self::assertSame($entered, (int) $db->fetchOne('SELECT api_badge_id FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::LLM_DECISIONS)]));
+            self::assertSame(0, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE api_badge_id = ? AND url NOT LIKE 'https://openrouter.ai/%'", [$entered]));
+            self::assertNull($db->fetchOne('SELECT api_badge_id FROM core_llm_connector WHERE id = (SELECT connector_id FROM core_chat_mode WHERE mode_key = ?)', ['standard']));
+            self::assertSame('saved', $run(['action' => 'status', 'provider' => 'local'])['router']);
         } finally {
             $base->setValue(null, $original);
             foreach ($servers as $server) {
