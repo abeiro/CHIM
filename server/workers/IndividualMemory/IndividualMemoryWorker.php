@@ -31,7 +31,9 @@ use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\EventTypeRegistry;
+use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\CoreEvents;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
@@ -250,7 +252,16 @@ final class IndividualMemoryWorker implements WorkerInterface
         if ($completion === null) {
             return false;
         }
-        $answer = $completion->complete($work['messages'], true, [
+        // Plugins that name the memory_summary turn kind add prompt text and filter the messages.
+        $events = $work['events'];
+        $messages = (new DialogueTurnHooks(
+            TurnKind::MEMORY_SUMMARY,
+            (string) $capture['playthrough_id'],
+            $events === [] ? 0 : (int) $events[array_key_last($events)]['gamets'],
+            (int) $work['character_id'],
+            (string) $work['name']
+        ))->prompt((string) $work['source_key'], $work['messages']);
+        $answer = $completion->complete($messages, true, [
             'purpose' => 'worker.' . self::NAME,
             'request_id' => $work['source_key'],
         ]);

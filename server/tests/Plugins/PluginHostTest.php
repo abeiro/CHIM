@@ -203,6 +203,28 @@ This is a &lt;bored&gt; turn.
         self::assertSame([], $this->failures);
     }
 
+    public function testBackgroundKindsReachOnlyHandlersThatNameThemAndReplyLinesAreRewritten(): void
+    {
+        $reader = new ManifestReader();
+        PluginRegistry::build([$reader->read(self::FIXTURES . '/turn-probe')], [], self::FIXTURES)->writeTo($this->registryFile);
+        $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter());
+        $profile = new DialogueTurnHooks(TurnKind::PROFILE_UPDATE, 'playthrough-1', 1000, 7, 'Lydia', null, $host);
+        $bored = new DialogueTurnHooks(TurnKind::BORED, 'playthrough-1', 1000, 7, 'Lydia', null, $host);
+
+        $messages = $profile->prompt('npc:7:summary', [['role' => 'system', 'content' => 'Update.'], ['role' => 'user', 'content' => 'Go.']]);
+
+        // Only the section that names profile_update runs; the unnamed section and messages filter skip it.
+        self::assertSame(['profile:profile_update'], FixtureLog::$events);
+        self::assertStringContainsString("<profile_note>\nKeep goals short.\n</profile_note>", $messages[1]['content']);
+        FixtureLog::$events = [];
+        self::assertSame('QUIET TODAY.', $bored->replyText('request-1', 'Quiet today.'));
+        // A failing rewrite keeps the line, and a background kind the filter did not name is not rewritten.
+        self::assertSame('fail', $bored->replyText('request-1', 'fail'));
+        self::assertSame('Quiet.', $profile->replyText('npc:7', 'Quiet.'));
+        self::assertSame(['reply:bored', 'reply:bored'], FixtureLog::$events);
+        self::assertCount(1, $this->failures);
+    }
+
     public function testAMissingRegistryMeansNoPlugins(): void
     {
         $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter());

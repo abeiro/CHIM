@@ -459,7 +459,8 @@ final class WaitDiaries
             if ($cancelWhen()) {
                 return 'consent_changed';
             }
-            $text = $this->writer->writeEntry($plan['subject'], $plan['connector'], $plan['sources'], self::PURPOSE, $cancelWhen, $plan['instructions']);
+            $text = $this->writer->writeEntry($plan['subject'], $plan['connector'], $plan['sources'], self::PURPOSE, $cancelWhen,
+                $plan['instructions'], playthroughId: $wait['playthrough_id']);
             $published = Playthrough::withActivePlaythrough(
                 $wait['playthrough_id'],
                 static fn (): bool => self::consentStillHolds($wait, $plan) && RequestedDiary::publishWaitDiary($id, $text)

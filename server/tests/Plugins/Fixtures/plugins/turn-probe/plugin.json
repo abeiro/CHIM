@@ -12,6 +12,7 @@
   "hooks": [
     "dialogue.context.sections",
     "dialogue.prompt.messages",
-    "dialogue.reply.completed"
+    "dialogue.reply.completed",
+    "dialogue.reply.text"
   ]
 }

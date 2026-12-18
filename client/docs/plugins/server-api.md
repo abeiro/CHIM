@@ -15,6 +15,8 @@ Each job has one supported way. Start here.
 | Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
 | Lore your plugin writes while it runs | `$context->core()->oghma()->add($topic, ['basic_text' => '...'])` ([below](#change-chims-data)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
+| Rewrite what an NPC says (translation, censoring, a speech style) | Filter `dialogue.reply.text`: `$line->withText($text)` ([below](#rewrite-reply-lines)) |
+| Add text to background prompts (Background Life talk, diaries, memory summaries, profile updates) | `promptSection()` or a prompt fragment that names the [turn kind](#turn-kinds) |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
 | Speak an AI line, started by the server | `$context->game()->startTurn($speaker, $instruction, ['length' => 'short'])` or `'full'`; returns a turn id |
 | Speak an AI line, asked for by the game | Papyrus `CHIM_API.RequestTurn`; answer in `plugin.turn.requested` |
@@ -69,9 +71,9 @@ final class MyModPlugin implements PluginInterface {
 | Method | What it does |
 |---|---|
 | `context(): PluginContext` | The plugin's services ([below](#context-services)) |
-| `filter($hook, $handler, $priority = 100)` | A filter: the handler returns a value of the same class, changed or not |
+| `filter($hook, $handler, $priority = 100, $turnKinds = [])` | A filter: the handler returns a value of the same class, changed or not. `$turnKinds` only on `dialogue.context.sections`, `dialogue.prompt.messages` and `dialogue.reply.text` ([turn kinds](#turn-kinds)). |
 | `on($hook, $handler, $priority = 100)` | An event or deferred event handler |
-| `promptSection($name, $lines, $after = 'character', $priority = 100)` | One prompt section. `$lines` gets the turn's `ContextSectionsPayload` and returns a list of strings; `[]` leaves it out. Uses `dialogue.context.sections`. |
+| `promptSection($name, $lines, $after = 'character', $priority = 100, $turnKinds = [])` | One prompt section. `$lines` gets the turn's `ContextSectionsPayload` and returns a list of strings; `[]` leaves it out. `$turnKinds` names the [turn kinds](#turn-kinds) it goes into. Uses `dialogue.context.sections`. |
 | `action(ActionProvider $provider, $priority = 100)` | An action NPCs may pick ([actions](#actions)). Uses `dialogue.context.sections`. |
 | `route($method, $pattern, $handler)` | An HTTP route ([routes](#routes)) |
 | `worker(WorkerInterface $worker)` | A background worker ([workers](#workers)) |
@@ -83,7 +85,7 @@ final class MyModPlugin implements PluginInterface {
 
 ## Hooks
 
-26 hooks. List each one you use in the manifest `hooks`.
+27 hooks. List each one you use in the manifest `hooks`.
 
 - A **filter** runs while the game waits and returns its value object. Keep it quick.
 - An **event** tells handlers something happened while the game waits.
@@ -116,6 +118,7 @@ final class MyModPlugin implements PluginInterface {
 | `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. Private narrator speech never reaches it. |
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
 | `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. |
+| `dialogue.reply.text` | filter | `ReplyTextPayload` | One line of an NPC's reply, before it is shown, voiced and stored. `withText()` ([rewrite reply lines](#rewrite-reply-lines)). |
 
 The plugin's game half can hear memory, diary, relationship and plan happenings too, through the
 manifest's [`game_events`](layout.md#game_events).
@@ -141,6 +144,68 @@ No hook turns line streaming off. To fix the reply's emotion or listener, use
 
 Fields: `playthroughId`, `npcCharacterId`, `npcName`, `speakerCharacterId`, `speakerName`,
 `gamets`, `sections`.
+
+### Turn kinds
+
+`dialogue.context.sections`, `dialogue.prompt.messages`, `dialogue.reply.text` and
+`dialogue.reply.completed` say which kind of turn they run for: `turnKind()`, one of `TurnKind`.
+
+| Kind | The turn |
+|---|---|
+| `player` | The player spoke |
+| `rechat` | An NPC answers another NPC in Rechat |
+| `companion`, `bored`, `event_comment`, `quest_comment` | A companion's comment after a fight, an idle line, a comment on a game event or on a quest |
+| `plugin_turn` | A turn a plugin or the game asked for |
+| `narrator`, `director`, `bark`, `greeting` | A narrator line, a Director turn, a combat shout, a greeting |
+| `bgl_conversation` | Background Life: two NPCs talk while the player is elsewhere |
+| `diary` | An NPC writes a diary entry (asked for, or after a wait) |
+| `memory_summary` | An NPC's recent events become a memory, or its memories a longer summary |
+| `profile_update` | The dynamic biography rewrites an NPC's profile; the request id is `npc:<id>:<field>` |
+
+The last four are **background** kinds (`TurnKind::BACKGROUND`). A handler, section or fragment gets
+them only when it names them:
+
+```php
+// Every dialogue turn, never a background prompt.
+$registrar->promptSection('my_mod', fn (ContextSectionsPayload $turn): array => ['...']);
+// Only profile updates, for example to steer what the biography keeps.
+$registrar->promptSection('my_mod_profile', fn (ContextSectionsPayload $turn): array => [
+    "Keep the NPC's faction rank in the occupation.",
+], turnKinds: [TurnKind::PROFILE_UPDATE]);
+$registrar->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, $handler, turnKinds: [TurnKind::DIARY, TurnKind::MEMORY_SUMMARY]);
+```
+
+- `$turnKinds = []` (the default) means every kind but the background ones. A list means exactly
+  those kinds, background or not. An unknown kind refuses the plugin at load.
+- Background prompts have no core sections. Your sections and fragments go in as one message before
+  the prompt's last message, headed as notes for the task. `dialogue.prompt.messages` sees the
+  finished messages and may change them.
+- Background prompts run in workers, so the game never waits on them. The usual filter budget and
+  failure rules still apply.
+
+### Rewrite reply lines
+
+Filter `dialogue.reply.text` to change what an NPC says. The new text is the line everywhere: the
+subtitle, the voice (`tts.text` still runs on it), the dialogue history, the memories made from it
+and `dialogue.reply.completed`.
+
+```php
+$registrar->filter(Hooks::DIALOGUE_REPLY_TEXT, fn (ReplyTextPayload $line): ReplyTextPayload =>
+    $line->withText(str_ireplace('milk drinker', 'friend', $line->text)));
+```
+
+- It runs **once per line**, never on the whole reply. A streamed reply sends its first lines while
+  the model still writes the rest, so each line is rewritten as it is cut. `$line->index` is its
+  place in the reply, from 0. Short turns (comments, barks, greetings, Director lines) are one line.
+- It runs on the player and Rechat replies, plugin turns, comments, quest comments, barks, greetings,
+  Director lines and each line of a Background Life conversation (`bgl_conversation`, so only when
+  you name that kind). Narrator lines are not rewritten.
+- With inline narration on, a line may hold `*stage directions*` between asterisks. Keep the
+  asterisks.
+- `withText()` takes 1 to 2,000 characters. A handler that throws, returns another type or runs past
+  the budget is skipped, and the line keeps the text it had. Model calls are refused inside it, as in
+  any filter, and it runs once per line while the player waits, so keep it quick.
+- Fields: `requestId`, `playthroughId`, `npcCharacterId` (the speaker), `text`, `index`.
 
 ## Turns
 

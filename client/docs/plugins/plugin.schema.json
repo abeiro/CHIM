@@ -137,7 +137,8 @@
           "npc.plan.finished",
           "speech.transcript",
           "dialogue.reply.checked",
-          "tts.voice"
+          "tts.voice",
+          "dialogue.reply.text"
         ]
       }
     },

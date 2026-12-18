@@ -3,9 +3,11 @@
 /**
  * Prompt text a plugin ships without PHP: its manifest's "content.prompt_fragments" file.
  *
- * The file is {"fragments": [{"id", "anchor", "file", "when"}, ...]}. Each fragment is a Markdown file under assets/
- * that a dialogue prompt shows as its own section, placed after the core section "anchor" names (one of the anchors
- * PluginRegistrar::promptSection() accepts). "when" holds the context rules of plugin content actions
+ * The file is {"fragments": [{"id", "anchor", "file", "when", "kinds"}, ...]}. Each fragment is a Markdown file under
+ * assets/ that a prompt shows as its own section, placed after the core section "anchor" names (one of the anchors
+ * PluginRegistrar::promptSection() accepts). "kinds" lists the TurnKind kinds it is written into; without it, the
+ * player, Rechat and plugin turns (DEFAULT_KINDS). A background kind (TurnKind::BACKGROUND) such as profile_update
+ * gets a fragment only when it names it. "when" holds the context rules of plugin content actions
  * (ActionEligibility::CONTENT_FIELDS without the cooldown) and is checked by the same evaluator, so a fragment shows
  * only for the NPCs, places, hours, factions, knowledge tags and states it names. The text may use {{npc}},
  * {{player}} and {{location}}.
@@ -21,6 +23,7 @@ namespace Chim\Managers\PluginManager;
 use Chim\Lib\Logger;
 use Chim\Managers\ActionsManager\ActionEligibility;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PromptManager\PromptWording;
 use InvalidArgumentException;
 use Throwable;
@@ -38,7 +41,9 @@ final class PluginPromptFragments
     private const MAX_TEMPLATE_ID = 80;
     private const ID_PATTERN = '/\A[a-z][a-z0-9_]{0,31}\z/';
     private const FILE_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.md\z#';
-    private const KEYS = ['id', 'anchor', 'file', 'when'];
+    private const KEYS = ['id', 'anchor', 'file', 'when', 'kinds'];
+    // The turn kinds a fragment without "kinds" is written into.
+    public const DEFAULT_KINDS = [TurnKind::PLAYER, TurnKind::RECHAT, TurnKind::PLUGIN_TURN];
 
     /**
      * The fragments of the enabled plugins, read once per process: null until the first read.
@@ -54,7 +59,7 @@ final class PluginPromptFragments
      * as content action files are.
      *
      * @param list<string> $problems
-     * @return list<array{id: string, anchor: string, text: string, when: array<string, mixed>}>
+     * @return list<array{id: string, anchor: string, text: string, when: array<string, mixed>, kinds: list<string>}>
      */
     public static function read(string $directory, string $path, string $where, string $pluginId, array &$problems): array
     {
@@ -101,8 +106,15 @@ final class PluginPromptFragments
                     $problems[] = "{$at}: when: " . $exception->getMessage();
                 }
             }
+            $kinds = $entry['kinds'] ?? self::DEFAULT_KINDS;
+            if (!is_array($kinds) || $kinds === [] || !array_is_list($kinds) || array_filter($kinds, 'is_string') !== $kinds
+                || array_diff($kinds, TurnKind::ALL) !== []) {
+                $problems[] = "{$at}: kinds must be a list of one or more of " . implode(', ', TurnKind::ALL) . '.';
+                $kinds = [];
+            }
             if ($text !== null) {
-                $fragments[$id] = ['id' => $id, 'anchor' => (string) $anchor, 'text' => $text, 'when' => $when];
+                $fragments[$id] = ['id' => $id, 'anchor' => (string) $anchor, 'text' => $text, 'when' => $when,
+                    'kinds' => array_values(array_unique($kinds))];
             }
         }
 
@@ -160,7 +172,7 @@ final class PluginPromptFragments
     /**
      * Returns one fragment by its Prompts Manager ID, with its plugin's id and name, or null.
      *
-     * @return array{plugin_id: string, plugin_name: string, id: string, anchor: string, text: string, when: array<string, mixed>}|null
+     * @return array{plugin_id: string, plugin_name: string, id: string, anchor: string, text: string, when: array<string, mixed>, kinds: list<string>}|null
      */
     public static function find(string $templateId): ?array
     {
@@ -179,7 +191,7 @@ final class PluginPromptFragments
     }
 
     /**
-     * Returns the plugin sections of the fragments whose rules this turn passes, for DialogueContext sections['plugins'].
+     * Returns the plugin sections of the fragments for this kind of turn whose rules it passes, for sections['plugins'].
      *
      * $turn is ActionEligibility::turnContext() of the line. The server owner's wording replaces a fragment's text when
      * saved. A fragment is left out when its name is already a section of this turn, or when it would take its plugin
@@ -188,9 +200,10 @@ final class PluginPromptFragments
      * @param array<string, mixed> $turn
      * @param array{npc: string, player: string, location: string} $names
      * @param list<string> $taken Section names already used this turn.
+     * @param string $turnKind One of TurnKind's kinds.
      * @return list<array{name: string, after: string, lines: list<string>}>
      */
-    public static function sections(?int $npcId, array $turn, array $names, array $taken = []): array
+    public static function sections(?int $npcId, array $turn, array $names, array $taken, string $turnKind): array
     {
         $plugins = self::all();
         if ($plugins === []) {
@@ -206,6 +219,7 @@ final class PluginPromptFragments
             $used = 0;
             foreach ($plugin['fragments'] as $fragment) {
                 if (in_array($fragment['id'], $taken, true)
+                    || !in_array($turnKind, $fragment['kinds'] ?? self::DEFAULT_KINDS, true)
                     || !ActionEligibility::evaluate('', $fragment['when'], $subject, $turn)['eligible']) {
                     continue;
                 }

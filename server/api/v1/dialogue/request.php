@@ -2932,7 +2932,7 @@ function processCompanionComment(
                 . " {$request->requestId} dropped: the model's line of " . mb_strlen($text) . ' characters is empty' . ($plugin === null ? '.' : ' or over its limit.'));
             return;
         }
-        $text = $line;
+        $text = $turnHooks->replyText($request->requestId, $line);
         $voice = ['voice_id' => $voiceId, 'fallback_voice_id' => null];
         $filterId = Npc::findVoiceFilter($input['speaker_character_id']);
         $filter = $filterId === VoiceFilterCatalog::NONE ? null : new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
@@ -3076,6 +3076,20 @@ function unpromptedLinePrompt(
         }
         $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);
     }
+    // The prompt fragments that name this kind, after the plugin sections.
+    $location = is_array($input['location'] ?? null) ? $input['location'] : [];
+    $pluginSections = is_array($context->sections['plugins'] ?? null) ? $context->sections['plugins'] : [];
+    $fragmentSections = PluginPromptFragments::sections(
+        $npcId,
+        ActionEligibility::turnContext(null, $location, null, [], $input['gamets'], false, $input['playthrough_id']),
+        ['npc' => $name, 'player' => PlayerName::forDisplay(), 'location' => is_string($location['name'] ?? null) ? $location['name'] : ''],
+        array_column($pluginSections, 'name'),
+        $turnKind
+    );
+    if ($fragmentSections !== []) {
+        $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens,
+            ['plugins' => [...$pluginSections, ...$fragmentSections]] + $context->sections);
+    }
     $messages = (new PromptManager())->render(
         $context,
         $name,
@@ -3133,9 +3147,10 @@ function directorSceneReply(
             PromptManager::replyInstructions($language, DirectorScenePerformance::WORD_TARGET),
             $requestId
         );
-        $messages = (new DialogueTurnHooks(
+        $turnHooks = new DialogueTurnHooks(
             TurnKind::DIRECTOR, $input['playthrough_id'], $input['gamets'], $npcId, $line['speaker_name'], $input['chain_id']
-        ))->messages($requestId, $prompt['messages']);
+        );
+        $messages = $turnHooks->messages($requestId, $prompt['messages']);
         if ($cancelWhen()) {
             return null;
         }
@@ -3156,8 +3171,12 @@ function directorSceneReply(
             $release?->__invoke();
         }
         $forced = array_diff_key($prompt['forced'], ['listener' => true]);
+        $data = $response?->data;
+        if (is_array($data) && is_string($data['message'] ?? null)) {
+            $data['message'] = $turnHooks->replyText($requestId, $data['message']);
+        }
 
-        return is_array($response?->data) ? $forced + $response->data : null;
+        return is_array($data) ? $forced + $data : null;
     } catch (GenerationCancelled) {
         return null;
     } catch (Throwable $exception) {
@@ -3191,11 +3210,11 @@ function directorSpokenLine(array $input, string $requestId, string $npcRid, int
         $config = new ConfigManager();
         $language = NpcVoice::replyLanguage($config, $npcId, $ttsId);
         $parser = new DialogueResponseParser(speechOnly: true);
-        $prompt = (new DialogueTurnHooks(TurnKind::DIRECTOR, $input['playthrough_id'], $input['gamets'], $npcId, $name, $input['chain_id'] ?? null))
-            ->prompt($requestId, DirectorSpokenLine::prompt(
-                $name, $npc->getProfileTexts(), $instruction, $language, PlayerName::forDisplay(),
-                directorLineHistory($input, $npcId, $config)
-            ));
+        $turnHooks = new DialogueTurnHooks(TurnKind::DIRECTOR, $input['playthrough_id'], $input['gamets'], $npcId, $name, $input['chain_id'] ?? null);
+        $prompt = $turnHooks->prompt($requestId, DirectorSpokenLine::prompt(
+            $name, $npc->getProfileTexts(), $instruction, $language, PlayerName::forDisplay(),
+            directorLineHistory($input, $npcId, $config)
+        ));
         if ($cancelWhen()) {
             return null;
         }
@@ -3212,6 +3231,7 @@ function directorSpokenLine(array $input, string $requestId, string $npcRid, int
         if ($text === null || $cancelWhen()) {
             return null;
         }
+        $text = $turnHooks->replyText($requestId, $text);
         $voiceId = Npc::findVoiceId($npcId);
         $voice = ['voice_id' => is_string($voiceId) ? $voiceId : '', 'fallback_voice_id' => null];
         $filterId = Npc::findVoiceFilter($npcId);
@@ -3527,7 +3547,7 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
         if ($cancelled || $line === null) {
             return;
         }
-        $text = $line;
+        $text = $turnHooks->replyText($request->requestId, $line);
         if (!$finish($text) || !$current()) {
             return;
         }
@@ -5881,10 +5901,25 @@ function processDialogue(
 
         // The narrator voice for this loaded save, looked up once on the first narrator part: false until then, null when the direction stays text.
         $narrationRoute = false;
+        // Each reply line goes once through dialogue.reply.text before it is voiced, shown and stored. A reply cut
+        // twice (streamed lines re-cut as one batch) reuses the first rewrite of each line.
+        $lineRewrites = [];
+        $replyRewritten = false;
+        $replyHooks = $plugins->isUsed(Hooks::DIALOGUE_REPLY_TEXT)
+            ? new DialogueTurnHooks($turnKind, $playthroughId, requiredGameTimestamp($input['gamets'] ?? null, 'gamets'), $npcId)
+            : null;
+        $rewriteLine = $replyHooks === null ? null : static function (string $text, int $index) use (
+            &$lineRewrites, &$replyRewritten, $replyHooks, $request
+        ): string {
+            $said = $lineRewrites[$index . '|' . $text] ??= $replyHooks->replyText($request->requestId, $text, $index);
+            $replyRewritten = $replyRewritten || $said !== $text;
+
+            return $said;
+        };
         // The reply's chunker. With inline narration it keeps a leading narration pair whole, and picks listeners from the
         // NPC's own words only, through the unchanged picker: narration names nobody, and a piece that is all narration
         // keeps the current listener without advancing the rotation.
-        $replyChunker = static function (Closure $pickListener) use (&$inlineNarration, $lineLimits, $cleanReply, $keepMarkedReply): ReplyChunker {
+        $replyChunker = static function (Closure $pickListener) use (&$inlineNarration, $lineLimits, $cleanReply, $keepMarkedReply, $rewriteLine): ReplyChunker {
             if ($inlineNarration === null) {
                 return new ReplyChunker(
                     $pickListener,
@@ -5892,7 +5927,8 @@ function processDialogue(
                     protectLeadingNarration: $cleanReply !== null,
                     cleanLine: $cleanReply,
                     keepMarkedHistory: $keepMarkedReply,
-                    hasSpokenTail: $cleanReply === null ? null : InlineNarration::hasUnmarkedSpeech(...)
+                    hasSpokenTail: $cleanReply === null ? null : InlineNarration::hasUnmarkedSpeech(...),
+                    rewriteLine: $rewriteLine
                 );
             }
             $npcWords = new InlineNarration(InlineNarration::NARRATOR, false, false);
@@ -5908,7 +5944,7 @@ function processDialogue(
                 }
 
                 return $words === '' ? $pickListener('', true) : $pickListener($words, $continuesSentence);
-            }, $lineLimits, true);
+            }, $lineLimits, true, rewriteLine: $rewriteLine);
         };
 
         // Voices one line and hands it to the game. A null $count means the reply is still being generated.
@@ -5973,6 +6009,8 @@ function processDialogue(
         $hasNpcAudio = false;
         $pendingOrder = null;
         $orderAudio = null;
+        // The texts of the lines handed to the game, in order; the reply a plugin rewrote is reported as these.
+        $deliveredLines = [];
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null, bool $bardIntro = false) use (
             $groupOffer, &$hasNpcAudio, &$actionFeedback, &$pendingOrder, &$orderAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
@@ -5982,13 +6020,16 @@ function processDialogue(
             $groupOrders, $groupRefusals, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
             &$offersTakeGold, $takeGoldOrigin, $takeGoldPolicy, &$chunker, &$publishedMessageIds,
             &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode,
-            $publishPlayerSpeech
+            $publishPlayerSpeech, &$deliveredLines
         ): void {
             if ($journalGrounded && !mayUseJournal($journalOrigin, $request->requestId, $npcId, $messageIds[0])) {
                 throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
             }
             // A cancelled line or closed follow-up must never reach playback.
             checkLineStillWanted($input, $messageIds[0]);
+            if ($line['text'] !== '') {
+                $deliveredLines[] = $line['text'];
+            }
             $replyListener = $line['listener'];
             $listenerReferences[$replyListener->rid] ??= replyListenerReference($replyListener, $speaker, $request->requestId);
             // The line's own queue message; $messageIds moves on once the line is out.
@@ -7615,10 +7656,12 @@ function processDialogue(
                 }
             }
             $segments = match (true) {
-                $journalGrounded => [['text' => $spokenText, 'listener' => new Listener($input['dialogue']['speaker_name'], $speaker->rid)]],
+                $journalGrounded => [['text' => $rewriteLine === null ? $spokenText : $rewriteLine($spokenText, 0),
+                    'listener' => new Listener($input['dialogue']['speaker_name'], $speaker->rid)]],
                 // A Rechat follow-up uses the model's listener among the exchange's audience; the player's nicknames do not apply.
                 $rechat !== null => cappedRechatSegments(replySegments($input, $replyData, $spokenText, null, $request->requestId, $lineLimits, $replyChunker)),
-                $bookAction => replySegments($input, $replyData, $generatedText, $listener, $request->requestId, $lineLimits),
+                $bookAction => replySegments($input, $replyData, $generatedText, $listener, $request->requestId, $lineLimits,
+                    static fn (Closure $picker): ReplyChunker => new ReplyChunker($picker, $lineLimits, rewriteLine: $rewriteLine)),
                 default => replySegments($input, $replyData, $spokenText, $listener, $request->requestId, $lineLimits, $replyChunker),
             };
             if ($cleanReply !== null && !$bookAction && $segments === []) {
@@ -7792,6 +7835,10 @@ function processDialogue(
         $voicedReply = $hasNpcAudio;
         DialogueStageTiming::mark('reply_completed');
         noteDialogueDiagnostic(false, $input, $request->requestId, $rechat !== null);
+        // A reply dialogue.reply.text rewrote is the rewritten lines from here on.
+        if ($replyRewritten && $deliveredLines !== []) {
+            $spokenText = implode(' ', $deliveredLines);
+        }
         $plugins->defer(Hooks::DIALOGUE_REPLY_COMPLETED, new DialogueReplyCompletedEvent(
             $request->requestId,
             $playthroughId,
@@ -9912,6 +9959,11 @@ function buildPromptMessages(
         $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $playerSections);
     }
     // A Rechat follow-up sees its sections too. Its actions come from its own tickets below, so a filter cannot add one.
+    $promptTurnKind = match (true) {
+        $pluginTurn !== null => TurnKind::PLUGIN_TURN,
+        $rechatLines === null => TurnKind::PLAYER,
+        default => TurnKind::RECHAT,
+    };
     if ($plugins->isUsed(Hooks::DIALOGUE_CONTEXT_SECTIONS) || $storedFacts !== []) {
         $contextPayload = new ContextSectionsPayload(
             $context->request->playthroughId,
@@ -9923,11 +9975,7 @@ function buildPromptMessages(
             characterId($speaker),
             is_string($input['dialogue']['speaker_name'] ?? null) ? $input['dialogue']['speaker_name'] : null,
             nearbyActorFacts: $storedFacts,
-            turnKind: match (true) {
-                $pluginTurn !== null => TurnKind::PLUGIN_TURN,
-                $rechatLines === null => TurnKind::PLAYER,
-                default => TurnKind::RECHAT,
-            }
+            turnKind: $promptTurnKind
         );
         if ($plugins->isUsed(Hooks::DIALOGUE_CONTEXT_SECTIONS)) {
             $contextPayload = $plugins->filter(Hooks::DIALOGUE_CONTEXT_SECTIONS, $contextPayload);
@@ -10154,7 +10202,7 @@ function buildPromptMessages(
         'npc' => is_string($routing['listener_name'] ?? null) ? $routing['listener_name'] : '',
         'player' => PlayerName::forDisplay(),
         'location' => is_string($turnContext['location'] ?? null) ? $turnContext['location'] : '',
-    ], array_column(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : [], 'name'));
+    ], array_column(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : [], 'name'), $promptTurnKind);
     if ($fragmentSections !== []) {
         $sections['plugins'] = [...(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : []), ...$fragmentSections];
     }

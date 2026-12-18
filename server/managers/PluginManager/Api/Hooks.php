@@ -71,6 +71,8 @@ final class Hooks
     public const SPEECH_TRANSCRIPT = 'speech.transcript';
     public const DIALOGUE_REPLY_CHECKED = 'dialogue.reply.checked';
     public const TTS_VOICE = 'tts.voice';
+    // One line of an NPC's reply before it is shown, voiced and stored, for translation, censoring or a speech style.
+    public const DIALOGUE_REPLY_TEXT = 'dialogue.reply.text';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -100,7 +102,11 @@ final class Hooks
         self::SPEECH_TRANSCRIPT => self::FILTER,
         self::DIALOGUE_REPLY_CHECKED => self::FILTER,
         self::TTS_VOICE => self::FILTER,
+        self::DIALOGUE_REPLY_TEXT => self::FILTER,
     ];
+
+    // The filters whose payload carries a turn kind; filter() and promptSection() may name the kinds they run for.
+    public const TURN_KIND_FILTERS = [self::DIALOGUE_CONTEXT_SECTIONS, self::DIALOGUE_PROMPT_MESSAGES, self::DIALOGUE_REPLY_TEXT];
 
     // The payload class of every deferred event, rebuilt by the plugin-events worker from the stored row.
     public const DEFERRED_PAYLOADS = [

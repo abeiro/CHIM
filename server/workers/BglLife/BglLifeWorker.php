@@ -92,6 +92,8 @@ use Chim\Managers\BglManager\BglEncounterAdmission;
 use Chim\Managers\BglManager\BglEncounterBroker;
 use Chim\Managers\BglManager\BglEncounterResolution;
 use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\BglManager\BglMerchants;
 use Chim\Managers\GameRpc\GameRpcClient;
@@ -1515,13 +1517,24 @@ final class BglLifeWorker implements WorkerInterface
                 return;
             }
             $language = ConfigManager::DIALOGUE_LANGUAGES[$input['language']] ?? null;
+            // Plugins that name the bgl_conversation turn kind add prompt text and rewrite the stored lines.
+            $turnHooks = new DialogueTurnHooks(TurnKind::BGL_CONVERSATION, $playthroughId, (int) $input['gamets'], $characterId, $first['name']);
+            $requestId = "npc:{$characterId}";
             $answer = $completion->complete(
-                BglConversation::prompt($first, $second, $scene, $this->template('conversation'), PlayerName::forDisplay(),
-                    $language === null || $input['language'] === 'auto' ? '' : $language),
+                $turnHooks->prompt($requestId, BglConversation::prompt($first, $second, $scene, $this->template('conversation'),
+                    PlayerName::forDisplay(), $language === null || $input['language'] === 'auto' ? '' : $language)),
                 true,
-                ['purpose' => BglConversation::PURPOSE, 'request_id' => "npc:{$characterId}"]
+                ['purpose' => BglConversation::PURPOSE, 'request_id' => $requestId]
             );
             $result = BglConversation::parse($answer, $first['name'], $second['name']);
+            foreach ($result['lines'] as $index => $line) {
+                $speakerId = $line['speaker'] === $first['name'] ? $characterId : ($second['character_id'] ?? null);
+                $result['lines'][$index]['text'] = mb_substr(
+                    $turnHooks->replyText($requestId, $line['text'], $index, is_int($speakerId) ? $speakerId : null),
+                    0,
+                    BglConversation::MAX_LINE_LENGTH
+                );
+            }
             $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): int => BglConversation::store(
                 $playthroughId, $characterId, $first, $second, $scene, $result, $kind, $kind === BglConversation::TRADE ? (int) $deal['id'] : null
             ));
