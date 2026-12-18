@@ -191,7 +191,7 @@ final class PromptTemplateCatalog
         'player_auto_chat' => [
             'feature' => 'dialogue',
             'label' => 'Player Auto Chat',
-            'use' => 'Turns a chat Auto Chat instruction into the line the player character says. The NPC answers the generated line. The line is in the language of the instruction unless you replace this text: your text then decides the language. If writing fails, the line is refused.',
+            'use' => 'Turns a chat Auto Chat instruction into the line the player character says. The NPC answers the generated line. This text decides what the line says and its language. If writing fails, the line is refused.',
             'owner_url' => 'configuration?tab=player',
             'owner_label' => 'Open Player settings',
         ],

@@ -56,7 +56,10 @@ final class PromptWording
         'oghma_topic' => 'Name the one Skyrim lore topic the supplied line is about, in English, as its usual lore name.',
         'vision_scene' => 'Describe only the visible Skyrim scene in one or two short sentences.',
         'player_respeech' => 'Restyle only the supplied line as speech for the authored character.',
-        'player_auto_chat' => 'Write the next line the player character speaks, from the player\'s instruction.',
+        'player_auto_chat' => 'Write the next line the player character speaks, from the player\'s instruction. '
+            . 'The instruction says what the player character wants to say or do in this conversation. Write the words they say aloud '
+            . 'to the listener, in the first person, in the language of the instruction. Keep its intent, names, references and '
+            . 'targets; do not add new facts, promises or requests it does not imply.',
         'player_auto_chat_continue' => 'Write the next line the player character speaks so that it naturally continues the current conversation.',
     ];
 
@@ -70,6 +73,9 @@ final class PromptWording
         'idle_npc_directive' => 'Use only this actor and only the player as listener: never add, name or address anyone else, '
             . 'and start no action, fight, quest or event. Answer with the actor\'s exact name as "character", "player" as "listener" '
             . 'and the instruction.',
+        'player_auto_chat' => 'Use the background, speech_style and history only to fit the voice and the conversation. '
+            . 'No narration, stage directions, quotation marks or speaker labels. '
+            . 'Return one JSON object containing only the string field text.',
     ];
 
     /** Names the specific checked-in worker file that owns each editable fragment. */
