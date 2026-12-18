@@ -8,6 +8,7 @@ The version changes once per planned release, never per change. The game API lev
 
 The first release: plugin API 1.0.0 with game API level 1. A plugin is one Skyrim mod with a server half
 (a folder with `plugin.json`, plus PHP and/or content files under `assets/`) and an optional game half.
+The core is shaped for other games later ([other-games.md](other-games.md)).
 
 ### Manifest
 
@@ -15,7 +16,11 @@ The first release: plugin API 1.0.0 with game API level 1. A plugin is one Skyri
   Unknown fields are refused. Reserved ids: `skse`, `sync`, `upload`, `scan`, `catalog`, `releases`
   and `drafts`.
 - `requires`, `suggests` and `conflicts` by plugin id and version range, plus `requires.game_files`,
-  `requires.skse` and `requires.game_api_level`, which the game checks.
+  `requires.script_extender` (Skyrim alias `requires.skse`) and `requires.game_api_level`, which the
+  game checks.
+- `games`: the games a plugin is made for, default `["skyrim"]`. A plugin for another game is refused
+  with reason `wrong_game`.
+- PHP action `confirmation`: `none` or `player_confirm` (older name `prisma_action`, still read).
 - `settings` (including `secret`, `llm_connector` and `tts_connector`), `event_types` with an optional
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
 
@@ -51,11 +56,14 @@ The first release: plugin API 1.0.0 with game API level 1. A plugin is one Skyri
 - Papyrus `CHIM_API` ([game-api.md](game-api.md)): context events, turns the game asks for, actions run
   in game, player confirmation, actor state, the Interact chooser, the load hook, argument and setting
   readers, `CallRoute` and `Ask`, and mod events, including the `game_events` happenings.
-- C++ `ChimApiV1` table (message `CHI1`) with the same functions. `GetApiVersion()` returns 1.
+- C++ `ChimApiV1` table (message `CHI1`) with the same functions, by `RE::` pointer or by form id.
+  `GetApiVersion()` returns 1.
+- `CHIM_Ready` carries the game client id `chim4` in `strArg`.
 
 ### Tooling
 
 - `php bin/plugins.php new`, `link`, `unlink` and `pack`; `build.ps1`; `PluginTestCase`
   ([author-kit.md](author-kit.md)).
 - Sync: the game hashes and uploads each plugin folder on connect, and CHIM installs, updates and
-  removes plugins by itself ([sync.md](sync.md)).
+  removes plugins by itself ([sync.md](sync.md)). The sync names the game (`game`) and the game
+  client (`host`).

@@ -28,6 +28,16 @@ namespace chim {
             return argText ? std::string(argText) : std::string();
         }
 
+        // The loaded actor with this runtime form id, or nullptr for 0, an unknown id or a form that is not an actor.
+        RE::Actor* actorById(std::uint32_t argFormId) {
+            return argFormId == 0 ? nullptr : RE::TESForm::LookupByID<RE::Actor>(argFormId);
+        }
+
+        // The loaded form with this runtime form id, or nullptr for 0 or an unknown id.
+        RE::TESForm* formById(std::uint32_t argFormId) {
+            return argFormId == 0 ? nullptr : RE::TESForm::LookupByID(argFormId);
+        }
+
         // Writes argValue NUL-terminated into argBuffer, cut to fit, and returns its full length.
         std::size_t copyOut(const std::string& argValue, char* argBuffer, std::size_t argBufferSize) {
             if (argBuffer && argBufferSize > 0) {
@@ -82,6 +92,21 @@ namespace chim {
         table.settingFloat = &ChimCppApi::settingFloat;
         table.settingBool = &ChimCppApi::settingBool;
         table.ask = &ChimCppApi::ask;
+        table.formIdOf = &ChimCppApi::formIdOf;
+        table.sendContextEventById = &ChimCppApi::sendContextEventById;
+        table.requestTurnById = &ChimCppApi::requestTurnById;
+        table.setMouthBusyById = &ChimCppApi::setMouthBusyById;
+        table.isMouthBusyById = &ChimCppApi::isMouthBusyById;
+        table.beginOverrideById = &ChimCppApi::beginOverrideById;
+        table.releaseActorById = &ChimCppApi::releaseActorById;
+        table.confirmById = &ChimCppApi::confirmById;
+        table.setActorStateById = &ChimCppApi::setActorStateById;
+        table.clearActorStateById = &ChimCppApi::clearActorStateById;
+        table.findNearbyActorId = &ChimCppApi::findNearbyActorId;
+        table.registerInteractActionById = &ChimCppApi::registerInteractActionById;
+        table.unregisterInteractActionById = &ChimCppApi::unregisterInteractActionById;
+        table.isInteractActionPendingById = &ChimCppApi::isInteractActionPendingById;
+        table.completeInteractActionById = &ChimCppApi::completeInteractActionById;
     }
 
     void ChimCppApi::announce() {
@@ -508,5 +533,85 @@ namespace chim {
             };
         }
         return get().sendAsk(textOf(argPluginId), textOf(argAskName), textOf(argArgsJson), std::move(done), "ask");
+    }
+
+    std::uint32_t ChimCppApi::formIdOf(const char* argPlugin, std::uint32_t argLocalId) {
+        // The data handler answers 0 for a game file that is not loaded or an id it does not hold.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const auto plugin = textOf(argPlugin);
+        return data && !plugin.empty() ? data->LookupFormID(argLocalId, plugin) : 0;
+    }
+
+    bool ChimCppApi::sendContextEventById(const char* argEventType, const std::uint32_t* argActorFormIds, const char* const* argRoles,
+        std::uint32_t argCount, const char* argPayloadJson) {
+        // The ids become actors here; sendContextEvent checks the count, the roles and the actors themselves.
+        if (argCount > Papyrus::MAX_EVENT_ACTORS || (argCount > 0 && !argActorFormIds)) {
+            spdlog::warn("chim_cpp_api_refused call=sendContextEventById reason=actors count={}", argCount);
+            return false;
+        }
+        std::vector<RE::Actor*> actors;
+        actors.reserve(argCount);
+        for (std::uint32_t index = 0; index < argCount; ++index) {
+            actors.push_back(actorById(argActorFormIds[index]));
+        }
+        return sendContextEvent(argEventType, actors.data(), argRoles, argCount, argPayloadJson);
+    }
+
+    bool ChimCppApi::requestTurnById(std::uint32_t argSpeakerFormId, const char* argEventType, const char* argDetailsJson, bool argInCombat,
+        ChimApi::TurnResultCallback argCallback, void* argContext) {
+        return requestTurn(actorById(argSpeakerFormId), argEventType, argDetailsJson, argInCombat, argCallback, argContext);
+    }
+
+    bool ChimCppApi::setMouthBusyById(std::uint32_t argActorFormId, bool argBusy) {
+        return setMouthBusy(actorById(argActorFormId), argBusy);
+    }
+
+    bool ChimCppApi::isMouthBusyById(std::uint32_t argActorFormId) {
+        return isMouthBusy(actorById(argActorFormId));
+    }
+
+    bool ChimCppApi::beginOverrideById(std::uint32_t argActorFormId, const char* argKey, const char* argValue, const char* argScopeId) {
+        return beginOverride(actorById(argActorFormId), argKey, argValue, argScopeId);
+    }
+
+    bool ChimCppApi::releaseActorById(std::uint32_t argActorFormId, const char* argScopeId) {
+        return releaseActor(actorById(argActorFormId), argScopeId);
+    }
+
+    bool ChimCppApi::confirmById(std::uint32_t argActorFormId, const char* argText, const char* argToken, ChimApi::ConfirmCallback argCallback,
+        void* argContext) {
+        return confirm(actorById(argActorFormId), argText, argToken, argCallback, argContext);
+    }
+
+    bool ChimCppApi::setActorStateById(std::uint32_t argActorFormId, const char* argKey, const char* argText, std::uint32_t argTtlSeconds) {
+        return setActorState(actorById(argActorFormId), argKey, argText, argTtlSeconds);
+    }
+
+    bool ChimCppApi::clearActorStateById(std::uint32_t argActorFormId, const char* argKey) {
+        return clearActorState(actorById(argActorFormId), argKey);
+    }
+
+    std::uint32_t ChimCppApi::findNearbyActorId(const char* argName, float argRadius) {
+        const auto* actor = findNearbyActor(argName, argRadius);
+        return actor ? actor->GetFormID() : 0;
+    }
+
+    std::int32_t ChimCppApi::registerInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId, const char* argDescription,
+        std::int32_t argTargetFlags, std::int32_t argItemRequirement, float argMinValue, float argMaxValue, bool argWholeNumber) {
+        return registerInteractAction(formById(argHandlerFormId), argActionId, argDescription, argTargetFlags, argItemRequirement, argMinValue,
+            argMaxValue, argWholeNumber);
+    }
+
+    bool ChimCppApi::unregisterInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId) {
+        return unregisterInteractAction(formById(argHandlerFormId), argActionId);
+    }
+
+    bool ChimCppApi::isInteractActionPendingById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep) {
+        return isInteractActionPending(formById(argHandlerFormId), argRequestId, argStep);
+    }
+
+    bool ChimCppApi::completeInteractActionById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep,
+        const char* argStatus, const char* argDetail) {
+        return completeInteractAction(formById(argHandlerFormId), argRequestId, argStep, argStatus, argDetail);
     }
 }

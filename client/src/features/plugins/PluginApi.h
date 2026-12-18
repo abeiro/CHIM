@@ -32,6 +32,10 @@ namespace chim {
         // changes only when the API breaks. Level 1 is the first release; each release that adds functions adds 1.
         static constexpr std::int32_t API_VERSION = 1;
         static constexpr std::int32_t API_LEVEL = 1;
+        // Which game and which game client this is. The plugin sync sends both, and CHIM_Ready carries HOST_ID in strArg,
+        // so the server and other mods can tell games and game clients apart (game-api.md, sync.md).
+        static constexpr auto GAME_ID = "skyrim";
+        static constexpr auto HOST_ID = "chim4";
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
@@ -117,8 +121,8 @@ namespace chim {
         // Any thread, when a load begins: a waiting Confirm question is answered as cancelled.
         void onGameEnding();
 
-        // Game thread: asks Allow or Cancel for a plugin action with confirmation "prisma_action". argDone hears
-        // the answer once on the game thread (1 allowed, 0 cancelled or interrupted, -1 no answer within argTimeout);
+        // Game thread: asks Allow or Cancel for a plugin action with confirmation "player_confirm" or "prisma_action".
+        // argDone hears the answer once on the game thread (1 allowed, 0 cancelled or interrupted, -1 no answer within argTimeout);
         // a load drops the question without an answer. False when the prompt cannot be shown now.
         bool askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone);
 

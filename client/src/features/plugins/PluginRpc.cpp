@@ -115,6 +115,8 @@ namespace chim {
                 return RpcOutcome::failure("bad_params", "title (one line, 1-120 characters), body (1-4,000), recipient.player and delivery courier or hand are required.");
             }
             const auto& titleText = title.get_ref<const std::string&>();
+            // The letter's book form stays a constant of this game client (BglLetterNotes::NOTE_BOOK in Skyrim.esm), not a
+            // server value: each game's client knows its own note form, so the push stays game-neutral.
             auto*       note = RE::TESDataHandler::GetSingleton() ?
                 RE::TESDataHandler::GetSingleton()->LookupForm<RE::TESObjectBOOK>(BglLetterNotes::NOTE_BOOK, "Skyrim.esm") : nullptr;
             // The note shows the text stored under its title, so the text is stored before the note exists.

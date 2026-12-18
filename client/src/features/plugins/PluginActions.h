@@ -1,6 +1,6 @@
 // Plugin actions that run in game (docs/plugins/game-api.md, "Actions run in game"). The server sends RPC
-// plugin.action after its handler ran. With confirmation "prisma_action" the player sees Allow and Cancel first; Cancel
-// ends the request as skipped. Then chim.dll calls the global <script>.OnChimAction(requestId, action, actor, target,
+// plugin.action after its handler ran. With confirmation "prisma_action" or "player_confirm" the player sees Allow and
+// Cancel first; Cancel ends the request as skipped. Then chim.dll calls the global <script>.OnChimAction(requestId, action, actor, target,
 // value, argsJson) the manifest names, or, while an SKSE plugin of that CHIM plugin listens through ChimApiV1, hands the
 // action to that listener instead. The target is the server's, or else the loaded actor near the player that args_json
 // names as "target" (PluginApi::nearbyActorNamed), or None. The script or plugin answers with CompleteRequest within
@@ -33,7 +33,10 @@ namespace chim {
     public:
         static constexpr auto RESULT_PATH = "/api/v1/plugins/action-result";
         static constexpr auto HANDLER_FUNCTION = "OnChimAction";
+        // "confirmation" values that ask the player first: the manifest's player_confirm, and prisma_action, which the
+        // server sends today.
         static constexpr auto CONFIRMATION_PROMPT = "prisma_action";
+        static constexpr auto CONFIRMATION_PLAYER = "player_confirm";
         // The server sends timeout_seconds (15 today); values outside this range are refused.
         static constexpr int MIN_TIMEOUT_SECONDS = 1;
         static constexpr int MAX_TIMEOUT_SECONDS = 300;

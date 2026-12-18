@@ -29,6 +29,7 @@ use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Core\Entities\System\PluginEvent;
 use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\InstallablePlugin;
@@ -611,7 +612,7 @@ final class PluginManager implements PluginFailures
         }
 
         $manifest = $this->readManifest($id);
-        $incompatibility = $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
+        $incompatibility = $manifest->gameProblem(GameProfile::current()) ?? $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
         if ($incompatibility !== null) {
             throw new InvalidArgumentException("Plugin '{$id}' cannot run here. {$incompatibility}");
         }
@@ -991,7 +992,7 @@ final class PluginManager implements PluginFailures
      */
     private function scanOne(PluginManifest $manifest, ?Plugin $row, DateTimeImmutable $now): string
     {
-        $incompatibility = $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
+        $incompatibility = $manifest->gameProblem(GameProfile::current()) ?? $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
 
         $id = $manifest->id;
         if ($row === null) {
@@ -1089,7 +1090,7 @@ final class PluginManager implements PluginFailures
     /**
      * Tells what keeps a manifest from running now, as [reason code, message], or null when nothing does.
      *
-     * Checks the API and PHP ranges, the plugins it requires (enabled and
+     * Checks the game it is made for ("games"), the API and PHP ranges, the plugins it requires (enabled and
      * in range) and conflicts in both directions.
      *
      * @return array{0: string, 1: string}|null
@@ -1097,6 +1098,10 @@ final class PluginManager implements PluginFailures
     private function blockingProblem(PluginManifest $manifest): ?array
     {
         $id = $manifest->id;
+        $wrongGame = $manifest->gameProblem(GameProfile::current());
+        if ($wrongGame !== null) {
+            return ['wrong_game', "Plugin '{$id}' cannot run here. {$wrongGame}"];
+        }
         $incompatibility = $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
         if ($incompatibility !== null) {
             // A range on an older major API, such as "^1.9", means the plugin is out of date, not chim.

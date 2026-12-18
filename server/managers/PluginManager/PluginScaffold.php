@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Lib\GameProfile;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\Hooks;
 use InvalidArgumentException;
@@ -29,7 +30,7 @@ final class PluginScaffold
 
     private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
     public const SCHEMA_URL = 'https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
-    // Where the server half sits inside a Skyrim mod, as the game syncs it.
+    // Where the server half sits inside a game mod, as the game syncs it (the same folder for every game).
     private const PLUGINS_PATH = 'CHIM/Plugins';
 
     private readonly string $pascal;
@@ -329,7 +330,8 @@ final class PluginScaffold
 
         return $this->fill("# {{NAME}}\n\nTODO: what {{NAME}} does for players.\n\n" . implode("\n", $lines) . "\n\n"
             . 'Needs CHIM 4 with chim plugin API ' . substr(self::apiRange(), 1) . " or newer.\n\n"
-            . "Build: `.\\build.ps1 -ModFolder <MO2 mods folder>\\{{NAME}} [-Compile -CompilerPath <Skyrim>\\Papyrus Compiler\\PapyrusCompiler.exe] [-Zip {{ID}}.zip]`.\n"
+            . "Build: `.\\build.ps1 -ModFolder <MO2 mods folder>\\{{NAME}} [-Compile -CompilerPath <" . GameProfile::current()->name()
+            . ">\\Papyrus Compiler\\PapyrusCompiler.exe] [-Zip {{ID}}.zip]`.\n"
             . "Before you publish, set `homepage` in `plugin.json` to your GitHub repository and replace `assets/cover.png`.\n");
     }
 
