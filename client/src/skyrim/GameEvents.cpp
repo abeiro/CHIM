@@ -35,6 +35,7 @@
 #include "features/context/ItemEvents.h"
 #include "features/context/KillDetails.h"
 #include "features/context/Reanimations.h"
+#include "features/context/Resurrections.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/CombatActions.h"
 #include "features/dialogue/CombatBark.h"
@@ -242,6 +243,8 @@ namespace chim {
             }
             // Reanimations that began or ended are noticed here; it returns at once between its checks.
             Reanimations::get().poll();
+            // So are the dead NPCs that came back to life; it too returns at once between its checks.
+            Resurrections::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             // An item sent from the inventory to the player's hands is grabbed once the game runs again.
             InventoryGrab::get().onPlayerUpdate();
@@ -1067,6 +1070,7 @@ namespace chim {
                         ActionEvents::onLoadReady(*session);
                     }
                     Reanimations::get().onLoadReady();
+                    Resurrections::get().onLoadReady();
                     // Handlers that subscribed before this load was ready register again from this event.
                     InteractActions::get().onLoadReady();
                     // CHIM_API accepts calls for this load: plugins hear CHIM_Ready.

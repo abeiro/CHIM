@@ -5,7 +5,8 @@
  *
  * A kill may carry the weapon or spell of the blow, a kill move (finisher) and
  * a dragon or far stronger foe; a spell cast may name its target; a
- * reanimation names the one raised and its end. An action without such fields,
+ * reanimation names the one raised and its end; a return from the dead names
+ * the NPC that came back. An action without such fields,
  * or whose actor is not known, is left to the game's own description.
  */
 declare(strict_types=1);
@@ -18,6 +19,7 @@ final class ActionNarration
     public const REANIMATE = 'reanimate';
     public const REANIMATED = 'reanimated';
     public const REANIMATION_END = 'reanimation_end';
+    public const RESURRECTED = 'resurrected';
 
     // How a victim the party found formidable is described, by the game's foe field.
     public const FOES = ['dragon' => 'a dragon', 'stronger' => 'a far stronger foe'];
@@ -47,6 +49,7 @@ final class ActionNarration
                 : "{$actorName} raises {$target} from the dead" . ($spell === null ? '' : " with {$spell}") . '.',
             self::REANIMATED => "{$actorName} is raised from the dead" . ($spell === null ? '' : " by {$spell}") . '.',
             self::REANIMATION_END => "The magic that raised {$actorName} ends.",
+            self::RESURRECTED => "{$actorName} has returned from the dead.",
             default => null,
         };
     }

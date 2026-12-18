@@ -177,6 +177,13 @@ polled once a second on the player update:
 A corpse not up within 20 seconds is forgotten. After a load, actors already reanimated are watched without being
 reported again. Without the player update hook only the raising is sent.
 
+**Return from the dead.** A tracked NPC that dies is watched (`Resurrections`, at most 32), polled every two seconds
+on the player update. When two polls in a row find it alive, not commanded and without a reanimation effect, the
+plugin sends `resurrected` (the NPC as `actor`, no cause, since a script, mod or console revival names nobody) and stops
+watching it. A reanimated corpse stays watched until it falls again. A body found alive after more than one game hour
+outside the loaded area is forgotten, so a cell reset that respawns it is not taken for a revival. A load drops every watch and watches only the NPCs near
+the player that are dead in that save, so a revival is never reported twice and never from an earlier game.
+
 ## Group 2: easy in the plugin, needs a filter decision
 
 | Action | Old type | Game source | Why it needs care |

@@ -361,17 +361,27 @@ final class ContextEventDAO
     }
 
     /**
-     * Tells whether a death of the character, as the victim of a kill or on its own, was reported after an event and
-     * up to a game time.
+     * Tells whether the character died after an event and was still dead at a game time: its newest death, as the
+     * victim of a kill or on its own, has no later return from the dead.
      */
     public static function diedAfter(string $playthroughId, int $characterId, int $afterId, int $afterGamets, int $gamets): bool
     {
-        return self::getInstance()->entityManager->getConnection()->fetchOne(
-            'SELECT 1 FROM core_context_event WHERE playthrough_id = :playthrough '
+        return self::lifeChangeAfter($playthroughId, $characterId, $afterId, $afterGamets, $gamets) === 'died';
+    }
+
+    /**
+     * Returns the newest change of the character's life after an event and up to a game time: 'died' for a death, as
+     * the victim of a kill or on its own, 'resurrected' for a return from the dead, or null when there was neither.
+     */
+    public static function lifeChangeAfter(string $playthroughId, int $characterId, int $afterId, int $afterGamets, int $gamets): ?string
+    {
+        $action = self::getInstance()->entityManager->getConnection()->fetchOne(
+            "SELECT payload->>'action' FROM core_context_event WHERE playthrough_id = :playthrough "
             . "AND event_type IN ('npc.action', 'player.action') AND gamets <= :gamets "
             . 'AND (gamets > :after_gamets OR (gamets = :after_gamets AND id > :after_id)) '
             . "AND (((payload->>'action') = 'killed' AND characters_present @> CAST(:victim AS jsonb)) "
-            . "OR ((payload->>'action') = 'died' AND characters_present @> CAST(:alone AS jsonb))) LIMIT 1",
+            . "OR ((payload->>'action') IN ('died', 'resurrected') AND characters_present @> CAST(:alone AS jsonb))) "
+            . 'ORDER BY gamets DESC, id DESC LIMIT 1',
             [
                 'playthrough' => $playthroughId,
                 'gamets' => $gamets,
@@ -380,7 +390,13 @@ final class ContextEventDAO
                 'victim' => json_encode([['character_id' => $characterId, 'role' => 'target']], JSON_THROW_ON_ERROR),
                 'alone' => json_encode([['character_id' => $characterId, 'role' => 'actor']], JSON_THROW_ON_ERROR),
             ]
-        ) !== false;
+        );
+
+        return match ($action) {
+            false, null => null,
+            'resurrected' => 'resurrected',
+            default => 'died',
+        };
     }
 
     /**

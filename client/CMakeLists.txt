@@ -257,6 +257,7 @@ add_commonlibsse_plugin(
 		src/features/context/CrimeEvents.cpp src/features/context/CrimeEvents.h
 		src/features/context/KillDetails.cpp src/features/context/KillDetails.h
 		src/features/context/Reanimations.cpp src/features/context/Reanimations.h
+		src/features/context/Resurrections.cpp src/features/context/Resurrections.h
 		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h

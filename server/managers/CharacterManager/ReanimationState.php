@@ -5,7 +5,7 @@
  *
  * The game reports a reanimation once the corpse is up, with the game hours the
  * magic lasts when it has an end, and reports that end. Nothing else is stored:
- * an NPC is reanimated while its newest reanimation has no later end or death
+ * an NPC is reanimated while its newest reanimation has no later end, death or return from the dead
  * and its time has not run out, so a save rollback takes the state back with
  * the events, and no biography is ever rewritten.
  */
@@ -52,8 +52,8 @@ final class ReanimationState
                 && $gamets > $event->getGamets() + (int) ceil($hours * WorldManager::GAMETS_PER_HOUR)) {
                 continue;
             }
-            // A death after the raising ends it, also when the game could not report the end itself.
-            if (ContextEventDAO::diedAfter($playthroughId, $id, (int) $event->getId(), $event->getGamets(), $gamets)) {
+            // A death or a return from the dead after the raising ends it, also when the game could not report the end.
+            if (ContextEventDAO::lifeChangeAfter($playthroughId, $id, (int) $event->getId(), $event->getGamets(), $gamets) !== null) {
                 continue;
             }
             $by = $action === ActionNarration::REANIMATE ? self::roleEntry($characters, 'actor') : null;

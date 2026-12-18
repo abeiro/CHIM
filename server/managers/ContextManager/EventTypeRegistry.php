@@ -91,7 +91,8 @@ final class EventTypeRegistry
         ],
         'npc.action' => [
             'description' => 'Something an NPC did. With the action items_transferred or equipment_changed it is an item transfer '
-                . 'or a change of equipment, with checked items and one detail row.',
+                . 'or a change of equipment, with checked items and one detail row. With the action resurrected, the NPC '
+                . 'that was dead has returned from the dead and is no longer treated as dead.',
             'recorded_by' => EventTypeDefinition::RECORDED_BY_GAME,
             'fields' => [
                 'action' => ['type' => 'string', 'description' => 'A short word for what was done, such as draw_weapon.'],
