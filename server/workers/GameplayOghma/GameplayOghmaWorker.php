@@ -7,7 +7,8 @@
  * events, deaths and relationship changes, applied in one short
  * database-only transaction that holds the active playthrough. No model or
  * network is called, and nothing runs inside a dialogue request. Off
- * (oghma.gameplay.enabled), the worker does nothing.
+ * (oghma.gameplay.enabled), the worker only moves its cursors past new play,
+ * so nothing from that time is learned once it is turned back on.
  */
 declare(strict_types=1);
 
@@ -63,12 +64,14 @@ final class GameplayOghmaWorker implements WorkerInterface
     public function run(WorkerLimits $limits): WorkerReport
     {
         $settings = OghmaGameplaySettings::load();
-        if (!$settings->enabled) {
-            return WorkerReport::idle(self::NAME, 'disabled');
-        }
         $playthroughId = PlaythroughDAO::findActiveId();
         if ($playthroughId === null) {
-            return WorkerReport::idle(self::NAME, 'no_active_playthrough');
+            return WorkerReport::idle(self::NAME, $settings->enabled ? 'no_active_playthrough' : 'disabled');
+        }
+        if (!$settings->enabled) {
+            PlaythroughDAO::withActivePlaythrough($playthroughId, static fn () => OghmaGameplayDAO::skipToLatest($playthroughId));
+
+            return WorkerReport::idle(self::NAME, 'disabled');
         }
         $report = new WorkerReport(self::NAME);
         $attempted = 0;

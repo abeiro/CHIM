@@ -104,6 +104,42 @@ final class OghmaGameplayDAO
     }
 
     /**
+     * Moves the playthrough's cursors past everything recorded so far, so play while Gameplay Dynamic Oghma is off is never learned later.
+     *
+     * The remembered party becomes the one of the latest event the worker reads, so a follower who joined or left meanwhile is
+     * not reported later. Cursors only move forward, and an unchanged row is not rewritten.
+     */
+    public static function skipToLatest(string $playthroughId): void
+    {
+        self::connection()->executeStatement(
+            'INSERT INTO core_oghma_gameplay_state AS s (playthrough_id, last_event_id, last_milestone_id, last_relationship_change_id, '
+            . 'last_bgl_encounter_id, last_bgl_letter_id, last_party) SELECT :playthrough, '
+            . '(SELECT COALESCE(MAX(id), 0) FROM core_context_event WHERE playthrough_id = :playthrough), '
+            . '(SELECT COALESCE(MAX(milestone_id), 0) FROM core_game_milestone WHERE playthrough_id = :playthrough), '
+            . '(SELECT COALESCE(MAX(id), 0) FROM core_relationship_change WHERE playthrough_id = :playthrough), '
+            . '(SELECT COALESCE(MAX(encounter_id), 0) FROM core_bgl_encounter WHERE playthrough_id = :playthrough), '
+            . '(SELECT COALESCE(MAX(id), 0) FROM core_bgl_letter WHERE playthrough_id = :playthrough), '
+            . "(SELECT COALESCE(jsonb_agg(DISTINCT (m.value->>'character_id')::int ORDER BY (m.value->>'character_id')::int), '[]'::jsonb) "
+            . 'FROM (SELECT e.party FROM core_context_event e WHERE e.playthrough_id = :playthrough '
+            . "AND e.event_type NOT LIKE 'bgl.%' AND " . self::eventFilter('e') . ' ORDER BY e.id DESC LIMIT 1) latest '
+            . "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(latest.party) = 'array' THEN latest.party ELSE '[]'::jsonb END) m "
+            . "WHERE jsonb_typeof(m.value->'character_id') = 'number' AND (m.value->>'character_id')::int > 0 "
+            . "AND COALESCE(m.value->>'player', 'false') <> 'true') "
+            . 'ON CONFLICT (playthrough_id) DO UPDATE SET last_party = EXCLUDED.last_party, '
+            . 'last_event_id = GREATEST(s.last_event_id, EXCLUDED.last_event_id), '
+            . 'last_milestone_id = GREATEST(s.last_milestone_id, EXCLUDED.last_milestone_id), '
+            . 'last_relationship_change_id = GREATEST(s.last_relationship_change_id, EXCLUDED.last_relationship_change_id), '
+            . 'last_bgl_encounter_id = GREATEST(s.last_bgl_encounter_id, EXCLUDED.last_bgl_encounter_id), '
+            . 'last_bgl_letter_id = GREATEST(s.last_bgl_letter_id, EXCLUDED.last_bgl_letter_id), updated_at = CURRENT_TIMESTAMP '
+            . 'WHERE s.last_event_id < EXCLUDED.last_event_id OR s.last_milestone_id < EXCLUDED.last_milestone_id '
+            . 'OR s.last_relationship_change_id < EXCLUDED.last_relationship_change_id '
+            . 'OR s.last_bgl_encounter_id < EXCLUDED.last_bgl_encounter_id OR s.last_bgl_letter_id < EXCLUDED.last_bgl_letter_id '
+            . 'OR s.last_party IS DISTINCT FROM EXCLUDED.last_party',
+            ['playthrough' => $playthroughId]
+        );
+    }
+
+    /**
      * Returns the Background Life fights after $afterId, oldest first, stopping before one still being resolved.
      *
      * A fight still pending holds the cursor until it is two game days older than $nowGamets; then it is passed over.
