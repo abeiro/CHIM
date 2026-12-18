@@ -12,7 +12,7 @@ follow them.
 | `NpcPlanRunner.php` | Moves one plan forward from what the game reports. |
 | `NpcPlans.php` | Create, report and cancel, for the assistant tools. |
 | `../../workers/NpcPlan/NpcPlanWorker.php` | The `npc-plan` worker: one clock reading, then up to 10 plans or scripts per run. |
-| `client/src/features/schedule/NpcPlanRpc.{h,cpp}` | The game side of `follow_player`, `approach` and `give`. |
+| `client/src/features/schedule/NpcPlanRpc.{h,cpp}` | The game side of `follow_player`, `approach`, `give` and a script's `sit`. |
 | `NpcScriptValidator.php`, `NpcScriptInterpreter.php`, `NpcScripts.php`, `script-help.md`, `NpcScriptAsks.php`, `../../bin/npc-script-ask.php` | NPC scripts; see [NPC scripts](#npc-scripts). |
 | `NpcScriptLibrary.php`, `NpcScriptTriggers.php` | Saved scripts and triggers; see [Saved scripts](#saved-scripts) and [Triggers](#triggers). |
 | `client/src/features/script/ScriptRpc.{h,cpp}` | The game side of NPC scripts (`script.*`). |
@@ -25,7 +25,8 @@ with an `action` argument: `npc_plan create {npc, ...}` below means `npc_plan` w
 - `npc_plan create {npc, steps[], replace?}`: stores the plan and wakes the worker. Answers the plan id and one
   sentence per step. Refused when no game load is active, the NPC is unknown or ambiguous, is not exactly one
   placed actor, already has an active plan (unless `replace`), or a step is not valid. A player follower is
-  refused by the game at the first moving step (`player_teammate`), which ends the plan.
+  refused by the game at the first moving step other than an `approach` to the player (`player_teammate`), which
+  ends the plan.
 - `npc_plan status {plan_id | npc}`: the plan's status and each step's state, attempt and reason.
 - `npc_plan cancel {plan_id | npc}`: ends the plan and lets its current game task go (now when the game answers,
   otherwise on the worker's next run).
@@ -165,9 +166,17 @@ active plan or script claims (`character_id = ? OR actors @> ARRAY[?]::bigint[]`
   (`LOCK_NAMESPACE`/`LOCK_SCRIPT`); `travel` and `stay` take the schedule lock (`LOCK_SCHEDULE`) only while they run.
 - The plan steps run through `NpcPlanRunner::runLeaf`, the same code plans use, with the actor, the held game task and a
   save callback passed in: a plan passes its own row, a script the thread's own `release`. Their tokens are
-  `script:<id>:<thread>:<n>:<attempt>`. A script's `approach` and `follow_player` may take `{actor: {var}}`: the
-  variable's form (such as an NPC the script placed) is sent as the step's actor in place of the character's one placed
-  actor; the game uses the same CHIM order walk, which needs the NPC to be one CHIM manages.
+  `script:<id>:<thread>:<n>:<attempt>`. A script's `approach`, `follow_player`, `sit` and `stand` may take
+  `{actor: {var}}`: the variable's form (such as an NPC the script placed) is sent as the step's actor in place of the
+  character's one placed actor; the game uses the same CHIM order walk, which needs the NPC to be one CHIM manages.
+- A script's `approach` with a `{form}` or `{var}` target, and `sit`, send the object as `target_ref` (`{plugin, id}`)
+  instead of `target_name`. The game walks to an object with `CHIM_Helpers.PlanWalkTo` (PathToReference). `sit` is a
+  plan-owned CHIM Sit order pinned to that one seat (`CompanionOrders::queuePlanSit`); it is done once the NPC sits.
+  Its held task then moves to the script's `$seated` list instead of being released, so the NPC stays seated; `stand`
+  for that NPC, or the script's end in the same load (`tidyUp`), releases it and the NPC gets up. A load drops the
+  order anyway. A follower is not refused for these two, nor for an `approach` to the player, which its own follow
+  package carries out (no walk is issued; done once near). `player_teammate` stays for the other steps. The Sit order
+  holds a follower in place (WaitingForPlayer) and lets it follow again.
 - A run executes at most 64 instructions in 2.5 seconds. A Papyrus call (`script.call.apply`) or a condition is asked
   about for up to 0.4 seconds in the same run, so quick calls finish at once; longer ones are asked about on the next
   runs (the worker runs again after 2 seconds while work is pending). A call is written to the row before it is sent;
@@ -278,7 +287,11 @@ the filter, and the saved script with these arguments, at once. The player, the 
   trigger skips memories its own script stored, so it cannot restart itself.
 - Arguments: `args` values may hold `{{field}}` placeholders, filled at firing from the event's values (an argument
   that is one placeholder keeps the value's type; a missing value leaves the parameter's default). Adding checks each
-  placeholder against the event's values and checks the program with the defaults in their place.
+  placeholder against the event's values and checks the program with the defaults in their place. An `event` trigger
+  also reads the row's `characters_present`: `{{actor.<role>}}` for the event type's declared roles and `present`
+  (witnesses), the first NPC with that role (or `player`). In an `actor` argument alone it is the character id as text,
+  which `NpcPlans::npc` resolves by id (a step's `target` turns it into the canonical name, which the game
+  searches); elsewhere the canonical name.
 - `script_finished` refuses a filter on its own script, and without a `script` filter ignores its own script's end.
   Two triggers that start each other are not refused; the 5-script cap, the same-name check and cooldowns bound them.
 - A watch trigger first waits for the opposite state (arm), then for the firing state (fire), so a fight already going
@@ -388,7 +401,9 @@ Changes need a page of this server (`X-Chim-Request: automations`); nothing is l
 
 ## Not built
 
-- Moving an NPC who follows the player (needs new CHIM.esp order packages).
+- Moving an NPC who follows the player to another actor, or by `travel` (needs new CHIM.esp order packages). A
+  script's `sit` and `approach` to an object do move a follower.
+- Using a bed or bedroll from a script: `sit` takes seats only.
 - A UI page for plans; the assistant tools are the only way in.
 - Unique note titles. A plan note shares the letter-note text store, so a title already used by another letter
   rewrites that letter's text. A recipient already holding a note of that title is refused (`note_title_taken`).

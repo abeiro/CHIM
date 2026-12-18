@@ -58,6 +58,10 @@ namespace chim {
         // Game thread, kNewGame and kPostLoadGame: forgets every call and watch of the old load.
         void onGameStarted();
 
+        // Game thread: the form a JSON form value names, {"plugin": file, "id": local id} or {"plugin": "", "id": full
+        // runtime id}, or nullptr when it is malformed or not loaded. NPC plan steps read object targets with it too.
+        static RE::TESForm* formOf(const nlohmann::json& argValue);
+
     private:
         enum class State : std::uint8_t { RUNNING, DONE, FAILED };
 

@@ -37,6 +37,7 @@ final class NpcScriptLibrary
     public const MAX_PARAMS = 10;
     public const TYPES = ['string', 'int', 'float', 'bool', 'actor', 'form', 'place'];
     // Keys whose value is a name or a form's text: an actor or form parameter goes in there as that text.
+    // Keys under which an actor parameter goes in as its name; a form parameter goes in as its text only under form.
     private const TEXT_KEYS = ['actor', 'target', 'actor_name', 'form', 'place'];
 
     /** Uses the application connection. */
@@ -207,8 +208,9 @@ final class NpcScriptLibrary
     }
 
     /**
-     * Puts arguments in for every {param: name} of a program: an actor or form one as its text under TEXT_KEYS,
-     * otherwise as {actor: name} or {form: text}; any other type as it is.
+     * Puts arguments in for every {param: name} of a program: an actor one as its name under TEXT_KEYS and a form one
+     * as its text under form, otherwise as {actor: name} or {form: text} (so a form goes in whole as a step's target);
+     * any other type as it is.
      *
      * @param list<array{name: string, type: string}> $params
      * @param array<string, mixed> $values Parameter name => argument.
@@ -225,7 +227,8 @@ final class NpcScriptLibrary
                 throw new InvalidArgumentException('{param: ' . json_encode($program['param']) . '} names no parameter; declare it in params.');
             }
             $value = $values[$wanted];
-            if (in_array($param['type'], ['actor', 'form'], true) && !in_array($key, self::TEXT_KEYS, true)) {
+            $asText = $param['type'] === 'form' ? $key === 'form' : in_array($key, self::TEXT_KEYS, true);
+            if (in_array($param['type'], ['actor', 'form'], true) && !$asText) {
                 return [$param['type'] => $value];
             }
 
@@ -305,9 +308,15 @@ final class NpcScriptLibrary
         return $values;
     }
 
-    /** A value of a parameter type; an int is taken as a float where a float is wanted, and an actor may be a role. */
+    /**
+     * A value of a parameter type; an int is taken as a float where a float is wanted, an actor may be a role, and a form
+     * may be a whole form id as a number (as Papyrus GetFormID gives it in an event's payload), kept as that number.
+     */
     private static function typed(mixed $value, string $type, string $label): mixed
     {
+        if ($type === 'form' && is_int($value) && $value !== 0) {
+            return $value;
+        }
         if ($type === 'actor' && is_array($value)) {
             try {
                 if (NpcRoles::of($value) !== null) {

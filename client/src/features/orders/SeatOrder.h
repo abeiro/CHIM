@@ -39,6 +39,12 @@ namespace chim {
         // The NPC was just sent to argPoint (alias 1) as argKind; a new attempt starts.
         void target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc);
 
+        // The current seat is the only one this order may use (an NPC script's sit): when it fails, the order ends.
+        void pin() { onlySeat = true; }
+
+        // True once pin() was called in this order.
+        bool pinned() const { return onlySeat; }
+
         // One supervision step. RETRY: the current seat failed and argReason says why. FINISH: the order
         // is over (its time ran out, or the player left before the NPC got to a seat). KEEP otherwise.
         Step check(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer, const char*& argReason);
@@ -97,6 +103,7 @@ namespace chim {
         RE::ObjectRefHandle point;
         RE::FormID pointId = 0;
         bool resumeFollow = false;
+        bool onlySeat = false;
         bool seated = false;
         bool triedGround = false;
         std::uint32_t furnitureAttempts = 0;

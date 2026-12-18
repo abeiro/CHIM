@@ -47,8 +47,12 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - `content.scripts` and `content.triggers`: automations, that is saved NPC scripts and the triggers that
   start them, in the assistant's formats ([automations.md](automations.md)). Players see them on
   Settings > Tools > Automations. A trigger of `enter` may wait for a type of place (`place_type`), and
-  an actor may be a role near the player (`{"role": "innkeeper"}`). There is no limit on how many
-  scripts and triggers a plugin ships or makes.
+  an actor may be a role near the player (`{"role": "innkeeper"}`), the player's follower included
+  (`{"role": "follower"}`). An `event` trigger passes the event's characters into arguments as
+  `{{actor.<role>}}` (witnesses `{{actor.present}}`), by character id. Scripts can walk an NPC to a
+  placed object (`approach` with a `{"form"}` target) and seat it on one piece of furniture until
+  `stand` or the script's end (`sit`). There is no limit on how many scripts and triggers a plugin
+  ships or makes.
 
 ### Server half (PHP)
 

@@ -28,8 +28,11 @@
  * MAX_MEMORIES memories, MAX_EVENTS events, MAX_NARRATIONS narrations and MAX_STATES state changes; texts take
  * {{variable}} placeholders.
  *
- * When a script ends, its game tasks are let go, player controls it took are given back, and with cleanup the
- * references it placed are disabled and deleted. Log lines use the channel NpcScript.
+ * A sit step is done once the NPC sits; its game task is kept in $seated, so the NPC stays seated while the script goes
+ * on, until a stand node for that NPC or the script's end lets it go and the NPC gets up.
+ *
+ * When a script ends, its game tasks are let go (seated NPCs included), player controls it took are given back, and
+ * with cleanup the references it placed are disabled and deleted. Log lines use the channel NpcScript.
  */
 declare(strict_types=1);
 
@@ -189,7 +192,7 @@ final class NpcScriptInterpreter
      */
     public static function initialState(bool $cleanup, int $gamets): array
     {
-        $vars = ['$cleanup' => $cleanup, '$spawned' => [], '$log' => [], '$calls' => 0, '$threads' => 1, '$controls' => []];
+        $vars = ['$cleanup' => $cleanup, '$spawned' => [], '$log' => [], '$calls' => 0, '$threads' => 1, '$controls' => [], '$seated' => []];
 
         return ['threads' => [self::thread('t0', null, [])], 'vars' => $vars, 'checkpoint' => ['index' => 0, 'gamets' => $gamets, 'vars' => $vars]];
     }
@@ -338,6 +341,10 @@ final class NpcScriptInterpreter
                 $this->applyPower($script, $index, $node, $scope);
 
                 return true;
+            case 'stand':
+                $this->stand($script, $index, $node, $scope);
+
+                return true;
             default:
                 if ($this->clockMoved) {
                     // Not started, so it does not count against the script's instruction limit.
@@ -355,6 +362,17 @@ final class NpcScriptInterpreter
                         return true;
                     }
                     $actor = ['plugin' => $form['plugin'], 'refid' => $form['id']];
+                }
+                if (isset($step['target'])) {
+                    // The object an approach walks to or a sit uses, as the game reads a form.
+                    $target = $this->resolve($script, $step['target']);
+                    if (!self::isForm($target)) {
+                        $this->nodeFailed($script, $index, $node + ['on_fail' => $step['on_fail'] === 'abort' ? 'abort' : 'skip'], $scope,
+                            'no_target: ' . ($step['target']['var'] ?? 'the form') . ' holds no placed object');
+
+                        return true;
+                    }
+                    $step['target_ref'] = ['plugin' => $target['plugin'], 'id' => $target['id']];
                 }
                 $thread['op'] = ['kind' => 'leaf', 'step' => $step, 'character_id' => $node['actor']['character_id'] ?? null, 'actor' => $actor];
                 NpcPlanRunner::startStep($thread['op']['step'], "script:" . substr($script['plan_id'], 0, 8) . ":{$thread['id']}:" . $script['executed'], $scope['gamets']);
@@ -700,6 +718,11 @@ final class NpcScriptInterpreter
 
             return false;
         }
+        if ($outcome === 'done' && $step['type'] === 'sit' && $thread['release'] !== null) {
+            // The NPC stays seated after the step: stand or the script's end lets its task go.
+            $script['vars']['$seated'][] = ['character_id' => (int) ($op['character_id'] ?? 0), 'actor' => $op['actor'] ?? null, 'held' => $thread['release']];
+            $thread['release'] = null;
+        }
         if ($thread['release'] !== null) {
             $this->runner->release($thread['release'], $scope);
             $thread['release'] = null;
@@ -972,6 +995,34 @@ final class NpcScriptInterpreter
             return;
         }
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_{$node['type']} script={$script['plan_id']} node={$node['path']} " . mb_substr($done, 0, 200));
+        $this->nextNode($script, $index, $scope);
+    }
+
+    /**
+     * stand: lets the game task of every sit step this NPC finished go, so it gets up. An NPC the script did not seat
+     * is left as it is. A game that does not answer leaves the node for the next run.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     * @throws GameRpcException When the game did not answer a release.
+     */
+    private function stand(array &$script, int $index, array $node, array $scope): void
+    {
+        $form = isset($node['actor']['var']) ? $this->resolve($script, $node['actor']) : null;
+        $kept = [];
+        foreach ($script['vars']['$seated'] ?? [] as $entry) {
+            $same = $form === null ? $entry['character_id'] !== 0 && $entry['character_id'] === ($node['actor']['character_id'] ?? null)
+                : self::isForm($form) && $entry['actor'] !== null && $entry['actor']['plugin'] === $form['plugin'] && $entry['actor']['refid'] === $form['id'];
+            if ($same) {
+                // A lost reply ends this run before the list changes; a second release of the same task is harmless.
+                $this->runner->release($entry['held'], $scope);
+            } else {
+                $kept[] = $entry;
+            }
+        }
+        $released = count($script['vars']['$seated'] ?? []) - count($kept);
+        $script['vars']['$seated'] = $kept;
+        Logger::log(Logger::INFO, 'NpcScript', "npc_script_stand script={$script['plan_id']} node={$node['path']} released={$released}");
         $this->nextNode($script, $index, $scope);
     }
 
@@ -1335,6 +1386,14 @@ final class NpcScriptInterpreter
                 $thread['state'] = $thread['state'] === 'running' ? 'cancelled' : $thread['state'];
             }
             unset($thread);
+            // Seated NPCs get up; a game that went away has dropped their tasks already.
+            foreach ($script['vars']['$seated'] ?? [] as $entry) {
+                try {
+                    $this->runner->release($entry['held'], $scope);
+                } catch (GameRpcException) {
+                    // The game may have gone; a new load drops the task anyway.
+                }
+            }
         }
         if ($script['release']['session_id'] === $scope['session_id'] && $script['status'] !== 'rewound') {
             $controls = $script['vars']['$controls'] ?? [];
