@@ -3353,7 +3353,7 @@
                     actionCard('Teleport','Move this NPC to the player\'s current position and save their previous location.','teleport'),
                     actionCard('Return','Move this NPC back to where they stood before their last Teleport.','return'),
                     make('article',{class:'npc-action-card'},
-                        make('div',{},make('h3',{text:'Say a line'}),make('p',{text:'Make this NPC speak your line in game, in their own voice. It is not added to the conversation history.'}),sayText,sayStatus),
+                        make('div',{},make('h3',{text:'Say a line'}),make('p',{text:'Make this NPC speak your line in game, in their own voice. The line is added to the event log as something they said.'}),sayText,sayStatus),
                         sayButton)));
         }
 
