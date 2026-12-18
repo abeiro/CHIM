@@ -23,7 +23,7 @@
        its header bar (page-shell.css). #}
     {% set actions %}<div class="chim-page-head-actions"><div class="settings-toolbar-actions" data-settings-toolbar></div></div>{% endset %}
     {% if settings_page == 'profiles' %}
-    {{ ui.page_head('Profiles', 'Manage NPC profiles with LLM, TTS, and ITT connectors', {class: 'settings-toolbar', actions_html: actions}) }}
+    {{ ui.page_head('Profiles', 'Group NPCs under shared behaviour settings, a profile prompt and a diary connector', {class: 'settings-toolbar', actions_html: actions}) }}
     {% else %}
     {{ ui.page_head('Settings', 'Global defaults for every NPC. Profiles and NPCs can change some of them', {class: 'settings-toolbar', actions_html: actions}) }}
     {% endif %}
