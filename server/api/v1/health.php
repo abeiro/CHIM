@@ -19,6 +19,7 @@ use Chim\Lib\ServerBuild;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\PluginSchemas;
 
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $requestPath = is_string($requestPath) ? $requestPath : '/';
@@ -265,9 +266,18 @@ try {
     $db->fetch('SELECT 1 AS health');
     DiagnosticEvents::recover(DiagnosticEvents::DB_RECOVERED);
 
+    $health = ['status' => 'ok', 'database' => 'ok'];
+    try {
+        // Whether plugin SQL runs as the limited chim_plugins role; a failed check leaves the field out.
+        Database::boot();
+        $health['plugin_database_guard'] = PluginSchemas::status();
+    } catch (Throwable $exception) {
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::WARN, 'HealthApi', 'Plugin database guard check failed: ' . $exception->getMessage());
+    }
+
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['status' => 'ok', 'database' => 'ok'], JSON_THROW_ON_ERROR);
+    echo json_encode($health, JSON_THROW_ON_ERROR);
 } catch (PDOException|InvalidArgumentException|RuntimeException $exception) {
     \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HealthApi', 'Database health check failed: ' . $exception->getMessage());
     DiagnosticEvents::failure(DiagnosticEvents::DB_UNAVAILABLE);

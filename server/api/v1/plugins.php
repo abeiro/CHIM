@@ -7,6 +7,8 @@
  * - GET   /plugins                     describes every installed plugin, plus "problems": what the game
  *                                         reported about plugin mod folders, each {id, version,
  *                                         reason, message, at}.
+ *                                         "database_guard" is {guarded, role, message}: whether plugin SQL runs
+ *                                         as the limited chim_plugins role (PluginSchemas::status()).
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
  * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
  *                                         default) or chim-plugin (topic=chim, the old CHIM plugin browser source),
@@ -51,6 +53,7 @@ use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginSchemas;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
@@ -75,7 +78,11 @@ try {
 
     if ($pluginId === null) {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
-            sendJsonResponse(200, ['plugins' => $manager->describeAll(), 'problems' => $manager->problems()->gameProblems()]);
+            sendJsonResponse(200, [
+                'plugins' => $manager->describeAll(),
+                'problems' => $manager->problems()->gameProblems(),
+                'database_guard' => PluginSchemas::status(),
+            ]);
         }
     } elseif ($pluginId === 'scan' && $pluginAction === null) {
         if (allowsPluginsMethod($pluginMethod, ['POST'])) {

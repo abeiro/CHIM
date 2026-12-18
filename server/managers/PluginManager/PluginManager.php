@@ -5,7 +5,9 @@
  * changing their settings, uninstalling, switching off the ones that keep failing, and compiling the registry.
  *
  * Installing and upgrading run the plugin's SQL migrations (PluginMigrator)
- * before its install() or upgrade() step.
+ * before its install() or upgrade() step. When migrations will change a schema
+ * that holds tables, PluginSchemas::backup() first saves it to the backup
+ * folder: CHIM_PLUGIN_BACKUPS, or "plugins" in the Control Panel backup folder.
  *
  * The plugins folder holds the code and core_plugins holds the
  * decisions. Every change of state rebuilds cache/plugins.php, so game
@@ -31,6 +33,7 @@ use Chim\Core\Entities\System\PluginEvent;
 use Chim\Core\Entities\System\OghmaCustom;
 use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
+use Chim\Managers\DatabaseBackups\BackupStore;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\InstallablePlugin;
 use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
@@ -79,6 +82,7 @@ final class PluginManager implements PluginFailures
         private readonly PluginMigrator $migrator = new PluginMigrator(),
         private readonly string $storeDirectory = self::DEFAULT_STORE_DIRECTORY,
         private readonly ?\Closure $statusPush = null,
+        private readonly ?string $backupDirectory = null,
     ) {
     }
 
@@ -117,6 +121,12 @@ final class PluginManager implements PluginFailures
     public static function createDefault(): self
     {
         $store = getenv('CHIM_PLUGIN_STORE');
+        // Plugin schema backups go next to the Control Panel backups unless CHIM_PLUGIN_BACKUPS names another folder.
+        $backups = getenv('CHIM_PLUGIN_BACKUPS');
+        if (!is_string($backups) || $backups === '') {
+            $config = is_file(self::CONFIG_FILE) ? require self::CONFIG_FILE : [];
+            $backups = BackupStore::fromConfig(is_array($config) ? $config : [])->directory() . '/plugins';
+        }
 
         return new self(
             self::DEFAULT_PLUGINS_DIRECTORY,
@@ -129,7 +139,8 @@ final class PluginManager implements PluginFailures
                     $message['settings'] = $settings;
                 }
                 HttpMessageNotifier::fromConfig(require self::CONFIG_FILE)->push($message);
-            }
+            },
+            backupDirectory: $backups
         );
     }
 
@@ -208,6 +219,11 @@ final class PluginManager implements PluginFailures
             foreach (Plugin::findAll() as $row) {
                 $rows[$row->getId()] = $row;
             }
+            // Scan also turns the plugin SQL guard on once a database admin made the role usable.
+            PluginSchemas::setUp(array_values(array_filter(
+                array_map('strval', array_keys($rows)),
+                static fn (string $id): bool => preg_match(PluginApi::ID_PATTERN, $id) === 1
+            )));
 
             foreach ($this->folders() as $id => $directory) {
                 $row = $rows[$id] ?? null;
@@ -385,20 +401,24 @@ final class PluginManager implements PluginFailures
                 }
             }
 
+            PluginSchemas::setUp([$id]);
+            $this->backUpBeforeMigrating($id, $row?->getVersion(), $manifest->directory, $undo !== []);
             $stage = 'migration_failed';
             try {
                 PluginData::transactional(function () use ($id, $manifest, $row, $undo, $downgrade, &$stage): void {
                     foreach ($undo as $name => $sql) {
-                        PluginData::revertMigration($id, $name, $sql);
+                        $this->migrator->revert($id, $name, $sql);
                     }
                     $this->migrator->migrate($id, $manifest->directory);
                     $stage = 'install_failed';
                     $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
-                    if ($instance instanceof InstallablePlugin && $row === null) {
-                        $instance->install($this->contextFor($manifest, []));
-                    } elseif ($instance instanceof InstallablePlugin && !$downgrade) {
-                        $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
-                    }
+                    PluginSchemas::withTimeout(PluginSchemas::BACKGROUND_TIMEOUT_MS, function () use ($instance, $manifest, $row, $downgrade): void {
+                        if ($instance instanceof InstallablePlugin && $row === null) {
+                            $instance->install($this->contextFor($manifest, []));
+                        } elseif ($instance instanceof InstallablePlugin && !$downgrade) {
+                            $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
+                        }
+                    });
                 });
             } catch (Throwable $exception) {
                 $message = ($stage === 'migration_failed' ? 'Migration failed: ' : 'Install failed: ') . $exception->getMessage();
@@ -657,12 +677,17 @@ final class PluginManager implements PluginFailures
             if ($incompatibility !== null) {
                 throw new InvalidArgumentException("Plugin '{$id}' cannot run here. {$incompatibility}");
             }
+            PluginSchemas::setUp([$id]);
+            $this->backUpBeforeMigrating($id, $row->getVersion(), $manifest->directory, false);
             // As in installCopy(): the migrations, upgrade() and the new version commit together or not at all.
             PluginData::transactional(function () use ($id, $manifest, $row): void {
                 $this->migrator->migrate($id, $manifest->directory);
                 $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
                 if ($instance instanceof InstallablePlugin) {
-                    $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
+                    PluginSchemas::withTimeout(
+                        PluginSchemas::BACKGROUND_TIMEOUT_MS,
+                        fn () => $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion())
+                    );
                 }
                 $now = self::now();
                 Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
@@ -777,8 +802,8 @@ final class PluginManager implements PluginFailures
      *
      * The plugin's uninstall() step runs first, when its folder can still
      * be read. Deleting data undoes its migrations (with their .down.sql
-     * files when the folder is there), drops every table left whose name
-     * starts with its prefix (plugin_<id>__, tables only), and removes its stores,
+     * files when the folder is there), drops its schema (plugin_<snake id>)
+     * with everything in it, and removes its stores,
      * queued events, per-NPC settings and NPC data, saved NPC states included,
      * retires the narrators it shipped (PluginNarrators::forget()) and deletes
      * its saved NPC scripts and their triggers (PluginScripts::forget()).
@@ -800,14 +825,17 @@ final class PluginManager implements PluginFailures
             if ($manifest !== null) {
                 $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
                 if ($instance instanceof InstallablePlugin) {
-                    $instance->uninstall($this->contextFor($manifest, $row->getSettings()), $deleteData);
+                    PluginSchemas::withTimeout(
+                        PluginSchemas::BACKGROUND_TIMEOUT_MS,
+                        fn () => $instance->uninstall($this->contextFor($manifest, $row->getSettings()), $deleteData)
+                    );
                 }
             }
             if ($deleteData) {
                 // The database steps commit together, so a failed undo file leaves the plugin and its data as they were.
                 PluginData::transactional(function () use ($id): void {
                     $this->migrator->rollback($id, is_dir($this->folder($id)) ? $this->folder($id) : null);
-                    $this->migrator->dropPrefixedTables($id);
+                    $this->migrator->dropSchema($id);
                     PluginData::purge($id);
                     PluginNarrators::forget($id);
                 });
@@ -1042,8 +1070,8 @@ final class PluginManager implements PluginFailures
             'content' => array_keys($manifest?->content ?? []),
             // The one page, which Open shows; its path is its URL in the web folder.
             'page' => $manifest?->page === null ? null : $manifest->page + ['path' => "plugin/{$id}/web/{$manifest->page['url']}"],
-            'tables' => PluginData::prefixedTables(PluginApi::tablePrefix($id)),
-            'table_prefix' => PluginApi::tablePrefix($id),
+            'tables' => PluginData::schemaTables(PluginSchemas::schemaOf($id)),
+            'schema' => PluginSchemas::schemaOf($id),
             // A cut README can end inside a character; mb_scrub keeps the answer valid JSON.
             'readme' => is_string($readme) && $readme !== '' ? mb_scrub($readme, 'UTF-8') : null,
         ];
@@ -1063,12 +1091,18 @@ final class PluginManager implements PluginFailures
                 Plugin::changeCopy($id, self::SOURCE_BUNDLED, null, null, $now);
                 return 'incompatible: ' . $incompatibility;
             }
+            // Data an uninstall kept may still be there; it is saved before the migrations run.
+            PluginSchemas::setUp([$id]);
+            $this->backUpBeforeMigrating($id, null, $manifest->directory, false);
             try {
-                $this->migrator->migrate($id, $manifest->directory);
-                $instance = PluginLoader::create($manifest->id, $manifest->entry, $manifest->autoload);
-                if ($instance instanceof InstallablePlugin) {
-                    $instance->install($this->contextFor($manifest, []));
-                }
+                // As in installCopy(): a failed migration or install() step leaves nothing behind.
+                PluginData::transactional(function () use ($id, $manifest): void {
+                    $this->migrator->migrate($id, $manifest->directory);
+                    $instance = PluginLoader::create($manifest->id, $manifest->entry, $manifest->autoload);
+                    if ($instance instanceof InstallablePlugin) {
+                        PluginSchemas::withTimeout(PluginSchemas::BACKGROUND_TIMEOUT_MS, fn () => $instance->install($this->contextFor($manifest, [])));
+                    }
+                });
             } catch (Throwable $exception) {
                 $reason = 'Install failed: ' . $exception->getMessage();
                 Plugin::create($id, $manifest->name, $manifest->version, PluginState::Invalid->value, $reason, $now);
@@ -1103,6 +1137,23 @@ final class PluginManager implements PluginFailures
         }
 
         return $state->value;
+    }
+
+    /**
+     * Backs up a plugin's schema when migrations or undo files are about to change it.
+     *
+     * Runs before the install transaction opens, so pg_dump sees the data as it was. A manager built without a
+     * backup folder (tests) saves nothing.
+     */
+    private function backUpBeforeMigrating(string $id, ?string $installedVersion, string $directory, bool $undoing): void
+    {
+        if ($this->backupDirectory === null) {
+            return;
+        }
+        $pending = array_diff(array_keys(PluginMigrator::files($directory)), PluginData::appliedMigrations($id));
+        if ($pending !== [] || $undoing) {
+            PluginSchemas::backup($this->backupDirectory, $id, $installedVersion ?? 'kept');
+        }
     }
 
     /**

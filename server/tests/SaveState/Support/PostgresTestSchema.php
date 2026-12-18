@@ -500,10 +500,13 @@ final class PostgresTestSchema
     }
 
     /**
-     * Drops the temporary schema and everything in it.
+     * Drops the temporary schema and everything in it, and the plugin schemas (plugin_<id>) a test made beside it.
      */
     public function drop(): void
     {
+        foreach ($this->connection->fetchFirstColumn("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'plugin\\_%'") as $plugin) {
+            $this->connection->executeStatement('DROP SCHEMA ' . $this->connection->quoteSingleIdentifier((string) $plugin) . ' CASCADE');
+        }
         $this->connection->executeStatement("DROP SCHEMA {$this->schema} CASCADE");
         $this->connection->close();
     }

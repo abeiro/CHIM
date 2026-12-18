@@ -312,7 +312,7 @@ final class PluginScaffold
     {
         $lines = [];
         if ($this->keepsNotes()) {
-            $lines[] = '- Keeps notes in its own table, `plugin_{{SNAKE}}__notes` (`migrations/0001_init.sql`), and removes the notes a loaded save made untrue.';
+            $lines[] = '- Keeps notes in its own table, `notes` in its schema `plugin_{{SNAKE}}` (`migrations/0001_init.sql`), and removes the notes a loaded save made untrue.';
         }
         $describe = [
             'section' => '- Adds a `{{SNAKE}}` section to every NPC prompt with `promptSection()`: the `prompt_line` setting'
@@ -619,7 +619,8 @@ PHP;
 
     private const MIGRATION = <<<'SQL'
 -- {{NAME}} notes: one row per thing noticed in a playthrough. event_id is set when a context event wrote it.
-CREATE TABLE plugin_{{SNAKE}}__notes (
+-- Migrations run in the plugin's own schema, plugin_{{SNAKE}}, so plain names land there.
+CREATE TABLE notes (
     id BIGSERIAL PRIMARY KEY,
     event_id BIGINT UNIQUE,
     playthrough_id TEXT NOT NULL,
@@ -628,12 +629,12 @@ CREATE TABLE plugin_{{SNAKE}}__notes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX plugin_{{SNAKE}}__notes_recent ON plugin_{{SNAKE}}__notes (playthrough_id, gamets DESC);
+CREATE INDEX notes_recent ON notes (playthrough_id, gamets DESC);
 
 SQL;
 
     private const MIGRATION_DOWN = <<<'SQL'
-DROP TABLE IF EXISTS plugin_{{SNAKE}}__notes;
+DROP TABLE IF EXISTS notes;
 
 SQL;
 

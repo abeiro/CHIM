@@ -9,9 +9,8 @@ use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
-use Chim\Managers\PluginManager\Api\PluginApi;
-use Chim\Managers\PluginManager\HostDatabase;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginSchemas;
 use Chim\Managers\PluginManager\HostContext;
 use Chim\Tests\Plugins\Support\FixtureLog;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
@@ -41,7 +40,11 @@ final class PluginDataTest extends TestCase
         $this->copyFolder(self::FIXTURES . '/ledger', $this->workDirectory . '/plugins/ledger');
         // The second migration arrives with the upgrade test.
         unlink($this->workDirectory . '/plugins/ledger/migrations/0002_add_seen.sql');
-        $this->manager = new PluginManager($this->workDirectory . '/plugins', $this->workDirectory . '/cache/plugins.php');
+        $this->manager = new PluginManager(
+            $this->workDirectory . '/plugins',
+            $this->workDirectory . '/cache/plugins.php',
+            backupDirectory: $this->workDirectory . '/backups'
+        );
     }
 
     protected function tearDown(): void
@@ -57,7 +60,7 @@ final class PluginDataTest extends TestCase
         self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
 
         self::assertSame(['0001_create_entries'], PluginData::appliedMigrations('ledger'));
-        self::assertSame('opened', $this->schema?->connection->fetchOne('SELECT note FROM plugin_ledger__entries'));
+        self::assertSame('opened', $this->schema?->connection->fetchOne('SELECT note FROM plugin_ledger.entries'));
         self::assertSame('1.0.0', $this->context()->globalStore()->get('installed'));
         self::assertSame(['ledger:install'], FixtureLog::$events);
     }
@@ -73,9 +76,11 @@ final class PluginDataTest extends TestCase
         $this->manager->upgrade('ledger');
 
         self::assertSame(['0001_create_entries', '0002_add_seen'], PluginData::appliedMigrations('ledger'));
-        self::assertFalse((bool) $this->schema?->connection->fetchOne('SELECT seen FROM plugin_ledger__entries'));
-        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger__entries'));
+        self::assertFalse((bool) $this->schema?->connection->fetchOne('SELECT seen FROM plugin_ledger.entries'));
+        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger.entries'));
         self::assertContains('ledger:upgrade:1.0.0', FixtureLog::$events);
+        // The schema was saved before 0002 changed it.
+        self::assertCount(1, glob($this->workDirectory . '/backups/ledger/ledger-1.0.0-*.{dump,sql}', GLOB_BRACE) ?: []);
     }
 
     public function testTheStoreKeepsValuesPerPlugin(): void
@@ -199,7 +204,7 @@ final class PluginDataTest extends TestCase
         $this->manager->uninstall('ledger', true);
 
         $connection = $this->schema?->connection;
-        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger__entries')::text"));
+        self::assertNull($connection?->fetchOne("SELECT to_regnamespace('plugin_ledger')::text"), 'Delete data drops the schema.');
         self::assertNull(Plugin::find('ledger'));
         self::assertSame([], PluginData::appliedMigrations('ledger'));
         self::assertNull($this->context()->globalStore()->get('installed'));
@@ -241,7 +246,7 @@ final class PluginDataTest extends TestCase
         self::assertNull(Plugin::find('ledger'));
         self::assertSame(['0001_create_entries'], PluginData::appliedMigrations('ledger'));
         self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
-        self::assertSame(2, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger__entries'));
+        self::assertSame(2, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger.entries'));
     }
 
     public function testSettingsAreCheckedAgainstTheManifest(): void
@@ -265,32 +270,107 @@ final class PluginDataTest extends TestCase
         self::assertCount(1, $this->manager->describeAll());
     }
 
-    /** Migrations may hold any SQL; Delete data drops the prefixed tables with what depends on them, and nothing else. */
-    public function testMigrationsRunAnySqlAndDeleteDataDropsOnlyPrefixedTables(): void
+    /** Migrations run in the plugin's own schema; Delete data drops that schema and nothing else. */
+    public function testMigrationsRunInTheOwnSchemaAndDeleteDataDropsOnlyIt(): void
     {
         file_put_contents(
             $this->workDirectory . '/plugins/ledger/migrations/0003_any.sql',
-            "CREATE FUNCTION plugin_ledger__double(n integer) RETURNS integer LANGUAGE sql AS $$ SELECT n * 2 $$;\n"
-            . "CREATE TABLE plugin_ledger__extra (id integer);\nCREATE VIEW plugin_ledger__recent AS SELECT * FROM plugin_ledger__extra;\n"
-            . "CREATE TABLE ledger_unprefixed (id integer);\n"
-            // A table of another plugin, "ledger-book", whose id starts with this one's.
-            . "CREATE TABLE plugin_ledger_book__entries (id integer);\n"
+            "CREATE FUNCTION double(n integer) RETURNS integer LANGUAGE sql AS $$ SELECT n * 2 $$;\n"
+            . "CREATE TABLE extra (id integer);\nCREATE VIEW recent AS SELECT * FROM extra;\n"
         );
+        $connection = $this->schema?->connection;
+        // The schema of another plugin, "ledger-book", whose id starts with this one's.
+        $connection?->executeStatement('CREATE SCHEMA plugin_ledger_book');
+        $connection?->executeStatement('CREATE TABLE plugin_ledger_book.entries (id integer)');
 
         self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
-        $connection = $this->schema?->connection;
-        self::assertSame(4, (int) $connection?->fetchOne('SELECT plugin_ledger__double(2)'));
-        self::assertSame(['plugin_ledger__entries', 'plugin_ledger__extra'], $this->manager->describe('ledger')['tables']);
+        self::assertSame(4, (int) $connection?->fetchOne('SELECT plugin_ledger.double(2)'));
+        self::assertSame(['entries', 'extra'], $this->manager->describe('ledger')['tables']);
+        self::assertSame('plugin_ledger', $this->manager->describe('ledger')['schema']);
+        self::assertNull($connection?->fetchOne("SELECT to_regclass('entries')::text"), 'Nothing lands in the core schema.');
+        self::assertSame('"plugin_ledger"."entries"', $this->context()->database()->table('entries'));
 
         $this->manager->uninstall('ledger', true);
 
-        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger__extra')::text"));
-        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger__recent')::text"), 'A view on its tables goes with them.');
-        self::assertSame('ledger_unprefixed', $connection?->fetchOne("SELECT to_regclass('ledger_unprefixed')::text"));
-        self::assertSame('plugin_ledger_book__entries', $connection?->fetchOne("SELECT to_regclass('plugin_ledger_book__entries')::text"));
+        self::assertNull($connection?->fetchOne("SELECT to_regnamespace('plugin_ledger')::text"));
+        self::assertSame('plugin_ledger_book.entries', $connection?->fetchOne("SELECT to_regclass('plugin_ledger_book.entries')::text"));
         $this->expectException(InvalidArgumentException::class);
-        // PostgreSQL would cut a name over 63 bytes, so two names could meet; table() refuses it instead.
-        (new HostDatabase(str_repeat('a', PluginApi::MAX_ID_LENGTH)))->table(str_repeat('b', 20));
+        $this->context()->database()->table('Entries; DROP');
+    }
+
+    /**
+     * Plugin SQL reads core tables but cannot write them when the chim_plugins role is usable; core code after it,
+     * even after a refused statement inside a transaction, runs as the login again. A statement past its timeout
+     * is stopped and noted for the host to count.
+     */
+    public function testPluginSqlReadsButCannotWriteCoreTables(): void
+    {
+        $this->manager->scan();
+        $database = $this->context()->database();
+        $connection = $this->schema?->connection;
+        $login = $connection?->fetchOne('SELECT current_user');
+        $guard = PluginSchemas::status();
+        // The test runner sets CHIM_TEST_PLUGIN_ROLE to 1 or 0 when it knows whether its account may create roles.
+        $expected = getenv('CHIM_TEST_PLUGIN_ROLE');
+        if ($expected === '1' || $expected === '0') {
+            self::assertSame($expected === '1', $guard['guarded'], (string) $guard['message']);
+        }
+
+        self::assertSame(1, (int) $database->fetchOne('SELECT COUNT(*) AS n FROM core_plugins')['n']);
+        self::assertSame(1, $database->execute('INSERT INTO entries (character_id, amount) VALUES (?, ?)', [1, 2]));
+        if (!$guard['guarded']) {
+            self::assertStringContainsString('CREATE ROLE chim_plugins', (string) $guard['message']);
+        } else {
+            $database->transactional(function () use ($database, $connection, $login): void {
+                try {
+                    $database->execute("UPDATE core_plugins SET name = 'changed'");
+                    self::fail('Plugin SQL must not write a core table.');
+                } catch (\Throwable $exception) {
+                    self::assertStringContainsString('permission denied', $exception->getMessage());
+                }
+                self::assertSame($login, $connection?->fetchOne('SELECT current_user'));
+                $this->context()->globalStore()->set('after', 1);
+            });
+            self::assertSame(1, $this->context()->globalStore()->get('after'));
+            self::assertSame('Test ledger', $connection?->fetchOne("SELECT name FROM core_plugins WHERE id = 'ledger'"));
+        }
+        self::assertSame($login, $connection?->fetchOne('SELECT current_user'));
+
+        try {
+            PluginSchemas::withTimeout(50, static fn () => $database->fetchAll('SELECT pg_sleep(2)'));
+            self::fail('The statement must stop at its timeout.');
+        } catch (\Throwable $exception) {
+            self::assertTrue(PluginData::isStatementTimeout($exception));
+        }
+        self::assertSame(1, PluginSchemas::takeTimeouts('ledger'));
+    }
+
+    /** Version20270223090000 moves plugin_<snake>__ tables into their plugin's schema; running it again changes nothing. */
+    public function testTheSchemaMigrationMovesPrefixedTables(): void
+    {
+        $connection = $this->schema?->connection;
+        self::assertNotNull($connection);
+        Plugin::create('ledger', 'Ledger', '1.0.0', 'disabled', null, new DateTimeImmutable());
+        $connection->executeStatement('CREATE TABLE plugin_ledger__entries (id serial PRIMARY KEY, note text)');
+        $connection->executeStatement("INSERT INTO plugin_ledger__entries (note) VALUES ('kept')");
+        $connection->executeStatement('CREATE TABLE plugin_ledger_book__entries (id integer)');
+        require_once __DIR__ . '/../../core/dbmanager/migrations/Version20270223090000.php';
+        $run = static function () use ($connection): void {
+            $migration = new \Chim\Migrations\Version20270223090000($connection, new \Psr\Log\NullLogger());
+            $migration->up(new \Doctrine\DBAL\Schema\Schema());
+            $connection->transactional(static function () use ($connection, $migration): void {
+                foreach ($migration->getSql() as $query) {
+                    $connection->executeStatement($query->getStatement());
+                }
+            });
+        };
+
+        $run();
+        $run();
+
+        self::assertSame('kept', $connection->fetchOne('SELECT note FROM plugin_ledger.entries'));
+        self::assertNull($connection->fetchOne("SELECT to_regclass('plugin_ledger__entries')::text"));
+        self::assertSame('plugin_ledger_book__entries', $connection->fetchOne("SELECT to_regclass('plugin_ledger_book__entries')::text"));
     }
 
     /** withSyncLock() takes the sync lock once, nested calls run inside it, and it is free again afterwards. */

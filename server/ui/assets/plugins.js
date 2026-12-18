@@ -5,6 +5,7 @@ ChimUi.page('plugins', ctx => {
     const list = document.querySelector('#plugin-list');
     const catalogList = document.querySelector('#plugin-catalog');
     const notice = root.querySelector('[data-plugins-notice]');
+    const guard = root.querySelector('[data-plugins-guard]');
     const refreshButton = root.querySelector('[data-plugins-refresh]');
     const scanButton = root.querySelector('[data-plugins-scan]');
     const selected = document.querySelector('.config-navigation [data-entity="plugin"]');
@@ -310,6 +311,9 @@ ChimUi.page('plugins', ctx => {
             listOk = true;
             plugins = new Map(data.plugins.map(item => [item.id,item]));
             problems = new Map((Array.isArray(data.problems) ? data.problems : []).map(problem => [problem.id,problem]));
+            // Shown when plugin SQL runs with CHIM's full database rights instead of the limited chim_plugins role.
+            guard.hidden = data.database_guard?.guarded !== false;
+            guard.querySelector('[data-plugins-guard-text]').textContent = data.database_guard?.message || '';
             // A plugin the game found but could not install gets a card of its own, so its problem is visible.
             const notInstalled = [...problems.values()].filter(problem => !plugins.has(problem.id));
             const cards = data.plugins.map(item => card(item.image ? ctx.url.root('/plugins/' + encodeURIComponent(item.id) + '/image') : '',item.name || item.id,

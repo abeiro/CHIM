@@ -963,19 +963,27 @@ final class PluginHost
 
         // Filters, events and actions run while the game waits; routes and deferred events do not.
         $synchronous = in_array(Hooks::kindOf($hook), [Hooks::FILTER, Hooks::EVENT], true) || str_starts_with($hook, 'action ');
+        // Deferred events run in the plugin-events worker, so their SQL gets the longer timeout.
+        $timeout = Hooks::kindOf($hook) === Hooks::DEFERRED_EVENT ? PluginSchemas::BACKGROUND_TIMEOUT_MS : PluginSchemas::SYNC_TIMEOUT_MS;
+        PluginSchemas::takeTimeouts($entry['id']);
         $started = hrtime(true);
         if ($synchronous) {
             self::$synchronousDepth++;
         }
         try {
-            $result = ($entry['handler'])($value);
+            $result = PluginSchemas::withTimeout($timeout, static fn (): mixed => ($entry['handler'])($value));
         } catch (Throwable $exception) {
+            PluginSchemas::takeTimeouts($entry['id']);
             $this->fail($entry['id'], $hook, $exception::class . ': ' . $exception->getMessage());
             return null;
         } finally {
             if ($synchronous) {
                 self::$synchronousDepth--;
             }
+        }
+        if (PluginSchemas::takeTimeouts($entry['id']) > 0) {
+            // The plugin caught the error itself; a statement stopped at its timeout still counts once.
+            $this->fail($entry['id'], $hook, "its SQL ran past the {$timeout} ms statement timeout and was stopped.");
         }
 
         $milliseconds = (hrtime(true) - $started) / 1e6;

@@ -20,7 +20,8 @@ describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
 | `PluginHost` | Called by core code: `filter($hook, $value)`, `notify($hook, $event)` and `defer($hook, $event)`; `deliver()` for the `plugin-events` worker; `worker()` for plugin workers. |
 | `PluginEventQueue`, `DatabaseEventQueue` | Where `defer()` stores deferred events: `core_plugin_events`, through the `PluginEvent` system entity. |
 | `GuardedWorker` | Wraps a plugin's worker so its exceptions count as plugin failures. |
-| `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL on its `plugin_<snake>__*` tables. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
+| `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL in its own `plugin_<snake>` schema. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
+| `PluginSchemas` | The database side of plugins: schema names, the limited `chim_plugins` role plugin SQL runs as, statement timeouts, and the schema backup before migrations. |
 | `PluginMigrator` | Checks and runs a plugin's `migrations/*.sql` (recorded in `core_plugin_migrations`) and undoes them on a full uninstall. |
 | `PluginLoader` | Registers a plugin's PSR-4 autoloader and creates its entry class. |
 | `PluginWebFolder` | Serves a plugin's `web` folder at `/ui/plugin/<id>/web/` for `ui/public/index.php`: keeps each path inside the folder, sends static files and runs PHP files with `Api\PluginWebRequest` and the context `PluginHost::contextOf()` returns. |
@@ -110,10 +111,29 @@ game reads, in [`sync.md`](../../../client/docs/plugins/sync.md#states-and-reaso
 
 Plugin data on NPCs lives only in `core_npc.plugins_data`, one key per
 plugin id. Save points copy the whole NPC row, so this column follows
-saves and loads without plugin code. Plugin tables are named `plugin_<snake>__*`, where `<snake>` is the id with
-hyphens as underscores; ids never hold `--`, so the double underscore keeps one plugin's prefix from matching
-another's. `HostDatabase::table()` refuses a name over 63 bytes, and ids are at most 40 characters
-(`PluginApi::ID_PATTERN`, `PluginApi::MAX_ID_LENGTH`).
+saves and loads without plugin code. Each plugin's tables live in its own schema, `plugin_<snake>`, where
+`<snake>` is the id with hyphens as underscores; ids are at most 56 characters so that name fits PostgreSQL's
+63 bytes (`PluginApi::ID_PATTERN`, `PluginApi::MAX_ID_LENGTH`). "Delete data" drops the schema.
+
+Plugin SQL (`HostDatabase`, migrations, undo files) goes through `PluginData::asPlugin()`: one transaction, or a
+savepoint inside an open one, with `SET LOCAL` search path (plugin schema first), `statement_timeout` and, when
+usable, `ROLE chim_plugins`. Inside an open transaction the three are put back before the savepoint is released,
+and a failure rolls back to the savepoint, so core code never runs as the plugin role. The role is `NOLOGIN`, owns
+the plugin schemas and has only `USAGE` and `SELECT` on the core schema (plus default privileges for core tables
+made later). Migration `Version20270223090000`, every install and upgrade, and Scan create and join it when the
+database account may (`PluginSchemas::setUp()`); otherwise plugin SQL keeps the account's rights and
+`PluginSchemas::status()` feeds the warning on Server Plugins and `plugin_database_guard` in `/api/v1/health/db`.
+It guards against mistakes; plugin PHP is trusted and is not sandboxed.
+
+Timeouts: `PluginSchemas::SYNC_TIMEOUT_MS` (hooks, routes, pages), `BACKGROUND_TIMEOUT_MS` (deferred events,
+workers, `install()`/`upgrade()`/`uninstall()` steps) and `MIGRATION_TIMEOUT_MS`. A statement stopped at its timeout
+is logged and counts once as a plugin failure (`PluginHost::call()`, `GuardedWorker::run()`), even when the plugin
+caught the error.
+
+Backups: before migrations or undo files change a schema with tables, `PluginSchemas::backup()` runs `pg_dump
+--schema` into `<backup folder>/plugins/<id>/` (`CHIM_PLUGIN_BACKUPS`, or `plugins/` in `database_backup_directory`),
+keeping the newest `KEEP_BACKUPS`. Without `pg_dump` it writes the rows as COPY blocks (`.sql`). A backup that fails
+is logged and the install goes on.
 
 ## Locking
 

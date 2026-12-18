@@ -119,7 +119,7 @@ General rules:
 | Field | Required | Rule |
 |---|---|---|
 | `$schema` | no | Ignored by chim. Lets editors find the schema ([author-kit.md](author-kit.md#schema-in-your-editor)). |
-| `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 40 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog`, `releases` and `drafts` are reserved. |
+| `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 56 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog`, `releases` and `drafts` are reserved. |
 | `games` | no | [Below](#games). Default `["skyrim"]`. |
 | `name` | yes | 1 to 100 characters. Shown on Server Plugins and in HUD lines. |
 | `version` | yes | SemVer, such as `1.2.0`. |
@@ -151,7 +151,7 @@ with `||`.
 | Name | Rule | `shrine-blessings` gives |
 |---|---|---|
 | Snake form | Hyphens become underscores | `shrine_blessings` |
-| Own tables | `plugin_<snake>__<name>` | `plugin_shrine_blessings__log` |
+| Own schema | `plugin_<snake>` | `plugin_shrine_blessings` (table `plugin_shrine_blessings.log`) |
 | Event type | `plugin.<id>.<name>` | `plugin.shrine-blessings.prayed` |
 | Route | `/api/v1/plugin/<id>/<path>` | `/api/v1/plugin/shrine-blessings/blessings` |
 | Page | `/ui/plugin/<id>/web/<path>` | `/ui/plugin/shrine-blessings/web/index.php` |

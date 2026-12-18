@@ -4,7 +4,7 @@ The full design (contracts, hook catalog, lifecycle, isolation, versioning,
 examples) was agreed with the project owner on 2026-11-03. Decisions:
 
 1. Server add-ons are called **plugins**; "plugin" stays for the Skyrim load order.
-2. Plugins may have their own tables and entities; every table name starts with `plugin_`.
+2. Plugins may have their own tables and entities, in their own schema `plugin_<snake id>`.
 3. Plugins may add HTTP routes (under `/api/v1/plugin/<id>/`) and change existing
    ones through the `api.request` and `api.response` filters. (The released
    plugin API has neither filter; plugins keep their own routes.)
