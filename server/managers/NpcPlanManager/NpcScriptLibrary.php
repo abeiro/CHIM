@@ -18,7 +18,7 @@
  *
  * A plugin ships saved scripts in its "content.scripts" file (PluginScripts): they are stored here named
  * "<plugin id>.<name>" with the plugin as owner (plugin_id), run like the assistant's own, and are hidden while the
- * plugin is disabled. The assistant cannot save, overwrite or delete them, and they do not count toward MAX_DEFS.
+ * plugin is disabled. The assistant cannot save, overwrite or delete them. There is no limit on how many scripts are saved.
  */
 declare(strict_types=1);
 
@@ -35,7 +35,6 @@ use InvalidArgumentException;
 final class NpcScriptLibrary
 {
     public const MAX_PARAMS = 10;
-    public const MAX_DEFS = 200;
     public const TYPES = ['string', 'int', 'float', 'bool', 'actor', 'form', 'place'];
     // Keys whose value is a name or a form's text: an actor or form parameter goes in there as that text.
     private const TEXT_KEYS = ['actor', 'target', 'actor_name', 'form', 'place'];
@@ -76,9 +75,6 @@ final class NpcScriptLibrary
                 [$name, $description, $json($params), $json($program), $existing]
             );
         } else {
-            if ((int) $this->connection->fetchOne('SELECT count(*) FROM core_npc_script_def WHERE plugin_id IS NULL') >= self::MAX_DEFS) {
-                throw new InvalidArgumentException('Already ' . self::MAX_DEFS . ' saved scripts. Delete one first (npc_script list lists them).');
-            }
             $this->connection->executeStatement(
                 'INSERT INTO core_npc_script_def (def_id, name, description, params, program) VALUES (gen_random_uuid(), ?, ?, ?, ?)',
                 [$name, $description, $json($params), $json($program)]

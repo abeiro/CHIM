@@ -301,8 +301,8 @@ final class ManifestReader
      * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
      * "narrators" names {"narrators": [...]}, at most 8 private narrators, each checked here by
      * PluginNarrators::read().
-     * "scripts" names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" names
-     * {"triggers": [...]}, at most 20 triggers that start them; both are checked here by PluginScripts, the triggers
+     * "scripts" names {"scripts": [...]}, saved NPC scripts, and "triggers" names
+     * {"triggers": [...]}, the triggers that start them, as many as the plugin wants; both are checked here by PluginScripts, the triggers
      * against the plugin's own scripts.
      * "asks" names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
      * PluginAsks::read() against the declared $settings.
