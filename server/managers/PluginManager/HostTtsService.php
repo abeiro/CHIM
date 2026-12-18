@@ -54,12 +54,17 @@ final class HostTtsService implements TtsService
             throw new InvalidArgumentException("Character {$speaker} is not a registered NPC.");
         }
         $requestId = 'plugin-' . $this->pluginId . '-' . bin2hex(random_bytes(6));
+        // The voice call's row in the speech log carries this id as its request, so it shows which plugin made it.
+        $outerRequestId = Logger::requestId();
+        Logger::setRequestId($requestId);
         try {
             $audio = is_int($speaker) ? self::npcAudio($speaker, $text, $requestId) : self::narratorAudio($text);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'Plugins', "Plugin '{$this->pluginId}' line {$requestId} has no voice: " . $exception::class);
 
             return null;
+        } finally {
+            Logger::setRequestId($outerRequestId);
         }
 
         return $audio === null ? null : ['file' => $audio['cache_key'], 'path' => $audio['audio_path'], 'bytes' => $audio['audio_bytes']];

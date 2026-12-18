@@ -734,6 +734,28 @@ final class PlayerDiaryDAO
     }
 
     /**
+     * Returns the newest written entries of the player's diary in a playthrough up to a game time, newest first.
+     *
+     * For the plugin API's diaries()->recent(). Texts are cut to MAX_ENTRY_CHARS.
+     *
+     * @return list<array{id: int, gamets: int, text: string}>
+     */
+    public static function recentWritten(string $playthroughId, int $upToGamets, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT id, gamets, text FROM core_player_diary WHERE playthrough_id = ? AND status = ? AND text IS NOT NULL AND gamets <= ? '
+            . 'ORDER BY gamets DESC, gametm DESC, id DESC LIMIT ' . max(1, $limit),
+            [$playthroughId, self::WRITTEN, $upToGamets]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'gamets' => (int) $row['gamets'],
+            'text' => mb_substr((string) $row['text'], 0, self::MAX_ENTRY_CHARS),
+        ], $rows);
+    }
+
+    /**
      * Returns the shared database connection.
      *
      * @throws LogicException When configure() has not been called.

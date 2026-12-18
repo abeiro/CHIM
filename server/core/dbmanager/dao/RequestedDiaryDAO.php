@@ -526,6 +526,31 @@ final class RequestedDiaryDAO
     }
 
     /**
+     * Returns the newest written NPC diary entries of a playthrough up to a game time, of every source, newest first.
+     *
+     * For the plugin API's diaries()->recent(); null $characterId reads every NPC. Texts are cut to MAX_ENTRY_CHARS.
+     *
+     * @return list<array{id: int, character_id: int, gamets: int, source: string, text: string}>
+     */
+    public static function recentWritten(string $playthroughId, ?int $characterId, int $upToGamets, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT id, character_id, gamets, source, text FROM core_npc_diary WHERE playthrough_id = ? AND status = ? AND text IS NOT NULL '
+            . 'AND gamets <= ?' . ($characterId === null ? '' : ' AND character_id = ?')
+            . ' ORDER BY gamets DESC, gametm DESC, id DESC LIMIT ' . max(1, $limit),
+            array_values(array_filter([$playthroughId, self::WRITTEN, $upToGamets, $characterId], static fn (mixed $value): bool => $value !== null))
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'character_id' => (int) $row['character_id'],
+            'gamets' => (int) $row['gamets'],
+            'source' => (string) $row['source'],
+            'text' => mb_substr((string) $row['text'], 0, self::MAX_ENTRY_CHARS),
+        ], $rows);
+    }
+
+    /**
      * Lists the NPCs with diary entries in the loaded playthrough, the one who wrote most recently (by game time) first.
      *
      * Counts requested entries, automatic after_wait/after_sleep entries when asked for, and Background Life entries.

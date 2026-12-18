@@ -2,7 +2,10 @@
 
 /**
  * core()->events(): reads the newest context events of the active playthrough, in the shape of game.event.recorded,
- * and the tags the plugin stored on events.
+ * and the tags the plugin stored on events; hides an event from the dialogue history or adds a note to it.
+ *
+ * A hide or a note is kept beside the event, never in it: core's event row never changes and no event is deleted.
+ * They count only while the plugin is enabled, and deleting the plugin's data deletes them.
  *
  * @api
  */
@@ -13,11 +16,14 @@ namespace Chim\Managers\PluginManager\Api\Core;
 use Chim\Core\DbManager\Dao\PluginDataDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ContextEvent;
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 
 final class EventReader
 {
     private const MAX_LIMIT = 100;
+    public const MAX_NOTE_LENGTH = 300;
 
     /**
      * Keeps the core service whose active playthrough every read uses, and the plugin whose tags tags() reads.
@@ -81,5 +87,70 @@ final class EventReader
         Database::boot();
 
         return PluginDataDAO::eventTags($this->pluginId, $eventId);
+    }
+
+    /**
+     * Leaves an event out of the dialogue history NPC prompts are written from, and tells whether the event exists.
+     *
+     * Any event may be hidden, core's own too. The event stays stored, and memories, diaries and readers still see it.
+     */
+    public function hide(int $eventId): bool
+    {
+        return $this->mark($eventId, true, false);
+    }
+
+    /**
+     * Puts an event this plugin hid back in the dialogue history, and tells whether the event exists.
+     */
+    public function unhide(int $eventId): bool
+    {
+        return $this->mark($eventId, false, false);
+    }
+
+    /**
+     * Adds this plugin's note to an event's line in the dialogue history, or removes it with null; tells whether the event exists.
+     *
+     * The note is shown in brackets after the line's text. Each plugin keeps one note per event; a new one replaces it.
+     *
+     * @throws InvalidArgumentException When the note is empty, longer than MAX_NOTE_LENGTH characters or holds control characters.
+     */
+    public function annotate(int $eventId, ?string $note): bool
+    {
+        if ($note !== null) {
+            $note = trim($note);
+            if ($note === '' || mb_strlen($note) > self::MAX_NOTE_LENGTH || preg_match('/\p{Cc}/u', $note) !== 0) {
+                throw new InvalidArgumentException('A note is one line of 1 to ' . self::MAX_NOTE_LENGTH . ' characters.');
+            }
+        }
+
+        return $this->mark($eventId, null, $note);
+    }
+
+    /**
+     * Returns this plugin's hide and note on an event, or null when it has neither.
+     *
+     * @return array{hidden: bool, note: string|null}|null
+     */
+    public function marks(int $eventId): ?array
+    {
+        if ($eventId < 1) {
+            return null;
+        }
+        Database::boot();
+
+        return PluginDataDAO::eventMark($this->pluginId, $eventId);
+    }
+
+    /**
+     * Stores this plugin's hide flag (null keeps it) and note (false keeps it) on an event.
+     */
+    private function mark(int $eventId, ?bool $hidden, string|false|null $note): bool
+    {
+        if ($eventId < 1) {
+            return false;
+        }
+        Database::boot();
+
+        return PluginDataDAO::markEvent($this->pluginId, $eventId, $hidden, $note, new DateTimeImmutable('now', new DateTimeZone('UTC')));
     }
 }

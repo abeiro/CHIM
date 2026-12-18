@@ -46,10 +46,12 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `diary.published`, `relationship.settled`, `npc.plan.finished`), and filters `speech.transcript`,
   `dialogue.reply.checked` and `tts.voice`.
 - Services: `core()` readers and writers (NPCs, party, memories including `remove()`, relationships,
-  world), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
+  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, and a short list
+  of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
+- Plugin `llm()` and `tts()` calls are logged with chim's own model calls.
 - A filter, event or action over 500 ms counts as a failure, and `llm()->chat()` and
   `tts()->synthesize()` refuse to run inside one.
 - Own tables are named `plugin_<snake>__<name>`; plugin ids are at most 40 characters.

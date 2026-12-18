@@ -236,6 +236,8 @@ final class PostgresTestSchema
         'Version20270219120000' => [],
         // The Background Life price cache of items, written with raw SQL; its expression index has no mapping.
         'Version20270222173500' => ['core_bgl_item_price'],
+        // Plugin event marks and change records, written with raw SQL; their checks and cascade have no mapping.
+        'Version20270223120000' => ['core_plugin_event_mark', 'core_plugin_change'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
