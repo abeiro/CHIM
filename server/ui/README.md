@@ -318,8 +318,8 @@ visible or hidden, for Global or a named profile: Prompts Manager is its only
 editor, and the card links straight to it
 (`tab=prompts&prompt=wait_npc_diary`) as the Global and named-profile wording.
 Presets and transfers keep the value server-side as before. The card only
-links to the other controls owned elsewhere: per-NPC, per-playthrough consent
-(Edit NPC → General → Auto Diary Wait), the Diary Connector and the
+links to the other controls owned elsewhere: the per-NPC Auto Diary settings
+(Edit NPC → General → Auto diary), the Diary Connector and the
 named-profile Include Latest Diary Entry (Profiles), and the Player diary
 (Player). No runtime behaviour, default or line cap changes.
 
@@ -327,8 +327,8 @@ named-profile Include Latest Diary Entry (Profiles), and the Player diary
 model connector and select **Save All**. NPC diaries use their assigned
 profile's connector, and player diaries use the server's legacy fallback profile.
 Choosing **None** clears that profile's diary connector. Changing the
-connector clears the automatic NPC diary consent for NPCs assigned to the
-profile and can require fresh player diary consent.
+connector can require fresh player diary consent; automatic NPC diaries
+follow the new connector while Auto Diary stays On.
 
 **Private NPC Thoughts** (`dialogue.private_thoughts.enabled`, Off by default)
 is an ordinary Global row in Prompt & Rechat → Dialogue; on a named profile it
