@@ -175,7 +175,7 @@ Bool Function CompleteRequest(String requestId, String status, String detail) Gl
 - `asAction` is the wire name. For an action an NPC chose in dialogue, `akTarget` is the loaded actor
   nearest the player whose name the model gave as `target` (as `FindNearbyActor` finds it within 4,096
   units), or `None` when no such actor is near. `argsJson` holds the checked arguments and your `ActionOutcome` data.
-- With `"confirmation": "player_confirm"` (or its older name `prisma_action`) the player sees Allow and Cancel first. Cancel or no answer
+- With `"confirmation": "ask"` the player sees Allow and Cancel first. Cancel or no answer
   ends the request as `skipped`, and `OnChimAction` is not called.
 - Answer once with `CompleteRequest(requestId, status, detail)`: `succeeded`, `failed`, `skipped` or
   `unknown`; `detail` at most 200 bytes. No answer within 15 seconds gives `expired`.
@@ -219,8 +219,10 @@ script's global `OnChimGameLoaded()`, with no arguments, on the game thread.
 - It is called only while the plugin is enabled (`GetPluginStatus` 2). When the sync status arrives
   after the load is ready, the call comes when the status does.
 - At most once per plugin and load. A load that ends first cancels it.
-- Use it to register for mod events and set up what must exist in every load, instead of a player
-  alias's `OnPlayerLoadGame`.
+- This is where a plugin registers for mod events: registrations do not survive a load, and this
+  runs after every load and new game. It is a global function, so reach your quest or alias first and
+  register on it (sample under [Plugin routes and asks](#plugin-routes-and-asks)). Do not register in
+  `OnInit` or a player alias's `OnPlayerLoadGame` as well.
 - The log shows `plugin_load_hook_called plugin=<id> script=<script>`, or
   `plugin_load_hook_refused` with a reason such as `script_unavailable` when the script is missing.
 
@@ -239,8 +241,9 @@ Bool Function CompleteInteractAction(Form handler, String requestId, Int step, S
 Event OnChimInteractAction(String requestId, Int step, String actionId, ObjectReference target, Form itemBase, Float value)
 ```
 
-- Registrations last for one game load. Register in `OnInit` and in a player alias's
-  `OnPlayerLoadGame`, and again whenever mod event `CHIM_InteractActionsReady` arrives.
+- Registrations last for one game load. A mod with no CHIM plugin has no load hook, so it registers in
+  `OnInit` and in a player alias's `OnPlayerLoadGame`, and again whenever mod event
+  `CHIM_InteractActionsReady` arrives.
 - `actionId` is `namespace:action` in lowercase; the namespace `chim` is reserved. At most 32
   actions, 16 per handler.
 - Answer with `CompleteInteractAction` within 15 seconds. `IsInteractActionPending` tells whether the
@@ -299,9 +302,13 @@ waiting); the reason is in the log.
   `text` is cut to keep `strArg` within 4 KiB, with `"truncated": true`.
 
 ```papyrus
-Event OnInit()
-    RegisterForModEvent("CHIM_AskAnswered", "OnAskAnswered")
-EndEvent
+Scriptname ShrineAskSample extends Quest
+
+; plugin.json has "load_script": "ShrineAskSample". Runs after every load and new game.
+Function OnChimGameLoaded() Global
+    ShrineAskSample handler = Quest.GetQuest("ShrineAskSampleQuest") as ShrineAskSample
+    handler.RegisterForModEvent("CHIM_AskAnswered", "OnAskAnswered")
+EndFunction
 
 Function BlessPlayer(Actor priest)
     String args = "{\"priest\": \"" + priest.GetDisplayName() + "\"}"
@@ -320,8 +327,8 @@ EndEvent
 
 ## Mod events
 
-Register with `RegisterForModEvent`. Registrations do not survive a load; register again in
-`OnPlayerLoadGame`. The signature is `Event OnX(String eventName, String strArg, Float numArg, Form sender)`
+Register with `RegisterForModEvent` in your [load hook](#load-hook), `OnChimGameLoaded`:
+registrations do not survive a load, and the hook runs after every load and new game. The signature is `Event OnX(String eventName, String strArg, Float numArg, Form sender)`
 unless stated.
 
 | Event | When | Arguments |

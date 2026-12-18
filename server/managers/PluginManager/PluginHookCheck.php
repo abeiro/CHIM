@@ -3,9 +3,9 @@
 /**
  * Compares the hooks a plugin's manifest declares with the hooks its entry class registers.
  *
- * "pack" and "link" print the result as warnings and never fail on it. A declared hook acts even when no handler
- * is registered: core reads the manifest to decide whether to prepare a hook's value and which plugins to load
- * for it. A registered hook the manifest leaves out stops the plugin when chim loads it. The entry class is
+ * A declared hook acts even when no handler is registered: core reads the manifest to decide whether to prepare
+ * a hook's value and which plugins to load for it, so "pack" and "link" only warn about it. A registered hook the
+ * manifest leaves out stops the plugin when chim loads it, so "pack" fails on it ("link" still warns). The entry class is
  * loaded in this process, with every hook allowed, and only registers; no handler runs and no database is used.
  */
 declare(strict_types=1);
@@ -17,31 +17,44 @@ use Chim\Managers\PluginManager\Api\Hooks;
 final class PluginHookCheck
 {
     /**
-     * Returns the warnings about one plugin's hooks, or none when its manifest and its code agree.
+     * Returns every finding about one plugin's hooks (warnings and errors together), or none when they agree.
      *
      * @return list<string>
      */
     public static function warnings(PluginManifest $manifest): array
     {
+        $check = self::check($manifest);
+
+        return [...$check['errors'], ...$check['warnings']];
+    }
+
+    /**
+     * Splits the findings into errors (the plugin would be stopped at load) and warnings (it still runs).
+     *
+     * @return array{errors: list<string>, warnings: list<string>}
+     */
+    public static function check(PluginManifest $manifest): array
+    {
+        $errors = [];
         $warnings = [];
         $registered = self::registeredHooks($manifest);
         if ($registered === null) {
-            return $warnings;
+            return ['errors' => $errors, 'warnings' => $warnings];
         }
         if (is_string($registered)) {
             $warnings[] = "The entry class could not be loaded to check its hooks: {$registered}";
-            return $warnings;
+            return ['errors' => $errors, 'warnings' => $warnings];
         }
         foreach (array_diff($manifest->hooks, $registered) as $hook) {
             $warnings[] = "Hook \"{$hook}\" is declared in plugin.json, but the entry class never registers it. "
                 . 'Core still prepares its value for this plugin; remove it from "hooks" if it is not needed.';
         }
         foreach (array_diff($registered, $manifest->hooks) as $hook) {
-            $warnings[] = "The entry class registers hook \"{$hook}\", which plugin.json does not declare. "
-                . 'chim stops the plugin when it loads it; add the hook to "hooks".';
+            $errors[] = "The entry class registers hook \"{$hook}\", which plugin.json does not declare. "
+                . 'chim would stop the plugin when it loads it; add "' . $hook . '" to "hooks" in plugin.json.';
         }
 
-        return array_values($warnings);
+        return ['errors' => array_values($errors), 'warnings' => array_values($warnings)];
     }
 
     /**

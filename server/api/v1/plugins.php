@@ -9,6 +9,7 @@
  *                                         reason, message, at}.
  *                                         "database_guard" is {guarded, role, message}: whether plugin SQL runs
  *                                         as the limited chim_plugins role (PluginSchemas::status()).
+ *                                         "game_problem" is null, or why the configured game is not served.
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
  * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
  *                                         default) or chim-plugin (topic=chim, the old CHIM plugin browser source),
@@ -24,7 +25,8 @@
  * - POST  /plugins/{id}/enable         switches it on.
  * - POST  /plugins/{id}/disable        switches it off.
  * - POST  /plugins/{id}/upgrade        runs a waiting upgrade; it stays disabled.
- * - POST  /plugins/{id}/uninstall      removes a disabled one; body {"delete_data": true} also deletes its data.
+ * - POST  /plugins/{id}/uninstall      removes a disabled one; body {"delete_data": true} also deletes its data,
+ *                                         and {"delete_data": true, "delete_backups": true} also its schema backups.
  *
  * Content-only plugin drafts the assistant builds (PluginDrafts):
  * - GET    /plugins/drafts                lists the drafts.
@@ -49,6 +51,7 @@ declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\PluginManager\PluginDrafts;
@@ -82,6 +85,7 @@ try {
                 'plugins' => $manager->describeAll(),
                 'problems' => $manager->problems()->gameProblems(),
                 'database_guard' => PluginSchemas::status(),
+                'game_problem' => GameProfile::problem(),
             ]);
         }
     } elseif ($pluginId === 'scan' && $pluginAction === null) {
@@ -127,12 +131,14 @@ try {
             return;
         }
         if ($pluginAction === 'uninstall') {
-            $deleteData = readPluginsBody(false)['delete_data'] ?? false;
-            if (!is_bool($deleteData)) {
-                throw new InvalidArgumentException('"delete_data" must be true or false.');
+            $body = readPluginsBody(false);
+            $deleteData = $body['delete_data'] ?? false;
+            $deleteBackups = $body['delete_backups'] ?? false;
+            if (!is_bool($deleteData) || !is_bool($deleteBackups)) {
+                throw new InvalidArgumentException('"delete_data" and "delete_backups" must be true or false.');
             }
-            $manager->uninstall($pluginId, $deleteData);
-            sendJsonResponse(200, ['uninstalled' => $pluginId, 'data_deleted' => $deleteData]);
+            $manager->uninstall($pluginId, $deleteData, $deleteBackups);
+            sendJsonResponse(200, ['uninstalled' => $pluginId, 'data_deleted' => $deleteData, 'backups_deleted' => $deleteBackups]);
         } else {
             $manager->{$pluginAction}($pluginId);
             sendJsonResponse(200, ['plugin' => $manager->describe($pluginId)]);

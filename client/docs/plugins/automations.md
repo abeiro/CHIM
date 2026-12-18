@@ -1,0 +1,148 @@
+# Automations
+
+An **automation** is a saved NPC script and the triggers that start it. A plugin can ship them in
+files (`content.scripts` and `content.triggers`, [layout.md](layout.md#content)) or make them from PHP
+while it runs (`core()->automations()`, [server-api.md](server-api.md#automations)). They are the same
+automations the player and the CHIM 4 assistant make, and they show on the Automations page.
+
+## A script
+
+```json
+{"name": "welcome", "description": "An NPC walks up to the player and welcomes them.",
+ "params": [{"name": "who", "type": "actor", "default": {"role": "innkeeper"}}],
+ "program": [
+   {"type": "approach", "actor": {"param": "who"}, "target": "player", "on_fail": "skip"},
+   {"type": "say", "actor": {"param": "who"}, "mode": "improvise", "text": "Welcome the player in."}
+ ]}
+```
+
+| Field | Rule |
+|---|---|
+| `name` | 1 to 40 letters, digits, spaces, `_`, `'` or `-`, no dot. CHIM stores it as `<plugin id>.<name>`. |
+| `description` | Up to 300 characters. |
+| `params` | Up to 10 `{name, type, default, description?}`. `type` is `string`, `int`, `float`, `bool`, `actor`, `form` or `place`. Every parameter needs a `default`. |
+| `program` | A list of nodes, run in order. At most 200 nodes. |
+
+`{"param": "who"}` stands for an argument wherever a value goes. An `actor`, `form` or `place`
+parameter goes in as its text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and
+as `{"actor": ...}` or `{"form": ...}` anywhere else. Text is replaced whole.
+
+## Values
+
+| Value | Means |
+|---|---|
+| A number, text, `true`, `false`, a list | Itself |
+| `{"actor": "Hulda"}` | An NPC CHIM knows, by name. `"player"` is the player. |
+| `{"role": "innkeeper"}` | The nearest NPC with that role around the player when the script starts: `innkeeper`, `merchant`, `guard` or `trainer` (below) |
+| `{"ref": "player"}` | The player |
+| `{"form": "Skyrim.esm:0x0001A66E"}` | Any form by game file and form id; `"0xFF000ABC"` for one made in game |
+| `{"var": "name"}` | A variable's value |
+| `{"none": true}` or `null` | Papyrus None |
+
+**Roles.** A role works as the NPC who acts (`actor` of a step), in a power node's NPC, and anywhere a
+value goes, and as the argument or default of an `actor` parameter. When the script starts, CHIM asks
+the game who is near the player (the same interior cell, or about 60 metres outdoors) and takes the
+nearest one whose class or name gives the role; for `guard` and `merchant` the game's own flag counts
+too. Someone CHIM does not know yet is registered first. With no one of that role near, the run is
+refused, and a trigger records it as skipped. A role cannot be a step's `target`.
+
+## Nodes
+
+| Kind | Nodes |
+|---|---|
+| Game calls | `papyrus {script, function, self?, args?, into?, timeout_s?}`, `console {command, self?}` |
+| Variables and log | `set {var, value}` or `set {var, add}`, `log {text}` |
+| Waiting | `wait {seconds}` (1 to 3,600 real seconds) or `wait {minutes}` (game minutes), `wait_until {cond, timeout_s, poll_ms?}` |
+| NPC steps | `travel {actor, place}`, `stay {actor, place, minutes}`, `say {actor, text, mode}`, `approach {actor, target}`, `give {actor, target, item, count}`, `follow_player {actor}` |
+| CHIM powers | `decide`, `ask`, `remember`, `event`, `narrate`, `state` |
+| Blocks | `if {cond, then, else?}`, `repeat {times or until, body}`, `parallel {branches, join?}` |
+
+Every node takes `on_fail`: `abort` (the default: the script ends failed) or `skip`. NPC steps also
+take `retries` and `timeout_minutes`. Conditions are `{"left", "op", "right"}` with `==`, `!=`, `<`,
+`<=`, `>` or `>=`, `{"left"}` alone, or `{"all": [...]}`, `{"any": [...]}` and `{"not": {...}}`, up to 3
+deep; an operand may be `{"call": {script, function, self?, args?}}`.
+
+Each node's fields, the powers and worked examples are in the assistant's script reference,
+[script-help.md](../../../server/managers/NpcPlanManager/script-help.md) (topics `language`, `powers`,
+`examples`). Its JSON shapes are the ones above; ignore the `npc_script` tool names.
+
+## Triggers
+
+```json
+{"script": "welcome", "event": "enter", "filter": {"place_type": "Inn"}, "cooldown_minutes": 720}
+```
+
+| Field | Rule |
+|---|---|
+| `script` | One of your plugin's scripts, by its own name |
+| `event` | What starts it (below) |
+| `filter` | The event's filter |
+| `args` | Arguments for the script's parameters; a value of the event can go in (below) |
+| `once` | `true` runs it one time, then it is spent. Default `false`. |
+| `cooldown_minutes` | Game minutes between runs, 0 to 10,080. Default 0. |
+
+| `event` | `filter` | Fires when |
+|---|---|---|
+| `enter` | `{"place"}` or `{"place_type"}` | The player arrives at that place, or at any place of that type. A type is one the Locations page shows, such as `Inn`, `City`, `Farm` or `Dungeon`: the game's location keywords, or the types the user set. |
+| `time` | `{"hour", "minute"?}` | The game clock passes that time of day |
+| `combat_start`, `combat_end` | `{}` | The player's fight starts or ends |
+| `sees` | `{"npc"}` | That NPC gets a line of sight to the player |
+| `dialogue` | `{"text"}` | The player says a line containing the text |
+| `event` | `{"type", "where"?, "actor"?}` | A context event of that type is recorded, such as `location` or `plugin.<id>.<name>`; each `where` field equals its value |
+| `memory` | `{"npc"?}` | An NPC stores a new memory |
+| `diary` | `{"npc"?, "source"?}` | A diary entry is written; `npc` may be `"player"` |
+| `relationship` | `{"npc"?, "direction"?}` | The game applies a change to how the NPC sees someone; `up` or `down` |
+| `script_finished` | `{"script"?, "status"?}` | A run of that script ends; a plugin names its own scripts by their own name |
+
+An argument may take a value of the event: `"{{npc}}"` passes it with its type, and text around a
+placeholder is kept (`"Welcome back, {{npc}}"`). The values per event:
+
+| `event` | Values |
+|---|---|
+| `enter` | `place`, and `place_type` with a type filter |
+| `dialogue` | `text` |
+| `event` | `type` and the payload's fields |
+| `memory` | `npc`, `type`, `text`, `source` |
+| `diary` | `npc`, `source`, `text` |
+| `relationship` | `npc`, `target`, `direction`, `before`, `after`, `change`, `type` |
+| `script_finished` | `script`, `status`, `reason` |
+
+A trigger fires only while the game is loaded, and only for what happens after it was added. A firing
+is skipped, never queued, when 5 scripts already run, its own last run still runs, it is in its
+cooldown, or its arguments no longer fit. Each firing is listed under the trigger's **Recent runs**.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Scripts in `content.scripts` | 50 |
+| Triggers in `content.triggers` | 20 |
+| Scripts a plugin saves from PHP | 50 |
+| Active triggers per plugin in one playthrough, shipped and from PHP together | 20 (`NpcScriptTriggers::MAX_PLUGIN_ACTIVE`) |
+| Active triggers of the player and the assistant in one playthrough | 20. A plugin's triggers never use these. |
+| Active `combat_start`, `combat_end` and `sees` triggers in one playthrough, everyone's | 6: each holds one of the game's watches |
+| Scripts running at once, everyone's | 5 |
+| One script | 200 nodes, blocks 6 deep, 6 parallel branches, 5,000 instructions, 2 hours, 20 placed references, 4 model calls |
+
+A trigger over a cap is not added; a shipped one is tried again at the next load.
+
+## What the player sees
+
+The **Automations** page (Settings) lists your scripts and triggers with your plugin's id; the
+**From plugins** filter shows only plugins'. The player can:
+
+- switch a trigger on or off, and run a script now (**Run now**);
+- see **Recent runs** of each trigger, and your runs under **Running now**, named after your plugin;
+- **Change a copy with assistant**: the assistant makes the player an own copy to change; yours stays
+  as it is.
+
+The player cannot edit or delete what your plugin ships. Removing one of your triggers switches it off
+in that playthrough for good. Disabling the plugin hides your scripts and triggers; enabling it brings
+them back. Uninstalling with **Delete data** deletes them, also the ones you saved from PHP.
+
+## Hearing how runs end
+
+Register `npc.plan.finished` ([server-api.md](server-api.md#hooks)). `kind` is `script` for an
+automation, `status` is `completed`, `failed`, `cancelled` or `rewound`, and `origin` says who started
+it: `plugin:<id>` for a run your plugin started with `run()`, `trigger:<first 8 characters of the
+trigger id>` for a trigger's.

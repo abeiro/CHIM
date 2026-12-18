@@ -22,7 +22,6 @@ its game half is an ESP, Papyrus scripts or an SKSE DLL ([layout.md](layout.md#t
 |---|---|
 | `requires.game_files` | `.esp`, `.esm` and `.esl` files that must be loaded. |
 | `requires.script_extender` | SKSE plugins that must be loaded, by the names SKSE reports. |
-| `requires.skse` | The same as `requires.script_extender`. Both keys may be used; together at most 16 names. |
 | `requires.game_api_level` | The lowest `CHIM_API.GetApiLevel()`. |
 
 ## Game half
@@ -45,8 +44,7 @@ The player sees CHIM's Allow and Cancel prompt (a Prisma window) before an actio
 
 | Where | Value that asks first | Value that does not |
 |---|---|---|
-| PHP actions in `plugin.json` | `player_confirm` (older name `prisma_action`, still read) | `none` |
-| Content actions in `content.actions` | `ask` | `none` |
+| PHP actions in `plugin.json` and content actions in `content.actions` | `ask` | `none` |
 
 ## Scaffold and build
 

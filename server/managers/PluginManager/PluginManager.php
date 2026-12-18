@@ -67,12 +67,17 @@ final class PluginManager implements PluginFailures
     public const LINKED_SOURCES = [self::SOURCE_DEV, self::SOURCE_STUDIO];
     // The advisory lock every sync, install and change of plugin state holds (withSyncLock()).
     public const SYNC_LOCK_KEY = 'chim.plugin_sync';
+    // With the plugin id: held while an install or upgrade migrates a plugin (whileMigrating()).
+    private const MIGRATING_LOCK_PREFIX = 'chim.plugin_migrating.';
 
     // The README in a plugin description (the admin API) is cut at this size.
     private const MAX_README_BYTES = 65536;
 
     // How many withSyncLock() calls are running in this process; only the outermost takes and frees the lock.
     private static int $syncLockDepth = 0;
+
+    // How many install() or upgrade() steps are running in this process; llm(), tts() and game() refuse to run in one.
+    private static int $installStepDepth = 0;
 
     /**
      * Creates a manager for a plugins folder, the registry file it compiles and the plugin store.
@@ -114,6 +119,48 @@ final class PluginManager implements PluginFailures
             if ($outermost) {
                 PluginData::releaseAdvisoryLock(self::SYNC_LOCK_KEY);
             }
+        }
+    }
+
+    /**
+     * Tells whether a plugin's install() or upgrade() step is running in this process.
+     */
+    public static function inInstallStep(): bool
+    {
+        return self::$installStepDepth > 0;
+    }
+
+    /**
+     * Runs an install() or upgrade() step. It runs inside the install transaction, which is for database work only,
+     * so it gets the background statement timeout and HostContext refuses llm(), tts() and game() in it.
+     */
+    private static function installStep(callable $work): void
+    {
+        self::$installStepDepth++;
+        try {
+            PluginSchemas::withTimeout(PluginSchemas::BACKGROUND_TIMEOUT_MS, $work);
+        } finally {
+            self::$installStepDepth--;
+        }
+    }
+
+    /**
+     * Runs the migrations of a plugin that may be running (an upgrade, a new mod copy) under its migrating lock.
+     *
+     * Its hooks in other requests may time out on the tables the migrations lock; record() does not count those
+     * failures while the lock is held, so an update cannot switch the plugin off.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private static function whileMigrating(string $id, callable $work): mixed
+    {
+        PluginData::holdAdvisoryLock(self::MIGRATING_LOCK_PREFIX . $id);
+        try {
+            return $work();
+        } finally {
+            PluginData::releaseAdvisoryLock(self::MIGRATING_LOCK_PREFIX . $id);
         }
     }
 
@@ -222,10 +269,7 @@ final class PluginManager implements PluginFailures
                 $rows[$row->getId()] = $row;
             }
             // Scan also turns the plugin SQL guard on once a database admin made the role usable.
-            PluginSchemas::setUp(array_values(array_filter(
-                array_map('strval', array_keys($rows)),
-                static fn (string $id): bool => preg_match(PluginApi::ID_PATTERN, $id) === 1
-            )));
+            PluginSchemas::setUpInstalled();
 
             foreach ($this->folders() as $id => $directory) {
                 $row = $rows[$id] ?? null;
@@ -404,22 +448,24 @@ final class PluginManager implements PluginFailures
             }
 
             PluginSchemas::setUp([$id]);
-            $this->backUpBeforeMigrating($id, $row?->getVersion(), $manifest->directory, $undo !== []);
             $stage = 'migration_failed';
             try {
-                PluginData::transactional(function () use ($id, $manifest, $row, $undo, $downgrade, &$stage): void {
-                    foreach ($undo as $name => $sql) {
-                        $this->migrator->revert($id, $name, $sql);
-                    }
-                    $this->migrator->migrate($id, $manifest->directory);
-                    $stage = 'install_failed';
-                    $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
-                    PluginSchemas::withTimeout(PluginSchemas::BACKGROUND_TIMEOUT_MS, function () use ($instance, $manifest, $row, $downgrade): void {
-                        if ($instance instanceof InstallablePlugin && $row === null) {
-                            $instance->install($this->contextFor($manifest, []));
-                        } elseif ($instance instanceof InstallablePlugin && !$downgrade) {
-                            $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
+                self::whileMigrating($id, function () use ($id, $manifest, $row, $undo, $downgrade, &$stage): void {
+                    $this->backUpBeforeMigrating($id, $row?->getVersion(), $manifest->directory, $undo !== []);
+                    PluginData::transactional(function () use ($id, $manifest, $row, $undo, $downgrade, &$stage): void {
+                        foreach ($undo as $name => $sql) {
+                            $this->migrator->revert($id, $name, $sql);
                         }
+                        $this->migrator->migrate($id, $manifest->directory);
+                        $stage = 'install_failed';
+                        $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
+                        self::installStep(function () use ($instance, $manifest, $row, $downgrade): void {
+                            if ($instance instanceof InstallablePlugin && $row === null) {
+                                $instance->install($this->contextFor($manifest, []));
+                            } elseif ($instance instanceof InstallablePlugin && !$downgrade) {
+                                $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion());
+                            }
+                        });
                     });
                 });
             } catch (Throwable $exception) {
@@ -680,20 +726,19 @@ final class PluginManager implements PluginFailures
                 throw new InvalidArgumentException("Plugin '{$id}' cannot run here. {$incompatibility}");
             }
             PluginSchemas::setUp([$id]);
-            $this->backUpBeforeMigrating($id, $row->getVersion(), $manifest->directory, false);
-            // As in installCopy(): the migrations, upgrade() and the new version commit together or not at all.
-            PluginData::transactional(function () use ($id, $manifest, $row): void {
-                $this->migrator->migrate($id, $manifest->directory);
-                $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
-                if ($instance instanceof InstallablePlugin) {
-                    PluginSchemas::withTimeout(
-                        PluginSchemas::BACKGROUND_TIMEOUT_MS,
-                        fn () => $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion())
-                    );
-                }
-                $now = self::now();
-                Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
-                Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+            self::whileMigrating($id, function () use ($id, $manifest, $row): void {
+                $this->backUpBeforeMigrating($id, $row->getVersion(), $manifest->directory, false);
+                // As in installCopy(): the migrations, upgrade() and the new version commit together or not at all.
+                PluginData::transactional(function () use ($id, $manifest, $row): void {
+                    $this->migrator->migrate($id, $manifest->directory);
+                    $instance = PluginLoader::create($id, $manifest->entry, $manifest->autoload);
+                    if ($instance instanceof InstallablePlugin) {
+                        self::installStep(fn () => $instance->upgrade($this->contextFor($manifest, $row->getSettings()), $row->getVersion()));
+                    }
+                    $now = self::now();
+                    Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
+                    Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+                });
             });
             $this->rebuildRegistry();
         });
@@ -723,7 +768,8 @@ final class PluginManager implements PluginFailures
                     $problems[] = "'{$name}' is not a setting of '{$id}'.";
                 } elseif (!ManifestReader::matchesType($value, $setting)) {
                     $problems[] = "'{$name}' must be of type {$setting['type']}"
-                        . (isset($setting['options']) ? ' (one of ' . implode(', ', array_map('strval', $setting['options'])) . ')' : '') . '.';
+                        . (isset($setting['options']) ? ' (one of ' . implode(', ', array_map('strval', $setting['options'])) . ')' : '')
+                        . (isset($setting['min']) ? " from {$setting['min']}" : '') . (isset($setting['max']) ? " up to {$setting['max']}" : '') . '.';
                 }
             }
             if ($problems !== []) {
@@ -815,11 +861,17 @@ final class PluginManager implements PluginFailures
      * are put back where nobody changed them since. The folder itself is never
      * deleted: remove it, or the next scan finds it again.
      *
-     * @throws InvalidArgumentException When the plugin is unknown or enabled.
+     * The schema backups made before its migrations (<backups>/plugins/<id>) stay, even with $deleteData, unless
+     * $deleteBackups is set too.
+     *
+     * @throws InvalidArgumentException When the plugin is unknown or enabled, or $deleteBackups comes without $deleteData.
      */
-    public function uninstall(string $id, bool $deleteData): void
+    public function uninstall(string $id, bool $deleteData, bool $deleteBackups = false): void
     {
-        self::withSyncLock(function () use ($id, $deleteData): void {
+        if ($deleteBackups && !$deleteData) {
+            throw new InvalidArgumentException('Backups are deleted only together with the data.');
+        }
+        self::withSyncLock(function () use ($id, $deleteData, $deleteBackups): void {
             $row = $this->row($id);
             if ($row->getState() === PluginState::Enabled->value) {
                 throw new InvalidArgumentException("Plugin '{$id}' is enabled; disable it first.");
@@ -849,6 +901,9 @@ final class PluginManager implements PluginFailures
                 });
                 // Also tells the game to drop condition watches, so it runs after that commit.
                 PluginScripts::forget($id);
+                if ($deleteBackups && $this->backupDirectory !== null) {
+                    PluginSchemas::deleteBackups($this->backupDirectory, $id);
+                }
             }
             Plugin::remove($id);
             $this->rebuildRegistry();
@@ -888,8 +943,9 @@ final class PluginManager implements PluginFailures
         $events = PluginEvent::countByPlugin();
         $shown = array_filter(Plugin::findAll(), static fn (Plugin $row): bool => $row->getVersion() !== '0.0.0'
             || $row->getStateReason() !== 'absent');
+        $failedBackups = $this->backupDirectory === null ? [] : PluginSchemas::failedBackups($this->backupDirectory);
 
-        return array_values(array_map(fn (Plugin $row): array => $this->describeRow($row, $events), $shown));
+        return array_values(array_map(fn (Plugin $row): array => $this->describeRow($row, $events, $failedBackups), $shown));
     }
 
     /**
@@ -900,7 +956,8 @@ final class PluginManager implements PluginFailures
      */
     public function describe(string $id): array
     {
-        return $this->describeRow($this->row($id), PluginEvent::countByPlugin());
+        return $this->describeRow($this->row($id), PluginEvent::countByPlugin(),
+            $this->backupDirectory === null ? [] : PluginSchemas::failedBackups($this->backupDirectory));
     }
 
     /**
@@ -924,17 +981,29 @@ final class PluginManager implements PluginFailures
             return false;
         }
 
+        if (PluginData::advisoryLockHeldElsewhere(self::MIGRATING_LOCK_PREFIX . $id)) {
+            // Its migrations lock its tables for a moment; an update does not count toward switching it off.
+            Logger::log(Logger::INFO, 'Plugins', "Plugin '{$id}' is being updated, so this failure is not counted.");
+            return false;
+        }
+
         $now = self::now();
         $row = Plugin::recordFailure($id, mb_substr($error, 0, 2000), $now, self::FAILURE_WINDOW_SECONDS);
         if ($row->getState() !== PluginState::Enabled->value || $row->getFailureCount() < self::MAX_FAILURES) {
             return false;
         }
 
-        // Only the switch-off waits for the lock; the state is read again in case a sync changed it meanwhile.
-        return self::withSyncLock(function () use ($id, $error, $row, $now): bool {
-            $state = $this->row($id)->getState();
-            if ($state !== PluginState::Enabled->value) {
-                return $state === PluginState::AutoDisabled->value;
+        // Only the switch-off waits for the lock. The row is read again: a sync may have changed the state, and an
+        // install or a Resume may have reset the count meanwhile.
+        return self::withSyncLock(function () use ($id, $error, $now): bool {
+            $row = $this->row($id);
+            if ($row->getState() !== PluginState::Enabled->value) {
+                return $row->getState() === PluginState::AutoDisabled->value;
+            }
+            $since = $row->getFailuresSince();
+            if ($row->getFailureCount() < self::MAX_FAILURES || $since === null
+                || $now->getTimestamp() - $since->getTimestamp() > self::FAILURE_WINDOW_SECONDS) {
+                return false;
             }
             Plugin::changeState(
                 $id,
@@ -1025,9 +1094,10 @@ final class PluginManager implements PluginFailures
      * data" drops, the one page and the README.
      *
      * @param array<string, array{waiting: int, failed: int}> $events
+     * @param array<string, array<string, string>> $failedBackups PluginSchemas::failedBackups()
      * @return array<string, mixed>
      */
-    private function describeRow(Plugin $row, array $events): array
+    private function describeRow(Plugin $row, array $events, array $failedBackups): array
     {
         $id = $row->getId();
         $manifest = $this->manifest($id);
@@ -1080,6 +1150,8 @@ final class PluginManager implements PluginFailures
             'page' => $manifest?->page === null ? null : $manifest->page + ['path' => "plugin/{$id}/web/{$manifest->page['url']}"],
             'tables' => PluginData::schemaTables(PluginSchemas::schemaOf($id)),
             'schema' => PluginSchemas::schemaOf($id),
+            // {version, at, message} when the schema backup before its last migrations failed; the update went on.
+            'backup_failed' => $failedBackups[$id] ?? null,
             // A cut README can end inside a character; mb_scrub keeps the answer valid JSON.
             'readme' => is_string($readme) && $readme !== '' ? mb_scrub($readme, 'UTF-8') : null,
         ];
@@ -1108,7 +1180,7 @@ final class PluginManager implements PluginFailures
                     $this->migrator->migrate($id, $manifest->directory);
                     $instance = PluginLoader::create($manifest->id, $manifest->entry, $manifest->autoload);
                     if ($instance instanceof InstallablePlugin) {
-                        PluginSchemas::withTimeout(PluginSchemas::BACKGROUND_TIMEOUT_MS, fn () => $instance->install($this->contextFor($manifest, [])));
+                        self::installStep(fn () => $instance->install($this->contextFor($manifest, [])));
                     }
                 });
             } catch (Throwable $exception) {

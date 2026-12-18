@@ -221,8 +221,9 @@
             button.disabled = !field || !!field.reason;
             button.setAttribute('aria-disabled', button.disabled || (pending && !saving) ? 'true' : 'false');
             button.setAttribute('aria-checked', on ? 'true' : 'false');
-            button.querySelector('span').textContent = !field ? '—' : (on ? 'On' : 'Off') +
-                (saving ? '…' : field.reason ? ' · ' + field.reason : '');
+            // An inherited value is the NPC's profile or default until a switch press sets its own.
+            button.querySelector('span').textContent = !field ? '—' : (field.inherited && !saving && !field.reason ? 'Inherited: ' : '') +
+                (on ? 'On' : 'Off') + (saving ? '…' : field.reason ? ' · ' + field.reason : '');
         });
     }
 
@@ -266,8 +267,9 @@
         if (!data || !buttons.every(function (button) {
             var key = button.dataset.key;
             var field = data[key];
-            return field && typeof field.on === 'boolean' && typeof field.reason === 'string' &&
-                (key === 'dynamic_profile' ? [null, 0, 1].indexOf(field.expected) !== -1 : /^[a-f0-9]{64}$/.test(field.expected));
+            return field && typeof field.on === 'boolean' && typeof field.inherited === 'boolean' && typeof field.reason === 'string' &&
+                (key === 'dynamic_profile' ? [null, 0, 1].indexOf(field.expected) !== -1
+                    : key === 'individual_memory_enabled' ? typeof field.expected === 'boolean' : /^[a-f0-9]{64}$/.test(field.expected));
         }) || (pending && data[pending].on === saved[pending].on)) {
             failSwitches();
             return;

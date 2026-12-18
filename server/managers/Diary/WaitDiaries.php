@@ -3,24 +3,23 @@
 /**
  * Writes an automatic diary entry for each consenting NPC after the player finished an uninterrupted wait or sleep.
  *
- * Off by default: an author writes only while the player's standing consent
- * for that playthrough, that NPC, that DiaryConsentScope and exactly its
- * current Diary Connector destination (provider preference included) holds.
- * Revoking it, or any change of connector, destination or author, stops every
- * call until the player consents again. The skip must be a stored time.skip of
+ * Off by default: an author writes only while its Auto Diary setting
+ * (ConfigManager::DIARY_AUTO_ENABLED, resolved for the author: NPC, profile,
+ * NPC Defaults, Global) is On together with the setting of the DiaryConsentScope:
+ * DIARY_AUTO_WAIT for party_wait, DIARY_AUTO_NEARBY for nearby_wait and
+ * nearby_sleep. Turning one Off, or any change of the author's name, profile
+ * or Diary Connector destination, stops a call in flight. The skip must be a stored time.skip of
  * the active playthrough with positive hours and "interrupted": false, carrying
  * the game's own UUID (request_id) and the load's session
  * (context_metadata.session_id), the one still current. A wait's authors are
  * the party members the game named by runtime ID and the server already
  * resolved, using party_wait, then NPCs named only in diary_nearby, resolved
  * again and using nearby_wait. A sleep writes no party author; an NPC writes
- * only when diary_nearby names them and nearby_sleep holds. A party grant never
- * stands in for either nearby grant. The same character is one author, party
- * first on a wait, and at most four are called. The grant must predate the job.
+ * only when diary_nearby names them and nearby_sleep holds. The same character
+ * is one author, party first on a wait, and at most four are called.
  * The lines and the one private call per author are those of RequestedDiaries.
- * Without a grant, the Auto Diary setting (ConfigManager::DIARY_AUTO_ENABLED,
- * resolved for the author: NPC, profile, NPC Defaults, Global) stands in for
- * every scope while it is On, for the destination the author has at that moment.
+ * The per-playthrough grants in core_wait_diary_consent are no longer read;
+ * migration Version20270226090000 turned them into these settings.
  * See WAIT.md in this directory.
  */
 declare(strict_types=1);
@@ -51,8 +50,9 @@ final class WaitDiaries
     // At most this many eligible authors are called after one skip. Party members come first, lowest character ID first.
     public const MAX_AUTHORS = 4;
 
+    // The first item of every consent digest (consentDigest()); unchanged, so a digest names the same destination as before.
     private const CONSENT_VERSION = 'wait-diary.standing.v1';
-    // Names the consent_id of an entry the Auto Diary setting allowed (settingConsent()).
+    // Names the consent_id of an entry the Auto Diary settings allowed (settingConsent()).
     private const SETTING_CONSENT_VERSION = 'wait-diary.setting.v1';
     private const PLAYER_RID = '00000014';
     // The player's name in the prompt when config.inc.php names none.
@@ -69,125 +69,6 @@ final class WaitDiaries
     public function __construct(?Closure $wrapperFor = null)
     {
         $this->writer = new RequestedDiaries($wrapperFor);
-    }
-
-    /**
-     * Shows the author's connector label and host, the fingerprint a standing consent would name, and whether one holds now.
-     *
-     * The current session is required. Omit scope and this is the legacy party-wait grant: the same fingerprint as before,
-     * and a reply with the same fields. An explicit scope must be exactly party_wait, nearby_wait or nearby_sleep.
-     * nearby_wait and nearby_sleep name only that grant. Their fingerprint is the party digest with that scope value
-     * appended, and the reply repeats scope. Naming party_wait keeps the legacy fingerprint and still repeats scope.
-     * A fingerprint from another scope does not match this one.
-     *
-     * @param array<string, mixed> $values playthrough_id, session_id, character_id, and optionally scope.
-     * @return array<string, mixed>
-     * @throws DomainException no_loaded_game, unknown_character or no_diary_connector.
-     */
-    public function consentPreview(array $values): array
-    {
-        $input = self::input($values, ['playthrough_id', 'session_id', 'character_id'], ['scope']);
-        $scope = self::consentScope($input);
-        $read = Playthrough::captureWorkerControl(static function (array $control) use ($input, $scope): array {
-            if ($control['playthrough_id'] !== $input['playthrough_id']) {
-                throw new DomainException('no_loaded_game');
-            }
-            $subject = RequestedDiary::readSubject($input['playthrough_id'], $input['session_id'], $input['character_id']);
-
-            return ['subject' => $subject, 'consent' => RequestedDiary::readWaitConsent($input['playthrough_id'], $input['character_id'], scope: $scope),
-                'setting' => self::settingConsent($input['playthrough_id'], $subject, $scope) !== null];
-        })['input'];
-        $digest = self::consentDigest($input['playthrough_id'], $read['subject'], $scope);
-        $answer = [
-            'type' => 'diary.wait_consent',
-            'character_id' => $input['character_id'],
-            'name' => $read['subject']['name'],
-            'connector_id' => $read['subject']['connector_id'],
-            'connector_label' => $read['subject']['destination']['label'],
-            'connector_host' => RequestedDiaries::host($read['subject']['destination']['url']),
-            'consent_fingerprint' => $digest,
-            'granted' => $read['consent'] !== null && hash_equals($read['consent']['destination_digest'], $digest),
-            // The Auto Diary setting is On for this NPC, so it writes even without a grant for this playthrough.
-            'auto_diary' => $read['setting'],
-        ];
-        if (array_key_exists('scope', $input)) {
-            $answer['scope'] = $scope->value;
-        }
-
-        return $answer;
-    }
-
-    /**
-     * Records the player's standing consent for the previewed author, destination and scope, replacing any earlier grant of that scope.
-     *
-     * The current session is required, and consent must be true. Omit scope to replace only the legacy party-wait grant,
-     * checked with its existing fingerprint. An explicit scope must be exactly party_wait, nearby_wait or nearby_sleep
-     * and replaces only that grant. nearby_wait and nearby_sleep require the fingerprint that appends that scope value.
-     * A fingerprint for another scope is stale_source. The reply repeats scope when the request sent one.
-     *
-     * @param array<string, mixed> $values playthrough_id, session_id, character_id, consent_fingerprint, consent (true), and optionally scope.
-     * @return array{type: string, character_id: int, granted: bool, scope?: string}
-     * @throws DomainException consent_required, no_loaded_game, unknown_character, no_diary_connector, stale_source or stale_load.
-     */
-    public function grantConsent(array $values): array
-    {
-        $input = self::input($values, ['playthrough_id', 'session_id', 'character_id', 'consent_fingerprint', 'consent'], ['scope']);
-        if ($input['consent'] !== true) {
-            throw new DomainException('consent_required');
-        }
-        $scope = self::consentScope($input);
-        $subject = static function () use ($input, $scope): array {
-            $subject = RequestedDiary::readSubject($input['playthrough_id'], $input['session_id'], $input['character_id']);
-            if (!hash_equals(self::consentDigest($input['playthrough_id'], $subject, $scope), $input['consent_fingerprint'])) {
-                throw new DomainException('stale_source');
-            }
-
-            return $subject;
-        };
-        $capture = Playthrough::captureWorkerControl(static function (array $control) use ($input, $subject): array {
-            if ($control['playthrough_id'] !== $input['playthrough_id']) {
-                throw new DomainException('no_loaded_game');
-            }
-
-            return $subject();
-        });
-        $granted = Playthrough::withCurrentWorkerCapture($capture, static function () use ($input, $subject, $scope): void {
-            $current = $subject();
-            RequestedDiary::grantWaitConsent($input['playthrough_id'], $input['character_id'], $current['connector_id'], $input['consent_fingerprint'],
-                $current['destination']['label'], RequestedDiaries::host($current['destination']['url']), self::uuid(), $scope);
-        });
-        if ($granted['outcome'] !== Playthrough::ACCEPTED) {
-            throw new DomainException('stale_load');
-        }
-        $answer = ['type' => 'diary.wait_consent', 'character_id' => $input['character_id'], 'granted' => true];
-        if (array_key_exists('scope', $input)) {
-            $answer['scope'] = $scope->value;
-        }
-
-        return $answer;
-    }
-
-    /**
-     * Withdraws one scope of standing consent for one author in one playthrough, whatever is loaded; asking twice is harmless.
-     *
-     * No session is required. The request names the playthrough, the author and, when sent, the scope.
-     * Omit scope to withdraw only the legacy party-wait grant. An explicit scope must be exactly
-     * party_wait, nearby_wait or nearby_sleep and withdraws only that grant. The reply repeats scope when the request sent one.
-     *
-     * @param array<string, mixed> $values playthrough_id, character_id, and optionally scope.
-     * @return array{type: string, character_id: int, revoked: bool, scope?: string}
-     */
-    public function revokeConsent(array $values): array
-    {
-        $input = self::input($values, ['playthrough_id', 'character_id'], ['scope']);
-        $scope = self::consentScope($input);
-        $answer = ['type' => 'diary.wait_consent', 'character_id' => $input['character_id'],
-            'revoked' => RequestedDiary::revokeWaitConsent($input['playthrough_id'], $input['character_id'], scope: $scope)];
-        if (array_key_exists('scope', $input)) {
-            $answer['scope'] = $scope->value;
-        }
-
-        return $answer;
     }
 
     /**
@@ -208,7 +89,7 @@ final class WaitDiaries
     }
 
     /**
-     * Revokes grants whose destination changed, writes the remaining authors, and reports the skip.
+     * Writes the authors that may write and reports the skip.
      *
      * @param array<string, mixed> $capture As Playthrough::captureWorkerControl() returns it for readSkip().
      * @return array{type: string, event_id: int, wait_id: ?string, refusal: ?string, authors: array<int, string>, excluded_party: int}
@@ -217,32 +98,8 @@ final class WaitDiaries
     {
         $read = $capture['input'];
         $outcomes = [];
-        $changed = [];
         foreach ($read['authors'] as $characterId => $plan) {
-            if (is_string($plan)) {
-                $outcomes[$characterId] = $plan;
-            } elseif ($plan['changed']) {
-                $outcomes[$characterId] = 'consent_changed';
-                $changed[$characterId] = $plan;
-            }
-        }
-        // A consent whose destination or author changed is spent: only a fresh grant allows calls again.
-        if ($changed !== []) {
-            Playthrough::withCurrentWorkerCapture($capture, static function () use ($read, $changed): void {
-                foreach ($changed as $characterId => $plan) {
-                    RequestedDiary::revokeWaitConsent(
-                        $read['wait']['playthrough_id'],
-                        $characterId,
-                        $plan['consent']['consent_id'],
-                        $plan['scope']
-                    );
-                }
-            });
-        }
-        foreach ($read['authors'] as $characterId => $plan) {
-            if (!isset($outcomes[$characterId])) {
-                $outcomes[$characterId] = $this->writeAfterWait($read['wait'], $plan);
-            }
+            $outcomes[$characterId] = is_string($plan) ? $plan : $this->writeAfterWait($read['wait'], $plan);
         }
 
         return [
@@ -495,9 +352,8 @@ final class WaitDiaries
     }
 
     /**
-     * Reads one author's subject, one scope of consent, lines up to the end of the skip and connector, or returns why it does not write.
-     *
-     * The digest uses the same scope and destination as the grant issued by the consent API.
+     * Reads one author's subject, the consent its settings give for one scope, lines up to the end of the skip and connector,
+     * or returns why it does not write.
      *
      * @param array<string, mixed> $wait
      * @return string|array<string, mixed>
@@ -509,12 +365,7 @@ final class WaitDiaries
         } catch (DomainException $refusal) {
             return $refusal->getMessage();
         }
-        $consent = RequestedDiary::readWaitConsent($wait['playthrough_id'], $characterId, waitEventId: $wait['event_id'], scope: $scope);
-        $digest = self::consentDigest($wait['playthrough_id'], $subject, $scope);
-        if ($consent !== null && !hash_equals($consent['destination_digest'], $digest)) {
-            return ['changed' => true, 'consent' => $consent, 'scope' => $scope];
-        }
-        $consent ??= self::settingConsent($wait['playthrough_id'], $subject, $scope);
+        $consent = self::settingConsent($wait['playthrough_id'], $subject, $scope);
         if ($consent === null) {
             return 'no_consent';
         }
@@ -529,7 +380,7 @@ final class WaitDiaries
             return 'stale_source';
         }
 
-        return ['changed' => false, 'subject' => $subject, 'consent' => $consent, 'digest' => $digest, 'sources' => $sources,
+        return ['subject' => $subject, 'consent' => $consent, 'digest' => $consent['destination_digest'], 'sources' => $sources,
             'source_digest' => RequestedDiary::sourceDigest($characterId, $sources), 'connector' => $connector,
             'cooldown_seconds' => (int) $config->getForCharacter(ConfigManager::DIARY_COOLDOWN_SECONDS, $characterId),
             'instructions' => self::instructions((string) $config->getForCharacter(ConfigManager::DIARY_PROMPT, $characterId), $subject['name']),
@@ -568,7 +419,7 @@ final class WaitDiaries
                 return ['claimed' => false, 'id' => null, 'reason' => 'stale_load'];
             }
             if ($subject !== $plan['subject'] || !self::recipientStillNamed($wait, $plan)
-                || self::currentConsent($wait, $subject, $plan['scope'], true) !== $plan['consent']) {
+                || self::settingConsent($wait['playthrough_id'], $subject, $plan['scope']) !== $plan['consent']) {
                 return ['claimed' => false, 'id' => null, 'reason' => 'consent_changed'];
             }
             $claim = [
@@ -611,7 +462,7 @@ final class WaitDiaries
             $text = $this->writer->writeEntry($plan['subject'], $plan['connector'], $plan['sources'], self::PURPOSE, $cancelWhen, $plan['instructions']);
             $published = Playthrough::withActivePlaythrough(
                 $wait['playthrough_id'],
-                static fn (): bool => self::consentStillHolds($wait, $plan, true) && RequestedDiary::publishWaitDiary($id, $text)
+                static fn (): bool => self::consentStillHolds($wait, $plan) && RequestedDiary::publishWaitDiary($id, $text)
             );
             $written = $published['outcome'] === Playthrough::ACCEPTED && $published['result'];
             if ($written) {
@@ -631,9 +482,8 @@ final class WaitDiaries
 
     /**
      * Rechecks the active load, the author still named for this plan, and that scope's consent before the call and before publication.
-     * The grant must still predate the job. Only the final publication acquires the consent row lock.
      */
-    private static function consentStillHolds(array $wait, array $plan, bool $lock = false): bool
+    private static function consentStillHolds(array $wait, array $plan): bool
     {
         $characterId = $plan['subject']['character_id'];
         try {
@@ -644,27 +494,15 @@ final class WaitDiaries
 
         return $subject === $plan['subject']
             && self::recipientStillNamed($wait, $plan)
-            && self::currentConsent($wait, $subject, $plan['scope'], $lock) === $plan['consent'];
+            && self::settingConsent($wait['playthrough_id'], $subject, $plan['scope']) === $plan['consent'];
     }
 
     /**
-     * Returns the author's grant of this scope for this wait, or else the consent its Auto Diary setting gives now.
+     * Returns the consent the Auto Diary settings give this author for one scope now, or null unless both resolve to true:
+     * Auto Diary itself and Auto Diary Wait (party_wait) or Nearby waits & sleeps (nearby_wait, nearby_sleep).
      *
-     * @param array<string, mixed> $wait
-     * @param array{character_id: int, name: string, connector_id: int, destination: array<string, mixed>} $subject
-     * @return array{consent_id: string, connector_id: int, destination_digest: string}|null
-     */
-    private static function currentConsent(array $wait, array $subject, DiaryConsentScope $scope, bool $lock = false): ?array
-    {
-        return RequestedDiary::readWaitConsent($wait['playthrough_id'], $subject['character_id'], $lock, $wait['event_id'], $scope)
-            ?? self::settingConsent($wait['playthrough_id'], $subject, $scope);
-    }
-
-    /**
-     * Returns the consent the Auto Diary setting gives this author now, or null while it resolves to anything but true.
-     *
-     * The setting is read fresh (valuesForCharacterNow(), which holds the NPC row when called inside a transaction).
-     * It names the author's current destination, so it never goes stale like a grant: a later change of name,
+     * The settings are read fresh (valuesForCharacterNow(), which holds the NPC row when called inside a transaction).
+     * It names the author's current destination, so it never goes stale: a later change of name,
      * profile or connector changes its consent_id, and a call or publication planned under the old one stops.
      * The consent_id is derived from the digest, so the stored entry says which destination allowed it.
      *
@@ -673,8 +511,9 @@ final class WaitDiaries
      */
     private static function settingConsent(string $playthroughId, array $subject, DiaryConsentScope $scope): ?array
     {
-        $key = ConfigManager::DIARY_AUTO_ENABLED;
-        if (((new ConfigManager())->valuesForCharacterNow($subject['character_id'], $key)[$key] ?? null) !== true) {
+        $when = $scope === DiaryConsentScope::PartyWait ? ConfigManager::DIARY_AUTO_WAIT : ConfigManager::DIARY_AUTO_NEARBY;
+        $values = (new ConfigManager())->valuesForCharacterNow($subject['character_id'], ConfigManager::DIARY_AUTO_ENABLED, $when);
+        if (($values[ConfigManager::DIARY_AUTO_ENABLED] ?? null) !== true || ($values[$when] ?? null) !== true) {
             return null;
         }
         $digest = self::consentDigest($playthroughId, $subject, $scope);
@@ -720,11 +559,10 @@ final class WaitDiaries
     }
 
     /**
-     * Returns the digest a standing consent names: the playthrough, the author's ID and name, and the exact destination RequestedDiaries compares.
+     * Returns the digest a consent names: the playthrough, the author's ID and name, and the exact destination RequestedDiaries compares.
      *
-     * Omit the scope, or pass PartyWait, and the digest is exactly that legacy input. Pass NearbyWait or NearbySleep
-     * and the same input is hashed with that scope's value appended, so a fingerprint for one scope is refused for another.
-     * Same-class consent checks pass the scope they read or grant.
+     * Pass PartyWait and the digest is exactly the legacy input. Pass NearbyWait or NearbySleep and the same input
+     * is hashed with that scope's value appended, so each scope has its own digest and consent_id.
      *
      * @param array{character_id: int, name: string, destination: array<string, mixed>} $subject
      */
@@ -739,50 +577,23 @@ final class WaitDiaries
     }
 
     /**
-     * Returns the scope a consent request names. Omitting scope keeps the legacy party grant.
-     *
-     * @param array<string, mixed> $input
-     */
-    private static function consentScope(array $input): DiaryConsentScope
-    {
-        if (!array_key_exists('scope', $input)) {
-            return DiaryConsentScope::PartyWait;
-        }
-        if (!is_string($input['scope'])) {
-            throw new InvalidArgumentException('invalid_input');
-        }
-
-        try {
-            return DiaryConsentScope::fromExact($input['scope']);
-        } catch (InvalidArgumentException $invalid) {
-            throw new InvalidArgumentException('invalid_input', previous: $invalid);
-        }
-    }
-
-    /**
-     * Checks that the values hold exactly the required keys (and allowed optional ones) with valid values.
-     *
-     * scope, when a caller allows it, must be exactly party_wait, nearby_wait or nearby_sleep.
+     * Checks that the values hold exactly the required keys with valid values.
      *
      * @param array<string, mixed> $values
      * @param list<string> $required
-     * @param list<string> $optional
      * @return array<string, mixed>
      * @throws InvalidArgumentException
      */
-    private static function input(array $values, array $required, array $optional = []): array
+    private static function input(array $values, array $required): array
     {
         $keys = array_keys($values);
-        if (array_diff($required, $keys) !== [] || array_diff($keys, $required, $optional) !== []) {
+        if (array_diff($required, $keys) !== [] || array_diff($keys, $required) !== []) {
             throw new InvalidArgumentException('invalid_input');
         }
         foreach ($values as $key => $value) {
             $valid = match ($key) {
                 'playthrough_id', 'session_id' => self::isUuid($value),
                 'character_id' => is_int($value) && $value >= 1 && $value <= 2147483647,
-                'consent_fingerprint' => is_string($value) && preg_match('/\A[0-9a-f]{64}\z/', $value) === 1,
-                'consent' => is_bool($value),
-                'scope' => is_string($value) && DiaryConsentScope::tryFrom($value) !== null,
             };
             if (!$valid) {
                 throw new InvalidArgumentException('invalid_input');
@@ -804,16 +615,5 @@ final class WaitDiaries
         }
 
         return true;
-    }
-
-    /**
-     * Returns a new random (version 4) UUID for a consent grant.
-     */
-    private static function uuid(): string
-    {
-        $hex = bin2hex(random_bytes(16));
-
-        return sprintf('%s-%s-4%s-%x%s-%s', substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 13, 3),
-            8 | (hexdec($hex[16]) & 3), substr($hex, 17, 3), substr($hex, 20, 12));
     }
 }

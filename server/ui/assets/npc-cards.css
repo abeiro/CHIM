@@ -164,14 +164,7 @@
 .npc-divider { height:1px; background: linear-gradient(90deg, transparent, rgba(242, 124, 17, 0.3) 50%, transparent); margin:0; }
 .npc-fields { display:flex; flex-direction:column; gap:8px; }
 .npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; overflow-wrap:anywhere; }
-.npc-catalog-tags span { padding:2px 9px; border:1px solid #725339; border-radius:999px; color:#ffb570; font-size:.9em; }
-.npc-knowledge-dialog { width:min(850px,calc(100vw - 2rem)); max-height:85vh; overflow-wrap:anywhere; }
-.npc-knowledge-dialog form, .npc-knowledge-dialog nav { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin:1rem 0; }
-.npc-knowledge-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; }
-.npc-knowledge-dialog .npc-knowledge-head { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
-.npc-knowledge-dialog .npc-knowledge-head h2 { margin:0; }
-.npc-knowledge-dialog input, .npc-knowledge-dialog select { max-width:100%; }
-.npc-knowledge-dialog label { min-width:0; max-width:100%; }
+.npc-catalog-tags span:not(.npc-label-icon) { padding:2px 9px; border:1px solid #725339; border-radius:999px; color:#ffb570; font-size:.9em; }
 .npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); overflow-wrap:anywhere; }
 .npc-bio-generate-dialog h2 { margin:0 0 .25rem; }
 .npc-bio-generate-dialog p { margin:.35rem 0; }
@@ -325,7 +318,6 @@
 .npc-saved-values h3 { margin:0 0 4px; color:#f2bd7f; font-size:15px; font-weight:600; }
 .npc-field-cell { min-width:0; }
 .npc-field-cell > label { margin-top:.9rem; }
-.npc-field-cell > [data-npc-knowledge-preview] { margin:6px 0 0; padding:4px 10px; font-size:13px; }
 /* General Gender | Race and Ref ID: the registered actor's values, read-only, in the editor's label and control look. */
 .npc-actor-cell > .npc-actor-fact { margin:0; }
 .npc-actor-fact > dt { margin:.9rem 0 .3rem; color:#e6e6e6; font-weight:600; font-size:.85rem; }
@@ -745,70 +737,6 @@
 [data-npc-editor-panel] .npc-guidance-count { margin:.25rem 0 0; color:#b9b9b9; }
 [data-npc-editor-panel] .npc-guidance-count[data-kind="problem"] { color:#ffd8cf; }
 @media (max-width: 720px) { .npc-guidance-actions { flex:1 1 100%; } }
-/* General Auto Diary and Auto Diary Wait: the donor's two rows after Middle Term Memory. Each row is the title and a
-   dot + word toggle (themed buttons need !important), with its state, outcome and hint below; Allow opens an inline
-   confirmation naming the author, Diary Connector, host and playthrough. */
-.npc-diary-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:.9rem 0 .35rem; min-width:0; }
-.npc-diary-title { color:#e6e6e6; font-weight:600; font-size:.85rem; }
-[data-npc-editor-panel] .npc-diary-toggle { display:inline-flex; align-items:center; gap:8px; min-height:32px; margin:0 !important; padding:5px 10px !important; border:1px solid #4a4a4a !important; border-radius:6px !important; background:#303030 !important; color:#eee !important; font-size:.85rem !important; font-weight:700 !important; white-space:nowrap; box-sizing:border-box; }
-[data-npc-editor-panel] button.npc-diary-toggle { cursor:pointer; }
-[data-npc-editor-panel] .npc-diary-toggle.is-on { border-color:#4c9568 !important; background:#294936 !important; }
-[data-npc-editor-panel] button.npc-diary-toggle:hover:not([aria-disabled="true"]) { border-color:rgba(242,124,17,.75) !important; }
-[data-npc-editor-panel] button.npc-diary-toggle:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
-[data-npc-editor-panel] button.npc-diary-toggle[aria-disabled="true"]:not(.npc-unavailable) { opacity:.6; cursor:not-allowed; }
-[data-npc-editor-panel] button.npc-diary-toggle[aria-busy="true"] { cursor:progress; }
-.npc-diary-dot { width:9px; height:9px; flex:0 0 auto; border-radius:50%; background:#777; }
-.npc-diary-toggle.is-on .npc-diary-dot { background:#63c685; box-shadow:0 0 0 3px rgba(99,198,133,.12); }
-.npc-diary-word { display:inline-block; min-width:2.2em; text-align:left; }
-[data-npc-editor-panel] .npc-diary-retry { margin:0 !important; min-height:32px; }
-[data-npc-editor-panel] .npc-diary-retry[hidden], .npc-diary-confirm[hidden] { display:none !important; }
-[data-npc-editor-panel] .npc-diary-cell .npc-field-note { margin:2px 0 .35rem; }
-.npc-diary-cell[aria-busy="true"] .npc-diary-state { font-style:italic; }
-/* Nearby waits: its own consent, set under Auto Diary Wait as a scope option. */
-[data-npc-editor-panel] .npc-diary-cell.npc-diary-sub { margin-left:1.1rem; padding-left:12px; border-left:2px solid #4a4a4a; min-width:0; box-sizing:border-box; }
-.npc-diary-sub .npc-diary-row { margin-top:.35rem; }
-.npc-diary-sub .npc-diary-title { font-size:.95rem; }
-/* Scoped diary rows (nearby consent on): Auto Diary, then Auto Diary Wait with Nearby waits under it, in the Auto diary
-   card under "This playthrough"; their shared note sits behind that heading's ⓘ. */
-[data-npc-editor-panel] .npc-diary-compact > .npc-diary-note { margin:0 0 .2rem; }
-[data-npc-editor-panel] .npc-diary-compact > .npc-diary-state:empty { display:none; }
-[data-npc-editor-panel] .npc-diary-compact.npc-diary-sub { margin-top:.2rem; }
-[data-npc-editor-panel] .npc-diary-scope-note { margin:.35rem 0 .2rem; }
-[data-npc-editor-panel] .npc-diary-state[data-kind="warn"] { color:#fde68a; }
-[data-npc-editor-panel] .npc-diary-state[data-kind="problem"] { color:#ffd8cf; padding-left:8px; border-left:3px solid #c9853b; }
-.npc-diary-status { margin:2px 0 .35rem; color:#c9c9c9; font-size:.8rem; overflow-wrap:anywhere; }
-.npc-diary-status:empty { display:none; }
-.npc-diary-status[data-kind="busy"] { font-style:italic; }
-.npc-diary-status[data-kind="done"] { color:#8fd3a6; }
-.npc-diary-status[data-kind="error"] { color:#ef8f96; }
-.npc-diary-status[data-kind="warn"] { color:#fde68a; }
-.npc-diary-confirm { margin:.4rem 0 .5rem; padding:10px 12px; border:1px solid #f27c11; border-radius:8px; background:#2a1d12; min-width:0; }
-.npc-diary-confirm h3 { margin:0 0 6px; color:#f2bd7f; font-size:.95rem; overflow-wrap:anywhere; }
-.npc-diary-confirm h3:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-diary-facts { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px 16px; margin:0 0 8px; }
-.npc-diary-facts > div { min-width:0; }
-.npc-diary-facts > div:last-child { grid-column:1 / -1; }
-.npc-diary-facts dt { color:#b9b9b9; font-size:.75rem; }
-.npc-diary-facts dd { margin:0; color:#e9efff; font-size:.875rem; overflow-wrap:anywhere; }
-.npc-diary-confirm-text { margin:0 0 6px; color:#e9efff; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-diary-confirm-hold { margin:0 0 6px; color:#fde68a; font-size:.8rem; overflow-wrap:anywhere; }
-.npc-diary-confirm-hold:empty { display:none; }
-.npc-diary-confirm-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
-[data-npc-editor-panel] .npc-diary-confirm-actions > button { margin:0 !important; min-height:36px; }
-[data-npc-editor-panel] .npc-diary-confirm-actions > button[aria-disabled="true"] { opacity:.6; cursor:not-allowed; }
-/* Half-width columns: confirmation facts stack until the grid is wide enough for two. */
-@media (max-width: 1180px) {
-    .npc-diary-compact .npc-diary-facts { grid-template-columns:minmax(0, 1fr); }
-}
-@media (max-width: 560px) {
-    [data-npc-editor-panel] .npc-diary-cell.npc-diary-sub { margin-left:.4rem; padding-left:8px; }
-    .npc-diary-facts { grid-template-columns:minmax(0, 1fr); }
-    .npc-diary-confirm-actions > button { flex:1 1 auto; }
-}
-@media (forced-colors: active) {
-    .npc-diary-toggle.is-on { outline:2px solid Highlight; outline-offset:-2px; }
-    .npc-diary-dot { forced-color-adjust:none; border:1px solid CanvasText; }
-}
 /* General Profile LLMs: the donor's read-only strip, one line at desktop (title, four modes, source note); it wraps whole
    items, then the note, on narrow screens. */
 .npc-llm-row { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:.5rem 0 .35rem; padding:6px 10px; min-width:0; border:1px solid #4a4a4a; border-radius:8px; }
@@ -1497,7 +1425,6 @@
 .npc-sec-name { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; min-width:0; }
 .npc-tab-section-head.npc-sec-head h3 { margin:0; color:#ddb574; font-size:14.5px; font-weight:700; }
 .npc-sec-body { min-width:0; }
-.npc-sec-subhead { display:flex; align-items:center; gap:8px; margin:10px 0 2px; padding-top:10px; border-top:1px solid #343434; color:#aaa69e; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
 @media (max-width: 760px) {
     .npc-sec-cols { grid-template-columns:minmax(0, 1fr); }
     .npc-save-state { display:none; }
@@ -1519,15 +1446,23 @@ button.npc-tip:focus-visible { outline:2px solid #f27c11 !important; outline-off
 .npc-sec label.npc-row:has(> textarea:not(.npc-name-input)) > :not(.npc-row-name) { grid-column:1; }
 .npc-row-name { display:flex; align-items:center; gap:6px; min-width:0; color:#ddd8cf; font-size:13px; font-weight:600; line-height:1.3; }
 .npc-row-text { min-width:0; overflow-wrap:anywhere; }
+/* NPC editor: each row's ⓘ sits in one gutter before its name, level with the first line, so a card's ⓘs share one
+   column and its names start at one x. A row without one keeps the gutter empty. */
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead) { align-items:flex-start; gap:6px; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead) > button.npc-tip { order:-1; margin-top:calc((1.3em - 16px) / 2) !important; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec .npc-sec-subhead > button.npc-tip { margin-top:0 !important; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead):not(:has(> button.npc-tip))::before { content:""; flex:none; width:16px; }
+:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec .npc-catalog-tags { padding-left:22px; }
 .npc-sec label.npc-row textarea:not(.npc-name-input) { field-sizing:content; min-height:4.5em; max-height:420px; }
 /* Visible lines under a row (unsaved values, the voice filter's effect, statuses) line up with the control. */
-.npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note,
-.npc-sec .npc-diary-cell > :is(.npc-diary-state, .npc-diary-status, .npc-diary-confirm) { margin:2px 0 6px calc(var(--npc-labw) + 14px) !important; font-size:12px; }
-.npc-sec .npc-field-cell > [data-npc-knowledge-preview] { margin:4px 8px 4px calc(var(--npc-labw) + 14px); }
+.npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note { margin:2px 0 6px calc(var(--npc-labw) + 14px) !important; font-size:12px; }
 .npc-sec [data-npc-dynamic-choice].npc-flag-raw { display:none !important; }
 .npc-sec [data-npc-dynamic-disclosure] { margin:2px 0 4px calc(var(--npc-labw) + 14px); }
-/* The decorative glyphs before some names are left out of the cards, so the names fit their column. */
+/* The decorative glyphs before some names are left out of the cards, so the names fit their column. General's cards
+   (not Advanced) show one per row, in a fixed-width slot right before the name; the per-playthrough diary rows keep
+   theirs hidden. */
 .npc-sec .npc-label-icon { display:none; }
+[data-npc-editor-panel="general"] .npc-sec-layout :is(.npc-row-text, .npc-memory-title, .npc-llm-title, .npc-catalog-tags) > .npc-label-icon { display:inline-block; flex:none; width:1.35em; margin:0 .3em 0 0; padding:0; border:0; color:inherit; font-size:13px; font-weight:400; text-align:center; white-space:nowrap; }
 /* Switches: Lock this NPC and Individual Memory Bank keep their checkbox, drawn as a switch with its word beside it. */
 .npc-sec input.npc-flag-switch[type="checkbox"] { appearance:none !important; position:relative; flex:none; grid-row:1; justify-self:start; width:36px !important; height:20px !important; margin:0 !important; padding:0 !important; border:1px solid #5a5a5a !important; border-radius:999px !important; background:#454545 !important; cursor:pointer; }
 .npc-sec input.npc-flag-switch[type="checkbox"]::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#bdb8ae; transition:left .15s; }
@@ -1551,10 +1486,6 @@ button.npc-segment[aria-pressed="true"] { background:rgba(242, 124, 17, .13) !im
 button.npc-segment:focus-visible { box-shadow:inset 0 0 0 2px #e9efff, inset 0 0 0 4px #1b1b1b !important; outline:none; }
 button.npc-segment:disabled { opacity:.6; cursor:not-allowed; }
 .npc-sec .npc-guidance-row { display:flex; }
-/* Diary consents: name, state toggle and Check again on one line; state and outcome lines under it. */
-.npc-sec .npc-diary-row { display:grid; grid-template-columns:var(--npc-labw) auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; margin:0; padding:5px 0; }
-.npc-sec .npc-diary-title { font-size:13px; }
-.npc-sec .npc-diary-cell.npc-diary-sub { --npc-labw:132px; }
 /* Read-only facts as chips: the actor, Profile LLMs, Record, Saved values, Toward the player. */
 .npc-actor-line, .npc-sec .npc-llm-row { display:grid; grid-template-columns:var(--npc-labw) minmax(0, 1fr); gap:4px 14px; align-items:center; margin:0; padding:5px 0; border:0; border-radius:0; }
 .npc-sec .npc-llm-title { color:#ddd8cf; font-size:13px; font-weight:600; white-space:normal; }
@@ -1570,10 +1501,6 @@ button.npc-segment:disabled { opacity:.6; cursor:not-allowed; }
 .npc-sec .npc-llm-row > .npc-llm-status { grid-column:2; margin:0; font-size:12px; }
 .npc-sec .npc-llm-item { font-size:12px; }
 .npc-sec .npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:5px 0; color:#ddd8cf; font-size:13px; font-weight:600; }
-/* Oghma knowledge: the Oghma map link beside Preview. */
-button.npc-link-button { width:auto !important; min-width:0 !important; min-height:0 !important; margin:0 !important; padding:2px 0 !important; border:0 !important; background:none !important; box-shadow:none !important; color:#ff9738 !important; font-size:12.5px !important; font-weight:600 !important; cursor:pointer; }
-button.npc-link-button:hover { text-decoration:underline; }
-button.npc-link-button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
 /* Advanced: one closed block at the bottom of a tab; its summary names what is inside. */
 .npc-advanced { min-width:0; margin:14px 0 0; border:1px dashed #4a4a4a; border-radius:10px; }
 .npc-advanced > summary { display:flex; align-items:center; gap:12px; padding:11px 14px; list-style:none; cursor:pointer; }
@@ -1627,10 +1554,9 @@ button.npc-link-button:focus-visible { outline:2px solid #f27c11 !important; out
 .npc-save-state.is-dirty { color:#d5a849; }
 /* Narrow: every row stacks its name over its control. */
 @media (max-width: 520px) {
-    .npc-sec label.npc-row, .npc-sec :is(.npc-memory-row, .npc-diary-row, .npc-llm-row, .npc-actor-line, .npc-bgl-rules > .npc-bgl-item, .npc-bgl-home) { grid-template-columns:minmax(0, 1fr) !important; }
+    .npc-sec label.npc-row, .npc-sec :is(.npc-memory-row, .npc-llm-row, .npc-actor-line, .npc-bgl-rules > .npc-bgl-item, .npc-bgl-home) { grid-template-columns:minmax(0, 1fr) !important; }
     .npc-sec :is(label.npc-row > :not(.npc-row-name), .npc-memory-row > .npc-memory-status, .npc-llm-row > .npc-llm-status, .npc-bgl-rules > .npc-bgl-item > dd, .npc-bgl-home > *) { grid-column:1; }
     .npc-sec .npc-bgl-rules > .npc-bgl-item > dt { grid-row:auto; }
-    .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > :is(.npc-actor-note, [data-npc-knowledge-preview]),
-    .npc-sec .npc-diary-cell > :is(.npc-diary-state, .npc-diary-status, .npc-diary-confirm) { margin-left:0 !important; }
+    .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note { margin-left:0 !important; }
     .npc-sec label.npc-row:has(> input.npc-flag-switch)::after, .npc-sec label.npc-row > input.npc-flag-switch[type="checkbox"] { grid-row:2; }
 }

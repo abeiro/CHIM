@@ -62,7 +62,7 @@ class OghmaCustom extends AbstractOghmaCustom
     ];
 
     // The columns only the server sets. A client may send them back unchanged, never different.
-    public const SERVER_FIELDS = ['kind', 'source', 'provenance', 'created_at', 'updated_at'];
+    public const SERVER_FIELDS = ['kind', 'source', 'provenance', 'plugin_id', 'created_at', 'updated_at'];
 
     // Provenance key naming the plugin that owns a row of its manifest "content.lore".
     public const PLUGIN_PROVENANCE = 'plugin';
@@ -91,7 +91,8 @@ class OghmaCustom extends AbstractOghmaCustom
      *
      * The values hold topic and any of the AUTHORED_FIELDS. kind becomes
      * "addition" when a supplied article has the topic and "custom_only"
-     * otherwise; source becomes "manual". It is refused until a catalog is
+     * otherwise; source becomes "manual", or "import" with plugin_id for a
+     * plugin's row (core()->oghma()). It is refused until a catalog is
      * imported, because kind could not be decided yet.
      *
      * @param array<string, mixed> $values Column => value.
@@ -99,7 +100,7 @@ class OghmaCustom extends AbstractOghmaCustom
      * @throws RuntimeException With the OghmaCatalogState::NOT_IMPORTED code when no catalog was imported yet.
      * @throws DomainException With the CONFLICT code when the topic already has additions or the table is full.
      */
-    public static function create(array $values, DateTimeImmutable $now): self
+    public static function create(array $values, DateTimeImmutable $now, ?string $pluginId = null): self
     {
         foreach (array_keys($values) as $column) {
             if (in_array($column, self::SERVER_FIELDS, true)) {
@@ -108,7 +109,7 @@ class OghmaCustom extends AbstractOghmaCustom
         }
         $topic = OghmaValues::validateTopic($values['topic'] ?? null);
         unset($values['topic']);
-        OghmaCatalogStateDAO::withLock(static function () use ($topic, $values, $now): void {
+        OghmaCatalogStateDAO::withLock(static function () use ($topic, $values, $now, $pluginId): void {
             OghmaCatalogState::requireImported();
             if (OghmaCustomDAO::find($topic) !== null) {
                 throw new DomainException(self::CONFLICT . ": topic '{$topic}' already has additions; change them instead.");
@@ -118,8 +119,8 @@ class OghmaCustom extends AbstractOghmaCustom
             }
             $kind = OghmaArticleDAO::exists($topic) ? self::KIND_ADDITION : self::KIND_CUSTOM_ONLY;
             $authored = self::validateAuthored($values, $kind === self::KIND_CUSTOM_ONLY);
-            $row = ['topic' => $topic, 'kind' => $kind, 'source' => self::SOURCE_MANUAL, 'provenance' => []]
-                + $authored + array_fill_keys(array_keys(self::AUTHORED_FIELDS), null);
+            $row = ['topic' => $topic, 'kind' => $kind, 'source' => $pluginId === null ? self::SOURCE_MANUAL : self::SOURCE_IMPORT,
+                'provenance' => [], 'plugin_id' => $pluginId] + $authored + array_fill_keys(array_keys(self::AUTHORED_FIELDS), null);
             self::requireTextForCustomOnly($row);
             OghmaCustomDAO::insert(self::withDefaultTags($row), $now, $now);
         });
@@ -136,16 +137,19 @@ class OghmaCustom extends AbstractOghmaCustom
      * @param array<string, mixed> $values Column => new value.
      * @throws InvalidArgumentException When a value is invalid, a server column changes, or a custom-only topic
      *     would lose all text. Retired retrieval keys are ignored.
-     * @throws OutOfBoundsException When the topic has no additions.
+     * @throws OutOfBoundsException When the topic has no additions, or none $pluginId wrote through core()->oghma().
      */
-    public static function update(string $topic, array $values, DateTimeImmutable $now): self
+    public static function update(string $topic, array $values, DateTimeImmutable $now, ?string $pluginId = null): self
     {
-        OghmaCatalogStateDAO::withLock(static function () use ($topic, $values, $now): void {
-            $current = self::find($topic) ?? throw new OutOfBoundsException("No additions for topic '{$topic}'.");
-            $stored = $current->exportRow();
+        OghmaCatalogStateDAO::withLock(static function () use ($topic, $values, $now, $pluginId): void {
+            $current = self::find($topic);
+            if ($current === null || ($pluginId !== null && !$current->isRuntimeRowOf($pluginId))) {
+                throw new OutOfBoundsException("No additions for topic '{$topic}'.");
+            }
+            $stored = $current->exportRow() + ['plugin_id' => $current->getPluginId()];
             // Times are always the server's own, so whatever a client sends back for them is ignored.
             unset($values['created_at'], $values['updated_at']);
-            foreach (['topic', 'kind', 'source', 'provenance'] as $column) {
+            foreach (['topic', 'kind', 'source', 'provenance', 'plugin_id'] as $column) {
                 if (array_key_exists($column, $values)) {
                     $same = $column === 'provenance' ? $values[$column] == $stored[$column] : $values[$column] === $stored[$column];
                     if (!$same) {
@@ -173,11 +177,14 @@ class OghmaCustom extends AbstractOghmaCustom
     /**
      * Deletes all additions of a topic. For a custom-only topic this deletes the whole topic.
      *
-     * @throws OutOfBoundsException When the topic has no additions.
+     * @throws OutOfBoundsException When the topic has no additions, or none $pluginId wrote through core()->oghma().
      */
-    public static function remove(string $topic): void
+    public static function remove(string $topic, ?string $pluginId = null): void
     {
-        OghmaCatalogStateDAO::withLock(static function () use ($topic): void {
+        OghmaCatalogStateDAO::withLock(static function () use ($topic, $pluginId): void {
+            if ($pluginId !== null && !(self::find($topic)?->isRuntimeRowOf($pluginId) ?? false)) {
+                throw new OutOfBoundsException("No additions for topic '{$topic}'.");
+            }
             if (!OghmaCustomDAO::delete($topic)) {
                 throw new OutOfBoundsException("No additions for topic '{$topic}'.");
             }
@@ -200,7 +207,7 @@ class OghmaCustom extends AbstractOghmaCustom
             $checksums = OghmaArticleDAO::checksums();
             foreach (OghmaCustomDAO::all() as $row) {
                 // A plugin's lore travels with the plugin, never in an export.
-                if (self::pluginOf($row) !== null) {
+                if (self::pluginOf($row) !== null || $row['plugin_id'] !== null) {
                     continue;
                 }
                 $row = self::withDefaultTags($row);
@@ -275,7 +282,7 @@ class OghmaCustom extends AbstractOghmaCustom
                     $authored = self::validateAuthored($entry['values'], $kind === self::KIND_CUSTOM_ONLY)
                         + array_fill_keys(array_keys(self::AUTHORED_FIELDS), null);
                     $row = self::withDefaultTags(['topic' => $topic, 'kind' => $kind, 'source' => self::SOURCE_IMPORT,
-                        'provenance' => [self::PLUGIN_PROVENANCE => $entry['plugin']]] + $authored);
+                        'provenance' => [self::PLUGIN_PROVENANCE => $entry['plugin']], 'plugin_id' => $entry['plugin']] + $authored);
                     self::requireTextForCustomOnly($row);
                 } catch (InvalidArgumentException $exception) {
                     $result['skipped'][] = "{$entry['plugin']}: topic '{$topic}': " . $exception->getMessage();
@@ -300,7 +307,9 @@ class OghmaCustom extends AbstractOghmaCustom
     }
 
     /**
-     * Returns the id of the plugin that owns a stored row, or null for a row an author or an upload made.
+     * Returns the plugin whose "content.lore" made a stored row, or null for any other row.
+     *
+     * Rows a plugin writes through core()->oghma() have its plugin_id but no such provenance, so syncing lore keeps them.
      *
      * @param array<string, mixed> $row A row of OghmaCustomDAO::all().
      */
@@ -309,6 +318,27 @@ class OghmaCustom extends AbstractOghmaCustom
         $owner = is_array($row['provenance'] ?? null) ? ($row['provenance'][self::PLUGIN_PROVENANCE] ?? null) : null;
 
         return ($row['source'] ?? null) === self::SOURCE_IMPORT && is_string($owner) && $owner !== '' ? $owner : null;
+    }
+
+    /**
+     * Returns the rows a plugin wrote through core()->oghma(), by topic, without those of its "content.lore".
+     *
+     * @return list<array<string, mixed>> Rows of OghmaCustomDAO::all().
+     */
+    public static function runtimeRowsOf(string $pluginId): array
+    {
+        return array_values(array_filter(
+            OghmaCustomDAO::all(),
+            static fn (array $row): bool => $row['plugin_id'] === $pluginId && self::pluginOf($row) === null
+        ));
+    }
+
+    /**
+     * Tells whether a plugin wrote this row through core()->oghma(): it owns it, and it did not come from its "content.lore".
+     */
+    private function isRuntimeRowOf(string $pluginId): bool
+    {
+        return $this->pluginId === $pluginId && self::pluginOf(['source' => $this->source, 'provenance' => $this->provenance]) === null;
     }
 
     /**

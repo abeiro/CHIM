@@ -95,7 +95,7 @@ final class HostDatabase implements PluginDatabase
         Database::boot();
         $timeout = PluginSchemas::timeoutMs();
         try {
-            return PluginData::asPlugin(PluginSchemas::schemaOf($this->pluginId), PluginSchemas::role(), $timeout, $work);
+            return PluginData::asPlugin($this->pluginId, PluginSchemas::schemaOf($this->pluginId), PluginSchemas::role(), $timeout, $work);
         } catch (Throwable $exception) {
             if (PluginData::isStatementTimeout($exception)) {
                 PluginSchemas::noteTimeout($this->pluginId);

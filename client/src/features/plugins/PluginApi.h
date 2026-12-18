@@ -121,7 +121,7 @@ namespace chim {
         // Any thread, when a load begins: a waiting Confirm question is answered as cancelled.
         void onGameEnding();
 
-        // Game thread: asks Allow or Cancel for a plugin action with confirmation "player_confirm" or "prisma_action".
+        // Game thread: asks Allow or Cancel for a plugin action with confirmation "ask".
         // argDone hears the answer once on the game thread (1 allowed, 0 cancelled or interrupted, -1 no answer within argTimeout);
         // a load drops the question without an answer. False when the prompt cannot be shown now.
         bool askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone);

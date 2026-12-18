@@ -13,7 +13,7 @@
  *   php bin/plugins.php events
  *   php bin/plugins.php retry-events [<id>]
  *   php bin/plugins.php settings <id> [<name>=<json value> ...]
- *   php bin/plugins.php uninstall <id> [--delete-data]
+ *   php bin/plugins.php uninstall <id> [--delete-data [--delete-backups]]
  *   php bin/plugins.php pack <folder>
  *   php bin/plugins.php new <id> [--with section,action,page,event,worker,papyrus] [<target folder>]
  *   php bin/plugins.php link <folder>
@@ -26,7 +26,8 @@
  * makes the given-up ones deliverable again. "settings" prints the saved
  * settings (a secret only as set or not), or changes the ones given, such as min_hours=30 or label='"Hi"'.
  * "uninstall" removes a disabled plugin; --delete-data also drops its
- * tables and deletes its stored and NPC data. "pack" reads a plugin
+ * tables and deletes its stored and NPC data, and --delete-backups also the
+ * schema backups made before its migrations. "pack" reads a plugin
  * folder without touching chim: it checks the manifest, runs "php -l" on
  * every PHP file (any syntax error fails it), and prints the file list and
  * folder hash the game will send when it syncs that folder. "pack" and
@@ -72,7 +73,7 @@ Plugin authors:
                          Run a plugin straight from your folder (dev mode); edits show on the next request.
   unlink <id>            Stop running the linked folder.
   pack <plugin folder>
-                         Check a folder the way the game will (manifest and php -l) and print its folder hash.
+                         Check a folder the way the game will (manifest, php -l and hooks) and print its folder hash.
 
 Managing installed plugins:
   list                   Show every installed plugin, its state, source and last error.
@@ -80,8 +81,9 @@ Managing installed plugins:
   disable <id>           Switch a plugin off; it stays off until you enable it again.
   settings <id> [<name>=<json value> ...]
                          Show a plugin's settings, or change some, such as keep_days=30 or label='"Hi"'.
-  uninstall <id> [--delete-data]
-                         Remove a disabled plugin; --delete-data also deletes its tables and stored data.
+  uninstall <id> [--delete-data [--delete-backups]]
+                         Remove a disabled plugin; --delete-data also deletes its tables and stored data,
+                         --delete-backups also its schema backups.
   events                 Count the deferred events waiting for each plugin, and those given up.
   retry-events [<id>]    Make given-up events deliverable again.
 
@@ -130,6 +132,11 @@ try {
         if ($lintErrors !== []) {
             throw new InvalidArgumentException('PHP syntax errors: ' . implode(' | ', $lintErrors));
         }
+        // A hook registered but not declared stops the plugin at load, so the package would never run.
+        $hookCheck = PluginHookCheck::check($manifest);
+        if ($hookCheck['errors'] !== []) {
+            throw new InvalidArgumentException('Undeclared hooks: ' . implode(' | ', $hookCheck['errors']));
+        }
         $folder = PluginSync::describeFolder($id);
         echo $folder['list'];
         $print([
@@ -138,8 +145,8 @@ try {
             'folder_hash' => $folder['folder_hash'],
             'files' => $folder['files'],
             'size' => $folder['size'],
-            // Hooks declared but never registered, or registered but not declared. They never fail pack.
-            'warnings' => PluginHookCheck::warnings($manifest),
+            // Hooks declared but never registered. They never fail pack.
+            'warnings' => $hookCheck['warnings'],
         ]);
         exit(0);
     }
@@ -268,8 +275,10 @@ try {
             break;
         case 'uninstall':
             $deleteData = in_array('--delete-data', array_slice($argv, 3), true);
-            $manager->uninstall($id, $deleteData);
-            $print(['id' => $id, 'result' => $deleteData ? 'uninstalled, data deleted' : 'uninstalled, data kept']);
+            $deleteBackups = in_array('--delete-backups', array_slice($argv, 3), true);
+            $manager->uninstall($id, $deleteData, $deleteBackups);
+            $print(['id' => $id, 'result' => ($deleteData ? 'uninstalled, data deleted' : 'uninstalled, data kept')
+                . ($deleteBackups ? ', backups deleted' : '')]);
             break;
         default:
             throw new InvalidArgumentException(

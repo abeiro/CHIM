@@ -271,6 +271,11 @@ try {
         // Whether plugin SQL runs as the limited chim_plugins role; a failed check leaves the field out.
         Database::boot();
         $health['plugin_database_guard'] = PluginSchemas::status();
+        // Set when the configured game is not served and chim runs as Skyrim instead.
+        $gameProblem = \Chim\Lib\GameProfile::problem();
+        if ($gameProblem !== null) {
+            $health['game_problem'] = $gameProblem;
+        }
     } catch (Throwable $exception) {
         \Chim\Lib\Logger::log(\Chim\Lib\Logger::WARN, 'HealthApi', 'Plugin database guard check failed: ' . $exception->getMessage());
     }

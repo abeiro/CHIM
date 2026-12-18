@@ -79,20 +79,20 @@
     };
     // The optional switches and whole numbers, with the server's ranges and the defaults Skyrim uses when one is not stored.
     const SWITCHES = {
-        welcome_enabled: {label: 'Welcome back on load', tab: 'automatic'},
-        random_enabled: {label: 'Random scene lines', tab: 'automatic'},
-        bored_enabled: {label: 'Bored remarks when idle', tab: 'automatic'},
-        quest_comment_enabled: {label: 'Quest comments', tab: 'automatic'},
-        books_only_narrator: {label: 'Summarize books instead of NPCs', tab: 'books'},
+        welcome_enabled: {label: 'Welcome back on load', tab: 'behaviour', hint: 'A short greeting when you load a save.'},
+        random_enabled: {label: 'Random scene lines', tab: 'behaviour', hint: 'A chance to comment on the scene after a conversation turn.'},
+        bored_enabled: {label: 'Bored remarks when idle', tab: 'behaviour', hint: 'A chance to speak once the game has been quiet for a while.'},
+        quest_comment_enabled: {label: 'Quest comments', tab: 'behaviour', hint: 'Comments on a quest update when no nearby NPC does.'},
+        books_only_narrator: {label: 'Summarize open books', tab: 'behaviour', hint: 'Pressing the Chat key on its own while a book is open asks this narrator for a short summary of it.'},
     };
     const NUMBERS = {
-        welcome_cooldown: {label: 'Welcome cooldown (minutes)', tab: 'automatic', min: 1, max: 1440, hint: 'At most one welcome per load, and none within this many minutes of the last.'},
-        random_chance: {label: 'Random chance (%)', tab: 'automatic', min: 1, max: 100, hint: 'Rolled by the game after a conversation turn.'},
-        random_cooldown: {label: 'Random cooldown (turns)', tab: 'automatic', min: 0, max: 10, hint: 'Conversation turns between random lines.'},
-        bored_chance: {label: 'Bored chance (%)', tab: 'automatic', min: 1, max: 100, hint: 'Rolled by the game once it has been quiet; the NPC idle speech chance does not apply.'},
-        quest_comment_chance: {label: 'Quest fallback chance (%)', tab: 'automatic', min: 0, max: 100, hint: 'Chance this narrator comments when no NPC does. 0 never comments.'},
-        quest_comment_cooldown: {label: 'Shared quest comment cooldown (minutes)', tab: 'automatic', min: 1, max: 60, hint: 'One cooldown for NPC and narrator quest comments. The selected narrator’s value is the one used.'},
-        book_lines_per_batch: {label: 'Lines per batch', tab: 'books', min: 1, max: Number.MAX_SAFE_INTEGER, hint: 'Lines read aloud before each short comment.'},
+        welcome_cooldown: {label: 'Welcome cooldown (minutes)', tab: 'behaviour', min: 1, max: 1440, hint: 'At most one welcome per load, and none within this many minutes of the last.'},
+        random_chance: {label: 'Random chance (%)', tab: 'behaviour', min: 1, max: 100, hint: 'Rolled by the game after a conversation turn.'},
+        random_cooldown: {label: 'Random cooldown (turns)', tab: 'behaviour', min: 0, max: 10, hint: 'Conversation turns between random lines.'},
+        bored_chance: {label: 'Bored chance (%)', tab: 'behaviour', min: 1, max: 100, hint: 'Rolled by the game once it has been quiet; the NPC idle speech chance does not apply.'},
+        quest_comment_chance: {label: 'Quest fallback chance (%)', tab: 'behaviour', min: 0, max: 100, hint: 'Chance this narrator comments when no NPC does. 0 never comments.'},
+        quest_comment_cooldown: {label: 'Shared quest comment cooldown (minutes)', tab: 'behaviour', min: 1, max: 60, hint: 'One cooldown for NPC and narrator quest comments. The active narrator’s value is the one used.'},
+        book_lines_per_batch: {label: 'Book lines per comment', tab: 'behaviour', min: 1, max: Number.MAX_SAFE_INTEGER, hint: 'Lines read aloud before each short comment.'},
     };
     const BOOK_MODES = [['auto', 'Keep reading'], ['stop', 'Stop after each batch']];
     const DEFAULTS = {welcome_enabled: false, welcome_cooldown: 10, random_enabled: false, random_chance: 15, random_cooldown: 2, bored_enabled: false,
@@ -581,8 +581,7 @@
         route({focus: false});
     };
 
-    // Carry only unsaved fields through roster redraws so a switch can still show the new narrator's defaults.
-    const directory = (focus, draft = {}, expanded = false) => {
+    const directory = (focus) => {
         const data = state.data;
         const filters = state.filters;
         const importInput = el('input', {type: 'file', accept: '.json,application/json', hidden: true, onChange: (event) => importFile(event.target.files[0])});
@@ -616,14 +615,14 @@
         }
         // The page redraws with its filters and selection kept, then puts focus back on the control that was used.
         const redraw = (selector) => {
-            directory(false, draft, shared.open);
+            directory(false);
             if (selector) root.querySelector(selector)?.focus({preventScroll: true});
         };
-        // Participation is saved immediately. Shared options are committed only by their own form.
+        // Participation is saved immediately.
         const saveGroup = async (patch) => {
             if (state.saving) return;
             state.saving = true;
-            const controls = root.querySelectorAll('.narrators-card-foot button, .narrators-card-foot input, .narrators-bulk button, .narrator-options button, .narrator-options input, .narrator-options select');
+            const controls = root.querySelectorAll('.narrators-card-foot button, .narrators-card-foot input, .narrators-bulk button');
             const disabled = new Set([...controls].filter(control => control.disabled));
             controls.forEach((control) => { control.disabled = true; });
             try {
@@ -632,10 +631,9 @@
                 const result = await api('/narrators', {body});
                 data.prefs = result.preferences;
                 if (state.data === data && root.contains(notice)) {
-                    directory(false, 'chance' in patch ? {} : draft, shared.open);
+                    directory(false);
                     announce('Narrator settings saved.');
                     if (patch.active) root.querySelector('.narrators-card.is-active .narrators-name')?.focus({preventScroll: true});
-                    else if ('chance' in patch) root.querySelector('.narrator-shared summary')?.focus({preventScroll: true});
                 }
             } catch (error) {
                 notice.textContent = explain(error);
@@ -666,6 +664,15 @@
             return narrowing.every((key) => checks[key]);
         };
         const listed = objectsOnly ? [] : [...data.items.filter(narratorShown)].sort((a, b) => Number(b === primary) - Number(a === primary));
+        // A click anywhere on a card opens its editor, except on the card's own controls.
+        const openOnClick = (cardNode, url) => {
+            cardNode.addEventListener('click', (event) => {
+                if (event.defaultPrevented || event.button !== 0 || event.target.closest('a, button, input, label, select, textarea, summary')) return;
+                if (window.getSelection()?.toString()) return;
+                navigate(new URL(url, location.href).href);
+            });
+            return cardNode;
+        };
         const objects = objectsOnly || narrowing.length === 0
             ? data.objects.filter((o) => matches(o.name, o.profile_id, [o.name, o.voice, o.personality, o.background, o.style].join('\n'))) : [];
         // A selection only ever holds narrators that are still listed.
@@ -699,7 +706,7 @@
                     redraw('[data-pick="' + item.id + '"]');
                 }}));
             return el('div', {class: 'npc-card-wrap'},
-                el('article', {class: 'npc-card narrators-card' + (selected ? ' is-active' : '') + (state.selected.has(item.id) ? ' is-picked' : '') + (item.retired ? ' is-retired' : ''), 'data-entity-id': item.id},
+                openOnClick(el('article', {class: 'npc-card narrators-card is-openable' + (selected ? ' is-active' : '') + (state.selected.has(item.id) ? ' is-picked' : '') + (item.retired ? ' is-retired' : ''), 'data-entity-id': item.id},
                     pick,
                     el('div', {class: 'npc-title'}, el('span', {class: 'npc-title-left'}, navLink(url, name, {class: 'npc-name narrators-name'}))),
                     el('div', {class: 'npc-divider'}),
@@ -711,13 +718,13 @@
                                 [item.builtIn ? 'Built-in' : '', item === queued ? (prefs.pending_elsewhere ? 'Pending on another save' : 'Switching at next load') : '', sync].filter(Boolean).join(' · ')) : null,
                             excerpt ? el('p', {class: 'npc-line narrators-excerpt', text: excerpt}) : null),
                         el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
-                    foot));
+                    foot), url));
         };
         const objectCard = (object) => {
             const url = href({playthrough: data.playthroughId, entity: object.id});
             const name = object.name || 'Unnamed object';
             return el('div', {class: 'npc-card-wrap'},
-                el('article', {class: 'npc-card narrators-card is-object', 'data-entity-id': object.id},
+                openOnClick(el('article', {class: 'npc-card narrators-card is-object is-openable', 'data-entity-id': object.id},
                     el('div', {class: 'npc-title'}, el('span', {class: 'npc-title-left'}, navLink(url, name, {class: 'npc-name narrators-name'}))),
                     el('div', {class: 'npc-divider'}),
                     el('div', {class: 'narrators-card-body'},
@@ -725,7 +732,7 @@
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Profile: '}), el('span', {'data-profile-id': object.profile_id ?? '', text: profileLabel(object.profile_id)})),
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Voice: '}), object.voice || 'Not set')),
                         el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
-                    el('div', {class: 'narrators-card-foot'}, el('span', {class: 'narrators-card-state is-muted', text: 'Talking object'}), navLink(url, 'View', {class: 'button'}))));
+                    el('div', {class: 'narrators-card-foot'}, el('span', {class: 'narrators-card-state is-muted', text: 'Talking object'}), navLink(url, 'View', {class: 'button'}))), url));
         };
 
         // Toolbar: Filter by name, Show filters and profile, then bulk selection and search, like CHIM NPCs.
@@ -826,67 +833,9 @@
                 sections.push(el('p', {class: 'hint narrators-none', text: 'No talking objects match these filters.'}));
             }
         }
-        const settings = {...values(primary?.settings), ...prefs.behavior};
-        const inputs = {};
-        // Keep raw numeric input while editing, including an empty field awaiting a replacement.
-        const option = (key, spec) => {
-            const check = key in SWITCHES;
-            const value = key === 'chance' || key === 'limit' ? prefs[key] : settings[key];
-            const control = key === 'book_mode'
-                ? el('select', {}, BOOK_MODES.map(([v, label]) => el('option', {value: v, text: label, selected: v === value})))
-                : check ? el('input', {type: 'checkbox', checked: value})
-                    : el('input', {type: 'number', min: spec.min, max: spec.max, required: true, value});
-            const property = check ? 'checked' : 'value';
-            const initial = control[property];
-            if (Object.hasOwn(draft, key)) control[property] = draft[key];
-            // Only a user edit can clear the draft. Another narrator may coincidentally have the same value.
-            const track = () => {
-                if (control[property] === initial) delete draft[key];
-                else draft[key] = control[property];
-            };
-            control.addEventListener('input', track);
-            inputs[key] = control;
-            const label = spec.label;
-            const initialValue = {chance:15, limit:2, ...DEFAULTS}[key];
-            const row = el('div', {class:'sc-option'}, el('label', {for:'shared-' + key, text:label}), control);
-            control.id = 'shared-' + key;
-            const unit = {welcome_cooldown:'minutes', quest_comment_cooldown:'minutes', random_cooldown:'turns', book_lines_per_batch:'lines'}[key];
-            ChimSettingControls.enhance(control, {key, label, choice:key === 'book_mode', unit:unit || (key.includes('chance') ? 'percent' : 'count')});
-            if (spec.hint) row.append(el('small', {class:'hint', text:spec.hint}));
-            row.append(ChimSettingControls.reset(control,label,initialValue,() => String(control[property]) !== String(initialValue)));
-            return row;
-        };
-        const options = el('form', {class: 'narrator-options', onSubmit: (event) => {
-            event.preventDefault();
-            const behavior = {};
-            for (const [key, field] of Object.entries(inputs)) {
-                if (!Object.hasOwn(draft, key)) continue;
-                if (key in SWITCHES) behavior[key] = field.checked;
-                else if (key in NUMBERS) behavior[key] = field.valueAsNumber;
-                else if (key === 'book_mode') behavior[key] = field.value;
-            }
-            const patch = {chance: inputs.chance.valueAsNumber, limit: inputs.limit.valueAsNumber};
-            if (Object.keys(behavior).length) patch.behavior = behavior;
-            saveGroup(patch);
-        }},
-            el('h3', {text: 'Conversation'}),
-            el('div', {class: 'narrator-option-grid'}, option('chance', {label: 'Chance to join (%)', min: 0, max: 100}),
-                option('limit', {label: 'Extra replies (1–2)', min: 1, max: 2})),
-            el('h3', {text: 'Automatic comments'}),
-            Object.entries(SWITCHES).filter(([, spec]) => spec.tab === 'automatic').map(([key, spec]) =>
-                el('div', {class: 'narrator-option-grid'}, option(key, spec), Object.entries(NUMBERS)
-                    .filter(([name]) => name.startsWith(key.replace('enabled', ''))).map(([name, entry]) => option(name, entry)))),
-            el('h3', {text: 'Books'}),
-            el('div', {class: 'narrator-option-grid'}, option('books_only_narrator', SWITCHES.books_only_narrator),
-                option('book_lines_per_batch', NUMBERS.book_lines_per_batch), option('book_mode', {label: 'After each batch'})),
-            el('button', {type: 'submit', class: 'save-button', text: 'Save shared settings'}));
-        const shared = el('details', {class: 'narrator-shared', open: expanded},
-            el('summary', {text: 'Shared settings · Conversation, automatic comments and books'}), options);
-        sections.push(el('p', {class: 'hint', text: 'The active narrator and anyone you include share recent dialogue with their AI providers. Context History limits apply. Load your save to sync changes.'}),
-            shared);
+        sections.push(el('p', {class: 'hint', text: 'The active narrator and anyone you include share recent dialogue with their AI providers. Context History limits apply. Open a narrator to change how often it speaks. Load your save to sync changes.'}));
         show('directory', 'Narrators', sections, {
             focus,
-            dirty: () => Object.keys(draft).length > 0,
             profilesChanged: refreshProfileLabels,
         });
     };
@@ -1241,7 +1190,7 @@
     };
 
     // ---- Narrator editor (in the editor window over the directory)
-    const EDITOR_TABS = [['general', 'General'], ['roleplay', 'Roleplay'], ['prompts', 'Prompts']];
+    const EDITOR_TABS = [['general', 'General'], ['roleplay', 'Roleplay'], ['behaviour', 'Behaviour'], ['prompts', 'Prompts']];
     const editor = (item, focus) => {
         const data = state.data;
         const playthroughId = data.playthroughId;
@@ -1293,6 +1242,25 @@
         };
         fields.history = el('input', {id: 'narrators-f-history', name: 'read_all_history', type: 'checkbox', role: 'switch', class: 'npc-flag-switch', 'aria-describedby': 'narrators-f-history-hint'});
         fields.history.checked = base0.read_all_history;
+        // Behaviour: this narrator's own switches, numbers and book mode, saved with the rest of its settings.
+        const behaviour = (key) => {
+            const id = 'narrators-f-' + key;
+            const spec = SWITCHES[key] ?? NUMBERS[key] ?? {label: 'After each comment', hint: 'Keep reading, or stop until you resume the reading.'};
+            if (key in SWITCHES) {
+                fields[key] = el('input', {id, name: key, type: 'checkbox', role: 'switch', class: 'npc-flag-switch', 'aria-describedby': id + '-hint'});
+                fields[key].checked = base0[key];
+            } else if (key in NUMBERS) {
+                fields[key] = el('input', {id, name: key, type: 'number', inputmode: 'numeric', min: spec.min, max: spec.max === Number.MAX_SAFE_INTEGER ? null : spec.max, step: 1, class: 'narrators-number', 'aria-describedby': id + '-hint'});
+                fields[key].value = String(base0[key]);
+            } else {
+                fields[key] = el('select', {id, name: key, 'aria-describedby': id + '-hint'}, BOOK_MODES.map(([value, label]) => el('option', {value, text: label})));
+                fields[key].value = base0[key];
+            }
+            const sub = ['welcome_cooldown', 'random_chance', 'random_cooldown', 'bored_chance', 'quest_comment_chance', 'quest_comment_cooldown'].includes(key);
+            return el('div', {class: 'npc-field-cell narrators-behaviour-row' + (key in SWITCHES ? ' is-switch' : '') + (sub ? ' is-sub' : ''), 'data-field': key},
+                el('label', {class: 'npc-row', for: id}, el('span', {class: 'npc-row-name'}, spec.label, tip(spec.label, spec.hint, id + '-hint')), fields[key]));
+        };
+        const BEHAVIOUR = [...Object.keys(SWITCHES), ...Object.keys(NUMBERS), 'book_mode'];
 
         const readForm = () => {
             const out = {};
@@ -1302,7 +1270,10 @@
                 out.profile_id = raw === '' ? null : (/^[1-9][0-9]{0,9}$/.test(raw) && Number(raw) <= PROFILE_MAX ? Number(raw) : NaN);
             } else out.profile_id = profile.select.value === '' ? null : Number(profile.select.value);
             out.read_all_history = fields.history.checked;
-            for (const key of [...Object.keys(SWITCHES), ...Object.keys(NUMBERS), 'book_mode']) out[key] = base0[key];
+            for (const key of Object.keys(SWITCHES)) out[key] = fields[key].checked;
+            // An empty or partly typed number reads as NaN, which the checks below refuse.
+            for (const key of Object.keys(NUMBERS)) out[key] = fields[key].value.trim() === '' ? NaN : Number(fields[key].value);
+            out.book_mode = fields.book_mode.value;
             return out;
         };
         // What a save sends: every base field, and an optional setting only when the narrator stores it, the user
@@ -1331,7 +1302,7 @@
             }
             if (Number.isNaN(v.profile_id)) list.push(['profile', 'Profile must be a whole number from 1 to ' + PROFILE_MAX + ', or blank.']);
             for (const [key, spec] of Object.entries(NUMBERS)) {
-                if (Number.isNaN(v[key]) || v[key] < spec.min || v[key] > spec.max) list.push([key, spec.label + ' must be a whole number from ' + spec.min + ' to ' + spec.max + '.']);
+                if (!Number.isSafeInteger(v[key]) || v[key] < spec.min || v[key] > spec.max) list.push([key, spec.label + ' must be a whole number from ' + spec.min + ' to ' + spec.max + '.']);
             }
             return list;
         };
@@ -1432,6 +1403,53 @@
             tabList.append(tabs[key]);
         }
         const panel = (key, ...nodes) => panels[key] = el('div', {role: 'tabpanel', id: 'narrators-panel-' + key, 'aria-labelledby': 'narrators-tab-' + key, class: 'npc-sec-layout'}, ...nodes);
+        // Group conversation: one chance and reply limit for every narrator in this playthrough. It saves on change,
+        // apart from this narrator's Save, like the In conversation switch on the cards.
+        const group = {
+            chance: el('input', {id: 'narrators-g-chance', type: 'number', inputmode: 'numeric', min: 0, max: 100, step: 1, class: 'narrators-number', 'aria-describedby': 'narrators-g-chance-hint'}),
+            limit: el('select', {id: 'narrators-g-limit', 'aria-describedby': 'narrators-g-limit-hint'}, el('option', {value: '1', text: '1'}), el('option', {value: '2', text: '2'})),
+            status: el('p', {class: 'hint narrators-group-status', role: 'status'}),
+            busy: false,
+        };
+        group.chance.value = String(data.prefs.chance);
+        group.limit.value = String(data.prefs.limit);
+        group.render = () => { group.chance.disabled = group.limit.disabled = group.busy || state.saving; };
+        group.save = async () => {
+            const chance = group.chance.value.trim() === '' ? NaN : Number(group.chance.value);
+            if (!Number.isSafeInteger(chance) || chance < 0 || chance > 100) { group.status.textContent = 'Chance to join must be a whole number from 0 to 100.'; return; }
+            const prefs = state.data.prefs;
+            const available = state.data.items.filter((n) => !n.retired).map((n) => n.id);
+            group.busy = true;
+            group.render();
+            group.status.textContent = 'Saving…';
+            try {
+                const result = await api('/narrators', {body: {action: 'conversation', playthrough_id: playthroughId, target_id: state.data.targetId,
+                    revision: prefs.revision, included: prefs.included.filter((id) => available.includes(id)), chance, limit: Number(group.limit.value)}});
+                state.data.prefs = result.preferences;
+                group.status.textContent = 'Saved for every narrator in this playthrough.';
+            } catch (error) {
+                group.status.textContent = 'Not saved: ' + explain(error);
+            } finally {
+                group.busy = false;
+                group.render();
+            }
+        };
+        // These controls are not narrator settings: their events never reach the narrator form.
+        for (const control of [group.chance, group.limit]) {
+            control.addEventListener('change', (event) => { event.stopPropagation(); group.save(); });
+            control.addEventListener('input', (event) => event.stopPropagation());
+        }
+        // Enter in the chance saves it, never the narrator.
+        group.chance.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); group.chance.blur(); } });
+        group.card = section('Group conversation',
+            el('p', {class: 'hint', text: 'Applies to every narrator in this playthrough. After the active narrator replies, narrators marked In conversation may add a line.'}),
+            el('div', {class: 'npc-field-cell narrators-behaviour-row'},
+                el('label', {class: 'npc-row', for: 'narrators-g-chance'}, el('span', {class: 'npc-row-name'}, 'Chance to join (%)',
+                    tip('Chance to join', 'The chance that a narrator in the conversation adds a line after a reply. 0 never.', 'narrators-g-chance-hint')), group.chance)),
+            el('div', {class: 'npc-field-cell narrators-behaviour-row'},
+                el('label', {class: 'npc-row', for: 'narrators-g-limit'}, el('span', {class: 'npc-row-name'}, 'Extra replies',
+                    tip('Extra replies', 'The most extra narrator lines after one reply.', 'narrators-g-limit-hint')), group.limit)),
+            group.status);
         const voiceLater = voice ? null : el('p', {class: 'hint narrators-voice-later', text: 'Voice preview appears here once this narrator is created: it plays the saved voice through its profile.'});
         panel('general', el('div', {class: 'npc-sec-cols'},
             el('div', {class: 'npc-sec-col'},
@@ -1448,13 +1466,35 @@
                             fields.history))),
                 target.card)));
         panel('roleplay', section('Character', text('personality'), text('background'), text('style')));
+        panel('behaviour', el('div', {class: 'npc-sec-cols'},
+            el('div', {class: 'npc-sec-col'},
+                section('Automatic comments',
+                    el('p', {class: 'hint', text: 'Only the active narrator speaks on its own. These apply while this narrator is active.'}),
+                    behaviour('welcome_enabled'), behaviour('welcome_cooldown'),
+                    behaviour('random_enabled'), behaviour('random_chance'), behaviour('random_cooldown'),
+                    behaviour('bored_enabled'), behaviour('bored_chance'),
+                    behaviour('quest_comment_enabled'), behaviour('quest_comment_chance'), behaviour('quest_comment_cooldown'))),
+            el('div', {class: 'npc-sec-col'},
+                section('Books', behaviour('books_only_narrator'), behaviour('book_lines_per_batch'), behaviour('book_mode')),
+                group.card)));
         panel('prompts', el('div', {class: 'npc-sec-cols'},
             section('Direction', text('prompt_head'), text('goals'), text('oghma_knowledge_tags')),
             section('Automatic comment prompts', text('welcome_prompt'), text('random_prompt'), text('bored_prompt'), text('quest_comment_prompt'))));
-        const tabOf = (key) => TEXTS[key]?.tab === 'prompts' || TEXTS[key]?.tab === 'roleplay' ? TEXTS[key].tab : 'general';
+        const tabOf = (key) => {
+            if (BEHAVIOUR.includes(key)) return 'behaviour';
+            return TEXTS[key]?.tab === 'prompts' || TEXTS[key]?.tab === 'roleplay' ? TEXTS[key].tab : 'general';
+        };
         const form = el('form', {id: formId, class: 'narrators-editor', novalidate: true, 'aria-labelledby': 'narrators-editor-h1'},
             tabList, ...EDITOR_TABS.map(([key]) => panels[key]));
         const controls = () => [...Object.values(fields), profile.select, profile.number];
+        // Show only the numbers of a switch that is on.
+        const NUMBERS_OF = {welcome_enabled: ['welcome_cooldown'], random_enabled: ['random_chance', 'random_cooldown'],
+            bored_enabled: ['bored_chance'], quest_comment_enabled: ['quest_comment_chance', 'quest_comment_cooldown']};
+        const showNumbers = () => {
+            for (const [key, numbers] of Object.entries(NUMBERS_OF)) {
+                for (const number of numbers) form.querySelector('[data-field="' + number + '"]').hidden = !fields[key].checked;
+            }
+        };
         fillProfiles(base0.profile_id);
         ed.base = readForm(); // as the controls read, so an untouched page is not dirty
 
@@ -1489,6 +1529,8 @@
             discard.hidden = item !== null && !isDirty && !ed.conflict;
             discard.disabled = state.saving;
             form.setAttribute('aria-busy', state.saving ? 'true' : 'false');
+            showNumbers();
+            group.render();
             // The preview speaks the saved narrator, so it waits while the form says something else about its voice.
             voice?.sync(state.saving ? 'Wait for the save to finish.'
                 : ed.uncertain || ed.exact !== null ? 'Check whether your last save went through first.'

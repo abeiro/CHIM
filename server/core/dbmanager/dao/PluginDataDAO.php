@@ -35,7 +35,8 @@ final class PluginDataDAO
     private const TIME_FORMAT = 'Y-m-d H:i:s.uP';
 
     // Creates the role (%1$s) when missing and makes the login a member, each only when the login may. Then, when the
-    // login can switch to it, gives it USAGE and SELECT on the core schema, now and for tables the login makes later.
+    // login can switch to it, gives it USAGE and SELECT on the core schema, now and for tables the login makes later,
+    // and the write allowlist: core_npc.plugins_data and its own rows of core_oghma_custom.
     private const SET_UP_ROLE_SQL = <<<'SQL'
         DO $$
         DECLARE
@@ -64,6 +65,16 @@ final class PluginDataDAO
             EXECUTE format('GRANT USAGE ON SCHEMA %%I TO %%I', core_schema, role_name);
             EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %%I TO %%I', core_schema, role_name);
             EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %%I GRANT SELECT ON TABLES TO %%I', core_schema, role_name);
+            -- The write allowlist (Version20270224090000), only once its trigger and row-level security guard it.
+            IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'core_npc_plugins_data_guard'
+                    AND tgrelid = to_regclass(format('%%I.core_npc', core_schema))) THEN
+                EXECUTE format('GRANT UPDATE (plugins_data) ON %%I.core_npc TO %%I', core_schema, role_name);
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_class WHERE oid = to_regclass(format('%%I.core_oghma_custom', core_schema)) AND relrowsecurity) THEN
+                EXECUTE format('GRANT INSERT (topic, kind, source, plugin_id, basic_text, basic_tags, advanced_text, advanced_tags, '
+                    || 'created_at, updated_at), UPDATE (basic_text, basic_tags, advanced_text, advanced_tags, updated_at), DELETE '
+                    || 'ON %%I.core_oghma_custom TO %%I', core_schema, role_name);
+            END IF;
         END
         $$
         SQL;
@@ -289,16 +300,19 @@ final class PluginDataDAO
     /**
      * Runs plugin SQL with its schema first on the search path, a statement timeout and, when given, a role.
      *
+     * chim.plugin_id holds the plugin's id meanwhile; the guards of the core tables plugin SQL may write
+     * (Version20270224090000) read it to let the plugin change only its own rows and key.
+     *
      * Each call runs in its own transaction, or in a savepoint of an open one. SET LOCAL ends with a
-     * transaction, not a savepoint, so inside an open one the role, path and timeout are put back before the
-     * savepoint is released: core code that runs next never runs as the plugin role. A failure rolls back to the
-     * savepoint, which puts them back too.
+     * transaction, not a savepoint, so inside an open one the role, path, timeouts and plugin id are put back before
+     * the savepoint is released: core code that runs next never runs as the plugin role. A failure rolls back to the
+     * savepoint, which puts them back too. $lockTimeoutMs, when given, limits how long the SQL waits for a lock.
      *
      * @template T
      * @param callable(): T $work
      * @return T
      */
-    public static function asPlugin(string $schema, ?string $role, int $timeoutMs, callable $work): mixed
+    public static function asPlugin(string $pluginId, string $schema, ?string $role, int $timeoutMs, callable $work, ?int $lockTimeoutMs = null): mixed
     {
         $connection = self::connection();
         if (!self::isPostgres()) {
@@ -309,13 +323,17 @@ final class PluginDataDAO
         try {
             $previous = $nested ? $connection->fetchAssociative(
                 "SELECT current_setting('role') AS role, current_setting('search_path') AS path, "
-                . "current_setting('statement_timeout') AS timeout"
+                . "current_setting('statement_timeout') AS timeout, current_setting('lock_timeout') AS lock, "
+                . "COALESCE(current_setting('chim.plugin_id', true), '') AS plugin"
             ) : false;
             $connection->executeStatement(
                 "SELECT set_config('search_path', quote_ident(:schema) || ', ' || current_setting('search_path'), true), "
-                . "set_config('statement_timeout', :timeout, true)",
-                ['schema' => $schema, 'timeout' => $timeoutMs . 'ms']
+                . "set_config('statement_timeout', :timeout, true), set_config('chim.plugin_id', :plugin, true)",
+                ['schema' => $schema, 'timeout' => $timeoutMs . 'ms', 'plugin' => $pluginId]
             );
+            if ($lockTimeoutMs !== null) {
+                $connection->executeStatement("SELECT set_config('lock_timeout', :lock, true)", ['lock' => $lockTimeoutMs . 'ms']);
+            }
             if ($role !== null) {
                 $connection->executeStatement('SET LOCAL ROLE ' . $connection->quoteSingleIdentifier($role));
             }
@@ -323,7 +341,8 @@ final class PluginDataDAO
             if ($previous !== false) {
                 $connection->executeStatement(
                     "SELECT set_config('role', :role, true), set_config('search_path', :path, true), "
-                    . "set_config('statement_timeout', :timeout, true)",
+                    . "set_config('statement_timeout', :timeout, true), set_config('lock_timeout', :lock, true), "
+                    . "set_config('chim.plugin_id', :plugin, true)",
                     $previous
                 );
             }
@@ -584,6 +603,27 @@ final class PluginDataDAO
     }
 
     /**
+     * Returns the newest change record of another plugin to the same target, made at or after this plugin's own, or null.
+     *
+     * @return array{plugin_id: string, value: array<string, mixed>}|null
+     */
+    public static function laterChange(string $pluginId, string $kind, string $target): ?array
+    {
+        $row = self::connection()->fetchAssociative(
+            'SELECT other.plugin_id, other.value FROM core_plugin_change other '
+            . 'JOIN core_plugin_change own ON own.plugin_id = :plugin AND own.kind = other.kind AND own.target = other.target '
+            . 'WHERE other.kind = :kind AND other.target = :target AND other.plugin_id <> :plugin AND other.updated_at >= own.updated_at '
+            . 'ORDER BY other.updated_at DESC, other.plugin_id LIMIT 1',
+            ['plugin' => $pluginId, 'kind' => $kind, 'target' => $target]
+        );
+
+        return $row === false ? null : [
+            'plugin_id' => (string) $row['plugin_id'],
+            'value' => (array) json_decode((string) $row['value'], true, 512, JSON_THROW_ON_ERROR),
+        ];
+    }
+
+    /**
      * Deletes one change record of the plugin.
      */
     public static function forgetChange(string $pluginId, string $kind, string $target): void
@@ -660,9 +700,10 @@ final class PluginDataDAO
         string $schema,
         ?string $role,
         int $timeoutMs,
+        ?int $lockTimeoutMs = null,
     ): void {
-        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $now, $schema, $role, $timeoutMs): void {
-            self::asPlugin($schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql));
+        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $now, $schema, $role, $timeoutMs, $lockTimeoutMs): void {
+            self::asPlugin($pluginId, $schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql), $lockTimeoutMs);
             $connection->insert('core_plugin_migrations', [
                 'plugin_id' => $pluginId,
                 'name' => $name,
@@ -674,19 +715,26 @@ final class PluginDataDAO
     /**
      * Runs the undo file of a migration as plugin SQL, when there is one, and forgets the migration, in one transaction.
      */
-    public static function revertMigration(string $pluginId, string $name, ?string $sql, string $schema, ?string $role, int $timeoutMs): void
-    {
-        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $schema, $role, $timeoutMs): void {
+    public static function revertMigration(
+        string $pluginId,
+        string $name,
+        ?string $sql,
+        string $schema,
+        ?string $role,
+        int $timeoutMs,
+        ?int $lockTimeoutMs = null,
+    ): void {
+        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $schema, $role, $timeoutMs, $lockTimeoutMs): void {
             if ($sql !== null) {
-                self::asPlugin($schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql));
+                self::asPlugin($pluginId, $schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql), $lockTimeoutMs);
             }
             $connection->delete('core_plugin_migrations', ['plugin_id' => $pluginId, 'name' => $name]);
         });
     }
 
     /**
-     * Deletes the plugin's stores, queued events, event tags and marks, change records, migration records and NPC data,
-     * saved NPC states included.
+     * Deletes the plugin's stores, queued events, event tags and marks, change records, migration records, Oghma rows
+     * and NPC data, saved NPC states included.
      *
      * The saved states change too, so loading an older save does not bring
      * the data back; their hash is recomputed the way save points compute it.
@@ -704,6 +752,7 @@ final class PluginDataDAO
             $connection->executeStatement('DELETE FROM core_plugin_event_mark WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_change WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_migrations WHERE plugin_id = :plugin', $parameters);
+            $connection->executeStatement('DELETE FROM core_oghma_custom WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement(
                 "UPDATE core_npc SET plugins_data = plugins_data - CAST(:plugin AS text) "
                 . "WHERE jsonb_typeof(plugins_data) = 'object' AND jsonb_exists(plugins_data, :plugin)",
@@ -781,6 +830,24 @@ final class PluginDataDAO
         if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
             $connection->fetchOne('SELECT pg_advisory_unlock(hashtext(?))', [$key]);
         }
+    }
+
+    /**
+     * Tells whether another session holds the advisory lock of a text key; false on a database without such locks.
+     */
+    public static function advisoryLockHeldElsewhere(string $key): bool
+    {
+        $connection = self::connection();
+        if (!($connection->getDatabasePlatform() instanceof PostgreSQLPlatform)) {
+            return false;
+        }
+        // A shared lock conflicts only with the exclusive one holdAdvisoryLock() takes; it is freed again at once.
+        if (!(bool) $connection->fetchOne('SELECT pg_try_advisory_lock_shared(hashtext(?))', [$key])) {
+            return true;
+        }
+        $connection->fetchOne('SELECT pg_advisory_unlock_shared(hashtext(?))', [$key]);
+
+        return false;
     }
 
     /**

@@ -1,18 +1,11 @@
 <?php
 
 /**
- * Names the standing consent a general automatic diary may use.
+ * Names the kind of automatic diary an author writes, and the consent it needs.
  *
- * party_wait is the grant the current party-wait writer already stores.
- * nearby_wait and nearby_sleep are separate grants for the same author.
- * None of the three stands in for another, and a party grant's digest is not rebuilt from the scope.
- *
- * Storage can record these scopes now. The writers are not changed:
- * WaitIngress::record() still queues one core_wait_diary_job for a finished sleep or wait,
- * WaitDiaryWorker::run() still calls only WaitDiaries::runJob(), and WaitDiaries still reads,
- * grants and revokes party_wait by omitting the scope. A later writer passes NearbyWait or
- * NearbySleep into RequestedDiary, and sets a claim's provenance to after_sleep only for a sleep.
- * One author still has one automatic core_npc_diary row (after_wait or after_sleep) per wait_id.
+ * party_wait follows ConfigManager::DIARY_AUTO_WAIT; nearby_wait and nearby_sleep follow DIARY_AUTO_NEARBY;
+ * all three also need DIARY_AUTO_ENABLED (WaitDiaries::settingConsent()). Each scope has its own consent digest.
+ * core_wait_diary_consent still stores the per-playthrough grants of each scope, but the writer no longer reads them.
  */
 declare(strict_types=1);
 

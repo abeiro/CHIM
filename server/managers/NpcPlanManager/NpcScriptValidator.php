@@ -571,6 +571,10 @@ final class NpcScriptValidator
         if (is_array($name) && array_key_exists('actor', $name) && count($name) === 1) {
             $name = $name['actor'];
         }
+        $role = $this->role($name, $path);
+        if ($role !== null) {
+            return $role;
+        }
         if ($placed && is_string($name) && strcasecmp(trim($name), 'player') === 0) {
             return ['character_id' => 0, 'name' => 'player', 'form' => self::player()];
         }
@@ -745,6 +749,10 @@ final class NpcScriptValidator
      */
     private function npc(mixed $name, string $path): array
     {
+        $role = $this->role($name, $path);
+        if ($role !== null) {
+            return $role;
+        }
         if ($this->connection === null) {
             if (!is_int($name) && (!is_string($name) || trim($name) === '' || mb_strlen($name) > 120)) {
                 throw new InvalidArgumentException("{$path}: npc must name an NPC (or give its character id).");
@@ -767,6 +775,23 @@ final class NpcScriptValidator
         $this->actors[$characterId] = $canonical;
 
         return ['character_id' => $characterId, 'name' => $canonical, 'form' => ['plugin' => (string) $actors[0]['plugin'], 'id' => strtoupper((string) $actors[0]['refid'])]];
+    }
+
+    /**
+     * A role actor ({"role": "innkeeper"}) as a stand-in NPC, or null for any other value. Only a save or a trigger's
+     * check sees one: NpcScripts::run puts the real NPC in first (NpcRoles).
+     *
+     * @return array{character_id: int, name: string, form: array{plugin: string, id: string}}|null
+     */
+    private function role(mixed $name, string $path): ?array
+    {
+        try {
+            $role = NpcRoles::of($name);
+        } catch (InvalidArgumentException $error) {
+            throw new InvalidArgumentException("{$path}.{$error->getMessage()}");
+        }
+
+        return $role === null ? null : ['character_id' => 0, 'name' => NpcRoles::label($role), 'form' => ['plugin' => '', 'id' => '00000000']];
     }
 
     /** A variable name, in lower case; $assign counts it toward MAX_VARS. A variable read before it is set is none. */

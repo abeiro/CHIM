@@ -16,11 +16,12 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   Unknown fields are refused. Reserved ids: `skse`, `sync`, `upload`, `scan`, `catalog`, `releases`
   and `drafts`.
 - `requires`, `suggests` and `conflicts` by plugin id and version range, plus `requires.game_files`,
-  `requires.script_extender` (Skyrim alias `requires.skse`) and `requires.game_api_level`, which the
-  game checks.
+  `requires.script_extender` and `requires.game_api_level`, which the game checks.
 - `games`: the games a plugin is made for, default `["skyrim"]`. A plugin for another game is refused
   with reason `wrong_game`.
-- PHP action `confirmation`: `none` or `player_confirm` (older name `prisma_action`, still read).
+- Action `confirmation`: `none` or `ask`, the same for PHP actions and content actions.
+- Settings: `label` and `description` for plugin and content action settings alike; `integer` and
+  `number` plugin settings take `min` and `max`.
 - `settings` (including `secret`, `llm_connector` and `tts_connector`), `event_types` with an optional
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
 
@@ -31,12 +32,18 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - `content.prompt_fragments`: up to 8 Markdown prompt sections with optional `when` rules, each listed
   under Plugins in the Prompts Manager.
 - `content.actions`: NPC actions run by your own Papyrus script, with rules, settings, `replaces` and
-  `on_rechat` ([actions.md](actions.md)).
+  `on_rechat` ([actions.md](actions.md)). The faction rules are `require_game_faction` /
+  `forbid_game_faction` (game factions) and `allow_knowledge_tags` / `deny_knowledge_tags` (Oghma
+  knowledge tags). A `return_message` uses `{{npc}}`, `{{player}}`, `{{target}}`, `{{item}}` and
+  `{{result}}`, like every other text template.
 - `content.asks`: questions a game script asks a model with `CHIM_API.Ask`, answered by a chat
   connector (`talk`) or CHIM's decision model (`decide`).
 - `content.narrators`: up to 8 private narrators the player can choose in CHIM chat.
 - `content.scripts` and `content.triggers`: automations, that is saved NPC scripts and the triggers that
-  start them, in the assistant's formats. Players see them on Settings > Tools > Automations.
+  start them, in the assistant's formats ([automations.md](automations.md)). Players see them on
+  Settings > Tools > Automations. A trigger of `enter` may wait for a type of place (`place_type`), and
+  an actor may be a role near the player (`{"role": "innkeeper"}`). A plugin's triggers have their own
+  cap of 20 per playthrough.
 
 ### Server half (PHP)
 
@@ -46,8 +53,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `diary.published`, `relationship.settled`, `npc.plan.finished`), and filters `speech.transcript`,
   `dialogue.reply.checked` and `tts.voice`.
 - Services: `core()` readers and writers (NPCs, party, memories including `remove()`, relationships,
-  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, and a short list
-  of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
+  world, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
+  (`core()->oghma()`), your own automations (`core()->automations()`), and a short list of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
@@ -56,7 +63,12 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `tts()->synthesize()` refuse to run inside one.
 - Own tables live in the plugin's own schema, `plugin_<snake>`; plugin ids are at most 56 characters.
   Plugin SQL runs as the role `chim_plugins` when the server can set it up (read-only on chim's own
-  tables), with statement timeouts that count as failures. Migrations back up the schema first.
+  tables, except its own key of `core_npc.plugins_data` and its own rows of `core_oghma_custom`), with
+  statement timeouts that count as failures (in a hook the game waits on, what is left of its 500 ms).
+  Migrations back up the schema first, and chim's database backups and restores include plugin schemas.
+  Plugin SQL cannot change the Oghma rows of its own `content.lore`.
+- `install()` and `upgrade()` run in the install transaction, so `llm()`, `tts()` and `game()` throw
+  there. Failures while an enabled plugin migrates are not counted.
 - Worker types under the API namespace: `Api\WorkerInterface`, `Api\WorkerLimits` and `Api\WorkerReport`.
 - A [compatibility policy](server-api.md#compatibility-policy) says what stays stable in 1.x.
 
@@ -64,7 +76,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 
 - Papyrus `CHIM_API` ([game-api.md](game-api.md)): context events, turns the game asks for, actions run
   in game, player confirmation, actor state, the Interact chooser, the load hook, argument and setting
-  readers, `CallRoute` and `Ask`, and mod events, including the `game_events` happenings.
+  readers, `CallRoute` and `Ask`, and mod events, including the `game_events` happenings. Register for
+  mod events in the load hook, `OnChimGameLoaded`, which runs after every load and new game.
 - C++ `ChimApiV1` table (message `CHI1`) with the same functions, by `RE::` pointer or by form id.
   `GetApiVersion()` returns 1.
 - `CHIM_Ready` carries the game client id `chim4` in `strArg`.
@@ -72,7 +85,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 ### Tooling
 
 - `php bin/plugins.php new`, `link`, `unlink` and `pack`; `build.ps1`; `PluginTestCase`
-  ([author-kit.md](author-kit.md)).
+  ([author-kit.md](author-kit.md)). `pack` fails on a hook the code registers but `hooks` leaves out.
 - Sync: the game hashes and uploads each plugin folder on connect, and CHIM installs, updates and
   removes plugins by itself ([sync.md](sync.md)). The sync names the game (`game`) and the game
   client (`host`).

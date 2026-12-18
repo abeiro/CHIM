@@ -11,6 +11,9 @@ Wherever a value goes (arguments, `self`, `set`, conditions):
 
 - a number, text, `true` or `false`, or a list of values;
 - `{"actor": "Ysolda"}`: an NPC CHIM knows, by name (one placed NPC); `{"actor": "player"}` is the player;
+- `{"role": "innkeeper"}`: the nearest NPC with that role around the player when the script starts (`innkeeper`,
+  `merchant`, `guard` or `trainer`), as a step's `actor`, a power's NPC, a value, or an `actor` parameter's argument or
+  default. With no one of that role near, the run is refused. Not as a step's `target`;
 - `{"ref": "player"}`: the player;
 - `{"form": "Skyrim.esm:0x0001A66E"}`: any form by plugin and form id (look ids up with `sql_read`: `core_npc_actor`
   has `plugin, refid, base_plugin, base_formid` of known NPCs, `core_item_description` has `plugin, baseid, name`);
@@ -323,7 +326,7 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 
 | event | filter | fires when |
 |---|---|---|
-| `enter` | `{place}` (a catalogue place) | the player arrives at the place |
+| `enter` | `{place}` (a catalogue place) or `{place_type}` (a type such as `Inn`, `City` or `Farm`) | the player arrives at the place, or at any place of that type |
 | `time` | `{hour: 0-23, minute?: 0-59}` | the game clock passes that time of day (once a day; waiting or sleeping past it counts) |
 | `combat_start` | `{}` | the player gets into a fight |
 | `combat_end` | `{}` | the player's fight ends |
@@ -336,7 +339,7 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 | `script_finished` | `{script?, status?}` | a run of that saved script ends; `status` `completed`, `failed`, `cancelled` or `rewound` |
 
 - An argument can take a value of the event: `"{{field}}"` puts it in with its type, text around it is kept
-  (`"Hello {{npc}}"`). Values: `enter` place; `dialogue` text; `event` type and the payload's fields; `memory` npc,
+  (`"Hello {{npc}}"`). Values: `enter` place (and place_type); `dialogue` text; `event` type and the payload's fields; `memory` npc,
   type, text, source; `diary` npc, source, text; `relationship` npc, target, direction, before, after, change, type;
   `script_finished` script, status, reason. An unknown field or `where` field is refused and the valid ones listed.
 - A `script_finished` trigger cannot watch its own script; without `script` it ignores its own script's end. Two
@@ -356,10 +359,11 @@ A trigger runs a saved script, with its arguments, when something happens in thi
   replayed when it comes back. A script the game closed on ends `cancelled` (`game_closed`) at the next load.
 - `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
   already going when the trigger is added is not a start. After a load they arm again.
-- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.
+- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). Plugins' triggers have their own cap (20 per plugin) and never use these 20; the 6 combat or sees triggers are shared. A time trigger counts only time that passes while the game runs, not a load.
 
 ```json
 {"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}
+{"event": "enter", "filter": {"place_type": "Inn"}, "script": "greeter", "args": {"who": {"role": "innkeeper"}, "text": "Welcome in!"}, "cooldown_minutes": 720}
 {"event": "event", "filter": {"type": "plugin.shrines.prayed", "where": {"shrine": "Mara"}}, "script": "blessing", "cooldown_minutes": 60}
 {"event": "relationship", "filter": {"npc": "Lydia", "direction": "up"}, "script": "greeter", "args": {"who": "{{npc}}", "text": "I trust you more now."}}
 {"event": "script_finished", "filter": {"script": "patrol", "status": "completed"}, "script": "report back"}

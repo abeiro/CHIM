@@ -24,6 +24,14 @@ class BglMerchant extends AbstractBglMerchant
     }
 
     /**
+     * Removes a merchant from the catalog, with its goods, once the game says the actor is no longer a merchant.
+     */
+    public static function forget(string $playthroughId, string $plugin, string $refid): int
+    {
+        return BglDAO::deleteMerchant($playthroughId, $plugin, $refid);
+    }
+
+    /**
      * Stores what one merchant held when it was read: goods, gold, vendor terms and, when known, its character_id.
      *
      * Creates the row when the merchant was not listed yet (a merchant read before the game could list them).

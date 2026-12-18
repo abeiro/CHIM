@@ -13,7 +13,8 @@ shape of `bgl.transfer` and `bgl.item.find`.
 
 - **Params:** `{"actor": {plugin, refid} | {rid}}`.
 - **Merchant:** the first vendor faction of the actor (`TESFaction::IsVendor`) that has a merchant
-  container. Faction changes of the save override the base record; a negative rank is not a membership.
+  container and whose start and end hours differ (equal hours never open; always open is 0-24). Faction
+  changes of the save override the base record; a negative rank is not a membership.
 - **Answer:** `actor {rid, name}`, `faction {rid, name}`, `container {rid}`, `hours {start, end}`,
   `buys_stolen`, `buys_non_stolen`, `unrolled_leveled` (units of leveled lists the game has not rolled
   yet, so they are not goods), and the container's `items`, `gold` and `truncated` in the shape of

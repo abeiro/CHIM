@@ -562,8 +562,10 @@ window.ChimSettings = (() => {
         'biography.dynamic.min_interval_hours':['ai-memory','Dynamic profiles'],
         'biography.autofill.enabled':['ai-memory','First biographies'],
         'biography.autofill.min_lines':['ai-memory','First biographies'],
-        // Auto Diary: Global, each profile (Profiles) and each NPC (Edit NPC), so all NPCs of a profile can write without per-NPC grants.
+        // Auto Diary and the two kinds it allows: Global, each profile (Profiles) and each NPC (Edit NPC > Auto diary).
         'diary.auto.enabled':['ai-memory','NPC diaries'],
+        'diary.auto.wait':['ai-memory','NPC diaries'],
+        'diary.auto.nearby':['ai-memory','NPC diaries'],
         'diary.cooldown_seconds':['ai-memory','NPC diaries'],
         'diary.prompt':['ai-memory','NPC diaries'],
         'quest.engine.enabled':['world','CHIM Quests'],
@@ -1134,7 +1136,9 @@ window.ChimSettings = (() => {
         'bard.cooldown':'Shortest time, in seconds, before the same bard sings a new song.',
         'bard.daily_limit':'Most new songs made per day across all saves. 0 replays saved songs only. Failed attempts count.',
         'dialogue.compact_prompt_info':'Formats the information in NPC prompts with Markdown headings. Off uses tags instead.',
-        'diary.auto.enabled':'NPCs write a diary entry after you pass time: party members after a wait, nearby NPCs after a wait or sleep.',
+        'diary.auto.enabled':'Lets NPCs write automatic diary entries in every playthrough. On sends the name of the NPC and up to 30 of its lines to you to the Diary Connector of its profile (Settings > Profiles), or the global Diary model when the profile has none.',
+        'diary.auto.wait':'While Auto Diary is On: a diary entry after a finished wait with the NPC in your party.',
+        'diary.auto.nearby':'While Auto Diary is On: a diary entry after a finished wait or sleep with the NPC near you but not in your party.',
         'diary.prompt':'Instructions NPCs follow for an automatic diary entry. #HERIKA_NAME# is the NPC, #PLAYER_NAME# is you.',
         'oghma.updates.shadow':'Still records quest lore updates but keeps them out of NPC prompts.',
         'context.history_excluded_event_types':'Event types left out of NPC history; still recorded and remembered. Direct conversation can\'t be hidden.',
@@ -1423,7 +1427,7 @@ window.ChimSettings = (() => {
         // Connector rows: the donor Profiles connector icons (core_profiles.php $connectorGroups).
         'dialogue.connector.rotate':'🔁','tts_connector_id':'🔊','tts.npc_connector_id':'🔊',
         'diary_connector_id':'📓',
-        'diary.auto.enabled':'📙',
+        'diary.auto.enabled':'📙','diary.auto.wait':'⏳','diary.auto.nearby':'🧭',
     };
     const iconFor = (key) => {
         if (donorIcons[key]) return donorIcons[key];
@@ -1505,7 +1509,9 @@ window.ChimSettings = (() => {
         'dialogue.unprompted.max_per_10_minutes': 'Unprompted line limit',
         'dialogue.combat_barks.cooldown_seconds': 'Combat callout wait',
         'dialogue.bored_event.chance': 'Idle chatter chance',
-        'diary.auto.enabled': 'Automatic diary entries',
+        'diary.auto.enabled': 'Auto Diary',
+        'diary.auto.wait': 'Auto Diary Wait',
+        'diary.auto.nearby': 'Nearby waits & sleeps',
         'diary.prompt': 'Diary prompt',
         'diary.cooldown_seconds': 'Time between diary entries',
         'dialogue.inline_narration.mode': 'NPC stage directions',
@@ -2276,14 +2282,14 @@ window.ChimSettings = (() => {
             return entry.pair ? renderPair(entry,tab,global) : renderSetting(entry,choices,tab,global);
         };
         // Global NPC diaries card: what the Global cooldown row drives, and where the wording (Global and named-profile),
-        // per-NPC, per-playthrough and named-profile diary controls are owned. Links only: nothing here edits or moves them.
+        // per-NPC and named-profile diary controls are owned. Links only: nothing here edits or moves them.
         const diaryGroupNote = () => {
             const link = (query, text) => `<a data-settings-destination href="${escape(uiBase)}/configuration?${escape(query)}">${escape(text)}</a>`;
             return `<div class="settings-note settings-diary-help" data-diary-help>
-                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry with its profile's diary model. Automatic diary entries turns this on for every NPC; each profile and NPC can set its own. Time between diary entries sets how often. Elsewhere:</p>
+                <p>With Auto Diary On, an NPC may write one diary entry after an uninterrupted wait in your party (Auto Diary Wait) or a wait or sleep it is near (Nearby waits & sleeps), with its profile's diary model. Each profile and NPC can set its own. Time between diary entries sets how often. Elsewhere:</p>
                 <ul>
                     <li>Automatic NPC diary prompt, the Global wording and each named profile’s own, with a preview: ${link('tab=prompts&prompt=wait_npc_diary','Prompts Manager')}.</li>
-                    <li>Allow per NPC and playthrough: ${link('tab=npc','NPCs')} → Edit NPC → General → Auto Diary Wait.</li>
+                    <li>Auto Diary for one NPC: ${link('tab=npc','NPCs')} → Edit NPC → General → Auto diary.</li>
                     <li>Auto Diary for all NPCs of one profile: ${link('tab=profiles','Profiles')}.</li>
                     <li>Diary Connector, and Include Latest Diary Entry (named profiles only): ${link('tab=profiles','Profiles')}.</li>
                     <li>Player diary: ${link('tab=player','Player')}.</li>

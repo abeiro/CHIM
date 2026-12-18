@@ -26,6 +26,7 @@ Core (any game):
 | This page | What a plugin is, the version numbers and a quick start |
 | [layout.md](layout.md) | The plugin folder and every field of `plugin.json` ([plugin.schema.json](plugin.schema.json)), including content and automations |
 | [server-api.md](server-api.md) | The PHP API: one way per job, hooks and services |
+| [automations.md](automations.md) | NPC scripts and triggers: shapes, nodes, triggers, roles and limits |
 | [sync.md](sync.md) | How CHIM installs, updates and removes plugins, and what the player sees |
 | [author-kit.md](author-kit.md) | `new`, `link`, `pack`, tests and publishing |
 | [other-games.md](other-games.md) | What is game-neutral, and what a new game would need |
@@ -56,6 +57,8 @@ a prompt section, an event, a turn the game asks for, an action run in game and 
 | Automations (NPC scripts and the triggers that start them) | `content.scripts`, `content.triggers` | [layout.md](layout.md#content) |
 | Read what happened: spoken lines, books, quests, diaries, memories, events | PHP `core()` readers | [server-api.md](server-api.md#core-data) |
 | Change chim's data: NPC profiles, memories, relationships, event hides and notes, a few chim switches | PHP `core()` writers | [server-api.md](server-api.md#change-chims-data) |
+| Your own data on an NPC, saved with the game | PHP `npcData()` / `setNpcData()` | [server-api.md](server-api.md#data) |
+| Oghma lore your plugin writes while it runs | PHP `core()->oghma()` | [server-api.md](server-api.md#change-chims-data) |
 | Anything more: own data, routes, pages, workers, hooks | PHP (`entry` and `hooks`) | [server-api.md](server-api.md) |
 
 Content files need no PHP. Start with content, and add PHP only for what content cannot do.

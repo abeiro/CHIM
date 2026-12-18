@@ -55,6 +55,8 @@
             input = document.createElement('input');
             input.type = setting.type === 'integer' || setting.type === 'number' ? 'number' : 'text';
             if (setting.type === 'number') input.step = 'any';
+            if (typeof setting.min === 'number') input.min = String(setting.min);
+            if (typeof setting.max === 'number') input.max = String(setting.max);
             input.value = setting.value ?? '';
         }
         input.name = name;
@@ -66,7 +68,8 @@
         if (setting.type === 'boolean') return input.checked;
         if (['integer', 'number', 'llm_connector', 'tts_connector'].includes(setting.type)) {
             const number = Number(input.value);
-            if (input.value.trim() === '' || !Number.isFinite(number) || (setting.type !== 'number' && !Number.isInteger(number))) return undefined;
+            if (input.value.trim() === '' || !Number.isFinite(number) || (setting.type !== 'number' && !Number.isInteger(number))
+                || (typeof setting.min === 'number' && number < setting.min) || (typeof setting.max === 'number' && number > setting.max)) return undefined;
             return number;
         }
         return input.value;
@@ -157,7 +160,9 @@
                 const value = valueOf(field.input, field.setting);
                 if (value === undefined) {
                     status.dataset.error = '';
-                    status.textContent = (field.setting.label || name) + ' must be a number.';
+                    const range = field.setting.type === 'integer' || field.setting.type === 'number'
+                        ? (typeof field.setting.min === 'number' ? ' from ' + field.setting.min : '') + (typeof field.setting.max === 'number' ? ' up to ' + field.setting.max : '') : '';
+                    status.textContent = (field.setting.label || name) + ' must be a number' + range + '.';
                     field.input.focus();
                     return;
                 }

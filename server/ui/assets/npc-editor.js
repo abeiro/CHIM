@@ -44,7 +44,8 @@
         emote_moods:'Mood and emote cues for this NPC (e.g., calm, angry, playful). Stored with the NPC; this server does not use them in prompts yet.',
     };
     // Donor glyphs before a few General labels; decorative, so the accessible name stays the title alone.
-    const labelIcons = {dynamic_profile:'♻️',individual_memory_enabled:'\u{1F9E0}'};
+    const labelIcons = {dynamic_profile:'♻️',individual_memory_enabled:'\u{1F9E0}',canonical_name:'\u{1FAAA}',base:'\u{1F4DD}',lock_profile:'\u{1F512}',
+        voiceid:'\u{1F50A}',voicefilter:'\u{1F39A}\u{FE0F}',oghma_knowledge_tags:'\u{1F3F7}\u{FE0F}'};
     // Donor placeholders, set only where the field has none of its own.
     const fieldPlaceholders = {background_life_goals:'Goals, plans, or production rules for this NPC\'s Background Life.'};
     // Background Life answers of /bgl/run and /bgl/inception (the Roleplay > Background Life page's wording).
@@ -145,47 +146,17 @@
     const BGL_KINDS = {thought:'Thought',diary:'Diary',letter:'Letter',deal:'Deal',move:'Move',inception:'Inception'};
     // BglManager::MAX_INCEPTION.
     const BGL_INCEPTION_MAX = 500;
-    // General > Auto Diary Wait: this NPC's standing wait-diary consent in the loaded game (api/v1/diary/wait-consent,
-    // managers/Diary/WAIT.md). ui/public/index.php gives the NPC page's script tag the active playthrough and its load
-    // session: data-diary-state local-active | remote | inactive | unavailable, with
+    // The loaded game, for the live NPC readings in Info (npc-info). ui/public/index.php gives the NPC page's script tag
+    // the active playthrough and its load session: data-diary-state local-active | remote | inactive | unavailable, with
     // data-diary-playthrough-id and data-diary-session-id when local-active. Read once, while this script is the current one.
-    const WAIT_DIARY_CONTEXT = (() => {
+    const LOADED_GAME = (() => {
         const data = document.currentScript?.dataset ?? {};
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
         const state = ['local-active','remote','inactive','unavailable'].includes(data.diaryState) ? data.diaryState : 'missing';
-        // data-diary-nearby-consent="1" exactly: the server reads and writes the nearby_wait and nearby_sleep scopes too.
-        const nearby = data.diaryNearbyConsent === '1';
-        if (state !== 'local-active') return {state,nearby};
+        if (state !== 'local-active') return {state};
         return uuid.test(data.diaryPlaythroughId || '') && uuid.test(data.diarySessionId || '')
-            ? {state,nearby,playthroughId:data.diaryPlaythroughId,sessionId:data.diarySessionId} : {state:'missing',nearby};
+            ? {state,playthroughId:data.diaryPlaythroughId,sessionId:data.diarySessionId} : {state:'missing'};
     })();
-    // The diary routes' same-origin marker (RequestedDiaries::MARKER); a grant or revoke is never retried on its own.
-    const WAIT_DIARY_MARKER = 'requested-diary', WAIT_DIARY_WAIT_MS = 20000;
-    const WAIT_DIARY_CONTEXT_TEXT = {
-        remote:'Auto Diary Wait is not available on this page.',
-        inactive:'No game is loaded, so Auto Diary Wait cannot be read or changed. Load a save, then reload this page.',
-        unavailable:'The server could not read the loaded game, so Auto Diary Wait cannot be read now. Reload the page to try again.',
-        missing:'This page did not receive the loaded game, so Auto Diary Wait cannot be read. Reload the page.',
-    };
-    // Fixed wording for each code the diary routes answer, plus this page's own (network, invalid, refused).
-    const WAIT_DIARY_ERRORS = {
-        network:'No answer from the CHIM server.',
-        invalid:'The server sent an answer this page cannot read.',
-        forbidden:'The server refused the wait diary request.',
-        invalid_origin:'Wait diaries accept requests only from this server\'s own pages. Reload the page.',
-        invalid_input:'The server did not accept this request. Reload the page and try again.',
-        length_required:'The server did not accept this request. Reload the page and try again.',
-        too_large:'The server did not accept this request. Reload the page and try again.',
-        unknown_route:'This CHIM server has no wait diaries. Update CHIM, then reload the page.',
-        method_not_allowed:'This CHIM server has no wait diaries. Update CHIM, then reload the page.',
-        consent_required:'The consent was not confirmed, so nothing was allowed.',
-        no_loaded_game:'The loaded game changed since this page opened. Reload the page to see this NPC\'s consent for the game loaded now.',
-        unknown_character:'This NPC is not saved on the server, so it cannot write wait diaries.',
-        no_diary_connector:'This NPC\'s profile has no Diary Connector, so it cannot write wait diaries. Choose one on its profile first.',
-        stale_source:'This NPC or its Diary Connector changed after the preview, so nothing was allowed. Check what is shown now, then allow again.',
-        stale_load:'The game was saved or loaded while the consent was being recorded, so nothing was allowed.',
-        unavailable:'Wait diaries are unavailable on the server right now.',
-    };
     // Shows a stored value so unset, blank, false and zero stay distinguishable.
     const literal = value => {
         if (value === null || value === undefined) return 'Unset';
@@ -215,7 +186,6 @@
         // Set by Background Life: names the write that is out (On/Off or the Letters rule), which also holds the NPC Save; '' when none.
         let bglHeld = () => '';
         let saved = mode === 'create' || !item ? null : item;
-        let refreshWaitConsent;
         // Under the header only feedback that needs attention shows: unsaved changes, save progress, unknown save
         // outcomes and failed reads. The saved profile, voice and connector (as read until an acknowledged save
         // reloads the record) sit in the Info tab.
@@ -1182,6 +1152,7 @@
             };
             toggle({key:memoryKey,name:'Recollections',icon:'\u{1F4C3}',uid:'npc-memory',
                 attrs:{cell:'npcMemoryToggle',status:'npcMemoryStatus',choice:'npcMemoryChoice'},
+                hint:'Keeps a short running summary of what this NPC remembers lately, refreshed in the background from its memory summaries.',
                 inheritHint:'Inherits from its profile, NPC defaults, then Global.',follows:'its profile, then NPC defaults, then Global',
                 place: cell => {
                     const after = generalPanel.querySelector(':scope > [data-npc-field="dynamic_profile"]'), before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
@@ -1203,20 +1174,30 @@
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (after) after.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
-            // Auto Diary (diary.auto.enabled): this NPC's standing choice for every playthrough over its profile, NPC Defaults
-            // and Global, Off by default. On writes the automatic diaries without the per-playthrough Allow below it; Off keeps
-            // only what those grants allow. Placed before Auto Greeting, so it follows the Auto Diary rows when they are shown.
-            toggle({key:autoDiaryKey,name:'Auto Diary (all playthroughs)',icon:'\u{1F4D9}',uid:'npc-auto-diary-setting',cellClass:'npc-auto-diary-setting-cell',optional:true,
+            // Auto diary card: Auto Diary (diary.auto.enabled), the master switch, then Auto Diary Wait (diary.auto.wait) and
+            // Nearby waits & sleeps (diary.auto.nearby), which choose when. Each is this NPC's choice for every playthrough over
+            // its profile, NPC Defaults and Global. Placed before Auto Greeting, in this order.
+            const beforeGreeting = cell => {
+                const before = generalPanel.querySelector(':scope > [data-npc-auto-greeting]') ?? generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                if (before) before.before(cell); else generalPanel.append(cell);
+            };
+            toggle({key:autoDiaryKey,name:'Auto Diary',icon:'\u{1F4D9}',uid:'npc-auto-diary-setting',cellClass:'npc-auto-diary-setting-cell',optional:true,
                 attrs:{cell:'npcAutoDiarySetting',status:'npcAutoDiarySettingStatus',choice:'npcAutoDiarySettingChoice'},
-                hint:'Writes an automatic diary entry after waits and sleeps through its profile\'s Diary Connector, in every playthrough, without allowing it below.',
+                hint:'Lets this NPC write automatic diary entries in every playthrough. On sends its name and up to 30 of its lines to you to the Diary Connector of its profile (Settings > Profiles), or the global Diary model when the profile has none.',
                 inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global',
-                offNote:'Writes only where you allowed it below for the loaded game, even when its profile is On.',
-                place: cell => {
-                    const before = generalPanel.querySelector(':scope > [data-npc-auto-greeting]') ?? generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
-                    if (before) before.before(cell); else generalPanel.append(cell);
-                }});
-            // Auto Greeting (donor salutation_after_a_while): after Auto Diary Wait and before Prompt Head, as in the donor.
-            // The Auto Diary rows are placed after Middle Term Memory, so they fall between the two. Profile and NPC scopes
+                offNote:'Writes no automatic diary, even when its profile is On.',place:beforeGreeting});
+            toggle({key:'diary.auto.wait',name:'Auto Diary Wait',icon:'\u{23F3}',uid:'npc-auto-diary-wait',cellClass:'npc-auto-diary-wait-cell',optional:true,
+                attrs:{cell:'npcAutoDiaryWait',status:'npcAutoDiaryWaitStatus',choice:'npcAutoDiaryWaitChoice'},
+                hint:'While Auto Diary is On: a diary entry after a finished wait with this NPC in your party.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; On by default.',follows:'its profile, then NPC defaults, then Global',
+                offNote:'No diary after waits in your party.',place:beforeGreeting});
+            toggle({key:'diary.auto.nearby',name:'Nearby waits & sleeps',icon:'\u{1F9ED}',uid:'npc-auto-diary-nearby',cellClass:'npc-auto-diary-nearby-cell',optional:true,
+                attrs:{cell:'npcAutoDiaryNearby',status:'npcAutoDiaryNearbyStatus',choice:'npcAutoDiaryNearbyChoice'},
+                hint:'While Auto Diary is On: a diary entry after a finished wait or sleep with this NPC near you but not in your party.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; On by default.',follows:'its profile, then NPC defaults, then Global',
+                offNote:'No diary after waits or sleeps it is only near.',place:beforeGreeting});
+            // Auto Greeting (donor salutation_after_a_while): after the Auto Diary rows and before Prompt Head, as in the donor.
+            // Profile and NPC scopes
             // only, Off by default; an NPC set to Off stays quiet even when its profile is On.
             toggle({key:greetingKey,name:'Auto Greeting',icon:'\u{1F44B}',uid:'npc-greeting',cellClass:'npc-greeting-cell',optional:true,
                 attrs:{cell:'npcAutoGreeting',status:'npcGreetingStatus',choice:'npcGreetingChoice'},
@@ -1653,7 +1634,9 @@
             const uid = 'npc-llms-'+Math.random().toString(36).slice(2,8);
             const cell = document.createElement('div'); cell.className = 'npc-field-cell npc-field-wide npc-llm-cell'; cell.dataset.npcProfileLlms = '';
             const row = document.createElement('div'); row.className = 'npc-llm-row'; row.setAttribute('role','group');
-            const title = document.createElement('span'); title.className = 'npc-llm-title'; title.id = uid+'-title'; title.textContent = 'Profile LLMs';
+            const title = document.createElement('span'); title.className = 'npc-llm-title'; title.id = uid+'-title';
+            const titleIcon = document.createElement('span'); titleIcon.className = 'npc-label-icon'; titleIcon.setAttribute('aria-hidden','true'); titleIcon.textContent = '\u{1F50C}';
+            title.append(titleIcon,'Profile LLMs');
             const list = document.createElement('ul'); list.className = 'npc-llm-list'; list.dataset.npcLlmList = '';
             const items = new Map();
             // One list item per slot; chat mode items are made as reads report their modes.
@@ -1819,90 +1802,20 @@
             }
             promptHead.control.closest('label').after(note);
         }
-        // Inspect tag access from the current draft without submitting the NPC form.
+        // The catalog's automatic tags as read-only chips above Extra Oghma tags.
         const knowledgeTags = controls.get('oghma_knowledge_tags');
         const shell = page.closest('.shell');
-        if (knowledgeTags && shell?.dataset.apiBase && shell?.dataset.uiBase) {
-            if (catalogTags.length) {
-                const automatic = document.createElement('div');
-                automatic.className = 'npc-catalog-tags';
-                automatic.append('Automatic Oghma catalog tags');
-                for (const tag of catalogTags) {
-                    const chip = document.createElement('span');
-                    chip.textContent = tag;
-                    automatic.append(chip);
-                }
-                knowledgeTags.control.closest('label').before(automatic);
+        if (knowledgeTags && catalogTags.length) {
+            const automatic = document.createElement('div');
+            automatic.className = 'npc-catalog-tags';
+            const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = '\u{1F4DA}';
+            automatic.append(glyph,'Automatic Oghma catalog tags');
+            for (const tag of catalogTags) {
+                const chip = document.createElement('span');
+                chip.textContent = tag;
+                automatic.append(chip);
             }
-            const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'secondary'; preview.textContent = 'Preview Oghma knowledge'; preview.dataset.npcKnowledgePreview = '';
-            knowledgeTags.control.closest('label').after(preview);
-            let opened = false;
-            preview.addEventListener('click',() => {
-                if (opened || !page.isConnected) return;
-                opened = true;
-                const tags = [knowledgeTags.control.value,...catalogTags].filter(Boolean).join(', ');
-                const dialog = document.createElement('dialog'); dialog.className = 'npc-knowledge-dialog'; dialog.setAttribute('aria-labelledby','npc-knowledge-title');
-                dialog.innerHTML = '<header class="npc-knowledge-head"><h2 id="npc-knowledge-title">Oghma knowledge preview</h2><button type="button" data-close>Close</button></header><p>Uses the tags currently shown in the editor. This previews tag access; dialogue also depends on settings, context and prompt limits. Closing keeps your edits.</p><details><summary>Tags used</summary><pre data-tags></pre></details><form><label>Search accessible topic or text<input name="q" maxlength="128"></label><label>Category<select name="category"><option value="">All categories</option></select></label><button type="submit">Search</button></form><p role="status"></p><div data-rows></div><nav aria-label="Knowledge preview pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav>';
-                page.append(dialog); dialog.showModal(); dialog.querySelector('[data-close]').focus();
-                dialog.querySelector('[data-tags]').textContent = tags || 'No explicit tags';
-                const search = dialog.querySelector('form'), status = dialog.querySelector('[role=status]');
-                let closed = false, loading = false, controller = null, sequence = 0, offset = 0, total = 0;
-                let filters = {q:'',category:''};
-                const close = () => {
-                    if (closed) return;
-                    closed = true; opened = false; sequence++; controller?.abort(); observer.disconnect();
-                    window.removeEventListener('pagehide',close); dialog.close(); dialog.remove();
-                    if (preview.isConnected) preview.focus();
-                };
-                const observer = new MutationObserver(() => { if (!page.isConnected || !dialog.isConnected) close(); });
-                observer.observe(document.body,{childList:true,subtree:true});
-                window.addEventListener('pagehide',close);
-                dialog.querySelector('[data-close]').addEventListener('click',close);
-                dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
-                const refresh = () => {
-                    for (const control of search.elements) control.disabled = loading;
-                    dialog.querySelector('[data-previous]').disabled = loading || offset === 0;
-                    dialog.querySelector('[data-next]').disabled = loading || offset+25 >= total;
-                };
-                const load = async (next,corrected = false) => {
-                    const token = ++sequence; controller?.abort(); controller = new AbortController(); loading = true; refresh();
-                    dialog.querySelector('[data-rows]').replaceChildren(); dialog.querySelector('[data-page]').textContent = ''; status.textContent = 'Loading accessible knowledge…';
-                    try {
-                        const response = await fetch(shell.dataset.apiBase+'/oghma-access-preview',{method:'POST',cache:'no-store',signal:controller.signal,headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({knowledge_tags:tags,...filters,limit:25,offset:next})});
-                        const result = await response.json();
-                        if (closed || !page.isConnected || !dialog.isConnected || token !== sequence) return;
-                        if (!response.ok) throw new Error(result.error || 'Knowledge preview failed.');
-                        if (result.mode !== 'tag_access_preview' || result.retrieval_applied !== false || result.limit !== 25 || result.offset !== next
-                            || !Number.isSafeInteger(result.total) || result.total < 0 || !Array.isArray(result.items)
-                            || result.items.length !== Math.min(25,Math.max(0,result.total-next)) || !Array.isArray(result.categories)
-                            || result.categories.some(value => typeof value !== 'string') || result.items.some(item => !item || typeof item.topic !== 'string'
-                                || typeof item.content !== 'string' || !['factory','factory+custom','custom'].includes(item.source) || !['basic','advanced'].includes(item.access))) {
-                            throw new Error('The server returned an invalid knowledge preview.');
-                        }
-                        if (next > 0 && next >= result.total && !corrected) return load(Math.max(0,Math.floor((result.total-1)/25)*25),true);
-                        dialog.querySelector('[data-tags]').textContent = result.effective_tags.join(', ') || 'No explicit tags';
-                        offset = next; total = result.total;
-                        const category = search.elements.namedItem('category'); category.replaceChildren();
-                        for (const value of ['',...new Set([...result.categories,...(filters.category ? [filters.category] : [])])]) {
-                            const option = document.createElement('option'); option.value = value; option.textContent = value || 'All categories'; category.append(option);
-                        }
-                        category.value = filters.category;
-                        for (const item of result.items) {
-                            const section = document.createElement('section'), heading = document.createElement('h3'), details = document.createElement('details'), summary = document.createElement('summary'), text = document.createElement('pre');
-                            heading.textContent = item.topic+' · '+item.access+' · '+item.source; summary.textContent = 'Read accessible text'; text.textContent = item.content; details.append(summary,text); section.append(heading,details);
-                            const link = document.createElement('a'); link.textContent = 'Open topic in a new tab'; link.target = '_blank'; link.rel = 'noopener';
-                            link.href = shell.dataset.uiBase+'/configuration?'+new URLSearchParams({tab:'oghma',view:item.source === 'custom' ? 'custom' : 'catalog',topic:item.topic}); section.append(link); dialog.querySelector('[data-rows]').append(section);
-                        }
-                        status.textContent = total ? `${total} accessible topics. Your NPC edits are kept.` : 'No accessible topics match. Your NPC edits are kept.';
-                        dialog.querySelector('[data-page]').textContent = total ? `${offset+1}–${Math.min(offset+25,total)} of ${total}` : '0 topics';
-                    } catch (error) { if (!closed && page.isConnected && token === sequence) { total = 0; status.textContent = error.message+' Your NPC edits are kept. Search again to retry.'; } }
-                    finally { if (!closed && page.isConnected && token === sequence) { loading = false; refresh(); } }
-                };
-                search.addEventListener('submit',event => { event.preventDefault(); if (!loading) { filters = {q:search.elements.namedItem('q').value,category:search.elements.namedItem('category').value}; load(0); } });
-                dialog.querySelector('[data-previous]').addEventListener('click',() => { if (!loading && offset) load(Math.max(0,offset-25)); });
-                dialog.querySelector('[data-next]').addEventListener('click',() => { if (!loading && offset+25 < total) load(offset+25); });
-                load(0);
-            });
+            knowledgeTags.control.closest('label').before(automatic);
         }
         // The record's Extended data as loaded; Recent Middle Term Memory (Relationships) reads it below.
         const stored = typeof item?.extended_data === 'string' ? (() => { try { return JSON.parse(item.extended_data); } catch { return null; } })() : item?.extended_data;
@@ -2203,347 +2116,6 @@
             diaryButton.addEventListener('click',() => { window.open(diaryUrl,'_blank','noopener'); });
             const diaryBefore = pageHeading.querySelector('[data-npc-biography-generate]') || pageHeading.querySelector('.npc-editor-actions #cancel-form');
             if (diaryBefore) diaryBefore.before(diaryButton);
-        }
-
-        // General > Auto Diary and Auto Diary Wait, in the donor's place after Middle Term Memory (before Prompt Head).
-        // Neither is an NPC field or a metadata value: Save never sends them and they never make the draft unsaved.
-        // Auto Diary is the donor's master switch (diaries of nearby NPCs after sleeping, and after waiting when Auto Diary
-        // Wait is on). Without the front controller's data-diary-nearby-consent="1" this server has no such trigger: a sleep
-        // writes only the Player diary and a wait names only the player's party, so it stays a focusable "Not available"
-        // control. With it, Auto Diary is this NPC's own sleep consent (scope nearby_sleep) and a "Nearby waits" option
-        // under Auto Diary Wait is its consent for waits it is near but not in the party (scope nearby_wait).
-        // Each scope is its own standing consent in the loaded playthrough (WaitDiaries), read, granted and revoked on its
-        // own: party_wait (Auto Diary Wait) sends the bodies it always did, the other two add their scope and accept only
-        // answers that echo it. Turning one On reads POST diary/wait-consent again, shows the author, Diary Connector, host
-        // and scope before a grant would name, and only an explicit Allow sends diary/wait-consent/grant with that same
-        // fingerprint. Turning it Off sends diary/wait-consent/revoke at once. Each write is followed by a fresh read; only
-        // the newest read of that scope for this NPC is used, and answers that name another NPC, another scope or load, or
-        // arrive after the editor closed are dropped. No scope's consent ever turns another On.
-        if (panels.get('general')) {
-            const generalPanel = panels.get('general');
-            const uid = 'npc-diary-'+Math.random().toString(36).slice(2,8);
-            const context = WAIT_DIARY_CONTEXT, contextState = typeof apiRoot === 'string' ? context.state : 'missing', contextOk = contextState === 'local-active';
-            const editable = mode === 'edit' && characterId !== null;
-            const title = (id,icon,text) => make('span',{class:'npc-diary-title',id},make('span',{class:'npc-label-icon','aria-hidden':'true',text:icon+' '}),text);
-            // The unsaved draft changes a grant would not survive: consent names the saved name and profile.
-            const diaryName = controls.get('canonical_name')?.control, diaryProfile = controls.get('profile_id')?.control;
-            const draftChanges = () => !saved ? [] : [
-                diaryName && diaryName.value !== String(saved.canonical_name ?? '') ? 'NPC Name' : '',
-                diaryProfile && diaryProfile.value !== String(saved.profile_id ?? '') ? 'Profile' : ''].filter(Boolean);
-            const changeText = names => 'the '+names.join(' and ')+' change'+(names.length > 1 ? 's' : '');
-            const connectorText = preview => (preview.label || 'Unnamed connector')+' ('+(preview.host ?? 'no usable address')+')';
-            const call = async (route,body) => {
-                let response;
-                try {
-                    response = await fetch(apiRoot+'/diary/'+route,{method:'POST',cache:'no-store',credentials:'same-origin',
-                        headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':WAIT_DIARY_MARKER},
-                        body:JSON.stringify(body),signal:AbortSignal.timeout(WAIT_DIARY_WAIT_MS)});
-                } catch { return {code:'network'}; }
-                const data = await response.json().catch(() => null);
-                if (response.ok) return data && typeof data === 'object' && !Array.isArray(data) ? {data} : {code:'invalid'};
-                const code = typeof data?.code === 'string' && Object.hasOwn(WAIT_DIARY_ERRORS,data.code) ? data.code : response.status >= 500 ? 'unavailable' : 'refused';
-                return {code,status:response.status};
-            };
-            const fact = (term,value) => make('div',{},make('dt',{text:term}),make('dd',{},value));
-
-            // One scope's consent control. spec.scope is null for party_wait, whose bodies and answers stay as shipped.
-            const consentControl = spec => {
-                const key = spec.key;
-                const word = make('span',{class:'npc-diary-word',id:uid+'-'+key+'-word',text:'…'});
-                const stateLine = make('p',{class:'muted npc-field-note npc-diary-state',id:uid+'-'+key+'-state',[spec.attr+'-state']:''});
-                const status = make('p',{class:'npc-diary-status',id:uid+'-'+key+'-status',[spec.attr+'-status']:'',role:'status','aria-live':'polite'});
-                const hint = make('p',{class:'muted npc-field-note npc-diary-note',id:uid+'-'+key+'-hint',text:spec.hint});
-                // Compact (scoped) rows: the short scope line and the shared consent note also describe the toggle.
-                const describedBy = spec.compact ? [hint.id,stateLine.id,status.id,spec.noteId].join(' ') : stateLine.id+' '+status.id;
-                const toggle = editable
-                    ? make('button',{type:'button',class:'npc-diary-toggle',[spec.attr]:'','aria-pressed':'false','aria-disabled':'true',
-                        'aria-labelledby':uid+'-'+key+'-title '+word.id,'aria-describedby':describedBy},make('span',{class:'npc-diary-dot','aria-hidden':'true'}),word)
-                    : make('span',{class:'npc-diary-toggle npc-diary-chip',[spec.attr]:''},make('span',{class:'npc-diary-dot','aria-hidden':'true'}),word);
-                const retry = make('button',{type:'button',class:'secondary npc-diary-retry','data-npc-diary-retry':'',hidden:true,text:'Check again'});
-                const confirmTitle = make('h3',{id:uid+'-'+key+'-confirm-title',tabindex:'-1'});
-                const confirmFacts = make('dl',{class:'npc-diary-facts'});
-                const confirmText = make('p',{class:'npc-diary-confirm-text'});
-                const confirmHold = make('p',{class:'npc-diary-confirm-hold',id:uid+'-'+key+'-confirm-hold'});
-                const allow = make('button',{type:'button',class:'save-button','data-npc-diary-allow':'',text:spec.allow});
-                const cancel = make('button',{type:'button',class:'secondary','data-npc-diary-cancel':'',text:'Cancel'});
-                const confirmBox = make('section',{class:'npc-diary-confirm','aria-labelledby':confirmTitle.id,'data-npc-diary-confirm':'',hidden:true},
-                    confirmTitle,confirmFacts,confirmText,confirmHold,make('div',{class:'npc-diary-confirm-actions'},allow,cancel));
-                const head = make('div',{class:'npc-diary-row'},title(uid+'-'+key+'-title',spec.icon,spec.label),toggle,retry);
-                // Compact rows sit in the General grid's columns, with the scope line right under the title.
-                const cell = make('div',{class:'npc-field-cell'+(spec.compact ? ' npc-diary-compact' : ' npc-field-wide')+' npc-diary-cell'+(spec.sub ? ' npc-diary-sub' : ''),[spec.attr+'-row']:'','data-npc-diary-scope':spec.scope ?? 'party_wait'},
-                    ...(spec.compact ? [head,hint,stateLine,status,confirmBox] : [head,stateLine,status,confirmBox,hint]));
-
-                // read: undefined while reading, null when the last read failed (readCode says why), else the preview below.
-                // busy: '' | 'read' | 'grant' | 'revoke' (a write keeps it until its follow-up read is in). confirming: the
-                // preview shown for confirmation, whose fingerprint alone a grant may send. reloadNeeded: the load this page was
-                // given is no longer the loaded game, so nothing is offered until the page is reloaded.
-                let read, readCode = null, busy = '', confirming = null, reloadNeeded = false, reads = 0;
-                const live = () => form.isConnected && cell.isConnected;
-                const say = (text = '',kind = '') => { status.textContent = text; status.dataset.kind = kind; };
-                const errorText = (code,httpStatus) => spec.words(WAIT_DIARY_ERRORS[code] || 'The server refused this request (HTTP '+httpStatus+').');
-                const scoped = body => spec.scope ? {...body,scope:spec.scope} : body;
-                const scope = () => scoped({playthrough_id:context.playthroughId,session_id:context.sessionId,character_id:characterId});
-                // An answer about this NPC and this scope: party_wait answers may leave scope out; the load, when echoed, must be this page's.
-                const about = data => data?.type === 'diary.wait_consent' && data.character_id === characterId
-                    && (spec.scope ? data.scope === spec.scope : data.scope === undefined || data.scope === 'party_wait')
-                    && (data.playthrough_id === undefined || data.playthrough_id === context.playthroughId)
-                    && (data.session_id === undefined || data.session_id === context.sessionId);
-                // Only a complete answer counts; connector_host is null when the connector has no usable address.
-                const previewOf = data => about(data) && typeof data.name === 'string'
-                    && (data.connector_label === null || typeof data.connector_label === 'string') && (data.connector_host === null || typeof data.connector_host === 'string')
-                    && typeof data.consent_fingerprint === 'string' && /^[0-9a-f]{64}$/.test(data.consent_fingerprint) && typeof data.granted === 'boolean'
-                    ? {name:data.name,label:data.connector_label,host:data.connector_host,fingerprint:data.consent_fingerprint,granted:data.granted,
-                        // auto_diary: the Auto Diary setting (diary.auto.enabled, as saved) lets it write without a grant. Older servers omit it.
-                        auto:data.auto_diary === true} : null;
-                // Why turning On cannot start now ('' when it can). Turning Off needs only a read that shows On.
-                const onHold = () => {
-                    if (busy) return 'Wait for the current request to finish.';
-                    if (confirming) return 'Confirm or cancel below.';
-                    if (!read) return '';
-                    const changed = draftChanges();
-                    if (changed.length) return 'Save or undo '+changeText(changed)+' first: the consent names this NPC as saved and its saved profile\'s Diary Connector.';
-                    if (read.host === null) return 'The Diary Connector has no usable address, so consent cannot be given for it. Fix its URL or choose another connector on the profile.';
-                    return '';
-                };
-                const stateText = () => {
-                    if (characterId === null) return {text:'Save this NPC first. Consent is given for a saved NPC.',kind:''};
-                    if (!contextOk) return {text:WAIT_DIARY_CONTEXT_TEXT[contextState].replace('Auto Diary Wait',spec.label),kind:contextState === 'remote' ? '' : 'problem'};
-                    if (reloadNeeded) return {text:WAIT_DIARY_ERRORS.no_loaded_game,kind:'problem'};
-                    if (read === undefined) return {text:'Reading this NPC\'s consent for the loaded game…',kind:''};
-                    if (read === null) return {text:errorText(readCode?.code,readCode?.status),kind:'problem'};
-                    const changed = draftChanges();
-                    // Compact rows: the toggle already says On or Off and the shared note names the playthrough, so On
-                    // names only the connector it sends to, and an ordinary Off says nothing more.
-                    const onText = spec.compact ? 'Via '+connectorText(read)+'.' : 'On · allowed in the loaded playthrough for '+connectorText(read)+'.';
-                    if (read.granted) return changed.length
-                        ? {text:onText+' Saving '+changeText(changed)+' withdraws it; allow it again after Save.',kind:'warn'}
-                        : {text:onText,kind:''};
-                    const hold = editable && !busy && !confirming ? onHold() : '';
-                    const auto = read.auto ? 'Auto Diary (all playthroughs) is On as saved, so this NPC writes through '+connectorText(read)+' anyway.' : '';
-                    return {text:[auto || spec.offText,hold].filter(Boolean).join(' '),kind:hold ? 'warn' : ''};
-                };
-                // The word on the toggle. When the consent cannot be read it names why (no game loaded, reload needed,
-                // another computer) instead of a bare "Unknown"; the line under it gives the full reason.
-                const blockedWord = () => {
-                    if (reloadNeeded) return 'Reload page';
-                    if (contextState === 'inactive') return 'No game loaded';
-                    if (contextState === 'remote') return 'Unavailable';
-                    return 'Not read';
-                };
-                const toggleWord = (on,off) => {
-                    if (busy === 'grant') return 'Allowing…';
-                    if (busy === 'revoke') return 'Withdrawing…';
-                    if (characterId === null) return 'Off';
-                    if (!contextOk || reloadNeeded) return blockedWord();
-                    if (read === undefined || busy === 'read') return '…';
-                    if (on) return 'On';
-                    if (off) return 'Off';
-                    return 'Not read';
-                };
-                const render = () => {
-                    if (!cell.isConnected) return;
-                    const known = Boolean(read) && contextOk && !reloadNeeded;
-                    const on = known && read.granted;
-                    // Off without a connector or NPC: no consent can exist then (the migration's triggers delete it).
-                    const off = !on && (known || ['no_diary_connector','unknown_character'].includes(readCode?.code));
-                    word.textContent = toggleWord(on,off);
-                    cell.dataset.state = on ? 'on' : off ? 'off' : read === undefined && contextOk && !reloadNeeded ? 'loading' : 'unknown';
-                    toggle.classList.toggle('is-on',on && !busy);
-                    cell.setAttribute('aria-busy',String(Boolean(busy) || (read === undefined && contextOk && !reloadNeeded && characterId !== null)));
-                    if (editable) {
-                        if (known || off) toggle.setAttribute('aria-pressed',String(on)); else toggle.removeAttribute('aria-pressed');
-                        // Held (still focusable) while a request is out, before a usable read, or while it cannot be turned On.
-                        const usable = known && !busy && !confirming && (on || !onHold());
-                        if (usable) toggle.removeAttribute('aria-disabled'); else toggle.setAttribute('aria-disabled','true');
-                        toggle.setAttribute('aria-busy',busy ? 'true' : 'false');
-                    }
-                    retry.hidden = !contextOk || reloadNeeded || characterId === null || read !== null || Boolean(busy);
-                    const {text,kind} = stateText();
-                    stateLine.dataset.kind = kind;
-                    if (stateLine.textContent !== text) stateLine.textContent = text;
-                    confirmBox.hidden = !confirming;
-                    if (confirming) {
-                        const changed = draftChanges();
-                        const hold = busy ? '' : changed.length ? 'Save or undo '+changeText(changed)+' first: the consent names this NPC as saved and its saved profile\'s Diary Connector.' : '';
-                        confirmHold.textContent = hold;
-                        if (hold || busy) allow.setAttribute('aria-disabled','true'); else allow.removeAttribute('aria-disabled');
-                        if (hold) allow.setAttribute('aria-describedby',confirmHold.id); else allow.removeAttribute('aria-describedby');
-                        allow.textContent = busy === 'grant' ? 'Allowing…' : spec.allow;
-                        if (busy) cancel.setAttribute('aria-disabled','true'); else cancel.removeAttribute('aria-disabled');
-                    }
-                };
-                const fillConfirm = preview => {
-                    const name = preview.name || 'this NPC';
-                    confirmTitle.textContent = spec.allow+' for '+name+'?';
-                    confirmFacts.replaceChildren(
-                        fact('NPC',preview.name || 'Unnamed'),
-                        fact('Diary Connector',preview.label || 'Unnamed connector'),
-                        fact('Sends to',preview.host ?? 'No usable address'),
-                        fact('Applies to',spec.appliesTo));
-                    confirmText.textContent = spec.data(name)+' '
-                        +'Changing this NPC\'s name or profile, the profile\'s Diary Connector, or that connector\'s address, model or provider withdraws this consent.';
-                };
-                // One read of the consent status. Answers true when it is the newest read and the editor is still open.
-                const readStatus = async () => {
-                    const mine = ++reads;
-                    if (!busy) busy = 'read';
-                    render();
-                    const answer = await call('wait-consent',scope());
-                    if (!live() || mine !== reads) return false;
-                    if (busy === 'read') busy = '';
-                    const preview = answer.data ? previewOf(answer.data) : null;
-                    if (preview) { read = preview; readCode = null; }
-                    else {
-                        read = null; readCode = answer.data ? {code:'invalid'} : {code:answer.code,status:answer.status};
-                        if (answer.code === 'no_loaded_game') reloadNeeded = true;
-                    }
-                    render();
-                    return true;
-                };
-                const cancelConfirm = (text = 'Not allowed. '+spec.label+' stays Off.') => {
-                    if (!confirming || busy) return;
-                    confirming = null; say(text); render(); toggle.focus();
-                };
-                const grant = async () => {
-                    if (!confirming || busy || allow.getAttribute('aria-disabled') === 'true') return;
-                    const shown = confirming;
-                    busy = 'grant'; say('Recording your consent…','busy'); render();
-                    const answer = await call('wait-consent/grant',{...scope(),consent_fingerprint:shown.fingerprint,consent:true});
-                    if (!live()) return;
-                    const echoed = about(answer.data) && answer.data.granted === true
-                        && (answer.data.consent_fingerprint === undefined || answer.data.consent_fingerprint === shown.fingerprint);
-                    await readStatus();
-                    if (!live()) return;
-                    busy = '';
-                    if (echoed) {
-                        confirming = null;
-                        if (read?.granted) say('Allowed. '+(read.name || 'This NPC')+spec.allowed,'done');
-                        else if (read) say('The server accepted consent but the new read shows Off. The NPC or its Diary Connector may have changed.','warn');
-                        else say('The server accepted consent. The current consent state could not be read.','warn');
-                        render(); toggle.focus(); return;
-                    }
-                    const why = answer.data ? WAIT_DIARY_ERRORS.invalid : errorText(answer.code,answer.status);
-                    // A refusal keeps the confirmation only when it can be confirmed again with what was read now.
-                    if (answer.code === 'stale_source' && read && !read.granted && !reloadNeeded) {
-                        confirming = read; fillConfirm(read); say(why,'error'); render(); confirmTitle.focus(); return;
-                    }
-                    confirming = null;
-                    const unknown = !answer.code || ['network','invalid','unavailable'].includes(answer.code) || answer.data;
-                    say(unknown ? why+' Whether consent was recorded is not known; the status shown was read again'+(read ? ' and is '+(read.granted ? 'On' : 'Off')+'.' : '.')
-                        : why+(read && !reloadNeeded ? ' Nothing was allowed.' : ''),'error');
-                    render(); toggle.focus();
-                };
-                const revoke = async () => {
-                    busy = 'revoke'; say('Withdrawing the consent…','busy'); render();
-                    const answer = await call('wait-consent/revoke',scoped({playthrough_id:context.playthroughId,character_id:characterId}));
-                    if (!live()) return;
-                    const echoed = about(answer.data) && typeof answer.data.revoked === 'boolean';
-                    await readStatus();
-                    if (!live()) return;
-                    busy = '';
-                    if (echoed && read?.granted === false) say('Withdrawn. '+spec.withdrawn,'done');
-                    else if (echoed && !read) say('The server accepted the withdrawal. The current consent state could not be read.','warn');
-                    else if (echoed) say('The server withdrew the consent, but reading it again still shows it On. Reload the page to check again.','warn');
-                    else say((answer.data ? WAIT_DIARY_ERRORS.invalid : errorText(answer.code,answer.status))+' The status shown was read again'+(read ? ' and is '+(read.granted ? 'On' : 'Off')+'.' : '.'),'error');
-                    render();
-                };
-                if (editable) {
-                    toggle.addEventListener('click',async () => {
-                        if (toggle.getAttribute('aria-disabled') === 'true' || busy || confirming || !read) return;
-                        if (read.granted) { await revoke(); return; }
-                        // The confirmation always shows a read taken now, never an older one.
-                        say('Reading what the consent would allow…','busy');
-                        await readStatus();
-                        if (!live()) return;
-                        if (!read) { say(''); return; }
-                        if (read.granted) { say('Already On for this NPC in this playthrough.','done'); render(); return; }
-                        const hold = onHold();
-                        if (hold) { say(hold,'error'); render(); return; }
-                        confirming = read; fillConfirm(read); say(''); render(); confirmTitle.focus();
-                    });
-                    allow.addEventListener('click',grant);
-                    cancel.addEventListener('click',() => cancelConfirm());
-                    // Escape leaves the confirmation only; it never closes the NPC dialog behind it.
-                    confirmBox.addEventListener('keydown',event => {
-                        if (event.key !== 'Escape') return;
-                        event.preventDefault(); event.stopPropagation();
-                        if (busy) say('Recording your consent… Wait for the server to answer.','busy'); else cancelConfirm();
-                    });
-                }
-                retry.addEventListener('click',async () => {
-                    if (busy) return;
-                    say('');
-                    await readStatus();
-                    // Focus stays on Check again while it is offered, else moves to the toggle it was standing in for.
-                    if (live() && retry.hidden && editable) toggle.focus();
-                });
-                // A draft change to the name or profile holds or warns at once; the draft itself is never touched.
-                form.addEventListener('input',() => render());
-                form.addEventListener('change',() => render());
-                const refresh = () => {
-                    if (!live() || reloadNeeded) return;
-                    read = undefined;
-                    confirming = null;
-                    say();
-                    render();
-                    readStatus();
-                };
-                return {cell,render,refresh};
-            };
-
-            const waitData = (name,where) => 'After each finished, uninterrupted wait with '+name+' '+where+', CHIM may send the NPC and player names and up to 30 of '+name+'\'s confirmed lines to you from this playthrough to this connector, once per wait.';
-            const asIs = text => text;
-            // Scoped (data-diary-nearby-consent="1"): three compact rows, sleep beside party wait at desktop width with
-            // nearby waits as a subrow under party wait, one short scope line each and one shared note for what every
-            // consent covers. Off the flag, Auto Diary Wait keeps its full-width row and wording exactly as before.
-            const compact = WAIT_DIARY_CONTEXT.nearby, noteId = uid+'-scope-note';
-            const party = consentControl(compact
-                ? {key:'wait',scope:null,attr:'data-npc-diary-wait',icon:'\u{23F3}',label:'Auto Diary Wait',allow:'Allow wait diaries',compact,noteId,
-                    hint:'Writes a diary entry after a wait with this NPC in your party.',offText:'',appliesTo:'Waits with this NPC in your party, in the loaded playthrough only',
-                    data:name => waitData(name,'in your party'),allowed:' may write wait diaries.',withdrawn:'No wait diaries from this NPC.',words:asIs}
-                : {key:'wait',scope:null,attr:'data-npc-diary-wait',icon:'\u{23F3}',label:'Auto Diary Wait',allow:'Allow wait diaries',
-                    hint:'After you finish an uninterrupted wait with this NPC in your party, it writes one diary entry from its confirmed lines to you, through its profile\'s Diary Connector. It needs your consent for this NPC in the loaded playthrough, which is saved at once, apart from Save.',
-                    offText:'Off · this NPC writes no diary after waits in the loaded playthrough.',appliesTo:'The loaded playthrough only',
-                    data:name => waitData(name,'in your party'),allowed:' may write a diary after waits with you in this playthrough.',
-                    withdrawn:'This NPC writes no diary after waits in this playthrough.',words:asIs});
-            const scopes = [party];
-            let cells;
-            if (compact) {
-                const sleepWords = text => text.replace(/\b([Ww])ait diaries\b/g,(_,w) => (w === 'W' ? 'S' : 's')+'leep diaries');
-                const sleep = consentControl({key:'auto',scope:'nearby_sleep',attr:'data-npc-auto-diary',icon:'\u{1F4D9}',label:'Auto Diary',allow:'Allow sleep diaries',compact,noteId,
-                    hint:'Writes a diary entry after you sleep with this NPC near you.',offText:'',appliesTo:'Sleeps with this NPC near you, in the loaded playthrough only',
-                    data:name => 'After each finished sleep with '+name+' near you, CHIM may send the NPC and player names and up to 30 of '+name+'\'s confirmed lines to you from this playthrough to this connector, once per sleep.',
-                    allowed:' may write sleep diaries.',withdrawn:'No sleep diaries from this NPC.',words:sleepWords});
-                const nearby = consentControl({key:'nearby',scope:'nearby_wait',attr:'data-npc-diary-nearby-wait',icon:'\u{1F9ED}',label:'Nearby waits',allow:'Allow nearby wait diaries',sub:true,compact,noteId,
-                    hint:'Also after a wait with this NPC near you but not in your party.',offText:'',appliesTo:'Waits with this NPC near you but not in your party, in the loaded playthrough only',
-                    data:name => waitData(name,'near you but not in your party'),allowed:' may write nearby wait diaries.',withdrawn:'No nearby wait diaries from this NPC.',words:asIs});
-                scopes.unshift(sleep);
-                scopes.push(nearby);
-                // Left column: sleep. Right column: party wait with nearby waits under it. One column on narrow screens.
-                const stack = make('div',{class:'npc-diary-stack','data-npc-diary-wait-stack':''},party.cell,nearby.cell);
-                const note = make('p',{class:'muted npc-field-note npc-diary-scope-note',id:noteId,'data-npc-diary-scope-note':'',
-                    text:'Each is a separate consent for this NPC in the loaded playthrough, saved at once, apart from Save.'});
-                cells = [sleep.cell,stack,note];
-            } else {
-                const masterNote = make('p',{class:'muted npc-field-note npc-diary-note',id:uid+'-auto-note','data-npc-auto-diary-note':'',
-                    text:'Not available on this server yet: after sleeping only the Player diary is written, and NPCs near you who are not in your party never write one. Auto Diary Wait below works on its own.'});
-                const masterWord = make('span',{class:'npc-diary-word',id:uid+'-auto-word',text:'Not available'});
-                const master = make('button',{type:'button',class:'npc-diary-toggle npc-unavailable','aria-disabled':'true','data-npc-auto-diary':'',
-                    'aria-labelledby':uid+'-auto-title '+masterWord.id,'aria-describedby':masterNote.id},make('span',{class:'npc-diary-dot','aria-hidden':'true'}),masterWord);
-                const masterCell = make('div',{class:'npc-field-cell npc-field-wide npc-diary-cell','data-npc-auto-diary-row':'','data-state':'unavailable'},
-                    make('div',{class:'npc-diary-row'},title(uid+'-auto-title','\u{1F4D9}','Auto Diary'),master),masterNote);
-                cells = [masterCell,party.cell];
-            }
-            // Donor order: Dynamic Profile, Middle Term Memory, Individual Memory Bank, then the Auto Diary rows.
-            const anchor = generalPanel.querySelector(':scope > [data-npc-field="individual_memory_enabled"]') || generalPanel.querySelector(':scope > [data-npc-memory-toggle]') || generalPanel.querySelector(':scope > [data-npc-field="dynamic_profile"]');
-            const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
-            if (anchor) anchor.after(...cells); else if (before) before.before(...cells); else generalPanel.append(...cells);
-            for (const control of scopes) control.render();
-            if (contextOk && characterId !== null) {
-                refreshWaitConsent = () => { for (const control of scopes) control.refresh(); };
-                // The first reads, one per scope (refresh on a fresh control is exactly the first read).
-                refreshWaitConsent();
-            }
         }
 
         // Donor Export Bio and Import Bio, for a saved NPC open for editing. The file is the donor's flat v1.0 export:
@@ -6180,7 +5752,7 @@
 
             // Skills, Character Stats and Spells also show one reading of this NPC from the running game, under what is stored.
             // Only for a saved NPC on a page given the local active load (the page-local playthrough and load session that
-            // Auto Diary Wait reads, WAIT_DIARY_CONTEXT): opening any of the three folds asks once, POST /npc-info with
+            // LOADED_GAME): opening any of the three folds asks once, POST /npc-info with
             // X-Chim-Request npc-info and exactly {playthrough_id, session_id, character_id}. All three share that one answer;
             // Only a 200 echoing the same playthrough, session and NPC with
             // stats {level?, scale?, health?, magicka?, stamina?} (conditions {current, maximum}) and skills [{name, base?,
@@ -6189,7 +5761,7 @@
             // A failed, mismatched or superseded answer shows no new reading (an earlier one stays, marked with its time).
             // Nothing is written, stored or polled, and the stored values and the form's unsaved edits are untouched.
             if (saved) {
-                const GAME = WAIT_DIARY_CONTEXT;
+                const GAME = LOADED_GAME;
                 const liveOk = characterId !== null && typeof apiRoot === 'string' && GAME.state === 'local-active';
                 const LIVE_WAIT_MS = 15000, LIVE_SKILLS_MAX = 32, LIVE_NAME_MAX = 64, LIVE_SPELLS_MAX = 128, LIVE_SPELL_NAME_MAX = 160;
                 const live = {};
@@ -6439,7 +6011,11 @@
             if (!choice || !idLabel || details.dataset.npcArranged) return;
             details.dataset.npcArranged = '1';
             details.classList.add('npc-profile-picker');
-            if (choice.firstChild?.nodeType === 3) choice.firstChild.textContent = 'Profile';
+            if (choice.firstChild?.nodeType === 3) {
+                choice.firstChild.textContent = 'Profile';
+                const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = '\u{1F464}';
+                choice.prepend(glyph);
+            }
             choice.classList.add('npc-profile-choice');
             const more = document.createElement('details'); more.className = 'npc-more'; more.dataset.npcProfileMore = '';
             const moreSummary = document.createElement('summary'); moreSummary.textContent = 'More profile options';
@@ -6667,6 +6243,8 @@
                 heading.after(...[tipButton(heading.textContent.trim(),about,...notes)].filter(Boolean));
                 return section;
             };
+            // A row's name as read aloud: its text without the decorative glyph.
+            const nameOf = node => [...node.childNodes].filter(child => !child.classList?.contains('npc-label-icon')).map(child => child.textContent).join('').trim();
             // A field label as one row: its name (with an ⓘ for the note) beside the control. The ⓘ sits inside the label,
             // so the control is named by the label's text alone.
             const row = (label,note = null) => {
@@ -6682,14 +6260,14 @@
                 const control = label.control;
                 if (note && control && !control.hasAttribute('aria-labelledby')) {
                     control.setAttribute('aria-labelledby',text.id);
-                    name.append(tipButton(text.textContent.trim(),note));
+                    name.append(tipButton(nameOf(text),note));
                 }
             };
             // A titled row that is not a label (Inherit | On | Off choices, diary consents): an ⓘ after its title.
             const titled = (title,...notes) => {
                 if (!title || title.parentElement?.classList.contains('npc-row-name')) return;
                 const name = make('span',{class:'npc-row-name'});
-                title.before(name); name.append(title,...[tipButton(title.textContent.trim(),...notes)].filter(Boolean));
+                title.before(name); name.append(title,...[tipButton(nameOf(title),...notes)].filter(Boolean));
             };
             const fieldNote = key => document.getElementById('npc-field-note-'+key);
             // Two columns of cards, then (only when it holds something) the Advanced block.
@@ -6731,12 +6309,9 @@
                 const other = otherCard();
                 // Gender, Race and Ref ID as chips in one row; the note says where they come from.
                 const actorChips = make('div',{class:'npc-actor-chips'});
-                const actorRow = make('div',{class:'npc-field-cell npc-actor-row'},make('div',{class:'npc-row npc-actor-line'},make('span',{class:'npc-row-name'},make('span',{class:'npc-row-text',text:'In-game actor'})),actorChips));
+                const actorRow = make('div',{class:'npc-field-cell npc-actor-row'},make('div',{class:'npc-row npc-actor-line'},make('span',{class:'npc-row-name'},make('span',{class:'npc-row-text'},make('span',{class:'npc-label-icon','aria-hidden':'true',text:'\u{1F9CD}'}),'In-game actor')),actorChips));
                 const actorStatus = panel.querySelector('[data-npc-actor-status]');
                 if (actorStatus) actorRow.querySelector('.npc-row-name').append(tipButton('In-game actor',actorStatus));
-                // The three diary consents of the loaded game, under their own pill.
-                const scopeNote = panel.querySelector('[data-npc-diary-scope-note]');
-                const playthrough = make('div',{class:'npc-sec-subhead'},make('span',{text:'This playthrough'}),tipButton('This playthrough',scopeNote));
                 const layout = make('div',{class:'npc-sec-layout'},columns([identity,voice,oghma],[memory,diary]),other.section);
                 const fold = advanced('Prompt head · Shared guidance · Context selections · Bard & singing · Profile options',columns([prompt,bard],[context,options]));
                 panel.append(layout,fold);
@@ -6761,36 +6336,27 @@
                     ['[data-npc-private-thoughts]',memory.body],
                     [field('dynamic_profile'),memory.body,fieldRow('dynamic_profile')],
                     ['[data-npc-auto-diary-setting]',diary.body],
-                    ['[data-npc-auto-diary-row]',diary.body],
-                    ['[data-npc-diary-wait-stack]',diary.body],
-                    ['[data-npc-diary-scope-note]',diary.body],
+                    ['[data-npc-auto-diary-wait]',diary.body],
+                    ['[data-npc-auto-diary-nearby]',diary.body],
                     [field('prompt_head'),prompt.body],
                     ['[data-npc-prompt-head-note]',prompt.body],
                     ['[data-npc-roleplay-guidance]',prompt.body],
                     ['[data-npc-context-selections]',context.body],
-                    ['[data-npc-bard]',bard.body,cell => row(cell.querySelector(':scope > label'))],
+                    ['[data-npc-bard]',bard.body,cell => row(cell.querySelector(':scope > label'),cell.querySelector(':scope > p.npc-field-note'))],
                 ];
-                // Gender and Race chips, then the actor row, sit after Lock; the "This playthrough" heading before the consents.
+                // Gender and Race chips, then the actor row, sit after Lock.
                 put(actorRow,identity.body,routes.findIndex(([selector]) => selector === '[data-npc-actor-note]')-.5);
-                put(playthrough,diary.body,routes.findIndex(([selector]) => selector === '[data-npc-auto-diary-row]')-.5);
                 route(panel,routes,new Set([layout,fold]),other);
                 // Inherit | On | Off rows: an ⓘ after the title shows the row's hint.
                 const titledRows = () => {
-                    for (const cell of panel.querySelectorAll('.npc-memory-cell, .npc-diary-cell')) {
-                        const title = cell.querySelector('.npc-memory-title, .npc-diary-title');
-                        const hint = cell.querySelector(':scope > .npc-memory-row > span.visually-hidden[id$="-hint"], :scope > .npc-diary-note');
+                    for (const cell of panel.querySelectorAll('.npc-memory-cell')) {
+                        const title = cell.querySelector('.npc-memory-title');
+                        const hint = cell.querySelector(':scope > .npc-memory-row > span.visually-hidden[id$="-hint"]');
                         if (!cell.matches('[data-npc-roleplay-guidance]')) titled(title,hint);
                     }
                 };
                 titledRows();
                 for (const body of [memory.body,diary.body]) new MutationObserver(titledRows).observe(body,{childList:true});
-                // Oghma map link beside Preview Oghma knowledge.
-                const knowledgePreview = panel.querySelector('[data-npc-knowledge-preview]');
-                if (knowledgePreview && buttons.has('oghma-map') && extras.has('oghma-map')) {
-                    const open = make('button',{type:'button',class:'npc-link-button','data-npc-open-oghma-map':'',text:'Open Oghma map'});
-                    open.addEventListener('click',() => activate('oghma-map',true));
-                    knowledgePreview.after(open);
-                }
                 // Dynamic Profile: Inherit | Yes | No as one segmented choice over the select Save sends.
                 const dynamic = controls.get('dynamic_profile')?.control;
                 if (dynamic?.tagName === 'SELECT' && mode !== 'view') {
@@ -7110,9 +6676,7 @@
             // voicePending: the voice preview is reading its settings again, so the connector shows Loading until it answers.
             setSaved: (record,voicePending = false) => {
                 if (!saved || !form.isConnected) return;
-                const diaryIdentityChanged = saved.canonical_name !== record.canonical_name || saved.profile_id !== record.profile_id;
                 saved = record;
-                if (diaryIdentityChanged) refreshWaitConsent?.();
                 if (voicePending) { voiceInfo = undefined; for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; llmFallback = llmLegacyId = null; }
                 showTitle(); renderInfoData?.(); refresh();
             },

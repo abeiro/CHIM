@@ -212,7 +212,7 @@ final class ContentActions
         $declaration = [
             'cooldown_seconds' => 0,
             'available_to' => $action['available_to'],
-            'confirmation' => $effective['values']['confirmation'] === ActionMetadata::CONFIRM_ASK ? 'prisma_action' : 'none',
+            'confirmation' => $effective['values']['confirmation'] === ActionMetadata::CONFIRM_ASK ? 'ask' : 'none',
             'script' => $action['script'],
         ];
         try {

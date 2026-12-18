@@ -13,6 +13,7 @@ Each job has one supported way. Start here.
 | Add prompt text | `$registrar->promptSection('name', fn (ContextSectionsPayload $turn): array => [...lines], after: 'world')` |
 | Fixed prompt text, no PHP | Manifest `content.prompt_fragments` ([layout.md](layout.md#prompt-fragments)) |
 | Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
+| Lore your plugin writes while it runs | `$context->core()->oghma()->add($topic, ['basic_text' => '...'])` ([below](#change-chims-data)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
 | Speak an AI line, started by the server | `$context->game()->startTurn($speaker, $instruction, ['length' => 'short'])` or `'full'`; returns a turn id |
@@ -31,6 +32,7 @@ Each job has one supported way. Start here.
 | A page | Manifest `page`, served from `web/` |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |
+| NPC scripts and triggers | Manifest `content.scripts` and `content.triggers`; from PHP while it runs, `$context->core()->automations()` ([below](#automations), [automations.md](automations.md)) |
 | Share code between plugins | `$registrar->service()`; the user lists the provider in `requires` or `suggests` |
 
 `director()`, `runAction()` and `giveLetter()` work but have no real user yet.
@@ -51,7 +53,10 @@ final class MyModPlugin implements PluginInterface {
   is used. Only attach handlers there. Do not read the database or call services.
 - Optional `InstallablePlugin` adds `install($context)`, `upgrade($context, $fromVersion)` and
   `uninstall($context, $deleteData)`. They run on install, upgrade and uninstall, never during a game
-  request.
+  request. `install()` and `upgrade()` run inside the install transaction with your migrations, which is
+  for database work only: `llm()`, `tts()` and `game()` throw `\LogicException` there.
+- While an install or upgrade migrates an enabled plugin, its hooks may wait on its locked tables. Their
+  failures are not counted until the migrations end.
 - Handlers run by priority (lower first), then load order (required plugins first), then
   registration order.
 - Each handler runs in its own `try`/`catch`. A throw is one failure. A filter, event or action that
@@ -315,34 +320,42 @@ works anywhere; `fetchAll()`, `fetchOne()` and `execute()` take SQL with `?` par
 values into SQL); `transactional($work)` runs one transaction.
 
 - Migrations are `migrations/NNNN_name.sql`, with an optional `NNNN_name.down.sql`. They run in order
-  on install and upgrade, inside your schema, each in a transaction. `CREATE TABLE log (...)` makes
-  `plugin_<snake>.log`. A failure rolls back the whole install or upgrade and the plugin is `failed`
-  (`migration_failed`).
+  on install and upgrade, inside your schema, all in one transaction with your `install()` or `upgrade()`
+  step (each file in a savepoint). `CREATE TABLE log (...)` makes `plugin_<snake>.log`. A failure rolls
+  back the whole install or upgrade and the plugin is `failed` (`migration_failed`). A migration that
+  waits more than 10 s for a lock fails, so it never holds up chim's own queries for long.
 - Before migrations change a schema that holds tables, chim saves it to
   `<backup folder>/plugins/<id>/<id>-<installed version>-<UTC time>.dump` (restore with `pg_restore`).
   The backup folder is `CHIM_PLUGIN_BACKUPS`, or `plugins/` in the Control Panel backup folder
   (`database_backup_directory`, default `/var/lib/chim/db-backups`). The newest 5 per plugin are kept.
-  Without `pg_dump` the file is `.sql` with only the rows, as `COPY` blocks. A failed migration leaves the
-  file for a manual restore.
-- Uninstall with "also delete its data" runs your `.down.sql` files and drops the whole schema.
+  Without `pg_dump`, or when it takes over 2 minutes, the file is `.sql` with only the rows, as `COPY`
+  blocks. A failed migration leaves the file for a manual restore. When no backup could be made, the
+  update goes on and Server Plugins says so on the plugin's card.
+- Uninstall with "also delete its data" runs your `.down.sql` files and drops the whole schema. The
+  schema backups stay in the backup folder unless the user also ticks "delete the backups"
+  (`delete_backups`, `bin/plugins.php uninstall <id> --delete-data --delete-backups`).
+- chim's own database backups include plugin schemas, and a restore loads them back.
+- A factory reset (Control Panel) deletes every playthrough, then sends `playthrough.deleted` for each,
+  as a single save delete does. Delete your rows of those playthroughs there.
 - Ship a `.down.sql` for every migration if you want users to be able to go back to an older version.
 - Tables do not follow saves. Store `playthrough_id` and `gamets` in rows that depend on the game, and
   delete the rows a loaded save made untrue on `save.loaded`.
 - Read chim's own data through `core()`: core tables may change in any release. Your SQL may read them,
-  never write them (below).
+  and write only the short list in [Change chim's data](#change-chims-data).
 
 **Guard against mistakes.** When the server's database account can, plugin SQL (calls through
 `database()`, migrations and `.down.sql` files) runs as the role `chim_plugins`. It may do anything in
-plugin schemas and only `SELECT` from chim's own tables, so an `UPDATE` or `DROP` on a core table is
+plugin schemas and only `SELECT` from chim's own tables, apart from its own NPC data and Oghma topics
+([below](#with-sql)), so any other `UPDATE` and every `DROP`, `ALTER` or `TRUNCATE` on a core table is
 refused. Foreign keys to core tables are refused too. `core()`, the stores, `npcData()` and the other
 services keep chim's full rights. When the account cannot create or join that role, Server Plugins and
 `/api/v1/health/db` (`plugin_database_guard`) say so and plugin SQL keeps the account's rights; your
 schema is still your own. This guards against mistakes. It is not a security sandbox: your PHP runs
 inside chim and is trusted.
 
-**Statement timeouts.** Each plugin statement may run 2 s in hooks the game waits on, routes and pages,
-30 s in deferred events, workers and `install()`, `upgrade()` and `uninstall()`, and 5 minutes in a
-migration. A statement stopped at its timeout throws and counts as a plugin failure, even when you
+**Statement timeouts.** Each plugin statement may run 2 s in routes and pages, 30 s in deferred events,
+workers and `install()`, `upgrade()` and `uninstall()`, and 5 minutes in a migration. In a hook the game
+waits on it may run only what is left of the hook's 500 ms (at least 50 ms). A statement stopped at its timeout throws and counts as a plugin failure, even when you
 catch the error. Move slow queries to a deferred event or a worker, or add an index.
 
 ### Core data
@@ -377,14 +390,17 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->profiles()->update($id, $fields, $reason)` | Changes an NPC's profile texts ([below](#change-chims-data)) |
 | `core()->events()->hide($eventId)`, `unhide()`, `annotate($eventId, $note)`, `marks()` | Hides an event from the dialogue history, or adds a note to its line ([below](#change-chims-data)) |
 | `core()->config()->set($key, $on, $reason)` | Turns one of a few chim switches on or off ([below](#change-chims-data)) |
+| `core()->oghma()->add($topic, $article)`, `update()`, `remove()`, `list()` | Oghma topics your plugin owns ([below](#change-chims-data)) |
+| `core()->automations()->saveScript()`, `addTrigger()`, `run()`, `stop()`, `triggers()`, `runs()` ... | Your own NPC scripts and triggers ([below](#automations)) |
 
 Readers return plain arrays in these shapes, never chim's own objects. Everything is for the active
 playthrough and up to its newest game time, so a loaded older save never shows what came after it.
 
 ### Change chim's data
 
-Plugins change chim's own data only through `core()`, never with SQL on core tables. Every change is
-tagged with your plugin id and written to chim's log under `Plugin:<id>` with your reason.
+Change chim's own data through `core()` and `setNpcData()`. Every change is tagged with your plugin id
+and written to chim's log under `Plugin:<id>`, with your reason where the helper takes one. Power users
+may also write a short list with SQL ([below](#with-sql)); `core()` is the easier and safer way.
 
 **NPC profiles.** `core()->profiles()->update($id, ['personality' => '...'], 'Why')` writes some of
 `bio`, `personality`, `occupation`, `appearance` and `speechStyle` (each up to 4,000 characters; `''`
@@ -423,9 +439,79 @@ playthrough copy.
 `set()` takes `true` or `false` and throws `\InvalidArgumentException` for any other key. The lists
 are `ConfigAccess::READABLE` and `ConfigAccess::WRITABLE`.
 
+**NPC data.** Your own data on an NPC goes in `setNpcData($id, $data)`: your key of the NPC's
+`core_npc.plugins_data`. It is saved with the game and comes back when an older save loads. Other plugins'
+keys and chim's own NPC columns never change.
+
+**Oghma topics.** `core()->oghma()` adds lore while your plugin runs, beside the fixed lore of
+`content.lore`. Each topic is stored like an Oghma addition the user types, with your plugin as owner, so
+Oghma search and NPC prompts read it like chim's own lore while your plugin is enabled. It does not
+follow saves.
+
+| Call | Does |
+|---|---|
+| `add($topic, $article)` | Adds a topic. `$article` holds any of `basic_text`, `basic_tags`, `advanced_text` and `advanced_tags`, as in `content.lore`. A topic of a stock article adds to it (`kind` `addition`); any other topic is its own article (`custom_only`) and needs some text. Returns false when the topic already has additions (the user's, another plugin's or yours), chim holds 5,000 such topics, or no Oghma catalog is imported yet. |
+| `update($topic, $article)` | Changes the fields you give of a topic you added; `null` or `''` clears one. False for any other topic. |
+| `remove($topic)` | Deletes a topic you added. False for any other topic. |
+| `list()` | Your topics: `[{topic, kind, basic_text, basic_tags, advanced_text, advanced_tags}]` |
+
+Topics use Oghma's form (lower case, `_` for spaces), so `add('Debt Book', ...)` stores `debt_book`. An
+invalid topic or field throws `\InvalidArgumentException`. The topics of your `content.lore` stay managed
+by that file; these calls never change them. The Oghma pages show your topics as Custom; the user may
+edit or delete them there.
+
+#### With SQL
+
+When the `chim_plugins` role is in use, your SQL may write exactly this in chim's own tables:
+
+| Table | Your SQL may | Only |
+|---|---|---|
+| `core_npc` | `UPDATE` the column `plugins_data` | Your own key, `plugins_data -> '<your id>'`. Changing any other key, or any other column, is refused. |
+| `core_oghma_custom` | `INSERT`, `UPDATE`, `DELETE` | Rows with `plugin_id` = your id. Insert `topic`, `kind`, `source` (`'import'`), `plugin_id` and the four text and tag columns; `kind` must be `addition` when `core_oghma_article` has the topic, else `custom_only`. Update only the text and tag columns and `updated_at`. Other rows, and the rows your `content.lore` made, are invisible to `UPDATE` and `DELETE` (0 rows): change those in the lore file, or the next lore sync writes them back. |
+
+```sql
+UPDATE core_npc SET plugins_data = jsonb_set(COALESCE(plugins_data, '{}'), '{shrine-blessings}', '{"blessed": true}')
+WHERE character_id = 42;
+INSERT INTO core_oghma_custom (topic, kind, source, plugin_id, basic_text)
+VALUES ('shrine_of_talos', 'custom_only', 'import', 'shrine-blessings', 'A shrine to Talos.');
+```
+
+Everything else stays read-only. chim passes your id to the database as `chim.plugin_id` while your
+SQL runs; the guards check it. They guard against mistakes; they are not a security sandbox. SQL skips
+what the `core()` calls do for you: the save lock of `setNpcData()`, the topic checks, the default tags
+and the 5,000-topic limit of `oghma()`. Without the role, plugin SQL keeps chim's full rights and these
+guards do not apply.
+
 **Uninstall.** Uninstalling your plugin puts back each NPC profile and setting you changed, as it was
 before your first change, unless the user (or anyone) changed it since; then it stays and chim's log
-says so. "Also delete its data" also deletes your event hides and notes.
+says so. A setting another installed plugin changed after yours keeps that plugin's value; when that
+plugin is removed later, the value from before both comes back. "Also delete its data" also deletes your event hides and notes, your NPC data (in saves too)
+and your Oghma topics. Without it they stay, unused, for a later install.
+
+### Automations
+
+`core()->automations()` makes, runs and stops your plugin's own NPC scripts and triggers while it runs,
+beside the fixed ones of `content.scripts` and `content.triggers`. The script and trigger shapes, the
+trigger events and the limits are in [automations.md](automations.md). Names are your scripts' own,
+without the plugin id. Triggers and runs need a loaded playthrough. A refusal throws
+`\InvalidArgumentException` with a plain message.
+
+| Call | Does |
+|---|---|
+| `saveScript($name, $description, $params, $program)` | Saves your script as `<id>.<name>`, or replaces the one you saved under that name. A name your `content.scripts` uses is refused. At most 50. Returns the stored name. |
+| `deleteScript($name)` | Deletes a script you saved, and its triggers in every playthrough. False when there is none. |
+| `addTrigger($event, $filter, $script, $args, $once, $cooldownMinutes)` | Adds a trigger to the active playthrough for one of your scripts (shipped or saved). Returns `{trigger_id, event, when, script, once, cooldown_minutes}`. |
+| `editTrigger($triggerId, $args, $once, $cooldownMinutes, $filter)` | Changes a trigger you added; `null` keeps a value. |
+| `removeTrigger($triggerId)` | Deletes a trigger you added, or switches off one you ship. False when it is not yours. |
+| `triggers()` | Your triggers in the active playthrough, as the assistant's list shows them, with `runtime` true for the ones you added. |
+| `run($script, $args)` | Runs one of your scripts now. Returns `{script_id, name, nodes, npcs}`. |
+| `stop($scriptId)` | Stops a run you started. False when it is not yours or has ended. |
+| `runs($limit)` | Your newest runs: `[{script_id, name, status, reason}]`. |
+
+Your triggers count toward your plugin's own cap of 20 active triggers per playthrough, shipped and
+added together, never toward the player's. Your runs are named after your plugin on the Automations
+page. `npc.plan.finished` tells you how each run ended: `origin` is `plugin:<id>` for `run()`.
+Disabling the plugin hides what you made; "Also delete its data" deletes it.
 
 ### LLM and TTS
 
@@ -515,7 +601,7 @@ object's methods small and stable: they are your public API.
 | Exception | When |
 |---|---|
 | `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare, a chim setting not on the `core()->config()` lists |
-| `\LogicException` | `saveStore()->set()` before a save is loaded; `llm()->chat()`, `tts()->synthesize()` or a voiced `say()` in a filter, event or action |
+| `\LogicException` | `saveStore()->set()` before a save is loaded; `llm()->chat()`, `tts()->synthesize()` or a voiced `say()` in a filter, event or action; `llm()`, `tts()` or `game()` in `install()` or `upgrade()` |
 | `GameNotConnectedException` | `startTurn()`, `runAction()` or `director()` with no game connected |
 | `LlmCallFailedException` | Every model route failed |
 

@@ -370,24 +370,36 @@
     color: var(--chim-accent, #dfbe86);
 }
 #npc-wheel-help { max-width: 60em; margin: 0.4vh 0 0; font-size: clamp(13px, 1.8vh, 21px); color: var(--chim-text, #e9e5dc); }
-/* Leave the caption and the switches separate, even at the smallest menu scale. */
-#npc-wheel.has-switches .npc-wheel-ring { top: 40%; }
-#npc-wheel.has-switches .npc-wheel-caption { top: calc(40% + min(32vh, 43vw) + 1vh); }
+/* Leave the caption and the two rows of switches separate, even at the smallest menu scale. */
+#npc-wheel.has-switches .npc-wheel-ring { top: 37%; width: min(58vh, 86vw); height: min(58vh, 86vw); }
+#npc-wheel.has-switches .npc-wheel-caption { top: calc(37% + min(29vh, 43vw) + 1vh); }
 #npc-wheel.has-switches .npc-wheel-rule { display: none; }
+/* At 1280x720 with a 200% Menu Scale the page is 360px tall: a higher ring and a one-line caption keep the rows clear. */
+@media (max-height: 420px) {
+    #npc-wheel.has-switches .npc-wheel-ring { top: 34%; }
+    #npc-wheel.has-switches .npc-wheel-caption { top: calc(34% + min(29vh, 43vw) + 1vh); min-height: 0; }
+    #npc-wheel.has-switches #npc-wheel-title, #npc-wheel.has-switches #npc-wheel-help { display: inline; }
+    #npc-wheel.has-switches #npc-wheel-help { margin-left: .6em; }
+}
 #npc-switches:not([hidden]) {
     position: absolute;
     bottom: 9.6vh;
     left: 50%;
     transform: translateX(-50%);
-    display: flex;
-    width: min(94vw, 94vh, 1120px);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(94vw, 1120px);
     gap: 0.55vh;
     text-align: center;
 }
 #npc-switches button {
-    flex: 1;
-    padding: 0.6vh 0;
+    min-width: 0;
+    padding: 0.45vh 0.3em;
+    overflow: hidden;
     font: inherit;
+    line-height: 1.15;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     font-size: clamp(12px, 1.8vh, 22px);
     color: var(--chim-text, #e9e5dc);
     background: var(--chim-surface, rgba(7, 8, 10, .86));
@@ -401,6 +413,11 @@
     font-size: clamp(11px, 1.55vh, 19px);
 }
 #npc-switches [aria-checked="true"] span { color: var(--chim-enabled, #a6caa4); }
+#npc-switches i {
+    margin-right: .3em;
+    font-family: 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+    font-style: normal;
+}
 #npc-switches span::before {
     content: "";
     display: inline-block;

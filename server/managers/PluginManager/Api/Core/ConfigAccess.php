@@ -4,7 +4,7 @@
  * core()->config(): reads a short list of chim's Global settings, and turns a few safe ones on or off.
  *
  * A plugin's own settings stay in its manifest; read them with $context->setting(). Values set here are put back
- * when the plugin is uninstalled, unless the user changed them since.
+ * when the plugin is uninstalled, unless the user or another plugin changed them since.
  *
  * @api
  */
@@ -87,11 +87,14 @@ final class ConfigAccess
             throw new InvalidArgumentException('Give a reason of 1 to ' . self::MAX_REASON_LENGTH . ' characters.');
         }
         Database::boot();
-        $stored = ConfigSetting::readValues([$key]);
-        (new ConfigManager())->set($key, $value);
-        PluginDataDAO::recordChange($this->pluginId, self::CHANGE_KIND, $key,
-            ['present' => array_key_exists($key, $stored), 'value' => $stored[$key] ?? null], ['set' => $value],
-            new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        // The setting and its change record commit together, so uninstall always knows what to put back.
+        PluginDataDAO::transactional(function () use ($key, $value): void {
+            $stored = ConfigSetting::readValues([$key]);
+            (new ConfigManager())->set($key, $value);
+            PluginDataDAO::recordChange($this->pluginId, self::CHANGE_KIND, $key,
+                ['present' => array_key_exists($key, $stored), 'value' => $stored[$key] ?? null], ['set' => $value],
+                new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        });
         Logger::log(Logger::INFO, 'Plugin:' . $this->pluginId, "Setting {$key} set to " . ($value ? 'on' : 'off') . ": {$reason}");
 
         return $value;
@@ -99,6 +102,10 @@ final class ConfigAccess
 
     /**
      * Puts back the settings a plugin changed, each that still holds the plugin's value, and forgets the changes.
+     *
+     * A setting another installed plugin changed after this one keeps that plugin's value. When that plugin's change
+     * started from this plugin's value, it takes over this plugin's original, so removing it later puts back the
+     * value from before both.
      *
      * @internal Run by PluginManager::uninstall().
      */
@@ -109,8 +116,16 @@ final class ConfigAccess
             $key = $change['target'];
             $value = $change['value'];
             $stored = ConfigSetting::readValues([$key]);
+            $later = PluginDataDAO::laterChange($pluginId, self::CHANGE_KIND, $key);
             try {
-                if (array_key_exists($key, $stored) && $stored[$key] === ($value['set'] ?? null)) {
+                if ($later !== null) {
+                    if (($later['value']['present'] ?? false) === true && ($later['value']['value'] ?? null) === ($value['set'] ?? null)) {
+                        PluginDataDAO::recordChange($later['plugin_id'], self::CHANGE_KIND, $key, [],
+                            ['present' => $value['present'] ?? false, 'value' => $value['value'] ?? null],
+                            new DateTimeImmutable('now', new DateTimeZone('UTC')));
+                    }
+                    Logger::log(Logger::INFO, 'Plugins', "Plugin '{$pluginId}' removed: setting {$key} kept as plugin '{$later['plugin_id']}' set it.");
+                } elseif (array_key_exists($key, $stored) && $stored[$key] === ($value['set'] ?? null)) {
                     (new ConfigManager())->set($key, $value['value'] ?? null, null, ($value['present'] ?? false) === true);
                     Logger::log(Logger::INFO, 'Plugins', "Plugin '{$pluginId}' removed: setting {$key} put back.");
                 } else {

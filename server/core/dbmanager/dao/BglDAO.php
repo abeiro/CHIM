@@ -931,6 +931,17 @@ final class BglDAO
     }
 
     /**
+     * Deletes one merchant of the catalog, with its goods; returns how many rows were deleted.
+     */
+    public static function deleteMerchant(string $playthroughId, string $plugin, string $refid): int
+    {
+        return (int) self::getInstance()->connection()->executeStatement(
+            'DELETE FROM core_bgl_merchant WHERE playthrough_id = :playthrough AND plugin = :plugin AND refid = :refid',
+            ['playthrough' => $playthroughId, 'plugin' => $plugin, 'refid' => $refid]
+        );
+    }
+
+    /**
      * Stores what one merchant held when read, creating its row when the game had not listed it yet.
      *
      * @param array<string, mixed> $merchant

@@ -62,7 +62,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->connection->executeStatement(
             "INSERT INTO core_action_custom (owner, action_id, revision, overrides, policy) VALUES "
             . "('core', 'wait_here', 1, '{}', '{\"deny_npcs\":[\"Lydia\"]}'), "
-            . "('core', 'follow_actor', 1, '{}', '{\"deny_factions\":[\"companions\"]}')"
+            . "('core', 'follow_actor', 1, '{}', '{\"deny_knowledge_tags\":[\"companions\"]}')"
         );
         $resolve = static fn (array $offer, array $present): array => GroupOrders::roster(
             ['members' => $offer], ['actors' => ['present' => $present], 'gamets' => 1000],

@@ -116,24 +116,56 @@ saves and loads without plugin code. Each plugin's tables live in its own schema
 63 bytes (`PluginApi::ID_PATTERN`, `PluginApi::MAX_ID_LENGTH`). "Delete data" drops the schema.
 
 Plugin SQL (`HostDatabase`, migrations, undo files) goes through `PluginData::asPlugin()`: one transaction, or a
-savepoint inside an open one, with `SET LOCAL` search path (plugin schema first), `statement_timeout` and, when
-usable, `ROLE chim_plugins`. Inside an open transaction the three are put back before the savepoint is released,
-and a failure rolls back to the savepoint, so core code never runs as the plugin role. The role is `NOLOGIN`, owns
-the plugin schemas and has only `USAGE` and `SELECT` on the core schema (plus default privileges for core tables
-made later). Migration `Version20270223090000`, every install and upgrade, and Scan create and join it when the
-database account may (`PluginSchemas::setUp()`); otherwise plugin SQL keeps the account's rights and
-`PluginSchemas::status()` feeds the warning on Server Plugins and `plugin_database_guard` in `/api/v1/health/db`.
-It guards against mistakes; plugin PHP is trusted and is not sandboxed.
+savepoint inside an open one, with `SET LOCAL` search path (plugin schema first), `statement_timeout`,
+`chim.plugin_id` and, when usable, `ROLE chim_plugins`. Inside an open transaction they are put back before the
+savepoint is released, and a failure rolls back to the savepoint, so core code never runs as the plugin role. The
+role is `NOLOGIN`, owns the plugin schemas and has `USAGE` and `SELECT` on the core schema (plus default privileges
+for core tables made later). Migration `Version20270223090000`, every install and upgrade, and Scan create and
+join it when the database account may (`PluginSchemas::setUp()`); otherwise plugin SQL keeps the account's rights
+and `PluginSchemas::status()` feeds the warning on Server Plugins and `plugin_database_guard` in `/api/v1/health/db`.
+It guards against mistakes; plugin PHP is trusted and is not sandboxed. Each process checks whether the role is
+usable again every 5 minutes, so long-lived workers pick up a role set up later.
 
-Timeouts: `PluginSchemas::SYNC_TIMEOUT_MS` (hooks, routes, pages), `BACKGROUND_TIMEOUT_MS` (deferred events,
-workers, `install()`/`upgrade()`/`uninstall()` steps) and `MIGRATION_TIMEOUT_MS`. A statement stopped at its timeout
-is logged and counts once as a plugin failure (`PluginHost::call()`, `GuardedWorker::run()`), even when the plugin
-caught the error.
+chim's database backups (`BackupRunner`) include the plugin schemas, and both restore checks (`BackupImporter`,
+`bin/chim-dbadmin`) accept `plugin_[a-z][a-z0-9_]*` besides `public`. A restore loads the dump as the application
+role with `--no-owner --no-privileges`, so after its migrations chim-dbadmin runs `PluginSchemas::setUpInstalled()`:
+the schemas go back to `chim_plugins` with the read and write grants. Row-level security, its policies and the
+plugins_data trigger come back with the dump. If that step fails, Scan on Server Plugins does the same.
+
+The write allowlist (`Version20270224090000`, granted again by `setUp()`): column `UPDATE` on
+`core_npc.plugins_data`, where trigger `core_npc_plugins_data_guard` lets the role change only the
+`chim.plugin_id` key; and `INSERT`/`UPDATE`/`DELETE` on `core_oghma_custom` rows whose `plugin_id` is that id,
+enforced by row-level security (`core_oghma_custom_plugin_own`; the login owns the table and is not subject to
+it). Rows the plugin's `content.lore` made (source `import`, `provenance.plugin` set) are left out
+(`Version20270225090000`): lore sync owns them and would write SQL changes back. `core()->oghma()` (`Api/Core/OghmaWriter`) writes the same rows through `OghmaCustom`. Oghma prompt reads
+(`OghmaArticleDAO::searchIndex()`, `findCombined()`) skip rows of plugins that are not enabled, and
+`PluginData::purge()` deletes them. Grant a new table to plugin SQL only with a row or key guard like these.
+
+Timeouts: `PluginSchemas::SYNC_TIMEOUT_MS` (routes, pages), `BACKGROUND_TIMEOUT_MS` (deferred events,
+workers, `install()`/`upgrade()`/`uninstall()` steps) and `MIGRATION_TIMEOUT_MS`, plus `MIGRATION_LOCK_TIMEOUT_MS`
+as `lock_timeout` for migration and undo SQL. In a hook the game waits on, `timeoutMs()` is what is left of
+`PluginHost::SYNC_BUDGET_MS`, at least `MIN_HOOK_TIMEOUT_MS`. A statement stopped at its timeout is logged and counts
+once as a plugin failure (`PluginHost::call()`, `GuardedWorker::run()`), even when the plugin caught the error.
+
+`installCopy()` and `upgrade()` hold the advisory lock `chim.plugin_migrating.<id>` while they back up and migrate
+(`whileMigrating()`); `record()` does not count failures while another session holds it, so an enabled plugin whose
+hooks wait on its own locked tables is not switched off by its update. Core statements that touch rows a migration
+locked still wait until the install transaction ends. `install()` and `upgrade()` run through `installStep()`, and
+`HostContext` refuses `llm()`, `tts()` and `game()` inside it: the install transaction is for database work only.
 
 Backups: before migrations or undo files change a schema with tables, `PluginSchemas::backup()` runs `pg_dump
 --schema` into `<backup folder>/plugins/<id>/` (`CHIM_PLUGIN_BACKUPS`, or `plugins/` in `database_backup_directory`),
-keeping the newest `KEEP_BACKUPS`. Without `pg_dump` it writes the rows as COPY blocks (`.sql`). A backup that fails
-is logged and the install goes on.
+keeping the newest `KEEP_BACKUPS`. pg_dump runs under the sync lock, so it is stopped after
+`BACKUP_TIMEOUT_SECONDS`. Without `pg_dump`, or after that, it writes the rows as COPY blocks (`.sql`). A backup that
+fails is logged, kept in `<backup folder>/plugins/.failed.json` until the next good one, and shown on the plugin's
+card (`backup_failed`); the install goes on. "Delete data" keeps the backups unless `delete_backups` is set too.
+
+A factory reset (`DatabaseReset`) does not scan plugin schemas. Like a single save delete, it returns the deleted
+playthroughs and `DatabaseBackupEditor` sends `playthrough.deleted` for each, so plugins delete their own rows.
+
+`ConfigAccess::set()` writes the setting and its change record in one transaction. On uninstall, `undoAll()` keeps a
+setting another plugin changed later (`PluginDataDAO::laterChange()`); when that plugin's change started from this
+plugin's value, its record takes over this plugin's original value.
 
 ## Locking
 

@@ -57,6 +57,8 @@ final class NpcScripts
         if ($name !== null && (!is_string($name) || preg_match('/\A[\p{L}\p{N} _\'-]{1,60}\z/u', $name) !== 1)) {
             throw new InvalidArgumentException('name must be 1 to 60 letters, digits, spaces, _ or -.');
         }
+        // A role actor becomes the nearest NPC with that role around the player now; the game is asked only for one.
+        $program = NpcRoles::resolve($program);
         $validator = new NpcScriptValidator($this->connection, $session['playthrough_id']);
         $checked = $validator->normalize($program);
         $claimed = $checked['actors'];
