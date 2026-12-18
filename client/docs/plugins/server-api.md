@@ -65,9 +65,12 @@ final class MyModPlugin implements PluginInterface {
 - Handlers run by priority (lower first), then load order (required plugins first), then
   registration order.
 - Each handler runs in its own `try`/`catch`. A throw is one failure. A filter, event or action that
-  takes longer than 500 ms is one failure too (its result still counts). 5 failures in 10 minutes switch
+  takes longer than 500 ms is one failure too (its result still counts); a slow SQL statement that was
+  stopped counts once, not twice. 5 failures in 10 minutes switch
   the plugin off (`auto_disabled`) until the user turns it on again. Handlers slower than 50 ms are
   logged.
+- Dialogue hooks on a background turn kind (`bgl_conversation`, `memory_summary`, `profile_update`) run
+  in a worker: they get the worker's 30 s SQL timeout, and their time is logged, never counted.
 
 ## Registrar
 
@@ -122,7 +125,7 @@ final class MyModPlugin implements PluginInterface {
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
 | `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. |
 | `dialogue.reply.text` | filter | `ReplyTextPayload` | One line of an NPC's or the narrator's reply, before it is shown, voiced and stored. `npcCharacterId` is null for the narrator. `withText()` ([rewrite reply lines](#rewrite-reply-lines)). |
-| `npc.saved` | deferred | `NpcSavedEvent` | An NPC record was saved and some fields changed: `characterId`, `name` and `fields`, the changed fields by their NPC editor names (`npc_static_bio`, `appearance`, `speechstyle`, `plugins_data`, ...). The NPC editor's Save, the edit API, MCP edits, `profiles()->update()`, Hypnosis in chat, the gallery's appearance from a picture and the automatic appearance from the game's portrait fire it. Imports, biography generation, restoring a version (Hypnosis Undo too), the game's registration and `setNpcData()` do not. It also fires for your own `profiles()->update()`, so write only when a field you watch changed, or your handler saves again on every save. |
+| `npc.saved` | deferred | `NpcSavedEvent` | An NPC record was saved and some fields changed: `characterId`, `name` and `fields`, the changed fields by their NPC editor names (`npc_static_bio`, `appearance`, `speechstyle`, `plugins_data`, ...). The NPC editor's Save, the edit API, MCP edits, `profiles()->update()`, Hypnosis in chat, the gallery's appearance from a picture and the automatic appearance from the game's portrait fire it. Imports, biography generation, restoring a version (Hypnosis Undo too), the game's registration and `setNpcData()` do not. Your own `profiles()->update()` is not sent back to your plugin; other plugins still hear it, so write only when a field you watch changed. |
 
 The plugin's game half can hear memory, diary, relationship and plan happenings too, through the
 manifest's [`game_events`](layout.md#game_events).

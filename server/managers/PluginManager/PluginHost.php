@@ -26,6 +26,7 @@ use Chim\Managers\PluginManager\Api\PluginRoute;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
+use Chim\Managers\PluginManager\Api\TurnKind;
 
 use Chim\Workers\WorkerInterface;
 use Closure;
@@ -49,6 +50,9 @@ final class PluginHost
 
     /** @var array<string, true> Plugins that failed to load or were switched off; never called again here. */
     private array $stopped = [];
+
+    /** @var array<string, int> Plugin id => failures this process could not record in the database. */
+    private array $unrecordedFailures = [];
 
     /** @var array<string, list<array{id: string, priority: int, sequence: int, handler: callable}>> */
     private array $handlers = [];
@@ -295,16 +299,21 @@ final class PluginHost
      *
      * Nothing is loaded here: the plugins run later, in the plugin-events
      * worker. A queue that cannot store the event only logs the error. $onlyId
-     * keeps the event for that one plugin, as an event about its own work.
+     * keeps the event for that one plugin, as an event about its own work;
+     * $exceptId leaves out the plugin whose own write caused it.
      *
      * @throws InvalidArgumentException When the hook is not a deferred event, or the payload is not its class.
      */
-    public function defer(string $hook, DeferredEvent $event, ?string $onlyId = null): void
+    public function defer(string $hook, DeferredEvent $event, ?string $onlyId = null, ?string $exceptId = null): void
     {
         $this->requireDeferred($hook, $event);
         $ids = $this->registry->idsFor($hook);
         if ($onlyId !== null) {
             $ids = in_array($onlyId, $ids, true) ? [$onlyId] : [];
+        }
+        if ($exceptId !== null && in_array($exceptId, $ids, true)) {
+            $ids = array_values(array_diff($ids, [$exceptId]));
+            Logger::log(Logger::INFO, 'Plugins', "Plugin '{$exceptId}' made this change itself, so '{$hook}' is not sent back to it.");
         }
         if ($ids === []) {
             return;
@@ -342,7 +351,9 @@ final class PluginHost
             $this->register($id);
         }
         if (isset($this->stopped[$id])) {
-            return DeliveryOutcome::Unavailable;
+            // The worker keeps the event while the plugin is still enabled in the database.
+            $this->lastFailure = "Plugin '{$id}' is stopped in this process.";
+            return DeliveryOutcome::Stopped;
         }
 
         $handlers = array_values(array_filter(
@@ -961,10 +972,16 @@ final class PluginHost
             return null;
         }
 
-        // Filters, events and actions run while the game waits; routes and deferred events do not.
-        $synchronous = in_array(Hooks::kindOf($hook), [Hooks::FILTER, Hooks::EVENT], true) || str_starts_with($hook, 'action ');
-        // Deferred events run in the plugin-events worker, so their SQL gets the longer timeout.
-        $timeout = Hooks::kindOf($hook) === Hooks::DEFERRED_EVENT ? PluginSchemas::BACKGROUND_TIMEOUT_MS : PluginSchemas::SYNC_TIMEOUT_MS;
+        // A dialogue hook on a background turn (Background Life talk, a memory summary, a profile update) runs in a
+        // worker nobody waits on, like a deferred event.
+        $background = $value !== null && method_exists($value, 'turnKind') && in_array($value->turnKind(), TurnKind::BACKGROUND, true);
+        // Filters, events and actions run while the game waits; routes, deferred events and background turns do not.
+        $synchronous = !$background
+            && (in_array(Hooks::kindOf($hook), [Hooks::FILTER, Hooks::EVENT], true) || str_starts_with($hook, 'action '));
+        // Deferred events and background turns run in workers, so their SQL gets the longer timeout.
+        $timeout = $background || Hooks::kindOf($hook) === Hooks::DEFERRED_EVENT
+            ? PluginSchemas::BACKGROUND_TIMEOUT_MS
+            : PluginSchemas::SYNC_TIMEOUT_MS;
         PluginSchemas::takeTimeouts($entry['id']);
         $started = hrtime(true);
         if ($synchronous) {
@@ -983,7 +1000,8 @@ final class PluginHost
                 self::$synchronousDepth--;
             }
         }
-        if (PluginSchemas::takeTimeouts($entry['id']) > 0) {
+        $sqlTimedOut = PluginSchemas::takeTimeouts($entry['id']) > 0;
+        if ($sqlTimedOut) {
             // The plugin caught the error itself; a statement stopped at its timeout still counts once.
             $this->fail($entry['id'], $hook, $synchronous
                 ? "its SQL ran past the hook's {$this->syncBudgetMs} ms budget and was stopped."
@@ -991,7 +1009,7 @@ final class PluginHost
         }
 
         $milliseconds = (hrtime(true) - $started) / 1e6;
-        if ($synchronous && $milliseconds > $this->syncBudgetMs) {
+        if ($synchronous && $milliseconds > $this->syncBudgetMs && !$sqlTimedOut) {
             // The result still counts; the time counts toward switching the plugin off, like an exception.
             $this->fail($entry['id'], $hook, sprintf(
                 'took %.0f ms; a hook the game waits on must finish within %d ms. Move slow work to a deferred event or a worker.',
@@ -1023,8 +1041,12 @@ final class PluginHost
         try {
             $switchedOff = $this->failures->record($id, $error);
         } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'Plugins', 'Could not record the failure: ' . $exception->getMessage());
-            $switchedOff = false;
+            // The database count is lost, so this process counts it and stops the plugin itself at the same limit.
+            $unrecorded = $this->unrecordedFailures[$id] = ($this->unrecordedFailures[$id] ?? 0) + 1;
+            $switchedOff = $unrecorded >= PluginManager::MAX_FAILURES;
+            Logger::log(Logger::ERROR, 'Plugins', "Plugin '{$id}': could not record the failure ({$unrecorded} of "
+                . PluginManager::MAX_FAILURES . ' unrecorded in this process' . ($switchedOff ? ', so it is stopped in this process only' : '')
+                . '): ' . $exception->getMessage());
         }
         if ($switchedOff || $alreadyStopped) {
             $this->stopped[$id] = true;

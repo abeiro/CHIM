@@ -17,6 +17,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\Query;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
+use Throwable;
 
 final class PluginEventDAO
 {
@@ -51,14 +52,30 @@ final class PluginEventDAO
     public static function add(string $pluginId, string $hook, array $payload, DateTimeImmutable $now): void
     {
         $time = self::format($now);
-        self::getInstance()->connection()->insert('core_plugin_events', [
-            'plugin_id' => $pluginId,
-            'hook' => $hook,
-            'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            'attempts' => 0,
-            'available_at' => $time,
-            'created_at' => $time,
-        ]);
+        $connection = self::getInstance()->connection();
+        // Inside the caller's transaction (an NPC save), a failed insert must not abort that transaction.
+        $savepoint = $connection->isTransactionActive();
+        if ($savepoint) {
+            $connection->executeStatement('SAVEPOINT plugin_event_add');
+        }
+        try {
+            $connection->insert('core_plugin_events', [
+                'plugin_id' => $pluginId,
+                'hook' => $hook,
+                'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'attempts' => 0,
+                'available_at' => $time,
+                'created_at' => $time,
+            ]);
+        } catch (Throwable $exception) {
+            if ($savepoint) {
+                $connection->executeStatement('ROLLBACK TO SAVEPOINT plugin_event_add');
+            }
+            throw $exception;
+        }
+        if ($savepoint) {
+            $connection->executeStatement('RELEASE SAVEPOINT plugin_event_add');
+        }
     }
 
     /**

@@ -240,6 +240,14 @@ final class PluginData
     }
 
     /**
+     * Takes the session advisory lock of a text key only when it is free; true when taken (PostgreSQL only).
+     */
+    public static function tryAdvisoryLock(string $key): bool
+    {
+        return PluginDataDAO::tryAdvisoryLock($key);
+    }
+
+    /**
      * Frees the session advisory lock holdAdvisoryLock() took.
      */
     public static function releaseAdvisoryLock(string $key): void

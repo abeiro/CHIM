@@ -993,30 +993,63 @@ final class PluginManager implements PluginFailures
             return false;
         }
 
-        // Only the switch-off waits for the lock. The row is read again: a sync may have changed the state, and an
-        // install or a Resume may have reset the count meanwhile.
-        return self::withSyncLock(function () use ($id, $error, $now): bool {
+        // Only the switch-off takes the lock, and never waits for it: a dialogue request must not stall behind an
+        // install or a migration. When it is busy the caller stops the plugin in its own process; the next failure
+        // elsewhere or the next sync (rebuildRegistry()) saves the switch-off.
+        if (self::$syncLockDepth === 0 && !PluginData::tryAdvisoryLock(self::SYNC_LOCK_KEY)) {
+            Logger::log(Logger::WARN, 'Plugins', "Plugin '{$id}' reached {$row->getFailureCount()} failures, but a plugin sync or install holds the lock; it is stopped in this process only, and the switch-off is saved on its next failure or the next sync.");
+            return true;
+        }
+
+        // The row is read again: a sync may have changed the state, and an install or a Resume may have reset the
+        // count meanwhile.
+        $outermost = self::$syncLockDepth === 0;
+        self::$syncLockDepth++;
+        try {
             $row = $this->row($id);
             if ($row->getState() !== PluginState::Enabled->value) {
                 return $row->getState() === PluginState::AutoDisabled->value;
             }
-            $since = $row->getFailuresSince();
-            if ($row->getFailureCount() < self::MAX_FAILURES || $since === null
-                || $now->getTimestamp() - $since->getTimestamp() > self::FAILURE_WINDOW_SECONDS) {
+            if (!self::failsTooOften($row, $now)) {
                 return false;
             }
-            Plugin::changeState(
-                $id,
-                PluginState::AutoDisabled->value,
-                "Switched off after {$row->getFailureCount()} failures in " . (self::FAILURE_WINDOW_SECONDS / 60)
-                    . ' minutes. Last: ' . mb_substr($error, 0, 1500),
-                $now
-            );
+            self::switchOff($row, $error, $now);
             $this->rebuildRegistry();
             $this->announceStatus($id);
 
             return true;
-        });
+        } finally {
+            self::$syncLockDepth--;
+            if ($outermost) {
+                PluginData::releaseAdvisoryLock(self::SYNC_LOCK_KEY);
+            }
+        }
+    }
+
+    /**
+     * Tells whether an enabled plugin reached MAX_FAILURES within FAILURE_WINDOW_SECONDS of its first counted failure.
+     */
+    private static function failsTooOften(Plugin $row, DateTimeImmutable $now): bool
+    {
+        $since = $row->getFailuresSince();
+
+        return $row->getFailureCount() >= self::MAX_FAILURES && $since !== null
+            && $now->getTimestamp() - $since->getTimestamp() <= self::FAILURE_WINDOW_SECONDS;
+    }
+
+    /**
+     * Marks a plugin switched off after too many failures; the caller holds the sync lock and rebuilds the registry.
+     */
+    private static function switchOff(Plugin $row, string $error, DateTimeImmutable $now): void
+    {
+        Plugin::changeState(
+            $row->getId(),
+            PluginState::AutoDisabled->value,
+            "Switched off after {$row->getFailureCount()} failures in " . (self::FAILURE_WINDOW_SECONDS / 60)
+                . ' minutes. Last: ' . mb_substr($error, 0, 1500),
+            $now
+        );
+        Logger::log(Logger::WARN, 'Plugins', "Plugin '{$row->getId()}' switched off after {$row->getFailureCount()} failures.");
     }
 
     /**
@@ -1031,9 +1064,17 @@ final class PluginManager implements PluginFailures
             $settings = [];
             $known = [];
             $devFolders = [];
+            $switchedOff = [];
+            $now = self::now();
             foreach (Plugin::findAll() as $row) {
                 if (in_array($row->getSource(), self::LINKED_SOURCES, true) && $row->getStorePath() !== null) {
                     $devFolders[$row->getId()] = $row->getStorePath();
+                }
+                if ($row->getState() === PluginState::Enabled->value && self::failsTooOften($row, $now)) {
+                    // A switch-off record() could not save while another process held the lock.
+                    self::switchOff($row, $row->getLastError() ?? '', $now);
+                    $row = $this->row($row->getId());
+                    $switchedOff[] = $row->getId();
                 }
                 if ($row->getState() === PluginState::Enabled->value) {
                     try {
@@ -1054,6 +1095,9 @@ final class PluginManager implements PluginFailures
             $this->syncLore($manifests);
             // Saved NPC scripts and triggers of "content.scripts" and "content.triggers" join, hide or come back.
             PluginScripts::sync($registry->npcScripts());
+            foreach ($switchedOff as $id) {
+                $this->announceStatus($id);
+            }
         });
     }
 

@@ -75,7 +75,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
 - Plugin `llm()` and `tts()` calls are logged with chim's own model calls.
 - A filter, event or action over 500 ms counts as a failure, and `llm()->chat()` and
-  `tts()->synthesize()` refuse to run inside one.
+  `tts()->synthesize()` refuse to run inside one. Dialogue hooks on background turn kinds run like
+  worker code instead. `npc.saved` is not sent back to the plugin whose `profiles()->update()` caused it.
 - Own tables live in the plugin's own schema, `plugin_<snake>`; plugin ids are at most 56 characters.
   Plugin SQL runs as the role `chim_plugins` when the server can set it up (read-only on chim's own
   tables, except its own key of `core_npc.plugins_data` and its own rows of `core_oghma_custom`), with

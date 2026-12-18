@@ -21,12 +21,14 @@ declare(strict_types=1);
 
 namespace Chim\Workers\PluginEvents;
 
+use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginEvent;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Managers\PluginManager\Api\DeferredEvent;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\DeliveryOutcome;
 use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Lib\Logger;
 use Chim\Workers\WorkerInterface;
@@ -138,6 +140,16 @@ final class PluginEventsWorker implements WorkerInterface
             // A payload that cannot be rebuilt will never be delivered.
             $outcome = DeliveryOutcome::Failed;
             $error = $exception->getMessage();
+        }
+
+        if ($outcome === DeliveryOutcome::Stopped) {
+            // Stopped here only (a failed register(), or a switch-off not saved yet): keep the event while it is enabled.
+            if (Plugin::find($row->getPluginId())?->getState() === PluginState::Enabled->value) {
+                Logger::log(Logger::WARN, 'Plugins', "Plugin '{$row->getPluginId()}' is stopped in this worker but still enabled; '{$row->getHook()}' #{$id} is kept for a retry.");
+                $outcome = DeliveryOutcome::Failed;
+            } else {
+                $outcome = DeliveryOutcome::Unavailable;
+            }
         }
 
         if ($outcome === DeliveryOutcome::Failed) {

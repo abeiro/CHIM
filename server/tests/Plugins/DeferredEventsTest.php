@@ -67,6 +67,15 @@ final class DeferredEventsTest extends TestCase
         self::assertSame([], FixtureLog::$registered);
     }
 
+    public function testDeferLeavesOutThePluginWhoseWriteCausedTheEvent(): void
+    {
+        $host = $this->host(['watcher']);
+
+        $host->defer(Hooks::PLAYTHROUGH_DELETED, new PlaythroughDeletedEvent(self::PLAYTHROUGH, 'now'), exceptId: 'watcher');
+
+        self::assertSame([], $this->queue->events);
+    }
+
     public function testDeferRefusesOtherHooksAndPayloads(): void
     {
         $host = $this->host(['watcher']);
