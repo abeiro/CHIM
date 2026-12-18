@@ -460,7 +460,7 @@ ChimUi.page('automations', ctx => {
             </div>
             <div class="auto-card-side">
                 <div class="auto-script-buttons">${runButton(item)}<button type="button" class="btn-base btn-secondary" data-steps="${escape(item.name)}">View steps</button></div>
-                ${moreMenu(item.name, changeButton('script', item.name, item.plugin === null) + (item.plugin === null ? `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete script</button>` : ''))}
+                ${moreMenu(scriptLabel(item.name, item.plugin), changeButton('script', item.name, item.plugin === null) + (item.plugin === null ? `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete script</button>` : ''))}
             </div></li>`;
     };
 
