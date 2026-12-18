@@ -255,12 +255,15 @@ final class NarratorAuthoredDAO
         );
     }
 
-    /** Forgets a next-sync draft's child that another load prepared and never applied, so this sync prepares it again. */
+    /**
+     * Forgets a draft's child that another load or parent prepared and never applied, so this sync prepares it again.
+     * A next-sync draft and a draft sent to a checkpoint the sync continues from are both reset this way.
+     */
     public function resetPrepared(string $narrator): void
     {
         $this->db->executeStatement(
             'UPDATE core_narrator_draft SET prepared_token = NULL, prepared_session = NULL '
-            . 'WHERE playthrough_id = ? AND narrator_id = ? AND next_sync AND NOT applied',
+            . 'WHERE playthrough_id = ? AND narrator_id = ? AND NOT applied',
             [$this->playthrough, $narrator]
         );
     }
