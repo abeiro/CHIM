@@ -2375,25 +2375,25 @@ final class EntityEditorTest extends TestCase
                 return $run(['action' => 'apply', 'provider' => 'nanogpt', 'source' => 'saved', 'size' => 'reduced', 'turbo' => $on, 'keep' => [], 'revision' => $plan['revision']]);
             };
             self::assertTrue($turbo(true)['turbo']);
-            self::assertSame([1, 400], array_map('intval', [($c = $connector('deepseek/deepseek-v4-flash-0423', 1))['turbo'], $c['max_tokens']]));
-            self::assertNotSame([], $connector('z-ai/glm-5.2', 1));
-            foreach (['z-ai/glm-5.3-flash', 'deepseek/deepseek-v4-pro-20260423', DecisionModelDriver::MODEL] as $model) {
+            self::assertSame([1, 400], array_map('intval', [($c = $connector('deepseek/deepseek-v4.1-flash', 1))['turbo'], $c['max_tokens']]));
+            self::assertNotSame([], $connector('minimax/minimax-m3', 1));
+            foreach (['google/gemma-4-31b-it', 'xiaomi/mimo-v2.6-pro', DecisionModelDriver::MODEL] as $model) {
                 self::assertSame(0, (int) $db->fetchOne('SELECT count(*) FROM core_llm_connector WHERE model = ? AND turbo = 1', [$model]), $model);
             }
-            self::assertSame((int) $connector('z-ai/glm-5.3-flash')['id'], $stored(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID));
+            self::assertSame((int) $connector('google/gemma-4-31b-it')['id'], $stored(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID));
             // Toggling adds one Turbo-off row, then reuses each row instead of piling up copies.
             self::assertFalse($turbo(false)['turbo']);
             $turbo(true);
             $turbo(false);
-            self::assertSame(2, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE model = 'deepseek/deepseek-v4-flash-0423'"));
-            self::assertSame((int) $connector('deepseek/deepseek-v4-flash-0423')['id'], (int) $db->fetchOne(
+            self::assertSame(2, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE model = 'deepseek/deepseek-v4.1-flash'"));
+            self::assertSame((int) $connector('deepseek/deepseek-v4.1-flash')['id'], (int) $db->fetchOne(
                 "SELECT connector_id FROM core_chat_mode WHERE mode_key = 'standard'"));
 
             // OpenRouter copies the shipped row's sampling choices but not its Turbo.
             $db->insert('core_api_badge', ['label' => 'Quickstart openrouter', 'api_key' => 'test-key', 'revision' => 0]);
             $routerBadge = (int) $db->lastInsertId();
             $openrouter = 'https://openrouter.ai/api/v1/chat/completions';
-            foreach (['deepseek/deepseek-v4-flash', 'z-ai/glm-5.2', 'google/gemini-3.1-flash-lite', 'deepseek/deepseek-v4-pro'] as $model) {
+            foreach (['deepseek/deepseek-v4.1-flash', 'minimax/minimax-m3', 'google/gemma-4-31b-it', 'xiaomi/mimo-v2.6-pro'] as $model) {
                 $db->insert('core_llm_connector', ['label' => $model, 'driver' => 'openrouterjson', 'url' => $openrouter, 'model' => $model,
                     'provider' => 'deepinfra', 'turbo' => 1, 'enforce_json' => 1, 'max_tokens' => 800]);
             }
@@ -2403,7 +2403,7 @@ final class EntityEditorTest extends TestCase
                 'api_badge_id' => $routerBadge, 'turbo' => 0, 'enforce_json' => 0]);
             $plan = $run(['action' => 'plan', 'provider' => 'openrouter', 'size' => 'simple']);
             $result = $run(['action' => 'apply', 'provider' => 'openrouter', 'source' => 'saved', 'size' => 'simple', 'turbo' => false, 'keep' => [], 'revision' => $plan['revision']]);
-            self::assertSame('google/gemini-3.1-flash-lite', $result['models']['small']);
+            self::assertSame('google/gemma-4-31b-it', $result['models']['small']);
             $standard = $db->fetchAssociative('SELECT * FROM core_llm_connector WHERE id = (SELECT connector_id FROM core_chat_mode WHERE mode_key = ?)', ['standard']);
             self::assertSame(['deepinfra', 0, 1, 300], [$standard['provider'], (int) $standard['turbo'], (int) $standard['enforce_json'], (int) $standard['max_tokens']]);
             self::assertSame(0, (int) $db->fetchOne('SELECT turbo FROM core_llm_connector WHERE id = ?', [$stored(ConfigManager::LLM_DECISIONS)]));
