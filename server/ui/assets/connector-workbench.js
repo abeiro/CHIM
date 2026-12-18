@@ -987,19 +987,19 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
 
     // ---- New connector dialog: Service, then Model (LLM and ITT) ----
     // Starting points only; nothing here is saved or sent anywhere. Services without a list take a typed model ID.
-    // browse: the public catalog the Model step can list in full; link: the service's own model page.
+    // browse: the public catalog the Model step can list in full and price the picks from; link: the service's own model page.
     const picks = {
         'llm-connector': {
-            openrouter:{models:[['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash','Best voice in the community CHIM tests; very cheap'],['deepseek/deepseek-v4.1-flash-1214','DeepSeek V4.1 Flash 1214','The newest DeepSeek Flash'],
-                ['google/gemma-4-31b-it','Gemma 4 31B','The most reliable reply format'],['minimax/minimax-m3','MiniMax M3','A solid second choice; holds a stance'],['xiaomi/mimo-v2.6-pro','MiMo 2.6 Pro','A community favourite for lively roleplay; costs more']],
+            openrouter:{models:[['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash'],['deepseek/deepseek-v4.1-flash-1214','DeepSeek V4.1 Flash 1214'],
+                ['google/gemma-4-31b-it','Gemma 4 31B'],['minimax/minimax-m3','MiniMax M3'],['xiaomi/mimo-v2.6-pro','MiMo 2.6 Pro']],
                 start:'deepseek/deepseek-v4.1-flash',browse:'openrouter',link:['https://openrouter.ai/models','Browse models on OpenRouter']},
             openai:{note:'Type an OpenAI model ID.',link:['https://developers.openai.com/api/docs/models','OpenAI models']},
-            groq:{models:[['openai/gpt-oss-120b','GPT OSS 120B','Groq’s strongest model'],['qwen/qwen3.8-27b','Qwen 3.8 27B','Newer; Groq preview'],['llama-3.3-70b-versatile','Llama 3.3 70B','Older; very fast']],start:'openai/gpt-oss-120b',
+            groq:{models:[['openai/gpt-oss-120b','GPT OSS 120B'],['qwen/qwen3.8-27b','Qwen 3.8 27B'],['llama-3.3-70b-versatile','Llama 3.3 70B']],start:'openai/gpt-oss-120b',
                 link:['https://console.groq.com/docs/models','Groq models']},
-            ploofy:{models:[['sage','Sage',''],['novelist','Novelist',''],['bard','Bard',''],['swift','Swift','']],
+            ploofy:{models:[['sage','Sage'],['novelist','Novelist'],['bard','Bard'],['swift','Swift']],
                 note:'Ploofy lists these models. Which ones you can use depends on your Ploofy account.'},
-            nanogpt:{models:[['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash','Best voice in the community CHIM tests; very cheap'],['deepseek/deepseek-v4.1-flash-1214','DeepSeek V4.1 Flash 1214','The newest DeepSeek Flash'],
-                ['google/gemma-4-31b-it','Gemma 4 31B','The most reliable reply format'],['minimax/minimax-m3','MiniMax M3','A solid second choice; holds a stance'],['xiaomi/mimo-v2.6-pro','MiMo 2.6 Pro','A community favourite for lively roleplay; costs more']],
+            nanogpt:{models:[['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash'],['deepseek/deepseek-v4.1-flash-1214','DeepSeek V4.1 Flash 1214'],
+                ['google/gemma-4-31b-it','Gemma 4 31B'],['minimax/minimax-m3','MiniMax M3'],['xiaomi/mimo-v2.6-pro','MiMo 2.6 Pro']],
                 start:'deepseek/deepseek-v4.1-flash',browse:'nanogpt',link:['https://nano-gpt.com/models','Browse models on Nano-GPT']},
             dwemerdistro:{note:'Type the exact ID of the model loaded in DwemerDistro LLM Studio.'},
             google:{note:'Type a Gemini model ID from Google AI Studio.',link:['https://ai.google.dev/gemini-api/docs/models','Gemini models']},
@@ -1008,10 +1008,10 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
             custom:{endpoint:true,note:'Type the model ID your endpoint expects. Choose the driver under Setup.'},
         },
         'itt-connector': {
-            openrouter:{models:[['google/gemma-4-31b-it','Gemma 4 31B','Reliable and cheap'],['qwen/qwen4-35b-a3b','Qwen4 35B A3B','Very cheap; strong image reading'],['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash','Very cheap'],
-                ['xiaomi/mimo-v2.6-flash','MiMo 2.6 Flash','Cheap']],start:'google/gemma-4-31b-it',browse:'openrouter',images:true,link:['https://openrouter.ai/models?input_modalities=image','Browse image models on OpenRouter']},
+            openrouter:{models:[['google/gemma-4-31b-it','Gemma 4 31B'],['qwen/qwen4-35b-a3b','Qwen4 35B A3B'],['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash'],
+                ['xiaomi/mimo-v2.6-flash','MiMo 2.6 Flash']],start:'google/gemma-4-31b-it',browse:'openrouter',images:true,link:['https://openrouter.ai/models?input_modalities=image','Browse image models on OpenRouter']},
             openai:{note:'Type the ID of an OpenAI model that accepts images.',link:['https://developers.openai.com/api/docs/models','OpenAI models']},
-            nanogpt:{models:[['google/gemma-4-31b-it','Gemma 4 31B','Reliable and cheap'],['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash','Very cheap'],['xiaomi/mimo-v2.6-flash','MiMo 2.6 Flash','Cheap']],
+            nanogpt:{models:[['google/gemma-4-31b-it','Gemma 4 31B'],['deepseek/deepseek-v4.1-flash','DeepSeek V4.1 Flash'],['xiaomi/mimo-v2.6-flash','MiMo 2.6 Flash']],
                 start:'google/gemma-4-31b-it',browse:'nanogpt',images:true,link:['https://nano-gpt.com/models','Browse models on Nano-GPT']},
             local:{note:'Type the exact ID of a vision model loaded in DwemerDistro LLM Studio. It must accept image input.'},
             custom:{endpoint:true,note:'Type the ID of a model on your endpoint that accepts images.'},
@@ -1052,6 +1052,9 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
         })().catch((error) => { delete catalogCache[key]; throw error; });
         return catalogCache[key];
     };
+    // A catalog price per million tokens, as short as it stays readable.
+    const cost = (value) => value === null ? '?' : '$' + (value < 1 ? value.toFixed(3) : value.toFixed(2));
+    const priceText = (model) => model.input === null ? 'Price varies' : `${cost(model.input)} in · ${cost(model.output)} out per 1M tokens`;
     let handoff = null;
     const wizard = !picks ? null : (() => {
         const wizardServices = () => {
@@ -1151,7 +1154,7 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
                     ${pick.endpoint ? `<div class="cw-wiz-field"><label for="cw-wiz-url">Endpoint URL</label><input type="url" id="cw-wiz-url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8080/v1/chat/completions" aria-describedby="cw-wiz-url-help" value="${esc(state.urls[service.id] || '')}"><div class="cw-wiz-help" id="cw-wiz-url-help">The full chat completions URL of your OpenAI-compatible service.</div></div>` : ''}
                     <fieldset><legend>Which model?</legend>
                     ${pick.note ? `<p class="cw-wiz-help" id="cw-wiz-model-note">${esc(pick.note)}</p>` : ''}
-                    ${list.length ? `<div class="cw-wiz-models">${list.map(([id,name,hint]) => `<label class="cw-wiz-model"><input type="radio" name="cw-wiz-model" value="${esc(id)}"${id === start ? ' checked' : ''}><span><strong>${esc(name)}</strong> <code>${esc(id)}</code>${hint ? `<small>${esc(hint)}</small>` : ''}</span></label>`).join('')}
+                    ${list.length ? `<div class="cw-wiz-models">${list.map(([id,name]) => `<label class="cw-wiz-model"><input type="radio" name="cw-wiz-model" value="${esc(id)}"${id === start ? ' checked' : ''}><span><strong>${esc(name)}</strong> <code>${esc(id)}</code>${pick.browse ? `<small data-price="${esc(id)}"></small>` : ''}</span></label>`).join('')}
                         <label class="cw-wiz-model"><input type="radio" name="cw-wiz-model" value="" data-other${start !== '' && !listed ? ' checked' : ''}><span><strong>Another model</strong><small>Type its exact ID below</small></span></label></div>` : ''}
                     <div class="cw-wiz-field"><label for="cw-wiz-model-id"${list.length ? ' class="cw-sr-only"' : ''}>${list.length ? 'Another model ID' : 'Model ID'}</label><input type="text" id="cw-wiz-model-id" maxlength="256" autocomplete="off" spellcheck="false" placeholder="${list.length ? 'Another model ID' : 'Exact model ID'}"${pick.note ? ' aria-describedby="cw-wiz-model-note"' : ''} value="${esc(listed ? '' : start)}"></div>
                     ${pick.browse ? `<details class="cw-wiz-browse"><summary>Browse all ${esc(catalogSources[pick.browse].name)} models</summary>
@@ -1172,6 +1175,12 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
                     if (radio === other) typed.focus();
                 });
                 panels[1].querySelector('#cw-wiz-url')?.addEventListener('input',(event) => { state.urls[service.id] = event.target.value.trim(); });
+                if (pick.browse) loadCatalog(pick.browse).then((catalog) => {
+                    for (const slot of panels[1].querySelectorAll('[data-price]')) {
+                        const model = catalog.find((entry) => entry.id === slot.dataset.price);
+                        if (model) slot.textContent = priceText(model);
+                    }
+                }).catch(() => {});
                 const browse = panels[1].querySelector('.cw-wiz-browse');
                 if (browse) {
                     const search = browse.querySelector('[data-browse-search]');
@@ -1181,7 +1190,6 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
                     const rows = browse.querySelector('[data-browse-list]');
                     const LIMIT = 150;
                     let models = null;
-                    const cost = (value) => value === null ? '?' : '$' + (value < 1 ? value.toFixed(3) : value.toFixed(2));
                     // Lists the models that match the search, newest, cheapest or by name; a choice fills the model.
                     const draw = () => {
                         if (!models) return;
@@ -1197,7 +1205,7 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
                         const chosenId = picked && picked !== other ? picked.value : typed.value.trim();
                         rows.innerHTML = found.slice(0,LIMIT).map((model) => `<button type="button" class="cw-wiz-browse-row" data-id="${esc(model.id)}" aria-pressed="${model.id === chosenId}">
                             <span><strong>${esc(model.name)}</strong> <code>${esc(model.id)}</code></span>
-                            <small>${model.input === null ? 'Price varies' : `${cost(model.input)} in · ${cost(model.output)} out per 1M tokens`}${model.context ? ` · ${Math.round(model.context / 1000).toLocaleString('en-US')}K context` : ''}${model.images ? ' · images' : ''}</small></button>`).join('');
+                            <small>${priceText(model)}${model.context ? ` · ${Math.round(model.context / 1000).toLocaleString('en-US')}K context` : ''}${model.images ? ' · images' : ''}</small></button>`).join('');
                         status.textContent = found.length === 0 ? 'No models match.'
                             : found.length > LIMIT ? `Showing ${LIMIT} of ${found.length} models. Search to narrow the list.` : `${found.length} models.`;
                     };
