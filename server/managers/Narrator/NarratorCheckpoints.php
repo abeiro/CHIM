@@ -715,8 +715,8 @@ final class NarratorCheckpoints
             $spoken = $prepared['joining'] ? $manifest['invitation']['spoken'] : [];
             unset($manifest['invitation']);
             $prefs = $prepared['prefs'];
-            if ($prepared['candidates'] && count($spoken) < $prefs['limit']
-                && ($prepared['joining'] || random_int(1, 100) <= $prefs['chance'])) {
+            // Each extra line, the first or a later one, rolls the chance to join on its own.
+            if ($prepared['candidates'] && count($spoken) < $prefs['limit'] && random_int(1, 100) <= $prefs['chance']) {
                 $guest = $prepared['candidates'][array_rand($prepared['candidates'])];
                 $manifest['invitation'] = ['token' => $token, 'session' => $session, 'operation' => self::newId(),
                     'speaker' => $guest, 'spoken' => [...$spoken, $guest], 'revision' => $prefs['revision']];
