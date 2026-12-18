@@ -103,7 +103,7 @@ final class DialogueTurnHarnessTest extends TestCase
     }
 
     /**
-     * On a line the game offers two-step actions for, the reply's action is resolved by Jev and queued as an action.
+     * On a line the game offers two-step actions for, the reply's action is resolved by the decision model and queued as an action.
      */
     public function testTwoStepActionIsProposed(): void
     {
@@ -121,7 +121,7 @@ final class DialogueTurnHarnessTest extends TestCase
             $turn['llm_bodies'][0] ?? '',
             $turn['answer'] . $turn['log']
         );
-        $this->assertContains('/jev/api/alpha/decisions', array_column($turn['calls'], 'path'), $turn['answer'] . $turn['log']);
+        $this->assertContains('/decision/api/alpha/decisions', array_column($turn['calls'], 'path'), $turn['answer'] . $turn['log']);
         $this->assertContains(DialogueActions::MESSAGE_TYPE, array_column($turn['messages'], 'type'), json_encode($turn['messages']) . $turn['answer'] . $turn['log']);
         $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
     }
@@ -132,7 +132,7 @@ final class DialogueTurnHarnessTest extends TestCase
     public function testOrderAgreedInWordsOnlyIsSent(): void
     {
         // The third order the line offers is the seat.
-        $turn = $this->harness->run(['llm' => self::reply(), 'minime_action' => 'TRIGGER', 'jev' => ['q1' => 'o3']], [
+        $turn = $this->harness->run(['llm' => self::reply(), 'minime_action' => 'TRIGGER', 'decision' => ['q1' => 'o3']], [
             DialogueActions::CAPABILITY => 1,
             CompanionOrders::CAPABILITY => 1,
             CompanionOrders::SEAT_CAPABILITY => 1,

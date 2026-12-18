@@ -4043,9 +4043,9 @@
         const control = (entry) => {
             const value = entry.override?.valid && entry.override.present ? entry.override.value : entry.effective?.value;
             const schema = entry.json_schema;
-            // The Decisions route lists only JEV connectors: the server's keyed list, else the JEV models of the LLM list.
-            const jevOnly = entry.key === 'llm.decisions_connector_id';
-            const choices = jevOnly ? (Array.isArray(response.choices?.[entry.key]) ? response.choices[entry.key]
+            // The Decisions route lists only decision connectors: the server's keyed list, else the decision models of the LLM list.
+            const decisionRoute = entry.key === 'llm.decisions_connector_id';
+            const choices = decisionRoute ? (Array.isArray(response.choices?.[entry.key]) ? response.choices[entry.key]
                 : (response.choices?.llm || []).filter((option) => option?.decision_only === true
                     || ['typesafe/jev-router', 'typesafe/jev-1.13'].includes(String(option?.model || '').trim().toLowerCase())))
                 : response.choices?.[isRoute(entry.key) ? 'llm' : entry.key];
@@ -4062,8 +4062,8 @@
                 const saved = entry.override.value;
                 const missing = entry.override.present && !choices.some((option) => Number(option.id) === saved);
                 return '<select name="value">'
-                    + (missing ? '<option value="invalid" selected disabled>' + (jevOnly ? 'Choose a decision connector' : 'Saved selection is invalid or missing') + '</option>' : '')
-                    + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : jevOnly ? 'Off' : 'Inherit') + '</option>'
+                    + (missing ? '<option value="invalid" selected disabled>' + (decisionRoute ? 'Choose a decision connector' : 'Saved selection is invalid or missing') + '</option>' : '')
+                    + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : decisionRoute ? 'Off' : 'Inherit') + '</option>'
                     + choices.map((option) => '<option value="' + Number(option.id) + '"' + (Number(option.id) === saved ? ' selected' : '') + '>'
                         + escapeHtml(connectorOption(option)) + '</option>').join('')
                     + '</select>';

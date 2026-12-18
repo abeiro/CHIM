@@ -6,11 +6,11 @@
  * The body is VanillaQuestDecisionRequest version 1. The game sends it after
  * reporting the NPC's reply as played, with the quest lines its dialogue menu
  * would offer that NPC now; VanillaQuestDecision reads the exchange from the
- * server's own records, asks the Quest Engine's Jev connector once, applies
+ * server's own records, asks the Quest Engine's decision connector once, applies
  * the hand-kept rules and stores one decision per reply. Nothing is sent to
  * the game; the answer is the whole result.
  *
- *   200  {"outcome": "off"}                                        quest.vanilla.enabled is stored off, or no Jev connector resolves
+ *   200  {"outcome": "off"}                                        quest.vanilla.enabled is stored off, or no decision connector resolves
  *   200  {"outcome", "mode": "shadow"|"live", "decision_id", "replayed", "reason"?, "would_run"?|"run"?}
  *        outcome: no_candidate | none | ambiguous | blocked | no_effect | shadow | run
  *        would_run / run: {"info", "topic", "quest", "expected_stage", "sets_stages", "action_id"}

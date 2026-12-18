@@ -4,7 +4,7 @@
  * Drives one whole player-to-NPC dialogue turn through the real API, with no network, game or provider.
  *
  * The turn runs api/index.php in its own PHP process (turn-runner.php) on a PostgreSQL test schema seeded with one
- * playthrough, one NPC and its connectors. Every service the turn calls (the dialogue model, Jev decisions, the voice
+ * playthrough, one NPC and its connectors. Every service the turn calls (the dialogue model, decision model, the voice
  * provider, MiniMe, notify-server and the game's /rpc reads) is a local fake server (fake-world.php) that answers from
  * a scenario and logs each call with its timing. The real cURL code of the server makes those calls, so a change in
  * how they are made (in parallel, earlier, later) shows in the timings. run() returns what the turn did, in order:
@@ -21,6 +21,7 @@ namespace Chim\Tests\Dialogue\Support;
 
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Tts\Storage\AudioCache;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
@@ -38,7 +39,7 @@ final class DialogueTurnHarness
     public const NPC_RID = '000A2C94';
     public const VOICE = 'en_US-test-low';
     public const LLM_CONNECTOR = 901;
-    public const JEV_CONNECTOR = 902;
+    public const DECISION_CONNECTOR = 902;
     public const TTS_CONNECTOR = 903;
     // Names the folder record() writes snapshots and timings to; unset, record() writes nothing.
     public const SNAPSHOT_VARIABLE = 'CHIM_TURN_SNAPSHOT_DIR';
@@ -115,7 +116,7 @@ final class DialogueTurnHarness
      *
      * The scenario gives the model's reply pieces ("llm": list of {text, delay_ms?, sql?}; sql runs on the test
      * schema once its piece is sent) and may set "tts_status", "tts_delay_ms", "minime_action" (TRIGGER or NO_TRIGGER),
-     * "minime_delay_ms", "rpc" (game read results by method), "rpc_delay_ms" and "jev" (choices by question key). $request is merged into the game's body.
+     * "minime_delay_ms", "rpc" (game read results by method), "rpc_delay_ms" and "decision" (choices by question key). $request is merged into the game's body.
      *
      * @param array<string, mixed> $scenario
      * @param array<string, mixed> $request
@@ -262,7 +263,7 @@ final class DialogueTurnHarness
     /**
      * Seeds the active playthrough, the NPC and its voice, the connectors, and the settings every turn uses.
      *
-     * Jev answers the scene classifier, the Oghma topic router and the two-step action resolver, so each of those
+     * Decision answers the scene classifier, the Oghma topic router and the two-step action resolver, so each of those
      * calls is made when its turn qualifies. Player speech stays off until a test turns it on.
      */
     private function seed(): void
@@ -275,11 +276,11 @@ final class DialogueTurnHarness
             'id' => self::LLM_CONNECTOR, 'label' => 'Test dialogue', 'driver' => 'openaijson', 'url' => $this->baseUrl . '/llm/chat/completions',
             'model' => 'test/dialogue', 'max_tokens' => 250, 'enforce_json' => 1, 'prefill_json' => 0, 'json_schema' => 1,
         ]);
-        // The Jev driver refuses to run without a key; the fake services ignore it.
+        // The decision driver refuses to run without a key; the fake services ignore it.
         $connection->insert('core_api_badge', ['id' => 1, 'label' => 'Test decisions key', 'api_key' => 'test-key']);
         $connection->insert('core_llm_connector', [
-            'id' => self::JEV_CONNECTOR, 'label' => 'Test decisions', 'driver' => 'openaijson', 'url' => $this->baseUrl . '/jev/api/alpha/decisions',
-            'model' => 'typesafe/jev-1.13', 'enforce_json' => 0, 'prefill_json' => 0, 'api_badge_id' => 1,
+            'id' => self::DECISION_CONNECTOR, 'label' => 'Test decisions', 'driver' => 'openaijson', 'url' => $this->baseUrl . '/decision/api/alpha/decisions',
+            'model' => DecisionModelDriver::MODEL, 'enforce_json' => 0, 'prefill_json' => 0, 'api_badge_id' => 1,
         ]);
         $connection->insert('core_tts_connector', [
             'id' => self::TTS_CONNECTOR, 'label' => 'Test voice', 'driver' => 'pockettts', 'url' => $this->baseUrl . '/tts',
@@ -291,10 +292,10 @@ final class DialogueTurnHarness
         $this->setting(ConfigManager::PLAYER_VOICE_ID, self::VOICE);
         $this->setting(ConfigManager::MINIME_ENABLED, true);
         $this->setting(ConfigManager::MINIME_URL, $this->baseUrl . '/minime');
-        $this->setting(ConfigManager::LLM_DECISIONS, self::JEV_CONNECTOR);
+        $this->setting(ConfigManager::LLM_DECISIONS, self::DECISION_CONNECTOR);
         $this->setting(ConfigManager::SCENE_CLASSIFIER_ENABLED, true);
-        $this->setting(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, self::JEV_CONNECTOR);
-        $this->setting(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, self::JEV_CONNECTOR);
+        $this->setting(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, self::DECISION_CONNECTOR);
+        $this->setting(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, self::DECISION_CONNECTOR);
 
         $characterId = Npc::registerActor(0, self::NPC_NAME, 'skyrim.esm', self::NPC_RID, null, null, null, null, null)['character_id'];
         Npc::activate($characterId, 'policy');

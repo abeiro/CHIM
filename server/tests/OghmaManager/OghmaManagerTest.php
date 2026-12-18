@@ -12,6 +12,7 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\OghmaAudit;
 use Chim\Core\Entities\System\OghmaCatalogState;
 use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\DecisionManager\ChoiceQuestion;
 use Chim\Managers\DecisionManager\ChoiceResult;
@@ -184,7 +185,7 @@ final class OghmaManagerTest extends TestCase
         self::assertNull($config->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID));
         self::assertSame($native, $topics($routing, $this->nord, null, 'Dragonsreach', true));
         $this->schema->connection->executeStatement(
-            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9001, 'Jev stub', 'https://openrouter.ai/api/v1/chat/completions', 'typesafe/jev-router')"
+            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9001, 'Decision stub', 'https://openrouter.ai/api/v1/chat/completions', '" . DecisionModelDriver::ROUTER_MODEL . "')"
         );
         $config->set(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, 9001);
         // Not eligible, not a lore question, or the default flag: the connector is not read as a call.
@@ -326,7 +327,7 @@ final class OghmaManagerTest extends TestCase
         $topics = fn (bool $eligible, ?string $text = null): array => array_column($routing->knowledgeFor($this->nord, null, null, $text ?? $line, $eligible), 'topic');
         $config = new ConfigManager();
         $this->schema->connection->executeStatement(
-            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9003, 'Jev stub', 'https://openrouter.ai/api/v1/chat/completions', 'typesafe/jev-router')"
+            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9003, 'Decision stub', 'https://openrouter.ai/api/v1/chat/completions', '" . DecisionModelDriver::ROUTER_MODEL . "')"
         );
 
         // The connector alone is not enough until it is assigned, and no other model stands in.
@@ -375,9 +376,9 @@ final class OghmaManagerTest extends TestCase
         $line = 'Tell me about the elves beneath the city, please.';
         $native = array_column($this->manager->knowledgeFor($this->nord, null, 'Dragonsreach', $line), 'topic');
         self::assertSame(['dragonsreach'], $native);
-        // A Jev row with no API badge fails inside the decision call; the native topics stay.
+        // A decision row with no API badge fails inside the decision call; the native topics stay.
         $this->schema->connection->executeStatement(
-            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9002, 'Jev stub', 'https://openrouter.ai/api/v1/chat/completions', 'typesafe/jev-router')"
+            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9002, 'Decision stub', 'https://openrouter.ai/api/v1/chat/completions', '" . DecisionModelDriver::ROUTER_MODEL . "')"
         );
         $config = new ConfigManager();
         $config->set(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, 9002);
@@ -404,7 +405,7 @@ final class OghmaManagerTest extends TestCase
             $stored->set(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, 9004);
             self::fail('A chat connector was stored for Oghma routing.');
         } catch (InvalidArgumentException $exception) {
-            self::assertStringContainsString('Jev', $exception->getMessage());
+            self::assertStringContainsString('the decision model', $exception->getMessage());
         }
         self::assertSame(9004, $stored->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID));
     }

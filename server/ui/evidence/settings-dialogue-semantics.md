@@ -72,8 +72,8 @@ lines 11–27 and 72. Each field is traced to its donor consumer and a native ow
   its tags and managed templates keep their text.
 - `END_CONVERSATION_COOLDOWN`: no native counterpart. The former global
   `dialogue.rechat.end_conversation_cooldown` is retired, as are the Rechat
-  JEV next-speaker keys `dialogue.rechat.jev_decision` and
-  `dialogue.rechat.jev_connector_id`. Settings has no row for them, and
+  decision next-speaker switch and connector
+  (`ConfigManager::OLD_DECISION_SETTING_KEYS`). Settings has no row for them, and
   Settings import skips them as retired settings.
 
 ## Translation needs a distinct runtime contract

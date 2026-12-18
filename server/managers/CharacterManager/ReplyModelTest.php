@@ -33,9 +33,9 @@ final class ReplyModelTest implements HttpTransportInterface
     {
         $config = new ConfigManager();
         $routes = [];
-        $add = static function (string $role, ?int $id, bool $jev = false, ?string $skip = null) use (&$routes): void {
-            $key = $skip !== null || !$id ? $role : ($jev ? 'jev' : 'chat') . $id;
-            $routes[$key] ??= ['roles' => [], 'id' => $id, 'jev' => $jev, 'skip' => $skip];
+        $add = static function (string $role, ?int $id, bool $decision = false, ?string $skip = null) use (&$routes): void {
+            $key = $skip !== null || !$id ? $role : ($decision ? 'decision' : 'chat') . $id;
+            $routes[$key] ??= ['roles' => [], 'id' => $id, 'decision' => $decision, 'skip' => $skip];
             $routes[$key]['roles'][] = $role;
         };
 
@@ -69,7 +69,7 @@ final class ReplyModelTest implements HttpTransportInterface
             ConfigManager::connectorIdOf($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID)));
         $add('Scene', SceneClassifier::laneFor($config)['connector_id'] ?? null, true,
             $config->isOn(ConfigManager::SCENE_CLASSIFIER_ENABLED) ? null : 'Scene classification is off.');
-        $turns = $config->isOn('conversations.enabled') && $config->get('conversations.next_speaker') === 'jev';
+        $turns = $config->isOn('conversations.enabled') && ConfigManager::isDecisionTurnPolicy($config->get('conversations.next_speaker'));
         $add('Next speaker', $config->decisionConnectorId(ConfigManager::TURN_CONNECTOR), true,
             $turns ? null : 'Decision speaker selection is off.');
         $add('Lore', $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID), true,
@@ -113,8 +113,8 @@ final class ReplyModelTest implements HttpTransportInterface
             }
             $pending[$key] = new Fiber(static function () use ($connector, $id, $route): void {
                 $transport = new self();
-                if ($route['jev']) {
-                    LLMWrapper::forJevConnector($connector, $transport)->choose(
+                if ($route['decision']) {
+                    LLMWrapper::forDecisionConnector($connector, $transport)->choose(
                         '{}', 'Choose yes.', ['yes' => 'Yes', 'no' => 'No'], self::SECONDS, self::BYTES, record: false
                     );
                     return;

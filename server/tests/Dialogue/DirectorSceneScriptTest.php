@@ -68,7 +68,7 @@ final class DirectorSceneScriptTest extends TestCase
         $this->assertArrayNotHasKey('eligible', $plan);
     }
 
-    public function testSceneActionsRequireAnAcceptedJevDecision(): void
+    public function testSceneActionsRequireAnAcceptedDecision(): void
     {
         $actions = [['speaker_rid' => 'FF000014', 'action' => SheatheWeaponAction::ACTION]];
         $service = new TypedChoice(decide: static function (string $state, string $instruction, array $criteria): array {

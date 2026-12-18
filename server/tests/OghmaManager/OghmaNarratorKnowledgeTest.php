@@ -10,6 +10,7 @@ namespace Chim\Tests\OghmaManager;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\OghmaManager\OghmaManager;
 use Chim\Managers\OghmaManager\OghmaNarratorKnowledge;
@@ -191,7 +192,7 @@ final class OghmaNarratorKnowledgeTest extends TestCase
     {
         $config = new ConfigManager();
         $this->schema->connection->executeStatement(
-            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9001, 'Jev stub', 'https://openrouter.ai/api/v1/chat/completions', 'typesafe/jev-router')"
+            "INSERT INTO core_llm_connector (id, label, url, model) VALUES (9001, 'Decision stub', 'https://openrouter.ai/api/v1/chat/completions', '" . DecisionModelDriver::ROUTER_MODEL . "')"
         );
         $config->set(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, 9001);
 

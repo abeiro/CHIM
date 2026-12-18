@@ -11,7 +11,7 @@
  * the result says so. A model failure never throws; a question that cannot be asked does, when it is
  * created (ChoiceQuestion).
  *
- * A Jev decision connector is asked through its own lane (forJevConnector()): the same question, keys,
+ * A decision connector is asked through its own lane (forDecisionConnector()): the same question, keys,
  * limits, cancel check and rules, but the Decisions API instead of chat JSON, and the provider's
  * probabilities as they are instead of whole-number weights.
  */
@@ -53,7 +53,7 @@ final class TypedChoice
      * @param int $timeoutMs Whole-call limit in milliseconds when the caller supplies no limit.
      * @param float $confidenceFloor Lowest top probability accepted (decisions.confidence_floor).
      * @param (Closure(string, string, array<string, string>, float, int, ?Closure): array<string, float>)|null $decide
-     *        The Jev lane instead of $complete: takes the state JSON, instructions, criteria by key, time limit in
+     *        The decision lane instead of $complete: takes the state JSON, instructions, criteria by key, time limit in
      *        seconds, response cap and cancel check, and returns the checked probability of every key.
      */
     public function __construct(
@@ -77,10 +77,10 @@ final class TypedChoice
     /**
      * Creates the service with the stored settings, recording through $recorder.
      *
-     * The connector is the Decisions model (llm.decisions_connector_id) when that row names a Jev
-     * decision connector. Empty is off, and a saved chat connector is not asked and not rewritten.
+     * The connector is the Decisions model (llm.decisions_connector_id) when that row names a decision
+     * connector. Empty is off, and a saved chat connector is not asked and not rewritten.
      * $connectorId and $recorder stay so existing callers still compile; the chat fallback they used
-     * to select is retired. Actions name their own connector with forJevConnector().
+     * to select is retired. Actions name their own connector with forDecisionConnector().
      */
     public static function forConnector(?int $connectorId = null, ?LlmRequestRecorder $recorder = null): self
     {
@@ -94,15 +94,15 @@ final class TypedChoice
             );
         }
 
-        return self::forJevConnector($chosenId);
+        return self::forDecisionConnector($chosenId);
     }
 
     /**
      * Creates a chat lane for one chat connector named by the caller: strict JSON whole-number weights.
      *
      * Pass false for $record to skip the LLM request log. $honorDecisionsSwitch works as in
-     * forJevConnector(). A missing or Jev connector makes every asked choice the fallback with
-     * reason "call_failed"; a chat request is never sent to Jev.
+     * forDecisionConnector(). A missing or decision connector makes every asked choice the fallback with
+     * reason "call_failed"; a chat request is never sent to the decision model.
      */
     public static function forChatFallbackConnector(int $connectorId, bool $honorDecisionsSwitch = true, bool $record = true): self
     {
@@ -124,20 +124,20 @@ final class TypedChoice
     }
 
     /**
-     * Creates the service for one Jev decision connector named by the caller.
+     * Creates the service for one decision connector named by the caller.
      *
      * The time limit is the built-in limit. The confidence floor is the stored decisions value. The default also reads
      * decisions.enabled, so a caller that has not already decided the choice runs gets the fallback with
      * reason "disabled". Pass false when that switch must not apply, for an independent caller.
-     * This lane reads no connector setting: it is used only where the caller chose a Jev connector. Pass false
-     * for $record to keep private character data out of the request log. A connector that is missing or not a usable Jev connector makes every asked choice the
+     * This lane reads no connector setting: it is used only where the caller chose a decision connector. Pass false
+     * for $record to keep private character data out of the request log. A connector that is missing or not a usable decision connector makes every asked choice the
      * fallback with reason "call_failed".
      */
-    public static function forJevConnector(int $connectorId, bool $honorDecisionsSwitch = true, ?Closure $afterSend = null, bool $record = true): self
+    public static function forDecisionConnector(int $connectorId, bool $honorDecisionsSwitch = true, ?Closure $afterSend = null, bool $record = true): self
     {
         $config = new ConfigManager();
         $decide = static fn (string $state, string $instructions, array $criteria, float $limitSeconds, int $maxBytes, ?Closure $cancelWhen): array
-            => LLMWrapper::forJevConnectorId($connectorId)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen, $afterSend, $record);
+            => LLMWrapper::forDecisionConnectorId($connectorId)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen, $afterSend, $record);
 
         return new self(
             enabled: !$honorDecisionsSwitch || $config->get(ConfigManager::DECISIONS_ENABLED) === true,
@@ -219,7 +219,7 @@ final class TypedChoice
         $limitSeconds = ($question->timeoutMs ?? $this->timeoutMs) / 1000;
         try {
             $weights = $this->decide !== null
-                ? $this->jevWeights($question, $parser->keys(), $limitSeconds)
+                ? $this->decisionWeights($question, $parser->keys(), $limitSeconds)
                 : $this->chatWeights($question, $parser, $limitSeconds);
         } catch (DriverTimeoutException) {
             return [null, ChoiceResult::REASON_TIMEOUT];
@@ -269,14 +269,14 @@ final class TypedChoice
     }
 
     /**
-     * Asks the Jev lane and returns its probabilities by answer ID, unrounded, or null when they do not fit the keys.
+     * Asks the decision lane and returns its probabilities by answer ID, unrounded, or null when they do not fit the keys.
      *
      * The criteria use the same short keys as the chat lane, so the model never copies an option ID.
      *
      * @param list<string> $keys
      * @return array<string, float>|null
      */
-    private function jevWeights(ChoiceQuestion $question, array $keys, float $limitSeconds): ?array
+    private function decisionWeights(ChoiceQuestion $question, array $keys, float $limitSeconds): ?array
     {
         $criteria = [];
         foreach ($question->options as $index => $option) {

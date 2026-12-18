@@ -17,9 +17,9 @@
  * gameplay fact reaches only the NPCs its audience names (OghmaRules), and none
  * at all reach an NPC whose oghma.gameplay.npc.learns is off.
  * Correlated dialogue can record decision metadata. Built-in
- * matching runs first. A Jev decision connector is asked only when the caller marks the line
+ * matching runs first. A decision connector is asked only when the caller marks the line
  * eligible, the line names no topic, the line is an explicit lore question, built-in matching
- * produced a shortlist, and oghma.routing_connector_id names a Jev connector. That one choice has
+ * produced a shortlist, and oghma.routing_connector_id names a decision connector. That one choice has
  * 2500 ms, and any failure keeps the native topics (see OghmaTopicRouter). No usable connector
  * means no provider call. A saved chat connector is left as stored and is not asked.
  * When retrieval is enabled and no catalog has been imported yet, this fails

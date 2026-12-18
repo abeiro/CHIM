@@ -13,6 +13,7 @@ use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Core\Entities\Base\AbstractContextEvent;
 use Chim\Core\Entities\Base\AbstractLlmConnector;
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueContext;
@@ -168,7 +169,7 @@ final class SceneClassifierTest extends TestCase
             $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 8);
             $this->fail('A chat connector was stored for the Quest Engine.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString('Jev', $exception->getMessage());
+            $this->assertStringContainsString('the decision model', $exception->getMessage());
         }
         $this->assertSame(7, $config->get(ConfigManager::QUEST_ENGINE_CONNECTOR_ID));
         $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, null, null, false);
@@ -331,16 +332,16 @@ final class SceneClassifierTest extends TestCase
     }
 
     /**
-     * The seeded decision alias is a scene connector. A chat connector is refused on write, and a missing Jev connector adds no cue.
+     * The seeded decision alias is a scene connector. A chat connector is refused on write, and a missing decision connector adds no cue.
      */
-    public function testSceneUsesTheSeededJevAliasAndRefusesChat(): void
+    public function testSceneUsesTheSeededDecisionAliasAndRefusesChat(): void
     {
         $config = new ConfigManager();
         $this->storeConnectors([5, 6]);
         $connection = $this->entityManager->getConnection();
         $connection->update('core_llm_connector', [
             'url' => 'https://openrouter.ai/api/v1/chat/completions',
-            'model' => 'typesafe/jev-router',
+            'model' => DecisionModelDriver::ROUTER_MODEL,
         ], ['id' => 5]);
         $connection->update('core_llm_connector', [
             'url' => 'https://openrouter.ai/api/v1/chat/completions',
@@ -356,7 +357,7 @@ final class SceneClassifierTest extends TestCase
             $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, 6);
             $this->fail('A chat connector was stored for scene classification.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString('Jev', $exception->getMessage());
+            $this->assertStringContainsString('the decision model', $exception->getMessage());
         }
         $this->assertSame(5, $config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
     }
@@ -397,9 +398,9 @@ final class SceneClassifierTest extends TestCase
         foreach ($ids as $id) {
             $this->entityManager->getConnection()->insert('core_llm_connector', [
                 'id' => $id,
-                'label' => 'Jev ' . $id,
+                'label' => 'Decision ' . $id,
                 'url' => 'https://openrouter.ai/api/v1/chat/completions',
-                'model' => 'typesafe/jev-router',
+                'model' => DecisionModelDriver::ROUTER_MODEL,
                 'driver' => 'openrouterjson',
                 'enforce_json' => 1,
                 'prefill_json' => 0,

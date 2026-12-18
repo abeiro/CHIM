@@ -490,7 +490,7 @@ final class GlobalConnectorTest
         $parts = $connector instanceof LlmConnector ? parse_url(trim((string) $connector->getUrl())) : false;
         $live = match (true) {
             $route['live'] === false => ['reason' => 'unsupported_capability', 'message' => $route['unsupported']],
-            // Jev decision routers never receive a generic chat request.
+            // Decision routers never receive a generic chat request.
             $connector instanceof LlmConnector && LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : [])
                 => ['reason' => 'decision_router', 'message' => 'The assigned connector is a decision router; a chat test is not run.'],
             $state === 'disabled' => ['reason' => 'disabled', 'message' => $route['off'] ?? 'This route is turned off or has no connector.'],

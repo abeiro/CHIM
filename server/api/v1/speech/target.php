@@ -36,7 +36,7 @@ try {
         $id = $sessionCurrent() ? SpeechTarget::AMBIGUOUS : null;
     } elseif (($connectorId = $config->decisionConnectorId(ConfigManager::SPEECH_TARGET_CONNECTOR_ID)) !== null) {
         if ($sessionCurrent()) {
-            $service = TypedChoice::forJevConnector($connectorId);
+            $service = TypedChoice::forDecisionConnector($connectorId);
             // The built-in cap is the whole-call limit. Closing the connection still cancels the call.
             $id = SpeechTarget::choose(
                 $input,

@@ -250,6 +250,7 @@ final class ProfileSettingsPresetTest extends TestCase
     {
         $manager = new ConfigManager();
         $words = ConfigManager::DIALOGUE_REPLY_WORD_TARGET;
+        [$oldSwitch, $oldConnector] = ConfigManager::OLD_DECISION_SETTING_KEYS;
         $mixed = ProfileSettingsPreset::normalizeSnapshot([
             'settings' => ['dialogue.lines.first_min_characters' => 10, 'minime.action_trigger' => false, 'decisions.timeout_ms' => 4000, $words => 40],
             'inherit' => ['dialogue.lines.later_min_characters', 'minime.action_trigger', 'decisions.timeout_ms', ConfigManager::COMPANION_COMMENTS_ENABLED],
@@ -260,13 +261,13 @@ final class ProfileSettingsPresetTest extends TestCase
             'settings' => [
                 'dialogue.lines.max_characters' => 90,
                 'dialogue.lines.min_cut_characters' => 5,
-                'dialogue.rechat.jev_decision' => true,
-                'dialogue.rechat.jev_connector_id' => 7,
+                $oldSwitch => true,
+                $oldConnector => 7,
                 'dialogue.rechat.end_conversation_cooldown' => 30,
                 'minime.action_trigger' => false,
             ],
             'inherit' => ['dialogue.lines.first_min_characters', 'dialogue.lines.later_min_characters',
-                'dialogue.rechat.jev_connector_id', 'minime.action_trigger'],
+                $oldConnector, 'minime.action_trigger'],
         ], $manager));
 
         try {

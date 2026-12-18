@@ -141,7 +141,7 @@ the player's line names is considered, under the same visibility, conditions
 and caps. See
 [Oghma retrieval settings](../OghmaManager/README.md#retrieval-settings).
 
-`oghma.routing_connector_id` (Jev decision connector ID, default empty) is
+`oghma.routing_connector_id` (decision connector ID, default empty) is
 global only. Empty inherits Decisions. Zero keeps built-in matching only.
 Built-in matching runs first. A usable connector is asked only for an eligible
 explicit lore question that names no known topic, and only among a shortlist
@@ -287,7 +287,7 @@ mode and edits the game's maximum follow-ups (`rechat_max_turns`). These
 values are read once, when the root line is admitted, and stored with it.
 Follow-ups use the stored values. None of them changes the first reply.
 
-`dialogue.rechat.jev_decision`, `dialogue.rechat.jev_connector_id` and
+The two old Rechat decision settings (`ConfigManager::OLD_DECISION_SETTING_KEYS`) and
 `dialogue.rechat.end_conversation_cooldown` are retired. They are not
 definitions, connector settings or readable values. Rows and old global or
 profile presets that name them exactly stay stored and are skipped. A fresh
@@ -688,13 +688,13 @@ name, kept apart from `minime-384`.
 These settings drive `TypedChoice` (see `managers/DecisionManager/README.md`).
 Both are global. The connector is `llm.decisions_connector_id`. Empty is off.
 A saved chat connector is not asked and is not rewritten. Callers that name
-their own Jev connector use `TypedChoice::forJevConnector()`.
+their own decision connector use `TypedChoice::forDecisionConnector()`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
-| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never Jev. Without a usable chat fallback it has no effect. |
+| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. Without a usable chat fallback it has no effect. |
 
 The default whole-call limit is 1500 ms (`TypedChoice::TIMEOUT_MS`). A caller
 can supply a limit for its question. Older settings and presets skip the
@@ -717,7 +717,7 @@ These settings drive `SceneClassifier` (see
 global. The switch defaults on and the connector inherits Decisions. The
 connector is an LLM connector reference (checked on save, mapped on settings
 import, left out of global presets). A cue is added only when
-`decisions.enabled` and `scene.classifier.enabled` are both on and a Jev
+`decisions.enabled` and `scene.classifier.enabled` are both on and a decision
 connector is usable: `scene.classifier.connector_id` when that row is one,
 otherwise `llm.decisions_connector_id`. A saved chat ID is left as stored and
 is not asked. Stored `scene.classifier.legacy_enabled` and
@@ -726,7 +726,7 @@ is not asked. Stored `scene.classifier.legacy_enabled` and
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `scene.classifier.enabled` | boolean | `true` | With Decisions on, lets the scene connector give NPC dialogue a short scene tone cue. Off, or with Decisions off, no cue is added. |
-| `scene.classifier.connector_id` | integer, LLM connector ID | unset | Jev override while both gates are on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked. |
+| `scene.classifier.connector_id` | integer, LLM connector ID | unset | Decision override while both gates are on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked. |
 
 ### Interact
 
@@ -786,9 +786,9 @@ does not start an encounter.
 The Quest Engine settings below are global. The Quest Engine works only on CHIM quests the player activated.
 AI quest progression needs three switches on, `quest.engine.enabled`,
 `quest.dialogue_intent.enabled` and `quest.ai_progression.enabled`, and a
-usable Jev connector. No stored `quest.engine.connector_id` inherits
+usable decision connector. No stored `quest.engine.connector_id` inherits
 `llm.decisions_connector_id`. An explicit `0` is off. A saved chat ID is not
-a connector and is not rewritten. Turning off `decisions.enabled` also stops Jev quest
+a connector and is not rewritten. Turning off `decisions.enabled` also stops decision quest
 decisions without changing the quest settings.
 
 The Settings page shows the engine switch and connector in Connectors, "Quest
@@ -798,7 +798,7 @@ and player-only quest advancement in Memory & Others, "Quests".
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `quest.engine.enabled` | boolean | `false` | Turns on the Quest Engine for CHIM quests the player activated. Turning it off keeps the chosen connector. |
-| `quest.engine.connector_id` | integer | unset | Jev decision connector for the Quest Engine. Empty inherits the Decisions connector. `0` (Off) asks no model. A saved chat connector is left as stored and is not asked. |
+| `quest.engine.connector_id` | integer | unset | decision connector for the Quest Engine. Empty inherits the Decisions connector. `0` (Off) asks no model. A saved chat connector is left as stored and is not asked. |
 | `quest.dialogue_intent.enabled` | boolean | `false` | Reads supported dialogue for quest intent with the Quest Engine connector. |
 | `quest.ai_progression.enabled` | boolean | `false` | Moves an activated CHIM quest to its next step from supported dialogue. |
 | `quest.player_only_advancement` | boolean | `true` | On by default: only dialogue from the player can move a quest forward. Turn it off to let an NPC deliver an eligible quest step. |
@@ -1021,7 +1021,7 @@ that inserts `core_config_setting`. Connectors are chosen by OpenRouter
 driver, exact model and canonical endpoint, not by a fixed id. Standard and
 Director use `deepseek/deepseek-v4-flash`. Fast and Small use
 `google/gemini-3.1-flash-lite`. Powerful uses `z-ai/glm-5.2`. Experimental
-uses `deepseek/deepseek-v4-pro`. Decisions uses `typesafe/jev-1.13` at
+uses `deepseek/deepseek-v4-pro`. Decisions uses the pinned decision model (`DecisionModelDriver::MODEL`) at
 `https://openrouter.ai/api/alpha/decisions`; the seeded alias on row 12 is
 corrected only in that fresh run. Player TTS stays off
 (`PLAYER_TTS` false); `player.tts_connector_id` is not written. NPC voice
@@ -1169,7 +1169,7 @@ and the server picks the speaker (`EventCommentSpeaker`):
    +0.5 when it sees the player;
 6. **one chance roll** of the event's chance, scaled by the top-scored NPC's
    readiness. Most events end here;
-7. **Jev picks.** Only when the roll hit, and when a Jev decision connector is
+7. **The decision model picks.** Only when the roll hit, and when a decision connector is
    saved and decisions are on, the decision model is asked with the four best
    NPCs. It answers with one of them, or with nobody. It sees what happened and
    what the top NPC recently witnessed. When it gives no usable answer (timeout,
@@ -1177,14 +1177,14 @@ and the server picks the speaker (`EventCommentSpeaker`):
 
 `mighty_kill` follows a fight in which the party brought down a dragon or a far
 stronger foe, and is guaranteed: the budget, the per-NPC cooldown, the chance
-roll, readiness and Jev are skipped. A follower may say it when
+roll, readiness and the decision model are skipped. A follower may say it when
 `dialogue.event_comments.types` lists it (the default) or
 `dialogue.companion_comments.enabled` is on, since the game asks for it in place
 of that fight's post-combat comment. The gap, the event's own cooldown and a rule
 chance of `0` still hold it back.
 
 Each refusal is logged with its reason (`gap`, `budget`, `cooldown`, `disabled`,
-`npc_cooldown`, `jev_none`, `chance`, `busy`, `stale`) and returned as
+`npc_cooldown`, `decision_none`, `chance`, `busy`, `stale`) and returned as
 `{"status": "skipped", "reason"}`. A cooldown counts only an admitted line; a
 failed or cancelled attempt does not start one. The line sees the speaker's
 last six witnessed context lines, so it can mention where they are or what was

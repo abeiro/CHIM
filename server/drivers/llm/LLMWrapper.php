@@ -10,7 +10,7 @@ namespace Chim\Drivers\Llm;
 use Chim\Core\Entities\System\ApiBadge;
 use Chim\Lib\SharedKeyUnavailableException;
 use Chim\Core\Entities\System\LlmConnector;
-use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\Drivers\OpenAiJsonDriver;
 use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
@@ -100,37 +100,37 @@ final class LLMWrapper
         return self::fromConnector($connector, $transport, $recorder);
     }
 
-    /** Identifies the known Jev models and legacy OpenRouter decision endpoint. */
+    /** Identifies the known decision models and legacy OpenRouter decision endpoint. */
     public static function isDecisionOnly(?string $model, array $endpoint): bool
     {
-        return in_array(strtolower(trim((string) $model)), ['typesafe/jev-router', 'typesafe/jev-1.13'], true)
+        return in_array(strtolower(trim((string) $model)), [DecisionModelDriver::ROUTER_MODEL, DecisionModelDriver::MODEL], true)
             || (strtolower($endpoint['host'] ?? '') === 'openrouter.ai' && ($endpoint['path'] ?? '') === '/api/alpha/decisions');
     }
 
     /**
-     * Loads a decision connector from the database and creates its Jev Decisions driver.
+     * Loads a decision connector from the database and creates its decision model driver.
      *
-     * @throws DriverConfigurationException When the connector does not exist or is not a usable Jev connector.
+     * @throws DriverConfigurationException When the connector does not exist or is not a usable decision connector.
      */
-    public static function forJevConnectorId(int $connectorId): JevDecisionsDriver
+    public static function forDecisionConnectorId(int $connectorId): DecisionModelDriver
     {
         $connector = $connectorId <= 0 ? null : LlmConnector::findById($connectorId);
         if ($connector === null) {
             self::rejectConfiguration("LLM connector #{$connectorId} does not exist.");
         }
 
-        return self::forJevConnector($connector);
+        return self::forDecisionConnector($connector);
     }
 
     /**
-     * Creates the Jev Decisions driver for a decision connector; the transport is only replaced in tests.
+     * Creates the decision model driver for a decision connector; the transport is only replaced in tests.
      *
      * This is a separate path from the chat drivers: no request recorder, and only connectors that
      * isDecisionOnly() accepts. The connector's driver column must still name a known driver.
      *
-     * @throws DriverConfigurationException When the connector is not a usable Jev connector.
+     * @throws DriverConfigurationException When the connector is not a usable decision connector.
      */
-    public static function forJevConnector(LlmConnector $connector, ?HttpTransportInterface $transport = null): JevDecisionsDriver
+    public static function forDecisionConnector(LlmConnector $connector, ?HttpTransportInterface $transport = null): DecisionModelDriver
     {
         $parts = parse_url(trim((string) $connector->getUrl()));
         if (!self::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : [])) {
@@ -139,7 +139,7 @@ final class LLMWrapper
         $settings = self::buildSettings($connector);
 
         try {
-            return new JevDecisionsDriver($settings, $transport ?? new CurlTransport());
+            return new DecisionModelDriver($settings, $transport ?? new CurlTransport());
         } catch (DriverConfigurationException $exception) {
             self::rejectConfiguration($exception->getMessage());
         }
@@ -458,7 +458,7 @@ final class LLMWrapper
      *
      * A set badge that is missing or empty is always an error. A badge linked
      * to a global key is resolved for this connector's driver and URL only; a
-     * Jev decision connector takes one only as an OpenRouter key for its
+     * decision connector takes one only as an OpenRouter key for its
      * effective decisions URL on OpenRouter's official origin. A linked key
      * that cannot be used refuses the connector, with no fallback. With no
      * badge, the one matching global key is used when there is exactly one;
