@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Core\DbManager\Dao\PluginDataDAO;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginSchemas;
 use Chim\Managers\PluginManager\HostContext;
@@ -216,6 +218,46 @@ final class PluginDataTest extends TestCase
         self::assertSame(['other' => ['keep' => 1]], json_decode((string) $history['state'], true)['plugins_data']);
         self::assertSame(md5((string) $connection?->fetchOne('SELECT state::text FROM core_npc_runtime_history WHERE character_id = ?', [$characterId])), $history['state_hash']);
         self::assertContains('ledger:uninstall:delete', FixtureLog::$events);
+    }
+
+    /** Profile, setting and event changes through core() are tagged with the plugin and go back on uninstall. */
+    public function testCoreChangesAreTaggedAndUndoneOnUninstall(): void
+    {
+        $this->manager->scan();
+        $lydia = $this->addNpc('Lydia');
+        $locked = $this->addNpc('Faendal');
+        $connection = $this->schema?->connection;
+        $connection?->executeStatement('UPDATE core_npc SET lock_profile = 1 WHERE character_id = ?', [$locked]);
+        Playthrough::recordSave(self::PLAYTHROUGH, 100, 50);
+        $core = $this->context()->core();
+        $line = ContextEvent::record(self::PLAYTHROUGH, 'dialogue', 90, 0, null, [['character_id' => $lydia, 'role' => 'speaker']], null, [],
+            ['text' => 'The dragon is dead.'], [], null, null, new DateTimeImmutable());
+        $eventId = (int) $line->getId();
+
+        self::assertSame(['status' => 'changed', 'fields' => ['personality']],
+            $core->profiles()->update($lydia, ['personality' => 'Grim and loyal.'], 'Saw the dragon fall.'));
+        self::assertSame('Grim and loyal.', $core->npcs()->get($lydia)['personality'] ?? null);
+        self::assertSame('locked', $core->profiles()->update($locked, ['personality' => 'Changed.'], 'Test.')['status']);
+        self::assertTrue($core->config()->set('player.spectator', true, 'A cutscene.'));
+        self::assertTrue($core->config()->get('player.spectator'));
+        self::assertSame('The dragon is dead.', $core->speech()->recent($lydia)[0]['text'] ?? null);
+        self::assertTrue($core->events()->hide($eventId));
+        self::assertTrue($core->events()->annotate($eventId, 'Said in jest.'));
+        self::assertSame(['hidden' => true, 'note' => 'Said in jest.'], $core->events()->marks($eventId));
+        // Marks count only while the plugin is enabled.
+        self::assertSame([], PluginDataDAO::enabledEventMarks([$eventId]));
+        $this->manager->enable('ledger');
+        self::assertSame([$eventId => ['hidden' => true, 'notes' => ['Said in jest.']]], PluginDataDAO::enabledEventMarks([$eventId]));
+        $this->manager->disable('ledger');
+
+        $this->manager->uninstall('ledger', true);
+
+        self::assertSame('', $core->npcs()->get($lydia)['personality'] ?? null);
+        self::assertFalse((new ConfigManager())->get('player.spectator'));
+        self::assertNull($core->events()->marks($eventId));
+        self::assertSame(0, (int) $connection?->fetchOne("SELECT COUNT(*) FROM core_plugin_change WHERE plugin_id = 'ledger'"));
+        $this->expectException(InvalidArgumentException::class);
+        $core->config()->set('bard.autonomous', true, 'Not on the list.');
     }
 
     /** A read from the outgoing playthrough cannot be applied to the newly active one. */

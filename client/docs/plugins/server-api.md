@@ -368,6 +368,64 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->memories()->remove($memoryId)` | Deletes a memory your plugin added (the `id` from `list()`); false for any other memory |
 | `core()->relationship()->adjust($id, $otherId, $delta, $reason)` | Moves affinity by −20 to 20. Toward the player it applies after the next spoken reply. |
 | `core()->relationship()->setType($id, $otherId, $type, $reason)` | Sets the relationship type; toward the player only `neutral`, `grateful` or `suspicious` |
+| `core()->speech()->recent($characterId, $limit)` | Spoken dialogue lines, newest first: `[{eventId, gamets, gametm, speaker, speakerName, listenerName, text}]`. `speaker` is a character id, `CoreService::PLAYER` or null. `$characterId` (optional) keeps the lines that NPC was there for. Up to 100. |
+| `core()->books()->recent($limit)` | Books, notes and letters the player read: `[{eventId, gamets, bookId, title, kind, readFrom}]`. Up to 50. |
+| `core()->quests()->recent($limit)` | Quest objectives shown as new, completed or failed: `[{eventId, gamets, quest, objective, state, plugin, baseId}]`. Up to 50. |
+| `core()->quests()->journal()` | The player's journal as the game last sent it: `{gamets, complete, quests: [{name, objectives, active}]}`, or null |
+| `core()->diaries()->recent($characterId, $limit)` | Diary entries, newest first: `[{entryId, source, characterId, gamets, text}]`. An NPC's id, `CoreService::PLAYER`, or null for all. Up to 20. |
+| `core()->config()->get($key)` | One chim setting from a short list ([below](#change-chims-data)) |
+| `core()->profiles()->update($id, $fields, $reason)` | Changes an NPC's profile texts ([below](#change-chims-data)) |
+| `core()->events()->hide($eventId)`, `unhide()`, `annotate($eventId, $note)`, `marks()` | Hides an event from the dialogue history, or adds a note to its line ([below](#change-chims-data)) |
+| `core()->config()->set($key, $on, $reason)` | Turns one of a few chim switches on or off ([below](#change-chims-data)) |
+
+Readers return plain arrays in these shapes, never chim's own objects. Everything is for the active
+playthrough and up to its newest game time, so a loaded older save never shows what came after it.
+
+### Change chim's data
+
+Plugins change chim's own data only through `core()`, never with SQL on core tables. Every change is
+tagged with your plugin id and written to chim's log under `Plugin:<id>` with your reason.
+
+**NPC profiles.** `core()->profiles()->update($id, ['personality' => '...'], 'Why')` writes some of
+`bio`, `personality`, `occupation`, `appearance` and `speechStyle` (each up to 4,000 characters; `''`
+empties one). Fields you leave out keep their text. It returns `{status, fields}`:
+
+| `status` | Meaning |
+|---|---|
+| `changed` | Saved like an edit in the NPC editor. The profile from before is a version in the NPC's history, where the user can see and restore it. |
+| `unchanged` | Every text already had that value. Nothing was saved. |
+| `locked` | The user locked this NPC's profile. Nothing was saved, and your log says so. |
+| `not_found` | No NPC has this id. |
+
+With a dynamic biography on, the prompt may show the NPC's own evolved text for a field instead.
+
+**Events.** `core()->events()->hide($eventId)` leaves any event, core's own too, out of the dialogue
+history NPC prompts are written from. `annotate($eventId, 'Said in jest.')` adds your note (one line, up
+to 300 characters) in brackets after the line; `annotate($eventId, null)` removes it. `unhide()` brings
+an event back, and `marks($eventId)` returns your `{hidden, note}`, or null. Nothing is ever deleted:
+the event row does not change, and memories, diaries and the readers still see it. Hides and notes
+count only while your plugin is enabled. Like tags, they go with their event and are not copied with a
+playthrough copy.
+
+**Settings.** Your own settings stay in the manifest `settings`. For chim's own Global settings:
+
+| Key | `get()` | `set()` |
+|---|---|---|
+| `player.spectator` | yes | yes |
+| `conversations.enabled` | yes | yes |
+| `interact.enabled` | yes | yes |
+| `book.comments_enabled` | yes | yes |
+| `player.auto_chat` | yes | no |
+| `decisions.enabled` | yes | no |
+| `oghma.enabled` | yes | no |
+| `dialogue.private_thoughts.enabled` | yes | no |
+
+`set()` takes `true` or `false` and throws `\InvalidArgumentException` for any other key. The lists
+are `ConfigAccess::READABLE` and `ConfigAccess::WRITABLE`.
+
+**Uninstall.** Uninstalling your plugin puts back each NPC profile and setting you changed, as it was
+before your first change, unless the user (or anyone) changed it since; then it stays and chim's log
+says so. "Also delete its data" also deletes your event hides and notes.
 
 ### LLM and TTS
 
@@ -385,6 +443,10 @@ $text = $context->llm()->chat(
   `{file, path, bytes}`, or null. `tts()->speak()` is `game()->say()`.
 - Both block. Use them in workers, routes and deferred hooks. In a filter, event or action the game
   waits on, `chat()` and `synthesize()` throw `\LogicException`.
+- Every call is logged with chim's own model calls. `llm()->chat()` is in the language-model request
+  log with the purpose `plugin:<id>`, its model, tokens, cost when the provider reports it, and
+  duration. `tts()->synthesize()` is in the speech log with the request id `plugin-<id>-…`. Both are on
+  the request logs page, where you can filter by purpose or request id.
 
 ## Unprompted speech
 
@@ -452,7 +514,7 @@ object's methods small and stable: they are your public API.
 
 | Exception | When |
 |---|---|
-| `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare |
+| `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare, a chim setting not on the `core()->config()` lists |
 | `\LogicException` | `saveStore()->set()` before a save is loaded; `llm()->chat()`, `tts()->synthesize()` or a voiced `say()` in a filter, event or action |
 | `GameNotConnectedException` | `startTurn()`, `runAction()` or `director()` with no game connected |
 | `LlmCallFailedException` | Every model route failed |

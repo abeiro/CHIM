@@ -18,10 +18,13 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Managers\PluginManager\PluginState;
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
@@ -468,6 +471,127 @@ final class PluginDataDAO
     }
 
     /**
+     * Sets the plugin's hide flag or note on a context event and tells whether the event exists.
+     *
+     * $hidden null keeps the flag; $note false keeps the note and null clears it. A mark left with neither is deleted.
+     */
+    public static function markEvent(string $pluginId, int $eventId, ?bool $hidden, string|false|null $note, DateTimeImmutable $now): bool
+    {
+        return self::connection()->transactional(static function (Connection $connection) use ($pluginId, $eventId, $hidden, $note, $now): bool {
+            if ($connection->fetchOne('SELECT 1 FROM core_context_event WHERE id = ?', [$eventId]) === false) {
+                return false;
+            }
+            $connection->executeStatement(
+                'INSERT INTO core_plugin_event_mark (plugin_id, event_id, hidden, note, updated_at) '
+                . 'VALUES (:plugin, :event, :hidden, :note, :now) ON CONFLICT (plugin_id, event_id) DO UPDATE SET '
+                . 'hidden = CASE WHEN :keepHidden THEN core_plugin_event_mark.hidden ELSE EXCLUDED.hidden END, '
+                . 'note = CASE WHEN :keepNote THEN core_plugin_event_mark.note ELSE EXCLUDED.note END, updated_at = EXCLUDED.updated_at',
+                [
+                    'plugin' => $pluginId, 'event' => $eventId, 'hidden' => $hidden ?? false, 'note' => is_string($note) ? $note : null,
+                    'now' => self::format($now), 'keepHidden' => $hidden === null, 'keepNote' => $note === false,
+                ],
+                ['hidden' => ParameterType::BOOLEAN, 'keepHidden' => ParameterType::BOOLEAN, 'keepNote' => ParameterType::BOOLEAN]
+            );
+            $connection->executeStatement(
+                'DELETE FROM core_plugin_event_mark WHERE plugin_id = ? AND event_id = ? AND NOT hidden AND note IS NULL',
+                [$pluginId, $eventId]
+            );
+
+            return true;
+        });
+    }
+
+    /**
+     * Returns the plugin's mark of a context event, or null when it has none.
+     *
+     * @return array{hidden: bool, note: string|null}|null
+     */
+    public static function eventMark(string $pluginId, int $eventId): ?array
+    {
+        $row = self::connection()->fetchAssociative(
+            'SELECT hidden, note FROM core_plugin_event_mark WHERE plugin_id = ? AND event_id = ?',
+            [$pluginId, $eventId]
+        );
+
+        return $row === false ? null : ['hidden' => (bool) $row['hidden'], 'note' => $row['note'] === null ? null : (string) $row['note']];
+    }
+
+    /**
+     * Returns the marks enabled plugins put on these events: which are hidden, and their notes in plugin id order.
+     *
+     * @param list<int> $eventIds
+     * @return array<int, array{hidden: bool, notes: list<string>}>
+     */
+    public static function enabledEventMarks(array $eventIds): array
+    {
+        if ($eventIds === []) {
+            return [];
+        }
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT m.event_id, m.hidden, m.note FROM core_plugin_event_mark m JOIN core_plugins p ON p.id = m.plugin_id '
+            . 'WHERE m.event_id IN (:events) AND p.state = :enabled ORDER BY m.event_id, m.plugin_id',
+            ['events' => $eventIds, 'enabled' => PluginState::Enabled->value],
+            ['events' => ArrayParameterType::INTEGER]
+        );
+        $marks = [];
+        foreach ($rows as $row) {
+            $mark = $marks[(int) $row['event_id']] ?? ['hidden' => false, 'notes' => []];
+            $mark['hidden'] = $mark['hidden'] || (bool) $row['hidden'];
+            if ($row['note'] !== null) {
+                $mark['notes'][] = (string) $row['note'];
+            }
+            $marks[(int) $row['event_id']] = $mark;
+        }
+
+        return $marks;
+    }
+
+    /**
+     * Records that the plugin changed a profile or setting: $first is kept from the first change, $latest replaces its keys.
+     *
+     * The caller's transaction, if any, holds the write.
+     *
+     * @param array<string, mixed> $first
+     * @param array<string, mixed> $latest
+     */
+    public static function recordChange(string $pluginId, string $kind, string $target, array $first, array $latest, DateTimeImmutable $now): void
+    {
+        self::connection()->executeStatement(
+            'INSERT INTO core_plugin_change (plugin_id, kind, target, value, created_at, updated_at) '
+            . 'VALUES (:plugin, :kind, :target, CAST(:value AS jsonb) || CAST(:latest AS jsonb), :now, :now) '
+            . 'ON CONFLICT (plugin_id, kind, target) DO UPDATE SET value = core_plugin_change.value || CAST(:latest AS jsonb), updated_at = :now',
+            [
+                'plugin' => $pluginId, 'kind' => $kind, 'target' => $target, 'now' => self::format($now),
+                'value' => json_encode((object) $first, JSON_THROW_ON_ERROR), 'latest' => json_encode((object) $latest, JSON_THROW_ON_ERROR),
+            ]
+        );
+    }
+
+    /**
+     * Returns the plugin's change records of one kind, oldest first.
+     *
+     * @return list<array{target: string, value: array<string, mixed>}>
+     */
+    public static function changes(string $pluginId, string $kind): array
+    {
+        return array_map(static fn (array $row): array => [
+            'target' => (string) $row['target'],
+            'value' => (array) json_decode((string) $row['value'], true, 512, JSON_THROW_ON_ERROR),
+        ], self::connection()->fetchAllAssociative(
+            'SELECT target, value FROM core_plugin_change WHERE plugin_id = ? AND kind = ? ORDER BY created_at, target',
+            [$pluginId, $kind]
+        ));
+    }
+
+    /**
+     * Deletes one change record of the plugin.
+     */
+    public static function forgetChange(string $pluginId, string $kind, string $target): void
+    {
+        self::connection()->delete('core_plugin_change', ['plugin_id' => $pluginId, 'kind' => $kind, 'target' => $target]);
+    }
+
+    /**
      * Returns the plugin's entry of an NPC's plugins_data as JSON text, or null when it has none.
      */
     public static function npcData(int $characterId, string $pluginId): ?string
@@ -561,7 +685,8 @@ final class PluginDataDAO
     }
 
     /**
-     * Deletes the plugin's stores, queued events, event tags, migration records and NPC data, saved NPC states included.
+     * Deletes the plugin's stores, queued events, event tags and marks, change records, migration records and NPC data,
+     * saved NPC states included.
      *
      * The saved states change too, so loading an older save does not bring
      * the data back; their hash is recomputed the way save points compute it.
@@ -576,6 +701,8 @@ final class PluginDataDAO
             $connection->executeStatement('DELETE FROM core_plugin_save_store WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_events WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_event_tag WHERE plugin_id = :plugin', $parameters);
+            $connection->executeStatement('DELETE FROM core_plugin_event_mark WHERE plugin_id = :plugin', $parameters);
+            $connection->executeStatement('DELETE FROM core_plugin_change WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_migrations WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement(
                 "UPDATE core_npc SET plugins_data = plugins_data - CAST(:plugin AS text) "

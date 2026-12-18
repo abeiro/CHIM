@@ -34,6 +34,8 @@ use Chim\Core\Entities\System\OghmaCustom;
 use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Managers\DatabaseBackups\BackupStore;
+use Chim\Managers\PluginManager\Api\Core\ConfigAccess;
+use Chim\Managers\PluginManager\Api\Core\ProfileWriter;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\InstallablePlugin;
 use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
@@ -806,9 +808,11 @@ final class PluginManager implements PluginFailures
      * with everything in it, and removes its stores,
      * queued events, per-NPC settings and NPC data, saved NPC states included,
      * retires the narrators it shipped (PluginNarrators::forget()) and deletes
-     * its saved NPC scripts and their triggers (PluginScripts::forget()).
-     * Without $deleteData all of that stays, and scanning the folder again
-     * installs the plugin anew on top of it. The folder itself is never
+     * its saved NPC scripts and their triggers (PluginScripts::forget()), and
+     * its event hides and notes. Without $deleteData all of that stays, and
+     * scanning the folder again installs the plugin anew on top of it. Either
+     * way, the NPC profile texts and Global settings it changed through core()
+     * are put back where nobody changed them since. The folder itself is never
      * deleted: remove it, or the next scan finds it again.
      *
      * @throws InvalidArgumentException When the plugin is unknown or enabled.
@@ -831,6 +835,10 @@ final class PluginManager implements PluginFailures
                     );
                 }
             }
+            // Profile and setting changes made through core() go back, each where nobody changed it since. Each runs in
+            // its own transaction, before the data steps, so one that is kept never rolls the uninstall back.
+            ProfileWriter::undoAll($id);
+            ConfigAccess::undoAll($id);
             if ($deleteData) {
                 // The database steps commit together, so a failed undo file leaves the plugin and its data as they were.
                 PluginData::transactional(function () use ($id): void {
