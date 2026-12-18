@@ -2,7 +2,7 @@
 
 How CHIM installs, updates and removes plugins, and what the player sees. Sync protocol 1.
 
-When Skyrim connects, `chim.dll` tells chim which plugin folders the game has. chim asks for the
+When Skyrim connects, `chim.dll` tells chim which game it is, and which plugin folders the game has. chim asks for the
 files it lacks, installs each plugin, runs its migrations and turns it on. **Sync is always full:** a
 plugin that came from a mod and is missing from the game is turned off.
 
@@ -17,7 +17,7 @@ plugin that came from a mod and is missing from the game is turned off.
 | Mod returns | Turned on again. No data lost. |
 | User turns it off on Server Plugins | Stays off. Sync never turns it on. A new version is still installed. |
 | chim switches it off (5 failures in 10 minutes) | Stays off (`auto_disabled`) until the user turns it on. |
-| User uninstalls it on Server Plugins | Removed. With "also delete its data": `uninstall()`, every `.down.sql`, and the `plugin_<snake>_` tables dropped. If the mod is still installed, the next connect installs it again, so Server Plugins suggests Disable instead. |
+| User uninstalls it on Server Plugins | Removed. With "also delete its data": `uninstall()`, every `.down.sql`, and the `plugin_<snake>__` tables dropped. If the mod is still installed, the next connect installs it again, so Server Plugins suggests Disable instead. |
 | chim redeployed | Untouched: installed copies live outside chim's code, in `/var/lib/chim/plugins/<id>/<folder hash>/`. |
 | MO2 profile switched | Sync follows the profile that connected last. Each copy is uploaded once, so switching back uploads nothing unless files changed. |
 
@@ -42,7 +42,10 @@ done             status cache, HUD lines, CHIM_PluginsReady
   `requires.game_files`, `requires.skse` and `requires.game_api_level`, and builds the
   [file list and folder hash](layout.md#file-list-and-folder-hash). File hashes are cached in
   `chim_plugin_hashes.json` in the SKSE log folder.
-- The sync request also sends `game_api` and `game_api_level`.
+- The sync request also sends `game_api` and `game_api_level`, plus `game` (the game key, `skyrim`)
+  and `host` (the game client id, `chim4`). A request without them counts as `skyrim` and `chim4`.
+- A `game` chim does not serve refuses the whole sync with HTTP 409, error `wrong_game`. The game
+  shows the failed-sync line.
 - A folder with a scan problem is reported, not uploaded. A copy already running keeps running.
 - A copy chim refused once (bad manifest, newer `api`, failed install, refused downgrade) is
   remembered by its folder hash, so it is not uploaded again until something changes.
@@ -69,6 +72,7 @@ then one line per plugin that was installed, updated or has a problem, at most 5
 | `cannot_downgrade` | `<name>: newer version already installed - reinstall the newer mod` |
 | `missing_plugin` | `<name> needs another CHIM plugin first - see Settings > Server Plugins` |
 | `conflict` | `<name> conflicts with another CHIM plugin - see Settings > Server Plugins` |
+| `wrong_game` | `<name> — Made for another game.` |
 | Any other `incompatible` | `<name> cannot run on this server - see Settings > Server Plugins` |
 | `auto_disabled` | `<name> was switched off after repeated errors - see Settings > Server Plugins` |
 | Any other `failed` | `<name> could not be installed - see Settings > Server Plugins` |
@@ -107,6 +111,7 @@ folder that never installed gets a "Not installed" card. **Open** shows the plug
 | `built_for_older_plugin_api` | incompatible | `api` names an older major than the server's plugin API |
 | `missing_plugin` | incompatible | A plugin in `requires` is not enabled at a matching version |
 | `conflict` | incompatible | A plugin in `conflicts` is enabled |
+| `wrong_game` | incompatible | `games` does not list the game this chim serves |
 | `cannot_downgrade` | incompatible | A downgrade needs a `.down.sql` the newer copy lacks |
 | `bad_manifest` | failed | `plugin.json` refused |
 | `bad_layout` | failed | A bad path, or paths that differ only in case |

@@ -3,6 +3,8 @@
 /**
  * core()->memories(): adds long-term memories for an NPC, stored like the memories core copies from its own sources,
  * lists the memories an NPC can recall, and removes a memory the plugin added.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -22,7 +24,11 @@ final class MemoryWriter
     private const LIST_OPTIONS = ['limit', 'offset', 'fromGamets', 'toGamets', 'onlyMine', 'withEmbedding'];
     private const MAX_LIST = 200;
 
-    /** Keeps the core service for the active playthrough and the plugin the writes are made for. */
+    /**
+     * Keeps the core service for the active playthrough and the plugin the writes are made for.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core, private readonly string $pluginId)
     {
     }

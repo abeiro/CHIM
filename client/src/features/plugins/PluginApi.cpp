@@ -186,7 +186,7 @@ namespace chim {
             actorStates.clear();
         }
         spdlog::info("chim_api_ready epoch={}", LoadEpoch::ready());
-        sendModEvent(READY_EVENT, "", static_cast<float>(API_VERSION));
+        sendModEvent(READY_EVENT, HOST_ID, static_cast<float>(API_VERSION));
         // Removals the last sync listed and this game has not heard yet, after CHIM_Ready.
         PluginSync::get().sendRemovedEvents();
         // Plugins enabled in the status cache already hear OnChimGameLoaded now; the rest when their status arrives.
@@ -342,6 +342,8 @@ namespace chim {
     }
 
     void PluginApi::onGameEnding() {
+        // Asks of the old game stop waiting for the model; their scripts hear a withdrawn answer.
+        ChimCppApi::get().cancelAsks();
         // The scripts that asked belong to the old game, so nothing is sent; ConfirmationView closes its own dialog.
         std::lock_guard lock(mutex);
         if (question) {

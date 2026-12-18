@@ -1,1 +1,1 @@
-DROP TABLE plugin_ledger_entries;
+DROP TABLE plugin_ledger__entries;

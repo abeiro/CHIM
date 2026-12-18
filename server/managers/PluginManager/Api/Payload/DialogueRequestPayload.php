@@ -7,6 +7,8 @@
  * the request invalid. See api/v1/dialogue/PLAN.md for the fields. skip()
  * drops the line: it is neither stored nor answered.
  * withListener() sends the line to another NPC who is present.
+ *
+ * @api
  */
 declare(strict_types=1);
 

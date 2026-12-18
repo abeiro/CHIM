@@ -10,6 +10,7 @@ namespace Chim\Managers\PluginManager;
 use Chim\Core\DbManager\Dao\PluginGameDAO;
 use Chim\Lib\Logger;
 use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionRegistry;
 use Chim\Managers\ActionsManager\TurnActionSet;
 use Chim\Managers\PluginManager\Api\ActionContract;
 use Chim\Managers\PluginManager\Api\ActionOutcome;
@@ -21,6 +22,7 @@ use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Workers\WorkerInterface;
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -154,6 +156,11 @@ final class HostRegistrar implements PluginRegistrar
         }
         $id = $this->context->id();
         // One colliding name is skipped. The plugin's other actions and hooks still register.
+        if (ActionRegistry::find($name) !== null) {
+            Logger::log(Logger::INFO, 'Plugins', "Plugin '{$id}' cannot register action '{$name}': a built-in action already uses that name.");
+
+            return;
+        }
         if (!$this->host->claimActionName($id, $name)) {
             return;
         }
@@ -180,6 +187,8 @@ final class HostRegistrar implements PluginRegistrar
             }
             if ($owned->metadata !== null) {
                 ActionMetadata::publishAccepted($owned);
+                // Every offer of one context pass shares one fresh read of the stored overrides.
+                $this->host->prepareBeforeFilter(Hooks::DIALOGUE_CONTEXT_SECTIONS, 'action_metadata', ActionMetadata::beginRead(...));
             }
             $this->host->addHandler($id, Hooks::DIALOGUE_CONTEXT_SECTIONS, function (ContextSectionsPayload $payload) use ($provider, $owned, $declaration): ContextSectionsPayload {
                 // An NPC the manifest does not offer it to, or one still cooling down, gets no row this turn.
@@ -195,9 +204,17 @@ final class HostRegistrar implements PluginRegistrar
 
                 return self::offer($payload, $provider, $owned);
             }, $priority);
-            $this->host->addActionInvoker($id, $name, self::invoker($provider, $owned, $this->host), $owned);
+            $this->host->addActionInvoker(
+                $id,
+                $name,
+                self::invoker($provider, $owned, $this->host),
+                $owned,
+                self::admission($owned),
+                static fn () => ActionMetadata::releaseRegistered($id, $name)
+            );
         } catch (Throwable $exception) {
             $this->host->releaseAction($id, $name);
+            ActionMetadata::releaseRegistered($id, $name);
             throw $exception;
         }
     }
@@ -237,6 +254,30 @@ final class HostRegistrar implements PluginRegistrar
         }
 
         return $payload->withSection('actions', $actions);
+    }
+
+    /**
+     * Returns the check the host runs before a choice: may it run, given the owner and revision admitted at offer time?
+     *
+     * No admission runs only an action without metadata. An admission needs both fields, this contract's owner, an
+     * opt-in, and a fresh read of the policy that is still runnable at that same revision.
+     */
+    private static function admission(ActionContract $contract): Closure
+    {
+        return static function (?string $trustedOwner, ?int $trustedRevision) use ($contract): bool {
+            if ($trustedOwner === null && $trustedRevision === null) {
+                return $contract->metadata === null;
+            }
+            if ($trustedOwner === null || $trustedRevision === null || $contract->metadata === null
+                || $contract->pluginId === '' || $trustedOwner !== $contract->pluginId) {
+                return false;
+            }
+            // The read this invoke phase shares; the policy must still be the revision the offer admitted.
+            ActionMetadata::beginRead();
+            $state = ActionMetadata::offerState($contract);
+
+            return $state !== null && $state['runnable'] === true && $state['revision'] === $trustedRevision;
+        };
     }
 
     /**

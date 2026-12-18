@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Lib\GameProfile;
+
 final class PluginManifest
 {
     /**
@@ -35,6 +37,7 @@ final class PluginManifest
      * @param list<string> $persistentWorkers The workers of kind "persistent", which the supervisor keeps running.
      * @param ?int $gameApiLevel "requires.game_api_level", which only the game checks; null when none.
      * @param list<string> $gameEvents "game_events": core happenings announced to the game as mod events.
+     * @param list<string> $games "games": the game keys the plugin is made for, ["skyrim"] when the manifest has none.
      */
     public function __construct(
         public readonly string $directory,
@@ -63,6 +66,7 @@ final class PluginManifest
         public readonly array $persistentWorkers = [],
         public readonly ?int $gameApiLevel = null,
         public readonly array $gameEvents = [],
+        public readonly array $games = [GameProfile::DEFAULT_GAME],
     ) {
     }
 
@@ -84,6 +88,18 @@ final class PluginManifest
     public function secretSettings(): array
     {
         return array_keys(array_filter($this->settings, static fn (array $setting): bool => $setting['type'] === 'secret'));
+    }
+
+    /**
+     * Tells why the plugin cannot run for the game this chim serves, or returns null when it is made for that game.
+     */
+    public function gameProblem(GameProfile $game): ?string
+    {
+        if (in_array($game->key(), $this->games, true)) {
+            return null;
+        }
+
+        return 'It is made for ' . implode(', ', $this->games) . "; this chim serves {$game->name()} ({$game->key()}).";
     }
 
     /**

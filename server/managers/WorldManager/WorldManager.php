@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\WorldManager;
 
+use Chim\Lib\GameProfile;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\LocationManager\VicinityFinder;
 use Chim\Managers\ReferenceResolver\RuntimeId;
@@ -26,14 +27,9 @@ final class WorldManager implements WorldManagerInterface
 
     // A new game starts on the 17th of Last Seed, 4E 201, at midnight; context.skyrim_start_date can move it.
     public const DEFAULT_START_DATE = '0201-08-17 00:00:00';
+    // The days of the game's calendar year (GameProfile::calendarMonths()); every game chim serves has 365.
     public const DAYS_PER_YEAR = 365;
 
-    // Skyrim months have the days of the real calendar without leap years.
-    private const MONTHS = [
-        'Morning Star' => 31, "Sun's Dawn" => 28, 'First Seed' => 31, "Rain's Hand" => 30,
-        'Second Seed' => 31, 'Midyear' => 30, "Sun's Height" => 31, 'Last Seed' => 31,
-        'Hearthfire' => 30, 'Frostfall' => 31, "Sun's Dusk" => 30, 'Evening Star' => 31,
-    ];
 
     /**
      * The calendar at gamets 0, read once per process: the day count from 1 Morning Star of year 0 and the gamets of the start time.
@@ -128,7 +124,7 @@ final class WorldManager implements WorldManagerInterface
     }
 
     /**
-     * Converts gamets to a Skyrim date, a 12-hour time and a part of the day.
+     * Converts gamets to a date of the game's calendar (GameProfile), a 12-hour time and a part of the day.
      *
      * The fraction of the day is taken as the time of day. Public so that
      * memories can be dated the same way as the dialogue prompt.
@@ -145,8 +141,9 @@ final class WorldManager implements WorldManagerInterface
         $dayOfYear = $start['day'] + $days;
         $year = intdiv($dayOfYear, self::DAYS_PER_YEAR);
         $dayOfYear %= self::DAYS_PER_YEAR;
-        $monthName = 'Morning Star';
-        foreach (self::MONTHS as $name => $days) {
+        $months = GameProfile::current()->calendarMonths();
+        $monthName = (string) array_key_first($months);
+        foreach ($months as $name => $days) {
             $monthName = $name;
             if ($dayOfYear < $days) {
                 break;
@@ -168,7 +165,7 @@ final class WorldManager implements WorldManagerInterface
         };
 
         return [
-            'date' => self::ordinal($dayOfYear + 1) . " of {$monthName}, 4E {$year}",
+            'date' => GameProfile::current()->dateText($dayOfYear + 1, $monthName, $year),
             'time' => sprintf('%d:%02d %s', $hour % 12 === 0 ? 12 : $hour % 12, $minutesOfDay % 60, $hour < 12 ? 'AM' : 'PM'),
             'period' => $period,
         ];
@@ -187,7 +184,7 @@ final class WorldManager implements WorldManagerInterface
     /** Resolve a Skyrim date against the same calendar origin as the game clock. */
     public static function dayForDate(string $date): int {
         if (!self::isStartDate($date . ' 00:00:00')) {
-            throw new InvalidArgumentException('Use a valid Skyrim date in YYYY-MM-DD format.');
+            throw new InvalidArgumentException('Use a valid ' . GameProfile::current()->name() . ' date in YYYY-MM-DD format.');
         }
         return self::parseStart($date . ' 00:00:00')['day'] - self::start()['day'];
     }
@@ -196,7 +193,7 @@ final class WorldManager implements WorldManagerInterface
     public static function dateForDay(int $day): string {
         $absolute = self::start()['day'] + $day;
         $remaining = $absolute % self::DAYS_PER_YEAR;
-        foreach (array_values(self::MONTHS) as $index => $length) {
+        foreach (array_values(GameProfile::current()->calendarMonths()) as $index => $length) {
             if ($remaining < $length) {
                 return sprintf('%04d-%02d-%02d', intdiv($absolute, self::DAYS_PER_YEAR), $index + 1, $remaining + 1);
             }
@@ -246,7 +243,9 @@ final class WorldManager implements WorldManagerInterface
         }
         [, $year, $month, $day, $hour, $minute, $second] = array_map('intval', $parts);
 
-        return $year >= 1 && $month >= 1 && $month <= 12 && $day >= 1 && $day <= array_values(self::MONTHS)[$month - 1]
+        $lengths = array_values(GameProfile::current()->calendarMonths());
+
+        return $year >= 1 && $month >= 1 && $month <= count($lengths) && $day >= 1 && $day <= $lengths[$month - 1]
             && $hour <= 23 && $minute <= 59 && $second <= 59;
     }
 
@@ -259,7 +258,8 @@ final class WorldManager implements WorldManagerInterface
     public static function useStartDate(?string $date): void
     {
         if ($date !== null && !self::isStartDate($date)) {
-            throw new InvalidArgumentException('A start date must be a real Skyrim date and time as YYYY-MM-DD HH:MM:SS.');
+            throw new InvalidArgumentException('A start date must be a real ' . GameProfile::current()->name()
+                . ' date and time as YYYY-MM-DD HH:MM:SS.');
         }
         self::$start = $date === null ? null : self::parseStart($date);
     }
@@ -294,7 +294,7 @@ final class WorldManager implements WorldManagerInterface
     private static function parseStart(string $date): array
     {
         [$year, $month, $day, $hour, $minute, $second] = array_map('intval', preg_split('/[- :]/', $date));
-        $dayOfYear = array_sum(array_slice(array_values(self::MONTHS), 0, $month - 1)) + $day - 1;
+        $dayOfYear = array_sum(array_slice(array_values(GameProfile::current()->calendarMonths()), 0, $month - 1)) + $day - 1;
         $seconds = $hour * 3600 + $minute * 60 + $second;
 
         // Rounded up, so a start at a whole minute writes that minute and not the one before.
@@ -302,21 +302,5 @@ final class WorldManager implements WorldManagerInterface
             'day' => $year * self::DAYS_PER_YEAR + $dayOfYear,
             'offset' => intdiv($seconds * self::GAMETS_PER_DAY + 86399, 86400),
         ];
-    }
-
-    /**
-     * Writes a day number with its English suffix: 1st, 2nd, 3rd, 4th.
-     */
-    private static function ordinal(int $number): string
-    {
-        // 11, 12 and 13 take "th" even though they end in 1, 2 and 3.
-        $suffix = ($number % 100 >= 11 && $number % 100 <= 13) ? 'th' : match ($number % 10) {
-            1 => 'st',
-            2 => 'nd',
-            3 => 'rd',
-            default => 'th',
-        };
-
-        return $number . $suffix;
     }
 }

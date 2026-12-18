@@ -11,6 +11,8 @@
  * withProviderParams() passes sampling parameters to the provider;
  * only drivers that send request options (PocketTTS, Higgs, Inworld) use them,
  * and a value the connector itself sets wins.
+ *
+ * @api
  */
 declare(strict_types=1);
 

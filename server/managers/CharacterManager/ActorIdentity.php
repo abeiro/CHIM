@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Chim\Managers\CharacterManager;
 
 use Chim\Core\Entities\System\NpcActor;
+use Chim\Lib\GameProfile;
 use Chim\Lib\SoftFailure;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
@@ -88,11 +89,12 @@ final class ActorIdentity
     }
 
     /**
-     * Tells whether a race editor ID is a child race, as Skyrim names them ("NordRaceChild"); null when no race is known.
+     * Tells whether a race editor ID is a child race by the game's profile (Skyrim: "NordRaceChild"); null when no
+     * race is known.
      */
     public static function isChildRace(?string $race): ?bool
     {
-        return $race === null || $race === '' ? null : str_contains($race, 'Child');
+        return GameProfile::current()->isChildRace($race);
     }
 
     /**

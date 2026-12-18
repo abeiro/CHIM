@@ -2,6 +2,8 @@
 
 /**
  * core()->narrator(): reads the narrator the player last had selected, so plugins stop hard-coding its name.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -12,7 +14,11 @@ use Chim\Managers\Narrator\NarratorAuthoring;
 
 final class NarratorReader
 {
-    /** Keeps the core service whose active playthrough every read uses. */
+    /**
+     * Keeps the core service whose active playthrough every read uses.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core)
     {
     }

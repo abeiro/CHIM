@@ -8,6 +8,8 @@
  * A deferred event is handled later by a background worker, so it never slows
  * the game down. CHIM_4 client/docs/plugins/server-api.md says where each hook fires and which
  * ones are already connected.
+ *
+ * @api
  */
 declare(strict_types=1);
 

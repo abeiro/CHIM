@@ -8,6 +8,8 @@
  * "dialogue_evaluation") and from plugins (source "plugin"). checkpointToken and parentToken name the save's
  * relationship checkpoint that now holds the change and the one before it, so a plugin can tell the branches of
  * a reloaded save apart.
+ *
+ * @api
  */
 declare(strict_types=1);
 

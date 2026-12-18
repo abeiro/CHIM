@@ -18,8 +18,6 @@ declare(strict_types=1);
 namespace Chim\Managers\PluginManager;
 
 use Chim\Lib\Logger;
-use Chim\Managers\ActionsManager\ActionMetadata;
-use Chim\Managers\ActionsManager\ActionRegistry;
 use Chim\Managers\PluginManager\Api\ActionContract;
 use Chim\Managers\PluginManager\Api\DeferredEvent;
 use Chim\Managers\PluginManager\Api\PluginContext;
@@ -38,8 +36,13 @@ use Throwable;
 final class PluginHost
 {
     private const DEFAULT_SLOW_HANDLER_MS = 50;
+    // A handler the game waits on (filter, event, action) that runs longer than this counts as a failure.
+    public const SYNC_BUDGET_MS = 500;
 
     private static ?self $shared = null;
+
+    // How many handlers the game waits on are running in this process; LLM and TTS calls refuse to run inside one.
+    private static int $synchronousDepth = 0;
 
     /** @var array<string, true> Plugins that already ran register() in this process. */
     private array $registered = [];
@@ -65,8 +68,11 @@ final class PluginHost
     /** @var array<string, string> Action name => the plugin that registered it on this host. */
     private array $actionNames = [];
 
-    /** @var array<string, array{id: string, handler: callable, priority: int, sequence: int}> */
+    /** @var array<string, array{id: string, handler: callable, priority: int, sequence: int, admits: Closure|null, release: Closure|null}> */
     private array $actionInvokers = [];
+
+    /** @var array<string, array<string, Closure(): void>> Hook => key => work run once before each pass of that filter. */
+    private array $filterPreparers = [];
 
     /** @var array<string, ActionContract> Wire name => the declaration stored at registration. */
     private array $actionContracts = [];
@@ -96,7 +102,16 @@ final class PluginHost
         private readonly int $slowHandlerMs = self::DEFAULT_SLOW_HANDLER_MS,
         private readonly ?PluginEventQueue $queue = null,
         private readonly ?Closure $contextFactory = null,
+        private readonly int $syncBudgetMs = self::SYNC_BUDGET_MS,
     ) {
+    }
+
+    /**
+     * Tells whether a handler the game waits on (a filter, an event or an action) is running in this process.
+     */
+    public static function inSynchronousHook(): bool
+    {
+        return self::$synchronousDepth > 0;
     }
 
     /**
@@ -148,10 +163,7 @@ final class PluginHost
      */
     public static function acceptedRegistryDeclaresActions(): bool
     {
-        if (self::$shared !== null) {
-            return self::$shared->declaresActions();
-        }
-        $registry = PluginManager::createDefault()->loadRegistry();
+        $registry = self::$shared !== null ? self::$shared->registry : PluginManager::createDefault()->loadRegistry();
         foreach ($registry->ids() as $id) {
             if (($registry->plugin($id)['provides']['actions'] ?? []) !== []) {
                 return true;
@@ -179,20 +191,6 @@ final class PluginHost
             return;
         }
         self::shared()->registerDeclaredActions();
-    }
-
-    /**
-     * Tells whether this host's registry has an enabled plugin that declares actions.
-     */
-    public function declaresActions(): bool
-    {
-        foreach ($this->registry->ids() as $id) {
-            if (($this->registry->plugin($id)['provides']['actions'] ?? []) !== []) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -229,8 +227,8 @@ final class PluginHost
     {
         $this->requireKind($hook, [Hooks::FILTER]);
         $handlers = $this->handlersFor($hook);
-        if ($hook === Hooks::DIALOGUE_CONTEXT_SECTIONS && ActionMetadata::hasRegisteredOptIn()) {
-            ActionMetadata::beginRead();
+        foreach ($this->filterPreparers[$hook] ?? [] as $prepare) {
+            $prepare();
         }
 
         foreach ($handlers as $entry) {
@@ -658,20 +656,30 @@ final class PluginHost
     }
 
     /**
+     * Adds work that runs once before each pass of a filter, after its plugins registered; one entry per key.
+     *
+     * HostRegistrar uses it so every action offer of one dialogue.context.sections pass shares one metadata read.
+     *
+     * @param Closure(): void $prepare
+     */
+    public function prepareBeforeFilter(string $hook, string $key, Closure $prepare): void
+    {
+        $this->filterPreparers[$hook][$key] = $prepare;
+    }
+
+    /**
      * Reserves an action name for one plugin.
      *
-     * A built-in name, or a name another plugin on this host already reserved, is refused.
+     * A name another plugin on this host already reserved is refused; HostRegistrar refuses built-in names first.
      * The caller skips that one action and goes on registering the rest of the plugin.
      */
     public function claimActionName(string $pluginId, string $name): bool
     {
-        $builtin = ActionRegistry::find($name);
-        if ($builtin !== null || isset($this->actionNames[$name])) {
-            $owner = $builtin !== null ? 'a built-in action' : "plugin '{$this->actionNames[$name]}'";
+        if (isset($this->actionNames[$name])) {
             Logger::log(
                 Logger::INFO,
                 'Plugins',
-                "Plugin '{$pluginId}' cannot register action '{$name}': {$owner} already uses that name."
+                "Plugin '{$pluginId}' cannot register action '{$name}': plugin '{$this->actionNames[$name]}' already uses that name."
             );
 
             return false;
@@ -689,8 +697,11 @@ final class PluginHost
         if (($this->actionNames[$name] ?? null) !== $pluginId) {
             return;
         }
+        $release = $this->actionInvokers[$name]['release'] ?? null;
         unset($this->actionNames[$name], $this->actionInvokers[$name], $this->actionContracts[$name]);
-        ActionMetadata::releaseRegistered($pluginId, $name);
+        if ($release !== null) {
+            $release();
+        }
     }
 
     /**
@@ -723,10 +734,24 @@ final class PluginHost
 
     /**
      * Stores the callback separately from reply filters so those filters can suppress a choice before it runs.
+     *
+     * $admits decides whether a choice may run, given the owner and revision admitted at offer time (null, null when
+     * none was); without it only a choice with no admission runs. $release runs when the name is released.
+     *
+     * @param (Closure(?string, ?int): bool)|null $admits
+     * @param (Closure(): void)|null $release
      */
-    public function addActionInvoker(string $id, string $name, callable $handler, ?ActionContract $contract = null): void
-    {
-        $this->actionInvokers[$name] = ['id' => $id, 'handler' => $handler, 'priority' => 0, 'sequence' => 0];
+    public function addActionInvoker(
+        string $id,
+        string $name,
+        callable $handler,
+        ?ActionContract $contract = null,
+        ?Closure $admits = null,
+        ?Closure $release = null,
+    ): void {
+        $this->actionInvokers[$name] = [
+            'id' => $id, 'handler' => $handler, 'priority' => 0, 'sequence' => 0, 'admits' => $admits, 'release' => $release,
+        ];
         if ($contract !== null) {
             $this->actionContracts[$name] = $contract->withOwner($id);
         }
@@ -751,15 +776,13 @@ final class PluginHost
     ): DialogueReplyPayload {
         $name = $reply->data['action'] ?? null;
         $entry = is_string($name) ? ($this->actionInvokers[$name] ?? null) : null;
-        $admitted = ($trustedOwner !== null && $trustedOwner !== '') || $trustedRevision !== null;
+        $owner = $trustedOwner !== null && $trustedOwner !== '' ? $trustedOwner : null;
+        $admitted = $owner !== null || $trustedRevision !== null;
         if ($entry === null) {
             return $admitted ? $this->clearOfferedAction($reply) : $reply;
         }
-        if (ActionMetadata::hasRegisteredOptIn()) {
-            ActionMetadata::beginRead();
-        }
-        $contract = is_string($name) ? $this->registeredAction($name) : null;
-        if (!$this->admittedPolicyStillCurrent($entry, $contract, $trustedOwner, $trustedRevision)) {
+        $allowed = $entry['admits'] !== null ? ($entry['admits'])($owner, $trustedRevision) : !$admitted;
+        if (!$allowed) {
             return $this->clearOfferedAction($reply);
         }
         $where = "action {$name}";
@@ -807,37 +830,6 @@ final class PluginHost
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'Plugins', "Plugin '{$id}' action '{$name}' did not reach the game: " . $exception->getMessage());
         }
-    }
-
-    /**
-     * Tells whether this offer may run.
-     *
-     * No admission leaves an action without metadata on the check it already had.
-     * An admission needs the whole binding: both witness fields, the invoker, and the opt-in
-     * contract of that same owner. Anything short of that is refused. The read is the one
-     * invokeOfferedAction started for this phase, so each opted-in action shares it.
-     *
-     * @param array{id: string, handler: callable, priority: int, sequence: int} $entry
-     */
-    private function admittedPolicyStillCurrent(
-        array $entry,
-        ?ActionContract $contract,
-        ?string $trustedOwner,
-        ?int $trustedRevision,
-    ): bool {
-        $owner = $trustedOwner !== null && $trustedOwner !== '' ? $trustedOwner : null;
-        $admitted = $owner !== null || $trustedRevision !== null;
-        if (!$admitted) {
-            return $contract === null || $contract->metadata === null;
-        }
-        if ($owner === null || $trustedRevision === null || $contract === null
-            || $contract->metadata === null || $contract->pluginId === ''
-            || $entry['id'] !== $contract->pluginId || $owner !== $contract->pluginId) {
-            return false;
-        }
-        $state = ActionMetadata::offerState($contract);
-
-        return $state !== null && $state['runnable'] === true && $state['revision'] === $trustedRevision;
     }
 
     /**
@@ -969,16 +961,32 @@ final class PluginHost
             return null;
         }
 
+        // Filters, events and actions run while the game waits; routes and deferred events do not.
+        $synchronous = in_array(Hooks::kindOf($hook), [Hooks::FILTER, Hooks::EVENT], true) || str_starts_with($hook, 'action ');
         $started = hrtime(true);
+        if ($synchronous) {
+            self::$synchronousDepth++;
+        }
         try {
             $result = ($entry['handler'])($value);
         } catch (Throwable $exception) {
             $this->fail($entry['id'], $hook, $exception::class . ': ' . $exception->getMessage());
             return null;
+        } finally {
+            if ($synchronous) {
+                self::$synchronousDepth--;
+            }
         }
 
         $milliseconds = (hrtime(true) - $started) / 1e6;
-        if ($milliseconds > $this->slowHandlerMs) {
+        if ($synchronous && $milliseconds > $this->syncBudgetMs) {
+            // The result still counts; the time counts toward switching the plugin off, like an exception.
+            $this->fail($entry['id'], $hook, sprintf(
+                'took %.0f ms; a hook the game waits on must finish within %d ms. Move slow work to a deferred event or a worker.',
+                $milliseconds,
+                $this->syncBudgetMs
+            ));
+        } elseif ($milliseconds > $this->slowHandlerMs) {
             Logger::log(Logger::INFO, 'Plugins', sprintf(
                 "Plugin '%s' took %.1f ms on '%s' (limit %d ms).",
                 $entry['id'],

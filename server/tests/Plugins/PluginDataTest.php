@@ -9,6 +9,8 @@ use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\PluginManager\Api\PluginApi;
+use Chim\Managers\PluginManager\HostDatabase;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\HostContext;
 use Chim\Tests\Plugins\Support\FixtureLog;
@@ -55,7 +57,7 @@ final class PluginDataTest extends TestCase
         self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
 
         self::assertSame(['0001_create_entries'], PluginData::appliedMigrations('ledger'));
-        self::assertSame('opened', $this->schema?->connection->fetchOne('SELECT note FROM plugin_ledger_entries'));
+        self::assertSame('opened', $this->schema?->connection->fetchOne('SELECT note FROM plugin_ledger__entries'));
         self::assertSame('1.0.0', $this->context()->globalStore()->get('installed'));
         self::assertSame(['ledger:install'], FixtureLog::$events);
     }
@@ -71,8 +73,8 @@ final class PluginDataTest extends TestCase
         $this->manager->upgrade('ledger');
 
         self::assertSame(['0001_create_entries', '0002_add_seen'], PluginData::appliedMigrations('ledger'));
-        self::assertFalse((bool) $this->schema?->connection->fetchOne('SELECT seen FROM plugin_ledger_entries'));
-        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger_entries'));
+        self::assertFalse((bool) $this->schema?->connection->fetchOne('SELECT seen FROM plugin_ledger__entries'));
+        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger__entries'));
         self::assertContains('ledger:upgrade:1.0.0', FixtureLog::$events);
     }
 
@@ -197,7 +199,7 @@ final class PluginDataTest extends TestCase
         $this->manager->uninstall('ledger', true);
 
         $connection = $this->schema?->connection;
-        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger_entries')::text"));
+        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger__entries')::text"));
         self::assertNull(Plugin::find('ledger'));
         self::assertSame([], PluginData::appliedMigrations('ledger'));
         self::assertNull($this->context()->globalStore()->get('installed'));
@@ -239,7 +241,7 @@ final class PluginDataTest extends TestCase
         self::assertNull(Plugin::find('ledger'));
         self::assertSame(['0001_create_entries'], PluginData::appliedMigrations('ledger'));
         self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
-        self::assertSame(2, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger_entries'));
+        self::assertSame(2, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger__entries'));
     }
 
     public function testSettingsAreCheckedAgainstTheManifest(): void
@@ -268,21 +270,39 @@ final class PluginDataTest extends TestCase
     {
         file_put_contents(
             $this->workDirectory . '/plugins/ledger/migrations/0003_any.sql',
-            "CREATE FUNCTION plugin_ledger_double(n integer) RETURNS integer LANGUAGE sql AS $$ SELECT n * 2 $$;\n"
-            . "CREATE TABLE plugin_ledger_extra (id integer);\nCREATE VIEW plugin_ledger_recent AS SELECT * FROM plugin_ledger_extra;\n"
+            "CREATE FUNCTION plugin_ledger__double(n integer) RETURNS integer LANGUAGE sql AS $$ SELECT n * 2 $$;\n"
+            . "CREATE TABLE plugin_ledger__extra (id integer);\nCREATE VIEW plugin_ledger__recent AS SELECT * FROM plugin_ledger__extra;\n"
             . "CREATE TABLE ledger_unprefixed (id integer);\n"
+            // A table of another plugin, "ledger-book", whose id starts with this one's.
+            . "CREATE TABLE plugin_ledger_book__entries (id integer);\n"
         );
 
         self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
         $connection = $this->schema?->connection;
-        self::assertSame(4, (int) $connection?->fetchOne('SELECT plugin_ledger_double(2)'));
-        self::assertSame(['plugin_ledger_entries', 'plugin_ledger_extra'], $this->manager->describe('ledger')['tables']);
+        self::assertSame(4, (int) $connection?->fetchOne('SELECT plugin_ledger__double(2)'));
+        self::assertSame(['plugin_ledger__entries', 'plugin_ledger__extra'], $this->manager->describe('ledger')['tables']);
 
         $this->manager->uninstall('ledger', true);
 
-        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger_extra')::text"));
-        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger_recent')::text"), 'A view on its tables goes with them.');
+        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger__extra')::text"));
+        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger__recent')::text"), 'A view on its tables goes with them.');
         self::assertSame('ledger_unprefixed', $connection?->fetchOne("SELECT to_regclass('ledger_unprefixed')::text"));
+        self::assertSame('plugin_ledger_book__entries', $connection?->fetchOne("SELECT to_regclass('plugin_ledger_book__entries')::text"));
+        $this->expectException(InvalidArgumentException::class);
+        // PostgreSQL would cut a name over 63 bytes, so two names could meet; table() refuses it instead.
+        (new HostDatabase(str_repeat('a', PluginApi::MAX_ID_LENGTH)))->table(str_repeat('b', 20));
+    }
+
+    /** withSyncLock() takes the sync lock once, nested calls run inside it, and it is free again afterwards. */
+    public function testTheSyncLockIsTakenOnceAndFreedAfterNestedCalls(): void
+    {
+        $held = static fn (): int => (int) PluginData::fetchAll(
+            "SELECT count(*) AS held FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted",
+            []
+        )[0]['held'];
+
+        self::assertSame([1, 1], PluginManager::withSyncLock(static fn (): array => [$held(), PluginManager::withSyncLock($held)]));
+        self::assertSame(0, $held());
     }
 
     /** The save-aware store follows saves and loads of the active playthrough; another playthrough has its own values. */

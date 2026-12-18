@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
@@ -82,6 +83,18 @@ final class PayloadTest extends TestCase
             self::fail('The change should have been refused.');
         } catch (InvalidArgumentException) {
             self::assertTrue(true);
+        }
+    }
+
+    /**
+     * Every deferred payload survives the queue: a row an older chim stored without newer fields still loads, with
+     * defaults, and storing what it loaded gives the same row back.
+     */
+    public function testDeferredPayloadsRoundTripAndReadMissingFieldsAsDefaults(): void
+    {
+        foreach (array_unique(Hooks::DEFERRED_PAYLOADS) as $class) {
+            $stored = $class::fromArray([])->toArray();
+            self::assertSame($stored, $class::fromArray($stored)->toArray(), $class);
         }
     }
 }

@@ -25,15 +25,19 @@ final class HostDatabase implements PluginDatabase
     /**
      * Returns the full table name for a short name.
      *
-     * @throws InvalidArgumentException When the name is not lowercase snake_case.
+     * @throws InvalidArgumentException When the name is not lowercase snake_case, or the full name is over 63 bytes.
      */
     public function table(string $name): string
     {
-        if (preg_match('/^[a-z][a-z0-9_]{0,40}$/', $name) !== 1) {
+        if (preg_match('/\A[a-z][a-z0-9_]{0,40}\z/', $name) !== 1) {
             throw new InvalidArgumentException("'{$name}' is not a table name; use lowercase snake_case.");
         }
+        $table = PluginApi::tablePrefix($this->pluginId) . $name;
+        if (strlen($table) > PluginApi::MAX_TABLE_NAME_BYTES) {
+            throw new InvalidArgumentException("Table '{$table}' is longer than " . PluginApi::MAX_TABLE_NAME_BYTES . ' bytes; use a shorter name.');
+        }
 
-        return PluginApi::tablePrefix($this->pluginId) . $name;
+        return $table;
     }
 
     /**

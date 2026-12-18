@@ -3,7 +3,7 @@
 NPCs notice when the player prays at a shrine, remember recent blessings and may grant one
 themselves.
 
-- Records `plugin.shrine-blessings.prayed` events in `plugin_shrine_blessings_log`.
+- Records `plugin.shrine-blessings.prayed` events in `plugin_shrine_blessings__log`.
 - Adds a `recent_blessings` prompt section with `promptSection()`.
 - Answers the turn the game asks for after a prayer (`plugin.turn.requested`) with one short line.
 - Offers NPCs the `GrantBlessing` action. The player confirms it, the game casts the blessing, and

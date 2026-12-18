@@ -7,6 +7,8 @@
  * already be streaming to the game. A filter may change only the extra fields plugins asked for in
  * dialogue.response.schema ($fieldNames), for example to clamp a mood score. What it sets reaches the rest of the
  * turn and dialogue.reply.completed.
+ *
+ * @api
  */
 declare(strict_types=1);
 

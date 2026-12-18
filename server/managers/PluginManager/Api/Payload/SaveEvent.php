@@ -5,6 +5,8 @@
  *
  * Handlers run while the game waits for the answer, after the database
  * work is committed, so they only do quick work such as clearing a cache.
+ *
+ * @api
  */
 declare(strict_types=1);
 

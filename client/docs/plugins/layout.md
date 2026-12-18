@@ -6,6 +6,8 @@ judge: `pack` runs it.
 
 ## The mod
 
+A Skyrim mod looks like this ([skyrim.md](skyrim.md)). The `CHIM/Plugins/` folder is the same in every game.
+
 ```text
 Data/
   MyMod.esp                       game half (optional)
@@ -117,7 +119,8 @@ General rules:
 | Field | Required | Rule |
 |---|---|---|
 | `$schema` | no | Ignored by chim. Lets editors find the schema ([author-kit.md](author-kit.md#schema-in-your-editor)). |
-| `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 64 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog`, `releases` and `drafts` are reserved. |
+| `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 40 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog`, `releases` and `drafts` are reserved. |
+| `games` | no | [Below](#games). Default `["skyrim"]`. |
 | `name` | yes | 1 to 100 characters. Shown on Server Plugins and in HUD lines. |
 | `version` | yes | SemVer, such as `1.2.0`. |
 | `description` | no | At most 500 characters. |
@@ -148,12 +151,26 @@ with `||`.
 | Name | Rule | `shrine-blessings` gives |
 |---|---|---|
 | Snake form | Hyphens become underscores | `shrine_blessings` |
-| Own tables | `plugin_<snake>_<name>` | `plugin_shrine_blessings_log` |
+| Own tables | `plugin_<snake>__<name>` | `plugin_shrine_blessings__log` |
 | Event type | `plugin.<id>.<name>` | `plugin.shrine-blessings.prayed` |
 | Route | `/api/v1/plugin/<id>/<path>` | `/api/v1/plugin/shrine-blessings/blessings` |
 | Page | `/ui/plugin/<id>/web/<path>` | `/ui/plugin/shrine-blessings/web/index.php` |
 | Mod event | `CHIM_Plugin_<snake>_<name>` | `CHIM_Plugin_shrine_blessings_blessed` |
 | Log channel | `Plugin:<id>` | `Plugin:shrine-blessings` |
+
+### games
+
+The games the plugin is made for, by key:
+
+```json
+"games": ["skyrim"]
+```
+
+- Known keys: `skyrim`, `fallout4`. At least one, each once. Default `["skyrim"]`, so a plugin without
+  the field is a Skyrim plugin.
+- chim serves one game. A plugin whose `games` lacks it is not installed or enabled: state
+  `incompatible`, reason `wrong_game` ([sync.md](sync.md#states-and-reasons)).
+- What other games would need: [other-games.md](other-games.md).
 
 ### hooks
 
@@ -169,12 +186,13 @@ List every hook the entry class registers, and only those:
 |---|---|
 | `requires.<id>` | Another plugin that must be enabled at a version in the range. It loads first. Needed to use its services. |
 | `requires.game_files` | Game files that must be loaded, such as `"SomeMod.esp"`. Each ends in `.esp`, `.esm` or `.esl`; matched without case. At most 32. |
-| `requires.skse` | SKSE plugin names as SKSE reports them, not DLL file names. At most 16. |
+| `requires.script_extender` | Script extender plugins that must be loaded, by the names the script extender reports, not DLL file names. In Skyrim these are SKSE plugins. At most 16. |
+| `requires.skse` | The Skyrim name of `requires.script_extender`; it means the same. Both keys may be used, with at most 16 names together. |
 | `requires.game_api_level` | The lowest `CHIM_API.GetApiLevel()` the game must have, 0 to 1000. Level 1 has everything documented now, so set it only for a function a later level adds. |
 | `suggests.<id>` | An optional plugin. Missing, off or out of range never blocks this one. When present, it loads first. An id may not be in both `requires` and `suggests`. |
 | `conflicts.<id>` | While that plugin is enabled at a version in the range, this one cannot be enabled. |
 
-The game checks `game_files`, `skse` and `game_api_level` when it scans. A miss is state
+The game checks `game_files`, `script_extender`, `skse` and `game_api_level` when it scans. A miss is state
 `missing_game_file` or reason `needs_newer_game_api`, and the folder is not uploaded.
 
 ### settings
@@ -248,7 +266,7 @@ every default. At most 64.
     "cooldown_seconds": 1800,
     "cooldown_scope": "actor",
     "available_to": ["npc", "follower"],
-    "confirmation": "prisma_action",
+    "confirmation": "player_confirm",
     "game": {"script": "ShrineBlessingsChim"}
   }
 }
@@ -259,7 +277,7 @@ every default. At most 64.
 | `cooldown_seconds` | 0 | 0 to 86,400 real seconds. The action is not offered during it. |
 | `cooldown_scope` | `actor` | `actor`: per acting NPC. `all`: one use hides it from everyone. |
 | `available_to` | `["npc", "follower"]` | Who may be offered it: `npc`, `follower`, `narrator`. |
-| `confirmation` | `none` | `prisma_action`: the player sees Allow and Cancel in game first. Content actions use `ask` for the same thing ([actions.md](actions.md)); the values differ on purpose. |
+| `confirmation` | `none` | `player_confirm`: the player sees Allow and Cancel in game first. `prisma_action` is its older name and is read as `player_confirm`. Content actions use `ask` for the same thing ([actions.md](actions.md), [skyrim.md](skyrim.md#player-confirmation)). |
 | `game.script` | none | A Papyrus script with a global `OnChimAction` ([game-api.md](game-api.md#actions-run-in-game)). The action then runs in game after its server handler. |
 
 ### workers

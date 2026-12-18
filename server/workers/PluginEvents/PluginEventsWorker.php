@@ -1,14 +1,16 @@
 <?php
 
 /**
- * Hands deferred plugin events (dialogue.reply.completed, npc.registered...) to the plugins that wait for them.
+ * Hands deferred plugin events (dialogue.reply.completed, memory.recorded...) to the plugins that wait for them.
  *
  * Each row of core_plugin_events is one event for one plugin, and one
  * unit of work. A delivered row is deleted. A failed delivery is retried
  * later, waiting longer each time, and given up after MAX_ATTEMPTS failures
  * ("php bin/plugins.php retry-events" makes those deliverable again).
  * Rows of a plugin that is no longer enabled, or no longer declares the
- * hook, are dropped. Delivery is at least once: a handler may see the same
+ * hook, are dropped. That includes a plugin switched off automatically
+ * (auto_disabled): enabling it again starts with an empty queue, so it never
+ * gets a burst of old events, and the queue never holds rows nobody reads. Delivery is at least once: a handler may see the same
  * event again after a failure, so it must tolerate repeats.
  *
  * It also sends the delayed game pushes of plugins (notify and

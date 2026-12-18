@@ -6,6 +6,8 @@
  * Each message is ['role' => 'system'|'user'|'assistant', 'content' => string].
  * Prefer dialogue.context.sections for adding data: it keeps the prompt layout.
  * The hook fires on every AI turn; turnKind() says which (TurnKind).
+ *
+ * @api
  */
 declare(strict_types=1);
 

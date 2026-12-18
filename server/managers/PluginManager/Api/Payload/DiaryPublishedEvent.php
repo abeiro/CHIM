@@ -6,6 +6,8 @@
  * source tells which diary: "requested" (an NPC entry the player asked for), "wait" (an NPC entry written while
  * the player waited or slept) or "player" (the player's own diary; characterId is null). Entry ids are unique
  * within the NPC diaries ("requested" and "wait") and within the player diary, not across both.
+ *
+ * @api
  */
 declare(strict_types=1);
 

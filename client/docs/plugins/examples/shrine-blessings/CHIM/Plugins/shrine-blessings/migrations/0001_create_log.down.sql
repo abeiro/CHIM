@@ -1,1 +1,1 @@
-DROP TABLE IF EXISTS plugin_shrine_blessings_log;
+DROP TABLE IF EXISTS plugin_shrine_blessings__log;

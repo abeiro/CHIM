@@ -2,6 +2,12 @@
 
 /**
  * Reads typed fields from the stored array of a deferred payload; used by the fromArray() methods.
+ *
+ * A queued row can outlive the chim that stored it, so payloads only grow: a field added later is missing from
+ * an older row and reads as its default ("", 0, false, [] or null), and fields a newer chim added are ignored.
+ * A field that is present with the wrong type is still refused.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -12,14 +18,18 @@ use InvalidArgumentException;
 final class DeferredData
 {
     /**
-     * Returns a text field.
+     * Returns a text field, or $default when the row has no such field.
      *
      * @param array<string, mixed> $data
      * @throws InvalidArgumentException When the field is not a text.
      */
-    public static function string(array $data, string $field): string
+    public static function string(array $data, string $field, string $default = ''): string
     {
-        return is_string($data[$field] ?? null) ? $data[$field] : throw self::invalid($field, 'a text');
+        if (!array_key_exists($field, $data)) {
+            return $default;
+        }
+
+        return is_string($data[$field]) ? $data[$field] : throw self::invalid($field, 'a text');
     }
 
     /**
@@ -34,14 +44,18 @@ final class DeferredData
     }
 
     /**
-     * Returns a whole number field.
+     * Returns a whole number field, or $default when the row has no such field.
      *
      * @param array<string, mixed> $data
      * @throws InvalidArgumentException When the field is not a whole number.
      */
-    public static function int(array $data, string $field): int
+    public static function int(array $data, string $field, int $default = 0): int
     {
-        return is_int($data[$field] ?? null) ? $data[$field] : throw self::invalid($field, 'a whole number');
+        if (!array_key_exists($field, $data)) {
+            return $default;
+        }
+
+        return is_int($data[$field]) ? $data[$field] : throw self::invalid($field, 'a whole number');
     }
 
     /**
@@ -56,18 +70,22 @@ final class DeferredData
     }
 
     /**
-     * Returns a true/false field.
+     * Returns a true/false field, or $default when the row has no such field.
      *
      * @param array<string, mixed> $data
      * @throws InvalidArgumentException When the field is not a boolean.
      */
-    public static function bool(array $data, string $field): bool
+    public static function bool(array $data, string $field, bool $default = false): bool
     {
-        return is_bool($data[$field] ?? null) ? $data[$field] : throw self::invalid($field, 'true or false');
+        if (!array_key_exists($field, $data)) {
+            return $default;
+        }
+
+        return is_bool($data[$field]) ? $data[$field] : throw self::invalid($field, 'true or false');
     }
 
     /**
-     * Returns a list or object field.
+     * Returns a list or object field, or [] when the row has no such field.
      *
      * @param array<string, mixed> $data
      * @return array<mixed>
@@ -75,7 +93,11 @@ final class DeferredData
      */
     public static function array(array $data, string $field): array
     {
-        return is_array($data[$field] ?? null) ? $data[$field] : throw self::invalid($field, 'a list or an object');
+        if (!array_key_exists($field, $data)) {
+            return [];
+        }
+
+        return is_array($data[$field]) ? $data[$field] : throw self::invalid($field, 'a list or an object');
     }
 
     /**

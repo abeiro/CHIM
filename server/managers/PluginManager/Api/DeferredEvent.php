@@ -7,6 +7,8 @@
  * turns itself into an array and back. A handler receives a rebuilt copy,
  * possibly seconds or minutes after the event happened, and possibly more
  * than once when an earlier attempt failed.
+ *
+ * @api
  */
 declare(strict_types=1);
 

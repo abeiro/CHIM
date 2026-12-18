@@ -2,6 +2,8 @@
 
 /**
  * Sent with playthrough.started (deferred): chim saw a playthrough for the first time and made it the active one.
+ *
+ * @api
  */
 declare(strict_types=1);
 

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Access to a plugin's own tables, all named plugin_<id in snake_case>_<name>.
+ * Access to a plugin's own tables, all named plugin_<id in snake_case>__<name>.
  *
  * The tables are created by the SQL files in the plugin's migrations/
  * folder, run on install and upgrade. They are not part of the save
@@ -9,6 +9,8 @@
  * and gamets, and the plugin removes what a loaded save made untrue
  * (save.loaded). Queries go to chim's PostgreSQL database; use parameters,
  * never values pasted into SQL.
+ *
+ * @api
  */
 declare(strict_types=1);
 

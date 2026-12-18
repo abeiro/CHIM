@@ -13,6 +13,9 @@ Int Function GetApiVersion() Global Native
 ; release that adds functions adds 1.
 Int Function GetApiLevel() Global Native
 
+; Mod event CHIM_Ready comes once per load or new game, when these natives accept calls: strArg = the game client
+; id, "chim4" for CHIM 4; numArg = 1, the interface number.
+
 ; ----- Events and turns -----
 
 ; Records one context event "plugin.<id>.<name>" declared by an enabled plugin. actors and roles have

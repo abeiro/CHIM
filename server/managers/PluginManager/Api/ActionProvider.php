@@ -7,6 +7,8 @@
  * the wire name an entry in the manifest "actions" object ({} keeps the defaults). The host checks the named
  * arguments of declaration() against the model's reply, then calls execute() on the server. declaration() may opt
  * into metadata; without that opt-in the action keeps its own description and has nothing to edit.
+ *
+ * @api
  */
 declare(strict_types=1);
 
