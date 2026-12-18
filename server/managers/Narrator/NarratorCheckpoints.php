@@ -1264,7 +1264,8 @@ final class NarratorCheckpoints
 
         return self::askNarrator($connector, 'narrator.next_speaker',
             $name . ' just spoke the last line of a private exchange with the player. Choose the one other narrator who would naturally add a brief '
-                . 'reaction now. Choose none when the exchange is complete, the line simply answered the player, or nobody has a reason to speak.',
+                . 'reaction now: the player spoke to several of them, the line invites a reply, or that narrator has a clear reason to chime in. '
+                . 'Choose none when the exchange feels complete or nobody has a reason to speak.',
             'Nobody adds a line: the exchange is complete or nothing invites a reaction.',
             ['last_lines' => array_map(static fn (string $one): string => mb_substr($one, 0, 300), array_slice($lines, -6))],
             $members, 2500, ['request_id' => $operation],
