@@ -65,6 +65,9 @@ The game does not hash or upload:
 
 - The folder name must equal `id` in `plugin.json`. A folder that does not match is ignored and
   logged `plugin_ignored reason=name_mismatch`.
+- A folder name that is no valid id is ignored and logged `plugin_ignored reason=bad_id`. Keep it
+  to the `id` rules (at most 56 characters): the game lets names up to 64 through, and the server
+  then refuses them as `bad_manifest`.
 - The id never changes. A new id is a new plugin, with new data.
 
 ### File list and folder hash
@@ -121,11 +124,11 @@ General rules:
 | `$schema` | no | Ignored by chim. Lets editors find the schema ([author-kit.md](author-kit.md#schema-in-your-editor)). |
 | `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 56 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog`, `releases` and `drafts` are reserved. |
 | `games` | no | [Below](#games). Default `["skyrim"]`. |
-| `name` | yes | 1 to 100 characters. Shown on Server Plugins and in HUD lines. |
+| `name` | yes | 1 to 100 bytes of UTF-8 (a letter outside English takes 2 to 4). Shown on Server Plugins and in HUD lines. |
 | `version` | yes | SemVer, such as `1.2.0`. |
-| `description` | no | At most 500 characters. |
+| `description` | no | At most 500 bytes of UTF-8. |
 | `authors` | no | A list, by convention of `{"name", "email", "url"}`. |
-| `license` | no | At most 100 characters. |
+| `license` | no | At most 100 bytes of UTF-8. |
 | `homepage` | no | Your GitHub repository, exactly `https://github.com/<owner>/<repo>` ([publishing](author-kit.md#publish)). |
 | `image` | no | A `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` under `assets/`, at most 1 MiB, shown on Server Plugins. |
 | `api` | yes | A version range of plugin API versions, such as `^1.0`. Keep the range the scaffold wrote. |
@@ -235,7 +238,7 @@ Context event types the game may send as `plugin.<id>.<name>`.
 | Rule | Value |
 |---|---|
 | Name | Lowercase snake_case, at most 32 characters. At most 16 types. |
-| `description` | Required, at most 500 characters. |
+| `description` | Required, at most 500 bytes of UTF-8. |
 | `fields` | At most 16. Each `{type, required, description, options}`; types `string`, `integer`, `number`, `boolean`, `enum` (needs `options`, 1 to 32 values). `text` is always there and is not declared. |
 | `roles` | At most 8 lowercase words, such as `witness`. |
 | `visible_to_npcs` | Default `true`. |
@@ -365,7 +368,7 @@ Data files under `assets/` that chim uses while the plugin is enabled. No PHP ne
             "scripts": "assets/scripts.json", "triggers": "assets/triggers.json"}
 ```
 
-Each is a `.json` file under `assets/`, at most 2 MiB. They are listed below in that order.
+Each is a `.json` file under `assets/`, at most 2 MiB; an `asks` file at most 64 KiB and an `actions` file at most 256 KiB. They are listed below in that order.
 
 - **`lore`:** Oghma articles,
   `{"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}]}`, at most
@@ -373,14 +376,14 @@ Each is a `.json` file under `assets/`, at most 2 MiB. They are listed below in 
   another plugin already added to is skipped. Disabling the plugin removes them.
 - **`bios`:** NPC biographies,
   `{"npcs": [{"plugin": "Skyrim.esm", "formid": "0001A694", "core": "…", "occupation": "…"}]}`, at most
-  2,000. `plugin` is the game file and `formid` the local FormID of the base NPC record. Text fields
+  2,000. `plugin` is the game file and `formid` the [local form id](#form-ids) of the base NPC record. Text fields
   (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
   `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
   Nothing is written into the profile.
 - **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
   `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
   of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`
-  names your mod's records by game file and the six low hex digits of the FormID; the `appends` add a
+  names your mod's records by game file and a [local form id](#form-ids) of exactly six hex digits; the `appends` add a
   line to existing Oghma articles, so ship those articles in `lore`.
   - Every `id` starts with your plugin id and a dot, such as `my-mod.quest-done`.
   - `label` (optional, at most 80 characters) names the event on the World State panel. Without one,
@@ -456,7 +459,7 @@ Answer yes only if the player has done the shrine a service.
 ```
 
 - **`scripts`:** saved NPC scripts, `{"scripts": [{"name", "description", "params",
-  "program"}]}`, at most 50. Each has the format the CHIM 4 assistant's `npc_script save` takes: the
+  "program"}]}`, as many as you need. Each has the format the CHIM 4 assistant's `npc_script save` takes: the
   program is a list of script nodes and `{"param": "name"}` stands for an argument. Shapes, values
   (including role actors such as `{"role": "innkeeper"}`), nodes, triggers and limits are in
   [automations.md](automations.md).
@@ -476,7 +479,7 @@ Answer yes only if the player has done the shrine a service.
 ```
 
 - **`triggers`:** what starts your scripts, `{"triggers": [{"script", "event",
-  "filter", "args", "cooldown_minutes", "once"}]}`, at most 20, in the format of `npc_trigger add`.
+  "filter", "args", "cooldown_minutes", "once"}]}`, as many as you need, in the format of `npc_trigger add`.
   - `script` names a script of your own `scripts` file by its name, without the plugin id.
   - `event` is `enter` (`{"place"}` or `{"place_type"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
     `combat_start`, `combat_end` or `sees` (`{"npc"}`). `args`, `cooldown_minutes` (game minutes, 0 to
@@ -526,7 +529,7 @@ Automations** (filter **From plugins**), where they can switch a trigger on or o
 
 | Key | Rule |
 |---|---|
-| `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. |
+| `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. With your plugin id it makes `plugin_<snake id>__<id>`, which must stay within 80 characters, so a long plugin id needs a short fragment id. |
 | `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
 | `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
 | `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. |
@@ -544,4 +547,20 @@ Automations** (filter **From plugins**), where they can switch a trigger on or o
 - Each fragment is listed under **Plugins** in the Prompts Manager, so the user can change its wording
   or reset it to yours. Disabling the plugin removes the fragments and their entries.
 - A broken fragment refuses the whole manifest, with the reason listed.
+
+#### Form ids
+
+A record of a game file is named by the file and its local form id: the record's hex form id without
+the load order digits, written as 8 digits, such as `Skyrim.esm:0001A66E`.
+
+- A normal plugin (`.esm`, `.esp`) keeps the low 6 digits: `0A01A66E` in load order slot `0A` is
+  `0001A66E`.
+- A light plugin (`.esl`, or an ESL-flagged `.esp`) keeps the low 3 digits: `FE012801` is `00000801`.
+- Leading zeros may be left out. Script values (`{"form": ...}`) and `bios` also take a `0x` prefix;
+  faction rules do not.
+- `world_rules` triggers are the exception: exactly 6 digits (`01A66E`, or `000801` for a light plugin),
+  as the stock rules write them.
+- A form made while the game runs has no file. A script writes it as its whole id, `"0xFF000ABC"`.
+- Events and Papyrus `GetFormID()` give the whole runtime form id as a number, load order digits
+  included. Script values take that number as it is, with no file; nothing else does.
 

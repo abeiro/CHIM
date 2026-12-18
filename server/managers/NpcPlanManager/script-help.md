@@ -74,8 +74,11 @@ ignoring case; forms compare by plugin and id.
 
 ## Failures
 
-Every node takes `on_fail`: `abort` (default; the script ends failed and names the node, as in
-`program[2].then[0]: bad_args: ...`) or `skip` (go on). `npc_script status` shows each thread, where it is, what it
+Every node takes `on_fail`: `abort` (the script ends failed and names the node, as in
+`program[2].then[0]: bad_args: ...`), `skip` (go on) or `retry`. NPC steps (`travel`, `stay`, `wait`, `say`,
+`approach`, `give`, `follow_player`, `sit`) also take `retries` (0-3) and `timeout_minutes`; on any other node `retry`
+acts as `abort`. Defaults: `travel`, `stay`, `approach`, `give`, `follow_player` and `sit` retry twice; `wait`, `say`
+and `wait_until` skip; every other node aborts. The per-script limits are under [Limits](#limits). `npc_script status` shows each thread, where it is, what it
 waits on, the variables and the log.
 
 An `approach` or `give` fails at once with `target_other_cell` when the NPC and the target are on two sides of a

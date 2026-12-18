@@ -28,7 +28,8 @@ Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles,
 ; server in plugin.turn.requested: a short line, a full turn, or a skip. detailsJson is a JSON object of at
 ; most 2 KiB, or "". inCombat lets the turn be asked for and played while the player or the speaker fights.
 ; Returns True when queued. Every True return ends with mod event CHIM_PluginTurnResult (sender = speaker,
-; strArg = JSON with plugin_id, event, turn_id, status, reason; numArg 1 spoken, 0 skipped, -1 failed).
+; strArg = JSON with plugin_id, event, turn_id, speaker_character_id, status, reason, in_combat; numArg 1 spoken,
+; 0 skipped, -1 failed).
 Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, Bool inCombat) Global Native
 
 ; ----- Busy mouth and overrides -----
@@ -40,7 +41,8 @@ Function SetMouthBusy(Actor npc, Bool busy) Global Native
 Bool Function IsMouthBusy(Actor npc) Global Native
 
 ; Starts a scoped override: key "mute", "busy", "listen_distance" or "comment_cooldown". Ends on
-; EndOverride, a game load or a cell change. Returns True when applied.
+; EndOverride, a game load, or when the player enters another interior cell or worldspace. Refuses the
+; player. Returns True when applied.
 Bool Function BeginOverride(Actor npc, String key, String value, String scopeId) Global Native
 
 ; Ends every override started with scopeId. Returns True when one was active.
@@ -63,8 +65,8 @@ Bool Function Confirm(Actor npc, String text, String token) Global Native
 
 ; ----- Plugin status and settings -----
 
-; Returns 0 absent, 1 pending, 2 enabled, 3 disabled by the player, 4 incompatible, 5 failed,
-; 6 missing a required game file.
+; Returns 0 disabled (not by the player: new, absent, unlinked or folder missing) or unknown, 1 pending,
+; 2 enabled, 3 disabled by the player, 4 incompatible, 5 failed, 6 missing a required game file.
 Int Function GetPluginStatus(String id) Global Native
 
 ; Returns the version the game knows for id, or "".

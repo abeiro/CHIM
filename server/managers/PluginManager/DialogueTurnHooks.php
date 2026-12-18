@@ -4,8 +4,8 @@
  * Fires the every-turn dialogue hooks for an AI turn whose prompt core writes by hand, not from the context sections.
  *
  * Companion, bored, event and quest comments, narrator lines and Director turns build a short
- * prompt of their own, and so do the background prompts (Background Life talk, diaries, memory
- * summaries, profile updates). dialogue.context.sections runs with empty core sections, and the
+ * prompt of their own, and so do the background prompts (Background Life talk, memory summaries,
+ * profile updates). dialogue.context.sections runs with empty core sections, and the
  * plugin sections it adds, with the prompt fragments that name this kind, are written into that
  * prompt as one system message before the last message. dialogue.prompt.messages then sees the
  * finished messages, replyText() runs dialogue.reply.text on each line, and dialogue.reply.completed
