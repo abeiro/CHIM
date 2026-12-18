@@ -558,8 +558,8 @@
             const reasoningBox = () => {
                 const choice = (key,label,options) => `<div><label for="reasoning-${key}"><span class="tip-label" data-tip="${escape(reasoningTips[key])}">${label}</span></label></div>
                     <div><select id="reasoning-${key}" data-reasoning="${key}"><option value="">Default</option>${options.map(([optionValue,optionLabel]) => `<option value="${optionValue}">${optionLabel}</option>`).join('')}</select></div>`;
-                return `<div class="advanced-box" id="reasoning_box" role="group" aria-labelledby="reasoning-title"><div class="advanced-box-title" id="reasoning-title">Reasoning (OpenRouter)</div>
-                    <small class="hint">Saved in metadata.reasoning. Default leaves the setting out, so the model uses its own. Reasoning tokens count toward Max Tokens on most models.</small>
+                return `<details class="collapsible" id="reasoning_box"><summary class="collapsible-header">Reasoning (OpenRouter)</summary><div class="collapsible-content">
+                    <small class="hint" style="display:block;margin-bottom:8px;color:#9fb1c9;">Saved in metadata.reasoning. Default leaves the setting out, so the model uses its own. Reasoning tokens count toward Max Tokens on most models.</small>
                     <div class="kv-grid">
                         ${choice('enabled','Reasoning',[['true','On'],['false','Off']])}
                         ${choice('effort','Effort',reasoningEfforts.map((effort) => [effort,effort]))}
@@ -567,7 +567,7 @@
                         <div><input type="number" class="inline-num" id="reasoning-max_tokens" data-reasoning="max_tokens" min="1" step="1" placeholder="Default"></div>
                         ${choice('exclude','Reasoning text',[['true','Hide from the reply'],['false','Keep in the reply']])}
                         ${choice('mode','Mode',[['standard','standard'],['pro','pro']])}
-                    </div></div>`;
+                    </div></div></details>`;
             };
             const tiles = llmServices.filter((service) => service.id === 'custom' || setup.drivers.includes(service.driver));
             placed.add('service');
@@ -758,9 +758,8 @@
                 // Turbo needs a service that can pin providers; a stored On stays visible so it can be turned off.
                 show('#turbo_row',(['openrouter','nanogpt'].includes(current) && !decisionOnly(form.elements.namedItem('model')?.value,urlInput?.value))
                     || form.elements.namedItem('turbo')?.value === '1');
-                // Reasoning settings are OpenRouter's; stored settings stay visible so they can be cleared.
-                show('#reasoning_box',current === 'openrouter' || driver?.value === 'openrouterjson'
-                    || /"reasoning"\s*:/.test(form.elements.namedItem('metadata')?.value || ''));
+                // Reasoning settings are OpenRouter's: shown only for that service (collapsed until opened).
+                show('#reasoning_box',current === 'openrouter');
                 // Donor hides JSON Schema for Groq; a stored On stays visible so it can be turned off.
                 show('[data-flag-row="json_schema"]',current !== 'groq' || form.elements.namedItem('json_schema')?.value === '1');
             };
