@@ -85,6 +85,26 @@ final class PluginHostTest extends TestCase
         self::assertStringContainsString('returned string', $this->failures[0][1]);
     }
 
+    /** A filter over the time budget keeps its result but counts as a failure; inside it the host reports a sync hook. */
+    public function testAFilterOverTheTimeBudgetCountsAsAFailure(): void
+    {
+        $this->host(['alpha']);
+        $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter(), syncBudgetMs: 1);
+        $insideHook = null;
+        $host->addHandler('alpha', Hooks::TTS_TEXT, static function (TextPayload $payload) use (&$insideHook): TextPayload {
+            $insideHook = PluginHost::inSynchronousHook();
+            usleep(5000);
+
+            return new TextPayload($payload->text . ' slow');
+        }, 1);
+
+        self::assertSame('Hi slow alpha', $host->filter(Hooks::TTS_TEXT, new TextPayload('Hi'))->text);
+        self::assertTrue($insideHook);
+        self::assertFalse(PluginHost::inSynchronousHook());
+        self::assertSame('alpha', $this->failures[0][0] ?? null);
+        self::assertStringContainsString('must finish within 1 ms', $this->failures[0][1]);
+    }
+
     public function testAnPluginUsingAnUndeclaredHookDoesNotLoad(): void
     {
         $host = $this->host(['alpha', 'liar']);
