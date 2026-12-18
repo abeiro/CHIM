@@ -675,6 +675,14 @@ unsaved changes. An optional setting the narrator does not store yet is sent
 only once it differs from its default. A save keeps the revision check, and a
 create sends a `request_id` that an exact retry repeats.
 
+The Behaviour tab's "Narrator actions" card holds one switch,
+`narrator_actions_enabled` (on by default). Off keeps every narrator action from
+this narrator even when the Actions page has them on; on leaves the Actions page
+to decide. The card links to Configuration → Actions, which owns which actions
+exist, their caps and the global switch. It reads `GET /edit/action-metadata`
+once per page and says "Narrator actions are off globally on the Actions page"
+when every narrator-scoped action is off there; the switch stays editable.
+
 Delivery: when Skyrim has reported a checkpoint for the playthrough, the
 "Send to the last checkpoint Skyrim reported" checkbox is ticked when the
 editor opens, so Save targets it; unticking keeps a chim draft, which
@@ -896,6 +904,8 @@ shown in one list. The page edits the metadata and offer rules of every built-in
 and plugin content action (a plugin's `content.actions`); the donor editor's
 other write operations remain out of scope (see
 [the authoring boundary](evidence/action-editor-contract.md)).
+The Narrator group's switches and caps are global; one narrator can still have
+narrator actions off on its Narrators page (Behaviour tab).
 
 Each row has an on/off switch that saves at once
 (`PUT /edit/action-metadata/{owner}/{id}` with `expected_revision`), and each

@@ -180,6 +180,7 @@ final class NarratorCheckpoints
     private const BORED_SETTINGS = ['bored_enabled', 'bored_chance'];
     private const QUEST_SETTINGS = ['quest_comment_enabled', 'quest_comment_chance', 'quest_comment_cooldown'];
     private const BOOK_SUMMARY_SETTINGS = ['books_only_narrator'];
+    private const NARRATOR_ACTION_SETTINGS = ['narrator_actions_enabled'];
     // Optional authored prompt texts of an ordinary narrator, with their byte limits. Each is kept only when given,
     // an empty one included, and an edit that omits one keeps it; answers show them only in narrator_context.
     public const CONTEXT_SETTINGS = [
@@ -1720,6 +1721,8 @@ final class NarratorCheckpoints
      * reads: quest_comment_enabled (off when absent), quest_comment_chance (percent, 0 to 100, 10 when absent) and
      * quest_comment_cooldown (minutes, 1 to 60, 3 when absent), whose cooldown NPC and narrator comments share.
      * So does books_only_narrator (off when absent): the narrator, not an NPC, summarizes the open book on the chat key.
+     * So does narrator_actions_enabled (on when absent): false keeps every narrator action from this narrator, even one
+     * the Actions page turns on (NarratorActions::narratorAllows()).
      * So does read_all_history (off when absent): a boolean for an ordinary narrator only. It is checked here and
      * stored on the manifest sidecar by the edit, not in the definition this method returns; null or any other
      * type is refused, and an object entry that sends it is refused.
@@ -1767,7 +1770,7 @@ final class NarratorCheckpoints
             'quest_comment_chance' => [self::QUEST_CHANCE_MIN, self::QUEST_CHANCE_MAX],
             'quest_comment_cooldown' => [self::QUEST_COOLDOWN_MIN, self::QUEST_COOLDOWN_MAX],
         ];
-        foreach ([...self::RANDOM_SETTINGS, ...self::BORED_SETTINGS, ...self::QUEST_SETTINGS, ...self::BOOK_SUMMARY_SETTINGS] as $key) {
+        foreach ([...self::RANDOM_SETTINGS, ...self::BORED_SETTINGS, ...self::QUEST_SETTINGS, ...self::BOOK_SUMMARY_SETTINGS, ...self::NARRATOR_ACTION_SETTINGS] as $key) {
             if (!array_key_exists($key, $input)) {
                 continue;
             }

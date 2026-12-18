@@ -206,6 +206,16 @@ final class NarratorRosterContractTest extends TestCase
     }
 
     /**
+     * The per-narrator narrator actions switch is an optional boolean like the other switches.
+     */
+    public function testNarratorActionsSwitchIsABoolean(): void
+    {
+        self::assertSame(['narrator_actions_enabled' => false], NarratorAuthoring::extraSettings(['narrator_actions_enabled' => false]));
+        $this->expectException(InvalidArgumentException::class);
+        NarratorAuthoring::extraSettings(['narrator_actions_enabled' => 'off']);
+    }
+
+    /**
      * @return array{id: string, revision: int, origin: string, observed_revision: null, settings: array<string, mixed>}
      */
     private function item(string $id, string $name): array

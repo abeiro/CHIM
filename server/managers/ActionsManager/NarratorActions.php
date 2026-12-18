@@ -8,6 +8,10 @@
  * whose map marker the game confirms the player has discovered. They replace the main uses of Cheat Mode console
  * commands with checked, confirmed actions. All three ship disabled (catalog metadata enabled false).
  *
+ * The Actions page decides first: an action is offered only while its metadata enables it, within its cap. Then the
+ * speaking narrator's own settings may take them away: narrator_actions_enabled false (Narrators page, Behaviour)
+ * keeps every narrator-scoped action from that narrator; absent counts as on, so the Actions page alone decides.
+ *
  * The game offers them on the narrator checkpoint generate that answers the player's own line (no trigger, book,
  * book summary, Smart Wait, commentary or bound object) by sending the list narrator_actions, only while health
  * reports narrator_actions. After that reply is committed and announced, afterReply() builds the options of the
@@ -54,6 +58,9 @@ final class NarratorActions
 
     /** The only offer scope of these actions. */
     public const SCOPES = ['narrator'];
+
+    /** The narrator setting that turns every narrator-scoped action off for that one narrator. Absent counts as on. */
+    public const NARRATOR_SWITCH = 'narrator_actions_enabled';
 
     /** Metadata cap fields and their defaults and hard limits. */
     public const COUNT_FIELD = 'max_count';
@@ -338,10 +345,12 @@ final class NarratorActions
             if ($playerLine === null) {
                 return;
             }
+            // The Actions page decides first; the speaking narrator's own switch can then only take actions away, so an
+            // action that narrator has off never reaches the decision model.
             $policies = [];
             foreach ($offered as $action) {
                 $policy = self::policy($action);
-                if ($policy !== null) {
+                if ($policy !== null && self::narratorAllows($answer, $narrator, $action)) {
                     $policies[$action] = $policy;
                 }
             }
@@ -358,10 +367,33 @@ final class NarratorActions
             if ($chosen === null) {
                 return;
             }
+            if (!self::narratorAllows($answer, $narrator, $chosen['action'])) {
+                Logger::log(Logger::INFO, 'NarratorActions', "Operation {$input['operation_id']}: {$chosen['action']} not sent: off for this narrator");
+
+                return;
+            }
             self::publish($messages, $input, $narrator, $name, $chosen);
         } catch (Throwable $failure) {
             Logger::log(Logger::ERROR, 'NarratorActions', 'Narrator action not chosen: ' . $failure::class);
         }
+    }
+
+    /**
+     * False when the action is narrator-scoped and the narrator's own settings hold narrator_actions_enabled false.
+     *
+     * Any action registered with the narrator scope is covered, so a new narrator action needs no change here. The
+     * settings are those of the applied checkpoint (the answer's narrators), as the narrator's name is.
+     *
+     * @param array<string, mixed> $answer What NarratorCheckpoints::handle() returned.
+     */
+    public static function narratorAllows(array $answer, string $narrator, string $action): bool
+    {
+        $definition = ActionDefinitions::forAction($action);
+        if ($definition === null || array_intersect($definition->scopes, self::SCOPES) === []) {
+            return true;
+        }
+
+        return (self::narratorSettings($answer, $narrator)[self::NARRATOR_SWITCH] ?? true) !== false;
     }
 
     /**
@@ -516,14 +548,27 @@ final class NarratorActions
      */
     private static function narratorName(array $answer, string $narrator): string
     {
-        $narrators = $answer['narrators'] ?? null;
-        $entry = is_object($narrators) ? ($narrators->{$narrator} ?? null) : (is_array($narrators) ? ($narrators[$narrator] ?? null) : null);
-        $name = is_array($entry) ? ($entry['settings']['name'] ?? null) : null;
+        $name = self::narratorSettings($answer, $narrator)['name'] ?? null;
         if (!is_string($name) || trim($name) === '' || preg_match('/\p{C}/u', $name) === 1) {
             return 'narrator';
         }
 
         return mb_substr(trim($name), 0, 80, 'UTF-8');
+    }
+
+    /**
+     * The speaking narrator's settings in the checkpoint answer, or [] when it has none.
+     *
+     * @param array<string, mixed> $answer
+     * @return array<string, mixed>
+     */
+    private static function narratorSettings(array $answer, string $narrator): array
+    {
+        $narrators = $answer['narrators'] ?? null;
+        $entry = is_object($narrators) ? ($narrators->{$narrator} ?? null) : (is_array($narrators) ? ($narrators[$narrator] ?? null) : null);
+        $settings = is_array($entry) ? ($entry['settings'] ?? null) : null;
+
+        return is_array($settings) ? $settings : [];
     }
 
     /**

@@ -246,6 +246,8 @@ final class PostgresTestSchema
         'Version20270227090000' => [],
         // Marks the NPC scripts a plugin saved at run time.
         'Version20270227100000' => [],
+        // Lets a narrator's settings hold narrator_actions_enabled; a check only.
+        'Version20270301090000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

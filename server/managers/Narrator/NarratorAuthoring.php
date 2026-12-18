@@ -10,9 +10,9 @@
  * A create may also send a request id; the same id and settings return the
  * narrator that create already stored, and different settings are refused.
  * Settings are the six base fields and read_all_history, plus, optionally, any
- * of EXTRA_FIELDS (welcome, book, random, bored, quest and books-only settings
- * and the seven prompt texts) with the same types and limits as a checkpoint
- * edit. A setting left out stays as the branch has it. Bindings are never
+ * of EXTRA_FIELDS (welcome, book, random, bored, quest, books-only and narrator
+ * actions settings and the seven prompt texts) with the same types and limits
+ * as a checkpoint edit. A setting left out stays as the branch has it. Bindings are never
  * accepted here, and nothing in this table is a transcript.
  *
  * A POST {playthrough_id, narrator_id, expected_revision, action: "retire"}
