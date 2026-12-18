@@ -119,6 +119,12 @@ class ContextEvent extends AbstractContextEvent
         return $event === null ? null : self::copyOf($event);
     }
 
+    /** Keeps the genre read after a reply on that reply's event; returns whether the event was found. */
+    public static function noteSceneGenre(int $id, string $playthroughId, string $requestId, string $genre): bool
+    {
+        return ContextEventDAO::noteSceneGenre($id, $playthroughId, $requestId, $genre);
+    }
+
     /**
      * Moves a pending dialogue line to a final status and adds the metadata; returns whether it changed.
      *

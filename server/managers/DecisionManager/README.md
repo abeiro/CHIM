@@ -181,8 +181,20 @@ message before the answer format, after every plugin hook:
 Scene tone for this reply, a hint and not story data: The mood is urgent and physical: keep the reply brief, alert and decisive.
 ```
 
-**Freshness.** No lock is held across the call. The dialogue line must still
-be pending, the playthrough still the active one with the same load
+**When it runs.** An ordinary reply never waits for it. Once the NPC's lines and
+action are with the game, `SceneClassifier::genreAfterReply()` reads the
+player's line, the delivered lines and the reply just given. The genre, or
+`none` when no genre is sure, is kept as `scene_genre` in the
+`context_metadata` of the reply's first event. The next turn of the same
+conversation takes its cue from the newest spoken line that has one
+(`storedCue()`), without another query, so the first reply of a conversation
+has no cue. A failed or cancelled call stores nothing and the earlier genre
+stays in use. A Multichat follow-up is the exception: it still asks before the
+reply, because the same decision says whether the NPC cuts in or overlaps.
+
+**Freshness.** No lock is held across the call. After a reply, the playthrough
+and its load must still be active and no newer line may have superseded the
+turn. Before a Multichat follow-up, the dialogue line must still be pending, the playthrough still the active one with the same load
 (`session_id`), and a Rechat follow-up's exchange still open, both before the
 call and when the answer comes back; a newer line that supersedes this one
 abandons the call. A stale turn, a failure or a late answer only leaves the
@@ -191,8 +203,9 @@ cue out: the reply is never refused for it.
 **Logging.** Nothing of the classifier request or reply is written to
 `core_llm_request_log` or the driver's debug log (`omit_payload_logs`); the
 decision lane logs nothing of it either. Only the usual INFO line
-`decision.scene.classifier chose "<genre>" ...` is written. Nothing is stored:
-there is no schema, wire field or worker for it.
+`decision.scene.classifier chose "<genre>" ...` is written. Only the
+genre is stored, on the reply's event; there is no schema, wire field or
+worker for it.
 
 ## Push-to-talk listener selection
 

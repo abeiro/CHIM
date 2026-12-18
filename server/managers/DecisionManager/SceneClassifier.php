@@ -11,7 +11,9 @@
  * The model reads only the player's current line and a few delivered lines of the same conversation,
  * taken from the context the prompt already loaded (dialogueLines()), so no extra query is made. It
  * picks one of a fixed list of genres or none; a genre becomes a fixed, server-written cue, never
- * provider text. Nothing of the request or reply is written to the LLM request log or the driver's
+ * provider text. An ordinary reply never waits for it: genreAfterReply() asks once the reply is out, the genre is kept on
+ * that reply's event, and storedCue() gives the next turn of the conversation its cue. Only a Multichat follow-up asks
+ * before the reply (cue()), because the same decision picks its timing. Nothing of the request or reply is written to the LLM request log or the driver's
  * payload log; only TypedChoice's usual INFO line is logged.
  */
 declare(strict_types=1);
@@ -19,6 +21,7 @@ declare(strict_types=1);
 namespace Chim\Managers\DecisionManager;
 
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\ContextEventType;
@@ -30,6 +33,9 @@ use Closure;
 final class SceneClassifier
 {
     public const LANE_SCENE = 'scene';
+
+    /** The context_metadata key of a reply's event that holds the genre read after it, or "none". */
+    public const GENRE_METADATA = 'scene_genre';
 
     /** The most delivered lines the model reads, newest kept, and the longest each may be. */
     public const MAX_LINES = 8;
@@ -173,6 +179,48 @@ final class SceneClassifier
         $result = $service->choose($question);
 
         return $result->isFromModel() ? (self::GENRES[$result->chosen][1] ?? null) : null;
+    }
+
+    /**
+     * Asks for the genre once the reply is out and returns it, or "none" for an answer that names no sure genre.
+     *
+     * Null means there is nothing to store: no question, a cancelled call or a failed one.
+     *
+     * @param array{lane: string, connector_id: int} $lane What laneFor() returned.
+     * @param list<string> $lines What dialogueLines() returned; the reply just given is added as the newest.
+     * @param TypedChoice|null $service Replaces the lane's service; only tests pass one.
+     */
+    public static function genreAfterReply(
+        array $lane, ?string $playerLine, array $lines, string $reply, string $requestId,
+        ?Closure $cancelWhen = null, ?TypedChoice $service = null
+    ): ?string {
+        $reply = self::boundedLine($reply);
+        $question = self::question($playerLine, $reply === null ? $lines : [...$lines, $reply], $requestId, $cancelWhen);
+        $service ??= $question === null ? null : self::serviceFor($lane);
+        $result = $question === null ? null : $service?->choose($question);
+        if ($result === null || (!$result->isFromModel() && $result->reason !== ChoiceResult::REASON_LOW_CONFIDENCE)) {
+            return null;
+        }
+
+        return $result->isFromModel() && isset(self::GENRES[$result->chosen]) ? $result->chosen : ChoiceQuestion::NONE;
+    }
+
+    /**
+     * Returns the cue of the genre kept on the newest delivered line of the conversation that has one, or null.
+     *
+     * @param array<int, ContextEvent> $events The loaded events, oldest first. No line is read from the database here.
+     */
+    public static function storedCue(array $events, ?string $conversationId): ?string
+    {
+        foreach ($conversationId === null ? [] : array_reverse($events) as $event) {
+            $metadata = $event->getContextMetadata();
+            if ($event->getDialogueStatus() === DialogueStatus::Spoken->value && is_string($metadata[self::GENRE_METADATA] ?? null)
+                && ($metadata[ContextManager::CONVERSATION_ID] ?? null) === $conversationId) {
+                return self::GENRES[$metadata[self::GENRE_METADATA]][1] ?? null;
+            }
+        }
+
+        return null;
     }
 
     /** Keep the genre question intact and ask about the delivered parent speech in the same decision request. */
