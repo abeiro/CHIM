@@ -10,7 +10,8 @@
  * manifest entries and one working handler, so the result loads as it is, and nothing more: a section-only plugin
  * is a manifest and an entry class. The notes table (migrations/) and its save.loaded cleanup come only with the
  * parts that keep notes (event, page, worker). The page part is the plugin's one page, served from web/ inside
- * chim's page shell, with the settings form. Nothing is written into chim's own plugins/ folder or the
+ * chim's page shell, with the settings form. The npc_tab part is the plugin's tab in the NPC editor: web/npc.php loads
+ * and saves a per-NPC note through the plugin's own routes. Nothing is written into chim's own plugins/ folder or the
  * plugin store.
  */
 declare(strict_types=1);
@@ -26,7 +27,7 @@ use RuntimeException;
 final class PluginScaffold
 {
     // The parts "--with" accepts, in the order the manifest lists what they add.
-    public const PARTS = ['section', 'action', 'page', 'event', 'worker', 'papyrus'];
+    public const PARTS = ['section', 'action', 'page', 'npc_tab', 'event', 'worker', 'papyrus'];
 
     public const SCHEMA_URL = 'https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
     // Where the server half sits inside a game mod, as the game syncs it (the same folder for every game).
@@ -142,6 +143,9 @@ final class PluginScaffold
             $files["{$server}/web/index.php"] = $this->fill(self::WEB_INDEX);
             $files["{$server}/web/style.css"] = $this->fill(self::WEB_STYLE);
         }
+        if ($this->has('npc_tab')) {
+            $files["{$server}/web/npc.php"] = $this->fill(self::WEB_NPC_TAB);
+        }
         if ($this->has('papyrus')) {
             $files["Scripts/Source/{$this->pascal}Chim.psc"] = $this->fill(self::PAPYRUS_SCRIPT);
         }
@@ -186,6 +190,10 @@ final class PluginScaffold
         if ($this->has('page')) {
             // The one page Server Plugins opens: web/index.php inside chim's page shell.
             $extra['page'] = ['title' => $this->name, 'url' => 'web/index.php', 'icon' => '🧩'];
+        }
+        if ($this->has('npc_tab')) {
+            // The tab chim's NPC editor shows for the open NPC: web/npc.php?character_id=<id>.
+            $extra['npc_tab'] = ['title' => mb_substr($this->name, 0, 30), 'url' => 'web/npc.php', 'icon' => '🧩'];
         }
         if ($this->has('event')) {
             $hooks[] = Hooks::GAME_EVENT_RECORDED;
@@ -273,6 +281,13 @@ final class PluginScaffold
             $registrations[] = "        \$registrar->route('GET', 'notes', fn (PluginRoute \$route) => new ApiResponse(200, ['notes' => \$this->recentNotes(\$context, 20)]));";
             $methods[] = self::RECENT_METHOD;
         }
+        if ($this->has('npc_tab')) {
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\PluginRoute';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Payload\\ApiResponse';
+            $registrations[] = "        \$registrar->route('GET', 'npc/{characterId}', fn (PluginRoute \$route) => new ApiResponse(200, ['note' => (string) (\$context->npcData((int) \$route->parameters['characterId'])['note'] ?? '')]));";
+            $registrations[] = "        \$registrar->route('PUT', 'npc/{characterId}', fn (PluginRoute \$route) => \$this->saveNpcNote(\$context, \$route));";
+            $methods[] = self::NPC_NOTE_METHOD;
+        }
         if ($this->has('worker')) {
             $registrations[] = '        $registrar->worker(new {{PASCAL}}Worker($context));';
         }
@@ -323,6 +338,7 @@ final class PluginScaffold
                 . ($this->keepsNotes() ? ' and the newest notes.' : '.'),
             'action' => '- Offers NPCs the `{{ACTION}}` action' . ($this->has('papyrus') ? ', which runs in the game (`{{PASCAL}}Chim.OnChimAction`).' : '.'),
             'page' => '- Shows its page from `web/index.php` inside chim\'s page shell (Server Plugins → Open), with a Settings form, and answers `GET /api/v1/plugin/{{ID}}/notes`.',
+            'npc_tab' => '- Adds a `{{NAME}}` tab to chim\'s NPC editor (`web/npc.php`), which loads and saves a note per NPC through `GET` and `PUT /api/v1/plugin/{{ID}}/npc/<character id>`.',
             'event' => '- Records the `plugin.{{ID}}.noticed` context event as a note.',
             'worker' => '- Runs the `{{ID}}-tidy` worker every hour to delete notes older than `keep_days`.',
             'papyrus' => '- Game half: `Scripts/Source/{{PASCAL}}Chim.psc` sends `plugin.{{ID}}.noticed`.',
@@ -558,6 +574,28 @@ PHP;
 
 PHP;
 
+    private const NPC_NOTE_METHOD = <<<'PHP'
+
+    /**
+     * Saves the NPC tab's note into this plugin's data on the NPC, keeping the plugin's other keys there.
+     */
+    private function saveNpcNote(PluginContext $context, PluginRoute $route): ApiResponse {
+        $note = $route->json()['note'] ?? null;
+        if (!is_string($note) || mb_strlen($note) > 500) {
+            return new ApiResponse(400, ['error' => 'Send {"note": "..."} with at most 500 characters.']);
+        }
+        $characterId = (int) $route->parameters['characterId'];
+        $data = $context->npcData($characterId);
+        $data['note'] = trim($note);
+        if (!$context->setNpcData($characterId, $data)) {
+            return new ApiResponse(409, ['error' => 'The NPC is missing, or a save was loaded meanwhile. Reload the tab and try again.']);
+        }
+
+        return new ApiResponse(200, ['note' => $data['note']]);
+    }
+
+PHP;
+
     private const WORKER_CLASS = <<<'PHP'
 <?php
 
@@ -703,6 +741,63 @@ $h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UT
     <section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>
 </section>
 <script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>
+
+PHP;
+
+    private const WEB_NPC_TAB = <<<'PHP'
+<?php
+
+/**
+ * {{NAME}}'s tab in chim's NPC editor, at /ui/plugin/{{ID}}/web/npc.php?character_id=<id>, written by
+ * "php bin/plugins.php new".
+ *
+ * chim shows it inside its page shell for the open NPC. The editor's own Save does not save it: the script below loads
+ * and saves the note through the plugin's routes (GET and PUT npc/<character id>). It calls them under $web->apiBase,
+ * a path on the address the browser already uses, so the tab works from any machine that reaches chim. TODO: replace
+ * the note with your own per-NPC data.
+ */
+declare(strict_types=1);
+
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginWebRequest;
+
+/** @var PluginWebRequest $web */
+/** @var PluginContext $context */
+
+$characterId = (int) ($_GET['character_id'] ?? 0);
+$h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+if ($characterId < 1) {
+    echo '<p class="muted">Open an NPC in the NPC editor to use this tab.</p>';
+    return;
+}
+?>
+<section class="{{ID}}-npc" data-api-base="<?= $h($web->apiBase) ?>" data-character-id="<?= $characterId ?>">
+    <label for="{{ID}}-note">Note</label>
+    <textarea id="{{ID}}-note" maxlength="500" rows="3"></textarea>
+    <button type="button" data-save>Save</button>
+    <span data-status role="status"></span>
+</section>
+<script>
+(() => {
+    const root = document.querySelector('.{{ID}}-npc');
+    const url = root.dataset.apiBase + 'npc/' + root.dataset.characterId;
+    const note = root.querySelector('textarea');
+    const status = root.querySelector('[data-status]');
+    fetch(url, {headers: {Accept: 'application/json'}})
+        .then((response) => response.json())
+        .then((data) => { note.value = data.note || ''; })
+        .catch(() => { status.textContent = 'Could not load the note.'; });
+    root.querySelector('[data-save]').addEventListener('click', async () => {
+        const response = await fetch(url, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify({note: note.value}),
+        });
+        const answer = await response.json().catch(() => ({}));
+        status.textContent = response.ok ? 'Saved.' : 'Not saved: ' + (answer.error || response.status);
+    });
+})();
+</script>
 
 PHP;
 

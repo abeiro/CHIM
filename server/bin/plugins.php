@@ -15,7 +15,7 @@
  *   php bin/plugins.php settings <id> [<name>=<json value> ...]
  *   php bin/plugins.php uninstall <id> [--delete-data [--delete-backups]]
  *   php bin/plugins.php pack <folder>
- *   php bin/plugins.php new <id> [--with section,action,page,event,worker,papyrus] [<target folder>]
+ *   php bin/plugins.php new <id> [--with section,action,page,npc_tab,event,worker,papyrus] [<target folder>]
  *   php bin/plugins.php link <folder>
  *   php bin/plugins.php unlink <id>
  *
@@ -67,7 +67,7 @@ Manage CHIM 4 server plugins. Run inside the DwemerDistro WSL, for example:
   php /opt/chim/bin/plugins.php <command>
 
 Plugin authors:
-  new <id> [--with section,action,page,event,worker,papyrus] [<folder>]
+  new <id> [--with section,action,page,npc_tab,event,worker,papyrus] [<folder>]
                          Write a new plugin skeleton into <folder>/<id>/ (the current folder by default).
   link <plugin folder>
                          Run a plugin straight from your folder (dev mode); edits show on the next request.
