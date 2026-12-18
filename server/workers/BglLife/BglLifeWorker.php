@@ -933,9 +933,13 @@ final class BglLifeWorker implements WorkerInterface
             $relation = (string) $this->config->getForCharacter(ConfigManager::BGL_RELATION, $characterId);
             $lettersOn = $this->config->getForCharacter(ConfigManager::BGL_LETTERS, $characterId) === true;
             $mayWrite = self::mayWrite($schedule, $relation) && $lettersOn;
+            // Nobody writes to a player who is in the same house or right outside it. Only a letter the player asked for is
+            // still written; letters to answer stay unanswered until a run finds the player away.
+            $playerClose = ($unit['letter_task_id'] ?? null) === null
+                && $this->drive()->isPlayerClose($playthroughId, (int) $moment['gamets'], (int) $moment['gametm'], $locationId);
             $lastLetter = $mayWrite ? BglLetter::findLastGametsBy($playthroughId, $characterId) : null;
             // Letters the player sent this NPC and it has not answered: any roster NPC with Send Letters on writes back.
-            $unanswered = $lettersOn
+            $unanswered = $lettersOn && !$playerClose
                 ? BglLetter::findUnansweredFromPlayer($playthroughId, $characterId, $moment['gamets'], BglLetters::MAX_UNANSWERED) : [];
             $orders = $unit['relation'] === 'companion' ? BglTask::findOpenOrders($playthroughId, $characterId) : [];
             // A change while game input was gathered can only remove capabilities from this prompt.
@@ -985,7 +989,7 @@ final class BglLifeWorker implements WorkerInterface
                 'letter_required' => ($unit['letter_task_id'] ?? null) !== null && ($mayWrite || $unanswered !== []),
                 'last_letter' => $lastLetter,
                 // A daily run may offer a letter every time. A standard run runs several times a game day: once a day at most.
-                'letter_offered' => $mayWrite && ($unit['mode'] === 'daily' || self::letterDue($lastLetter, (int) $moment['gamets'])),
+                'letter_offered' => $mayWrite && !$playerClose && ($unit['mode'] === 'daily' || self::letterDue($lastLetter, (int) $moment['gamets'])),
                 'language' => (string) $this->config->getForCharacter(ConfigManager::DIALOGUE_REPLY_LANGUAGE, $characterId),
                 'actions_offered' => $economy || $drive,
                 // Buy and sell orders wait for a deal whenever the economy is on, even if this prompt offers no deal.
@@ -2154,8 +2158,8 @@ final class BglLifeWorker implements WorkerInterface
      * Tells whether this NPC may write a letter to the player: any roster NPC, whatever its schedule and relation.
      *
      * Send Letters (bgl.letters, per NPC) is the only switch. The schedule decides how often a letter is offered:
-     * a daily run every time, a standard run at most once a game day (letterDue). Writing one stays the model's
-     * choice unless a letter was requested.
+     * a daily run every time, a standard run at most once a game day (letterDue), and neither while the player is close
+     * (BglDrive::isPlayerClose). Writing one stays the model's choice unless a letter was requested.
      */
     public static function mayWrite(string $schedule, string $relation): bool
     {
