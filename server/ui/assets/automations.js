@@ -214,7 +214,7 @@ ChimUi.page('automations', ctx => {
     const focusKey = () => {
         const active = document.activeElement;
         if (!active || !box.contains(active)) return null;
-        for (const attr of ['data-toggle', 'data-remove', 'data-steps', 'data-delete', 'data-stop']) if (active.hasAttribute(attr)) return `[${attr}="${CSS.escape(active.getAttribute(attr))}"]`;
+        for (const attr of ['data-toggle', 'data-remove', 'data-steps', 'data-delete', 'data-stop', 'data-run']) if (active.hasAttribute(attr)) return `[${attr}="${CSS.escape(active.getAttribute(attr))}"]`;
         return null;
     };
     const restoreFocus = key => { if (key) box.querySelector(key)?.focus(); };
@@ -240,7 +240,7 @@ ChimUi.page('automations', ctx => {
         const now = Array.isArray(item.now) && item.now.length
             ? item.now.map(entry => `${sentence(entry.node)}${entry.waiting_on ? ` <span class="auto-dim" title="${escape(entry.waiting_on)}">(${escape(WAITING[String(entry.waiting_on).split(' ')[0]] ?? 'waiting')})</span>` : ''}`).join('<br>')
             : escape(item.current || 'Getting ready');
-        const by = item.owner === 'assistant' ? 'the assistant' : `plugin ${escape(item.owner)}`;
+        const by = item.owner === 'assistant' ? 'the assistant' : item.owner === 'player' ? 'you' : `plugin ${escape(item.owner)}`;
         return `<li class="auto-run">
             <div class="auto-run-main">
                 <p class="auto-run-title">${b(item.name ?? (item.kind === 'plan' ? `NPC plan${item.steps ? ` (${item.steps} steps)` : ''}` : 'Script'))}${npcs.length ? ` <span class="auto-run-who">with ${escape(npcs.join(', '))}</span>` : ''}</p>
@@ -252,6 +252,159 @@ ChimUi.page('automations', ctx => {
 
     // A ⋯ button holding a card's one destructive action, so it never sits on the card as a stray red word.
     const moreMenu = (label, button) => `<details class="auto-more"><summary title="More" aria-label="More for ${escape(label)}">⋯</summary><div class="auto-menu">${button}</div></details>`;
+
+    // ---- run now, quick edits, recent runs, starters (no assistant needed) ----------------------------------------
+
+    // Trigger ids whose Recent runs list is open, so a redraw keeps it open.
+    const openHistories = new Set();
+    const SKIP_WORDS = {cooldown: 'still resting from its last run'};
+    const OUTCOME_WORDS = {completed: 'finished', failed: 'failed', cancelled: 'was stopped', rewound: 'was undone by a load'};
+    // The last firings of a trigger, newest first: game time, started or skipped and why, and how the script ended.
+    const historyBlock = item => {
+        const history = Array.isArray(item.history) ? item.history : [];
+        if (!history.length) return '';
+        const rows = history.map(entry => {
+            const at = `${escape(entry.time ?? '')} ${escape(String(entry.date ?? '').replace(/,\s*\d+E\s*\d+$/, ''))}`.trim();
+            const outcome = entry.outcome ? ` · ${escape(OUTCOME_WORDS[entry.outcome.status] ?? entry.outcome.status)}${entry.outcome.status === 'failed' && entry.outcome.reason ? `: ${escape(clip(entry.outcome.reason, 80))}` : ''}` : '';
+            const detail = entry.started ? `Started${outcome}` : `Skipped: ${escape(SKIP_WORDS[entry.reason] ?? clip(entry.reason, 120))}`;
+            return `<li data-started="${entry.started ? 'yes' : 'no'}"><span class="auto-history-when" title="${escape(entry.at ? `Real time ${time(entry.at)}` : '')}">${at || 'Earlier'}</span><span class="auto-history-what" title="${escape(entry.what ?? '')}">${detail}</span></li>`;
+        }).join('');
+        return `<details class="auto-history" data-history="${escape(item.trigger_id)}"${openHistories.has(item.trigger_id) ? ' open' : ''}><summary>Recent runs (${history.length})</summary><ul>${rows}</ul></details>`;
+    };
+
+    // A script card's Run now button; it needs a loaded game.
+    const runButton = item => data?.playthrough_id
+        ? `<button type="button" class="btn-base btn-secondary" data-run="${escape(item.name)}" title="Run it once now, in your game">Run now</button>`
+        : '<button type="button" class="btn-base btn-secondary" disabled title="Load a save in Skyrim first">Run now</button>';
+
+    // One text input for an NPC, place or text value a form asks for.
+    const field = (name, label, value, hint = '') => `<label class="auto-field"><span>${escape(label)}${hint ? ` <span class="auto-dim">${escape(hint)}</span>` : ''}</span><input type="text" name="${escape(name)}" value="${escape(value ?? '')}" maxlength="120" autocomplete="off"></label>`;
+    const ASKED = ['actor', 'place', 'string'];
+
+    // Sends a dialog's form; a refusal shows inside the dialog, so the player can fix a value and send again.
+    const sendForm = async (form, path, body, done, close) => {
+        if (busy) return;
+        busy = true;
+        const submit = form.querySelector('[type=submit]');
+        const error = form.querySelector('[data-form-error]');
+        submit.disabled = true;
+        error.hidden = true;
+        try {
+            await post(path, body);
+            close();
+            ctx.toast(done, {duration: 3500});
+            await load(true);
+        } catch (failure) {
+            error.textContent = failure.message;
+            error.hidden = false;
+        } finally {
+            submit.disabled = false;
+            busy = false;
+        }
+    };
+
+    // Run now: a script with NPC or place values asks for them first, with its defaults filled in.
+    const runScript = async (name, opener) => {
+        let params;
+        try { params = (await read('/script?' + new URLSearchParams({name}))).script.params ?? []; } catch (error) { ctx.toast(error.message, {duration: 6000}); return; }
+        const asked = params.filter(param => param.type === 'actor' || param.type === 'place');
+        const {dialog, close} = openDialog(`<form class="auto-form"><h2 id="auto-run-title">Run ${escape(name)}</h2>
+            ${asked.length ? `<p class="auto-dim">Who and where, for this run only. The saved script does not change.</p>${asked.map(param => field(param.name, words(param.name), param.default, PARAM_TYPES[param.type])).join('')}` : '<p>It starts now in your game and shows under Running now.</p>'}
+            <p class="error" data-form-error role="alert" hidden></p>
+            <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="submit" class="btn-base btn-primary">Run now</button></div></form>`, 'auto-run-title', opener);
+        const form = dialog.querySelector('form');
+        (form.querySelector('input') ?? form.querySelector('[type=submit]')).focus();
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            const args = {};
+            for (const param of asked) { const value = form.elements[param.name].value.trim(); if (value) args[param.name] = value; }
+            sendForm(form, '/script/run', {name, args}, 'Started. It shows under Running now.', close);
+        });
+    };
+
+    // Edit: the values handed to the script, run once, and the rest time between runs.
+    const editTrigger = async (id, opener) => {
+        const item = (data?.triggers ?? []).find(trigger => trigger.trigger_id === id);
+        if (!item) return;
+        let params;
+        try { params = (await read('/script?' + new URLSearchParams({name: item.script}))).script.params ?? []; } catch (error) { ctx.toast(error.message, {duration: 6000}); return; }
+        const args = item.args && typeof item.args === 'object' && !Array.isArray(item.args) ? item.args : {};
+        const asked = params.filter(param => ASKED.includes(param.type));
+        const {dialog, close} = openDialog(`<form class="auto-form"><h2 id="auto-edit-title">Edit trigger</h2>
+            <p class="auto-sentence">${triggerSentence(item)}</p>
+            ${asked.map(param => field(param.name, words(param.name), typeof args[param.name] === 'string' ? args[param.name] : '', `${PARAM_TYPES[param.type]}; empty: ${clip(val(param.default), 30)}`)).join('')}
+            <label class="auto-check"><input type="checkbox" name="once"${item.once ? ' checked' : ''}> Run only once</label>
+            <label class="auto-field"><span>Rest time <span class="auto-dim">game minutes between runs; 0 for none</span></span><input type="number" name="cooldown" min="0" max="10080" step="1" value="${escape(item.cooldown_minutes ?? 0)}"></label>
+            <p class="error" data-form-error role="alert" hidden></p>
+            <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="submit" class="btn-base btn-primary">Save</button></div></form>`, 'auto-edit-title', opener);
+        const form = dialog.querySelector('form');
+        (form.querySelector('input') ?? form.querySelector('[type=submit]')).focus();
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            // Values the form does not show (numbers, yes or no) stay as they were.
+            const next = Object.fromEntries(Object.entries(args).filter(([key]) => !asked.some(param => param.name === key)));
+            for (const param of asked) { const value = form.elements[param.name].value.trim(); if (value) next[param.name] = value; }
+            const cooldown = Number(form.elements.cooldown.value);
+            sendForm(form, '/trigger/edit', {trigger_id: id, args: next, once: form.elements.once.checked, cooldown_minutes: Number.isInteger(cooldown) ? cooldown : -1}, 'Trigger saved.', close);
+        });
+    };
+
+    // Start from an idea: ready-made automations, each added with one click once its NPCs and places are filled in.
+    let starters = null;
+    const starterWhen = starter => when(starter.event, Object.fromEntries(Object.entries(starter.filter ?? {}).map(([key, value]) => [key,
+        value && typeof value === 'object' && typeof value.field === 'string' ? `the ${(starter.fields.find(item => item.name === value.field)?.label ?? value.field).toLowerCase()}` : value])));
+    const starterCard = starter => `<li class="auto-card auto-starter"><form class="auto-card-main" data-starter="${escape(starter.id)}">
+            <h3 class="auto-script-name">${escape(starter.title)}</h3>
+            <p class="auto-desc">${escape(starter.description)}</p>
+            <p class="auto-facts">${starterWhen(starter)}</p>
+            ${starter.fields.length ? `<div class="auto-starter-fields">${starter.fields.map(item => field(item.name, item.label, item.default)).join('')}</div>` : ''}
+            <button type="submit" class="btn-base btn-secondary">Add</button>
+        </form></li>`;
+    // Draws the gallery once, open on an empty page and folded away otherwise; Add needs a loaded game.
+    const renderStarters = nothing => {
+        if (!starters?.length) return;
+        let section = $('[data-starters]');
+        if (!section) {
+            section = document.createElement('details');
+            section.className = 'auto-section auto-starters';
+            section.setAttribute('data-starters', '');
+            section.innerHTML = `<summary><h2>Start from an idea</h2><span class="auto-lead">Ready-made automations: fill in the NPCs, then Add. No chat needed, and you can edit or switch them off later.</span></summary><ul class="auto-grid">${starters.map(starterCard).join('')}</ul>`;
+            box.insertBefore(section, $('[data-error]'));
+            section.open = nothing;
+        }
+        section.querySelectorAll('[data-starter] [type=submit]').forEach(button => {
+            button.disabled = !data?.playthrough_id;
+            button.title = data?.playthrough_id ? '' : 'Load a save in Skyrim first';
+        });
+    };
+    const loadStarters = async () => {
+        try { starters = (await read('/starters')).starters ?? []; } catch { starters = []; }
+        if (data) renderStarters(!data.triggers.length && !data.scripts.length && !data.running.length);
+    };
+
+    box.addEventListener('submit', event => {
+        const form = event.target.closest('[data-starter]');
+        if (!form) return;
+        event.preventDefault();
+        const starter = starters.find(item => item.id === form.dataset.starter);
+        const args = Object.fromEntries(starter.fields.map(item => [item.name, form.elements[item.name].value.trim()]));
+        act(form.querySelector('[type=submit]'), '/starter', {id: starter.id, args}, `Added “${starter.title}”. It is under Triggers, switched on.`);
+    });
+    box.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button || button.disabled) return;
+        if (button.dataset.run) {
+            runScript(button.dataset.run, button);
+        } else if (button.dataset.edit) {
+            const menu = button.closest('details');
+            if (menu) menu.open = false;
+            editTrigger(button.dataset.edit, menu?.querySelector('summary'));
+        }
+    });
+    box.addEventListener('toggle', event => {
+        const history = event.target.matches?.('[data-history]') ? event.target : null;
+        if (history) history.open ? openHistories.add(history.dataset.history) : openHistories.delete(history.dataset.history);
+    }, true);
 
     const triggerCard = item => {
         const mine = triggerOwner(item) === 'assistant';
@@ -269,10 +422,11 @@ ChimUi.page('automations', ctx => {
                 ${pills ? `<div class="auto-pills">${pills}</div>` : ''}
                 <p class="auto-facts"${firedTip}>${fired}</p>
                 ${isProblem(item.last_result) ? `<p class="auto-result" data-tone="warn" title="${escape(item.last_result)}">⚠ ${escape(item.last_result)}</p>` : ''}
+                ${historyBlock(item)}
             </div>
             <div class="auto-card-side">
                 <label class="chim-switch auto-switch" title="${on ? 'Switch off: it stops waiting, and you can switch it on again later' : 'Switch on: it starts waiting from now'}"><input type="checkbox" role="switch" data-toggle="${escape(item.trigger_id)}"${on ? ' checked' : ''} aria-label="${escape(plain(text))}"><span aria-hidden="true"></span><b>${on ? 'On' : 'Off'}</b></label>
-                ${mine ? moreMenu(plain(text), `<button type="button" class="btn-linklike auto-remove" data-remove="${escape(item.trigger_id)}" data-label="${escape(plain(text))}">Remove trigger</button>`) : ''}
+                ${mine ? moreMenu(plain(text), `<button type="button" class="btn-linklike auto-menu-item" data-edit="${escape(item.trigger_id)}">Edit</button><button type="button" class="btn-linklike auto-remove" data-remove="${escape(item.trigger_id)}" data-label="${escape(plain(text))}">Remove trigger</button>`) : ''}
             </div></li>`;
     };
 
@@ -287,7 +441,7 @@ ChimUi.page('automations', ctx => {
                 <p class="auto-facts">${users ? `Used by ${users} trigger${users === 1 ? '' : 's'}` : 'No trigger runs it yet'}</p>
             </div>
             <div class="auto-card-side">
-                <button type="button" class="btn-base btn-secondary" data-steps="${escape(item.name)}">View steps</button>
+                <div class="auto-script-buttons">${runButton(item)}<button type="button" class="btn-base btn-secondary" data-steps="${escape(item.name)}">View steps</button></div>
                 ${item.plugin === null ? moreMenu(item.name, `<button type="button" class="btn-linklike auto-remove" data-delete="${escape(item.name)}">Delete script</button>`) : ''}
             </div></li>`;
     };
@@ -339,6 +493,7 @@ ChimUi.page('automations', ctx => {
             counts[item.plugin === null ? 'mine' : 'plugins']++;
         }
         for (const [name, count] of Object.entries(counts)) $(`[data-count="${name}"]`).textContent = String(count);
+        renderStarters(nothing);
         box.querySelectorAll('[data-filter]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === filter)));
         restoreFocus(key);
     };
@@ -520,6 +675,7 @@ ChimUi.page('automations', ctx => {
     root.querySelector('[data-auto-refresh]')?.addEventListener('click', () => load());
 
     load();
+    loadStarters();
     startPolling();
     return () => { disposed = true; clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility); document.removeEventListener('click', onOutside); document.removeEventListener('keydown', onEscape); };
 }, {root: '.automations-page'});

@@ -7,6 +7,8 @@ namespace Chim\Tests\Plugins;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
+use Chim\Managers\NpcPlanManager\NpcScriptStarters;
+use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
@@ -245,6 +247,38 @@ final class PluginSyncTest extends TestCase
         unlink($file);
         // And back: the draft's script overwrites the assistant's own copy only with replace.
         self::assertTrue($drafts->toLibrary('brawl', ['tavern brawl'], true)['saved'][0]['replaced']);
+    }
+
+    public function testTheAutomationsPageAddsAStarterAndEditsOnlyThePlayersTriggers(): void
+    {
+        $db = Database::getEntityManager()->getConnection();
+        $playthrough = '5c0a2e8e-0000-4000-8000-000000000002';
+        $db->executeStatement('INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (?, true, NOW(), NOW())', [$playthrough]);
+        $triggers = new NpcScriptTriggers($db);
+        $starters = new NpcScriptStarters($db, $triggers);
+
+        $added = $starters->add('nightfall', []);
+        self::assertFalse($added['reused']);
+        // Adding it again reuses the same saved script for a second trigger.
+        self::assertTrue($starters->add('nightfall', [])['reused']);
+        $edited = $triggers->edit($added['trigger_id'], null, true, 30);
+        self::assertSame([true, 30], [$edited['once'], $edited['cooldown_minutes']]);
+        foreach ([[['who' => 'Hulda'], null, 'no such parameter'], [null, -5, 'cooldown_minutes']] as [$args, $cooldown, $message]) {
+            try {
+                $triggers->edit($added['trigger_id'], $args, null, $cooldown);
+                self::fail("Refused: {$message}");
+            } catch (\InvalidArgumentException $error) {
+                self::assertStringContainsString($message, $error->getMessage());
+            }
+        }
+        // A firing whose script row is gone has no outcome.
+        $db->executeStatement('UPDATE core_npc_script_trigger SET history = ? WHERE trigger_id = ?',
+            [json_encode([['gamets' => 1, 'started' => true, 'what' => '21:00', 'script_id' => '5c0a2e8e-0000-4000-8000-000000000009']]), $added['trigger_id']]);
+        $history = array_column($triggers->overview($playthrough), 'history', 'trigger_id')[$added['trigger_id']];
+        self::assertNull($history[0]['outcome']);
+        $db->executeStatement("UPDATE core_npc_script_trigger SET plugin_id = 'ledger' WHERE trigger_id = ?", [$added['trigger_id']]);
+        $this->expectExceptionMessage('only be switched on or off');
+        $triggers->edit($added['trigger_id'], null, false, null);
     }
 
     /**

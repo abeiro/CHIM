@@ -272,7 +272,7 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
   trigger id>`, origin `trigger:<id>`, run by the interpreter as any other. A firing is skipped and logged
   (`npc_trigger_skipped`), never queued, when 5 scripts are active, when this trigger's previous script still runs (same
   name), within `cooldown_minutes` of game time after its last firing, or when the program refuses the arguments. The
-  trigger keeps the reason in `last_result`. `once` makes it `spent` after the first firing that started a script.
+  trigger keeps the reason in `last_result`, and each firing, started or skipped, in `history` (the last 10). `once` makes it `spent` after the first firing that started a script.
 - The worker keeps running every 2 seconds while a trigger is active and a game is loaded (its pending count includes
   the active triggers). Each run costs one query per event or happening trigger (plus a prune and a max-id read when a
   happening trigger is active) and one `script.watch.status` per watch trigger.
@@ -327,6 +327,22 @@ player what the assistant and plugins set up in the active playthrough, in plain
   from now within the caps. Remove (assistant triggers only, after a confirmation) is `npc_trigger remove`.
 - **Saved scripts**: `NpcScriptLibrary::list` as cards. View steps shows the program as sentences, with the raw JSON
   on request. Delete is offered for the assistant's own, after a confirmation.
+- **Run now** on a script card (`POST /api/v1/automations/script/run {name, args?}`): the same path as `npc_script run
+  {use, args}` (`NpcScriptLibrary::program`, then `NpcScripts::run`), so the argument checks, the program check, the
+  5-running cap and the one-run-per-name rule are the same. It needs a loaded game. A script with NPC or place
+  parameters asks for them first, defaults filled in. The run's origin is `player:automations`, shown as "by you".
+- **Edit** in the ⋯ menu of the player's own triggers (`POST /api/v1/automations/trigger/edit`,
+  `NpcScriptTriggers::edit`): the NPC, place and text arguments, run once, and the rest time (`cooldown_minutes`).
+  New arguments are checked as `npc_trigger add` checks them. A plugin's trigger is refused; it only switches.
+- **Recent runs** on a trigger card: `core_npc_script_trigger.history` (migration `Version20270218090000`), the last
+  `NpcScriptTriggers::HISTORY_KEEP` (10) firings, newest first, written by the worker pass with the trigger row. Each
+  has the game time, real time, what matched, started or skipped with the reason, and the script id;
+  `overview()` adds how that script ended (`outcome`), read from `core_npc_plan`.
+- **Start from an idea**: ready-made automations from `automation-starters.json` (`NpcScriptStarters`, `GET
+  /api/v1/automations/starters`, `POST /api/v1/automations/starter {id, args}`). The player fills in the NPCs and
+  places; Add saves the script as the player's own with those values as its defaults (or reuses a saved script of
+  the same name with the same program) and adds its trigger through `NpcScriptTriggers::add`, so the normal caps
+  apply. A trigger that is refused removes the script it just saved. Starters use only the events and steps above.
 
 Search and filter chips (All, On, Off, From plugins, Mine) narrow the cards. With nothing set up, the page explains
 automations and offers example requests that it puts into the assistant chat.

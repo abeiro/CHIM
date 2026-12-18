@@ -8,7 +8,8 @@
  *        {"type": "automations", "playthrough_id": string|null, "running": [...], "triggers": [...], "scripts": [...]}
  *        running: active plans and scripts (kind, id, name, npcs, current step, started_at, origin, owner); a script
  *        also has now: the node each running thread is at, in its written shape ({node, waiting_on}), so the page can say it in words;
- *        triggers: NpcScriptTriggers::overview() with owner, script_owner and last_fired {date, time};
+ *        triggers: NpcScriptTriggers::overview() with owner, script_owner and last_fired {date, time}; each history
+ *        entry (the last firings, newest first) also has its game {date, time};
  *        scripts: NpcScriptLibrary::list(). Everything is empty before the first save or load.
  *   GET  /api/v1/automations/script?name=...
  *        {"type": "automations.script", "script": NpcScriptLibrary::show()} with its program.
@@ -16,13 +17,22 @@
  *   POST /api/v1/automations/trigger  {"trigger_id": uuid, "action": "off"|"on"|"remove"}
  *        off and on: NpcScriptTriggers::switchTo(); remove: NpcScriptTriggers::remove(), which deletes an assistant
  *        trigger and switches a plugin's off.
+ *   GET  /api/v1/automations/starters
+ *        {"type": "automations.starters", "starters": NpcScriptStarters::list()}: ready-made automations to add.
  *   POST /api/v1/automations/script/delete {"name": string}                         NpcScriptLibrary::delete()
+ *   POST /api/v1/automations/script/run {"name": string, "args"?: object}
+ *        Runs a saved script now, as npc_script run with use does: its arguments, the program and the caps (5 running,
+ *        one run per name) are checked the same way. Needs a loaded game. The run's origin is "player:automations".
+ *   POST /api/v1/automations/trigger/edit {"trigger_id": uuid, "args"?: object, "once"?: bool, "cooldown_minutes"?: int}
+ *        NpcScriptTriggers::edit(): the player's own triggers only; a plugin's can only be switched.
+ *   POST /api/v1/automations/starter {"id": string, "args"?: {field: value}}             NpcScriptStarters::add()
  *
  * Every POST needs a page of this server (SameOriginRequest, X-Chim-Request: automations). Like the edit API the
  * other configuration pages read, nothing needs a login, so the page works from any machine that reaches the server.
  *
  *   200  answer
- *   400  {"error"} malformed request, or the manager's refusal (already ended, a cap, a plugin's script)
+ *   400  {"error"} malformed request, or the manager's refusal (already ended, a cap, a plugin's script, no game load
+ *        for a run, an NPC CHIM does not know)
  *   403  {"error": "invalid_origin"}
  *   404  unknown route
  *   409  {"error"} no playthrough is active (POST)
@@ -41,6 +51,7 @@ use Chim\Managers\NpcPlanManager\NpcPlanStore;
 use Chim\Managers\NpcPlanManager\NpcPlanValidator;
 use Chim\Managers\NpcPlanManager\NpcScriptLibrary;
 use Chim\Managers\NpcPlanManager\NpcScripts;
+use Chim\Managers\NpcPlanManager\NpcScriptStarters;
 use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Chim\Managers\WorldManager\WorldManager;
 
@@ -65,6 +76,7 @@ function automationsOwner(string $origin, array $triggers): string
         'assistant' => 'assistant',
         'trigger' => $triggers[$detail] ?? 'assistant',
         'plugin' => $detail,
+        'player' => 'player',
         default => $origin,
     };
 }
@@ -185,6 +197,8 @@ try {
             'owner' => $trigger['plugin'] ?? 'assistant',
             'script_owner' => $scriptOwners[$trigger['script']] ?? null,
             'last_fired' => $trigger['last_fired_gamets'] === null ? null : array_intersect_key(WorldManager::clock($trigger['last_fired_gamets']), ['date' => 1, 'time' => 1]),
+            'history' => array_map(static fn (array $entry): array => $entry + array_intersect_key(WorldManager::clock((int) ($entry['gamets'] ?? 0)), ['date' => 1, 'time' => 1]),
+                $trigger['history']),
         ], (new NpcScriptTriggers($connection))->overview($playthroughId));
         $owners = [];
         foreach ($triggers as $trigger) {
@@ -199,11 +213,16 @@ try {
         sendJsonResponse(200, ['type' => 'automations.script', 'script' => NpcScriptLibrary::create()->show($_GET['name'] ?? null)]);
         return;
     }
-    if (!in_array($route, ['automations', 'automations/script', 'automations/stop', 'automations/trigger', 'automations/script/delete'], true)) {
+    if ($method === 'GET' && $route === 'automations/starters') {
+        sendJsonResponse(200, ['type' => 'automations.starters', 'starters' => NpcScriptStarters::list()]);
+        return;
+    }
+    if (!in_array($route, ['automations', 'automations/script', 'automations/starters', 'automations/stop', 'automations/trigger', 'automations/script/delete',
+        'automations/script/run', 'automations/trigger/edit', 'automations/starter'], true)) {
         sendJsonResponse(404, ['error' => 'Route not found']);
         return;
     }
-    if ($method !== 'POST' || in_array($route, ['automations', 'automations/script'], true)) {
+    if ($method !== 'POST' || in_array($route, ['automations', 'automations/script', 'automations/starters'], true)) {
         sendJsonResponse(405, ['error' => 'Method not allowed']);
         return;
     }
@@ -232,6 +251,15 @@ try {
             'remove' => NpcScriptTriggers::create()->remove($input['trigger_id'] ?? null),
             default => throw new InvalidArgumentException('action must be off, on or remove.'),
         },
+        'automations/script/run' => (static function (array $input): array {
+            $saved = NpcScriptLibrary::create()->program($input['name'] ?? null, $input['args'] ?? null);
+
+            return NpcScripts::create()->run($saved['program'], null, $saved['name'], false, false, 'player:automations');
+        })($input),
+        'automations/trigger/edit' => NpcScriptTriggers::create()->edit($input['trigger_id'] ?? null, $input['args'] ?? null, $input['once'] ?? null,
+            $input['cooldown_minutes'] ?? null),
+        'automations/starter' => (new NpcScriptStarters(Database::getEntityManager()->getConnection(), NpcScriptTriggers::create()))
+            ->add($input['id'] ?? null, $input['args'] ?? null),
         default => NpcScriptLibrary::create()->delete($input['name'] ?? null),
     };
     sendJsonResponse(200, ['type' => 'automations.done'] + $result);

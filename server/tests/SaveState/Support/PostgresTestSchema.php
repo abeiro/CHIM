@@ -224,6 +224,8 @@ final class PostgresTestSchema
         'Version20270216150000' => [],
         // NPC script triggers on context events and core happenings, and their happening queue.
         'Version20270217120000' => ['core_npc_trigger_happening'],
+        // Recent firings of NPC script triggers, a column of core_npc_script_trigger; no new table.
+        'Version20270218090000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
