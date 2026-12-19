@@ -1,6 +1,6 @@
 // Sends the player's typed lines to the server as dialogue.request. Until a real listener policy
 // exists, the NPC under the crosshair answers, or else the nearest NPC the plugin manages. While the player has chosen
-// a group conversation in the chat, typed and spoken lines go to one of its members, and only members may follow up
+// a group conversation in the chat, untargeted lines go to one of its members, and only members may follow up
 // (see docs/design/group-conversations.md). The reply comes back through DialogueResults (message_available, then
 // GET /api/v1/messages/{id}).
 
@@ -32,14 +32,12 @@ namespace chim {
         // The session when the target was chosen, copied unchanged until the line is sent; the line is
         // dropped once it is no longer the ready session (LoadEpoch::matches).
         LoadSession session;
-        // routing.reason: "crosshair" or "nearest".
+        // routing.reason: "crosshair", "chosen" or "nearest". "crosshair" and "chosen" make a direct line to that NPC alone.
         const char* reason = "nearest";
-        // The group joining (isGroupMember) of the pinned listener when it was chosen from a group
-        // conversation; 0 for an outsider or no group. A spoken line is only sent while that joining
-        // still holds, or the aimed newcomer can join the original group.
+        // The group joining (isGroupMember) of the listener when it was chosen from the group because nobody was
+        // aimed at; 0 for a direct line, an outsider or no group. Such a line is only sent while that joining still holds.
         std::uint64_t groupJoined = 0;
-        // Existing joins at press time for an aimed outsider. Only a delivered line may add them.
-        std::vector<std::uint64_t> aimedGroup;
+        // The other group members named beside the listener in VR notices.
         std::size_t otherListeners = 0;
         // The rid of an object NPC (ObjectNpcs) chosen instead of an actor; listenerId is then its reference and
         // listenerHandle stays empty. Empty for an actor.
@@ -325,12 +323,12 @@ namespace chim {
         static std::string describeTarget(std::uint32_t& argActorHandle, std::string& argRid);
 
         // Game thread, as CHIM Chat opens. The NPC under the crosshair who can answer becomes the one this opening's
-        // typed lines go to, joining a group conversation they are not in. Looking at nobody keeps the ordinary choice.
+        // typed lines go to without changing group membership. Looking at nobody keeps the ordinary choice.
         static void noteChatOpening();
 
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
         // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for
-        // the player. argGroup prefers group members without aim. argPushToTalk records a possible join.
+        // the player. argGroup prefers group members without aim. argPushToTalk allows a direct address outside the group.
         // argObjects lets an object NPC under the crosshair or held (ObjectNpcs) be chosen first, for a spoken line,
         // and the nearest object NPC within hearing be chosen when no actor can answer.
         static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false, bool argGroup = false,
