@@ -14,7 +14,7 @@ namespace chim {
     public:
         // The only server pages this view opens. Each maps to one fixed chim path in serverUrl; there is
         // no way to ask for any other path.
-        enum class Page { HOME, BACKGROUND_LIFE, BACKGROUND_LIFE_HISTORY, SERVER_PLUGINS };
+        enum class Page { HOME, BACKGROUND_LIFE, BACKGROUND_LIFE_HISTORY, SERVER_PLUGINS, MODELS, PROFILES, NARRATORS, PROMPTS, NPCS, SETTINGS };
         // Page version checked against window.chim4BrowserVersion before the view is used.
         static constexpr auto PAGE_VERSION = "4";
         // Creates only the local shell; no server page is loaded until an explicit open.
@@ -27,14 +27,19 @@ namespace chim {
         static std::string livePortrait(const nlohmann::json& argItem);
         static std::string portraitUrl(const nlohmann::json& argItem, std::string_view argRace = {});
         // For a window that has already closed itself and given up focus, such as Background Life.
-        static void openAfterHandoff(Page argPage);
+        static void openAfterHandoff(Page argPage, std::int64_t argRecord = 0);
         // A game transition discards the page, including drafts; submitted saves are not rolled back.
         static void onGameEnding();
         // Admission checks run on the game thread.
         static bool isVisible() { return isOpen; }
 
     private:
-        static void openReady(Page argPage);
+        // Carry the selected record through the pause and page-load callbacks by value.
+        struct Destination {
+            Page page;
+            std::int64_t record = 0;
+        };
+        static void openReady(Destination argPage);
         // A replacement local document must complete its own version handshake.
         static void onDomReady(std::uint64_t argGeneration);
         // Only the current local document may close its current opening.
@@ -44,14 +49,14 @@ namespace chim {
         static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
         // Starts the checks of one open under a new ticket, for the game that is loaded now. The window
         // that asked has already given up the keyboard, but the pause may only lift on a later frame.
-        static void requestOpen(Page argPage);
+        static void requestOpen(Destination argPage);
         // One check of a requested open (game thread). Waits while the game is paused or a view still
         // has focus; drops the open when it was replaced, the game changed, a game menu or another CHIM
         // window opened meanwhile, or argDeadline passed. Otherwise opens the page.
-        static void settleOpen(std::uint64_t argTicket, Page argPage, const LoadSession& argSession,
+        static void settleOpen(std::uint64_t argTicket, Destination argPage, const LoadSession& argSession,
             std::chrono::steady_clock::time_point argDeadline);
         // Shared admission checks and opening, once the game runs again without another view focused.
-        static void open(Page argPage);
+        static void open(Destination argPage);
         // Constructs one of the fixed paths from a strictly checked configured HTTP base.
         static std::string serverUrl(Page argPage);
         // No script source is constructed from a URL or server content.

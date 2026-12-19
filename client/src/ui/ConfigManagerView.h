@@ -205,6 +205,7 @@ namespace chim {
             std::string  owner;
             std::int64_t id = 0;
             // Global settings shown with an editable control.
+            std::map<std::string, std::int64_t> chatModes;
             std::set<std::string> globalKeys;
             // For each global connector setting shown as a choice: the IDs a save may name.
             std::map<std::string, std::set<std::int64_t>> connectorChoices;

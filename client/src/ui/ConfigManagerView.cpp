@@ -37,6 +37,7 @@
 #include <array>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -63,7 +64,8 @@ namespace chim {
             {"tts_connector_id", "NPC Voice"}, {"itt_connector_id", "Vision"}}};
         // Global connector settings offered as a choice among the connectors the server lists for them
         // ("choices" of GET /api/v1/edit/config). Every other connector setting stays read only.
-        constexpr std::array<std::string_view, 2> CONNECTOR_CHOICE_KEYS = {"stt.connector_id", "player.tts_connector_id"};
+        constexpr std::array<std::string_view, 6> CONNECTOR_CHOICE_KEYS = {"stt.connector_id", "player.tts_connector_id",
+            "tts.npc_connector_id", "vision.connector_id", "llm.dialogue_fallback_connector_id", "bgl.llm_connector_id"};
         // The settings of CHIM's MCM page (CHIM_MCMConfig.psc) the CHIM MCM tab shows, by kind. Only
         // these names are passed to the CHIM_Functions natives, which check them against their own lists.
         constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
@@ -336,7 +338,7 @@ namespace chim {
         // Turns one setting description of the server into what the page needs to draw its control:
         // key, group, description, the kind of control and its limits or choices. Null when the
         // description is malformed. A setting this window cannot edit safely gets the control
-        // "readonly": connector choices, and values that are lists. readGlobals() turns two global
+        // "readonly": connector choices, and values that are lists. readGlobals() turns selected global
         // connector settings into a choice when the server lists their connectors. A service address is
         // marked "withheld" as well: it can hold a user name or key, so its value is never passed on.
         Json settingField(const Json& argDefinition) {
@@ -703,6 +705,22 @@ namespace chim {
         }
         const bool current = argEpoch == session.localEpoch && LoadEpoch::matches(session) &&
             api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
+        if (action == "web" && current && !pendingWrite && !pendingProfileWrite) {
+            // Accept only named destinations, never a URL supplied by the page.
+            using Page = BrowserView::Page;
+            static const std::map<std::string, Page> pages = {{"models", Page::MODELS}, {"profiles", Page::PROFILES},
+                {"narrators", Page::NARRATORS}, {"prompts", Page::PROMPTS}, {"npcs", Page::NPCS}, {"settings", Page::SETTINGS}};
+            const auto found = pages.find(textOf(command, "destination"));
+            if (found != pages.end()) {
+                const auto page = found->second;
+                const bool selected = (page == Page::NPCS && loaded.owner.starts_with("npc:")) ||
+                    (page == Page::PROFILES && loaded.owner.starts_with("profile:"));
+                const auto record = selected ? loaded.id : 0;
+                close();
+                BrowserView::openAfterHandoff(page, record);
+            }
+            return;
+        }
         if (action == "read") {
             // No read starts while a save of this opening is in flight: its answer belongs to the
             // record on screen, and the page keeps that record there until the answer came.
@@ -802,7 +820,7 @@ namespace chim {
     }
 
     void ConfigManagerView::readGlobals() {
-        // Two reads: the descriptions of the settings (limits and choices), then their values. A
+        // Read the schema and model choices before requesting the current values. A
         // setting is shown only when both name it; its value is passed on only when it is simple.
         fetch(std::string(EDIT_PATH) + "config/_schema", [](const Json& argSchema) {
             const auto& definitions = member(argSchema, "settings");
@@ -820,9 +838,28 @@ namespace chim {
                 const auto key = field["key"].get<std::string>();
                 fields.emplace(key, std::move(field));
             }
-            fetch(std::string(EDIT_PATH) + "config", [fields = std::move(fields)](const Json& argList) {
+            // The callbacks share a single copy of the schema for this opening.
+            auto render = [schema = std::make_shared<const decltype(fields)>(std::move(fields))](
+                              const Json& argList, const Json& argModes, const Json& argVision) {
                 const auto& items = member(argList, "items");
-                const auto& choices = member(argList, "choices");
+                auto choices = member(argList, "choices");
+                if (!choices.is_object()) {
+                    choices = Json::object();
+                }
+                choices["tts.npc_connector_id"] = member(choices, "player.tts_connector_id");
+                choices["bgl.llm_connector_id"] = member(choices, "llm");
+                choices["vision.connector_id"] = argVision;
+                // Decision-only models cannot produce dialogue. Background Life accepts the full list.
+                auto dialogue = Json::array();
+                const auto& models = member(choices, "llm");
+                if (models.is_array() && models.size() <= MAX_OPTIONS) {
+                    for (const auto& model : models) {
+                        if (member(model, "decision_only") == false) {
+                            dialogue.push_back(model);
+                        }
+                    }
+                }
+                choices["llm.dialogue_fallback_connector_id"] = dialogue;
                 if (!items.is_array() || items.size() > MAX_SETTINGS) {
                     sendState("error");
                     return;
@@ -831,9 +868,30 @@ namespace chim {
                 next.request = request;
                 next.owner = "globals";
                 auto settings = Json::array();
+                const auto& modes = argModes;
+                const auto chatOptions = connectorOptions(dialogue);
+                if (modes.is_array() && modes.size() <= 8 && !chatOptions.empty()) {
+                    for (const auto& mode : modes) {
+                        const auto id = recordId(member(mode, "id"));
+                        const auto& connector = member(mode, "connector_id");
+                        if (!id || !mode.contains("connector_id") || (!connector.is_null() && !recordId(connector))) {
+                            continue;
+                        }
+                        const auto key = "chatMode." + std::to_string(*id);
+                        next.chatModes.emplace(key, *id);
+                        auto& ids = next.connectorChoices[key];
+                        ids.insert(0);
+                        for (const auto& option : chatOptions) {
+                            ids.insert(option["value"].get<std::int64_t>());
+                        }
+                        settings.push_back({{"key", key}, {"group", "llm"}, {"control", "connector"}, {"present", false},
+                            {"standard", member(mode, "is_standard") == true}, {"mode", Text::limit(textOf(mode, "name"), MAX_LABEL_LENGTH)}, {"options", chatOptions},
+                            {"allowsNone", true}, {"value", connector.is_null() ? Json(0) : connector}});
+                    }
+                }
                 for (const auto& item : items) {
-                    const auto found = fields.find(textOf(item, "key"));
-                    if (found == fields.end()) {
+                    const auto found = schema->find(textOf(item, "key"));
+                    if (found == schema->end()) {
                         continue;
                     }
                     auto field = found->second;
@@ -857,11 +915,11 @@ namespace chim {
                         }
                     }
                     // A connector setting becomes a choice only when the server lists its connectors
-                    // and the value in use is a whole number. An older answer without the list, or a
+                    // and the value in use is a whole number or unset. An older answer without the list, or a
                     // stored value of another kind, leaves it read only, so nothing wrong is saved.
                     const bool isChoiceKey = std::find(CONNECTOR_CHOICE_KEYS.begin(), CONNECTOR_CHOICE_KEYS.end(), found->first) != CONNECTOR_CHOICE_KEYS.end();
                     auto options = isChoiceKey ? connectorOptions(member(choices, found->first.c_str())) : Json();
-                    if (!options.is_null() && field["control"] == "readonly" && wholeNumber(value)) {
+                    if (!options.is_null() && field["control"] == "readonly" && (wholeNumber(value) || (value.is_null() && item.contains("value")))) {
                         std::set<std::int64_t> ids;
                         for (const auto& option : options) {
                             ids.insert(option["value"].get<std::int64_t>());
@@ -884,7 +942,25 @@ namespace chim {
                 loaded = std::move(next);
                 reconcile(loaded.owner);
                 sendState("ready", {{"settings", std::move(settings)}});
-            });
+            };
+            // Optional lists must not prevent editing unrelated settings on an older server.
+            fetch(std::string(EDIT_PATH) + "chat-mode?limit=50", [render](const Json& argModes) {
+                fetch(std::string(EDIT_PATH) + "itt-connector?limit=200", [render, modes = member(argModes, "items")](const Json& argVision) {
+                    // Keep only the ID and name while the settings load, never the service details.
+                    auto vision = Json::array();
+                    const auto& items = member(argVision, "items");
+                    if (items.is_array() && items.size() <= MAX_OPTIONS) {
+                        for (const auto& item : items) {
+                            vision.push_back({{"id", member(item, "id")}, {"label", textOf(item, "label")}});
+                        }
+                    } else {
+                        vision = nullptr;
+                    }
+                    fetch(std::string(EDIT_PATH) + "config", [render, modes, vision = std::move(vision)](const Json& argList) {
+                        render(argList, modes, vision);
+                    });
+                }, true);
+            }, true);
         });
     }
 
@@ -918,6 +994,9 @@ namespace chim {
                 next.request = request;
                 next.owner = "profile:" + std::to_string(argId);
                 next.id = argId;
+                if (item.contains("slot") && (item.at("slot").is_null() || recordId(item.at("slot")))) {
+                    next.columns.insert("slot");
+                }
                 auto settings = overrideList(argSettings, next.settingKeys);
                 // Preset actions name the revision of every override the read showed. One malformed
                 // revision or a malformed list marks the map invalid, and preset actions are refused here.
@@ -2118,6 +2197,21 @@ namespace chim {
             const auto& stored = member(expected, "value");
             const auto choices = loaded.connectorChoices.find(key);
             const bool isChoice = choices != loaded.connectorChoices.end();
+            const auto mode = loaded.chatModes.find(key);
+            if (loaded.owner == "globals" && mode != loaded.chatModes.end()) {
+                // Global chat modes are records. Zero in the selector clears their connector.
+                const auto chosen = wholeNumber(value);
+                if (isReset || !isChoice || !chosen || !choices->second.contains(*chosen)) {
+                    return false;
+                }
+                argIntent.kind = "record";
+                argIntent.id = mode->second;
+                argIntent.idColumn = "id";
+                argIntent.path = std::string(EDIT_PATH) + "chat-mode/" + std::to_string(mode->second);
+                argIntent.body = {{"connector_id", *chosen == 0 ? Json() : value}};
+                argIntent.columns["connector_id"] = argIntent.body.at("connector_id");
+                return true;
+            }
             if (loaded.owner != "globals" || !loaded.globalKeys.contains(key) ||
                 !member(expected, "present").is_boolean() || !(stored.is_null() || isScalar(stored))) {
                 return false;
@@ -2197,6 +2291,9 @@ namespace chim {
             bool allowed = false;
             if (isProfile && column == "label") {
                 allowed = isText && !change.get_ref<const std::string&>().empty() && change.get_ref<const std::string&>().size() <= MAX_LABEL_LENGTH;
+            } else if (isProfile && column == "slot") {
+                const auto slot = recordId(change);
+                allowed = change.is_null() || (slot && *slot <= 4);
             } else if (isProfile && column == "prompt") {
                 allowed = isText;
             } else if (isProfile) {

@@ -503,5 +503,6 @@
     border-radius: 3px;
     cursor: pointer;
 }
+#master-modal #narrators-button { width: auto; padding: 0 10px; font: inherit; }
 #master-modal .menu-gear svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 #master-modal .menu-gear:hover, #master-modal .menu-gear:focus-visible { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); outline: none; }

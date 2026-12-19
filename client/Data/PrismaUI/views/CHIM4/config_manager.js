@@ -82,7 +82,9 @@
     // The edit of a connector choice that removes the stored value, so the server's default applies.
     var RESET = {reset: true};
     // What the two connector choices are called; the full key stays in the tooltip.
-    var CONNECTOR_LABELS = {'stt.connector_id': 'Speech-to-text connector', 'player.tts_connector_id': 'Player text-to-speech connector'};
+    var CONNECTOR_LABELS = {'tts.npc_connector_id': 'NPC voice', 'vision.connector_id': 'NPC vision',
+        'llm.dialogue_fallback_connector_id': 'Dialogue fallback', 'bgl.llm_connector_id': 'Background Life model',
+        'stt.connector_id': 'Speech-to-text connector', 'player.tts_connector_id': 'Player text-to-speech connector'};
     // Names of global settings whose key alone reads badly, such as the one switch of automatic item descriptions.
     var SETTING_LABELS = {'vision.items.enabled': 'Item descriptions'};
     // What is said for each way a save can end without being stored for certain.
@@ -243,6 +245,7 @@
         var words = String(id).replace(/[_.]+/g, ' ').trim().split(/\s+/);
         var text = words.map(function (word, index) {
             var lower = word.toLowerCase();
+            if (lower === 'bgl') { return 'Background Life'; }
             if (lower === 'npcs') { return 'NPCs'; }
             if (BRAND_NAMES.hasOwnProperty(lower)) { return BRAND_NAMES[lower]; }
             if (/^(tts|stt|fts|llm|npc|hud|ui|api|ai|mcm|id|url)$/.test(lower)) { return lower.toUpperCase(); }
@@ -331,6 +334,7 @@
         }
         var column = field.slice(2);
         if (parts[0] === 'profile') {
+            if (column === 'slot') { return record.slot; }
             if (column === 'label' || column === 'prompt') { return record[column].value; }
             var connector = connectorOf(column);
             return connector ? connector.value : undefined;
@@ -481,7 +485,7 @@
                 node.value = found || (value !== null && value !== undefined) ? wanted : '';
             } else if (kind === 'readonly') {
                 node.value = value === null || value === undefined ? '' : String(value);
-                node.placeholder = WEB_NOTE;
+                node.placeholder = 'Not set';
             } else {
                 node.value = value === null || value === undefined ? '' : String(value);
             }
@@ -541,6 +545,18 @@
                 track(scope, field, box);
                 return box;
             }
+            if (help.endsWith(WEB_NOTE)) {
+                var link = el('button', 'button compact', 'Edit on the web');
+                link.type = 'button';
+                link.dataset.web = scope === 'globals' ? (/connector_id|^llm\./.test(field) ? 'models' : 'settings')
+                    : scope.indexOf('profile:') === 0 ? 'profiles' : 'npcs';
+                var detail = help.slice(0, -WEB_NOTE.length).trim();
+                if (detail) { box.appendChild(el('small', '', detail)); }
+                var group = el('div', 'field');
+                group.appendChild(box);
+                group.appendChild(link);
+                return track(scope, field, group);
+            }
             box.appendChild(el('small', '', help));
         }
         return track(scope, field, wrapper);
@@ -567,16 +583,19 @@
             return match ? (match.label || 'Connector ' + id) : 'Connector ' + id + ' (not in the list)';
         }
         var options = [];
-        if (setting.present) {
+        if (setting.present && !setting.mode) {
             options.push({value: RESET, label: 'Use the default' + (typeof setting.default === 'number' ? ': ' + nameOf(setting.default) : '')});
         }
-        if (setting.allowsNone) { options.push({value: 0, label: 'Off'}); }
+        if (setting.value === null) { options.push({value: null, label: 'Not selected'}); }
+        if (setting.allowsNone) {
+            options.push({value: 0, label: setting.mode ? (setting.standard ? 'Not selected' : 'Use Standard') : 'Off'});
+        }
         setting.options.forEach(function (option) { options.push({value: option.value, label: nameOf(option.value)}); });
         var isListed = options.some(function (option) { return option.value === setting.value; });
         if (!isListed) { options.push({value: setting.value, label: nameOf(setting.value)}); }
         var spec = settingSpec(setting, isListed ? '' : 'The connector in use is not among the connectors the server lists.');
         spec.control = 'select';
-        spec.label = CONNECTOR_LABELS[setting.key] || spec.label;
+        spec.label = setting.mode ? 'NPC chat · ' + setting.mode : CONNECTOR_LABELS[setting.key] || spec.label;
         spec.options = options;
         return spec;
     }
@@ -847,6 +866,8 @@
             override.revision = null;
         } else if (field === 'c:label' || field === 'c:prompt') {
             record[field.slice(2)].value = value;
+        } else if (field === 'c:slot') {
+            record.slot = value;
         } else if (field === 'c:profile_id') {
             record.profileId = value;
         } else if (field === 'c:lock_profile') {
@@ -1024,7 +1045,7 @@
                 sections.appendChild(cards[name]);
             }
             var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, '');
-            if (parts.length > 2) { spec.label = SETTING_LABELS[setting.key] || labelOf(parts.slice(1).join('.')); }
+            if (parts.length > 2 && !CONNECTOR_LABELS[setting.key]) { spec.label = SETTING_LABELS[setting.key] || labelOf(parts.slice(1).join('.')); }
             var row = fieldRow('globals', setting.key, spec, setting.value, editable('globals'));
             // A small mark beside the label when the stored value differs from the default; nothing when default.
             if (setting.present && setting.default !== null && setting.default !== undefined && !same(setting.value, setting.default)) {
@@ -1033,7 +1054,7 @@
                 changed.title = 'Default: ' + (setting.default === true ? 'On' : setting.default === false ? 'Off' : String(setting.default));
                 if (caption) { caption.appendChild(changed); }
             }
-            if (!canStar) {
+            if (!canStar || setting.mode) {
                 cards[name].appendChild(row);
                 return;
             }
@@ -1375,13 +1396,15 @@
         clear(core);
         core.appendChild(fieldRow(scope, 'c:label', {control: 'text', label: 'Name', maxLength: 128, maxBytes: 128, required: true,
             note: profile.label.editable ? '' : 'Too long to edit here. ' + WEB_NOTE}, profile.label.value, canEdit && profile.label.editable));
-        var slot = el('label', 'field');
-        slot.appendChild(el('span', '', 'Slot'));
-        var slotValue = el('input');
-        slotValue.disabled = true;
-        slotValue.value = profile.slot === null ? 'No slot' : String(profile.slot);
-        slot.appendChild(slotValue);
-        core.appendChild(slot);
+        var slots = [{value: null, label: 'No slot'}];
+        [1, 2, 3, 4].forEach(function (number) {
+            var owner = store.profiles && store.profiles.profiles.find(function (item) {
+                return item.slot === number && item.id !== profile.id;
+            });
+            slots.push({value: number, label: String(number) + (owner ? ' (' + owner.label + ')' : '')});
+        });
+        core.appendChild(fieldRow(scope, 'c:slot', {control: 'select', label: 'Slot', options: slots,
+            description: 'Choose a quick slot for Chat.'}, profile.slot, canEdit));
         var fallback = el('label', 'toggle-field profile-default-card');
         var check = el('input');
         check.type = 'checkbox';
@@ -2151,8 +2174,13 @@
                 box.appendChild(grid);
                 box.appendChild(relationField('Relation detail', data.relationDetail, 3));
                 box.appendChild(relationField('Custom info', data.customInfo, 5));
-                box.appendChild(el('p', 'field-note', canSave ? 'This pair cannot be saved from here: a stored value is malformed. ' + WEB_NOTE
-                    : READ_ONLY_NOTE));
+                box.appendChild(el('p', 'field-note', canSave ? 'A stored relationship value is invalid.' : READ_ONLY_NOTE));
+                if (canSave) {
+                    var editPair = el('button', 'button compact', 'Edit relationships on the web');
+                    editPair.type = 'button';
+                    editPair.dataset.web = 'npcs';
+                    box.appendChild(editPair);
+                }
             }
         }
     }
@@ -2399,6 +2427,7 @@
         if (unsavedThen === 'visit') {
             discard = list.length ? 'Discard and visit' : 'Visit';
         }
+        if (unsavedThen.indexOf('web:') === 0) { discard = 'Discard and open'; }
         byId('unsaved-discard').textContent = discard;
         // A save that ended while the question was open can leave nothing to lose.
         byId('unsaved-summary').textContent = (list.length ? edits + ' will be lost.' : '')
@@ -2449,9 +2478,11 @@
 
     // Asks the plugin to close. When it cannot take the command the window stays and says so.
     function sendClose() {
+        var destination = unsavedThen.indexOf('web:') === 0 ? unsavedThen.slice(4) : '';
         hideUnsaved(false);
-        if (sendCommand({action: 'close'})) {
-            retired = true;
+        if (sendCommand(destination ? {action: 'web', destination: destination} : {action: 'close'})) {
+            // A refused handoff leaves this page usable. Native close retires the opening.
+            retired = !destination;
         } else {
             byId('status-line').textContent = 'The window could not be closed. Press Esc to try again.';
         }
@@ -2566,10 +2597,10 @@
             return profile && typeof profile.id === 'number' && typeof profile.label === 'string';
         });
         if (what === 'globals') {
-            // A connector choice needs a number in use and a list of numbered, named connectors.
+            // A connector may start unset. Every available choice needs a number and a name.
             return hasSettings && data.settings.every(function (setting) {
                 return typeof setting.group === 'string' && typeof setting.present === 'boolean' && (setting.control !== 'connector'
-                    || (typeof setting.value === 'number' && isList(setting.options) && setting.options.every(function (option) {
+                    || ((setting.value === null || typeof setting.value === 'number') && isList(setting.options) && setting.options.every(function (option) {
                         return option && typeof option.value === 'number' && typeof option.label === 'string';
                     })));
             });
@@ -3304,6 +3335,13 @@
         reload();
     });
     byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
+    // Keep the existing discard guard when leaving Settings for a server page.
+    document.addEventListener('click', function (event) {
+        var link = event.target.closest('[data-web]');
+        if (!link || !active || retired || saving || profileAct.pending || relation.saving || npcMove.pending) { return; }
+        unsavedThen = 'web:' + link.dataset.web;
+        if (hasEdits()) { openUnsaved(); } else { sendClose(); }
+    });
     byId('close-button').addEventListener('click', closeWindow);
     byId('unsaved-keep').addEventListener('click', function () { hideUnsaved(true); });
     byId('unsaved-discard').addEventListener('click', function () {
