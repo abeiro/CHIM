@@ -319,18 +319,29 @@
         return {text:(JSON.stringify(payload, null, 2) ?? '').slice(0, 400), json:true};
     };
 
+    const {apiRoot, uiBase} = document.querySelector('.roleplay-page').dataset;
+    const personRow = person => {
+        const name = person?.name || (person?.player ? 'Player' : 'NPC #' + person?.character_id);
+        const id = person?.portrait_image_id;
+        const fallback = uiBase + '/assets/npc-default.png';
+        const src = /^[0-9a-f-]{36}$/i.test(id) ? apiRoot + '/gallery/file/' + id : fallback;
+        return `<span class="event-person"><img src="${escape(src)}" alt="" width="22" height="22" onload="this.classList.toggle('saved-headshot',(this.naturalWidth===768 || this.naturalWidth===576) &amp;&amp; this.naturalHeight===768)" loading="lazy" decoding="async" data-fallback="${escape(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fallback"><span>${escape(name)}</span></span>`;
+    };
+
     // Missing optional display fields degrade to their stored IDs instead of failing the whole page.
     const row = (item, fresh, selectable) => {
         const people = [item._display?.people, item.characters_present].find(Array.isArray) ?? [];
         const preview = payloadPreview(item.payload);
+        const recorded = Date.parse(item.recorded_at);
+        const utc = Number.isFinite(recorded) ? new Date(recorded).toISOString().slice(0, 19).replace('T', ' ') : item.recorded_at;
         const select = selectable ? `<td class="event-select">${validId(item.id) ? `<input type="checkbox" data-select="${Number(item.id)}" aria-label="Select event #${Number(item.id)}">` : ''}</td>` : '';
         return `<tr${fresh ? ' class="activity-fresh"' : ''} data-row="${escape(item.id)}">${select}<td>${fresh ? '<strong class="activity-new">New</strong><br>' : ''}<span class="activity-tag">${escape(item.event_type)}</span><br><small class="muted">${escape(item.dialogue_status)}</small></td>
             <td>${preview.json ? `<pre>${escape(preview.text)}</pre>` : `<span class="activity-text">${escape(preview.text)}</span>`}</td>
-            <td>${people.map(person => escape(person?.name || (person?.player ? 'Player' : 'NPC #' + person?.character_id)) + ' (' + escape(person?.role) + ')').join('<br>')}</td>
-            <td>${escape(item._display?.clock?.date)}<br><small class="muted">${escape(item._display?.clock?.time)} · gamets ${escape(item.gamets)}</small></td><td>${escape(item.recorded_at)}</td>
+            <td>${people.map(personRow).join('')}</td>
+            <td>${escape(item._display?.clock?.date)}<br><small class="muted">${escape(item._display?.clock?.time)} · gamets ${escape(item.gamets)}</small></td><td title="${escape(item.recorded_at)}">${escape(utc)}</td>
             <td>${escape(item._display?.location || (item.location_id === null ? 'Not recorded' : '#' + item.location_id))}</td>
             <td>${statusCell(item)}</td>
-            <td>#${escape(item.id)}<br>${validId(item.id) ? `<button type="button" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</td></tr>`;
+            <td><div class="event-record"><span>#${escape(item.id)}</span>${validId(item.id) ? `<button type="button" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</div></td></tr>`;
     };
 
     // The table of one page of events in the donor's column order; a row the live view sees for the first time is marked New.
