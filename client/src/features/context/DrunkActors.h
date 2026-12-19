@@ -20,6 +20,9 @@ namespace chim {
         // Any thread. argActor stays drunk for argHours more game hours, as told by a reply of the load argEpoch.
         void note(RE::FormID argActor, double argHours, std::uint64_t argEpoch);
 
+        // Any thread. A reply showed argActor is sober now, so it stops stumbling at once.
+        void forget(RE::FormID argActor);
+
         // Game thread, on every player update: forgets the NPCs that sobered up and makes a drunk one stumble now and then.
         void poll();
 

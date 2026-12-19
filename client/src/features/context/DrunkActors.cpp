@@ -39,6 +39,14 @@ namespace chim {
         spdlog::info("npc_drunk actor={:08X} hours={:.2f}", argActor, hours);
     }
 
+    void DrunkActors::forget(RE::FormID argActor) {
+        // Only an NPC on the list is logged, so ordinary sober replies stay quiet.
+        std::lock_guard lock(mutex);
+        if (std::erase_if(drunk, [argActor](const Drunk& argDrunk) { return argDrunk.actor == argActor; }) > 0) {
+            spdlog::info("npc_sober actor={:08X} reason=reply", argActor);
+        }
+    }
+
     void DrunkActors::poll() {
         // Checked once a second. Entries of an earlier load and NPCs whose time is up are dropped first.
         const auto now = std::chrono::steady_clock::now();

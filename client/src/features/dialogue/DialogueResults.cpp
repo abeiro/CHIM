@@ -3064,10 +3064,15 @@ namespace chim {
         }
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={} {}", argMessageId, line->speakerId, !line->audioPath.empty(),
             turnIds(line->requestId, line->chainId, sessionId));
-        // A drunk NPC's reply says how long it stays drunk; older servers send nothing.
-        if (const auto drunkHours = result.find("drunk_game_hours");
-            !isPlayerLine && kind == "npc_reply" && drunkHours != result.end() && drunkHours->is_number()) {
-            DrunkActors::get().note(line->speakerId, drunkHours->get<double>(), argOriginEpoch);
+        // A drunk NPC's reply says how long it stays drunk; a reply without it means the NPC is sober now
+        // (time ran out, it died, or the feature was switched off), so it stops stumbling.
+        if (!isPlayerLine && kind == "npc_reply") {
+            const auto drunkHours = result.find("drunk_game_hours");
+            if (drunkHours != result.end() && drunkHours->is_number()) {
+                DrunkActors::get().note(line->speakerId, drunkHours->get<double>(), argOriginEpoch);
+            } else {
+                DrunkActors::get().forget(line->speakerId);
+            }
         }
         // An order is taken here, at most once, and applied only if its line is accepted for playback.
         auto batch = !isPlayerLine && kind == "npc_reply" && !line->rechatChild ? CompanionOrders::get().takeGroup(result, *line, sessionId)

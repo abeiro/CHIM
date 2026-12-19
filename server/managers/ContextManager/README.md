@@ -450,7 +450,8 @@ such as mead or wine. The
 answering NPC then gets a `<drunk>` block in its character section, its reply
 audio is slowed and slurred in front of its own voice filter, and each reply
 line carries `result.drunk_game_hours` so the game makes it stumble now and
-then. Nothing is stored, so a save rollback undoes it.
+then; a reply without it stops the stumbling at once. Nothing is stored, so a
+save rollback undoes it.
 
 A later `resurrected` event ends a reanimation the same way, and it undoes the
 NPC's death: `ContextEventDAO::diedAfter` reads only the newest death or return
