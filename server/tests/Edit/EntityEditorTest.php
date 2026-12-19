@@ -2302,7 +2302,7 @@ final class EntityEditorTest extends TestCase
             self::assertSame($before + 3, $named());
             self::assertSame('companion', (string) $connection->fetchOne('SELECT label FROM core_profiles WHERE id = ?', [$mine]));
             $metadata = json_decode((string) $connection->fetchOne('SELECT metadata FROM core_profiles WHERE id = ?', [$companion]), true);
-            self::assertSame(['key' => 'companion', 'version' => 1], $metadata['starter']);
+            self::assertSame(['key' => 'companion', 'version' => 2], $metadata['starter']);
             self::assertEqualsCanonicalizing(ProfileStarters::PROFILES['companion']['settings'], $metadata['settings']);
             self::assertTrue($metadata['settings']['dialogue.private_thoughts.enabled']);
             self::assertArrayNotHasKey('diary.auto.enabled', $metadata['settings']);
