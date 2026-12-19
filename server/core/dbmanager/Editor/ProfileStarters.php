@@ -35,7 +35,7 @@ final class ProfileStarters
      */
     public const PROFILES = [
         'companion' => [
-            'label' => 'Followers', 'version' => 2,
+            'label' => 'Followers', 'version' => 3,
             'summary' => 'Your party and possible followers: remember more and talk more.',
             'settings' => [
                 'context.max_events' => 120,
@@ -49,6 +49,7 @@ final class ProfileStarters
                 'dialogue.rechat.allow_actions' => true,
                 'bgl.relation' => 'companion',
                 'dialogue.private_thoughts.enabled' => true,
+                'diary.auto.enabled' => true,
                 'diary.auto.nearby' => false,
             ],
             'changes' => [
@@ -58,7 +59,7 @@ final class ProfileStarters
                 'May sleep, toast or play a song in a Rechat follow-up',
                 'Background Life treats them as a companion',
                 'Private thoughts on (part of the same reply, no extra model call)',
-                'Auto Diary stays off. If you turn it on, they write only after waits in your party',
+                'Auto Diary on: after a wait in your party they write a diary entry (one extra model call each, at most 4 per wait)',
             ],
         ],
     ];
@@ -73,6 +74,12 @@ final class ProfileStarters
         // Version 1 kept 40 history events, which became fewer than the default once that rose to 80.
         'companion' => [1 => [
             'context.max_events' => 40, 'context.max_tokens' => 3000, 'memory.gap_memories.limit' => 3,
+            'dialogue.companion_comments.chance' => 20, 'dialogue.interjections.chance' => 15, 'quest.npc_comments.chance' => 25,
+            'dialogue.event_comments.chance' => 60, 'dialogue.auto_greeting.enabled' => true, 'dialogue.rechat.allow_actions' => true,
+            'bgl.relation' => 'companion', 'dialogue.private_thoughts.enabled' => true, 'diary.auto.nearby' => false,
+        ], 2 => [
+            // Version 2 left Auto Diary off; version 3 turns it on for followers.
+            'context.max_events' => 120, 'context.max_tokens' => 3000, 'memory.gap_memories.limit' => 3,
             'dialogue.companion_comments.chance' => 20, 'dialogue.interjections.chance' => 15, 'quest.npc_comments.chance' => 25,
             'dialogue.event_comments.chance' => 60, 'dialogue.auto_greeting.enabled' => true, 'dialogue.rechat.allow_actions' => true,
             'bgl.relation' => 'companion', 'dialogue.private_thoughts.enabled' => true, 'diary.auto.nearby' => false,
