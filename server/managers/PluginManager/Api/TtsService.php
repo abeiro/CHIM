@@ -28,6 +28,19 @@ interface TtsService
     public function synthesize(int|string $speaker, string $text): ?array;
 
     /**
+     * Voices one line with a connector and voice the plugin chooses, and returns its audio file as synthesize() does.
+     *
+     * $connectorSetting names a setting of type tts_connector; a setting holding 0 uses the Global NPC voice
+     * connector. $voice is that connector's voice id, at most 200 characters; '' uses the connector's default voice.
+     * $text is 1 to 500 characters. Returns null when no connector is chosen or synthesis fails.
+     *
+     * @return array{file: string, path: string, bytes: int}|null
+     * @throws \InvalidArgumentException When the setting, the voice or the text is not acceptable.
+     * @throws \LogicException When called inside a filter, event or action the game waits on.
+     */
+    public function synthesizeWith(string $connectorSetting, string $voice, string $text): ?array;
+
+    /**
      * Speaks one fixed line in game without the LLM; the same as game()->say().
      *
      * @param array{delay_seconds?: int, voice?: bool} $options

@@ -17,7 +17,9 @@ use Chim\Managers\PluginManager\Api\PluginDatabase;
 use Chim\Managers\PluginManager\Api\PluginStore;
 use Chim\Managers\PluginManager\Api\GameService;
 use Chim\Managers\PluginManager\Api\LlmService;
+use Chim\Managers\PluginManager\Api\SttService;
 use Chim\Managers\PluginManager\Api\TtsService;
+use Chim\Managers\PluginManager\Api\VisionService;
 use Chim\Workers\Supervisor\WorkerWake;
 use Closure;
 use InvalidArgumentException;
@@ -40,6 +42,10 @@ final class HostContext implements PluginContext
     private ?GameService $game = null;
 
     private ?TtsService $tts = null;
+
+    private ?SttService $stt = null;
+
+    private ?VisionService $vision = null;
 
     /** @var array<int, int> Timeline revision of the last NPC read, by character. */
     private array $npcDataRevisions = [];
@@ -195,14 +201,7 @@ final class HostContext implements PluginContext
     {
         self::refuseInInstallStep('llm()');
 
-        return $this->llm ??= new LlmService($this->id, function (string $name): int {
-            $value = $this->setting($name);
-            if (($this->settingTypes[$name] ?? 'llm_connector') !== 'llm_connector' || !is_int($value) || $value < 0) {
-                throw new InvalidArgumentException("Setting '{$name}' of plugin '{$this->id}' is not an llm_connector setting.");
-            }
-
-            return $value;
-        });
+        return $this->llm ??= new LlmService($this->id, $this->connectorSetting(...));
     }
 
     /**
@@ -223,7 +222,42 @@ final class HostContext implements PluginContext
     {
         self::refuseInInstallStep('tts()');
 
-        return $this->tts ??= new HostTtsService($this->id, fn (): GameService => $this->game());
+        return $this->tts ??= new HostTtsService($this->id, fn (): GameService => $this->game(), $this->connectorSetting(...));
+    }
+
+    /**
+     * Returns the speech-to-text service.
+     */
+    public function stt(): SttService
+    {
+        self::refuseInInstallStep('stt()');
+
+        return $this->stt ??= new SttService($this->id, $this->connectorSetting(...));
+    }
+
+    /**
+     * Returns the vision service.
+     */
+    public function vision(): VisionService
+    {
+        self::refuseInInstallStep('vision()');
+
+        return $this->vision ??= new VisionService($this->id, $this->connectorSetting(...));
+    }
+
+    /**
+     * Returns the connector id a connector setting holds, 0 for the Global connector, after checking its declared type.
+     *
+     * @throws InvalidArgumentException When the setting is undeclared, of another type or holds no connector id.
+     */
+    private function connectorSetting(string $name, string $type): int
+    {
+        $value = $this->setting($name);
+        if (($this->settingTypes[$name] ?? $type) !== $type || !is_int($value) || $value < 0) {
+            throw new InvalidArgumentException("Setting '{$name}' of plugin '{$this->id}' is not a {$type} setting.");
+        }
+
+        return $value;
     }
 
     /**

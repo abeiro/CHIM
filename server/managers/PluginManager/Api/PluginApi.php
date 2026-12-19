@@ -95,7 +95,11 @@ final class PluginApi
         'location_place',
         // Models and voices.
         'llm_chat',
+        'llm_decide',
         'tts_call',
+        'tts_chosen_voice',
+        'stt_call',
+        'vision_call',
         'voice_params',
         // Routes, page and workers.
         'routes',

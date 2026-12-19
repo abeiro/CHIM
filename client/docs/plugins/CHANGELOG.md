@@ -22,7 +22,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - Action `confirmation`: `none` or `ask`, the same for PHP actions and content actions.
 - Settings: `label` and `description` for plugin and content action settings alike; `integer` and
   `number` plugin settings take `min` and `max`.
-- `settings` (including `secret`, `llm_connector` and `tts_connector`), `event_types` with an optional
+- `settings` (including `secret` and the connector types `llm_connector`, `decision_connector`,
+  `tts_connector`, `stt_connector` and `vision_connector`), `event_types` with an optional
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
 - `npc_tab`: a plugin's own tab in the core NPC editor, a `web/` page shown for the open NPC.
 
@@ -70,12 +71,13 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
   with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
   (`core()->oghma()`), your own automations (`core()->automations()`), and a short list of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
-  `llm()`, `saveStore()`, `npcData()` and `globalStore()`.
+  `llm()` (`chat()` and `decide()`), `tts()` (including `synthesizeWith()`), `stt()`, `vision()`, `saveStore()`,
+  `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
-- Plugin `llm()` and `tts()` calls are logged with chim's own model calls.
-- A filter, event or action over 500 ms counts as a failure, and `llm()->chat()` and
-  `tts()->synthesize()` refuse to run inside one. Dialogue hooks on background turn kinds run like
+- Plugin `llm()`, `tts()`, `stt()` and `vision()` calls are logged with chim's own model calls.
+- A filter, event or action over 500 ms counts as a failure, and the `llm()`, `tts()`, `stt()` and
+  `vision()` calls refuse to run inside one. Dialogue hooks on background turn kinds run like
   worker code instead. `npc.saved` is not sent back to the plugin whose `profiles()->update()` caused it.
 - Own tables live in the plugin's own schema, `plugin_<snake>`; plugin ids are at most 56 characters.
   Plugin SQL runs as the role `chim_plugins` when the server can set it up (read-only on chim's own
@@ -83,8 +85,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   statement timeouts that count as failures (in a hook the game waits on, what is left of its 500 ms).
   Migrations back up the schema first, and chim's database backups and restores include plugin schemas.
   Plugin SQL cannot change the Oghma rows of its own `content.lore`.
-- `install()` and `upgrade()` run in the install transaction, so `llm()`, `tts()` and `game()` throw
-  there. Failures while an enabled plugin migrates are not counted.
+- `install()` and `upgrade()` run in the install transaction, so `llm()`, `tts()`, `stt()`, `vision()` and
+  `game()` throw there. Failures while an enabled plugin migrates are not counted.
 - Worker types under the API namespace: `Api\WorkerInterface`, `Api\WorkerLimits` and `Api\WorkerReport`.
 - A [compatibility policy](server-api.md#compatibility-policy) says what stays stable in 1.x.
 

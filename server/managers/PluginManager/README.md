@@ -72,7 +72,7 @@ shows, and `last_seen_at` the last sync that listed the plugin.
    `try/catch`; a failed filter is skipped, a filter that returns another class
    is discarded, and handlers over 50 ms are logged. A filter, event or action
    over `PluginHost::SYNC_BUDGET_MS` (500 ms) counts as a failure, and
-   `llm()->chat()` and `tts()->synthesize()` throw inside one.
+   the `llm()`, `tts()`, `stt()` and `vision()` calls throw inside one.
 5. Each failure is logged and counted in `core_plugins`. Five failures in
    ten minutes switch the plugin to `auto_disabled` and rebuild the
    registry; the running process stops calling it immediately.
@@ -151,7 +151,7 @@ once as a plugin failure (`PluginHost::call()`, `GuardedWorker::run()`), even wh
 (`whileMigrating()`); `record()` does not count failures while another session holds it, so an enabled plugin whose
 hooks wait on its own locked tables is not switched off by its update. Core statements that touch rows a migration
 locked still wait until the install transaction ends. `install()` and `upgrade()` run through `installStep()`, and
-`HostContext` refuses `llm()`, `tts()` and `game()` inside it: the install transaction is for database work only.
+`HostContext` refuses `llm()`, `tts()`, `stt()`, `vision()` and `game()` inside it: the install transaction is for database work only.
 
 Backups: before migrations or undo files change a schema with tables, `PluginSchemas::backup()` runs `pg_dump
 --schema` into `<backup folder>/plugins/<id>/` (`CHIM_PLUGIN_BACKUPS`, or `plugins/` in `database_backup_directory`),

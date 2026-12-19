@@ -204,8 +204,8 @@ Each key is a setting name, lowercase snake_case, at most 64 characters.
 
 | Field | Rule |
 |---|---|
-| `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` or `secret` |
-| `default` | Required, of that type. A connector setting takes a connector id, `0` for none. An `enum` default is one of its `options`. |
+| `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `decision_connector`, `tts_connector`, `stt_connector`, `vision_connector` or `secret` |
+| `default` | Required, of that type. A connector setting takes a connector id, `0` for the Global connector of its kind. An `enum` default is one of its `options`. |
 | `label`, `description` | Shown in the settings form, as for [content action settings](actions.md#settings). |
 | `options` | For `enum`: the allowed values. |
 | `min`, `max` | For `integer` and `number`: the lowest and highest value, numbers of that type. The default must be in range; the form and the server refuse a value outside it. |

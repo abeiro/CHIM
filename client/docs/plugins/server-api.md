@@ -59,7 +59,7 @@ final class MyModPlugin implements PluginInterface {
 - Optional `InstallablePlugin` adds `install($context)`, `upgrade($context, $fromVersion)` and
   `uninstall($context, $deleteData)`. They run on install, upgrade and uninstall, never during a game
   request. `install()` and `upgrade()` run inside the install transaction with your migrations, which is
-  for database work only: `llm()`, `tts()` and `game()` throw `\LogicException` there.
+  for database work only: `llm()`, `tts()`, `stt()`, `vision()` and `game()` throw `\LogicException` there.
 - While an install or upgrade migrates an enabled plugin, its hooks may wait on its locked tables. Their
   failures are not counted until the migrations end.
 - Handlers run by priority (lower first), then load order (required plugins first), then
@@ -484,7 +484,7 @@ in handlers, never in `register()`.
 | `database()` | Own tables |
 | `core()` | Read and write chim's data ([below](#core-data)) |
 | `game()` | Talk to the game ([above](#talk-to-the-game)) |
-| `llm()`, `tts()` | Model and voice calls ([below](#llm-and-tts)) |
+| `llm()`, `tts()`, `stt()`, `vision()` | Model, voice, speech-to-text and vision calls ([below](#models-voices-speech-and-vision)) |
 | `wakeWorker($name)` | Ask the supervisor to run one of your workers soon |
 | `service($pluginId, $name)` | Another plugin's service, or null |
 
@@ -707,7 +707,19 @@ There is no limit on how many scripts and triggers you make. Your runs are named
 the Automations page. `npc.plan.finished` tells you how each run ended: `origin` is `plugin:<id>` for `run()`.
 Disabling the plugin hides what you made; "Also delete its data" deletes it.
 
-### LLM and TTS
+### Models, voices, speech and vision
+
+Plugins can use every kind of connector the user set up. Each call takes the name of one of your
+connector settings ([layout.md](layout.md#settings)) or null; null, or a setting holding `0`, uses the
+Global connector of that kind.
+
+| Call | Setting type | Global connector |
+|---|---|---|
+| `llm()->chat($messages, $setting, $options)` | `llm_connector` | the dialogue connector |
+| `llm()->decide($purpose, $instruction, $context, $choices, $fallback, $setting, $options)` | `decision_connector` | the Decisions connector |
+| `tts()->synthesizeWith($setting, $voice, $text)` | `tts_connector` | the NPC voice connector |
+| `stt()->transcribe($wav, $setting)` | `stt_connector` | the speech-to-text connector |
+| `vision()->describe($jpeg, $instruction, $setting)` | `vision_connector` | the vision connector |
 
 ```php
 $text = $context->llm()->chat(
@@ -715,18 +727,47 @@ $text = $context->llm()->chat(
     'summary_connector',   // an llm_connector setting, or null for the dialogue connector
     ['max_tokens' => 200, 'temperature' => 0.7, 'json' => false],
 );
+
+$answer = $context->llm()->decide(
+    'shrine.worthy',
+    'Decide whether the priest blesses the player.',
+    ['deeds' => $deeds],
+    [['id' => 'bless', 'description' => 'The priest blesses the player.'],
+     ['id' => 'refuse', 'description' => 'The priest refuses.']],
+    'refuse',
+    null,                  // a decision_connector setting, or null for the Decisions connector
+    ['timeout_ms' => 1500],
+);
+if ($answer['chosen'] === 'bless' && $answer['source'] === 'model') { /* ... */ }
 ```
 
 - `llm()->chat()` uses the connector and core's fallback order, and throws `LlmCallFailedException`
-  when every route fails.
-- `tts()->synthesize($speaker, $text)` voices a line with the speaker's own voice and returns
-  `{file, path, bytes}`, or null. `tts()->speak()` is `game()->say()`.
-- Both block. Use them in workers, routes and deferred hooks. In a filter, event or action the game
-  waits on, `chat()` and `synthesize()` throw `\LogicException`.
+  when every route fails. A decision connector cannot write text, so a `chat()` call to one fails.
+- `llm()->decide()` asks a decision model to pick one of 1 to 12 choices, each a unique `id` and a
+  one-line `description` of at most 300 characters. The instruction is at most 2,000 characters and
+  the context is sent as JSON the model treats as untrusted text. It never throws for a model failure:
+  it answers `{chosen, source, reason, probability, options, duration_ms}`, where `source` is `model`,
+  or `fallback` with a `reason` such as `disabled`, `no_connector`, `timeout` or `low_confidence`.
+  Options: `allow_none` (`"none"` becomes a possible answer and fallback), `none_description` (one line
+  saying when nothing should happen; it sharpens the answer a lot) and `timeout_ms` (200 to 10000,
+  default 1500). The Global Decisions switch and confidence floor apply. A chat connector is never asked.
+- `tts()->synthesize($speaker, $text)` voices a line with the speaker's own voice.
+  `tts()->synthesizeWith($setting, $voice, $text)` uses the connector you choose and its voice id `$voice`
+  (`''` for the connector's default voice). Both return `{file, path, bytes}`, or null. `tts()->speak()`
+  is `game()->say()`.
+- `stt()->transcribe($wav, $setting)` returns the words of a 16 kHz mono 16-bit PCM WAV of 0.3 to 15
+  seconds, or `''` when none were heard.
+- `vision()->describe($jpeg, $instruction, $setting)` returns the model's short text about a JPEG of at
+  most 512 KiB and 1280 pixels per side, following your instruction of 1 to 2,000 characters.
+- `stt()` and `vision()` throw `ConnectorCallFailedException` when no connector is chosen, it cannot be
+  used or the provider failed.
+- All of these block. Use them in workers, routes and deferred hooks. In a filter, event or action the
+  game waits on, they throw `\LogicException`.
 - Every call is logged with chim's own model calls. `llm()->chat()` is in the language-model request
   log with the purpose `plugin:<id>`, its model, tokens, cost when the provider reports it, and
-  duration. `tts()->synthesize()` is in the speech log with the request id `plugin-<id>-…`. Both are on
-  the request logs page, where you can filter by purpose or request id.
+  duration. `llm()->decide()` writes the INFO line `decision.plugin.<id>.<purpose>`. `tts()`, `stt()` and
+  `vision()` calls are in the speech log with the request id `plugin-<id>-…`; recordings and images are
+  never stored. All are on the request logs page, where you can filter by purpose or request id.
 
 ## Unprompted speech
 
@@ -817,9 +858,10 @@ object's methods small and stable: they are your public API.
 | Exception | When |
 |---|---|
 | `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare, a chim setting not on the `core()->config()` lists |
-| `\LogicException` | `saveStore()->set()` or `core()->requirePlaythrough()` before a save is loaded; `llm()->chat()`, `tts()->synthesize()` or a voiced `say()` in a filter, event or action; `llm()`, `tts()` or `game()` in `install()` or `upgrade()` |
+| `\LogicException` | `saveStore()->set()` or `core()->requirePlaythrough()` before a save is loaded; an `llm()`, `tts()`, `stt()` or `vision()` call or a voiced `say()` in a filter, event or action; `llm()`, `tts()`, `stt()`, `vision()` or `game()` in `install()` or `upgrade()` |
 | `GameNotConnectedException` | `startTurn()`, `runAction()` or `director()` with no game connected |
-| `LlmCallFailedException` | Every model route failed |
+| `LlmCallFailedException` | Every `llm()->chat()` route failed |
+| `ConnectorCallFailedException` | `stt()` or `vision()` had no usable connector, or its provider failed |
 
 A throw inside a handler counts as one failure of the plugin ([the entry class](#the-entry-class)).
 
