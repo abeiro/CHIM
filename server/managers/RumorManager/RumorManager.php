@@ -20,14 +20,13 @@ declare(strict_types=1);
 namespace Chim\Managers\RumorManager;
 
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
-use Chim\Core\Entities\System\OghmaSubject;
 use Chim\Lib\PlayerName;
 use Chim\Lib\SoftFailure;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\NarrativeText;
 use Chim\Managers\OghmaManager\OghmaGameplayRules;
 use Chim\Managers\OghmaManager\OghmaGameplaySettings;
-use Chim\Managers\OghmaManager\OghmaRules;
+use Chim\Managers\OghmaManager\OghmaManager;
 use Throwable;
 
 final class RumorManager implements RumorManagerInterface
@@ -49,8 +48,8 @@ final class RumorManager implements RumorManagerInterface
         if ($limit <= 0) {
             return [];
         }
-        $about = OghmaSubject::about($characterId);
-        $tags = OghmaRules::npcTags(implode(',', array_filter([(string) $knowledgeTags, ...$about['tags']], static fn (string $tag): bool => trim($tag) !== '')));
+        $about = OghmaManager::readerOf($characterId, $knowledgeTags);
+        $tags = $about['tags'];
         $days = (int) $config->getForCharacter(ConfigManager::OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS, $characterId);
         try {
             $facts = OghmaGameplayDAO::readableFacts($tags, $gamets, $days, $about['topics'], $limit);
