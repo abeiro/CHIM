@@ -602,7 +602,19 @@ answer sends nothing. The reply's last line waits for it.
    An intent that is exactly `take_seat` or `go_to_sleep` and is offered leaves only that action and
    `none`, in both lanes: the NPC already chose it, so it cannot become `follow_player` because the
    player also said "come here".
-   When the options do not fit one choice (more than 32, or over the 12 000-byte budget), the
+   Before that check, `ActionOptionPruning` trims the large expansions (people for `inspect`,
+   `follow_actor`, `give_gold_to` and attack; recipients x stacks for `give_item_to`; items for
+   `equip_gear` and `consume`; frozen labels such as `move_to`). It keeps every option whose name
+   shares a word with the player's line, the NPC's reply, the spoken intent or the named item
+   (ignoring case, "the", plurals and possessives), always keeps the player as a target, and keeps a
+   floor when nothing is named: the nearest people, the first items or labels. Loose floors (4
+   people, 3 recipients x 4 stacks, 4 items, 4 labels) are used when the list then fits 32 options,
+   else tight ones (2 each); still over 32 keeps the full list for the family question below. Names
+   in recent dialogue or voice name hints only add options, and a voice line always keeps the floor.
+   Bare options, sales, bounties, reminders, spells, rides and plugin content actions are never
+   pruned. The knobs are constants in `ActionOptionPruning`; `llm.action_option_pruning` (on by
+   default, Connectors > Decisions, advanced) turns it off.
+   When the options still do not fit one choice (more than 32, or over the 12 000-byte budget), the
    resolver narrows them instead of giving up. An intent that is exactly an offered action name
    keeps that action. Otherwise, with two or more actions left, one short decision choice
    (`dialogue.action_family`) picks the kind of action, and its `none` is the final answer. One
