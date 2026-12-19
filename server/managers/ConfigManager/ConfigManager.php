@@ -487,6 +487,13 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_SPEECH_TAGS = 'context.include.speech_tags';
     // Read by the game when it loads a save, through GET /api/v1/context/pickup-policy.
     public const CONTEXT_PICKUP_MIN_VALUE = 'context.pickup_min_value';
+    // Small gameplay events (puzzle pillars, shrines, crafting...), read by the game when it loads a save through
+    // GET /api/v1/context/detail-events. Each event's own switch is this prefix plus its key in DetailEventPolicy::EVENTS.
+    public const CONTEXT_DETAIL_EVENTS_ENABLED = 'context.detail_events.enabled';
+    public const CONTEXT_DETAIL_EVENTS_PREFIX = 'context.detail_events.';
+    public const CONTEXT_DETAIL_EVENTS_SKILL_STEP = 'context.detail_events.skill_step';
+    public const CONTEXT_DETAIL_EVENTS_CONSUME_REPEAT = 'context.detail_events.consume_repeat_seconds';
+    public const CONTEXT_DETAIL_EVENTS_HARVEST_REPEAT = 'context.detail_events.harvest_repeat_seconds';
     // Read by the context/event endpoint before a spell cast is stored; see SpellCastPolicy.
     public const CONTEXT_RECORD_NPC_SPELL_CASTS = 'context.record.npc_spell_casts';
     public const CONTEXT_RECORD_IGNORED_SPELLS = 'context.record.ignored_spells';
@@ -2094,6 +2101,94 @@ final class ConfigManager
             'unit' => 'gold',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => 500, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Minimum total base gold value of a stack the player picks up from the world to be recorded; 0 disables the filter. Applies from the next game load.',
+        ],
+        // The game reads these once per load, so a change waits for the next load. Off, the game does not send the event.
+        self::CONTEXT_DETAIL_EVENTS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Records the small things the player does, such as turning puzzle pillars, praying at shrines and crafting. Off, none of them is sent, whatever the switches below say. Applies from the next game load.',
+        ],
+        'context.detail_events.pull_lever' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC pulls a lever or a pull chain.',
+        ],
+        'context.detail_events.rotate_pillar' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC turns a puzzle pillar.',
+        ],
+        'context.detail_events.use_claw_door' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player sets a dragon claw into a sealed Nordic door.',
+        ],
+        'context.detail_events.pray_shrine' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player prays at a shrine of the Divines.',
+        ],
+        'context.detail_events.standing_stone' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player takes the blessing of a standing stone.',
+        ],
+        'context.detail_events.press_button' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC presses a Dwemer or Imperial button.',
+        ],
+        'context.detail_events.unlock_with_key' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player opens a lock with a key. Picked locks are recorded either way.',
+        ],
+        'context.detail_events.location_discovered' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player discovers a new place on the map.',
+        ],
+        'context.detail_events.spell_learned' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player learns a spell or gains a power.',
+        ],
+        'context.detail_events.disease_contracted' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player catches a disease.',
+        ],
+        'context.detail_events.soul_trapped' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player traps a soul in a soul gem.',
+        ],
+        'context.detail_events.craft_items' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'What the player makes at a forge, workbench, alchemy lab, enchanter or cooking pot, told once when the player leaves it.',
+        ],
+        'context.detail_events.skill_increase' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'One of the player\'s skills reaches a milestone level.',
+        ],
+        'context.detail_events.consume_item' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player eats food, drinks a potion or coats a weapon with poison.',
+        ],
+        'context.detail_events.harvest' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player gathers ingredients from plants, mushrooms and hives.',
+        ],
+        'context.detail_events.speech' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player persuades, intimidates or bribes someone in conversation.',
+        ],
+        'context.detail_events.jail' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player is jailed or escapes from jail.',
+        ],
+        self::CONTEXT_DETAIL_EVENTS_SKILL_STEP => [
+            'unit' => 'levels',
+            'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'A skill increase is recorded only when the new level is a multiple of this number; 1 records every one. Applies from the next game load.',
+        ],
+        self::CONTEXT_DETAIL_EVENTS_CONSUME_REPEAT => [
+            'unit' => 'seconds',
+            'type' => 'int', 'range' => [0, 60], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Eating or drinking the same item again within this many real seconds is recorded once; 0 records every one. Applies from the next game load.',
+        ],
+        self::CONTEXT_DETAIL_EVENTS_HARVEST_REPEAT => [
+            'unit' => 'seconds',
+            'type' => 'int', 'range' => [0, 60], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Gathering the same ingredient again within this many real seconds is recorded once; 0 records every one. Applies from the next game load.',
         ],
         // Off, an NPC's spell casts are not stored; the player's casts are kept, as in the original CHIM.
         self::CONTEXT_RECORD_NPC_SPELL_CASTS => [
