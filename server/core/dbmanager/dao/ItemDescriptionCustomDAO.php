@@ -15,7 +15,6 @@ declare(strict_types=1);
 namespace Chim\Core\DbManager\Dao;
 
 use DateTimeImmutable;
-use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
@@ -66,29 +65,6 @@ final class ItemDescriptionCustomDAO
             'DELETE FROM core_item_description_custom WHERE plugin = :plugin AND baseid = :baseid',
             ['plugin' => $plugin, 'baseid' => $baseid]
         ) > 0;
-    }
-
-    /**
-     * Returns the tags written on the Items page for each of these keys that has any, keyed "plugin|baseid".
-     *
-     * @param list<array{plugin: string, baseid: string}> $keys Canonical keys.
-     * @return array<string, string>
-     */
-    public static function findTags(array $keys): array
-    {
-        if ($keys === []) {
-            return [];
-        }
-        $tags = [];
-        foreach (self::getInstance()->connection()->fetchAllAssociative(
-            "SELECT plugin, baseid, tags FROM core_item_description_custom WHERE tags <> '' AND (plugin || '|' || baseid) IN (:keys)",
-            ['keys' => array_map(static fn (array $key): string => $key['plugin'] . '|' . $key['baseid'], $keys)],
-            ['keys' => ArrayParameterType::STRING]
-        ) as $row) {
-            $tags[$row['plugin'] . '|' . $row['baseid']] = (string) $row['tags'];
-        }
-
-        return $tags;
     }
 
     /**

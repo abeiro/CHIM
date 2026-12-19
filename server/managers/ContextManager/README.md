@@ -442,9 +442,11 @@ Interact. It carries `item_name`, `base_rid`, `base_plugin` and `kind`
 takes `npc.drunk.drinks` alcoholic drinks within `npc.drunk.window_hours`
 game hours is drunk for `npc.drunk.duration_hours` after its last drink, and a
 drink taken while drunk extends it. A death or return from the dead after that
-drink ends it. A drink is alcohol when its Items page tags say so (tags that
-leave out `alcohol` mean it is not), else when it is on the shipped vanilla
-and DLC list, else when its name holds a word such as mead or wine. The
+drink ends it. A drink is alcohol when its tags hold `alcohol`: its Items page
+tags when it has any, else the `tags` the bundled item catalog gives it
+(`core_item_description.tags`, which tags the vanilla and DLC drinks). A drink
+the catalog does not know and nobody tagged counts when its name holds a word
+such as mead or wine. The
 answering NPC then gets a `<drunk>` block in its character section, its reply
 audio is slowed and slurred in front of its own voice filter, and each reply
 line carries `result.drunk_game_hours` so the game makes it stumble now and
