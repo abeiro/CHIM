@@ -1,7 +1,9 @@
 // Typed narrator actions: on a private narrator reply to the player, a server that reports narrator_actions may
 // publish one narrator.action: narrator_spawn_item (a few common vanilla items), narrator_give_gold (a capped amount)
 // or narrator_teleport (to a place whose map marker the player discovered). They replace the main Cheat Mode console
-// uses with typed, bounded actions. See docs/design/narrator-actions.md.
+// uses with typed, bounded actions. A server that also reports narrator_npc_actions may publish narrator_teleport_npc
+// (one registered NPC to the player's side) or narrator_spawn_npc (a character the Create Character generator drafted,
+// placed through the Create Character placement after the server imports it). See docs/design/narrator-actions.md.
 //
 // The plugin offers them on the narrator checkpoint generate that answers the player's own line (no trigger, book,
 // summary, Smart Wait, commentary or bound object) and remembers that operation. An action is accepted only for that
@@ -10,12 +12,14 @@
 // (Allow / Cancel), or the game's message box when the dialog cannot own the screen. Only Allow runs it, after the
 // form, count, amount or marker is checked again. Cancel, a new narrator or NPC line, push-to-talk, a cancelled
 // reply, a load or no answer in time runs nothing and asks for no reply. The server hears the outcome through the
-// shared action receipts: applied (item_spawned, gold_given, teleported), refused (binding_mismatch, form_invalid,
-// count_invalid, amount_invalid, marker_unavailable, marker_undiscovered, combat, confirm_unavailable), cancelled
-// (player_cancel, new_line, push_to_talk, reply_cancelled, superseded, expired, interrupted) or failed (apply_failed).
-// Nothing is saved.
+// shared action receipts: applied (item_spawned, gold_given, teleported, npc_teleported, npc_spawned), refused
+// (binding_mismatch, form_invalid, count_invalid, amount_invalid, marker_unavailable, marker_undiscovered, combat,
+// confirm_unavailable, npc_invalid, npc_unavailable, npc_not_registered, npc_dead, npc_protected, npc_in_combat,
+// npc_in_scene, npc_sleeping, npc_other_worldspace, in_scene, place_unavailable, place_forbidden and the server's
+// spawn refusals), cancelled (player_cancel, new_line, push_to_talk, reply_cancelled, superseded, expired, interrupted)
+// or failed (apply_failed, place_failed). Nothing is saved.
 //
-// The in-game distro assistant reuses the same three actions through runForAssistant(): its answer may carry one
+// The in-game distro assistant reuses the first three actions through runForAssistant(): its answer may carry one
 // result of the same shape, which runs as the answer is presented, with no confirmation and no receipt. The checks
 // against the game (form, marker discovered, combat) are the same.
 
@@ -45,10 +49,15 @@ namespace chim {
         static constexpr auto SPAWN_ITEM = "narrator_spawn_item";
         static constexpr auto GIVE_GOLD = "narrator_give_gold";
         static constexpr auto TELEPORT = "narrator_teleport";
-        static constexpr std::array<std::string_view, 3> ACTIONS{SPAWN_ITEM, GIVE_GOLD, TELEPORT};
+        static constexpr auto TELEPORT_NPC = "narrator_teleport_npc";
+        static constexpr auto SPAWN_NPC = "narrator_spawn_npc";
+        static constexpr std::array<std::string_view, 5> ACTIONS{SPAWN_ITEM, GIVE_GOLD, TELEPORT, TELEPORT_NPC, SPAWN_NPC};
         // Hard limits, the same as the server's.
         static constexpr std::int32_t MAX_COUNT = 100;
         static constexpr std::int32_t MAX_AMOUNT = 10000;
+        // The checkpoint route and its action that places an allowed narrator_spawn_npc.
+        static constexpr auto SPAWN_PATH = "/api/v1/narrator/checkpoint";
+        static constexpr auto SPAWN_ROUTE_ACTION = "spawn_npc";
         // How long an accepted action may wait for its reply to play and the screen to be free, and how long a shown
         // question waits for its answer.
         static constexpr auto SHOW_WAIT = std::chrono::seconds(90);
@@ -61,8 +70,9 @@ namespace chim {
         static NarratorActions& get();
 
         // Any thread: records the offer of the narrator reply generate argOperationId and returns the list to send,
-        // or null when the connection does not report narrator_actions. A newer offer replaces an older one, and a
-        // question of another operation still waiting is cancelled (new_line).
+        // or null when the connection does not report narrator_actions. The two NPC actions are in it only while the
+        // connection also reports narrator_npc_actions. A newer offer replaces an older one, and a question of another
+        // operation still waiting is cancelled (new_line).
         nlohmann::json offer(const LoadSession& argSession, const std::string& argOperationId);
 
         // Any thread: the narrator reply of argOperationId finished playing; its action may now be shown.
@@ -97,7 +107,7 @@ namespace chim {
         void queueBoxAnswer(std::uint64_t argToken, std::uint64_t argEpoch, std::int32_t argButton);
 
         // Game thread: runs one assistant answer's action result for argSession at once, without asking and without a
-        // receipt. A malformed result or a game that changed runs nothing and tells the player.
+        // receipt. A malformed result, an NPC action or a game that changed runs nothing and tells the player.
         static void runForAssistant(const LoadSession& argSession, const nlohmann::json& argResult);
 
         // The question shown to the player: the narrator's name, then the exact effect.
@@ -115,7 +125,8 @@ namespace chim {
             std::optional<std::int64_t> acceptedMessageId;
         };
 
-        // A checked action, as published.
+        // A checked action, as published. An NPC move keeps the actor's plugin in basePlugin ("" for a runtime FF
+        // actor) and its refid in baseId; a spawn keeps the drafted character's description.
         struct Effect {
             std::string action;
             std::string basePlugin;
@@ -126,6 +137,11 @@ namespace chim {
             std::string name;
             std::int32_t count = 0;
             std::int32_t amount = 0;
+            std::int64_t characterId = 0;
+            std::string occupation;
+            std::string race;
+            std::string sex;
+            std::string idea;
         };
 
         // An accepted action waiting for the player's answer.
@@ -149,7 +165,8 @@ namespace chim {
         // The checked effect of a payload's result, or nothing with argReason set to the refusal code.
         static std::optional<Effect> parse(const nlohmann::json& argResult, const char*& argReason);
 
-        // What the player is asked: "give you 3 × Potion of Healing", "give you 250 gold", "move you to Whiterun".
+        // What the player is asked: "give you 3 × Potion of Healing", "give you 250 gold", "move you to Whiterun",
+        // "bring Lydia to your side", "bring a new character near you: ...".
         static std::string describe(const Effect& argEffect);
 
         // ConfirmationView's answer, on the game thread.
@@ -166,6 +183,14 @@ namespace chim {
 
         // Game thread: checks the effect again and applies it to the player. Reports the outcome.
         static void run(const Confirmation& argConfirmation);
+
+        // Game thread: moves the published NPC next to argPlayer when every safety rule still holds; else refuses
+        // with the rule's reason. Reports the outcome.
+        static void moveNpc(const Confirmation& argConfirmation, RE::PlayerCharacter& argPlayer);
+
+        // Game thread: when the player's place allows it, grants Create Character one spawn ticket and asks the server
+        // to place the drafted character. The server's answer, on an API worker, reports the outcome.
+        static void spawnNpc(const Confirmation& argConfirmation, RE::PlayerCharacter& argPlayer);
 
         // Game thread: shows argText in ConfirmationView, else in the game's message box. False when neither could
         // be shown. argInDialog tells which one asks.

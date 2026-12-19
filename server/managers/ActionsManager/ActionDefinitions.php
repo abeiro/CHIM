@@ -784,12 +784,9 @@ final class ActionDefinitions
                 receipt: [NarratorActions::class, 'coversReceipt'],
                 receiptField: $action,
                 confirmation: ActionDefinition::CONFIRM_PRISMA_NARRATOR,
-                metadata: [...$text, ...match ($action) {
-                    NarratorActions::SPAWN_ITEM => [NarratorActions::COUNT_FIELD],
-                    NarratorActions::GIVE_GOLD => [NarratorActions::AMOUNT_FIELD],
-                    default => [],
-                }],
-                capability: NarratorActions::CAPABILITY,
+                metadata: [...$text, ...array_keys(NarratorActions::CAP_FIELDS[$action])],
+                // The two NPC actions have their own health key, so a plugin lists them only to a server that reads them.
+                capability: in_array($action, NarratorActions::NPC_ACTIONS, true) ? NarratorActions::NPC_CAPABILITY : NarratorActions::CAPABILITY,
             ), NarratorActions::ACTIONS),
             // Wired by hand in the dialogue route. They have no registry row, but the catalog and receipts read them.
             new ActionDefinition(

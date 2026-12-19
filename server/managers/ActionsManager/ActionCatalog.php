@@ -332,7 +332,8 @@ final class ActionCatalog
                 TravelToAction::ACTION => self::travelToAction($definition),
                 MoveToAction::ACTION => self::moveToAction($definition),
                 SetPaceAction::ACTION => self::setPaceAction($definition),
-                NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT => self::narratorAction($definition),
+                NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT, NarratorActions::TELEPORT_NPC,
+                NarratorActions::SPAWN_NPC => self::narratorAction($definition),
                 // A family added after F39 is described from its ActionDefinitions entry alone.
                 default => self::definedAction($definition, $declaration),
             };
@@ -1372,12 +1373,28 @@ final class ActionCatalog
                 'The game adds that much gold to the player.',
                 'result.' . $id . ' = {amount}',
             ],
-            default => [
+            NarratorActions::TELEPORT_NPC => [
+                'One option per registered NPC (one actor link, not reported essential) that the player\'s line names by full or given name (at most '
+                    . NarratorNpcActions::MAX_NPC_OPTIONS . '). Two NPCs of one name are both left out. Nothing is offered once '
+                    . NarratorNpcActions::PER_PLAYTHROUGH_FIELD . ' moves were applied this playthrough, and an NPC moved within '
+                    . NarratorNpcActions::COOLDOWN_FIELD . ' is left out.',
+                'The game moves the NPC next to the player only when it is a loaded or resolvable CHIM NPC that is not essential, protected, dead, in combat, in a scene, asleep, commanded or in another worldspace, and the player is not in combat. The NPC is told it was moved.',
+                'result.' . $id . ' = {name, character_id, plugin, refid}',
+            ],
+            NarratorActions::SPAWN_NPC => [
+                'One option when the player\'s line asks for someone (a creation verb and a person word), while '
+                    . NarratorNpcActions::PER_PLAYTHROUGH_FIELD . ', ' . NarratorNpcActions::PER_HOUR_FIELD . ' and '
+                    . NarratorNpcActions::ACTIVE_FIELD . ' leave room. Once chosen, the Create Character generator drafts the character from the line in one call to the background large model connector; a failed call or a refused draft (protected, hostile, a fixed place, a used name) sends nothing.',
+                'On Allow the game posts ' . NarratorNpcActions::SPAWN_ROUTE_ACTION . ' to the checkpoint route; the server imports the profile, records which narrator made it from which idea, and places it at the player through the Create Character placement. Not in combat, a scene, dialogue or a place that forbids travel.',
+                'result.' . $id . ' = {name, occupation, race, sex, idea}',
+            ],
+            NarratorActions::TELEPORT => [
                 'One option per game location of the location catalog with an enabled outdoor map marker, not hidden from prompts, whose every name word the player\'s line mentions (at most '
                     . NarratorActions::MAX_PLACE_OPTIONS . '). Two places of one name are both left out.',
                 'The game moves the player only when that map marker is one the player has discovered and can travel to, and not in combat.',
                 'result.' . $id . ' = {name, location_plugin, location_id, marker_plugin, marker_id}',
             ],
+            default => ['', '', ''],
         };
 
         return self::entry(
@@ -1401,10 +1418,11 @@ final class ActionCatalog
             'limitation' => 'Typed replacement for the common Cheat Mode console uses. Anything outside these closed lists stays with Cheat Mode.',
             'tech' => [
                 ['Game flag', NarratorActions::CAPABILITY . ': ["' . implode('", "', NarratorActions::ACTIONS) . '"] (the allowed subset) on the narrator generate'],
-                ['Health capability', 'server.capabilities.' . NarratorActions::CAPABILITY . ' = true'],
+                ['Health capability', 'server.capabilities.' . (in_array($id, NarratorActions::NPC_ACTIONS, true)
+                    ? NarratorActions::NPC_CAPABILITY : NarratorActions::CAPABILITY) . ' = true'],
                 ['Message', NarratorActions::MESSAGE_TYPE . ' in scope ' . NarratorActions::SCOPE_PREFIX . '<playthrough>, marked ' . ActionReceipt::MESSAGE_FIELD . ': 1, chain_id = the generate operation_id'],
                 ['Result field', $what[2]],
-                ['Receipt', 'owner_rid ' . NarratorActions::PLAYER_RID . ', character_id null (Version20261208120000)'],
+                ['Receipt', 'owner_rid ' . NarratorActions::PLAYER_RID . ', character_id null (Version20261208120000, Version20270301100000)'],
             ],
         ];
     }

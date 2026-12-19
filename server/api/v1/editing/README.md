@@ -560,6 +560,11 @@ ID against the quest role for retries. Quest-only knowledge, unique props,
 activation, actor binding and cleanup remain the quest engine's responsibility.
 No quest action or public route is added by this interface.
 
+The narrator action `narrator_spawn_npc` is the one other caller. It drafts with `forRole()` from the
+player's line, imports with the same `importCatalogNpc()` and places through the same `spawn()`. The
+game accepts that `character.spawn` without the open menu only with the one-use ticket the player's
+Allow of that narrator action granted. See the ActionsManager README, "Narrator actions".
+
 The web editor cannot create characters through the NPC collection or the old
 import and preview routes. Existing NPC edits are still available.
 

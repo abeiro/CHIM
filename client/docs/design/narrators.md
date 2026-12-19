@@ -122,7 +122,9 @@ load and enabling it shows them again; a narrator the player retired stays retir
 ## Typed narrator actions
 
 A reply to the player's own line may also offer `narrator_spawn_item`, `narrator_give_gold` and
-`narrator_teleport` to a server that reports them. The player confirms each one. See
+`narrator_teleport` to a server that reports them, and `narrator_teleport_npc` (bring a named CHIM NPC
+to the player) and `narrator_spawn_npc` (a new character made like Create Character makes one) to a
+server that also reports `narrator_npc_actions`. The player confirms each one. See
 [narrator-actions.md](narrator-actions.md).
 
 ## Cancelling a reply

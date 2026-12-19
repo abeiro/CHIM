@@ -54,6 +54,7 @@ final class ActionMetadata
         RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION,
         CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER,
         NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT,
+        NarratorActions::TELEPORT_NPC, NarratorActions::SPAWN_NPC,
     ];
 
     /** Keys a client must not send as editable values. */
@@ -198,7 +199,8 @@ final class ActionMetadata
             HireFerryAction::ACTION => self::rideFields(HireFerryAction::class),
             CastKnownSpellAction::ACTION => self::castFields(),
             CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER => self::combatFields($id),
-            NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT => self::narratorFields($id),
+            NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT, NarratorActions::TELEPORT_NPC,
+            NarratorActions::SPAWN_NPC => self::narratorFields($id),
             default => self::builtinFields($id),
         };
         if ($fields === null) {
@@ -1011,29 +1013,18 @@ final class ActionMetadata
     }
 
     /**
-     * Returns the fields of one typed narrator action. All three ship disabled. Spawn item adds max_count (default
-     * NarratorActions::DEFAULT_MAX_COUNT, 1 to NarratorActions::MAX_COUNT) and give gold max_amount (default
-     * NarratorActions::DEFAULT_MAX_AMOUNT, 1 to NarratorActions::MAX_AMOUNT); teleport has no cap.
+     * Returns the fields of one typed narrator action. All five ship disabled. Each adds its integer caps from
+     * NarratorActions::CAP_FIELDS: spawn item max_count, give gold max_amount, teleport NPC max_per_playthrough and
+     * cooldown_minutes, spawn NPC max_per_playthrough, max_per_hour and max_active; teleport has no cap.
      *
      * @return array<string, array<string, mixed>>
      */
     private static function narratorFields(string $id): array
     {
         $fields = self::textFields($id, self::suppliedText(NarratorActions::actions(), $id, $id), false);
-        if ($id === NarratorActions::SPAWN_ITEM) {
-            $fields[NarratorActions::COUNT_FIELD] = [
-                'type' => 'integer',
-                'default' => NarratorActions::DEFAULT_MAX_COUNT,
-                'minimum' => 1,
-                'maximum' => NarratorActions::MAX_COUNT,
-            ];
-        } elseif ($id === NarratorActions::GIVE_GOLD) {
-            $fields[NarratorActions::AMOUNT_FIELD] = [
-                'type' => 'integer',
-                'default' => NarratorActions::DEFAULT_MAX_AMOUNT,
-                'minimum' => 1,
-                'maximum' => NarratorActions::MAX_AMOUNT,
-            ];
+        $fields['label']['default'] = str_replace(' npc', ' NPC', $fields['label']['default']);
+        foreach (NarratorActions::CAP_FIELDS[$id] ?? [] as $field => [$default, $minimum, $maximum]) {
+            $fields[$field] = ['type' => 'integer', 'default' => $default, 'minimum' => $minimum, 'maximum' => $maximum];
         }
 
         return $fields;
