@@ -20,15 +20,16 @@
 (function () {
     'use strict';
     window.chim4BglVersion = 8;
-    var STATES = {travel: 'Travelling', stay: 'Kept by Background Life', own: 'Own routine'};
-    var STAY_WORDS = {sleep: 'Sleeping at', eat: 'Eating at', work: 'Working at', socialize: 'With others at', relax: 'Staying at'};
+    var STATES = {travel: 'Travelling', stay: 'Staying', own: 'Own routine'};
+    var STAY_WORDS = {sleep: 'Sleeping at', eat: 'Eating at', work: 'Working at', socialize: 'With others at'};
     var MESSAGES = {
         error: 'Background Life is unavailable.',
         stale: 'The server follows another game. Load the save again, then refresh.',
         unsupported: "This server doesn't offer the in-game roster yet. Update the server, or use Open on server."
     };
     // The web History's names for each kind of entry.
-    var KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', inception: 'Inception'};
+    // The inception entry is shown as Start; the kind itself stays inception.
+    var KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', inception: 'Start'};
     var HISTORY_MESSAGES = {
         error: "History couldn't be read.",
         stale: 'The server follows another game. Load the save again, then refresh.',
@@ -89,12 +90,20 @@
         return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
     }
 
-    // What Background Life has the NPC do now, in words.
+    // What Background Life has the NPC do now, in words; '' when the state badge already says it all.
+    // The badge already says Travelling or Staying, so a plain trip reads "To Riverwood" and a plain
+    // stay only names the place; going home, sleeping, eating, working and company keep their words.
     function doing(npc) {
         var drive = npc.drive;
-        if (!drive || !drive.action) { return 'On their own routine'; }
-        var words = drive.action === 'travel' ? (drive.home ? 'Going home to' : 'Travelling to') : (STAY_WORDS[drive.intent] || 'Staying at');
-        return words + ' ' + (drive.place || 'an unknown place') + (drive.status === 'proposed' ? ' (sending)' : '');
+        if (!drive || !drive.action) { return ''; }
+        var place = drive.place || 'An unknown place';
+        if (drive.action === 'travel') {
+            if (drive.home) { return 'Going home to ' + (drive.place || 'an unknown place'); }
+            return 'To ' + (drive.place || 'an unknown place');
+        }
+        var words = STAY_WORDS[drive.intent];
+        if (!words) { return place; }
+        return words + ' ' + (drive.place || 'an unknown place');
     }
 
     // Where the game says the NPC is now, when that adds to the server's last-seen place.
@@ -107,8 +116,9 @@
         return '';
     }
 
+    // An in-game date and time; the era and year ("4E 201") never break across lines.
     function when(clock) {
-        return clock && clock.date ? clock.date + (clock.time ? ', ' + clock.time : '') : '';
+        return clock && clock.date ? clock.date.replace(/(\d+E) (\d+)/, '$1\u00a0$2') + (clock.time ? ', ' + clock.time : '') : '';
     }
 
     // A map root as native code names it: the worldspace's runtime FormID in eight hex digits.
@@ -165,6 +175,7 @@
             if (npc.id === selectedId) { row.className = 'is-selected'; }
             var name = element('td', 'bgl-name');
             var title = element('strong', '', npc.name);
+            title.title = npc.name;
             title.tabIndex = -1;
             if (typeof npc.portrait === 'string' && npc.portrait.startsWith('http://')) {
                 var portrait = document.createElement('img');
@@ -181,13 +192,17 @@
             row.appendChild(name);
 
             var modes = element('td');
-            modes.textContent = sentence([npc.schedule, npc.control, npc.relation].filter(Boolean).join(' · '));
+            // Every NPC here is on Background Life, so that word is left out of the routine.
+            // A routine of only "Background Life" leaves nothing to say, shown as a dash, not a blank cell.
+            modes.textContent = sentence([npc.schedule, npc.control, npc.relation].filter(function (part) {
+                return part && String(part).toLowerCase() !== 'background life';
+            }).join(' · ')) || '—';
             row.appendChild(modes);
 
             var state = element('td');
             var badge = element('span', 'bgl-state-badge bgl-' + npc.state, STATES[npc.state]);
             state.appendChild(badge);
-            state.appendChild(element('small', '', doing(npc)));
+            if (doing(npc)) { state.appendChild(element('small', '', doing(npc))); }
             row.appendChild(state);
 
             var seen = element('td');
@@ -215,7 +230,7 @@
             var runNow = element('button', 'btn-action', sending ? 'Queuing...' : (npc.runPending ? 'Queued' : 'Run'));
             runNow.type = 'button';
             runNow.disabled = sending || npc.runPending;
-            runNow.title = npc.runPending ? 'A run is already queued. The next Background Life pass runs it.'
+            runNow.title = npc.runPending ? 'A run is already queued. Runs at the next update.'
                 : 'Queue a Background Life run for ' + npc.name + ' now';
             runNow.addEventListener('click', function () { startRun(npc); });
             buttons.appendChild(runNow);
@@ -226,7 +241,7 @@
             buttons.appendChild(historyButton);
             actions.appendChild(buttons);
             // Only the confirming Remove inside the row is red.
-            var remove = element('button', 'btn-action', 'Remove…');
+            var remove = element('button', 'btn-action', 'Remove');
             remove.type = 'button';
             remove.disabled = !npc.found || pendingWrite !== '';
             remove.title = npc.found ? 'Take ' + npc.name + ' off the Background Life roster' : 'This NPC is not in this game.';
@@ -336,8 +351,6 @@
         historyMore.disabled = loading;
         historyMore.textContent = loading && history.entries.length > 0 ? 'Loading...' : 'Load more';
         var name = history.name || (npcById(history.id) || {}).name || 'this NPC';
-        historyCount.textContent = history.entries.length > 0
-            ? history.entries.length + (history.entries.length === 1 ? ' entry' : ' entries') + ', newest first' : '';
         if (history.status) {
             setHistoryState(HISTORY_MESSAGES[history.status] || HISTORY_MESSAGES.error);
         } else if (loading && history.entries.length === 0) {
@@ -413,6 +426,8 @@
             if (on && focus) { tab.focus(); }
         });
         Object.keys(sections).forEach(function (key) { sections[key].hidden = key !== name || !document.getElementById('bgl-message').hidden; });
+        // The History tab has its own Open history on server, so the header's Open on server steps aside there.
+        document.getElementById('bgl-server').hidden = name === 'history';
         if (name === 'map' && map) { map.show(); }
         // The History tab shows the chosen NPC, else the first on the roster.
         if (name === 'history' && !history.id && npcs.length > 0 && active && !retired) {

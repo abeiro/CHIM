@@ -401,7 +401,8 @@ input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: #3
 .status-line .button { flex: 0 0 auto; }
 .top-tab, .sub-tab, .editor-tab { color: var(--text); }
 .sub-tabs { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
-.sub-tab { text-transform: capitalize; }
+/* Tab labels are written in sentence case by config_manager.js. */
+.sub-tab { text-transform: none; }
 .editor-tabs { grid-template-columns: repeat(clamp(3, var(--chim-editor-columns, 6), 6), minmax(0, 1fr)); }
 .editor-tab:focus-visible, .scope-button:focus-visible, .npc-card:focus-visible, .profile-card:focus-visible, .inherit-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon-button:hover { border-color: var(--accent); background: #51321c; }
@@ -577,3 +578,45 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .star-button:disabled { opacity: .5; cursor: default; }
 .common-intro { display: grid; gap: 4px; margin-bottom: 10px; }
 .common-intro > span { color: #e8e3db; font-size: .8rem; font-weight: 600; }
+
+/* UI copy pass: labels in sentence case, compact per-row actions and an opaque sticky profile header. */
+.filter-field { color: #d8d5d1; font-size: .76rem; text-transform: none; letter-spacing: 0; }
+/* Opaque, and a strip over the page's top padding, so scrolled content never shows around the sticky header. */
+.profile-editor-toolbar { background: #141518; }
+.profile-editor-toolbar::before { content: ""; position: absolute; left: -2px; right: -2px; bottom: 100%; height: 13px; background: #08090b; }
+.changed-mark { margin-left: 7px; padding: 1px 6px; border-radius: 9px; background: #3f321f; color: #ffd39c; font-size: .62rem; font-weight: 600; vertical-align: middle; }
+.override-copy { justify-self: start; margin-top: 3px; padding: 0; border: 0; background: none; color: var(--muted); font-size: .68rem; text-decoration: underline; cursor: pointer; }
+.override-copy:hover:not(:disabled) { color: var(--accent); }
+.override-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.override-copy:disabled { opacity: .45; cursor: default; }
+/* A row whose override is off keeps Copy to all reachable on hover or keyboard focus only. */
+.override-field.disabled .override-copy { visibility: hidden; }
+.override-field.disabled:hover .override-copy, .override-field.disabled:focus-within .override-copy { visibility: visible; }
+/* The CHIM MCM question looks like the unsaved-changes dialog: centred over a dimmed window. */
+#mcm-confirm {
+    position: fixed; top: 50%; left: 50%; z-index: 700; transform: translate(-50%, -50%);
+    width: min(460px, calc(100vw - 32px)); gap: 10px; margin: 0; padding: 16px 18px;
+    border: 1px solid var(--accent-soft); border-radius: 8px; background: var(--panel); color: var(--text); font-size: .85rem; line-height: 1.4;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .66), 0 18px 50px rgba(0, 0, 0, .75);
+}
+#mcm-confirm .mcm-confirm-actions { justify-content: flex-end; gap: 8px; margin-top: 4px; }
+#mcm-confirm .button.compact { min-height: 32px; padding: 6px 11px; font-size: .85rem; }
+
+/* Round 2: Refresh sits in the header, an empty status row is hidden, and the NPC count joins the paging bar. */
+.header-actions { display: flex; align-items: center; gap: 8px; }
+/* Pages keep the last row whether or not the status row above them is shown. */
+.settings-shell > .page { grid-row: 4; }
+#npcs-page.active > .npc-grid { grid-row: 3; }
+#npcs-page.active > .pagination-bar { grid-row: 4; position: relative; }
+.pagination-bar .result-count { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); }
+/* With the Search caption hidden for sight, the box lines up with the Profile list under its caption. */
+#npcs-page .toolbar { align-items: flex-end; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.override-value { margin-bottom: 0; }
+.override-inherited { display: block; margin-top: 3px; color: var(--muted); font-size: .68rem; }
+.mcm-control select.mcm-mode { flex: 0 1 180px; }
+/* History: Inject event sits beside its box instead of on a row of its own, so the filter row follows closely. */
+.history-panel .history-inject { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.history-panel .history-inject .relation-save { flex-direction: column; align-items: flex-end; gap: 4px; }
+.history-panel .history-inject .relation-save .save-note { flex: 0 1 auto; min-width: 0; max-width: 220px; margin: 0; text-align: right; }
+@media (max-width: 560px) { .history-panel .history-inject { grid-template-columns: 1fr; } }

@@ -1,4 +1,4 @@
-/* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment,
+/* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give gold/Cancel for a payment,
    Submit/Resist/Cancel for an arrest, Keep/Delete/Later for an archived save rollback,
    Confirm/Cancel for an NPC action, Allow/Cancel for a typed narrator action or for a plugin's CHIM_API.Confirm question. Native code pushes the question and its kind in; the page sends back one answer per
    opening and stores, fetches and schedules nothing. */
@@ -42,7 +42,7 @@
             effectful: {buy: true}
         },
         payment: {
-            title: 'Give Gold',
+            title: 'Give gold',
             closeLabel: 'Decline',
             dismiss: 'cancel',
             shown: [giveButton],
@@ -58,16 +58,16 @@
             effectful: {submit: true, resist: true}
         },
         rollback: {
-            title: 'Dragon Break Warning',
+            title: 'Dragon Break warning',
             closeLabel: 'Decide later',
-            cancelText: 'Decide Later',
+            cancelText: 'Decide later',
             dismiss: 'dismiss',
             shown: [deleteButton, keepButton],
             controls: [cancelButton, deleteButton, keepButton, closeButton],
             effectful: {keep: true, 'delete': true}
         },
         rollbackDelete: {
-            title: 'Delete History?',
+            title: 'Delete history?',
             closeLabel: 'Cancel',
             dismiss: 'dismiss',
             shown: [deleteButton],
@@ -90,28 +90,23 @@
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
         },
-        newPlaythrough: {
-            title: 'New Playthrough Detected',
-            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
-            shown: [], controls: [cancelButton, closeButton], effectful: {}
-        },
         version: {
-            title: 'CHIM Version Warning',
+            title: 'Version mismatch',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         incompatible: {
-            title: 'CHIM Version Warning',
+            title: 'Incompatible versions',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         connection: {
-            title: 'CHIM Connection Warning',
+            title: 'CHIM connection warning',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         pluginIssues: {
-            title: 'CHIM Plugin Warning',
+            title: 'CHIM plugin warning',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
@@ -133,6 +128,11 @@
         return left.length !== right.length ? left.length > right.length : left > right;
     }
 
+    // Lower case without punctuation or spaces, to compare a message's first line with the title.
+    function plain(text) {
+        return text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    }
+
     // Removes the question, so a closed dialog never keeps an earlier question on the page.
     function hide() {
         active = false;
@@ -150,7 +150,7 @@
         closeButton.title = kind.closeLabel + ' (Esc)';
         cancelButton.textContent = kind.cancelText || 'Cancel';
         if (kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
-            deleteButton.textContent = kind === KINDS.rollback ? 'Delete History' : 'Delete';
+            deleteButton.textContent = kind === KINDS.rollback ? 'Delete history' : 'Delete';
         }
         ANSWER_BUTTONS.forEach(function (button) { button.hidden = kind.shown.indexOf(button) < 0; });
     }
@@ -168,7 +168,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "connection" | "newPlaythrough", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "connection", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -187,12 +187,18 @@
         applyKind(KINDS[state.kind], state.kind);
         // Keep the action or count prominent and all supplied names as plain text.
         if (state.kind === 'connection' || state.kind === 'version' || state.kind === 'incompatible' || state.kind === 'pluginIssues' ||
-            kind === KINDS.newPlaythrough || kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
+            kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
             var lead = document.createElement('strong');
             lead.textContent = state.message.split('\n', 1)[0];
+            var rest = state.message.slice(lead.textContent.length);
             message.textContent = '';
-            message.appendChild(lead);
-            message.appendChild(document.createTextNode(state.message.slice(lead.textContent.length)));
+            // A first line that only repeats the title is dropped rather than shown twice.
+            if (plain(lead.textContent) === plain(kind.title) && rest.trim() !== '') {
+                message.textContent = rest.replace(/^\s+/, '');
+            } else {
+                message.appendChild(lead);
+                message.appendChild(document.createTextNode(rest));
+            }
         } else {
             message.textContent = state.message;
         }

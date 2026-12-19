@@ -30,15 +30,15 @@ body {
     --stack-offset: 0px;
     top: calc(10vh + var(--stack-offset));
     right: 20px;
-    padding: 7px 10px 8px;
+    padding: 6px 9px 7px;
     background: rgba(0, 0, 0, 0.6);
     /* No backdrop-filter: renderer blur can stall ASW in VR. */
     border-radius: 10px;
     border: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    width: min(clamp(190px, var(--chim-hud-width, 208px), 280px), calc(100vw - 20px));
+    gap: 4px;
+    width: min(clamp(170px, var(--chim-hud-width, 190px), 280px), calc(100vw - 20px));
     animation: fadeIn 0.3s ease;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
 }
@@ -65,22 +65,31 @@ body {
 
 .facts {
     display: grid;
-    gap: 3px;
-    padding-top: 5px;
+    gap: 2px;
+    padding-top: 4px;
     border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
+/* Label on the left, value on the right. */
 .fact {
-    display: grid;
-    grid-template-columns: 5em minmax(0, 1fr);
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.fact dt {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
 }
 
 .fact dd {
-    text-align: right;
-    overflow-wrap: anywhere;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .badge {
@@ -102,8 +111,7 @@ body {
 }
 
 /* A value the plugin does not know yet: a quiet dash. */
-.badge.unknown,
-.target-profile.unknown {
+.badge.unknown {
     opacity: 0.6;
 }
 
@@ -111,8 +119,26 @@ body {
 .target-row {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     min-width: 0;
+}
+
+/* The name and, while the NPC talks, a Speaking tag on one line. */
+.target-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.target-head .target-name {
+    flex: 1 1 auto;
+}
+
+.target-head .voice-badge {
+    flex: none;
+    font-size: 10px;
+    padding: 1px 6px;
 }
 
 /* One line, cut with an ellipsis inside the HUD's own width; the status line below may wrap. */
@@ -137,28 +163,34 @@ body {
 }
 
 .target-status {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 500;
     color: #b4b2ab;
-    line-height: 1.25;
+    line-height: 1.2;
     overflow-wrap: anywhere;
 }
 
 #chim-status-hud .target-row {
-    padding-left: 8px;
-    border-left: 3px solid #f27c11;
+    padding-left: 7px;
+    border-left: 2px solid #f27c11;
 }
 
 #chim-status-hud .target-name {
-    font-size: 1.12em;
+    font-size: 14px;
 }
 
-#chim-status-hud .mode-badge,
-.target-profile {
+#chim-status-hud .mode-badge {
     background: transparent;
     padding: 0;
     font: inherit;
     letter-spacing: normal;
+    color: var(--chim-text-strong, #eee);
+}
+
+/* The mode is plain text: the theme's badge fill would show as a sliver beside a dash. */
+#chim-status-hud .fact .mode-badge {
+    background: transparent;
+    padding: 0;
     color: var(--chim-text-strong, #eee);
 }
 

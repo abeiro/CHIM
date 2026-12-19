@@ -28,8 +28,10 @@
 #startup .connection-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: center; }
 #startup .connection-strip span, #startup label { display: block; font-size: 14px; color: #d6bf91; margin-bottom: 5px; }
 #startup strong { overflow-wrap: anywhere; }
-#startup-guide { margin: 14px 0 20px; padding-bottom: 18px; border-bottom: 1px solid #ffffff32; }
-#startup label, #startup-notice { margin-top: 15px; }
+#startup-guide { margin: 14px 0 0; }
+#startup label { margin-top: 15px; }
+/* A status note above the settings, not a hint under the last field. */
+#startup #startup-notice { margin: 6px 0 20px; padding-bottom: 18px; border-bottom: 1px solid #ffffff32; color: #e3d6b8; }
 #startup input, #startup button { font: inherit; color: inherit; border: 1px solid #777; padding: 9px 12px; border-radius: 3px; }
 #startup input { flex: 1; min-width: 0; background: #08090c; }
 #startup button { background: #282b30; min-width: 124px; cursor: pointer; }
@@ -484,3 +486,22 @@
     cursor: pointer;
 }
 #npc-wheel-menu:hover, #npc-wheel-menu:focus { border-color: var(--chim-accent, #dfbe86); color: var(--chim-accent, #dfbe86); outline: none; }
+
+/* Settings sits as a gear beside the close button, in the header's right column. */
+#master-modal .menu-header-actions { grid-column: 3; grid-row: 1; justify-self: end; display: flex; align-items: center; gap: 8px; }
+#master-modal .menu-gear {
+    --gear-size: clamp(26px, var(--chim-close-size, 28px), 36px);
+    width: var(--gear-size);
+    height: var(--gear-size);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--chim-text-strong, #f0ede6);
+    background: var(--chim-surface-raised, rgba(30, 32, 35, 0.88));
+    border: 1px solid var(--chim-frame, #777);
+    border-radius: 3px;
+    cursor: pointer;
+}
+#master-modal .menu-gear svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+#master-modal .menu-gear:hover, #master-modal .menu-gear:focus-visible { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); outline: none; }

@@ -404,6 +404,7 @@
         creator.hidden = false;
         modal.classList.add('creating-character');
         window.ChimCharacterCreator.open(opening);
+        showHelpFor(null);
     });
     document.getElementById('creator-back').addEventListener('click', leaveCreator);
     // True once this opening asked for the chat or the Utilities window. Further clicks on the panel
@@ -451,7 +452,7 @@
     function showContextVisible(visible) {
         contextButton.setAttribute('aria-pressed', visible ? 'true' : 'false');
         contextState.textContent = visible ? 'On' : 'Off';
-        contextHelp.textContent = (visible ? 'Hide' : 'Show') + ' the Recent Context window';
+        contextHelp.textContent = (visible ? 'Hide' : 'Show') + ' Recent Context';
     }
 
     // Shows whether a passive display is on, as the plugin reported it. Pressing the button still
@@ -478,7 +479,8 @@
     function showHelpFor(element) {
         var owner = helpOwner(element) || helpOwner(focusedControl);
         var text = owner ? document.getElementById(owner.getAttribute('data-help-id')).textContent : '';
-        footerHelp.textContent = text || DEFAULT_HELP;
+        // The menu-wide hint only fits the main grid; Item NPC and Create Character show no default line.
+        footerHelp.textContent = text || (menuGroup.hidden ? '' : DEFAULT_HELP);
         footerHelp.classList.toggle('is-help-active', !!text);
         footerHelp.classList.toggle('is-help-idle', !text);
     }
@@ -498,16 +500,18 @@
         if (!fresh && (data.opening !== opening || startup.hidden)) { return; }
         var states = {
             checking: ['Checking…', 'Contacting the current server.'],
-            offline: ['Offline', 'Start the CHIM server and check the API address.'],
-            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'The API answered. Check the socket address and server worker.'],
+            offline: ['Offline', 'Start the CHIM server and check the server address.'],
+            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'The server answered. Check the live updates address and server worker.'],
             mismatch: ['Incompatible', 'Update the client and server to compatible versions.'],
-            malformed: ['Unexpected reply', 'Check that the API address points to the CHIM server.'],
+            malformed: ['Unexpected reply', 'Check that the server address points to the CHIM server.'],
             legacy: ['Older server', 'The server answered without version details.']
         };
         var state = states[data.health] || states.offline;
         modal.hidden = true;
         startup.hidden = false;
-        document.getElementById('startup-build').textContent = 'Client ' + data.build;
+        // The client build only matters when the player has to compare it with the server version.
+        var showBuild = data.health === 'mismatch' || data.health === 'legacy';
+        document.getElementById('startup-build').textContent = showBuild && data.build ? 'Client ' + data.build : '';
         document.getElementById('startup-health').textContent = state[0];
         document.getElementById('startup-health').dataset.state = data.health;
         document.getElementById('startup-socket').dataset.state = data.socket ? 'connected' : 'offline';
@@ -587,10 +591,11 @@
         document.getElementById('hud-layout-error').hidden = !data.cornerSaveFailed;
         showContextVisible(data.contextVisible);
         showDisplayVisible(displayButtons.infoHud, data.infoHudVisible);
-        serverLine.textContent = data.server ? 'Server: connected' : 'Server: not connected';
+        serverLine.textContent = data.server ? 'Connected' : 'Not connected';
         serverLine.classList.toggle('is-offline', !data.server);
-        // Shown as text only; an empty or over-long value leaves the line blank.
-        versionLine.textContent = data.version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + data.version : '';
+        // Shown as text only; an empty or over-long value leaves the line blank. The build hash in brackets is dropped.
+        var version = data.version.replace(/\s*\([^)]*\)\s*$/, '');
+        versionLine.textContent = version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + version : '';
         showHelpFor(focusedControl);
     };
 
