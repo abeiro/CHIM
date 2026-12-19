@@ -73,6 +73,7 @@ use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
+use Chim\Managers\ActionsManager\CombatDecision;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\MoveToAction;
 use Chim\Managers\ActionsManager\PickUpItemAction;
@@ -721,6 +722,7 @@ $followActorBinding = null;
 $followActorTargetSnapshot = [];
 $combatBinding = null;
 $combatOfferSnapshot = null;
+$combatFirstBinding = null;
 $travelToBinding = null;
 $travelToSnapshot = [];
 $moveToBinding = null;
@@ -1227,7 +1229,9 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                     $combatBinding = null;
                 }
             }
-            foreach ([...CombatAction::ACTIONS, CombatAction::TARGETS] as $combatKey) {
+            // Deciding those actions before the reply is its own integer opt-in on the same line (CombatDecision).
+            $combatFirstBinding = ($original[CombatDecision::CAPABILITY] ?? null) === 1 ? CombatAction::origin($original) : null;
+            foreach ([...CombatAction::ACTIONS, CombatAction::TARGETS, CombatDecision::CAPABILITY] as $combatKey) {
                 unset($decoded->{$combatKey});
             }
         }

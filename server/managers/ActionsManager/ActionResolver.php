@@ -460,6 +460,157 @@ final class ActionResolver
     }
 
     /**
+     * Decides one combat action straight from the player's line, before the NPC replies (CombatDecision).
+     *
+     * Only the decision model is asked. Attack, surrender, consume, equip_gear and cast_known_spell rows are offered
+     * as complete options built and checked exactly as resolve() builds them, except that every frozen spell is
+     * paired with every target it can take, and options that make no sense in a fight are left out. Returns the
+     * checked reply fields plus 'label', the decision in words, or ['action' => ''] for none or any failure.
+     *
+     * @param list<array<string, mixed>> $actions The combat rows of the line; attack already carries its targets.
+     * @param array<string, mixed> $castOffer
+     * @return array<string, mixed>
+     */
+    public function combatChoice(
+        array $actions,
+        array $input,
+        string $ownerRid,
+        string $npcName,
+        ?array $identifiedInventory,
+        ?array $consumeInventory,
+        array $castOffer,
+        array $meta = [],
+        ?Closure $cancelWhen = null,
+        ?string &$failure = null
+    ): array {
+        $failure = null;
+        $byName = [];
+        foreach ($actions as $action) {
+            if (is_array($action) && in_array($action['name'] ?? null, CombatDecision::ACTIONS, true)) {
+                $byName[$action['name']] = $action;
+            }
+        }
+        $playerText = self::oneLine(self::playerText($input, '', $meta), 1000);
+        if ($byName === [] || $playerText === '' || ($cancelWhen !== null && $cancelWhen() === true)) {
+            return ['action' => ''];
+        }
+        if ($this->choices === null) {
+            $failure = ChoiceResult::REASON_NO_CONNECTOR;
+            return ['action' => ''];
+        }
+        $equipForms = EquipGearAction::offeredForms($identifiedInventory);
+        $consumeForms = ConsumeAction::offeredForms($consumeInventory);
+        $answers = self::candidateAnswers($byName, $input, [], $equipForms, $consumeForms, [], null, [], [], [],
+            ['player' => null, 'reply' => null], $castOffer);
+        $spells = [];
+        $targetNames = [];
+        if (isset($byName[CastKnownSpellAction::ACTION])) {
+            // The resolver normally pairs only a spell the line names. In a fight every frozen pairing is an option.
+            $answers = array_values(array_filter($answers, static fn (array $row): bool =>
+                $row['answer']['action'] !== CastKnownSpellAction::ACTION));
+            $origin = CastKnownSpellAction::origin($input);
+            $turn = is_array($origin) && is_string($origin['owner_rid'] ?? null)
+                ? CastKnownSpellAction::turn($input, $origin['owner_rid'])
+                : null;
+            $frozen = $turn === null ? null : CastSpellOffer::freeze($castOffer, $turn, true);
+            foreach (is_array($frozen) ? $frozen['targets'] : [] as $target) {
+                $targetNames[$target['rid']] = $target['name'];
+            }
+            foreach (is_array($frozen) ? $frozen['spells'] : [] as $spell) {
+                $spells[$spell['rid']] = $spell;
+                $pairs = match ($spell['delivery']) {
+                    'self' => [''],
+                    'target_location' => [],
+                    default => array_keys($targetNames),
+                };
+                foreach ($pairs as $target) {
+                    $answer = ['action' => CastKnownSpellAction::ACTION, 'target' => $target, 'item' => $spell['rid'], 'amount' => 0];
+                    $fields = self::checked($answer, $byName, $input, [], $equipForms, $consumeForms, [], null, [], [], [], 0, $castOffer);
+                    if ($fields !== null) {
+                        $answers[] = ['answer' => $answer, 'fields' => $fields];
+                    }
+                }
+            }
+        }
+        foreach (CombatAction::resolverTargets($byName[CombatAction::ATTACK] ?? []) as $target) {
+            $targetNames[$target['rid']] = $target['name'];
+        }
+        $itemNames = array_column(array_merge($consumeForms, $identifiedInventory['items'] ?? []), 'name', 'base_rid');
+        $consumeByRid = array_column($consumeForms, null, 'base_rid');
+        $enemies = CombatDecision::enemies($input, $ownerRid);
+        $distances = self::actorDistances($input);
+        $options = [];
+        foreach ($answers as $row) {
+            $answer = $row['answer'];
+            $item = preg_replace('/^0x/i', '', (string) $answer['item']);
+            $spell = $answer['action'] === CastKnownSpellAction::ACTION ? ($spells[$answer['item']] ?? null) : null;
+            if (!CombatDecision::keeps($answer['action'], (string) $answer['target'], $enemies, $consumeByRid[$item] ?? null, $spell)) {
+                continue;
+            }
+            $itemName = $spell !== null ? (string) $spell['name'] : (string) ($itemNames[$item] ?? '');
+            $targetName = (string) ($targetNames[$answer['target']] ?? '');
+            $line = self::choiceLine(CombatDecision::line($answer['action'], (string) $answer['target'], $targetName, $itemName,
+                $spell, $enemies, $distances));
+            if ($line === null) {
+                continue;
+            }
+            $options[] = [
+                'id' => 'c' . (count($options) + 1),
+                'description' => $line,
+                'fields' => $row['fields'],
+                'label' => CombatDecision::label($answer['action'], (string) $answer['target'], $targetName, $itemName, $spell,
+                    $enemies, $distances),
+            ];
+        }
+        $counts = array_count_values(array_column($options, 'description'));
+        $options = array_values(array_filter($options, static fn (array $option): bool => $counts[$option['description']] === 1));
+        if ($options === [] || count($options) > ChoiceQuestion::EXTENDED_MAX_OPTIONS) {
+            return ['action' => ''];
+        }
+        $instruction = CombatDecision::INSTRUCTION;
+        $context = CombatDecision::state($input, $ownerRid, $npcName, $playerText, $enemies, $distances);
+        if (($input['dialogue']['input_mode'] ?? null) === 'voice') {
+            $instruction .= self::VOICE_INSTRUCTION;
+            $context['input_mode'] = 'voice';
+        }
+        try {
+            $question = new ChoiceQuestion(
+                purpose: CombatDecision::PURPOSE,
+                instruction: $instruction,
+                context: $context,
+                options: array_map(static fn (array $option): array => ['id' => $option['id'], 'description' => $option['description']], $options),
+                fallback: ChoiceQuestion::NONE,
+                allowNone: true,
+                timeoutMs: CombatDecision::TIMEOUT_MS,
+                confidenceFloor: CombatDecision::CONFIDENCE_FLOOR,
+                cancelWhen: $cancelWhen,
+                meta: $meta,
+                maxOptions: ChoiceQuestion::EXTENDED_MAX_OPTIONS,
+                noneDescription: CombatDecision::NONE,
+            );
+            if (self::choiceBytes($question) > self::MAX_CHOICE_BYTES) {
+                return ['action' => ''];
+            }
+            $result = $this->choices->choose($question);
+        } catch (Throwable $exception) {
+            \Chim\Lib\SoftFailure::log('ActionResolver', 'Choosing a combat action', $exception);
+            $failure = ChoiceResult::REASON_CALL_FAILED;
+            return ['action' => ''];
+        }
+        if (!$result->isFromModel() || $result->chosen === ChoiceQuestion::NONE || $result->reason !== null) {
+            $failure = $result->reason;
+            return ['action' => ''];
+        }
+        foreach ($options as $option) {
+            if ($option['id'] === $result->chosen) {
+                return $option['fields'] + ['label' => $option['label']];
+            }
+        }
+
+        return ['action' => ''];
+    }
+
+    /**
      * Resolve via the decision model or chat before checking ambiguous names and named gear.
      *
      * @param list<array{rid: string, name: string, dead: bool}> $inspectCandidates

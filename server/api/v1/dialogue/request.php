@@ -136,6 +136,7 @@ use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
+use Chim\Managers\ActionsManager\CombatDecision;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\ScheduleAction;
 use Chim\Managers\ScheduleManager\ScheduleManager;
@@ -502,6 +503,9 @@ try {
         && $combatBinding === CombatAction::origin($input)
         ? $combatBinding : null;
     $combatOffer = $combatOrigin === null ? null : $combatOfferSnapshot;
+    // Deciding those actions before the reply needs the game's own integer opt-in on the same original line.
+    $combatFirstOrigin = ($combatFirstBinding ?? null) !== null && $combatFirstBinding === CombatAction::origin($input)
+        ? $combatFirstBinding : null;
     // NPC tasks bind through the create_task definition (BINDING_LINE); resolve_task uses the same origin.
     $npcTaskOrigin = $lineActionOrigins[NpcTaskAction::CREATE] ?? null;
     // Travel to, move to, pick up item and set pace each need the game's own integer offer on this exact original line.
@@ -879,6 +883,9 @@ try {
         if ($combatOrigin !== CombatAction::origin($input)) {
             $combatOrigin = null;
             $combatOffer = null;
+        }
+        if ($combatFirstOrigin !== CombatAction::origin($input)) {
+            $combatFirstOrigin = null;
         }
         if ($npcTaskOrigin !== NpcTaskAction::origin($input)) {
             $npcTaskOrigin = null;
@@ -1324,6 +1331,7 @@ try {
         followActorTargets: $followActorTargets,
         combatOrigin: $combatOrigin,
         combatOffer: $combatOffer,
+        combatFirstOrigin: $combatFirstOrigin,
         npcTaskOrigin: $npcTaskOrigin,
         scheduleOrigin: $lineActionOrigins['create_schedule'] ?? null,
         skyrimRoutines: $skyrimRoutines,
@@ -4281,6 +4289,7 @@ function processDialogue(
     array $followActorTargets = [],
     ?array $combatOrigin = null,
     ?array $combatOffer = null,
+    ?array $combatFirstOrigin = null,
     ?array $npcTaskOrigin = null,
     ?array $scheduleOrigin = null,
     ?array $skyrimRoutines = null,
@@ -5823,6 +5832,74 @@ function processDialogue(
                 array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $assignmentContext]]);
                 $privatePrompt = true;
                 $ephemeralFeaturePrompt = true;
+            }
+        }
+        // In a fight, attack, surrender, consume, equip_gear and cast_known_spell are decided from the player's line
+        // before the reply (CombatDecision), so the action starts now. Only the decision model is asked. Those rows then
+        // leave the reply's offer, so the reply cannot pick them again, and the reply is told what was decided.
+        if ($prompt !== [] && $twoStep && $actionReceipts && $combatFirstOrigin !== null && is_array($dialogueActionsOrigin)
+            && $observation === null && $rechat === null && $bookContext === null && $bookSummary === null
+            && $actionObservation === null && $playerText !== null && ($input['type'] ?? null) === 'dialogue.request'
+            && !isset($input['rechat_child_mode']) && $speaker->rid === RuntimeId::PLAYER && !isSceneTurn($input)
+            && $listener !== null && $listener->rid === listenerRid($input) && $npcId !== null
+            && CombatDecision::inCombat($input, $listener->rid)) {
+            $combatFirstRows = array_values(array_filter($offeredActions, static fn (mixed $row): bool =>
+                is_array($row) && in_array($row['name'] ?? null, CombatDecision::ACTIONS, true)));
+            if ($combatFirstRows !== []) {
+                $offeredActions = array_values(array_filter($offeredActions, static fn (mixed $row): bool =>
+                    !is_array($row) || !in_array($row['name'] ?? null, CombatDecision::ACTIONS, true)));
+                $decidedTargets = $combatTargets;
+                $combatOffered = [];
+                $combatTargets = [];
+                $combatFailure = null;
+                $decided = ActionResolver::forDecisionModel()->combatChoice(
+                    CombatAction::withResolverTargets($combatFirstRows, $decidedTargets),
+                    $input,
+                    $listener->rid,
+                    is_string($input['routing']['listener_name'] ?? null) ? $input['routing']['listener_name'] : 'the NPC',
+                    $offersEquip ? $equipGearInventory : null,
+                    $offersConsume ? $consumeInventory : null,
+                    $offersCast && is_array($castSpellOffer) ? $castSpellOffer : [],
+                    ['request_id' => $request->requestId, 'omit_payload_logs' => true],
+                    supersededCheck($messages, $request),
+                    $combatFailure
+                );
+                $decidedName = is_string($decided['action'] ?? null) ? $decided['action'] : '';
+                $decidedLabel = is_string($decided['label'] ?? null) ? $decided['label'] : '';
+                unset($decided['label']);
+                $combatAction = null;
+                if ($decidedName === CombatAction::ATTACK || $decidedName === CombatAction::SURRENDER) {
+                    $selection = (CombatAction::readPolicy($decidedName)['enabled'] ?? null) === true
+                        ? CombatAction::selection($decidedName, $decided, $decidedTargets)
+                        : null;
+                    $combatAction = $selection === null ? null : ['action' => $decidedName, 'fields' => CombatAction::result($decidedName, $selection)];
+                } elseif ($decidedName !== '') {
+                    $combatAction = dialogueActionFields(
+                        $input, $npcId, $decided, null, null, null,
+                        equipGear: $decidedName === EquipGearAction::ACTION,
+                        equipForms: $equipForms,
+                        consume: $decidedName === ConsumeAction::ACTION,
+                        consumeForms: $consumeForms,
+                        castKnown: $decidedName === CastKnownSpellAction::ACTION,
+                        castOffer: is_array($castSpellOffer) ? $castSpellOffer : null
+                    );
+                }
+                if ($combatAction !== null) {
+                    // Published before any line of the reply, so the game starts it now.
+                    publishDialogueAction($messages, $request, $input, $dialogueActionsOrigin, $npcId, $combatAction,
+                        reserveDialogueAction($messages, $request, $input, $messageIds[0]), true,
+                        combatDirect: in_array($decidedName, CombatDecision::DIRECT_ACTIONS, true));
+                }
+                $decisionNote = $combatAction !== null
+                    ? 'Combat decision, already made and starting now: ' . rtrim($decidedLabel, '.')
+                        . '. Reply in character as you do it, in a few words. Leave action empty.'
+                    : 'No combat action was chosen for this line. Do not say you are attacking, yielding, drinking, '
+                        . 'equipping or casting anything now. Leave action empty.';
+                array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $decisionNote]]);
+                $privatePrompt = true;
+                $ephemeralFeaturePrompt = true;
+                Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: combat decision "
+                    . ($combatAction !== null ? "chose {$decidedName}" : 'chose no action' . ($combatFailure !== null ? " ({$combatFailure})" : '')));
             }
         }
         // Last of all, for this generation request only: the owner's thoughts on its own lines the history shows, and the
@@ -11993,7 +12070,8 @@ function publishDialogueAction(
     array $action,
     int $messageId,
     bool $actionReceipts = false,
-    ?int $closingMessageId = null
+    ?int $closingMessageId = null,
+    bool $combatDirect = false
 ): void {
     if ($action['action'] === CompanionOrders::SLEEP_ACTION && !CompanionOrders::allowsSleepDispatch()) {
         cancelDialogueMessage($messages, $messageId);
@@ -12047,6 +12125,10 @@ function publishDialogueAction(
             $payload['direct_action_feedback'] = 1;
             $payload = DialogueActions::askFirst($payload);
         }
+    }
+    if ($combatDirect) {
+        // A combat decision made before the reply runs without the game's confirmation dialog.
+        $payload[CombatDecision::DIRECT_FIELD] = 1;
     }
     $messages->complete($messageId, $payload);
     Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: action '{$action['action']}' sent as message #{$messageId}");
