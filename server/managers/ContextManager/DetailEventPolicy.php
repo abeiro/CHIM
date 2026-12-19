@@ -45,6 +45,7 @@ final class DetailEventPolicy
         'harvest' => ['harvest'],
         'speech' => ['persuade', 'intimidate', 'bribe'],
         'jail' => ['jailed', 'jail_escape'],
+        'furniture' => ['use_furniture', 'leave_furniture'],
     ];
 
     /**

@@ -61,7 +61,7 @@
                     {# Each card shows a short size line; the full description stays in the tooltip and the radio's description. #}
                     {% for id, item in {
                         recommended: ['Recommended', 'About 4,900 tokens', 'Full context for the best roleplay. About 4,900 tokens on a typical scene.'],
-                        reduced: ['Reduced', '65% of Recommended', 'About 65% of Recommended, with lighter lore and history and fewer small gameplay events.'],
+                        reduced: ['Reduced', '65% of Recommended', 'About 65% of Recommended, with lighter lore and history and fewer small gameplay events (no furniture use, eating or gathering).'],
                         simple: ['Simple', '35% of Recommended', 'About 35% of Recommended. No lore, short history, fewer scene details.']
                     } %}
                         <label title="{{ item[2] }}"><input type="radio" name="qs-size" value="{{ id }}" aria-describedby="qs-size-{{ id }}" {{ loop.first ? 'checked' }}> <span><b data-size-name="{{ id }}">{{ item[0] }}</b> <small aria-hidden="true">{{ item[1] }}</small><span id="qs-size-{{ id }}" hidden>{{ item[2] }}</span></span></label>

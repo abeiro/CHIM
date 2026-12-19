@@ -120,7 +120,8 @@ server's global `context.detail_events.*` settings (Config Hub, Context & Memory
 them all off with `context.detail_events.enabled`, or one by one: `pull_lever`, `rotate_pillar`, `use_claw_door`,
 `pray_shrine`, `standing_stone`, `press_button`, `unlock_with_key`, `location_discovered`, `spell_learned`,
 `disease_contracted`, `soul_trapped`, `craft_items`, `skill_increase`, `consume_item`, `harvest`, `speech` (persuade,
-intimidate, bribe) and `jail` (jailed, jail_escape). `skill_step`, `consume_repeat_seconds` and
+intimidate, bribe), `jail` (jailed, jail_escape) and `furniture` (`use_furniture`, `leave_furniture`, still sent by
+`ActionEvents`; crafting is told either way). `skill_step`, `consume_repeat_seconds` and
 `harvest_repeat_seconds` replace the fixed 5 levels and 30 s windows. The game reads them once per load from
 `GET /api/v1/context/detail-events` (`{"type":"context.detail_events","enabled":…,"events":{…},…}`); an answer of
 the wrong shape, an old server or no answer yet leaves every event on with the defaults. A switched-off event is

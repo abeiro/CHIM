@@ -1,7 +1,8 @@
 // Small gameplay events: the little things the player (and, for some objects, a nearby NPC) does, reported as
 // player.action and npc.action context events. Using levers, pull chains, puzzle pillars, claw door keyholes, shrines,
 // standing stones and buttons; discovered places, learned spells, diseases, trapped souls, crafted, harvested and
-// consumed items, locks opened with a key, persuasion, intimidation and bribes, jail, and skill milestones.
+// consumed items, locks opened with a key, persuasion, intimidation and bribes, jail, skill milestones, and the
+// player or a tracked NPC starting or stopping to use furniture (sent by ActionEvents, switched here).
 //
 // The server's context.detail_events.* settings switch them on and off, all at once or one by one, and set the skill
 // milestone step and two repeat windows. The game reads them once per load from GET /api/v1/context/detail-events;
@@ -30,12 +31,12 @@ namespace chim {
         enum class Event : std::uint8_t {
             PULL_LEVER, ROTATE_PILLAR, USE_CLAW_DOOR, PRAY_SHRINE, STANDING_STONE, PRESS_BUTTON, UNLOCK_WITH_KEY,
             LOCATION_DISCOVERED, SPELL_LEARNED, DISEASE_CONTRACTED, SOUL_TRAPPED, CRAFT_ITEMS, SKILL_INCREASE,
-            CONSUME_ITEM, HARVEST, SPEECH, JAIL, COUNT
+            CONSUME_ITEM, HARVEST, SPEECH, JAIL, FURNITURE, COUNT
         };
         static constexpr std::size_t EVENT_COUNT = static_cast<std::size_t>(Event::COUNT);
         static constexpr std::array<std::string_view, EVENT_COUNT> EVENT_KEYS = {"pull_lever", "rotate_pillar", "use_claw_door",
             "pray_shrine", "standing_stone", "press_button", "unlock_with_key", "location_discovered", "spell_learned",
-            "disease_contracted", "soul_trapped", "craft_items", "skill_increase", "consume_item", "harvest", "speech", "jail"};
+            "disease_contracted", "soul_trapped", "craft_items", "skill_increase", "consume_item", "harvest", "speech", "jail", "furniture"};
 
         // The settings as the game applies them. The defaults are the server's.
         struct Policy {
@@ -108,12 +109,12 @@ namespace chim {
         // harvest window counts once.
         static void onHarvested(RE::TESBoundObject* argProduce);
 
+        // True when the policy of the session being played lets argEvent be sent.
+        static bool allows(Event argEvent);
+
     private:
         // The policy of the session being played, or the defaults while this load's answer has not come.
         static const Policy& currentPolicy();
-
-        // True when the policy of the session being played lets argEvent be sent.
-        static bool allows(Event argEvent);
 
         // The policy in a GET answer, or nothing when argResponse is not a 200 {"type":"context.detail_events"}
         // object with a boolean enabled, an events object and the three numbers in their ranges. A missing or
