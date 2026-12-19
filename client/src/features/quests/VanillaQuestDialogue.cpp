@@ -98,6 +98,8 @@ namespace chim {
         // The fragment state as the server's contract names it.
         const char* fragmentName(QuestDialogue::FragmentState argState) {
             switch (argState) {
+                case QuestDialogue::FragmentState::LINK:
+                    return "link";
                 case QuestDialogue::FragmentState::RESOLVED:
                     return "resolved";
                 case QuestDialogue::FragmentState::MISSING_FUNCTION:
@@ -312,7 +314,7 @@ namespace chim {
     void VanillaQuestDialogue::sendDecision(std::int64_t argMessageId, RE::FormID argSpeakerId, std::uint64_t argOriginEpoch,
         const std::string& argSessionId, std::uint64_t argGeneration) {
         // Lists the speaker's offered quest lines and posts them on a worker of their own. Nothing is
-        // sent when no line has a fragment, since nothing could then change a quest.
+        // sent when no line has a script or opens another choice.
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
         if (!session || session->sessionId != argSessionId || generation.load() != argGeneration) {
             return;
@@ -327,7 +329,7 @@ namespace chim {
         const auto  options = QuestDialogue::get().list(speaker, dropped);
         const auto  listUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - listed).count();
         const bool  actionable = std::ranges::any_of(options, [](const QuestDialogue::Option& argOption) {
-            return argOption.fragment == QuestDialogue::FragmentState::RESOLVED;
+            return argOption.fragment == QuestDialogue::FragmentState::RESOLVED || argOption.fragment == QuestDialogue::FragmentState::LINK;
         });
         if (!actionable) {
             spdlog::debug("vanilla_quest_not_sent message_id={} speaker={:08X} options={} dropped={} list_us={} reason=no_fragment", argMessageId,
@@ -356,7 +358,8 @@ namespace chim {
                 continue;
             }
             list.push_back(std::move(*entry));
-            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), option.quest->GetCurrentStageID(), normalizedWords(option.prompt), option.prompt});
+            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), option.quest->GetCurrentStageID(), normalizedWords(option.prompt),
+                option.prompt, option.fragment == QuestDialogue::FragmentState::LINK, displayName(option.quest->GetFullName())});
         }
         if (list.empty()) {
             return;
@@ -548,10 +551,13 @@ namespace chim {
             refuse("not_offered");
             return;
         }
-        // Two offered lines with the same words cannot be told apart; neither runs.
-        if (std::ranges::count(argSent.options, sentOption->normalizedPrompt, &SentOption::normalizedPrompt) > 1) {
-            refuse("duplicate_prompt");
-            return;
+        // Identical words require an explicit confirmation with a distinct quest title.
+        for (const auto& other : argSent.options) {
+            if (other.infoId != sentOption->infoId && other.normalizedPrompt == sentOption->normalizedPrompt &&
+                (!argRun.ask || sentOption->questName.empty() || normalizedWords(other.questName) == normalizedWords(sentOption->questName))) {
+                refuse("duplicate_prompt");
+                return;
+            }
         }
         auto* quest = info->parentTopic ? info->parentTopic->ownerQuest : nullptr;
         auto* namedQuest = PluginForms::lookup<RE::TESQuest>(*data, argRun.quest.localId, argRun.quest.plugin);
@@ -580,6 +586,13 @@ namespace chim {
             refuse("speaker_away");
             return;
         }
+        // Another reply can change the linked choices without moving the quest stage.
+        std::size_t dropped = 0;
+        const auto offered = QuestDialogue::get().list(speaker, dropped);
+        if (std::ranges::find(offered, info, &QuestDialogue::Option::info) == offered.end()) {
+            refuse("no_longer_offered");
+            return;
+        }
         if (!QuestDialogue::conditionsPass(info, speaker, quest)) {
             refuse("conditions_failed");
             return;
@@ -605,6 +618,13 @@ namespace chim {
             appliedActions.push_back(actionId);
             if (appliedActions.size() > MAX_APPLIED_ACTIONS) {
                 appliedActions.pop_front();
+            }
+            // A question without a script only changes this speaker's next choices. It has no
+            // quest effect to wait for and must not consume the player's hourly run allowance.
+            if (sentOption->linkOnly) {
+                QuestDialogue::get().noteLineEnded(argSent.speakerId, info);
+                spdlog::info("vanilla_quest_link_followed message_id={} speaker={:08X} info={:08X}", argSent.messageId, argSent.speakerId, info->GetFormID());
+                return;
             }
             // The owner quest and every quest the server says the fragment sets can confirm the run.
             Pending waiting{{{quest->GetFormID(), quest->GetCurrentStageID()}}, actionId};
@@ -702,7 +722,10 @@ namespace chim {
         const auto sentOption = std::ranges::find_if(argSent.options, [info](const SentOption& argOption) {
             return info && info->GetFormID() == argOption.infoId;
         });
-        const auto prompt = sentOption == argSent.options.end() ? std::string() : sentOption->prompt;
+        auto prompt = sentOption == argSent.options.end() ? std::string() : sentOption->prompt;
+        if (sentOption != argSent.options.end() && std::ranges::count(argSent.options, sentOption->normalizedPrompt, &SentOption::normalizedPrompt) > 1) {
+            prompt = std::format("[{}] {}", sentOption->questName, prompt);
+        }
         const auto name = Text::from(argSpeaker.GetDisplayFullName());
         const auto message = Text::limit(prompt.empty()
             ? std::format("Let {} go ahead with what you agreed? This runs the game's own dialogue line.", name)

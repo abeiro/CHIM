@@ -72,6 +72,8 @@ namespace chim {
             std::uint16_t listedStage = 0;
             std::string   normalizedPrompt;
             std::string   prompt;  // as the menu shows it, for the confirmation question
+            bool          linkOnly = false;
+            std::string   questName;
         };
         // Everything one request was made under.
         struct Sent {

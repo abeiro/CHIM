@@ -55,12 +55,13 @@ namespace chim {
             bool                    unsupportedProperty = false;  // it also sets an array, which is not kept
             std::vector<RE::FormID> linkedTopics;        // TCLT: topics offered after this line
             std::string             promptText;          // RNAM of a non-localized plugin
-            bool                    localizedPrompt = false;  // RNAM is a string ID the plugin cannot read
+            std::uint32_t           promptId = 0;          // localized RNAM in the winning plugin
         };
 
         // Whether a line's fragment can run, as the server contract names it.
         enum class FragmentState {
-            NONE,              // no fragment: saying the line changes nothing
+            NONE,              // no fragment or follow-up
+            LINK,              // no script, but the line opens the next dialogue choices
             RESOLVED,          // a fragment script and its functions were found
             MISSING_FUNCTION,  // the record names a fragment function its script does not have
             UNRESOLVED,        // the record could not be read, or the script is not known

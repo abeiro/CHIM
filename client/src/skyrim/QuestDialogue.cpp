@@ -107,6 +107,55 @@ namespace chim {
             std::size_t         position = 0;
         };
 
+        // An INFO can override its topic with a different player choice. Read that string through
+        // the game resource system on the game thread. Keep only the last plugin table in memory.
+        std::string localizedPrompt(const RE::TESFile* argFile, std::uint32_t argId) {
+            auto* settings = RE::INISettingCollection::GetSingleton();
+            auto* language = settings ? settings->GetSetting("sLanguage:General") : nullptr;
+            if (!argFile || !language || !language->GetString()) {
+                return {};
+            }
+            const auto file = argFile->GetFilename();
+            const auto path = std::format("Strings\\{}_{}.strings", file.substr(0, file.rfind('.')), language->GetString());
+            static std::string               loaded;
+            static std::vector<std::uint8_t> bytes;
+            if (loaded != path) {
+                loaded = path;
+                bytes.clear();
+                RE::BSResourceNiBinaryStream resource(path);
+                constexpr std::size_t MAX_TABLE_BYTES = 32 * 1024 * 1024;
+                if (!resource.good() || !resource.stream || resource.stream->totalSize > MAX_TABLE_BYTES) {
+                    spdlog::warn("quest_dialogue_strings_unavailable file={}", path);
+                    return {};
+                }
+                bytes.resize(resource.stream->totalSize);
+                std::uint64_t read = 0;
+                if (bytes.empty() || resource.stream->DoRead(bytes.data(), bytes.size(), read) != RE::BSResource::ErrorCode::kNone || read != bytes.size()) {
+                    bytes.clear();
+                    spdlog::warn("quest_dialogue_strings_read_failed file={}", path);
+                    return {};
+                }
+            }
+            // The directory contains pairs of string IDs and offsets relative to the text block.
+            ByteReader reader(bytes.data(), bytes.size());
+            std::uint32_t count = 0, size = 0;
+            if (!reader.read(count) || !reader.read(size) || 8ULL + 8ULL * count + size != bytes.size()) {
+                return {};
+            }
+            for (std::uint32_t index = 0; index < count; ++index) {
+                std::uint32_t id = 0, offset = 0;
+                if (!reader.read(id) || !reader.read(offset)) {
+                    return {};
+                }
+                if (id == argId && offset < size) {
+                    const auto* text = reinterpret_cast<const char*>(bytes.data() + bytes.size() - size + offset);
+                    const auto* end = static_cast<const char*>(std::memchr(text, 0, size - offset));
+                    return end ? std::string(text, end) : std::string{};
+                }
+            }
+            return {};
+        }
+
         // Resolves a raw FormID read from argFile to the loaded form; null when it is not loaded.
         RE::TESForm* resolveRaw(const RE::TESFile* argFile, std::uint32_t argRaw) {
             auto* data = RE::TESDataHandler::GetSingleton();
@@ -715,7 +764,7 @@ namespace chim {
                 }
             } else if (type == signature("RNAM")) {
                 if (winner->IsLocalized() && size == 4) {
-                    entry.localizedPrompt = true;
+                    std::memcpy(&entry.promptId, payload, sizeof(entry.promptId));
                 } else {
                     entry.promptText.assign(reinterpret_cast<const char*>(payload), size);
                     entry.promptText.erase(std::find(entry.promptText.begin(), entry.promptText.end(), '\0'), entry.promptText.end());
@@ -752,9 +801,7 @@ namespace chim {
     }
 
     std::string QuestDialogue::promptFor(RE::TESQuest* argQuest, RE::TESTopic* argTopic, const FragmentRecord& argRecord) const {
-        // The info's own prompt wins. A localized one (a string ID) cannot be read here, so the topic's
-        // text, which the game has already localized, stands in for it: an approximation the menu uses
-        // when an info has no prompt of its own. Speech checks are then read from that text.
+        // Use the localized topic only when the selected info has no text of its own.
         std::string raw = argRecord.promptText;
         if (raw.empty()) {
             raw = Text::from(argTopic->GetFullName());
@@ -824,7 +871,14 @@ namespace chim {
                 if (!chosen) {
                     continue;
                 }
-                const auto fragment = record(chosen);
+                auto fragment = record(chosen);
+                if (fragment.promptId) {
+                    fragment.promptText = localizedPrompt(chosen->GetFile(-1), fragment.promptId);
+                    if (fragment.promptText.empty()) {
+                        ++argDropped;
+                        continue;
+                    }
+                }
                 Option     option;
                 option.quest = quest;
                 option.topic = topic;
@@ -845,6 +899,9 @@ namespace chim {
                     option.speechCheck = "bribe";
                 }
                 option.fragment = fragmentState(fragment);
+                if (option.fragment == FragmentState::NONE && !fragment.linkedTopics.empty() && option.speechCheck == "none") {
+                    option.fragment = FragmentState::LINK;
+                }
                 if (option.fragment == FragmentState::RESOLVED) {
                     option.stageSets = fragment.stageSets;
                 }
