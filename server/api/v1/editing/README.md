@@ -219,6 +219,8 @@ exception class. Nothing calls a provider or the game.
 - `order=column` or `order=-column` for descending order. Default: the key.
 - `q=text`: case-insensitive search in every text column.
 - `filter[column]=value`: exact match; may be repeated for several columns.
+- Context-event lists accept repeated `hide_type[]` names to exclude exact types
+  before counting and paging. This also applies alongside an exact type filter.
 - Context-event lists only: `event_order=log` sorts descending by `gamets`,
   `gametm`, `recorded_at`, then `id`. The Events page uses this to put newer
   native events first when their game timestamps match. It combines with

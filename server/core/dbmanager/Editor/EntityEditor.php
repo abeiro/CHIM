@@ -1124,6 +1124,21 @@ final class EntityEditor
                 ->setParameter($parameter, $this->convertQueryText($metadata, $field, $text));
         }
 
+        // Event Log display only. Apply before both the count and the page query.
+        if (array_key_exists('hide_type', $query)) {
+            $hidden = $query['hide_type'];
+            if ($name !== 'context-event' || !is_array($hidden) || !array_is_list($hidden) || $hidden === []) {
+                throw EditError::invalid('hide_type[] requires a list of context-event types.');
+            }
+            foreach ($hidden as $typeName) {
+                if (!is_string($typeName) || trim($typeName) === '') {
+                    throw EditError::invalid('Each hidden event type must be a non-empty string.');
+                }
+            }
+            $builder->andWhere('e.eventType NOT IN (:hiddenTypes)')
+                ->setParameter('hiddenTypes', $hidden);
+        }
+
         // The donor's NPC alphabet strip is a name prefix, not a search across every text field.
         if (array_key_exists('letter', $query)) {
             $letter = $query['letter'];

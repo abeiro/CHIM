@@ -831,7 +831,10 @@ The former Latency tab is retired. Its bookmarks
 
 Roleplay opens Events (`?section=roleplay&tab=events`) with the active playthrough selected.
 Old bookmarks redirect to Events with their filters and selected record intact. Choose another
-playthrough to inspect its own events. View includes the full record; names are
+playthrough to inspect its own events. **Hide event type** excludes a type from
+paged and live results across saves in this browser. Use **Show** to restore a
+type or **Show all types** to clear several. Recording, AI history, direct links
+and Delete latest are unaffected. View includes the full record; names are
 current catalog labels and game time uses the server formatter. Other Roleplay
 destinations and unsupported event operations remain explicit gaps. See
 [evidence and action mapping](evidence/roleplay-events.md).
