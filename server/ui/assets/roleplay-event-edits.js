@@ -240,6 +240,16 @@
             if (shown) summary.textContent = summary.textContent.replace(/^\d+ events/, `${Math.max(0, Number(shown[1]) - result.deleted.length)} events`);
             sync();
         };
+        list.querySelectorAll('.event-record [data-event]').forEach(view => {
+            const id = view.dataset.event;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'danger';
+            button.textContent = 'Delete';
+            button.setAttribute('aria-label', 'Delete event #' + id);
+            button.addEventListener('click', () => confirmDelete(scope, {event_ids: [id]}, button, removeRows));
+            view.after(button);
+        });
         deleteSelected.addEventListener('click', () => confirmDelete(scope, {event_ids: selected()}, deleteSelected, removeRows));
         bar.querySelector('[data-delete-latest]').addEventListener('click', event => confirmDelete(scope, {latest: Number(bar.querySelector('[data-latest]').value)}, event.currentTarget, removeRows));
         bar.querySelector('[data-recent]').addEventListener('click', event => showRecent(scope, event.currentTarget));

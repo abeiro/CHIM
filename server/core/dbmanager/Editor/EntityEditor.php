@@ -3809,12 +3809,12 @@ final class EntityEditor
             $latestGamets = array_map('intval', array_column($rows, 'latest', 'playthroughId'));
         }
         $statuses = EventMonitor::createDefault()->statuses($items, $latestGamets);
-        $names = [];
+        $npcs = [];
         if ($people !== []) {
-            $rows = $this->entityManager->createQueryBuilder()->select('n.characterId', 'n.canonicalName')
+            $rows = $this->entityManager->createQueryBuilder()->select('n.characterId', 'n.canonicalName', 'n.portraitImageId')
                 ->from(EntityCatalog::get('npc')['class'], 'n')->where('n.characterId IN (:ids)')
                 ->setParameter('ids', array_keys($people))->getQuery()->getArrayResult();
-            $names = array_column($rows, 'canonicalName', 'characterId');
+            $npcs = array_column($rows, null, 'characterId');
         }
         $places = [];
         if ($locations !== []) {
@@ -3828,7 +3828,9 @@ final class EntityEditor
                 'clock' => WorldManager::clock($item['gamets']),
                 'people' => array_map(static fn (array $person): array => [...$person,
                     'name' => ($person['player'] ?? false) === true ? 'Player'
-                        : ($names[$person['character_id'] ?? 0] ?? null),
+                        : ($npcs[$person['character_id'] ?? 0]['canonicalName'] ?? null),
+                    'portrait_image_id' => ($person['player'] ?? false) ? null
+                        : ($npcs[$person['character_id'] ?? 0]['portraitImageId'] ?? null),
                 ], $item['characters_present']),
                 'location' => $places[$item['location_id']] ?? null,
                 'status' => $statuses[$index],

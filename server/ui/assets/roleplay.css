@@ -174,6 +174,11 @@ body.herika-pilot .roleplay-page dialog.event-dialog details > pre { margin-top:
 body.herika-pilot .roleplay-page .activity-tag { display: inline-block; padding: 0 6px; border: 1px solid #a95109; border-radius: 4px; color: #ffc28b; font-size: 0.85em; line-height: 1.5; }
 body.herika-pilot .roleplay-page :is(.activity-text, .adventure-text, .response-preview) { white-space: pre-wrap; overflow-wrap: anywhere; color: #f8f9fa; }
 body.herika-pilot .roleplay-page .activity-table small { font-size: 0.85em; }
+body.herika-pilot .roleplay-page .event-record { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+body.herika-pilot .roleplay-page .event-person { display: flex; align-items: center; min-width: 168px; gap: 6px; }
+body.herika-pilot .roleplay-page .event-person + .event-person { margin-top: 2px; }
+body.herika-pilot .roleplay-page .event-person img { flex: none; border-radius: 50%; object-fit: cover; }
+body.herika-pilot .roleplay-page .event-person img.saved-headshot { filter: url(#portrait-matte); }
 body.herika-pilot .roleplay-page .activity-fresh td { background: #1f3324; }
 body.herika-pilot .roleplay-page .activity-new { color: #7fd19b; }
 body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table th:nth-child(3), body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table td:nth-child(3) { min-width: 160px; }

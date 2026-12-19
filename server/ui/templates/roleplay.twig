@@ -42,6 +42,7 @@
     questgen: 'Write, generate, save and activate CHIM dialogue quests for the current playthrough',
     backgroundlife: 'Where your roster NPCs are and what they do while you are away',
 } %}
+{% if page_tab == 'events' %}{% include 'components/portrait-matte.twig' %}{% endif %}
 <div class="roleplay-page{{ page_tab in ['adventure', 'diaries', 'bardsongs', 'soulgaze', 'questgen', 'backgroundlife'] ? ' roleplay-embedded' : '' }}" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}" data-roleplay-tab="{{ page_tab|e }}"{% if activity_view %} data-activity-tab="{{ page_tab|e }}"{% endif %}>
 {% set head_actions = '' %}
 {% if roleplay_tab == 'backgroundlife' %}
