@@ -124,7 +124,9 @@ final class VanillaQuestDecisionDAO
                     'info' => $decision['chosen_info'],
                     'quest' => $decision['chosen_quest'],
                     'probability' => $decision['probability'],
-                    'result' => json_encode($decision['result'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                    // Always a JSON object, as the table's check requires: an empty result (every outcome
+                    // but shadow and run) would otherwise encode as the array [] and the insert would fail.
+                    'result' => json_encode((object) $decision['result'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ]
             );
             $stored = self::find($connection, $playthroughId, $messageId);

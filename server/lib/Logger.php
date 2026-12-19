@@ -159,6 +159,28 @@ final class Logger
         return self::INFO;
     }
 
+    /**
+     * Names a failure for a log line without its message, which may quote a prompt, a reply or a provider body.
+     *
+     * Gives the class and where it was thrown, the reason code the message starts with
+     * (`oghma_catalog_not_imported: ...` gives `oghma_catalog_not_imported`) and the SQLSTATE of a database error
+     * found in the exception or one it wraps.
+     */
+    public static function failureSummary(\Throwable $exception): string
+    {
+        $summary = $exception::class . ' at ' . basename($exception->getFile()) . ':' . $exception->getLine();
+        if (preg_match('/\A([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?::|\z)/', $exception->getMessage(), $match) === 1) {
+            $summary .= ', reason ' . $match[1];
+        }
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof \Doctrine\DBAL\Exception\DriverException && is_string($current->getSQLState())) {
+                return $summary . ', SQLSTATE ' . $current->getSQLState();
+            }
+        }
+
+        return $summary;
+    }
+
     private static function validateLevel(int $level): void
     {
         if (!in_array($level, [self::ERROR, self::WARN, self::INFO, self::DEBUG], true)) {

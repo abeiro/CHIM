@@ -51,11 +51,12 @@ final class ServerLogReader
     private const OPTIONAL_IDS = ['request_id', 'chain_id', 'session_id'];
 
     /**
-     * Returns the fixed installation path shared with the diagnostic writer.
+     * Returns the folder of a source: this server's runtime log folder (RuntimeLogRecord::directory()) for the
+     * runtime logs, else the fixed path shared with the diagnostic writer.
      */
     public static function defaultDirectory(string $source = 'server'): string
     {
-        return isset(RuntimeLogRecord::FILES[$source]) ? RuntimeLogRecord::DIRECTORY : DiagnosticEvents::DIRECTORY;
+        return isset(RuntimeLogRecord::FILES[$source]) ? RuntimeLogRecord::directory() : DiagnosticEvents::DIRECTORY;
     }
 
     /**
@@ -379,7 +380,7 @@ final class ServerLogReader
             throw ServerLogFailure::unavailable();
         }
         $real = realpath($directory);
-        if ($real === false || ($directory === RuntimeLogRecord::DIRECTORY && $real !== $directory)) {
+        if ($real === false || ($directory === RuntimeLogRecord::directory() && $real !== $directory)) {
             throw ServerLogFailure::unavailable();
         }
 

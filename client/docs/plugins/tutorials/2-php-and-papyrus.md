@@ -244,7 +244,8 @@ final class TavernTunesPlugin implements PluginInterface {
 - `npcData()` and `setNpcData()` keep your data on the NPC, in your own key. It follows saves and
   loads by itself.
 - Routes answer at `/api/v1/plugin/tavern-tunes/<path>`. `{characterId}` is a variable part.
-- `npc.saved` is a deferred event: it runs shortly after the save, in the plugin-events worker.
+- `npc.saved` is a deferred event: it runs in the plugin-events worker, usually a few seconds after the save
+  (longer while another background job is running).
   `fields` lists the NPC fields that changed (`occupation`, `npc_static_bio`, `appearance`,
   `speechstyle`, `plugins_data`, ...).
 

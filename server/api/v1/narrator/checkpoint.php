@@ -85,14 +85,14 @@ try {
 } catch (JsonException|InvalidArgumentException|DomainException $exception) {
     if ($accepted) {
         // The player was already told the turn was accepted, so its failure is logged instead of answered.
-        Logger::log(Logger::WARN, 'NarratorCheckpointApi', 'narrator_turn_failed (' . $exception::class . ')');
+        Logger::log(Logger::WARN, 'NarratorCheckpointApi', 'narrator_turn_failed (' . Logger::failureSummary($exception) . ')');
     }
     if (!$accepted) {
         $status = $exception instanceof DomainException ? 409 : 400;
         sendJsonResponse($status, ['error' => 'Narrator checkpoint unavailable']);
     }
-} catch (Throwable) {
-    Logger::log(Logger::ERROR, 'NarratorCheckpointApi', 'Narrator checkpoint request failed.');
+} catch (Throwable $exception) {
+    Logger::log(Logger::ERROR, 'NarratorCheckpointApi', 'Narrator checkpoint request failed: ' . Logger::failureSummary($exception));
     if (!$accepted) {
         sendJsonResponse(503, ['error' => 'Service unavailable']);
     }
@@ -100,8 +100,8 @@ try {
     if ($accepted && $messageId !== null) {
         try {
             $messages->complete($messageId, $notice + ['outcome' => $outcome]);
-        } catch (Throwable) {
-            Logger::log(Logger::ERROR, 'NarratorCheckpointApi', 'Narrator result notification failed.');
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'NarratorCheckpointApi', 'Narrator result notification failed: ' . Logger::failureSummary($exception));
         }
     }
 }
