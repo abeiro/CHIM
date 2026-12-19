@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Chim\Managers\PromptManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Managers\ContextManager\SmartWaitScene;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Throwable;
 
@@ -36,6 +37,7 @@ final class PromptWording
         'narrator_object' => 'Speak as this object, which the player is addressing directly.',
         'narrated_books' => 'You are reading this book aloud to the player and pause after the passage already heard.',
         'narrated_book_ending' => 'You have just finished reading this book aloud to the player.',
+        'smart_wait' => SmartWaitScene::TURN,
         'narrated_book_summary' => 'its subject, its main points and how it ends.',
         'vision_background' => 'build, face, hair, clothing, armour and anything carried.',
         'vision_place' => 'what kind of place it is, its buildings or landscape, light and mood.',
