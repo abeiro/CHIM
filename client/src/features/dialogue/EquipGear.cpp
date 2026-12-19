@@ -616,7 +616,7 @@ namespace chim {
             refuse(itemReason(itemBlock), ActionReceipts::Outcome::REFUSED);
             return;
         }
-        if (stack->worn == removing) {
+        if (stack->worn != removing) {
             refuse(removing ? "not_equipped" : "already_equipped", ActionReceipts::Outcome::REFUSED);
             return;
         }
@@ -798,7 +798,7 @@ namespace chim {
                 reject(armed.messageId, stack ? "item_absent" : itemReason(itemBlock), ActionReceipts::Outcome::REFUSED);
                 return false;
             }
-            if (stack->worn == removing) {
+            if (stack->worn != removing) {
                 reject(armed.messageId, removing ? "not_equipped" : "already_equipped", ActionReceipts::Outcome::REFUSED);
                 return false;
             }
