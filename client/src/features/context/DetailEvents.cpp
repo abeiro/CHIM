@@ -5,6 +5,8 @@
 #include "core/Log.h"
 #include "core/Text.h"
 #include "features/context/ActionEvents.h"
+#include "features/interact/InteractPower.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 #include "skyrim/GameTask.h"
@@ -185,8 +187,9 @@ namespace chim {
             break;
         case ActivatorKind::CLAW_KEYHOLE:
             event = Event::USE_CLAW_DOOR;
+            // The activation comes before the door's script checks for the claw, so the text never claims one was set.
             action = "use_claw_door";
-            description = std::format("{} sets a dragon claw into the keyhole of a sealed Nordic door.", actorName);
+            description = std::format("{} tries the dragon claw keyhole of a sealed Nordic door.", actorName);
             break;
         case ActivatorKind::SHRINE:
             event = Event::PRAY_SHRINE;
@@ -295,7 +298,9 @@ namespace chim {
             return;
         }
         for (auto* spell : spells) {
-            if (!spell || std::ranges::binary_search(knownSpells, spell->GetFormID())) {
+            // CHIM gives the player its own powers (Interact, Make this an NPC) after a load; they are not learned.
+            if (!spell || std::ranges::binary_search(knownSpells, spell->GetFormID()) || InteractPower::isPower(spell->GetFormID()) ||
+                spell == ObjectNpcs::powerSpell()) {
                 continue;
             }
             const auto name = Text::limit(Text::from(spell->GetName()), 80);

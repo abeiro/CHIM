@@ -2117,7 +2117,7 @@ final class ConfigManager
         ],
         'context.detail_events.use_claw_door' => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'The player sets a dragon claw into a sealed Nordic door.',
+            'description' => 'The player tries the dragon claw keyhole of a sealed Nordic door.',
         ],
         'context.detail_events.pray_shrine' => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
