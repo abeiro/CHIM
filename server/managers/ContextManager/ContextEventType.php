@@ -24,6 +24,11 @@
  * a conversation it simulated between two NPCs while the player was away. It is
  * in the history of the NPCs who took part (characters_present, never the party)
  * and is summarized into their memories like any spoken exchange.
+ * bgl.trade has no normalizer either: only Background Life records it, a
+ * purchase or sale an NPC made with a merchant, once it is simulated or the
+ * game carried it out. Like bgl.conversation it is in the history of the two
+ * of them only (characters_present, never the party); like bgl.travel it is
+ * never summarized into memories.
  * editor.event has no normalizer either: only the NPC history editor records
  * it, for the NPCs it names, and the game cannot send it. It is never
  * summarized, and diaries and biographies that ask for lasting lines leave it out.
@@ -65,6 +70,8 @@ enum ContextEventType: string
     case BglDiary = 'bgl.diary';
     // A conversation Background Life simulated between two NPCs while the player was away; only they have it, the server writes it.
     case BglConversation = 'bgl.conversation';
+    // A purchase or sale Background Life carried out between an NPC and a merchant; only the two of them have it, the server writes it.
+    case BglTrade = 'bgl.trade';
     // The game showed the player a quest objective; the followers with the player may learn its wording.
     case QuestObjectiveDisplayed = 'quest.objective_displayed';
     // The quests of the player's journal, tracked ones marked active, held by the followers with the player.
@@ -73,7 +80,7 @@ enum ContextEventType: string
     case EditorEvent = 'editor.event';
 
     // These events must never contribute to a stored scene summary.
-    public const NEVER_SUMMARIZED = [self::MemoryRecall, self::BglThought, self::BglTravel, self::BglDiary, self::QuestJournal, self::EditorEvent];
+    public const NEVER_SUMMARIZED = [self::MemoryRecall, self::BglThought, self::BglTravel, self::BglDiary, self::BglTrade, self::QuestJournal, self::EditorEvent];
 
     // Quest text from the player's journal: only QuestObjectiveIngress records it. Only the objective reaches game.event.recorded.
     public const QUEST_EVENTS = [self::QuestObjectiveDisplayed, self::QuestJournal];

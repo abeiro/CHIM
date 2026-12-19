@@ -391,6 +391,7 @@ the global value, of an NPC's by the value that applies to it.
 | `context.include.bgl_thought` | `bgl.thought` (only ever in its own NPC's context) |
 | `context.include.bgl_travel` | `bgl.travel` (only ever in its own NPC's context) |
 | `context.include.bgl_diary` | `bgl.diary` (only ever in its own NPC's context) |
+| `context.include.bgl_trade` | `bgl.trade` (only in the context of the NPC and the merchant it traded with) |
 
 The first-meeting note is not an event type: the `first_meeting` entry of
 `context.prompt_excluded_sections` (every scope) leaves out the note that an

@@ -362,7 +362,7 @@ final class ConfigManager
     /** The built-in types a dialogue history admits that may be excluded; dialogue itself is protected. */
     public const HISTORY_EXCLUDABLE_EVENT_TYPES = [
         'ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'book.read', 'time.skip', 'bgl.thought',
-        'bgl.travel', 'bgl.diary', 'bgl.conversation', 'editor.event',
+        'bgl.travel', 'bgl.diary', 'bgl.conversation', 'bgl.trade', 'editor.event',
     ];
     // A plugin's type is plugin.<plugin id>.<event name>, with ManifestReader's id (at most 64 characters) and
     // event-name grammar. One ASCII expression serves PHP and the JSON Schema: the lookahead bounds the id alone,
@@ -470,6 +470,7 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_BGL_TRAVEL = 'context.include.bgl_travel';
     public const CONTEXT_INCLUDE_BGL_DIARY = 'context.include.bgl_diary';
     public const CONTEXT_INCLUDE_BGL_CONVERSATION = 'context.include.bgl_conversation';
+    public const CONTEXT_INCLUDE_BGL_TRADE = 'context.include.bgl_trade';
     public const CONTEXT_INCLUDE_EDITOR_EVENT = 'context.include.editor_event';
     // Quest text from the player's journal, for the followers who were with the player and nobody else.
     public const CONTEXT_INCLUDE_QUEST_PROGRESS = 'context.include.quest_progress';
@@ -2004,6 +2005,11 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Puts the conversations Background Life simulated between NPCs while the player was away (bgl.conversation) '
                 . 'in the context of the NPCs who talked.',
+        ],
+        self::CONTEXT_INCLUDE_BGL_TRADE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts the purchases and sales a Background Life NPC made with a merchant (bgl.trade) '
+                . 'in the context of that NPC and that merchant.',
         ],
         self::CONTEXT_INCLUDE_QUEST_PROGRESS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,

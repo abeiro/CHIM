@@ -121,7 +121,7 @@
                 html += `<aside class="journal-aside journal-quest"><b>Journal updated</b><span>${text || 'A quest objective was shown.'}</span></aside>`;
                 continue;
             }
-            if (['bgl.thought', 'bgl.travel', 'bgl.diary', 'bgl.conversation'].includes(item.event_type)) {
+            if (['bgl.thought', 'bgl.travel', 'bgl.diary', 'bgl.conversation', 'bgl.trade'].includes(item.event_type)) {
                 const who = people[0] ? nameOf(people[0]) : 'Someone';
                 html += `<aside class="journal-aside journal-elsewhere"><b>${item.event_type === 'bgl.thought' ? `Unspoken · ${escape(who)}` : 'Background Life'}</b><span>${text}</span></aside>`;
                 continue;

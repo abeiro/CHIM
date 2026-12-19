@@ -70,6 +70,7 @@ The initial allowlist is intentionally small:
 | `bgl.travel` | A trip Background Life sent an NPC on: it set out, arrived, gave up or never set out; recorded by `BglDrive`, private to that NPC | not applicable |
 | `bgl.diary` | The diary entry of a Background Life run; recorded only by the `bgl-life` worker, private to its author | not applicable |
 | `bgl.conversation` | A conversation Background Life simulated between an NPC and someone near it, or a merchant it traded with; recorded only by the `bgl-life` worker | not applicable |
+| `bgl.trade` | A purchase or sale a Background Life NPC made with a merchant, once simulated or carried out by the game; recorded only by `BglEconomy`, for the NPC and the merchant | not applicable |
 | `quest.objective_displayed` | The game showed the player a quest objective as new, completed or failed; with the journal's wording, the followers with the player learn it (see [WIRE-CONTRACT](./WIRE-CONTRACT.md#quest-events-questobjective_displayed-and-questjournal)) | `context.include.quest_progress` |
 | `quest.journal` | The player's journal quests, tracked ones marked active, held by the followers with the player; a prompt section, never history | `context.include.quest_progress` |
 
@@ -194,6 +195,10 @@ With a target NPC, `buildContext()` keeps:
   sees them, a follower of the player included. Unlike thoughts they are
   summarized into memories like spoken lines. `context.include.bgl_conversation`
   takes them out.
+- the `bgl.trade` events it took part in: a purchase or sale between a
+  Background Life NPC and a merchant CHIM knows, with the two of them as its
+  characters (`buyer`, `seller`) and no party, so nobody else sees it. Like
+  travel it is never summarized. `context.include.bgl_trade` takes them out.
 
 The dialogue endpoint never builds the scene history for an NPC it was asked to
 address but could not resolve, such as a line that arrives before that NPC's

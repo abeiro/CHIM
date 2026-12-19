@@ -35,22 +35,32 @@
  * One the game could not be asked for stays proposed, and retryPending() asks
  * again on each bgl-track pass until PENDING_MAX_HOURS game hours have passed.
  * The game remembers each transfer id, so a repeated call never moves twice.
+ *
+ * A purchase or sale with a merchant that is simulated or carried out is also
+ * written to the context as bgl.trade (recordTrade()), with the NPC and the
+ * merchant as its only characters, so only those two have it in their history.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\BglManager;
 
 use Chim\Core\Entities\System\BglLedger;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\BglTask;
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcActor;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
 
 final class BglEconomy
 {
@@ -387,6 +397,12 @@ final class BglEconomy
             if (is_int($transfer['order'] ?? null)) {
                 BglTask::finishOrders((int) $row['character_id'], [$transfer['order']], BglTask::DONE);
             }
+            // The deal happened when the game carried it out, which a retry may do hours after the run decided it.
+            $moment = BglRun::findNewestMoment((string) $row['playthrough_id']);
+            $late = $moment !== null && $moment['gamets'] >= (int) $row['gamets'];
+            $place = BglPosition::findLatest((string) $row['playthrough_id'], [(int) $row['character_id']])[(int) $row['character_id']]['location_id'] ?? null;
+            self::recordTrade(['status' => $status] + $row, $late ? $moment['gamets'] : (int) $row['gamets'], $late ? $moment['gametm'] : 0,
+                $place === null ? null : (int) $place);
             // No run of its own follows a deal: the run that made it already decided, and one more seconds later only
             // repeated its thought (and tried to sell what was gone). The NPC goes on at its next period.
         });
@@ -762,6 +778,55 @@ final class BglEconomy
             BglLedger::FAILED => "{$what}, but the deal fell through.",
             default => "{$what}, but could not (" . str_replace('_', ' ', (string) $row['refusal']) . ').',
         };
+    }
+
+    /**
+     * Writes a purchase or sale with a merchant to the context as bgl.trade, for the NPC and the merchant only.
+     *
+     * Only a simulated or executed deal with a merchant CHIM knows counts: a market sale has nobody on the other side,
+     * and a proposed deal has not happened yet (execute() records it once the game carries it out).
+     *
+     * @param array<string, mixed> $row A ledger row.
+     */
+    public static function recordTrade(array $row, int $gamets, int $gametm, ?int $locationId): void
+    {
+        $merchantId = $row['merchant_character_id'] ?? null;
+        if (!in_array($row['action'] ?? null, ['sell', 'buy'], true) || ($row['counterpart'] ?? 'market') !== 'merchant' || $merchantId === null
+            || !in_array($row['status'] ?? null, [BglLedger::SIMULATED, BglLedger::EXECUTED], true)) {
+            return;
+        }
+        $characterId = (int) $row['character_id'];
+        $name = Npc::findByCharacterId($characterId)?->getCanonicalName();
+        $merchantName = Npc::findByCharacterId((int) $merchantId)?->getCanonicalName();
+        if ($name === null || $merchantName === null) {
+            return;
+        }
+        $selling = $row['action'] === 'sell';
+        ContextEvent::record(
+            (string) $row['playthrough_id'],
+            ContextEventType::BglTrade->value,
+            $gamets,
+            $gametm,
+            null,
+            [
+                ['character_id' => $characterId, 'role' => $selling ? 'seller' : 'buyer'],
+                ['character_id' => (int) $merchantId, 'role' => $selling ? 'buyer' : 'seller'],
+            ],
+            $locationId,
+            [],
+            [
+                'text' => self::describe(['status' => BglLedger::EXECUTED] + $row, $name, $merchantName),
+                'action' => $row['action'],
+                'item' => (string) $row['item_name'],
+                'count' => (int) $row['count'],
+                'gold' => abs((int) $row['gold_delta']),
+                'ledger_id' => (int) $row['id'],
+            ],
+            ['source' => 'bgl-economy'],
+            null,
+            null,
+            new DateTimeImmutable('now', new DateTimeZone('UTC'))
+        );
     }
 
     /**
