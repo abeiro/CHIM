@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Reads playthroughs and stores immutable NPC runtime copies for the edit route.
+ * Reads playthroughs and stores immutable playthrough copies for the edit route.
  *
- * The list never selects the payload. A create asks Playthrough for the runtime
+ * The list never selects the payload. A create asks Playthrough for the copy
  * document and inserts that document; a restore reads it back and passes it to
  * Playthrough::restoreNpcRuntime. Nothing here accepts a client document.
  *
@@ -311,7 +311,8 @@ final class PlaythroughCopyDAO
             }
             try {
                 $restored = Playthrough::restoreNpcRuntime((string) $row['playthrough_id'], (string) $row['payload']);
-            } catch (InvalidArgumentException | JsonException) {
+            } catch (InvalidArgumentException | JsonException | ForeignKeyConstraintViolationException) {
+                // A row of the copy whose parent is gone (a deleted NPC, for example) refuses the whole restore.
                 return 'refused';
             }
 

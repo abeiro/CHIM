@@ -214,24 +214,12 @@ final class EditArchiveDAO
             'SELECT row_id, table_name, row_data FROM core_timeline_branch_row WHERE branch_id = :branch ORDER BY row_id',
             ['branch' => $branchId]
         );
-        $tables = array_values(array_unique(array_map(static fn (array $row): string => (string) $row['table_name'], $rows)));
-        $depth = array_fill_keys($tables, 0);
-        $links = $tables === [] ? [] : $connection->fetchAllAssociative(
-            'SELECT child.relname AS child, parent.relname AS parent FROM pg_constraint c '
-            . 'JOIN pg_class child ON child.oid = c.conrelid JOIN pg_class parent ON parent.oid = c.confrelid '
-            . "WHERE c.contype = 'f' AND child.oid <> parent.oid AND child.relnamespace = current_schema()::regnamespace "
-            . 'AND child.relname IN (:tables) AND parent.relname IN (:tables)',
-            ['tables' => $tables],
-            ['tables' => ArrayParameterType::STRING]
-        );
-        // A table sits one level below the deepest table it points at; the bound stops a foreign key cycle.
-        for ($pass = 0; $pass < count($tables); $pass++) {
-            foreach ($links as $link) {
-                $depth[$link['child']] = max($depth[$link['child']], $depth[$link['parent']] + 1);
-            }
-        }
-        usort($rows, static fn (array $a, array $b): int => [$depth[$a['table_name']], (int) $a['row_id']]
-            <=> [$depth[$b['table_name']], (int) $b['row_id']]);
+        $order = array_flip(self::parentsFirst(
+            $connection,
+            array_values(array_unique(array_map(static fn (array $row): string => (string) $row['table_name'], $rows)))
+        ));
+        usort($rows, static fn (array $a, array $b): int => [$order[$a['table_name']], (int) $a['row_id']]
+            <=> [$order[$b['table_name']], (int) $b['row_id']]);
         $columns = [];
         $restored = [];
         foreach ($rows as $row) {
@@ -257,6 +245,36 @@ final class EditArchiveDAO
         $connection->executeStatement('DELETE FROM core_timeline_branch_row WHERE branch_id = :branch', ['branch' => $branchId]);
 
         return ['rows' => $rows, 'restored' => $restored];
+    }
+
+    /**
+     * Orders tables so each comes after every listed table it points at by a foreign key; a table's own rows are not considered.
+     *
+     * @param list<string> $tables
+     * @return list<string>
+     */
+    public static function parentsFirst(Connection $connection, array $tables): array
+    {
+        $depth = array_fill_keys($tables, 0);
+        $links = $tables === [] ? [] : $connection->fetchAllAssociative(
+            'SELECT child.relname AS child, parent.relname AS parent FROM pg_constraint c '
+            . 'JOIN pg_class child ON child.oid = c.conrelid JOIN pg_class parent ON parent.oid = c.confrelid '
+            . "WHERE c.contype = 'f' AND child.oid <> parent.oid AND child.relnamespace = current_schema()::regnamespace "
+            . 'AND child.relname IN (:tables) AND parent.relname IN (:tables)',
+            ['tables' => $tables],
+            ['tables' => ArrayParameterType::STRING]
+        );
+        // A table sits one level below the deepest table it points at; the bound stops a foreign key cycle.
+        for ($pass = 0; $pass < count($tables); $pass++) {
+            foreach ($links as $link) {
+                $depth[$link['child']] = max($depth[$link['child']], $depth[$link['parent']] + 1);
+            }
+        }
+        $ordered = $tables;
+        usort($ordered, static fn (string $a, string $b): int => [$depth[$a], array_search($a, $tables, true)]
+            <=> [$depth[$b], array_search($b, $tables, true)]);
+
+        return $ordered;
     }
 
     /**
@@ -376,7 +394,7 @@ final class EditArchiveDAO
      *
      * @return list<string>
      */
-    private static function insertableColumns(Connection $connection, string $table): array
+    public static function insertableColumns(Connection $connection, string $table): array
     {
         return array_map('strval', $connection->fetchFirstColumn(
             'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :table '

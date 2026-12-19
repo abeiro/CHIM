@@ -1,10 +1,10 @@
 {#
-  Control Panel › Playthrough Management: named copies of one playthrough's NPC runtime, made and restored by
+  Control Panel › Playthrough Management: named copies of one playthrough (NPC runtime, save points and story rows), made and restored by
   playthrough-copies.js through GET/POST /edit/playthrough-copies and POST /edit/playthrough-copies/{copy_id}/restore, and deletes reviewed copies into server recovery through
   POST .../cleanup-preview, POST .../cleanup and POST .../{copy_id}/recover (X-Chim-Request: playthrough-copies).
   The page shell is static; the script fills the copy form, the playthrough list, the copy list and the recovery list after each read.
 #}
-<p class="control-meta pt-copy-intro">Save a named copy of NPC runtime, NPC history, and retained save points. You can restore it when the original playthrough is inactive and its retained save points still match. Deleted copies move to Recovery, where you can recover them.</p>
+<p class="control-meta pt-copy-intro">Save a named copy of a playthrough: NPC states and history, save points, events, memories, diaries, relationships, quests, Oghma, Background Life, narrator history, plugin data and your player text. You can restore it while that playthrough is not the one being played. Older copies made before this hold only NPC states and history, and restore only while their save points still match. Deleted copies move to Recovery, where you can recover them.</p>
 <p class="control-related pt-copy-related"><a href="{{ ui_base_path|e }}/entity/playthrough">Playthroughs</a><a href="{{ ui_base_path|e }}/entity/save-point">Save points</a></p>
 <div class="btn-row pt-copy-refresh-row"><button type="button" class="btn-base" data-pt-refresh>Refresh</button></div>
 <p class="pt-copy-status" data-pt-status role="status" tabindex="-1"></p>

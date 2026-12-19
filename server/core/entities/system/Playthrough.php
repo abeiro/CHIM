@@ -126,7 +126,7 @@ class Playthrough extends AbstractPlaythrough
         return PlaythroughDAO::decideTimelineBranch($branchId, $decision, $playthroughId);
     }
 
-    /** Returns a server-side copy of one playthrough's NPC runtime and save history. */
+    /** Returns a server-side copy of one playthrough: NPC runtime, save history, story tables and player text. */
     public static function copyNpcRuntime(string $playthroughId): ?string
     {
         return PlaythroughDAO::copyNpcRuntime($playthroughId);
