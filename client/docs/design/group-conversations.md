@@ -1,18 +1,40 @@
 # Group conversations
 
-With [Conversations](multi-conversation.md), choose up to six NPCs. A clear
-address or a sustained approach can add a member. Returning actors get a new
-joining number. Proximity alone gives no order authority. Changing exterior cells
+With [Conversations](multi-conversation.md), choose up to six NPCs in the chat. Only the player's
+choice adds a member: aiming at an NPC, saying its name or an NPC walking up never does. Returning
+actors get a new joining number. Proximity alone gives no order authority. Changing exterior cells
 within the same worldspace preserves eligible members. The full hearing range
 controls exits. A legacy connection keeps the three-member picker.
 
-Typed and push-to-talk lines go to a member. Only eligible members who heard the qualifying line can answer.
+## Direct line or group line
+
+Whether a line is for one NPC or for the group depends only on whether the player picks someone when
+sending it:
+
+- **Direct line.** The player aims at an NPC with the crosshair (or opened the chat on it), chose it in the
+  Scene drawer, or starts the line with its name ("Lydia, ..."). The routing reason is `crosshair` or
+  `chosen`. Only that NPC answers. The line never joins or extends the group, carries no `rechat_roster`
+  and no `group_orders`, and opens no Rechat, so the server makes no group order plan and no next-speaker
+  decision for it. An order in it is that NPC's own. The plugin logs
+  `dialogue_target listener=... reason=crosshair direct=true` (and `group_orders_skipped reason=targeted`
+  when followers were nearby). An NPC talking with others nearby leaves that conversation when the player
+  speaks to it directly (`background_ended reason=player_address`).
+- **Group line.** The player aims at nobody. With a group chosen, the nearest member
+  answers, and only members may follow up (the roster). With no group chosen, the nearest
+  NPC answers and the NPCs who heard the line may follow up (Rechat with an open audience). Collective orders
+  ("Everyone, wait here") are only read on a group line.
+
+The chat header says which one the next line is: the NPC's name for a direct line, `Group: A, B` with a
+chosen group, or `<name> (group: nearby)` with none.
+
+Only eligible members who heard the qualifying line can answer a group line.
 
 ## Giving several companions orders
 
 You can type or say "Both of you, wait here" or "Lydia, follow me. Aela, sit down."
 One NPC can answer for the group. Rechat is optional. You do not need Director Mode.
 
+- Give the order without aiming at anyone: a direct line to one NPC never carries the group roster.
 - With a group selected, only those members are candidates. Otherwise CHIM uses nearby active
   followers in hearing range, including teammates. Selecting a group lets you include other NPCs.
 - Use names to address a subset or exclude someone. For "both of you" there must be exactly two.
@@ -32,11 +54,9 @@ One NPC can answer for the group. Rechat is optional. You do not need Director M
 
 ## Choosing the group
 
-Open the chat. The Targets rail lists, under **Group conversation**, up to eight NPCs who can join now:
-the members first, then the nearest others. Each NPC is a toggle button; press it (mouse, or Tab and
-Enter/Space) to add or remove that NPC. A member shows **In group** and is announced as pressed. Once
-three are chosen the other buttons are disabled. The note under the list says how many are chosen.
-The Current Target tile shows who would answer a line now.
+Open **Scene** in chat. Tick the box beside an NPC to add them. Untick it to remove them, or use
+**End group** to clear everyone. Picking an NPC as the direct target leaves the boxes unchanged.
+Return to Auto and aim away from NPCs to speak to the group.
 
 An NPC can join when it is loaded, alive, of a kind the plugin manages, not disabled, within
 `min(1024, [Context] ListenDistance)` units of the player, and registered by the server and active in
@@ -47,11 +67,11 @@ cannot add an NPC that has left.
 
 While a group is chosen:
 
-- A typed or push-to-talk line goes to the member under the crosshair, or else the nearest member. An
-  NPC outside the group never answers a player line. With no group the usual rule applies (crosshair,
-  else the nearest managed NPC). Soulgaze, book summaries and action results keep the usual rule.
-- A push-to-talk line keeps the listener chosen at key press. It is sent only if that NPC is still the
-  member of the same joining when the transcript is ready; removed, dropped, chosen again or a group that
+- A line aimed at an NPC, inside or outside the group, is a direct line to that NPC (see above). A line aimed at
+  nobody goes to the nearest member. With no group the usual rule applies (the nearest managed NPC).
+  Soulgaze, book summaries and action results keep the usual rule.
+- A push-to-talk line keeps the listener chosen at key press. A direct line is sent to that NPC while it can
+  still hear. A group line is sent only if that NPC is still the member of the same joining when the transcript is ready; removed, dropped, chosen again or a group that
   ended means nothing is sent and the player is told the NPC can no longer hear them. A line pinned without
   a group is likewise not sent if a group chosen meanwhile leaves that NPC out. It is never given to another NPC.
 - Each turn freezes its membership. A newly joined NPC can answer only after
