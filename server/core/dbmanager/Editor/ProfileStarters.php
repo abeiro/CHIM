@@ -35,11 +35,10 @@ final class ProfileStarters
      */
     public const PROFILES = [
         'companion' => [
-            'label' => 'Followers', 'version' => 3,
+            'label' => 'Followers', 'version' => 4,
             'summary' => 'Your party and possible followers: remember more and talk more.',
             'settings' => [
                 'context.max_events' => 120,
-                'context.max_tokens' => 3000,
                 'memory.gap_memories.limit' => 3,
                 'dialogue.companion_comments.chance' => 20,
                 'dialogue.interjections.chance' => 15,
@@ -53,7 +52,7 @@ final class ProfileStarters
                 'diary.auto.nearby' => false,
             ],
             'changes' => [
-                'Longer history: 120 events, up to 3,000 tokens, and 3 gap memories',
+                'Longer history: 120 events and 3 gap memories',
                 'Comments more: after fights 20%, on overheard talk 15%, on quests 25%, on game events 60 (was 50)',
                 'Greets you after two game days apart',
                 'May sleep, toast or play a song in a Rechat follow-up',
@@ -83,6 +82,13 @@ final class ProfileStarters
             'dialogue.companion_comments.chance' => 20, 'dialogue.interjections.chance' => 15, 'quest.npc_comments.chance' => 25,
             'dialogue.event_comments.chance' => 60, 'dialogue.auto_greeting.enabled' => true, 'dialogue.rechat.allow_actions' => true,
             'bgl.relation' => 'companion', 'dialogue.private_thoughts.enabled' => true, 'diary.auto.nearby' => false,
+        ], 3 => [
+            // Version 3 kept a 3,000-token history; version 4 follows the default, which rose to 10,000.
+            'context.max_events' => 120, 'context.max_tokens' => 3000, 'memory.gap_memories.limit' => 3,
+            'dialogue.companion_comments.chance' => 20, 'dialogue.interjections.chance' => 15, 'quest.npc_comments.chance' => 25,
+            'dialogue.event_comments.chance' => 60, 'dialogue.auto_greeting.enabled' => true, 'dialogue.rechat.allow_actions' => true,
+            'bgl.relation' => 'companion', 'dialogue.private_thoughts.enabled' => true, 'diary.auto.enabled' => true,
+            'diary.auto.nearby' => false,
         ]],
     ];
 

@@ -85,7 +85,7 @@ final class Quickstart
     private const PROMPT_PRESETS = [
         'reduced' => [
             ConfigManager::OGHMA_ENABLED => true, ConfigManager::OGHMA_MAX_ARTICLES => 1,
-            ConfigManager::CONTEXT_MAX_EVENTS => 50, ConfigManager::CONTEXT_MAX_TOKENS => 1200,
+            ConfigManager::CONTEXT_MAX_EVENTS => 50, ConfigManager::CONTEXT_MAX_TOKENS => 5000,
             ConfigManager::MEMORY_COMPACT_SCENE_HISTORY => true, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT => 4,
             ConfigManager::MEMORY_GAP_MEMORIES_LIMIT => 2, ConfigManager::MEMORY_RECALL_LIMIT => 2,
             ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => self::DEFAULT_SECTIONS,
@@ -93,7 +93,7 @@ final class Quickstart
         ],
         'simple' => [
             ConfigManager::OGHMA_ENABLED => false,
-            ConfigManager::CONTEXT_MAX_EVENTS => 25, ConfigManager::CONTEXT_MAX_TOKENS => 500,
+            ConfigManager::CONTEXT_MAX_EVENTS => 25, ConfigManager::CONTEXT_MAX_TOKENS => 2500,
             ConfigManager::MEMORY_COMPACT_SCENE_HISTORY => false,
             ConfigManager::MEMORY_GAP_MEMORIES_LIMIT => 0, ConfigManager::MEMORY_RECALL_LIMIT => 1,
             ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [...self::DEFAULT_SECTIONS, 'character.skills', 'character.appearance',

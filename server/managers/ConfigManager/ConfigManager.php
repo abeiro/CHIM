@@ -1967,7 +1967,7 @@ final class ConfigManager
         ],
         self::CONTEXT_MAX_TOKENS => [
             'unit' => 'tokens',
-            'type' => 'int', 'range' => [1, 100000], 'default' => 2000, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'int', 'range' => [1, 100000], 'default' => 10000, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Limits how much past history is included. Pending lines count toward the budget and are always kept.',
         ],
         self::CONTEXT_HISTORY_MODE => [

@@ -356,14 +356,17 @@ class ContextEvent extends AbstractContextEvent
     /**
      * Returns a rough token count of the event, used to keep the context within its budget.
      *
-     * About four characters of JSON make one token; it only needs to be in the right range. The prompt
-     * shows at most the speaker and listener names of an event, never its whole list of present
-     * characters, so the list is counted as a fixed allowance: in a crowded scene it would otherwise
-     * make every line cost several times what the prompt writes.
+     * About four characters make one token; it only needs to be in the right range. The prompt writes an
+     * event's text, never the rest of its payload (references, item and nearby lists), so only the text is
+     * counted when it has one; an event without text is counted from its JSON. The prompt shows at most
+     * the speaker and listener names of an event, never its whole list of present characters, so names
+     * are counted as a fixed allowance.
      */
     public function estimatedTokens(): int
     {
-        return (int) ceil(strlen(json_encode([$this->eventType, $this->payload], JSON_THROW_ON_ERROR)) / 4)
-            + self::NAMES_TOKEN_ALLOWANCE;
+        $text = $this->payload['text'] ?? null;
+        $shown = is_string($text) && trim($text) !== '' ? $text : json_encode([$this->eventType, $this->payload], JSON_THROW_ON_ERROR);
+
+        return (int) ceil(strlen($shown) / 4) + self::NAMES_TOKEN_ALLOWANCE;
     }
 }
