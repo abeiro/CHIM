@@ -3,6 +3,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/context/FollowerParty.h"
 #include "features/context/VanillaDialogue.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/plugins/NpcOverrides.h"
 #include "features/quests/QuestMilestones.h"
@@ -501,8 +502,8 @@ namespace chim {
     void ContextEvents::sendSpoken(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
         const std::string& argChainId) {
         // A spoken line reaches the history of an NPC only when that NPC is in characters_present; the
-        // party does not count for spoken lines. So, as for action events, every managed NPC near the
-        // player is listed as a witness (role present): a follower standing by hears the conversation.
+        // party does not count for spoken lines. So, as for action events, every managed NPC that hears
+        // the speaker is listed as a witness (role present): a follower standing by hears the conversation.
         const auto originEpoch = LoadEpoch::ready();
         const auto gametm = currentGametm();
         if (!LoadEpoch::isReady(originEpoch) || SaveState::playthroughId().empty()) {
@@ -510,13 +511,17 @@ namespace chim {
         }
         auto                     characters = nlohmann::json::array();
         std::vector<std::string> listed;
+        RE::Actor*               speaker = nullptr;
         for (const auto& character : argCharacters) {
             if (character.actor) {
                 listed.push_back(ReferenceResolver::toRid(character.actor->GetFormID()));
                 characters.push_back({{"rid", listed.back()}, {"role", character.role}});
+                if (std::string_view(character.role) == "speaker") {
+                    speaker = character.actor;
+                }
             }
         }
-        for (const auto& rid : witnesses()) {
+        for (const auto& rid : witnesses(speaker)) {
             if (std::ranges::find(listed, rid) == listed.end()) {
                 characters.push_back({{"rid", rid}, {"role", "present"}});
             }
@@ -628,38 +633,58 @@ namespace chim {
         return FollowerParty::get().members();
     }
 
-    const std::vector<std::string>& ContextEvents::witnesses() {
-        // A new load or an old scan reads the list again. The distance is checked before the kind,
-        // because the kind compares keyword and race strings.
+    bool ContextEvents::canHear(RE::Actor& argListener, RE::Actor& argSource, float argRadius) {
+        // The cheap checks come first; a line of sight is asked only between half and the full radius.
+        const auto distance = argSource.GetPosition().GetDistance(argListener.GetPosition());
+        if (distance > argRadius || !ConversationRegistry::samePlace(argListener, &argSource)) {
+            return false;
+        }
+        bool unused = false;
+        return distance <= argRadius * 0.5f || argListener.HasLineOfSight(&argSource, unused);
+    }
+
+    const std::vector<std::string>& ContextEvents::witnesses(RE::Actor* argSource, float argRadius) {
+        // A new load, another source or radius, or an old scan reads the list again. The kind is checked
+        // last, because it compares keyword and race strings.
+        auto*      player = RE::PlayerCharacter::GetSingleton();
+        RE::Actor* source = argSource ? argSource : player;
+        const auto radius = argRadius > 0.0f ? argRadius : Config::get().listenDistance;
+        const auto sourceId = source ? source->GetFormID() : 0;
         const auto now = std::chrono::steady_clock::now();
         const auto epoch = LoadEpoch::ready();
-        if (epoch == witnessesEpoch && now - witnessesScannedAt < WITNESS_SCAN_TTL) {
+        if (epoch == witnessesEpoch && sourceId == witnessesSource && radius == witnessesRadius &&
+            now - witnessesScannedAt < WITNESS_SCAN_TTL) {
             return scannedWitnesses;
         }
         scannedWitnesses.clear();
         witnessesEpoch = epoch;
+        witnessesSource = sourceId;
+        witnessesRadius = radius;
         witnessesScannedAt = now;
-        auto* player = RE::PlayerCharacter::GetSingleton();
         auto* processLists = RE::ProcessLists::GetSingleton();
-        if (!player || !processLists) {
+        if (!source || !processLists) {
             return scannedWitnesses;
         }
-        const auto origin = player->GetPosition();
-        const auto radius = Config::get().listenDistance;
+        // Nearest first, so the WITNESS_LIMIT cut keeps the closest hearers.
+        std::vector<std::pair<float, RE::FormID>> heard;
         for (auto& handle : processLists->highActorHandles) {
-            if (scannedWitnesses.size() >= WITNESS_LIMIT) {
-                break;
-            }
             const auto actor = handle.get();
             // A plugin's listen_distance override replaces the radius around that NPC.
-            if (!actor || actor->IsPlayerRef() || actor->IsDead() || !actor->Is3DLoaded() ||
-                origin.GetDistance(actor->GetPosition()) > NpcOverrides::get().listenDistance(actor->GetFormID(), radius) ||
+            if (!actor || actor.get() == source || actor->IsPlayerRef() || actor->IsDead() || !actor->Is3DLoaded() ||
+                !canHear(*actor, *source, NpcOverrides::get().listenDistance(actor->GetFormID(), radius)) ||
                 !NpcRegistration::isAllowedKind(actor.get())) {
                 continue;
             }
-            scannedWitnesses.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+            heard.emplace_back(source->GetPosition().GetDistance(actor->GetPosition()), actor->GetFormID());
         }
-        // Object NPCs within the same radius, or held, witness events too, so they remember what they heard.
+        std::ranges::sort(heard);
+        for (const auto& [distance, id] : heard) {
+            if (scannedWitnesses.size() >= WITNESS_LIMIT) {
+                break;
+            }
+            scannedWitnesses.push_back(ReferenceResolver::toRid(id));
+        }
+        // Object NPCs within the radius of the player, or held, witness events too, so they remember what they heard.
         for (const auto& object : ObjectNpcs::around(radius)) {
             if (scannedWitnesses.size() >= WITNESS_LIMIT) {
                 break;

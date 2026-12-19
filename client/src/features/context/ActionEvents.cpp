@@ -845,8 +845,8 @@ namespace chim {
         argDetails["action"] = argAction;
         argDetails["description"] = argDescription;
         const auto eventType = argActor->IsPlayerRef() ? "player.action" : "npc.action";
-        // The actor and the target, then every managed NPC near the player as a witness (role
-        // present), so the NPCs that saw the action have it in their context, not only the party.
+        // The actor and the target, then every managed NPC that hears the actor as a witness (role
+        // present), so the NPCs that noticed the action have it in their context, not only the party.
         auto                     characters = nlohmann::json::array();
         std::vector<std::string> listed;
         const std::pair<RE::Actor*, const char*> roles[] = {{argActor, "actor"}, {argTarget, "target"}};
@@ -856,7 +856,7 @@ namespace chim {
                 characters.push_back({{"rid", listed.back()}, {"role", role}});
             }
         }
-        for (const auto& rid : ContextEvents::witnesses()) {
+        for (const auto& rid : ContextEvents::witnesses(argActor)) {
             if (std::ranges::find(listed, rid) == listed.end()) {
                 characters.push_back({{"rid", rid}, {"role", "present"}});
             }

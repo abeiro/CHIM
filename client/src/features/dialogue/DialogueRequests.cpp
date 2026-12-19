@@ -688,12 +688,12 @@ namespace chim {
     }
 
     // Treat adjacent exterior cells as one place. Interiors never share members through a door.
-    bool ConversationRegistry::samePlace(RE::Actor& argActor) {
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        const auto* cell = player ? player->GetParentCell() : nullptr;
+    bool ConversationRegistry::samePlace(RE::Actor& argActor, RE::Actor* argOther) {
+        RE::Actor* reference = argOther ? argOther : RE::PlayerCharacter::GetSingleton();
+        const auto* cell = reference ? reference->GetParentCell() : nullptr;
         const auto* other = argActor.GetParentCell();
         return cell && other && (cell == other || (!cell->IsInteriorCell() && !other->IsInteriorCell() &&
-            player->GetWorldspace() && player->GetWorldspace() == argActor.GetWorldspace()));
+            reference->GetWorldspace() && reference->GetWorldspace() == argActor.GetWorldspace()));
     }
 
     // A queued line can speak only for the joining that received the original turn. Game thread only.
@@ -3881,7 +3881,7 @@ namespace chim {
         return true;
     }
 
-    float DialogueRequests::hearingRange() {
+    float DialogueRequests::speechScale() {
         const auto mode = PlayerLineDelivery::speechMode();
         float      scale = 1.0f;
         if (mode == "whisper") {
@@ -3895,7 +3895,11 @@ namespace chim {
         if (player && player->IsSneaking()) {
             scale *= 0.5f;
         }
-        return (std::min)(MAX_LISTENER_DISTANCE * scale, (std::max)(MAX_LISTENER_DISTANCE, Config::get().listenDistance));
+        return scale;
+    }
+
+    float DialogueRequests::hearingRange() {
+        return (std::min)(MAX_LISTENER_DISTANCE * speechScale(), (std::max)(MAX_LISTENER_DISTANCE, Config::get().listenDistance));
     }
 
     RE::Actor* DialogueRequests::nearestListener() {
@@ -4005,8 +4009,13 @@ namespace chim {
                 {"is_creature", isCreature}, {"managed", agent && agent->state == Agent::State::MANAGED}};
             // A direct player line also says whether this actor is fighting, read here with its rid so
             // the two always describe the same actor at the same moment. Other turns leave the key out.
+            // It also marks an actor out of earshot by the Speech mode, so the line stays out of its history
+            // while it is still listed as present. The key is left out when the actor hears the line.
             if (argDirectPlayerLine) {
                 row["in_combat"] = actor->IsInCombat();
+                if (!ContextEvents::canHear(*actor, *player, radius * speechScale())) {
+                    row["hears"] = false;
+                }
             }
             // Busy, restrained, unconscious, sleeping and hostile, so the NPC does not talk to a sleeper as if awake.
             SceneObservation::markActor(row, actor.get(), player);
