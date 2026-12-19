@@ -2175,6 +2175,10 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'The player is jailed or escapes from jail.',
         ],
+        'context.detail_events.furniture' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC sits down on, or gets up from, a chair, bench, bed or workstation. Crafting is recorded either way.',
+        ],
         self::CONTEXT_DETAIL_EVENTS_SKILL_STEP => [
             'unit' => 'levels',
             'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,

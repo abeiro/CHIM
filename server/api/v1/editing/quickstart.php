@@ -61,6 +61,7 @@ final class Quickstart
         'context.detail_events.disease_contracted', 'context.detail_events.soul_trapped', 'context.detail_events.craft_items',
         'context.detail_events.skill_increase', 'context.detail_events.consume_item', 'context.detail_events.harvest',
         'context.detail_events.speech', 'context.detail_events.jail',
+        'context.detail_events.furniture',
     ];
     private const REDUCED_EVENTS = [
         'context.detail_events.pull_lever' => true, 'context.detail_events.rotate_pillar' => true,
@@ -71,6 +72,7 @@ final class Quickstart
         'context.detail_events.soul_trapped' => true, 'context.detail_events.craft_items' => true,
         'context.detail_events.skill_increase' => false, 'context.detail_events.consume_item' => false,
         'context.detail_events.harvest' => false, 'context.detail_events.speech' => true, 'context.detail_events.jail' => true,
+        'context.detail_events.furniture' => false,
     ];
     private const SIMPLE_EVENTS = [
         'context.detail_events.pull_lever' => false, 'context.detail_events.rotate_pillar' => true,
@@ -81,6 +83,7 @@ final class Quickstart
         'context.detail_events.soul_trapped' => false, 'context.detail_events.craft_items' => false,
         'context.detail_events.skill_increase' => false, 'context.detail_events.consume_item' => false,
         'context.detail_events.harvest' => false, 'context.detail_events.speech' => true, 'context.detail_events.jail' => false,
+        'context.detail_events.furniture' => false,
     ];
     private const PROMPT_PRESETS = [
         'reduced' => [

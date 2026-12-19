@@ -1520,7 +1520,7 @@ tokens, Reduced about 3,200 (65%), Simple about 1,715 (35%).
 | `oghma.enabled` | true | true | false |
 | `oghma.max_articles` | 3 | 1 | not changed |
 | `context.max_events` | 80 | 50 | 25 |
-| `context.detail_events.*` (17 switches) | all on | all on except `consume_item`, `harvest`, `skill_increase`, `press_button`, `disease_contracted` | only `rotate_pillar`, `pray_shrine`, `standing_stone`, `location_discovered`, `spell_learned`, `speech` |
+| `context.detail_events.*` (18 switches) | all on | all on except `consume_item`, `harvest`, `skill_increase`, `press_button`, `disease_contracted`, `furniture` | only `rotate_pillar`, `pray_shrine`, `standing_stone`, `location_discovered`, `spell_learned`, `speech` |
 | `context.max_tokens` | 10000 | 5000 | 2500 |
 | `memory.compact_scene_history` | true | true | false |
 | `memory.compact_scene_history.limit` | 10 | 4 | not changed |

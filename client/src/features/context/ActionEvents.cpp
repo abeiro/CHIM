@@ -503,7 +503,9 @@ namespace chim {
         if (argActor->IsPlayerRef()) {
             DetailEvents::onPlayerFurniture(argEntered, furnitureName);
         }
-        if (furnitureName.empty() || isRepeat(argActor, std::string(action) + ":" + furnitureName, FURNITURE_REPEAT)) {
+        // The furniture switch of the small gameplay events; crafting above is told whatever it says.
+        if (furnitureName.empty() || !DetailEvents::allows(DetailEvents::Event::FURNITURE) ||
+            isRepeat(argActor, std::string(action) + ":" + furnitureName, FURNITURE_REPEAT)) {
             return;
         }
         sendAction(argActor, action, std::format("{} {} the {}.", nameOf(argActor), argEntered ? "starts using" : "stops using", furnitureName),
