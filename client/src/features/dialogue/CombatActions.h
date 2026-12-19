@@ -38,6 +38,9 @@ namespace chim {
         static constexpr auto SURRENDER = "surrender";
         // Frozen attack targets on the request.
         static constexpr auto TARGETS = "combat_targets";
+        // Request flag: decide combat actions before the reply. The server marks such an attack or surrender combat_direct.
+        static constexpr auto DECIDE_FIRST = "combat_decide_first";
+        static constexpr auto DIRECT = "combat_direct";
         // How long an unconfirmed offer or an open question stays valid.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
         static constexpr auto ANSWER_LIFETIME = std::chrono::seconds(60);

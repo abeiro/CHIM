@@ -280,6 +280,8 @@ namespace chim {
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
             const auto combatActions = capabilities->find("combat_actions");
             result.combatActions = combatActions != capabilities->end() && combatActions->is_boolean() && combatActions->get<bool>();
+            const auto combatDecideFirst = capabilities->find("combat_decide_first");
+            result.combatDecideFirst = combatDecideFirst != capabilities->end() && combatDecideFirst->is_boolean() && combatDecideFirst->get<bool>();
             result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
             const auto takeGoldFromPlayer = capabilities->find("take_gold_from_player");
             result.takeGoldFromPlayer = takeGoldFromPlayer != capabilities->end() && takeGoldFromPlayer->is_boolean() &&
@@ -1335,6 +1337,11 @@ namespace chim {
         return generation;
     }
 
+    bool ServerHandshake::combatDecideFirst() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.combatDecideFirst;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::combatActionsGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for combat_actions alone.
         std::lock_guard lock(stateMutex);
@@ -1534,6 +1541,7 @@ namespace chim {
             && logged.npcTasks == argResult.npcTasks
             && logged.followActor == argResult.followActor
             && logged.combatActions == argResult.combatActions
+            && logged.combatDecideFirst == argResult.combatDecideFirst
             && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom

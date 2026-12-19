@@ -1462,6 +1462,34 @@ Each action is its own `ActionDefinitions` entry (opt-in, custom binding, Prisma
 Known limits: bystanders who are allied to the NPC may still join a brawl. Not verified with a
 live model or in game.
 
+### Combat decisions before the reply
+
+While the player or the answering NPC is fighting (`scene_observation` speaker or player
+`in_combat`), a direct line that also sends the integer `combat_decide_first: 1`
+(`CombatDecision`) decides `attack`, `surrender`, `consume`, `equip_gear` and
+`cast_known_spell` before the reply, so the action starts at once:
+
+1. `ActionResolver::combatChoice()` asks only the decision model (`forDecisionModel()`, so
+   `decisions.enabled` applies), purpose `dialogue.combat`, logged as
+   `decision.dialogue.combat`. The limit is 2.5 seconds and the floor 0.55.
+2. The state holds the fight as labels: the player's line, the NPC's health and magicka words
+   (`ConditionObservation`), who it fights and whether its weapon is drawn, the player's health,
+   and the enemies with close, near or far. Enemies are living actors marked `hostile`, plus the
+   NPC's `combat_target`.
+3. Options are the same checked answers the resolver builds, except that every frozen spell is
+   paired with every target it can take. Each line names the action with its facts and a few
+   example phrasings. Attacking anyone but an enemy, a helpful spell on an enemy, a harmful spell
+   on anyone else, and food or drink are never offered. "None" spells out encouragement,
+   questions, "don't", later or conditional orders, uncovered orders and unclear targets.
+4. A chosen action is published at once, before any line of the reply. Attack and surrender carry
+   `combat_direct: 1` and run without the confirmation dialog; consume, equip and cast keep the
+   Ask-first setting. Brawl is never decided this way, since it is offered only out of combat.
+5. Those rows then leave the reply's offer, and the reply gets one instruction naming the
+   decision (or saying none was made), so it matches what the NPC does.
+
+The wording and floor were chosen on 62 double-labelled combat lines run on the default decision model: 93–95%
+correct, against 84% for the ordinary question. Health capability `combat_decide_first`.
+
 ### Cast known spell
 
 `cast_known_spell` (`CastKnownSpellAction`) casts one fire-and-forget spell from the frozen

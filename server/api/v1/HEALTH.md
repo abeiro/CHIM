@@ -127,6 +127,12 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   is stored, logged or passed to request and prompt hooks (`api/index.php`,
   `api/v1/dialogue/request.php`). An older server does not know the field and
   stores it with the rest of the request, so it must never receive it.
+- `server.capabilities.combat_decide_first`: `true` on a server that reads
+  `combat_decide_first: 1` on a direct line and, in a fight, decides attack,
+  surrender, consume, equip_gear and cast_known_spell before the reply
+  (`CombatDecision`). Attack and surrender decided this way carry
+  `combat_direct: 1` and run without the game's confirmation. An older server
+  never sends `combat_direct`, so the game keeps asking.
 - `server.capabilities.combat_bark`: `true` on a server whose dialogue route
   answers a `dialogue.combat_bark` request on its own, keeping only the bark's
   fields and none of the request filters, observations or quest binding of an

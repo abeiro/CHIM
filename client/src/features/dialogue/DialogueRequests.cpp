@@ -2437,6 +2437,10 @@ namespace chim {
         if (combatActionsGeneration && combatActionsGeneration == actionReceiptsGeneration) {
             CombatActions::get().offer(*argListener, argSession, chainId, *combatActionsGeneration, body);
         }
+        // In a fight the server may then decide attack, surrender, potions, gear and spells before the reply.
+        if (directPlayerLine && actionReceiptsGeneration && ServerHandshake::get().combatDecideFirst()) {
+            body[CombatActions::DECIDE_FIRST] = 1;
+        }
         if (followActorGeneration && body.contains(CompanionOrders::CAPABILITY)) {
             nlohmann::json targets = nlohmann::json::array();
             if (FollowActor::get().offer(*argListener, argSession, chainId, *followActorGeneration, CompanionOrders::get().supportsFollowActor(),
