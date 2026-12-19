@@ -480,14 +480,24 @@ final class ContextManager
      * the player, so text written as the player (Auto Chat) never uses what
      * only an NPC saw.
      *
+     * $after keeps only the events later than this moment (gamets, gametm, event ID). They are left out before lines
+     * are folded, because a folded line keeps the time of its first event.
+     *
+     * @param array{int, int, int}|null $after
      * @return list<array<string, mixed>> The lines as the dialogue history describes them (historyLine()).
      */
-    public function recentHistory(DialogueContextRequest $request, bool $withoutExpiring = false, bool $playerWitnessed = false): array
+    public function recentHistory(DialogueContextRequest $request, bool $withoutExpiring = false, bool $playerWitnessed = false, ?array $after = null): array
     {
         $tokens = 0;
         $events = $this->selectHappened($request, $tokens, $withoutExpiring);
         if ($playerWitnessed) {
             $events = array_values(array_filter($events, static fn (ContextEvent $event): bool => self::playerWasPresent($event)));
+        }
+        if ($after !== null) {
+            $events = array_values(array_filter(
+                $events,
+                static fn (ContextEvent $event): bool => [$event->getGamets(), $event->getGametm(), (int) $event->getId()] > $after
+            ));
         }
 
         $this->loadPluginMarks($events);

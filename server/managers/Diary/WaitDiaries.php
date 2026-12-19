@@ -439,7 +439,8 @@ final class WaitDiaries
             maxTokens: self::HISTORY_TOKENS,
             npcCharacterId: $characterId,
             withoutIdleActions: true,
-        ), withoutExpiring: true);
+        ), withoutExpiring: true, after: $lastPage === null ? null
+            : [$lastPage['gamets'], $lastPage['gametm'], $lastPage['last_event_id'] ?? PHP_INT_MAX]);
 
         $kept = [];
         $total = 0;
@@ -447,8 +448,7 @@ final class WaitDiaries
         foreach (array_reverse($lines) as $line) {
             $type = (string) ($line['event_type'] ?? '');
             $text = is_string($line['text'] ?? null) ? trim($line['text']) : '';
-            if (!is_int($line['event_id'] ?? null) || $text === '' || CommentHistory::isNoise($type, $text)
-                || ($lastPage !== null && !self::afterPage($line, $lastPage))) {
+            if (!is_int($line['event_id'] ?? null) || $text === '' || CommentHistory::isNoise($type, $text)) {
                 continue;
             }
             if (in_array($type, CommentHistory::SPOKEN_TYPES, true)) {
@@ -478,18 +478,6 @@ final class WaitDiaries
         }
 
         return $sources;
-    }
-
-    /**
-     * Tells whether a history line comes after the last diary page: later in game time, or at its time with a higher event id.
-     *
-     * @param array<string, mixed> $line
-     * @param array{gamets: int, gametm: int, last_event_id: ?int} $page
-     */
-    private static function afterPage(array $line, array $page): bool
-    {
-        return [(int) $line['gamets'], (int) $line['gametm'], (int) $line['event_id']]
-            > [$page['gamets'], $page['gametm'], $page['last_event_id'] ?? PHP_INT_MAX];
     }
 
     /**

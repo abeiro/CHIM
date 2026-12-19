@@ -57,7 +57,7 @@ final class GoThroughAction
     private const ACTIONS = [
         [
             'name' => self::ACTION,
-            'summary' => 'Leave this place or enter another by a door, on your own or first. Use this, not follow_player, when told to go outside, inside, down or out.',
+            'summary' => 'Go outside, inside, down or out by a door, alone or first, not follow_player.',
             'description' => 'Walk to one door, trapdoor, cave mouth or gate near you, go through it and stay on the other side. '
                 . 'Use it when you agree to go in, get inside, get out, go down or leave this place now, also when you will '
                 . 'rest or wait there afterwards. Name the entrance with the exact offered name; it says where it leads. '
