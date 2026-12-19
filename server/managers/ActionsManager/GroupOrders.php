@@ -32,6 +32,24 @@ final class GroupOrders {
         return trim($label) === '' ? null : $label;
     }
 
+    /**
+     * Whether the line contains any word of a companion's name ("Nodie" for "Nodie Softstep"), ignoring a bracketed
+     * title such as "[Vaermina Devotee]" and words under three letters or joining words like "the".
+     */
+    private static function namesCompanion(string $line, array $names): bool {
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($line), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach ($names as $name) {
+            $plain = preg_replace('/\[[^\]]*\]|\([^)]*\)/u', ' ', mb_strtolower($name)) ?? '';
+            foreach (preg_split('/[^\p{L}\p{N}]+/u', $plain, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                if (mb_strlen($part) >= 3 && !in_array($part, ['the', 'and', 'von', 'van', 'del', 'des'], true)
+                    && in_array($part, $words, true)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** Whether the player picked the line's listener, rather than the client choosing the nearest one. */
     private static function listenerPicked(array $input): bool {
         $reason = $input['routing']['reason'] ?? null;
@@ -89,8 +107,11 @@ final class GroupOrders {
             $state = ['player_line' => $input['dialogue']['text'], 'companions' => $names];
             // A line to a selected group, or one the player aimed at nobody (the client only picked the nearest listener),
             // is said to all the companions at once. Without saying so the model reads "let's go" as one person's line.
+            // A line that names a companion keeps the usual questions: told the line is for everyone, the model let a
+            // named order reach the companions not named ("Nodie and Alva, follow me" moved Enngotain too).
             $toEveryone = $addressed === null && (($offer['selected'] ?? null) === true
-                || (($offer['selected'] ?? null) === false && ($input['routing']['reason'] ?? null) === 'nearest'));
+                || (($offer['selected'] ?? null) === false && ($input['routing']['reason'] ?? null) === 'nearest'))
+                && !self::namesCompanion((string) $input['dialogue']['text'], $names);
             if ($addressed !== null) {
                 $state['addressed'] = $addressed;
             } elseif ($toEveryone) {

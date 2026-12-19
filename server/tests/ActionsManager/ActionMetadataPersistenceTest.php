@@ -187,6 +187,15 @@ final class ActionMetadataPersistenceTest extends TestCase
             self::assertArrayNotHasKey('spoken_to', $states[$index]);
             self::assertStringNotContainsString('speaking to all companions', $questions[$index]);
         }
+        // A line that names a companion, even by part of the name, keeps the usual questions.
+        foreach (['Aela, come here!', 'come here, aela', 'Lydia and Aela, come here!'] as $line) {
+            $named = ['dialogue' => ['text' => $line], 'routing' => ['reason' => 'nearest']] + $input;
+            GroupOrders::plan(
+                ['selected' => false] + $offer, $named, '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
+                static fn (): bool => false, static fn (): bool => true, $capture, 'FF000002'
+            );
+            self::assertArrayNotHasKey('spoken_to', end($states), $line);
+        }
         $outage = static fn (): array => throw new \RuntimeException('Unavailable');
         self::assertNull($plan($offer, $members, $outage, 'How are you today?'));
         self::assertNull($plan($offer, $members, static fn (): array => []));
