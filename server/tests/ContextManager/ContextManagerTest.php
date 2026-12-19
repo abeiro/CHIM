@@ -606,9 +606,10 @@ final class ContextManagerTest extends TestCase
         $player = [['rid' => '00000014', 'role' => 'actor']];
         $this->record('location', 100, 0, ['characters_present' => $player, 'party' => $party, 'payload' => ['name' => 'Whiterun']]);
         $this->record('location', 200, 0, ['characters_present' => $player, 'party' => $party, 'payload' => ['name' => 'Rorikstead']]);
-        // Enough newer events that neither location is among the candidates of a one-event history.
-        foreach ([300, 310, 320, 330, 340] as $gamets) {
-            $this->record('player.action', $gamets, 0, ['characters_present' => $player, 'party' => $party, 'payload' => ['action' => 'sneak']]);
+        // Enough newer events that neither location is among the candidates of a one-event history; each a
+        // different action, so the history does not fold them into one line.
+        foreach (['jump' => 300, 'swim' => 310, 'crouch' => 320, 'sprint' => 330, 'sneak' => 340] as $action => $gamets) {
+            $this->record('player.action', $gamets, 0, ['characters_present' => $player, 'party' => $party, 'payload' => ['action' => $action]]);
         }
 
         $sections = $this->manager->buildContext(new DialogueContextRequest(
@@ -1263,18 +1264,20 @@ final class ContextManagerTest extends TestCase
             new DialogueContextRequest(self::PLAYTHROUGH, $lateNight + 2, 0, npcCharacterId: $this->lydia, maxEvents: $maxEvents)
         )->sections['history'], 'text');
         $lines = ['Line at ' . ($lateNight + 1) . '.0', 'Line at ' . ($lateNight + 1) . '.1'];
+        // Both lines are Lydia's to the same listener, back to back, so the history joins them into one.
+        $joined = $lines[0] . ' ' . $lines[1];
 
         $this->assertSame([
             'About 6 hours later, in the evening.',
             'About 8 hours later, in the early morning, after Player slept.',
             "About 2 hours later, at night, after Player's sleep was cut short.",
             'A little later, at night.',
-            ...$lines,
+            $joined,
         ], $history(20));
         $this->assertSame(["About 2 hours later, at night, after Player's sleep was cut short.", 'A little later, at night.', $lines[1]], $history(1));
 
         (new ConfigManager())->set(ConfigManager::CONTEXT_INCLUDE_TIME_SKIP, false);
-        $this->assertSame($lines, $history(20));
+        $this->assertSame([$joined], $history(20));
     }
 
     /**

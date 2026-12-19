@@ -117,7 +117,8 @@ final class EventSchemaTest extends TestCase
         foreach ($accepted as [$type, $fields]) {
             $event = $this->record($type, 1000, 0, $fields);
             self::assertSame($type, $event->getEventType());
-            self::assertNull($event->getExpiresGamets());
+            // Drawing a weapon is an idle action, which leaves prompts after one game hour (416,667 gamets).
+            self::assertSame($type === 'npc.action' ? 1000 + 416667 : null, $event->getExpiresGamets());
         }
 
         $refused = [
