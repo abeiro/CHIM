@@ -106,7 +106,9 @@
  *          Body is {"event_limit"?: 25..400, "direction"?: string}. Same-origin, marker
  *          npc-relationship-build, checked before the body is read. Nothing is stored. Applying a
  *          proposal is a later relationship PUT at that revision.
- * - PATCH  /edit/gesture-variants/enabled                 stores your on/off choice for one animation variant.
+ * - PATCH  /edit/profile/{id}/chat-mode/{mode_key}      sets {"connector_id": int|null}, the profile's own chat
+ *          connector for that chat mode; null uses the mode's connector.
+ * - PATCH  /edit/gesture-variants/enabled                stores your on/off choice for one animation variant.
  * - POST   /edit/gesture-variants/packs                   transfers mappings and generates the local patch.
  * - GET    /edit/server-logs?source=server   reads the retained diagnostic generations, newest first.
  *          Optional severity, component, q and cursor are checked by the reader. Answers are never cached.
@@ -962,6 +964,17 @@ try {
             throw EditError::invalid('Invalid profile setting copy path or query parameters.');
         }
         sendJsonResponse(200, Profile::copySetting((int) $editKey[0], $editKey[2], readEditBody(), count($editKey) === 4));
+        return;
+    }
+
+    // A named profile's own chat connector for one chat mode: PATCH /profile/{id}/chat-mode/{mode_key}.
+    if ($editEntity === 'profile' && ($editKey[1] ?? null) === 'chat-mode') {
+        header('Cache-Control: no-store');
+        requireEditMethod($editMethod, ['PATCH']);
+        if (count($editKey) !== 3 || !ctype_digit($editKey[0]) || strlen($editKey[0]) > 10) {
+            throw EditError::notFound('Unknown profile chat mode path.');
+        }
+        sendJsonResponse(200, $editor->updateProfileChatConnector((int) $editKey[0], $editKey[2], readEditBody()));
         return;
     }
 

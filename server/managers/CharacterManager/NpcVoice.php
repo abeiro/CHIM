@@ -37,9 +37,9 @@ final class NpcVoice
      * The NPC's profile chooses it; an NPC without a profile, or whose profile
      * chooses none, uses the legacy fallback profile (ConfigManager::legacyFallbackProfileId()) until the
      * settings migration is applied, then ConfigManager::NPC_TTS_CONNECTOR_ID.
-     * While NpcDialogueModel::globalOnly() is true, only that Global row is
-     * used: profile columns are not overrides. An explicit connector, including
-     * 4, is kept on every other route. When neither level chooses one the
+     * While NpcDialogueModel::globalOnly() is true, the legacy fallback profile
+     * is skipped: the NPC's profile, then that Global row. An explicit
+     * connector, including 4, is kept on every route. When neither level chooses one the
      * result is null, before and after the migration, and the NPC speaks
      * without audio. A lookup failure is thrown, so a caller never speaks
      * with a connector nobody chose. The legacy fallback profile is the recorded
@@ -113,9 +113,9 @@ final class NpcVoice
     /** @return array{connector_id: int|null, source: string, profile_id: int|null} */
     private static function choose(?int $profileId, ?int $defaultProfileId): array
     {
-        // The fresh marker is Global-only, including before the settings migration. Profile columns stay in place for every other database.
+        // The fresh marker skips the legacy fallback profile, including before the settings migration: the profile, then Global.
         if (NpcDialogueModel::globalOnly()) {
-            return self::forGlobal(null);
+            return self::forGlobal($profileId);
         }
         if ($defaultProfileId === null) {
             return self::forGlobal($profileId);
@@ -131,7 +131,7 @@ final class NpcVoice
         return ['connector_id' => $connectorId, 'source' => self::SOURCE_DEFAULT_PROFILE, 'profile_id' => $defaultProfileId];
     }
 
-    /** The profile's connector, then the Global one. The fresh marker calls this with no profile. Empty stays unset. */
+    /** The profile's connector, then the Global one. Empty stays unset. */
     private static function forGlobal(?int $profileId): array
     {
         $connectorId = $profileId === null ? null : Profile::findById($profileId)?->getTtsConnectorId();

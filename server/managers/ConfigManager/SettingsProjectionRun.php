@@ -487,7 +487,7 @@ final class SettingsProjectionRun
         return [$global, $globalSource];
     }
 
-    /** Compares the voice connector and vision for one profile assignment. Chat modes are Global and need no comparison. */
+    /** Compares the voice connector and vision for one profile assignment. Chat connectors do not use the legacy fallback profile and need no comparison. */
     private function compareConnectors(string $owner, ?int $profileId, bool $vision = true): array
     {
         $result = [];
@@ -523,8 +523,7 @@ final class SettingsProjectionRun
      * NpcVoice (tts) or NpcVision (itt) before (legacy) and after the apply (proposed): the profile, then Global.
      *
      * Legacy: the legacy fallback profile's column is Global, except while the fresh
-     * marker is stored: then the stored Global row is the only route and a
-     * profile column is not an override. Proposed: the planned Global setting.
+     * marker is stored: then the stored Global row is. Proposed: the planned Global setting.
      * An empty voice or vision choice stays empty on both sides. An explicit
      * voice connector, including 4, is kept outside that fresh route.
      */
@@ -532,7 +531,7 @@ final class SettingsProjectionRun
     {
         $globalOnly = $this->dialogueGlobalOnly();
         $useDefaultProfile = $legacy && !$globalOnly;
-        $own = $globalOnly || $profileId === null ? null : ($this->snapshot['profiles'][$profileId][$field] ?? null);
+        $own = $profileId === null ? null : ($this->snapshot['profiles'][$profileId][$field] ?? null);
         if ($own !== null) {
             return ['connector_id' => $own, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'fallback' => false];
         }

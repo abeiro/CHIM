@@ -21,8 +21,7 @@
  * (observed: true) at exactly its current revision, or one whose row mirrors the last reported checkpoint (branch_synced),
  * is shown as "Confirmed by Skyrim". Talking objects are read-only. No transcript and
  * no game record IDs are read or shown. selected_id (optional) names the narrator the last reported checkpoint had
- * selected. The conversation action queues a switch and updates optional participants. connectors_global_only says
- * the profile does not choose connectors.
+ * selected. The conversation action queues a switch and updates optional participants.
  *
  * Every ordinary setting is edited here: the base fields and read_all_history, plus the optional welcome, random, bored,
  * quest, book, books-only and narrator actions settings and the seven prompt texts. The Behaviour tab also reads
@@ -243,7 +242,7 @@
         return {
             playthroughId: playthrough, observed: data.observed === true, items, objects, shipped: shipped ? {...shipped, builtIn: true} : null, targetSupported, targetId,
             prefs: data.preferences,
-            selectedId: typeof data.selected_id === 'string' && UUID.test(data.selected_id) ? data.selected_id : null, globalOnly: data.connectors_global_only === true,
+            selectedId: typeof data.selected_id === 'string' && UUID.test(data.selected_id) ? data.selected_id : null,
             playthroughs: data.playthroughs.map((p) => ({id: p.id, name: p.name || 'Playthrough'})),
         };
     };
@@ -1247,9 +1246,7 @@
             for (const p of state.profiles) options.push(el('option', {value: String(p.id), text: p.label}));
             profile.select.replaceChildren(...options);
             profile.select.value = selected === null ? '' : String(selected);
-            profile.hint.textContent = data.globalOnly
-                ? 'Global settings supply the AI and voice connectors.'
-                : 'The AI and voice connectors this narrator uses, and its other settings.';
+            profile.hint.textContent = 'The AI and voice connectors this narrator uses, and its other settings.';
         };
         fields.history = el('input', {id: 'narrators-f-history', name: 'read_all_history', type: 'checkbox', role: 'switch', class: 'npc-flag-switch', 'aria-describedby': 'narrators-f-history-hint'});
         fields.history.checked = base0.read_all_history;

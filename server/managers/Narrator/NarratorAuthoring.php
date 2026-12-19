@@ -39,7 +39,6 @@ use Chim\Core\Entities\System\Profile;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\BookManager\NarratorBookSequence;
-use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception\DriverException;
@@ -247,8 +246,7 @@ final class NarratorAuthoring
      * only for the shipped narrator. branch_synced is true when a witnessed checkpoint holds exactly that
      * revision, and retired marks a retired row, which the page hides unless asked. selected_id is the narrator
      * the last witnessed checkpoint had selected, or null; it is chosen per save in CHIM Chat, never here.
-     * connectors_global_only is true when dialogue.connector.global_only makes every narrator use the Global
-     * connectors whatever its profile. A draft saved before any checkpoint was reported has draft_status
+     * A draft saved before any checkpoint was reported has draft_status
      * next_load: the next witnessed sync applies it. With no playthrough, items stay empty and default_narrator
      * carries that preset for a read-only preview. This read never inserts or updates a row.
      *
@@ -303,7 +301,6 @@ final class NarratorAuthoring
             'observed' => $seen !== null,
             'preferences' => NarratorConversation::forMenu(NarratorConversation::read($playthrough), $target),
             'selected_id' => $seen['selected_id'] ?? null,
-            'connectors_global_only' => self::connectorsGlobalOnly(),
         ]];
     }
 
@@ -726,16 +723,6 @@ final class NarratorAuthoring
         }
 
         return $checked;
-    }
-
-    /** Whether the stored Global setting sends every narrator to the Global connectors whatever its profile. */
-    private static function connectorsGlobalOnly(): bool
-    {
-        try {
-            return NpcDialogueModel::globalOnly();
-        } catch (\Throwable) {
-            return false;
-        }
     }
 
     /**

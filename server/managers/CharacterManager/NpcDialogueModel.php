@@ -4,15 +4,19 @@
  * Selects the chat connector for an admitted dialogue request.
  *
  * Chat modes are the user's named list in core_chat_mode. llm.conversation_mode stores one mode's key, or Rotate.
- * Each mode names one Global LLM connector; a mode that names none, or no longer exists, uses Standard's.
+ * Each mode names one Global LLM connector. A profile may choose its own connector for any mode
+ * (core_profile_chat_mode); a mode it leaves out uses the mode's connector. A mode that has neither, or no longer
+ * exists, uses Standard's route.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Core\DbManager\Dao\ConnectorReferences;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Npc;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Exception\TableNotFoundException;
@@ -113,14 +117,22 @@ final class NpcDialogueModel
     /**
      * Returns the keys of the modes Rotate may pick, in list order: in rotation, with a usable chat connector.
      *
-     * Two modes on the same connector count once. Validation looks only at stored connector records, so
-     * admission never loads credentials or calls a provider.
+     * The connector is the one the NPC's profile chooses for the mode, else the mode's own. Two modes on the same
+     * connector count once. Validation looks only at stored connector records, so admission never loads credentials
+     * or calls a provider.
      *
      * @return list<string>
      */
     public static function eligibleRotationRoles(int $characterId): array
     {
-        $modes = array_filter(self::modes(), static fn (array $mode): bool => $mode['in_rotation'] && $mode['connector_id'] !== null);
+        $chosen = self::profileConnectors(Npc::findByCharacterId($characterId)?->getProfileId());
+        $modes = [];
+        foreach (self::modes() as $key => $mode) {
+            $mode['connector_id'] = $chosen[$key] ?? $mode['connector_id'];
+            if ($mode['in_rotation'] && $mode['connector_id'] !== null) {
+                $modes[$key] = $mode;
+            }
+        }
         $connectors = LlmConnector::findByIds(array_column($modes, 'connector_id'));
         $roles = [];
         foreach ($modes as $key => $mode) {
@@ -143,23 +155,27 @@ final class NpcDialogueModel
         return $roles;
     }
 
-    /** Resolves one mode without loading provider credentials or calling a provider. Every NPC uses the same modes. */
+    /** Resolves one mode for an NPC's assigned profile without loading provider credentials or calling a provider. */
     public static function connectorFor(?int $characterId, string $mode = self::STANDARD): array
     {
-        return self::forProfile(null, $mode);
+        $profileId = $characterId === null ? null : Npc::findByCharacterId($characterId)?->getProfileId();
+
+        return self::forProfile($profileId, $mode);
     }
 
     /**
-     * Returns the mode's connector, or Standard's when the mode names none or no longer exists.
+     * Returns the profile's connector for the mode, else the mode's own, then the same for Standard.
      *
-     * Chat modes are Global, so the profile does not change the route; profile_id is always null.
-     *
-     * @return array{connector_id: int|null, source: string, profile_id: null, effective_mode: string}
+     * @return array{connector_id: int|null, source: string, profile_id: int|null, effective_mode: string}
      */
     public static function forProfile(?int $profileId, string $mode = self::STANDARD): array
     {
         $modes = self::modes();
+        $chosen = self::profileConnectors($profileId);
         foreach ($mode === self::STANDARD ? [self::STANDARD] : [$mode, self::STANDARD] as $key) {
+            if (isset($chosen[$key], $modes[$key])) {
+                return ['connector_id' => $chosen[$key], 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId, 'effective_mode' => $key];
+            }
             $connectorId = $modes[$key]['connector_id'] ?? null;
             if ($connectorId !== null) {
                 return ['connector_id' => $connectorId, 'source' => ConfigManager::SCOPE_GLOBAL, 'profile_id' => null, 'effective_mode' => $key];
@@ -167,5 +183,29 @@ final class NpcDialogueModel
         }
 
         return ['connector_id' => null, 'source' => NpcVoice::SOURCE_UNSET, 'profile_id' => null, 'effective_mode' => self::STANDARD];
+    }
+
+    /**
+     * Returns the connectors a profile chose for chat modes, keyed by mode key. None for no profile.
+     *
+     * Before its migration (no core_profile_chat_mode yet) a profile has chosen none.
+     *
+     * @return array<string, int>
+     */
+    public static function profileConnectors(?int $profileId): array
+    {
+        if ($profileId === null) {
+            return [];
+        }
+        $connection = Database::getEntityManager()->getConnection();
+        if (!ConnectorReferences::hasProfileChatTable($connection)) {
+            return [];
+        }
+        $rows = $connection->fetchAllKeyValue(
+            'SELECT mode_key, connector_id FROM core_profile_chat_mode WHERE profile_id = ?',
+            [$profileId]
+        );
+
+        return array_map('intval', $rows);
     }
 }

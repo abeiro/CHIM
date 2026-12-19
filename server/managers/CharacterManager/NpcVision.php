@@ -26,8 +26,8 @@ final class NpcVision
      * The profile chooses first. Without one, the legacy fallback profile's connector
      * is used until the settings migration is applied, then
      * ConfigManager::VISION_CONNECTOR_ID. While NpcDialogueModel::globalOnly()
-     * is true, only that Global row is used and a profile column is not an
-     * override. When none is chosen vision is disabled (connector_id null).
+     * is true, the legacy fallback profile is skipped: the profile, then that
+     * Global row. When none is chosen vision is disabled (connector_id null).
      * $defaultProfileId replaces the recorded legacy fallback profile on every
      * route except the fresh marker.
      *
@@ -36,7 +36,7 @@ final class NpcVision
     public static function connectorFor(?int $profileId, ?int $defaultProfileId = null): array
     {
         if (NpcDialogueModel::globalOnly()) {
-            return self::fromGlobal(null);
+            return self::fromGlobal($profileId);
         }
         $own = $profileId === null ? null : Profile::findById($profileId)?->getIttConnectorId();
         if ($own !== null) {

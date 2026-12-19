@@ -959,8 +959,8 @@ final class ConfigManager
      *
      * It is not a setting: normalizeKey() refuses it, so the editor neither
      * lists nor changes it. NpcDialogueModel::globalOnly() is true only when
-     * the stored value is boolean true. Dialogue then uses the Global chat
-     * connectors before the settings migration. Absent or false keeps the
+     * the stored value is boolean true. Voice and vision then inherit from
+     * Global before the settings migration. Absent or false keeps the
      * default-profile route. Existing databases do not receive the row.
      */
     public const DIALOGUE_GLOBAL_ONLY = 'dialogue.connector.global_only';
