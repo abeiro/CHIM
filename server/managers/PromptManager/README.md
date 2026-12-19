@@ -66,7 +66,8 @@ lines are written:
 
 - `standard` (default): one message per line. Spoken lines are
   `Speaker: text (talking to Listener)` user messages and other events their
-  own narrative text. A `dialogue` line the answering NPC said itself is an
+  own narrative text. The listener is left out when the line before was
+  spoken between the same two, either way round. A `dialogue` line the answering NPC said itself is an
   `assistant` message holding the JSON answer it gave, in the order of the
   answer format: `character`, `listener`, `emotion` (stored `mood`, else
   `neutral`), `emotion_intensity` (else `medium`), `gesture`, `lang` (only
