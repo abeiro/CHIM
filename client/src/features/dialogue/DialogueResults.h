@@ -82,6 +82,10 @@ namespace chim {
         // A player interruption preserves negotiated independent casts. Load and disconnect always reset all.
         static void resetRechat(bool argCloseServer = false, bool argPlayerOnly = false);
 
+        // Game thread. An NPC ended the conversation of argChain and nobody stays in it: the player exchange of that
+        // chain ends, on the server too, so no follow-up is asked for. Another chain's exchange is left alone.
+        static void endRechatChain(const std::string& argChain);
+
         // Game thread, after each player cell event. Ends the exchange, on the server too, once the player has left
         // the place its root line was spoken in: an interior is its own place, and every exterior cell of one
         // worldspace is one place, so walking across a cell border in the wild keeps the conversation going.

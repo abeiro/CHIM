@@ -389,8 +389,8 @@ final class ActionDefinitions
                 scopes: ['npc'],
                 requestFlag: ToastAction::CAPABILITY,
                 resolution: 'toast',
-                // A Rechat toast receipt is accepted. covers() never marks a direct toast.
-                receipt: ActionDefinition::RECEIPT_NEVER,
+                // A direct toast is marked here; a Rechat toast is marked by ToastAction::finishRechatToast().
+                receipt: $flag,
                 receiptField: ToastAction::RESULT_FIELD,
                 cooldown: ['seconds' => ToastAction::DONOR_COOLDOWN_SECONDS, 'ledger' => 'toast issued'],
                 sceneAdmission: ActionDeclaration::SCENE_ARGUMENT_FREE,
@@ -800,6 +800,8 @@ final class ActionDefinitions
                 scopes: ['npc'],
                 requestFlag: TakeHeldItemAction::CAPABILITY,
                 candidates: [TakeHeldItemAction::FIELD],
+                receipt: [TakeHeldItemAction::class, 'coversReceipt'],
+                receiptField: TakeHeldItemAction::RESULT_FIELD,
                 registered: false,
                 name: TakeHeldItemAction::ACTION,
             ),

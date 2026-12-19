@@ -10,8 +10,8 @@
  * A narrator.action (NarratorActions) is marked when it is published. Its receipt names the player as owner_rid
  * (00000014) and character_id null, since a narrator is no NPC; every other action needs a character.
  * The report does not replay the action or write context or memory.
- * toast is accepted for that same terminal report when the stored message is already marked.
- * covers() does not treat a direct toast as marked, so a direct or Director line stays unmarked.
+ * A direct toast is marked like any flag action. A Rechat toast is marked by ToastAction::finishRechatToast() and its
+ * receipt must still match that continuation's parent.
  * The first recorded add_bounty applied/bounty_added or pay_bounty applied/bounty_paid
  * from an original direct line adds the integer follow_up: 1. Every other body omits it.
  * That integer does not enqueue speech. The peer may post one dialogue/observe. See BountyFollowUp.
@@ -112,12 +112,8 @@ final class ActionReceipt
         if ($shape === ActionDefinition::RECEIPT_COMPANION_ORDER) {
             return ActionReceiptShapes::companionOrder($action, $fields);
         }
-        if (is_array($shape) && is_callable($shape)) {
-            return $shape($fields, $action) === true;
-        }
 
-        // RECEIPT_NEVER: accepted on the receipt route when the stored message is marked, never marked here.
-        return false;
+        return is_array($shape) && is_callable($shape) && $shape($fields, $action) === true;
     }
 
     /**
@@ -354,11 +350,14 @@ final class ActionReceipt
             || !in_array($status, [MessageStatus::Delivered, MessageStatus::Completed], true)) {
             return StoredActionReceipt::MISMATCH;
         }
+        // A direct toast carries no Rechat parent. A Rechat toast must name the parent its continuation was admitted for.
+        $rechatToast = ($request['type'] ?? null) === 'dialogue.rechat';
         if ($receipt['action'] === ToastAction::ACTION
-            && (($request['type'] ?? null) !== 'dialogue.rechat' || ToastAction::rechatOffer($request) !== true
-                || ($result[ToastAction::RESULT_FIELD] ?? null) !== true
-                || !is_string($request['parent_request_id'] ?? null) || $request['parent_request_id'] === ''
-                || ($result['rechat_parent_request_id'] ?? null) !== $request['parent_request_id'])) {
+            && (($result[ToastAction::RESULT_FIELD] ?? null) !== true
+                || (!$rechatToast && array_key_exists('rechat_parent_request_id', $result))
+                || ($rechatToast && (ToastAction::rechatOffer($request) !== true
+                    || !is_string($request['parent_request_id'] ?? null) || $request['parent_request_id'] === ''
+                    || ($result['rechat_parent_request_id'] ?? null) !== $request['parent_request_id'])))) {
             return StoredActionReceipt::MISMATCH;
         }
         if ($receipt['action'] === CastKnownSpellAction::ACTION) {

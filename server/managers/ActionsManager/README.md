@@ -35,7 +35,7 @@ request filter. A definition holds:
 - `candidates`: request fields frozen and removed with the flag.
 - `gate` and `optIn`: the key in the turn's offer map; opt-in families are appended only by their own gate.
 - `resolution` and `direct`: the argument schema the resolver fills.
-- `receipt` and `receiptField`: `flag`, `companion_order`, `never`, or a callable on `ActionReceiptShapes`
+- `receipt` and `receiptField`: `flag`, `companion_order`, or a callable on `ActionReceiptShapes`
   or the owner class that takes the published fields and the wire name.
 - `confirmation`, `cooldown`, `metadata`, `capability`: shown in the catalog and `/health`.
 
@@ -439,7 +439,9 @@ answering NPC's `scene_observation` speaker row) and `require_player_state` and 
 
 **Cooldown for every action.** A built-in with an in-game hold keeps it. Every other built-in that reports a receipt, and
 every plugin content action, takes `cooldown_seconds` in real seconds:
-- a built-in counts from that NPC's last `applied` receipt in this playthrough;
+- a built-in counts from that NPC's last `applied` receipt in this playthrough. `take_held_item` is one: on a line
+  that holds `action_receipts` its message is marked (`TakeHeldItemAction::coversReceipt`), and the game reports
+  `applied` / `item_transferred` once the item is in the NPC's inventory, so its saved cooldown and Ask first apply;
 - a content action counts from its last `core_plugin_request` push in this playthrough that `succeeded` or `failed`, so
   a question the player cancelled starts no cooldown.
 
@@ -765,10 +767,19 @@ amount drops it. The `dialogue.action` message then has `result.action` `end_con
 `chain_id` and `session_id`. A line that still holds `action_receipts` also gets top-level
 `action_receipt: 1`. There is no observation and no second line.
 
-The game is expected to apply that message to the named NPC only after the closing spoken line of
-that chain, then keep that actor from being chosen for a short time. Other NPCs stay available.
-Nothing is saved. A cancelled or unspoken closing line does not start that hold. The donor Papyrus
-`EndConversation` also clears AI-agent packages; this server does not ask for that.
+The game applies that message to the named NPC only after the closing spoken line of that chain.
+It then ends that NPC's part of the conversation: its remaining lines stop, it gets no Rechat turn,
+its listener hold, reply wait and head turn end, it leaves a group conversation (the other members
+go on), and its own AI package resumes, so it may walk away. No walk is ordered. In a one-to-one
+exchange the client also closes the Rechat exchange here, so no follow-up is requested. It keeps
+that actor from being chosen as a listener for 60 seconds. Nothing is saved, nothing is spoken for
+the action, and no follow-up reply is generated. A cancelled or unspoken closing line ends nothing.
+
+The receipt is `applied` / `conversation_ended`, or `applied` / `ended_scene`, `ended_combat` or
+`ended_quest_package` when the game left the NPC's AI to that scene, fight or quest package. The
+donor Papyrus `EndConversation` reset AI-agent packages and could restart a scene or quest; CHIM 4
+never clears or restarts a package, so companion orders, Background Life and scripted packages stay
+as they are.
 
 Not verified with a live model or in game.
 
@@ -952,8 +963,13 @@ The hold uses the same gamets conversion as come closer,
 `core_come_closer_issued` with `action` `toast`. Existing rows stay
 `come_closer` and do not block a toast. A save or load cuts both. The
 published `dialogue.action` has `result.action` `toast` and `result.toast`
-`true`. It carries no target or closing message id. Direct and Director
-Toast use the existing unmarked result.
+`true`. It carries no target or closing message id. A direct Toast on a
+line that still holds `action_receipts` also gets top-level
+`action_receipt: 1`, like other flag actions, so Ask first applies and a
+cancelled or expired question gives the hold back. The game reports
+`unknown` / `idles_dispatched` once both idles were requested, or why it did
+not play them. A Director scene Toast stays unmarked, because the scene's
+toast posts no receipt. A receipt never starts or refreshes the hold.
 
 A Rechat continuation can offer Toast with integer `toast: 1` and
 `action_receipts: 1`, and the current responder's profile permission.

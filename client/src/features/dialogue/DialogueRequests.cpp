@@ -3725,11 +3725,15 @@ namespace chim {
         spdlog::info("chat_opened_on listener={:08X} reason=crosshair joined_group=false", chatOpenTargetId);
     }
 
-    void DialogueRequests::releaseVoiceFocus(RE::FormID argActor) {
+    bool DialogueRequests::endConversationWith(RE::FormID argActor) {
         if (playerConversation.focusId == argActor) {
             playerConversation.voiceFocus = {};
             playerConversation.focusId = 0;
         }
+        // The hold already makes the actor fail canListen, so reading the group drops it here and says so in the chat.
+        auto*      player = RE::PlayerCharacter::GetSingleton();
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        return player && session && !currentGroup(*session, *player).empty();
     }
 
     RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup, bool argVoice, bool argAddress) {

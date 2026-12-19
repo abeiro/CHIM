@@ -31,6 +31,10 @@ namespace chim {
         // owns it: the hold is dropped without clearing anything.
         static void lineBegan(RE::FormID argActorId);
 
+        // Game thread. argActorId ended the conversation: its hold is dropped and the head turn CHIM gave it
+        // is released now, whether the hold or one of its own lines turned it.
+        static void release(RE::FormID argActorId);
+
     private:
         using Clock = std::chrono::steady_clock;
 

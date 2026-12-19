@@ -61,7 +61,8 @@ final class ToastActionTest extends TestCase
     }
 
     /**
-     * The published field is the JSON boolean true. There is no target, cooldown, receipt or completion.
+     * The published field is the JSON boolean true. There is no target, cooldown or completion. A direct toast is
+     * receipt-marked only when its line offered receipts, so the bare payload carries no mark.
      */
     public function testTheResultIsOnlyTheBoolean(): void
     {
@@ -89,7 +90,7 @@ final class ToastActionTest extends TestCase
         $this->assertStringContainsString('"toast":true', $encoded);
         $this->assertStringContainsString('"action":"toast"', $encoded);
         $this->assertStringNotContainsString('"toast":1', $encoded);
-        $this->assertFalse(ActionReceipt::covers([
+        $this->assertTrue(ActionReceipt::covers([
             'action' => ToastAction::ACTION,
             'fields' => ToastAction::result(),
         ]));

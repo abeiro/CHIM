@@ -18,8 +18,10 @@
  * playthrough, from the gamets of the line whose dialogue.action is published.
  * The row is action toast on the same issued table as come_closer. A come_closer
  * row does not hold a toast, and a receipt does not start or refresh the hold.
- * Saves and loads drop issues after the restored point. A direct line and a
- * Director turn stay on that path and are not receipt-marked.
+ * Saves and loads drop issues after the restored point. A direct toast on a line
+ * that offered action receipts is receipt-marked like any flag action, so the game
+ * reports what it did, an Ask first question can run, and a cancelled question gives
+ * the hold back. A Director scene toast stays unmarked.
  * An admitted Rechat continuation lists toast only when that dialogue.rechat
  * sends integer toast and action_receipts, and the responder's profile allows
  * Rechat actions. The prompt may also list go_to_sleep. One continuation
@@ -28,7 +30,9 @@
  * runs under the same playthrough dialogue lock as a direct toast.
  * The model names no target, item or amount. A direct dialogue.action
  * carries result.toast true and no closing message id, no cooldown and no
- * completion field. MakeAToast is not published as a second name.
+ * completion field. Its receipt reports unknown idles_dispatched when both idles
+ * were requested, since PlayIdle is not completion. MakeAToast is not published
+ * as a second name.
  */
 declare(strict_types=1);
 
