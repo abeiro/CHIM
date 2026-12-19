@@ -5233,10 +5233,20 @@ function processDialogue(
             $lineCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
             $groupCancelled = static fn (): bool => $publishReadyPlayerSpeech() || $lineCancelled();
             $groupLoadActive = static fn (): bool => diaryLoadStillActive($input, $playthroughId);
-            [$groupProposals, $groupRoster] = GroupOrders::plan(
+            [$groupProposals, $groupRoster, $groupFailed] = GroupOrders::plan(
                 $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive,
                 listenerRid: listenerRid($input)
             );
+            // A line aimed at nobody may be for every companion. When the group decision could not be had, it must not
+            // become the nearest listener's own Follow, Wait, Sit, Sleep or Release, nor sound as if everyone agreed.
+            // An aimed line keeps its single-companion offer.
+            if ($groupFailed && GroupOrders::unaimed($groupOffer, $input)) {
+                $offersOrders = false;
+                $offersSeats = false;
+                $offersSleep = false;
+                $replyInstructions .= ' Ask the player to clarify the companions and their orders. Do not act or claim success.';
+                Logger::log(Logger::INFO, 'GroupOrders', "Request {$request->requestId}: group decision unavailable on an unaimed line; companion orders withheld.");
+            }
             if ($groupProposals) {
                 [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
                     $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive
