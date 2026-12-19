@@ -294,6 +294,11 @@ final class PromptTemplateCatalog
             'label' => 'Object narration',
             'use' => 'The narrator answers privately in the voice of an object.',
         ],
+        'smart_wait' => [
+            'feature' => 'narration',
+            'label' => 'Smart Wait narration',
+            'use' => 'After a Smart Wait, the narrator privately tells the player what happened, from how long the wait lasted, what the player described and who was nearby. The faithfulness rules and the reply format stay fixed.',
+        ],
         'narrated_book_ending' => [
             'feature' => 'books',
             'label' => 'Narrated book ending',
