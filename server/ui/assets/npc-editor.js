@@ -9,7 +9,7 @@
     const backgroundLifeFields = new Set(['background_life_goals']);
     const roleplay = new Set(['core','npc_static_bio','appearance','public_summary','public_appearance','personality','occupation','speechstyle','goals','custom']);
     // Donor field labels where the native field means the same; native-only meanings keep their own names.
-    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Extra Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
+    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
     // Donor control order: General runs name, profile, lock, favorite, base, tags, voice, filter, dynamic, prompt head;
     // Roleplay runs core, backstory, appearance, public summary, observable appearance, personality, occupation, speech style, goals.
     // Info runs the donor's Emote Moods first, then the stored data, then the server-set record facts. Other fields keep their order.
@@ -27,7 +27,7 @@
         canonical_name:'The character\'s name, as it appears in Skyrim.',
         lock_profile:'Stops biography imports and templates from changing this NPC.',
         base:'A short description such as "Nord, male". Generate biography reads it.',
-        oghma_knowledge_tags:'Separate tags with commas. Editing these tags leaves automatic catalog tags in place.',
+        oghma_knowledge_tags:'Includes catalog tags. Remove a tag with × or type one and press Enter.',
         voiceid:'Voice ID for TTS.',
         voicefilter:'Audio effect applied to everything this NPC says. Presets are fixed and cannot be edited.',
         dynamic_profile:'Yes updates the picked profile fields of this NPC from what it lived and keeps a short "recent developments" note in its prompt; the Backstory is never changed. Inherit follows "Dynamic profile for NPCs" of its Profile, then NPC defaults, then Global (off unless set).',
@@ -1812,20 +1812,88 @@
             }
             promptHead.control.closest('label').after(note);
         }
-        // The catalog's automatic tags as read-only chips above Extra Oghma tags.
+        // The Oghma tag list: the catalog's automatic tags and the NPC's own, each removable, with a box to add more.
+        // The stored text stays the submitted control: own tags as typed, and "!tag" for a catalog tag removed from this NPC.
         const knowledgeTags = controls.get('oghma_knowledge_tags');
         const shell = page.closest('.shell');
-        if (knowledgeTags && catalogTags.length) {
-            const automatic = document.createElement('div');
-            automatic.className = 'npc-catalog-tags';
-            const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = '\u{1F4DA}';
-            automatic.append(glyph,'Automatic Oghma catalog tags');
-            for (const tag of catalogTags) {
-                const chip = document.createElement('span');
-                chip.textContent = tag;
-                automatic.append(chip);
-            }
-            knowledgeTags.control.closest('label').before(automatic);
+        if (knowledgeTags) {
+            const control = knowledgeTags.control, label = control.closest('label');
+            const normalTag = tag => tag.trim().toLowerCase().replace(/\s+/g,'_');
+            const catalogSet = new Set(catalogTags.map(normalTag).filter(Boolean));
+            const readStoredTags = () => {
+                const own = [], removed = new Set();
+                for (const raw of control.value.split(',')) {
+                    const tag = normalTag(raw);
+                    if (tag.startsWith('!')) { if (tag.length > 1) removed.add(tag.slice(1)); }
+                    else if (tag && !own.includes(tag)) own.push(tag);
+                }
+                return {own,removed};
+            };
+            const box = document.createElement('div'); box.className = 'npc-oghma-tag-list'; box.dataset.npcOghmaTags = '';
+            const chips = document.createElement('span'); chips.className = 'npc-oghma-tag-chips'; chips.setAttribute('role','list');
+            const add = document.createElement('input'); add.type = 'text'; add.id = 'npc-oghma-tag-add'; add.placeholder = 'Add a tag and press Enter';
+            add.autocomplete = 'off'; add.spellcheck = false; add.maxLength = 64;
+            const hint = document.createElement('span'); hint.className = 'npc-oghma-tag-hint muted'; hint.setAttribute('role','status');
+            box.append(chips,add,hint);
+            const write = (own,removed) => {
+                const value = [...own,...[...removed].map(tag => '!'+tag)].join(', ');
+                if (control.value === value) return;
+                control.value = value;
+                control.dispatchEvent(new Event('input',{bubbles:true}));
+            };
+            const render = () => {
+                const locked = control.disabled || control.readOnly;
+                add.disabled = locked;
+                chips.replaceChildren();
+                const {own,removed} = readStoredTags();
+                // Tags the NPC reads with, as Oghma combines them: catalog tags not removed, then its own.
+                for (const tag of new Set([...[...catalogSet].filter(value => !removed.has(value)),...own.filter(value => !removed.has(value))])) {
+                    const chip = document.createElement('span'); chip.setAttribute('role','listitem'); chip.textContent = tag;
+                    chip.title = catalogSet.has(tag) ? 'From the Oghma catalog' : 'Added for this NPC';
+                    if (!locked) {
+                        const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×';
+                        remove.setAttribute('aria-label','Remove tag '+tag);
+                        remove.addEventListener('click',event => {
+                            event.preventDefault();
+                            const current = readStoredTags();
+                            if (catalogSet.has(tag)) current.removed.add(tag);
+                            write(current.own.filter(value => value !== tag),current.removed); render(); add.focus();
+                        });
+                        chip.append(remove);
+                    }
+                    chips.append(chip);
+                }
+                if (!chips.childElementCount) chips.append('No tags');
+            };
+            const addTyped = () => {
+                const typed = add.value.split(',').map(value => normalTag(value).replace(/^!+/,'')).filter(Boolean);
+                if (typed.some(tag => !/^[a-z0-9][a-z0-9_]*$/.test(tag))) { hint.textContent = 'Tags use letters a-z, digits and _ only.'; return; }
+                if (typed.some(tag => tag === 'common' || tag === 'esoteric')) { hint.textContent = 'Common and esoteric are reserved tags.'; return; }
+                hint.textContent = ''; add.value = '';
+                if (!typed.length) return;
+                const {own,removed} = readStoredTags();
+                for (const tag of typed) {
+                    removed.delete(tag);
+                    if (!catalogSet.has(tag) && !own.includes(tag)) own.push(tag);
+                }
+                write(own,removed); render();
+            };
+            // Enter or a comma adds the tag; Enter never submits the NPC form from this box.
+            add.addEventListener('keydown',event => {
+                if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTyped(); }
+                else if (event.key === 'Backspace' && add.value === '') {
+                    const last = chips.querySelector('[role=listitem]:last-child button'); if (last) { event.preventDefault(); last.click(); }
+                }
+            });
+            add.addEventListener('input',event => { event.stopPropagation(); hint.textContent = ''; });
+            add.addEventListener('blur',() => { if (add.value.trim()) addTyped(); });
+            control.hidden = true; control.tabIndex = -1; label.htmlFor = add.id;
+            add.setAttribute('aria-describedby',control.getAttribute('aria-describedby') ?? '');
+            control.after(box);
+            render();
+            // A restored draft, template or reload changes the stored text; the list follows it.
+            let shown = control.value;
+            proxySyncs.push(() => { if (control.value !== shown || add.disabled !== (control.disabled || control.readOnly)) { shown = control.value; render(); } });
         }
         // The record's Extended data as loaded; Recent Middle Term Memory (Relationships) reads it below.
         const stored = typeof item?.extended_data === 'string' ? (() => { try { return JSON.parse(item.extended_data); } catch { return null; } })() : item?.extended_data;
@@ -6366,7 +6434,6 @@
                     [field('voiceid'),voice.body,fieldRow('voiceid')],
                     [field('voicefilter'),voice.body,fieldRow('voicefilter')],
                     ['[data-npc-voice-preview]',voice.body],
-                    ['.npc-catalog-tags',oghma.body],
                     [field('oghma_knowledge_tags'),oghma.body,fieldRow('oghma_knowledge_tags')],
                     ['[data-npc-memory-toggle]',memory.body],
                     ['[data-npc-compact-history]',memory.body],
