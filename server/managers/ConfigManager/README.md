@@ -113,7 +113,6 @@ built-in default, so every other setting still follows NPC defaults and Global:
 | Key | Companion | Default |
 |---|---|---|
 | `context.max_events` | 120 | 80 |
-| `context.max_tokens` | 3000 | 2000 |
 | `memory.gap_memories.limit` | 3 | 2 |
 | `dialogue.companion_comments.chance` | 20 | 10 |
 | `dialogue.interjections.chance` | 15 | 10 |
@@ -433,8 +432,8 @@ See [Companion reading](../BookManager/README.md#companion-reading).
 ### Context
 
 **History event limit** (`context.max_events`) accepts 1 to 200 and defaults
-to 30. **Approximate history token budget** (`context.max_tokens`) accepts 1
-to 100000 and defaults to 2000. Set either in the context group of global,
+to 80. **Approximate history token budget** (`context.max_tokens`) accepts 1
+to 100000 and defaults to 10000. It counts an event's text, not its stored payload. Set either in the context group of global,
 profile, or NPC settings. An NPC inherits from its assigned profile, or from
 the legacy fallback profile if it has no assignment and the settings migration is not
 applied. If that profile has no override, the global value applies. Scene
