@@ -18,6 +18,12 @@
         '': 'CHIM server home',
         '?section=roleplay&tab=backgroundlife': 'CHIM Background Life',
         '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history',
+        'configuration?tab=settings&settings_tab=global-connectors': 'CHIM Models',
+        'configuration?tab=settings': 'CHIM Settings',
+        'configuration?tab=profiles': 'CHIM Profiles',
+        'configuration?tab=narration': 'CHIM Narrators',
+        'configuration?tab=prompts': 'CHIM Prompts',
+        'configuration?tab=npc#entity/npc': 'CHIM NPCs',
         'configuration?tab=serverplugins': 'CHIM Server Plugins'
     };
 
@@ -52,10 +58,14 @@
         close.focus();
         let url;
         try { url = new URL(state.url); } catch (_) { status.textContent = 'Server address is unavailable.'; return; }
-        // The part after the last /ui/ (path and query) names the page.
+        // Only NPCs and Profiles accept an optional numeric record from the plugin.
         const at = url.pathname.lastIndexOf('/ui/');
-        const page = at < 0 ? null : url.pathname.slice(at + 4) + url.search;
-        if (url.protocol !== 'http:' || url.username || url.password || url.hash ||
+        let page = at < 0 ? null : url.pathname.slice(at + 4) + url.search + url.hash;
+        const record = /^(configuration\?tab=npc#entity\/npc\/|configuration\?tab=profiles&profile=)([1-9]\d{0,9})$/.exec(page);
+        if (record && Number(record[2]) <= 2147483647) {
+            page = record[1].startsWith('configuration?tab=npc') ? 'configuration?tab=npc#entity/npc' : 'configuration?tab=profiles';
+        }
+        if (url.protocol !== 'http:' || url.username || url.password ||
             page === null || !Object.prototype.hasOwnProperty.call(PAGES, page)) {
             status.textContent = 'Server address is unavailable.';
             return;

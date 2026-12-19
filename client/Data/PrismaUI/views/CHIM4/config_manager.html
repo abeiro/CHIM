@@ -25,6 +25,11 @@
         <header class="panel-header">
             <div><h1>Settings</h1></div>
             <div class="header-actions">
+                <span>Web</span>
+                <button data-web="models" class="button secondary compact" type="button">Models</button>
+                <button data-web="profiles" class="button secondary compact" type="button">Profiles</button>
+                <button data-web="narrators" class="button secondary compact" type="button">Narrators</button>
+                <button data-web="prompts" class="button secondary compact" type="button">Prompts</button>
                 <button id="reload-button" class="button secondary compact" type="button">↻ Refresh</button>
                 <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
             </div>
@@ -240,7 +245,8 @@
                             <small class="field-note">Unavailable: CHIM 4 keeps skills in the Static Biography.</small></label>
                         <div data-text="speechstyle" data-label="Speech style" data-rows="4"></div>
                         <label class="form-field"><span>Goals</span><textarea id="npc-goals" rows="4" readonly></textarea>
-                            <small class="field-note">Read only: goals are a structured list, edited in the CHIM web settings.</small></label>
+                            <small class="field-note">Goals are read only here.</small></label>
+                        <button class="button compact" type="button" data-web="npcs">Edit goals on the web</button>
                     </section>
 
                     <section class="tab-panel" data-panel="relationships" hidden>
@@ -298,7 +304,7 @@
                     </section>
 
                     <section class="tab-panel" data-panel="schedules" hidden>
-                        <p class="field-note">Where this NPC goes each day. Edit schedules in the CHIM web settings.</p>
+                        <p class="field-note">Where this NPC goes each day. <button class="button compact" type="button" data-web="npcs">Edit schedules on the web</button></p>
                         <div class="relation-direction">
                             <strong id="schedules-count" role="status" aria-live="polite"></strong>
                             <button id="schedules-refresh" class="button secondary compact" type="button" hidden>↻ Refresh</button>
@@ -308,7 +314,7 @@
                     </section>
 
                     <section class="tab-panel history-panel" data-panel="history" hidden>
-                        <p class="field-note">Newest first. Delete events in the CHIM web settings.</p>
+                        <p class="field-note">Newest first. <button class="button compact" type="button" data-web="npcs">Delete events on the web</button></p>
                         <div class="history-inject">
                             <label class="form-field"><span>Inject event</span>
                                 <textarea id="history-inject-text" rows="3" maxlength="4000"

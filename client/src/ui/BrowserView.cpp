@@ -41,6 +41,18 @@ namespace chim {
                 return "/ui/?section=roleplay&tab=backgroundlife";
             case BrowserView::Page::BACKGROUND_LIFE_HISTORY:
                 return "/ui/?section=roleplay&tab=backgroundlife&bgl_tab=history";
+            case BrowserView::Page::MODELS:
+                return "/ui/configuration?tab=settings&settings_tab=global-connectors";
+            case BrowserView::Page::PROFILES:
+                return "/ui/configuration?tab=profiles";
+            case BrowserView::Page::NARRATORS:
+                return "/ui/configuration?tab=narration";
+            case BrowserView::Page::PROMPTS:
+                return "/ui/configuration?tab=prompts";
+            case BrowserView::Page::NPCS:
+                return "/ui/configuration?tab=npc#entity/npc";
+            case BrowserView::Page::SETTINGS:
+                return "/ui/configuration?tab=settings";
             case BrowserView::Page::SERVER_PLUGINS:
                 return "/ui/configuration?tab=serverplugins";
             }
@@ -181,15 +193,15 @@ namespace chim {
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
-        requestOpen(argPage);
+        requestOpen({argPage});
     }
 
-    void BrowserView::openAfterHandoff(Page argPage) {
+    void BrowserView::openAfterHandoff(Page argPage, std::int64_t argRecord) {
         // The caller has already closed its own window and checked that it owned the keyboard.
-        requestOpen(argPage);
+        requestOpen({argPage, argRecord});
     }
 
-    void BrowserView::requestOpen(Page argPage) {
+    void BrowserView::requestOpen(Destination argPage) {
         // The menu that asked was focused with a pause. Its release may only take effect on a later
         // frame, so a short wait off the game thread asks the game thread to look again; it touches
         // no game object and ends as soon as the open was started, dropped or replaced. The check
@@ -219,7 +231,7 @@ namespace chim {
         }
     }
 
-    void BrowserView::settleOpen(std::uint64_t argTicket, Page argPage, const LoadSession& argSession,
+    void BrowserView::settleOpen(std::uint64_t argTicket, Destination argPage, const LoadSession& argSession,
         std::chrono::steady_clock::time_point argDeadline) {
         // A newer request, a close or a load changed the ticket: this open is over. Every way out
         // below except waiting changes the ticket too, so the checks still queued do nothing.
@@ -254,12 +266,12 @@ namespace chim {
         open(argPage);
     }
 
-    void BrowserView::open(Page argPage) {
+    void BrowserView::open(Destination argPage) {
         UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
             [argPage]() { openReady(argPage); });
     }
 
-    void BrowserView::openReady(Page argPage) {
+    void BrowserView::openReady(Destination argPage) {
         // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
@@ -272,10 +284,13 @@ namespace chim {
             RE::SendHUDMessage::ShowHUDMessage("Load a game before opening server pages.", nullptr, false);
             return;
         }
-        const auto url = serverUrl(argPage);
+        auto url = serverUrl(argPage.page);
         if (url.empty()) {
             RE::SendHUDMessage::ShowHUDMessage("Server browser needs a valid HTTP server address.", nullptr, false);
             return;
+        }
+        if (argPage.record > 0 && (argPage.page == Page::NPCS || argPage.page == Page::PROFILES)) {
+            url += (argPage.page == Page::NPCS ? "/" : "&profile=") + std::to_string(argPage.record);
         }
         ++opening;
         isOpen = true;

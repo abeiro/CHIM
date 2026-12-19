@@ -280,7 +280,7 @@ namespace chim {
                     views[view].hidden = !desc.startVisible;
                     views[view].needsSize = needsSize;
                     views[view].hud = hud;
-                    views[view].directional = !vr && (page == "CHIM4/master_menu.html" ||
+                    views[view].directional = !vr && (page == "CHIM4/master_menu.html" || page == "CHIM4/chat.html" ||
                         page == "CHIM4/config_manager.html" || page == "CHIM4/utilities.html" ||
                         page == "CHIM4/diaries.html" || page == "CHIM4/background_life.html");
                 }
