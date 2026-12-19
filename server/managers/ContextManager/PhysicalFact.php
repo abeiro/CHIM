@@ -24,6 +24,8 @@ final class PhysicalFact
     // Items moved from the actor to the target, or from the target to the actor.
     public const GIVE = 'give';
     public const TAKE = 'take';
+    // The base form of gold coins, as a canonical runtime ID.
+    public const GOLD_FORM_ID = '0000000F';
 
     // The detail row's kind for each action.
     private const KINDS = [self::ITEMS_TRANSFERRED => 'item_transfer', self::EQUIPMENT_CHANGED => 'equip_change'];
@@ -43,6 +45,7 @@ final class PhysicalFact
         public readonly ?string $direction,
         public readonly array $items,
         public readonly ?string $playerRole,
+        public readonly bool $trade = false,
     ) {
     }
 
@@ -72,6 +75,14 @@ final class PhysicalFact
             throw new InvalidArgumentException('payload.direction must be give or take.');
         }
 
+        $trade = $input->payload['trade'] ?? false;
+        if (!is_bool($trade)) {
+            throw new InvalidArgumentException('payload.trade must be true or false.');
+        }
+        if ($trade && !$transfer) {
+            throw new InvalidArgumentException('Only an item transfer can be a trade.');
+        }
+
         $items = $input->payload['items'] ?? null;
         if (!is_array($items) || !array_is_list($items) || $items === [] || count($items) > self::MAX_ITEMS) {
             throw new InvalidArgumentException('payload.items must be a list of 1 to ' . self::MAX_ITEMS . ' items.');
@@ -82,7 +93,8 @@ final class PhysicalFact
             $action,
             $transfer ? $direction : null,
             array_map(static fn (mixed $item, int $index): array => self::item($item, $index, $transfer), $items, array_keys($items)),
-            $playerRole
+            $playerRole,
+            $trade
         );
     }
 
@@ -107,7 +119,7 @@ final class PhysicalFact
     }
 
     /**
-     * Returns the payload of the detail row: action, direction (transfers only), items and player_role.
+     * Returns the payload of the detail row: action, direction (transfers only), trade (trades only), items and player_role.
      *
      * @return array<string, mixed>
      */
@@ -117,8 +129,25 @@ final class PhysicalFact
         if ($this->direction !== null) {
             $payload['direction'] = $this->direction;
         }
+        if ($this->trade) {
+            $payload['trade'] = true;
+        }
 
         return $payload + ['items' => $this->items, 'player_role' => $this->playerRole];
+    }
+
+    /**
+     * Tells whether every item of the fact is gold, by its form_id.
+     */
+    public function onlyGold(): bool
+    {
+        foreach ($this->items as $item) {
+            if (($item['form_id'] ?? null) !== self::GOLD_FORM_ID) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

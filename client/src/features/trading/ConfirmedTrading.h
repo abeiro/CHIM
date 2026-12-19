@@ -9,7 +9,8 @@
 // gold, and asks with the CHIM Buy/Cancel dialog (ui/ConfirmationView) when it can own the screen. A
 // gold request names the stored amount and the same NPC, and asks with the Give Gold/Cancel dialog.
 // Either falls back to the game's Yes/Cancel box, never both. Only Buy, Give Gold or Yes moves
-// anything, through TradeTransfer. One offer exists at a time; nothing of it is saved, and a completed
+// anything, through TradeTransfer. A completed purchase or gold payment is sent to the NPC's history
+// through ItemEvents. One offer exists at a time; nothing of it is saved, and a completed
 // transfer leaves nothing behind in the world to clean up.
 
 #pragma once

@@ -6,6 +6,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ItemEvents.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -869,6 +870,8 @@ namespace chim {
             case TradeTransfer::Result::COMPLETED:
                 spdlog::info("trade_purchase_completed token={} item={:08X} price={}", taken.token, taken.itemId, command.price);
                 notify(std::format("Bought {} {} from {} for {} gold.", ITEM_COUNT, command.itemName, command.npcName, command.price));
+                // The NPC's next reply knows about the purchase, as after one in the BarterMenu.
+                ItemEvents::reportPurchase(*parties->npc, taken.itemId, ITEM_COUNT, command.price);
                 break;
             case TradeTransfer::Result::REFUSED:
                 notify(CHANGED_NOTICE);
@@ -954,6 +957,8 @@ namespace chim {
             case TradeTransfer::Result::COMPLETED:
                 spdlog::info("gold_request_completed token={} amount={} npc={}", taken.token, command.amount, command.npcName);
                 notify(std::format("Gave {} gold to {}.", command.amount, command.npcName), GOLD_NOTICE);
+                // The same fact as gold given in the GiftMenu, so the NPC's next reply knows about it.
+                ItemEvents::reportGiven(*parties->npc, parties->gold->GetFormID(), Text::from(parties->gold->GetName()), command.amount);
                 break;
             case TradeTransfer::Result::REFUSED:
                 spdlog::info("gold_request_refused token={} reason=not_exact amount={}", taken.token, command.amount);
