@@ -332,7 +332,7 @@ final class ConfigManagerTest extends TestCase
     {
         $manager = new ConfigManager();
 
-        self::assertSame(30, ConfigManager::getContextMaxEvents());
+        self::assertSame(80, ConfigManager::getContextMaxEvents());
         self::assertSame(2000, ConfigManager::getContextMaxTokens());
         self::assertSame(50, $manager->set(ConfigManager::CONTEXT_MAX_EVENTS, 50));
         self::assertSame(50, ConfigManager::getContextMaxEvents());

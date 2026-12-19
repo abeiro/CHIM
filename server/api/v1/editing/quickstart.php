@@ -52,22 +52,54 @@ final class Quickstart
     // Recommended is today's code defaults. A key a preset leaves out is not changed by it.
     private const PROMPT_SIZES = ['recommended', 'reduced', 'simple'];
     private const DEFAULT_SECTIONS = ['nearby_actors.equipment_descriptions', 'nearby_actors.power_awareness', 'nearby_actors.factions'];
+    // Small gameplay events each prompt size keeps on (DetailEventPolicy); Recommended keeps all of them on. The master
+    // switch is never changed.
+    private const EVENT_KEYS = [
+        'context.detail_events.pull_lever', 'context.detail_events.rotate_pillar', 'context.detail_events.use_claw_door',
+        'context.detail_events.pray_shrine', 'context.detail_events.standing_stone', 'context.detail_events.press_button',
+        'context.detail_events.unlock_with_key', 'context.detail_events.location_discovered', 'context.detail_events.spell_learned',
+        'context.detail_events.disease_contracted', 'context.detail_events.soul_trapped', 'context.detail_events.craft_items',
+        'context.detail_events.skill_increase', 'context.detail_events.consume_item', 'context.detail_events.harvest',
+        'context.detail_events.speech', 'context.detail_events.jail',
+    ];
+    private const REDUCED_EVENTS = [
+        'context.detail_events.pull_lever' => true, 'context.detail_events.rotate_pillar' => true,
+        'context.detail_events.use_claw_door' => true, 'context.detail_events.pray_shrine' => true,
+        'context.detail_events.standing_stone' => true, 'context.detail_events.press_button' => false,
+        'context.detail_events.unlock_with_key' => true, 'context.detail_events.location_discovered' => true,
+        'context.detail_events.spell_learned' => true, 'context.detail_events.disease_contracted' => false,
+        'context.detail_events.soul_trapped' => true, 'context.detail_events.craft_items' => true,
+        'context.detail_events.skill_increase' => false, 'context.detail_events.consume_item' => false,
+        'context.detail_events.harvest' => false, 'context.detail_events.speech' => true, 'context.detail_events.jail' => true,
+    ];
+    private const SIMPLE_EVENTS = [
+        'context.detail_events.pull_lever' => false, 'context.detail_events.rotate_pillar' => true,
+        'context.detail_events.use_claw_door' => false, 'context.detail_events.pray_shrine' => true,
+        'context.detail_events.standing_stone' => true, 'context.detail_events.press_button' => false,
+        'context.detail_events.unlock_with_key' => false, 'context.detail_events.location_discovered' => true,
+        'context.detail_events.spell_learned' => true, 'context.detail_events.disease_contracted' => false,
+        'context.detail_events.soul_trapped' => false, 'context.detail_events.craft_items' => false,
+        'context.detail_events.skill_increase' => false, 'context.detail_events.consume_item' => false,
+        'context.detail_events.harvest' => false, 'context.detail_events.speech' => true, 'context.detail_events.jail' => false,
+    ];
     private const PROMPT_PRESETS = [
         'reduced' => [
             ConfigManager::OGHMA_ENABLED => true, ConfigManager::OGHMA_MAX_ARTICLES => 1,
-            ConfigManager::CONTEXT_MAX_EVENTS => 20, ConfigManager::CONTEXT_MAX_TOKENS => 1200,
+            ConfigManager::CONTEXT_MAX_EVENTS => 50, ConfigManager::CONTEXT_MAX_TOKENS => 1200,
             ConfigManager::MEMORY_COMPACT_SCENE_HISTORY => true, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT => 4,
             ConfigManager::MEMORY_GAP_MEMORIES_LIMIT => 2, ConfigManager::MEMORY_RECALL_LIMIT => 2,
             ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => self::DEFAULT_SECTIONS,
+            ...self::REDUCED_EVENTS,
         ],
         'simple' => [
             ConfigManager::OGHMA_ENABLED => false,
-            ConfigManager::CONTEXT_MAX_EVENTS => 10, ConfigManager::CONTEXT_MAX_TOKENS => 500,
+            ConfigManager::CONTEXT_MAX_EVENTS => 25, ConfigManager::CONTEXT_MAX_TOKENS => 500,
             ConfigManager::MEMORY_COMPACT_SCENE_HISTORY => false,
             ConfigManager::MEMORY_GAP_MEMORIES_LIMIT => 0, ConfigManager::MEMORY_RECALL_LIMIT => 1,
             ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [...self::DEFAULT_SECTIONS, 'character.skills', 'character.appearance',
                 'character.observed_appearance', 'character.in_sight', 'points_of_interest', 'nearby_creatures', 'ground_items',
                 'nearby_items.item_descriptions', 'nearby_actors.equipment', 'nearby_actors.basic_summary', 'nearby_actors.appearance', 'quest_journal'],
+            ...self::SIMPLE_EVENTS,
         ],
     ];
     // Reply length of new Standard and Powerful connectors per prompt size. Reused connectors keep theirs.
@@ -89,6 +121,7 @@ final class Quickstart
         'compact' => ['Short-Term Memory (Compact)', [ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT]],
         'memories' => ['Memories in the prompt', [ConfigManager::MEMORY_GAP_MEMORIES_LIMIT, ConfigManager::MEMORY_RECALL_LIMIT]],
         'sections' => ['Scene details', [ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS]],
+        'events' => ['Small gameplay events', self::EVENT_KEYS],
         'bgl' => ['Background Life', [ConfigManager::BGL_LLM_ENABLED, ConfigManager::BGL_AUTO_ENROLL_ENABLED]],
         'relationships' => ['Relationship updates', [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED]],
         'rumors' => ['Rumors', [ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED]],

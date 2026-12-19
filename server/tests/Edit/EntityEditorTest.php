@@ -2302,7 +2302,7 @@ final class EntityEditorTest extends TestCase
             self::assertSame($before + 3, $named());
             self::assertSame('companion', (string) $connection->fetchOne('SELECT label FROM core_profiles WHERE id = ?', [$mine]));
             $metadata = json_decode((string) $connection->fetchOne('SELECT metadata FROM core_profiles WHERE id = ?', [$companion]), true);
-            self::assertSame(['key' => 'companion', 'version' => 1], $metadata['starter']);
+            self::assertSame(['key' => 'companion', 'version' => 2], $metadata['starter']);
             self::assertEqualsCanonicalizing(ProfileStarters::PROFILES['companion']['settings'], $metadata['settings']);
             self::assertTrue($metadata['settings']['dialogue.private_thoughts.enabled']);
             self::assertArrayNotHasKey('diary.auto.enabled', $metadata['settings']);
@@ -2408,7 +2408,7 @@ final class EntityEditorTest extends TestCase
                 'SELECT * FROM core_llm_connector WHERE model = ? AND turbo = ? ORDER BY id DESC LIMIT 1', [$model, $turbo]) ?: [];
 
             // A user's own Global value, a kept NPC exception and a named profile override of preset keys.
-            (new ConfigManager())->set(ConfigManager::CONTEXT_MAX_EVENTS, 25);
+            (new ConfigManager())->set(ConfigManager::CONTEXT_MAX_EVENTS, 35);
             (new ConfigManager())->set(ConfigManager::MEMORY_RECALL_LIMIT, 2);
             $pin = '{"settings":{"oghma.enabled":true}}';
             $npcDefaults = (int) ($db->fetchOne("SELECT id FROM core_profiles WHERE settings_role = 'npc_defaults'")
@@ -2422,10 +2422,10 @@ final class EntityEditorTest extends TestCase
             self::assertTrue($run(['action' => 'test', 'provider' => 'local', 'model' => 'local-chat-16k'])['strict_json']);
 
             $plan = $run(['action' => 'plan', 'provider' => 'local', 'size' => 'simple']);
-            // 25 events is the user's own; 2 recalled memories is a Reduced value, so it follows the preset silently.
+            // 35 events is the user's own; 2 recalled memories is a Reduced value, so it follows the preset silently.
             self::assertSame('custom', $plan['current']);
             self::assertSame([['group' => 'history', 'label' => 'Recent events',
-                'changes' => [['key' => ConfigManager::CONTEXT_MAX_EVENTS, 'yours' => 25, 'preset' => 10]]]], $plan['conflicts']);
+                'changes' => [['key' => ConfigManager::CONTEXT_MAX_EVENTS, 'yours' => 35, 'preset' => 25]]]], $plan['conflicts']);
             self::assertSame([ConfigManager::OGHMA_ENABLED], array_column($plan['pins'], 'key'));
             self::assertSame(['profiles' => 1, 'npcs' => 0], $plan['overrides']);
 
@@ -2440,7 +2440,7 @@ final class EntityEditorTest extends TestCase
             self::assertContains('Background Life', $result['paused']);
             self::assertFalse($result['turbo']);
             // Kept group untouched; the rest written exactly; Simple leaves its two unset keys alone.
-            self::assertSame([25, 'absent', false, false, 0, 1, 'absent', 'absent', 'custom'], array_map($stored, [
+            self::assertSame([35, 'absent', false, false, 0, 1, 'absent', 'absent', 'custom'], array_map($stored, [
                 ConfigManager::CONTEXT_MAX_EVENTS, ConfigManager::CONTEXT_MAX_TOKENS, ConfigManager::OGHMA_ENABLED,
                 ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, ConfigManager::MEMORY_GAP_MEMORIES_LIMIT, ConfigManager::MEMORY_RECALL_LIMIT,
                 ConfigManager::OGHMA_MAX_ARTICLES, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT, ConfigManager::QUICKSTART_PROMPT_SIZE]));
