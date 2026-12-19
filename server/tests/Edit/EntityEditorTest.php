@@ -2245,8 +2245,8 @@ final class EntityEditorTest extends TestCase
     }
 
     /**
-     * Starter profiles: Create makes the Companion starter and its rule once, renames it beside a user's own
-     * "Companion", sets the follower profile only when empty, refuses a stale preview, never touches an edited starter,
+     * Starter profiles: Create makes the Followers starter and its rule once, renames it beside a user's own
+     * "Followers", sets the follower profile only when empty, refuses a stale preview, never touches an edited starter,
      * and Remove keeps a starter NPCs still use. No visible default profile is created and Global stays the fallback.
      */
     public function testProfileStartersOnPostgres(): void
@@ -2262,7 +2262,7 @@ final class EntityEditorTest extends TestCase
             $named = static fn (): int => (int) $connection->fetchOne('SELECT COUNT(*) FROM core_profiles WHERE settings_role IS NULL');
             $before = $named();
             $roles = $connection->fetchAllAssociative('SELECT id, settings_role FROM core_profiles WHERE settings_role IS NOT NULL ORDER BY id');
-            $mine = (int) $connection->fetchOne("INSERT INTO core_profiles (label) VALUES ('companion') RETURNING id");
+            $mine = (int) $connection->fetchOne("INSERT INTO core_profiles (label) VALUES ('followers') RETURNING id");
             $other = (int) $connection->fetchOne("INSERT INTO core_profiles (label) VALUES ('Lydia') RETURNING id");
             $faction = (int) $connection->fetchOne(
                 "INSERT INTO core_faction (plugin, local_formid, game_name) VALUES ('Skyrim.esm', '0005C84D', 'PotentialFollowerFaction') RETURNING id"
@@ -2281,26 +2281,26 @@ final class EntityEditorTest extends TestCase
 
             $preview = $starters->preview([]);
             self::assertSame(['companion'], array_column($preview['profiles'], 'key'));
-            self::assertSame(['missing', 'Companion (starter)'], [$preview['profiles'][0]['status'], $preview['profiles'][0]['label']]);
+            self::assertSame(['missing', 'Followers (starter)'], [$preview['profiles'][0]['status'], $preview['profiles'][0]['label']]);
             self::assertSame([['missing', 1]], array_map(static fn (array $rule): array => [$rule['status'], $rule['matches']], $preview['rules']));
             self::assertSame([2, 'empty'], [$preview['known'], $preview['follower']['status']]);
             $this->assertEditError(400, fn () => $starters->create(['expected_revision' => 'nope']));
             $this->assertEditError(400, fn () => $starters->preview(['extra' => true]));
 
             // A profile renamed after the preview makes the preview stale.
-            $connection->executeStatement("UPDATE core_profiles SET label = 'Companion (starter)' WHERE id = ?", [$other]);
+            $connection->executeStatement("UPDATE core_profiles SET label = 'Followers (starter)' WHERE id = ?", [$other]);
             $this->assertEditError(409, fn () => $starters->create(['expected_revision' => $preview['revision']]));
             $connection->executeStatement("UPDATE core_profiles SET label = 'Lydia' WHERE id = ?", [$other]);
 
             $done = $starters->create(['expected_revision' => $starters->preview([])['revision']]);
             self::assertCount(1, $done['created']);
             $companion = $done['created'][0]['id'];
-            self::assertSame('Companion (starter)', $done['created'][0]['label']);
+            self::assertSame('Followers (starter)', $done['created'][0]['label']);
             self::assertSame(['Possible followers'], array_column($done['rules_created'], 'label'));
             self::assertSame($companion, $done['follower_profile_id']);
             self::assertSame($companion, $config->get(ConfigManager::FOLLOWER_PROFILE_ID));
             self::assertSame($before + 3, $named());
-            self::assertSame('companion', (string) $connection->fetchOne('SELECT label FROM core_profiles WHERE id = ?', [$mine]));
+            self::assertSame('followers', (string) $connection->fetchOne('SELECT label FROM core_profiles WHERE id = ?', [$mine]));
             $metadata = json_decode((string) $connection->fetchOne('SELECT metadata FROM core_profiles WHERE id = ?', [$companion]), true);
             self::assertSame(['key' => 'companion', 'version' => 2], $metadata['starter']);
             self::assertEqualsCanonicalizing(ProfileStarters::PROFILES['companion']['settings'], $metadata['settings']);
