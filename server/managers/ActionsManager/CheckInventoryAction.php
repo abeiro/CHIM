@@ -55,7 +55,7 @@ final class CheckInventoryAction
     private const ACTIONS = [
         [
             'name' => self::ACTION,
-            'summary' => 'Search in your inventory, backpack, or pocket. List your inventory contents.',
+            'summary' => 'Search in your inventory, backpack or pocket and list what you carry.',
             'description' => 'Search your own inventory, backpack, or pocket and list what you are carrying. '
                 . 'The game reads that inventory fresh and reports each count, and which items are equipped. '
                 . 'Name no item and no one. An optional item name is ignored: the game does not filter by it. '

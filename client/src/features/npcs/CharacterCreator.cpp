@@ -28,6 +28,9 @@ namespace chim {
         };
         std::map<std::string, Placement> placements;
         bool invalidSave = false;
+        // The one-use spawn ticket a narrator_spawn_npc Allow granted, and until when it counts. Game thread only.
+        std::string narratorTicket;
+        std::chrono::steady_clock::time_point narratorDeadline{};
 
         // Only this game's installed CSV records can extend the compiled vanilla list.
         std::map<std::string, RE::FormID> customForms;
@@ -645,7 +648,12 @@ namespace chim {
                 }
             }
             const auto ticket = params.value("request_id", "");
-            if (!MasterMenuView::consumeCreatorRequest(ticket, "spawn")) {
+            // The open menu's ticket, or the one the player's Allow of a narrator spawn granted; each counts once.
+            const bool narratorAllowed = !ticket.empty() && ticket == narratorTicket && std::chrono::steady_clock::now() < narratorDeadline;
+            if (narratorAllowed) {
+                narratorTicket.clear();
+            }
+            if (!narratorAllowed && !MasterMenuView::consumeCreatorRequest(ticket, "spawn")) {
                 return RpcOutcome::failure("menu_closed", "Spawn from Create Character in CHIM.");
             }
             const auto key = params.value("creation_key", "");
@@ -897,6 +905,12 @@ namespace chim {
         return *detectedCatalog;
     }
 
+    void CharacterCreator::approveNarratorSpawn(const std::string& ticket) {
+        // A newer Allow replaces an unused older ticket; NARRATOR_TICKET_WAIT covers the server's import and the call back.
+        narratorTicket = ticket;
+        narratorDeadline = std::chrono::steady_clock::now() + NARRATOR_TICKET_WAIT;
+    }
+
     void CharacterCreator::install() {
         // Never schedule placement on the socket worker.
         RpcDispatcher::get().add("character.items", RpcDispatcher::Thread::BoundTask, resolveItems);
@@ -994,6 +1008,7 @@ namespace chim {
     void CharacterCreator::reset() {
         // LoadEpoch owns the surrounding load transition.
         placements.clear();
+        narratorTicket.clear();
         describedForms.clear();
         blockedItems.reset();
         assetCatalog = Json();

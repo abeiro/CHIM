@@ -3584,7 +3584,8 @@ publishes `result.action` `rent_room` and `result.room_offer` with exactly
 sends it only when `RentRoomAction::quoteFor()` returns that same object.
 Where
 `ActionReceipt::covers()` already accepts that shape, the payload also has
-`action_receipt: 1`. Toast has no receipt mark. A rental quote is marked
+`action_receipt: 1`. A scene Toast has no receipt mark, although `covers()`
+accepts a direct one, because the scene toast posts no receipt. A rental quote is marked
 because `covers()` already accepts `rent_room`. Holds are claimed inside the
 dialogue lock, after the repeat check and after the line is reserved on the
 stored plan, and before the message is completed. The HTTP response lists

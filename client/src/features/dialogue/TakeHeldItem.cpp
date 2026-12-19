@@ -274,16 +274,37 @@ namespace chim {
     }
 
     void TakeHeldItem::finish(const Pending& argPending, const char* argReason, bool argApplied) {
-        // One log line per take. The notice is shown only after the item is in the NPC's inventory.
+        // One log line and one receipt per take. The notice is shown only after the item is in the NPC's inventory.
+        // A load is discarded locally. A line that moved on cancels; a move the game could not observe is unknown.
+        const std::string_view reason = argReason ? argReason : "";
         if (argApplied) {
             spdlog::info("take_held_item_applied message_id={} npc={:08X} item={:08X}", argPending.messageId, argPending.actorId, argPending.itemId);
             RE::SendHUDMessage::ShowHUDMessage(std::format("{} takes {}.", argPending.npcName, argPending.itemName).c_str(), nullptr, false);
+        } else {
+            spdlog::info("take_held_item_result message_id={} reason={}", argPending.messageId, reason);
+        }
+        if (!argPending.receipt) {
             return;
         }
-        spdlog::info("take_held_item_result message_id={} reason={}", argPending.messageId, argReason ? argReason : "");
+        if (reason == "load") {
+            ActionReceipts::get().discard(*argPending.receipt);
+            return;
+        }
+        auto outcome = ActionReceipts::Outcome::REFUSED;
+        if (argApplied) {
+            outcome = ActionReceipts::Outcome::APPLIED;
+        } else if (reason == "superseded" || reason == "replaced" || reason == "interrupted") {
+            outcome = ActionReceipts::Outcome::CANCELLED;
+        } else if (reason == "not_observed" || reason == "unobservable") {
+            outcome = ActionReceipts::Outcome::UNKNOWN;
+        } else if (reason == "helper_unavailable" || reason == "not_game_thread") {
+            outcome = ActionReceipts::Outcome::FAILED;
+        }
+        ActionReceipts::get().report(*argPending.receipt, outcome, argReason);
     }
 
-    void TakeHeldItem::onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload) {
+    void TakeHeldItem::onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+        std::optional<ActionReceipt> argReceipt) {
         // The nested object is exactly item_rid, and it must be the reference this line exposed.
         const auto result = argPayload.value("result", nlohmann::json::object());
         const auto requestId = text(argPayload, "origin_request_id");
@@ -296,6 +317,9 @@ namespace chim {
         const auto itemRid = shaped ? text(*taken, "item_rid") : std::string();
         if (requestId.empty() || chainId.empty() || owner.empty() || !characterId || *characterId <= 0 || itemRid.empty()) {
             spdlog::info("take_held_item_rejected message_id={} reason=binding_mismatch", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
             return;
         }
         std::optional<Pending> ready;
@@ -316,11 +340,16 @@ namespace chim {
                 capturedOffer->acceptedMessageId = argMessageId;
                 ready = Pending{argMessageId, argSession, chainId, capturedOffer->npcName, capturedOffer->actorId, capturedOffer->nativeHandle,
                     capturedOffer->characterId, capturedOffer->connection, capturedOffer->itemId, capturedOffer->itemHandle, capturedOffer->baseId,
-                    capturedOffer->itemName, Uuid::random()};
+                    capturedOffer->itemName, Uuid::random(), std::move(argReceipt)};
             }
         }
         if (!ready) {
             spdlog::info("take_held_item_rejected message_id={} reason={}", argMessageId, refused ? refused : "binding_mismatch");
+            if (argReceipt) {
+                const bool superseded = refused && std::string_view(refused) == "superseded";
+                ActionReceipts::get().report(*argReceipt, superseded ? ActionReceipts::Outcome::CANCELLED : ActionReceipts::Outcome::REFUSED,
+                    refused ? refused : "binding_mismatch");
+            }
             return;
         }
         schedule(std::move(*ready));

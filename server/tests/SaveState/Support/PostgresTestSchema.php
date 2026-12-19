@@ -248,6 +248,8 @@ final class PostgresTestSchema
         'Version20270227100000' => [],
         // Lets a narrator's settings hold narrator_actions_enabled; a check only.
         'Version20270301090000' => [],
+        // Admits the narrator NPC action receipts and adds their ledger, whose checks no mapping covers.
+        'Version20270301100000' => ['core_narrator_npc_action'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

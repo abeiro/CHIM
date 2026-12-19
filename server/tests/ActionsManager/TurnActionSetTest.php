@@ -11,6 +11,7 @@ use Chim\Managers\ActionsManager\ActionsManager;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\ScheduleAction;
 use Chim\Managers\ActionsManager\TurnActionSet;
 use PHPUnit\Framework\TestCase;
 
@@ -84,5 +85,19 @@ final class TurnActionSetTest extends TestCase
         ] as [$model, $reply]) {
             $this->assertSame('', TurnActionSet::reconcileReply($offered, $model, $reply)['action']);
         }
+    }
+
+    /**
+     * The schedule rules stay in action_item only while a schedule action is still offered after the filters.
+     */
+    public function testScheduleRulesLeaveWithTheLastScheduleRow(): void
+    {
+        $fields = ['action_item' => ScheduleAction::INSTRUCTION . ' read_book: the title.', 'mood' => 'One word.'];
+
+        $this->assertSame($fields, ScheduleAction::withoutUnofferedRules($fields, [['name' => 'cancel_schedule'], ['name' => 'read_book']]));
+        $this->assertSame(['action_item' => 'read_book: the title.', 'mood' => 'One word.'],
+            ScheduleAction::withoutUnofferedRules($fields, [['name' => 'read_book']]));
+        $this->assertSame(['mood' => 'One word.'],
+            ScheduleAction::withoutUnofferedRules(['action_item' => ScheduleAction::INSTRUCTION, 'mood' => 'One word.'], []));
     }
 }

@@ -86,7 +86,7 @@ window.ChimSettingsConnectors = (() => {
     // Decorative row icons (aria-hidden), one per route: the donor icon where Settings already has one (Director,
     // Decisions, memory, scene, Lore, Background Life, relationship, NPC voice), otherwise a plain emoji.
     const ICONS = {
-        [DIRECTOR]:'🎬',[SMALL]:'🪶',[LARGE]:'🏋️',[DECISIONS]:'⚖️',[ACTION_FALLBACK]:'🛟','llm.action_fallback_always':'🔁',[CHAT_FALLBACK]:'🛟',[FIRST_TEXT]:'⏳',
+        [DIRECTOR]:'🎬',[SMALL]:'🪶',[LARGE]:'🏋️',[DECISIONS]:'⚖️',[ACTION_FALLBACK]:'🛟','llm.action_fallback_always':'🔁','llm.action_option_pruning':'✂️',[CHAT_FALLBACK]:'🛟',[FIRST_TEXT]:'⏳',
         [RESPEECH]:'🦜',[AUTO_CHAT]:'✒️',[MIDDLE]:'🧠',[BIO]:'📜',[DYNAMIC]:'✍️',[BGL]:'⏱️',[QUEST_CREATION]:'🗺️',
         [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',[TURN]:'👂',[DIARY]:'📙',
         [STT]:'🎙️',[MUSIC]:'🎵',[NPC_TTS]:'🔊',[VISION]:'👁️','llm.conversation_mode':'💬','dialogue.connector.rotate':'🎲','player-voice':'🗣️','event-summaries':'📝',
@@ -181,7 +181,7 @@ window.ChimSettingsConnectors = (() => {
         // Global decision-only. Scene classification and Quest Engine use Dialogue actions when empty; the others do not.
         // The decision model's on/off switch stays in view; the actions backup, testing switch and per-job models are advanced.
         const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take('decisions.enabled') + take(ACTION_FALLBACK)
-            + overrides('decision-overrides','Decision model',take('llm.action_fallback_always') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
+            + overrides('decision-overrides','Decision model',take('llm.action_fallback_always') + take('llm.action_option_pruning') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
                 + legacyAnchor('Scene-classification') + take('scene.classifier.enabled') + take(SCENE)
                 + legacyAnchor('Voice-targeting') + take(TARGET) + placed(TURN) + placed(LORE)
                 + legacyAnchor('Quest-Engine') + take(QUEST_ENGINE));

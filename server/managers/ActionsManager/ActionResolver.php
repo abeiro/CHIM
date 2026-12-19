@@ -13,7 +13,9 @@
  * is never written as the action.
  * A missing, disabled, invalid or failed connector, a tie, a stale turn and an amount nobody
  * stated all resolve to no action once the chat fallback, when one is set, could not answer either.
- * A list too large for one choice is narrowed first (narrowed()): to the action the intent names,
+ * Large expansions (people, item stacks, places) are pruned first to what the turn names plus a short floor
+ * (ActionOptionPruning, llm.action_option_pruning, on by default), so most turns fit one choice.
+ * A list still too large for one choice is narrowed (narrowed()): to the action the intent names,
  * else to the kind of action a short family choice picks, else to the options that share a word
  * with the turn.
  *
@@ -123,6 +125,7 @@ final class ActionResolver
         private readonly ?TypedChoice $choices = null,
         private readonly ?TypedChoice $chatFallback = null,
         private readonly ?Closure $chatComplete = null,
+        private readonly bool $pruneOptions = true,
     ) {
     }
 
@@ -167,6 +170,7 @@ final class ActionResolver
             $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, record: !$privateContext),
             $fallbackId === null ? null : TypedChoice::forChatFallbackConnector($fallbackId, record: !$privateContext),
             $chatComplete,
+            $config->get(ConfigManager::ACTION_OPTION_PRUNING) !== false,
         );
     }
 
@@ -190,9 +194,13 @@ final class ActionResolver
      * apply here: these orders never go to a chat model. With no usable decision connector, nothing resolves.
      */
     public static function forDecisionModel(?Closure $afterSend = null): self {
-        $connectorId = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
+        $config = new ConfigManager();
+        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
 
-        return new self($connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, afterSend: $afterSend));
+        return new self(
+            $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, afterSend: $afterSend),
+            pruneOptions: $config->get(ConfigManager::ACTION_OPTION_PRUNING) !== false,
+        );
     }
 
     /**
@@ -570,8 +578,22 @@ final class ActionResolver
             }
             $options[] = ['id' => 'c' . (count($options) + 1), 'description' => $description, 'answer' => $answer['answer']];
         }
-        // Two people or stacks with the same name get a label each, so one of them can still be chosen.
         $distances = self::actorDistances($input);
+        $hint = self::itemHint($reply, $identifiedInventory, $consumeInventory, $giveItemStacks);
+        if ($this->pruneOptions) {
+            // Drop people, items and places nothing in the turn points at, so most turns need one decision call.
+            $options = ActionOptionPruning::pruned(
+                $options,
+                $byName,
+                $actorNames,
+                $itemNames,
+                $distances,
+                implode(' ', [$playerText, is_string($reply['message'] ?? null) ? $reply['message'] : '', $intent, $hint ?? '']),
+                implode(' ', [...$recentDialogue, ...array_column($nameHints, 'name')]),
+                ($input['dialogue']['input_mode'] ?? null) === 'voice',
+            );
+        }
+        // Two people or stacks with the same name get a label each, so one of them can still be chosen.
         $options = self::labelDuplicates($options, $distances);
         $counts = array_count_values(array_column($options, 'description'));
         $options = array_values(array_filter(
@@ -589,7 +611,6 @@ final class ActionResolver
             // The spoken intent may help pick an option. It is never read as a price or a target.
             $context['spoken_intent'] = self::oneLine($intent, DialogueActions::MAX_INTENT_LENGTH);
         }
-        $hint = self::itemHint($reply, $identifiedInventory, $consumeInventory, $giveItemStacks);
         if ($hint !== null) {
             // The item the first call named. A hint only: every option is still complete and checked.
             $context['intent_item'] = $hint;

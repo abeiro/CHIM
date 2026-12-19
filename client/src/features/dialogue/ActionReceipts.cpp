@@ -97,7 +97,6 @@ namespace chim {
                 "scan_unavailable",
                 "observation_captured",
                 "unspoken",
-                "held",
                 "superseded",
                 "order_bound",
                 "released",
@@ -192,6 +191,13 @@ namespace chim {
                 "records_missing",
                 // pick_up_item (PickUpItem) success.
                 "item_picked_up",
+                // take_held_item (TakeHeldItem): the VR hand never let go.
+                "still_held",
+                // end_conversation (EndConversation): ended, and whether a scene, combat or quest package kept the AI.
+                "conversation_ended",
+                "ended_scene",
+                "ended_combat",
+                "ended_quest_package",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

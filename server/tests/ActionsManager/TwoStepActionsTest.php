@@ -52,6 +52,22 @@ final class TwoStepActionsTest extends TestCase
     }
 
     /**
+     * Family lines fold two or more offered members into one line at the first member's place; a lone member keeps its row.
+     */
+    public function testFamilyRowsFoldOnlyFamiliesWithTwoOfferedMembers(): void
+    {
+        $listed = DialogueActions::summarized([...(new ActionsManager())->actionsFor(7), ...CompanionOrders::actions(), ...InspectAction::actions(),
+            ['name' => 'ShareRumor', 'description' => 'Share a rumor.']]);
+
+        $this->assertSame([
+            $listed[0],
+            ['name' => 'order', 'description' => 'Follow the player, wait here or go back to your own business.'],
+            ['name' => 'inspect', 'description' => $listed[4]['description']],
+            ['name' => 'ShareRumor', 'description' => 'Share a rumor.'],
+        ], DialogueActions::familyRows($listed));
+    }
+
+    /**
      * A plugin action without a summary shows the first sentence of its description.
      */
     public function testSummaryFallsBackToFirstSentence(): void

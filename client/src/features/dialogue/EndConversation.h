@@ -1,8 +1,11 @@
-// End conversation: after the bound reply's closing line has been spoken, that NPC stays out of
-// listener selection for a short time. The hold is actor-specific and dies with the load. Nothing is
-// saved. Companion orders and Background Life keep their own AI packages; this feature never clears
-// or replaces a package. A skipped, interrupted or replayed closing line does not start a second hold.
-// See docs/design/dialogue-actions.md.
+// End conversation: after the bound reply's closing line has been spoken, that NPC ends its part of the
+// conversation. Its remaining lines stop, it gets no Rechat turn, its reply wait, listener hold and head
+// turn end, and it leaves a group conversation, which goes on without it. Alone, the exchange ends on the
+// server too. Its own AI chooses its package again, so it may walk away; no walk is ordered, and a scene,
+// combat or quest package is left untouched. It then stays out of listener selection for HOLD. The hold
+// is actor-specific and dies with the load. Nothing is saved. Companion orders and Background Life keep
+// their own AI packages; this feature never clears or replaces a package. A skipped, interrupted or
+// replayed closing line does not start a second hold. See docs/design/dialogue-actions.md.
 
 #pragma once
 
@@ -112,10 +115,11 @@ namespace chim {
         // Finalize expired and stale receipts without holding the state lock.
         static void finishSweep(const Sweep& argSweep);
 
-        // Queues the hold, or the refusal, on the game thread. Does not touch an AI package.
+        // Queues the ending, or the refusal, on the game thread. Does not touch an AI package.
         void schedule(Pending argPending, bool argSpoken);
 
-        // Game thread: starts the hold when argSpoken and the named agent is still that character.
+        // Game thread: starts the hold and ends the conversation when argSpoken and the named agent is still
+        // that character. The receipt reason says whether its AI was left to a scene, combat or quest package.
         void apply(const Pending& argPending, bool argSpoken);
 
         std::mutex mutex;

@@ -6,7 +6,9 @@
  * narrator_spawn_item gives the player items from a closed catalog of vanilla Skyrim.esm forms, narrator_give_gold
  * gives a capped amount of gold, and narrator_teleport moves the player to a game location of the location catalog
  * whose map marker the game confirms the player has discovered. They replace the main uses of Cheat Mode console
- * commands with checked, confirmed actions. All three ship disabled (catalog metadata enabled false).
+ * commands with checked, confirmed actions. narrator_teleport_npc brings one registered NPC the player named to the
+ * player, and narrator_spawn_npc brings a new character made by the Create Character draft generator; their rules,
+ * caps and the spawn route live in NarratorNpcActions. All five ship disabled (catalog metadata enabled false).
  *
  * The Actions page decides first: an action is offered only while its metadata enables it, within its cap. Then the
  * speaking narrator's own settings may take them away: narrator_actions_enabled false (Narrators page, Behaviour)
@@ -41,12 +43,21 @@ final class NarratorActions
     public const SPAWN_ITEM = 'narrator_spawn_item';
     public const GIVE_GOLD = 'narrator_give_gold';
     public const TELEPORT = 'narrator_teleport';
+    public const TELEPORT_NPC = 'narrator_teleport_npc';
+    public const SPAWN_NPC = 'narrator_spawn_npc';
 
     /** Every narrator action, in prompt and catalog order. */
-    public const ACTIONS = [self::SPAWN_ITEM, self::GIVE_GOLD, self::TELEPORT];
+    public const ACTIONS = [self::SPAWN_ITEM, self::GIVE_GOLD, self::TELEPORT, self::TELEPORT_NPC, self::SPAWN_NPC];
 
     /** The generate field the game offers them in, and the health capability. */
     public const CAPABILITY = 'narrator_actions';
+
+    /**
+     * The NPC actions, and the health capability that tells the game this server reads them in that field. An older
+     * server refuses an offer list with a name it does not know, so the game lists them only after this key.
+     */
+    public const NPC_ACTIONS = [self::TELEPORT_NPC, self::SPAWN_NPC];
+    public const NPC_CAPABILITY = 'narrator_npc_actions';
 
     /** The queue message type, its scope prefix (followed by the playthrough) and the result kind. */
     public const MESSAGE_TYPE = 'narrator.action';
@@ -69,6 +80,27 @@ final class NarratorActions
     public const AMOUNT_FIELD = 'max_amount';
     public const DEFAULT_MAX_AMOUNT = 500;
     public const MAX_AMOUNT = 10000;
+
+    /**
+     * The integer cap fields of each action: field => [default, minimum, maximum]. policy() returns each one's
+     * effective value, and the first one also as cap.
+     *
+     * @var array<string, array<string, array{int, int, int}>>
+     */
+    public const CAP_FIELDS = [
+        self::SPAWN_ITEM => [self::COUNT_FIELD => [self::DEFAULT_MAX_COUNT, 1, self::MAX_COUNT]],
+        self::GIVE_GOLD => [self::AMOUNT_FIELD => [self::DEFAULT_MAX_AMOUNT, 1, self::MAX_AMOUNT]],
+        self::TELEPORT => [],
+        self::TELEPORT_NPC => [
+            NarratorNpcActions::PER_PLAYTHROUGH_FIELD => [20, 1, 500],
+            NarratorNpcActions::COOLDOWN_FIELD => [10, 0, 1440],
+        ],
+        self::SPAWN_NPC => [
+            NarratorNpcActions::PER_PLAYTHROUGH_FIELD => [10, 1, 100],
+            NarratorNpcActions::PER_HOUR_FIELD => [2, 1, 20],
+            NarratorNpcActions::ACTIVE_FIELD => [3, 1, 10],
+        ],
+    ];
 
     /** At most this many items and places reach one choice. */
     public const MAX_ITEM_OPTIONS = 8;
@@ -139,7 +171,7 @@ final class NarratorActions
         return [
             [
                 'name' => self::SPAWN_ITEM,
-                'summary' => 'Give the player a few common items (potions, arrows, lockpicks, soul gems, food) from a fixed list.',
+                'summary' => 'Give the player common items (potions, arrows, lockpicks, food) from a list.',
                 'description' => 'On a private narrator reply only: the narrator gives the player a small count of one common item'
                     . ' from a fixed list of vanilla items, after the player confirms it in the game.',
             ],
@@ -154,6 +186,20 @@ final class NarratorActions
                 'summary' => 'Move the player to a named place whose map marker they have already discovered.',
                 'description' => 'On a private narrator reply only: the narrator moves the player to a place of the location catalog'
                     . ' that the player named and whose map marker they have discovered, after the player confirms it in the game.',
+            ],
+            [
+                'name' => self::TELEPORT_NPC,
+                'summary' => 'Bring one NPC the player named to the side of the player.',
+                'description' => 'On a private narrator reply only: the narrator moves one registered NPC the player named next to the'
+                    . ' player, after the player confirms it in the game. Never an essential or protected NPC, one in combat, in a scene,'
+                    . ' asleep, dead or in another worldspace.',
+            ],
+            [
+                'name' => self::SPAWN_NPC,
+                'summary' => 'Bring a new character, made like Create Character makes one, near the player.',
+                'description' => 'On a private narrator reply only: when the player asks for someone new, the narrator drafts a character'
+                    . ' from that idea with the Create Character generator and places it near the player as a normal CHIM NPC, after'
+                    . ' the player confirms it in the game. Never in combat, a scene or a place that forbids travel.',
             ],
         ];
     }
@@ -182,7 +228,7 @@ final class NarratorActions
      * The offered narrator actions of a generate request, or [] when it offers none or may not offer any.
      *
      * Only the narrator's reply to the player's own line may: no trigger, book reading, book summary, Smart Wait,
-     * commentary or bound object. The field must be a list of 1 to 3 distinct known names; anything else offers none.
+     * commentary or bound object. The field must be a list of 1 to 5 distinct known names; anything else offers none.
      *
      * @param array<string, mixed> $input
      * @return list<string>
@@ -215,7 +261,7 @@ final class NarratorActions
     /**
      * The effective metadata of one narrator action, or null when it is off, unknown or cannot be read.
      *
-     * @return array{cap: int}|null
+     * @return array<string, int>|null cap, plus each cap field of CAP_FIELDS by name.
      */
     public static function policy(string $action): ?array
     {
@@ -237,7 +283,10 @@ final class NarratorActions
     /**
      * Maps one stored override onto the effective policy: null when disabled or not applicable.
      *
-     * @return array{cap: int}|null
+     * cap is the first cap field's value (0 for an action without one); every cap field is also returned by name.
+     * A stored problem on enabled or on any cap field turns the action off rather than guessing a limit.
+     *
+     * @return array<string, int>|null
      */
     public static function policyFor(string $action, mixed $stored): ?array
     {
@@ -245,21 +294,30 @@ final class NarratorActions
         if ($definition === null || !is_array($stored) || ($stored !== [] && array_is_list($stored))) {
             return null;
         }
-        $capField = match ($action) {
-            self::SPAWN_ITEM => self::COUNT_FIELD,
-            self::GIVE_GOLD => self::AMOUNT_FIELD,
-            default => '',
-        };
-        if (ActionMetadata::blockedByProblems(ActionMetadata::problems($definition, $stored), $capField)) {
-            return null;
+        $capFields = array_keys(self::CAP_FIELDS[$action] ?? []);
+        $problems = ActionMetadata::problems($definition, $stored);
+        foreach ($capFields === [] ? [''] : $capFields as $capField) {
+            if (ActionMetadata::blockedByProblems($problems, $capField)) {
+                return null;
+            }
         }
         $projected = ActionMetadata::project($definition, 0, $stored);
         if (($projected['fields']['enabled']['effective'] ?? null) !== true) {
             return null;
         }
-        $cap = $capField === '' ? 0 : ($projected['fields'][$capField]['effective'] ?? null);
+        $policy = ['cap' => 0];
+        foreach ($capFields as $index => $capField) {
+            $value = $projected['fields'][$capField]['effective'] ?? null;
+            if (!is_int($value) || $value < 0) {
+                return null;
+            }
+            $policy[$capField] = $value;
+            if ($index === 0) {
+                $policy['cap'] = $value;
+            }
+        }
 
-        return is_int($cap) && $cap >= 0 ? ['cap' => $cap] : null;
+        return $policy;
     }
 
     /**
@@ -271,7 +329,7 @@ final class NarratorActions
      * destination whose every name word the line mentions.
      *
      * @param list<string> $offered
-     * @param array<string, array{cap: int}> $policies Only the enabled, offered actions.
+     * @param array<string, array<string, int>> $policies Only the enabled, offered actions.
      * @param list<array{name: string, location_plugin: string, location_id: string, marker_plugin: string, marker_id: string}> $destinations
      * @return list<array{id: string, description: string, action: string, fields: array<string, mixed>}>
      */
@@ -358,7 +416,10 @@ final class NarratorActions
                 return;
             }
             $destinations = isset($policies[self::TELEPORT]) ? Location::teleportDestinations() : [];
-            $options = self::options($offered, $playerLine, $policies, $destinations);
+            $options = [
+                ...self::options($offered, $playerLine, $policies, $destinations),
+                ...NarratorNpcActions::options($offered, $playerLine, $policies, (string) $input['playthrough_id']),
+            ];
             if ($options === []) {
                 return;
             }
@@ -371,6 +432,13 @@ final class NarratorActions
                 Logger::log(Logger::INFO, 'NarratorActions', "Operation {$input['operation_id']}: {$chosen['action']} not sent: off for this narrator");
 
                 return;
+            }
+            if ($chosen['action'] === self::SPAWN_NPC) {
+                // The character is drafted only once the narrator granted it: one bounded call, or nothing is sent.
+                $chosen = NarratorNpcActions::drafted($chosen, $input);
+                if ($chosen === null) {
+                    return;
+                }
             }
             self::publish($messages, $input, $narrator, $name, $chosen);
         } catch (Throwable $failure) {
@@ -476,24 +544,28 @@ final class NarratorActions
         }
 
         return match ($action) {
+            self::TELEPORT_NPC, self::SPAWN_NPC => NarratorNpcActions::publishedFields($action, $fields),
             self::SPAWN_ITEM => array_keys($fields) === ['base_plugin', 'base_id', 'name', 'count']
                 && self::catalogItem($fields['base_plugin'], $fields['base_id']) !== null
                 && is_string($fields['name']) && $fields['name'] !== ''
                 && is_int($fields['count']) && $fields['count'] >= 1 && $fields['count'] <= self::MAX_COUNT,
             self::GIVE_GOLD => array_keys($fields) === ['amount']
                 && is_int($fields['amount']) && $fields['amount'] >= 1 && $fields['amount'] <= self::MAX_AMOUNT,
-            default => array_keys($fields) === ['name', 'location_plugin', 'location_id', 'marker_plugin', 'marker_id']
+            self::TELEPORT => array_keys($fields) === ['name', 'location_plugin', 'location_id', 'marker_plugin', 'marker_id']
                 && is_string($fields['name']) && $fields['name'] !== ''
                 && self::form($fields['location_plugin'], $fields['location_id'])
                 && self::form($fields['marker_plugin'], $fields['marker_id']),
+            default => false,
         };
     }
 
     /**
      * Enqueues and completes the narrator.action message for the chosen option.
      *
+     * A spawn's draft goes into the request, which only the server reads; the game sees the published fields.
+     *
      * @param array<string, mixed> $input
-     * @param array{action: string, fields: array<string, mixed>} $chosen
+     * @param array{action: string, fields: array<string, mixed>, request?: array<string, mixed>} $chosen
      */
     private static function publish(MessageHandler $messages, array $input, string $narratorId, string $narratorName, array $chosen): void
     {
@@ -503,7 +575,7 @@ final class NarratorActions
             'session_id' => $input['session_id'],
             'operation_id' => $input['operation_id'],
             self::CAPABILITY => self::offered($input),
-        ]);
+        ] + ($chosen['request'] ?? []));
         $expires = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->modify('+' . self::MESSAGE_LIFETIME_SECONDS . ' seconds');
         $messageId = $messages->enqueue($request, self::MESSAGE_TYPE, $expires)->id;
         $payload = self::payload($input, $request->requestId, $narratorId, $narratorName, $chosen);
@@ -572,11 +644,12 @@ final class NarratorActions
     }
 
     /**
-     * Lower-case words of a text, without stop words.
+     * Lower-case words of a text, without stop words, each plural also as its singular. NarratorNpcActions matches
+     * NPC names with it too.
      *
      * @return list<string>
      */
-    private static function words(string $text): array
+    public static function words(string $text): array
     {
         preg_match_all('/[\p{L}\']+/u', mb_strtolower($text, 'UTF-8'), $matches);
         $words = [];

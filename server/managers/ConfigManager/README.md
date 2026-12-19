@@ -721,6 +721,7 @@ These settings drive `MemoryManager` (see `managers/MemoryManager/README.md`).
 | `minime.enabled` | boolean | `true` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, memory search is full-text only, and actions are always offered. |
 | `minime.url` | URL | `http://127.0.0.1:8092` | Base address of MiniMe v2; http or https, trailing `/` removed. On by default because memory recall is best with its vectors (`tests/memory-eval.php`); without a MiniMe at the address each call fails at once and the line uses full-text search. |
 | `minime.action_trigger` | boolean | `true` | With MiniMe on, a `NO_TRIGGER` answer from `/action-trigger` leaves the line without actions. Off, the action answer is dropped and actions are always offered; MiniMe still drives memories and embeddings. |
+| `dialogue.actions.family_lines` | boolean | `false` | Two-step player lines only: the NPC prompt lists related actions as one line per family (schedule, task, reading, order, move, look, give, exchange, crime) instead of one line per action; a family with one offered action keeps its own line (`DialogueActions::familyRows()`). The decision options, action IDs, receipts, gates and cooldowns are unchanged. A user-edited summary of a folded action is not shown while it is on. Off until benchmarked. |
 | `memory.recall.enabled` | boolean | `true` | Recalls long-term memories into the prompt and keeps the one recalled after a reply. Off adds no recalled memories. |
 | `memory.recall.limit` | integer 1 to 20 | `3` | Most memories the search for the player's line adds to a prompt. |
 
@@ -772,6 +773,7 @@ their own decision connector use `TypedChoice::forDecisionConnector()`.
 | `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
 | `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. Without a usable chat fallback it has no effect. |
+| `llm.action_option_pruning` | boolean | `true` | On, the action resolver drops the people, item stacks and places the turn does not name, keeping named ones plus a short floor (`ActionOptionPruning`), so most turns need one decision call. Off offers every option as before. |
 
 The default whole-call limit is 1500 ms (`TypedChoice::TIMEOUT_MS`). A caller
 can supply a limit for its question. Older settings and presets skip the
