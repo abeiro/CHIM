@@ -1628,6 +1628,13 @@ namespace chim {
                 ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 InteractView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
+                if (!argEvent.opening && argEvent.menuName == RE::RaceSexMenu::MENU_NAME) {
+                    GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready()] {
+                        if (LoadEpoch::isReady(epoch)) {
+                            AutoPortraits::get().onFaceChanged();
+                        }
+                    });
+                }
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
                 ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);

@@ -21,6 +21,8 @@
         'configuration?tab=settings&settings_tab=global-connectors': 'CHIM Models',
         'configuration?tab=settings': 'CHIM Settings',
         'configuration?tab=profiles': 'CHIM Profiles',
+        'configuration?tab=player&ingame=1&diary=1': 'CHIM Player Diary',
+        'configuration?tab=player&ingame=1': 'CHIM Player',
         'configuration?tab=narration': 'CHIM Narrators',
         'configuration?tab=prompts': 'CHIM Prompts',
         'configuration?tab=npc#entity/npc': 'CHIM NPCs',
@@ -58,9 +60,11 @@
         close.focus();
         let url;
         try { url = new URL(state.url); } catch (_) { status.textContent = 'Server address is unavailable.'; return; }
-        // Only NPCs and Profiles accept an optional numeric record from the plugin.
+        // Player is tied to the loaded game. NPCs and Profiles accept a numeric record.
         const at = url.pathname.lastIndexOf('/ui/');
         let page = at < 0 ? null : url.pathname.slice(at + 4) + url.search + url.hash;
+        const player = /^(configuration\?tab=player&ingame=1(?:&diary=1)?)&playthrough=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.exec(page);
+        if (player) page = player[1];
         const record = /^(configuration\?tab=npc#entity\/npc\/|configuration\?tab=profiles&profile=)([1-9]\d{0,9})$/.exec(page);
         if (record && Number(record[2]) <= 2147483647) {
             page = record[1].startsWith('configuration?tab=npc') ? 'configuration?tab=npc#entity/npc' : 'configuration?tab=profiles';
@@ -71,13 +75,14 @@
             return;
         }
         const current = opening;
+        root.classList.toggle('player-browser', Boolean(player));
         frame = document.createElement('iframe');
         frame.title = PAGES[page];
         frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {
             // A frame load does not prove HTTP success; error pages also fire this event.
-            if (!retired && current === opening) status.textContent = '';
+            if (!retired && current === opening) status.textContent = player ? 'Player' : '';
         });
         frame.src = url.href;
         slot.append(frame);

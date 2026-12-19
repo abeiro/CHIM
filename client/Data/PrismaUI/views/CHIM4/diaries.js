@@ -193,6 +193,12 @@
             || ['loading', 'ready', 'error', 'closed'].indexOf(data.status) < 0) { return; }
         if (isNewer(data.opening, opening)) {
             if (data.status !== 'loading') { return; }
+            var photo = document.querySelector('#player-diary img');
+            photo.hidden = true;
+            photo.onload = function () { photo.hidden = false; };
+            photo.onerror = function () { photo.hidden = true; };
+            if (/^https?:\/\/[^\s"'<>]+\/api\/v1\/gallery\/file\/[a-f0-9-]{36}$/.test(data.playerPortrait)) photo.src = data.playerPortrait;
+            else photo.removeAttribute('src');
             opening = data.opening;
             request = '';
             active = true;
@@ -256,6 +262,7 @@
         authorList.textContent = '';
     }
 
+    document.getElementById('player-diary').addEventListener('click', function () { command('playerDiary'); });
     document.getElementById('diaries-refresh').addEventListener('click', refresh);
     document.getElementById('diaries-retry').addEventListener('click', function () {
         if (lastBook === 'book' && chosen) { readBook(chosen, offset); } else { refresh(); }

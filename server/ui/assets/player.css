@@ -557,3 +557,37 @@
 .player-page .saves-card-facts { font-size: .82rem; }
 .player-page .saves-open { flex: none; width: auto !important; text-decoration: none; }
 .player-page .saves-panel .pagination { margin-top: 10px; }
+
+/* Keep the artwork visible beside the character editor and the in-game tabs. */
+.player-profile-layout { display:grid; grid-template-columns:clamp(230px,27%,360px) minmax(0,1fr); gap:1rem; align-items:start; }
+.player-picture { position:sticky; top:1rem; min-width:0; }
+.player-photo { position:relative; overflow:hidden; aspect-ratio:3/4; border-radius:6px; background:#191a1c center/cover; }
+.player-photo img { width:100%; height:100%; object-fit:cover; }
+.player-photo > div { position:absolute; inset:auto 0 0; padding:3em 1em 1em; background:linear-gradient(transparent,#0d0e11ed); color:#f6edd9; overflow-wrap:anywhere; }
+.player-photo strong { display:block; font:1.6rem Georgia,serif; }
+.player-photo-actions,.player-profile-tabs { display:flex; flex-wrap:wrap; gap:.45rem; margin-bottom:.65rem; }
+.player-profile-tabs button[aria-pressed=true] { box-shadow:inset 0 -3px #c5a774; }
+.player-picture [role=status] { font-size:.9em; margin:.65rem 0; }
+.player-photo-picker:not([hidden]) { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; max-height:16rem; overflow:auto; }
+.player-photo-picker button { min-width:0; padding:.15rem!important; }
+.player-photo-picker img { width:100%; aspect-ratio:3/4; object-fit:cover; }
+.player-thumbnail { float:left; width:42px; height:56px; object-fit:cover; margin-right:.7rem; }
+.player-profile-content { min-width:0; }
+.player-profile-content > [hidden],.player-picture [hidden] { display:none!important; }
+@media(max-width:850px) {
+    .player-profile-layout { grid-template-columns:1fr; }
+    .player-picture { position:static; }
+    .player-photo { width:min(42vw,220px); margin:auto; }
+}
+
+.in-game-player .player-scope, .in-game-player .player-page-head,
+.in-game-player #player-quests-container, .in-game-player #player-books-container,
+.in-game-player .player-game { display:none!important; }
+.in-game-player .player-profile-layout { max-width:1350px; margin:1rem auto; }
+.in-game-player .player-profile-tabs button { font-size:1.05rem; padding:.65em 1em; }
+
+body.player-embedded, body.player-embedded main { top:0!important; padding-top:0!important; margin-top:0!important; height:100vh!important; }
+body.player-embedded .player-profile-tabs button[aria-pressed=true] { border-color:#d2b886!important; color:#f5d89e!important; }
+body.player-embedded .player-photo-actions button { flex:1 1 auto; }
+body.player-embedded .player-photo { max-height:47vh; margin-inline:auto; }
+body.player-embedded .player-picture { max-height:90vh; overflow:auto; }

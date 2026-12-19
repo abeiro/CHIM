@@ -45,6 +45,10 @@ namespace chim {
                 return "/ui/configuration?tab=settings&settings_tab=global-connectors";
             case BrowserView::Page::PROFILES:
                 return "/ui/configuration?tab=profiles";
+            case BrowserView::Page::PLAYER_DIARY:
+                return "/ui/configuration?tab=player&ingame=1&diary=1";
+            case BrowserView::Page::PLAYER:
+                return "/ui/configuration?tab=player&ingame=1";
             case BrowserView::Page::NARRATORS:
                 return "/ui/configuration?tab=narration";
             case BrowserView::Page::PROMPTS:
@@ -288,6 +292,9 @@ namespace chim {
         if (url.empty()) {
             RE::SendHUDMessage::ShowHUDMessage("Server browser needs a valid HTTP server address.", nullptr, false);
             return;
+        }
+        if (argPage.page == Page::PLAYER || argPage.page == Page::PLAYER_DIARY) {
+            url += "&playthrough=" + current->playthroughId;
         }
         if (argPage.record > 0 && (argPage.page == Page::NPCS || argPage.page == Page::PROFILES)) {
             url += (argPage.page == Page::NPCS ? "/" : "&profile=") + std::to_string(argPage.record);

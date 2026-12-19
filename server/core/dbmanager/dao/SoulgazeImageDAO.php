@@ -26,6 +26,53 @@ final class SoulgazeImageDAO
 
     private static ?self $instance = null;
 
+    /** Return the selected picture without changing the saved character or touching diary state. */
+    public static function playerPortrait(string $id): ?array
+    {
+        $row = self::getInstance()->connection()->fetchAssociative(
+            "SELECT player_portrait_override_id AS pinned, player_portrait_image_id AS generated,
+                    player_portrait_signature AS signature, player_portrait_refresh AS refresh, active, character_name
+             FROM core_playthrough WHERE playthrough_id = ?", [$id]
+        );
+        if (!$row) {
+            return null;
+        }
+        $row['refresh'] = (bool) $row['refresh'];
+        $row['active'] = (bool) $row['active'];
+        $row['image_id'] = $row['pinned'] ?? $row['generated'] ?? '';
+        if (!$row['generated']) {
+            $row['signature'] = '';
+        }
+        return $row;
+    }
+
+    /** A manual choice takes precedence even if a new render is already on its way. */
+    public static function choosePlayerPortrait(string $id, ?string $image, bool $refresh): bool
+    {
+        $db = self::getInstance()->connection();
+        if ($refresh) {
+            return $db->executeStatement('UPDATE core_playthrough SET player_portrait_refresh = TRUE
+                WHERE playthrough_id = ? AND active', [$id]) === 1;
+        }
+        return $db->executeStatement('UPDATE core_playthrough SET player_portrait_override_id = ?
+            WHERE playthrough_id = ?', [$image, $id]) === 1;
+    }
+
+    /** Publish only into the load that sent the still. Lock the row before reading its previous picture. */
+    public static function publishPlayerPortrait(string $id, string $session, string $image, string $signature): ?array
+    {
+        return self::getInstance()->connection()->transactional(static function (Connection $db) use ($id, $session, $image, $signature) {
+            $old = $db->fetchAssociative('SELECT player_portrait_image_id FROM core_playthrough
+                WHERE active AND playthrough_id = ? AND companion_comment_session = ? FOR UPDATE', [$id, $session]);
+            if (!$old) {
+                return null;
+            }
+            $db->executeStatement('UPDATE core_playthrough SET player_portrait_image_id = ?,
+                player_portrait_signature = ?, player_portrait_refresh = FALSE WHERE playthrough_id = ?', [$image, $signature, $id]);
+            return $old;
+        });
+    }
+
     private function __construct(private readonly EntityManagerInterface $entityManager)
     {
     }
@@ -125,12 +172,20 @@ final class SoulgazeImageDAO
      *
      * @return list<string>|null null when there was no such row.
      */
-    public static function delete(string $imageId): ?array
+    public static function delete(string $imageId, bool $automaticOnly = false): ?array
     {
         $connection = self::getInstance()->connection();
 
-        return $connection->transactional(static function (Connection $connection) use ($imageId): ?array {
+        return $connection->transactional(static function (Connection $connection) use ($imageId, $automaticOnly): ?array {
             if ($connection->fetchOne('SELECT 1 FROM core_soulgaze_image WHERE image_id = :id FOR UPDATE', ['id' => $imageId]) === false) {
+                return null;
+            }
+            // A replaced render can still be a chosen portrait, or an original for a gallery tool.
+            if ($automaticOnly && $connection->fetchOne("SELECT 1 FROM core_soulgaze_image i WHERE i.image_id = :id AND
+                (i.source <> 'player' OR i.description IS NOT NULL OR EXISTS (SELECT 1 FROM core_playthrough
+                 WHERE player_portrait_override_id = :id OR player_portrait_image_id = :id)
+                 OR EXISTS (SELECT 1 FROM core_npc WHERE portrait_image_id = :id)
+                 OR EXISTS (SELECT 1 FROM core_soulgaze_image WHERE parent_image_id = :id))", ['id' => $imageId])) {
                 return null;
             }
             $names = $connection->fetchFirstColumn(

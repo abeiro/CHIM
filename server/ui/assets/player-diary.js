@@ -674,6 +674,13 @@
             return;
         }
         container.innerHTML = panelHtml(id);
+        const photo = document.createElement('img');
+        photo.className = 'player-thumbnail';
+        photo.alt = '';
+        photo.hidden = true;
+        photo.onload = () => { photo.hidden = false; };
+        photo.src = apiRoot + '/edit/gallery/player/' + encodeURIComponent(playthroughId) + '?thumbnail=1';
+        container.querySelector('h2').prepend(photo);
         const find = (role) => container.querySelector(`[data-role="${role}"]`);
         const check = (name) => container.querySelector(`[data-setting="${name}"]`);
         const state = {

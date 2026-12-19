@@ -26,7 +26,7 @@ use Throwable;
 
 final class Gallery
 {
-    public const SOURCES = ['scene', 'capture', 'portrait', 'action', 'upload', 'reimagine', 'animate', 'perception'];
+    public const SOURCES = ['scene', 'capture', 'portrait', 'action', 'upload', 'reimagine', 'animate', 'perception', 'player'];
     public const MAX_IMAGE_BYTES = 20971520;
     public const MAX_VIDEO_BYTES = 104857600;
     public const MAX_TEXT_LENGTH = 4096;
@@ -203,13 +203,13 @@ final class Gallery
      *
      * @return list<string>|null
      */
-    public static function delete(string $imageId): ?array
+    public static function delete(string $imageId, bool $automaticOnly = false): ?array
     {
         if (!self::isId($imageId)) {
             return null;
         }
         $file = self::file($imageId);
-        $cleared = SoulgazeImageDAO::delete($imageId);
+        $cleared = SoulgazeImageDAO::delete($imageId, $automaticOnly);
         if ($cleared !== null && $file !== null && !@unlink($file['path'])) {
             Logger::log(Logger::WARN, 'SoulgazeGallery', 'A deleted gallery file could not be removed from disk.');
         }

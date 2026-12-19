@@ -1,4 +1,5 @@
-// Automatic NPC headshots. Each NPC CHIM manages gets one portrait: the first time it is loaded near the player
+// Player and NPC headshots. The player has a per-playthrough picture and an optional gallery override.
+// Each NPC CHIM manages gets one portrait: the first time it is loaded near the player
 // without one, Phantasm renders it alone (ManualCapture::startHeadshot) and the server stores the picture as the
 // NPC's portrait without a vision model. The player can ask for a new one from the CHIM menu's NPC wheel. The CHIM
 // menu and the NPC editor then show the stored portrait. [Vision] AutoPortraits turns it off.
@@ -52,6 +53,9 @@ namespace chim {
 
         // Game thread, every player update: starts at most one headshot, at most once per CHECK_INTERVAL.
         void onPlayerUpdate();
+        // Game thread only. Also invalidate on character creation or a face edit without equipment changes.
+        void onFaceChanged();
+        std::string playerImage() const;
 
     private:
         AutoPortraits() = default;
@@ -75,6 +79,17 @@ namespace chim {
         std::chrono::steady_clock::time_point nextAutomatic;
         std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> refreshes;
         // Game thread only.
+        bool updatePlayer(RE::PlayerCharacter& argPlayer, bool argAutomatic);
+        std::uint64_t playerEpoch = 0;
+        std::uint64_t statusTicket = 0;
+        std::string playerPortrait;
+        std::string savedLook;
+        std::string observedLook;
+        bool faceChanged = false;
+        bool statusKnown = false;
+        bool requested = false;
+        std::chrono::steady_clock::time_point checkStatus;
+        std::chrono::steady_clock::time_point settled;
         bool running = false;
         std::chrono::steady_clock::time_point nextCheck;
     };

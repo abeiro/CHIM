@@ -312,6 +312,25 @@ catalog table (`catalog_version` `chim-game-text`, `chim-picture`) into the
 custom table, keeping their times so unfinished claims still work; a key with
 an author's row kept that row.
 
+## Player portraits
+
+The Player page and the in-game profile use the same playthrough record. The gallery keeps one
+automatic `player` image and a separate optional selection for each character. The selection wins
+over the latest render. Deleting a gallery file clears its references. Copies in Uploads, edited
+pictures, selected portraits and originals referenced by gallery tools survive automatic replacement.
+A failed upload leaves the previous portrait in place. Gallery space limits still apply.
+
+- `GET /api/v1/edit/gallery/player/{playthrough_id}` returns the effective image ID, generated and
+  pinned IDs, appearance signature, refresh flag and character details. Add `?thumbnail=1` to
+  follow the current file or receive 204 when there is none.
+- Same-origin POST with `X-Chim-Request: soulgaze-gallery` accepts `action` equal to `refresh`
+  (active playthrough only), `automatic`, `choose`, `copy` or `describe`. The last three take
+  `image_id`. Describe returns draft text and never edits the biography or appearance.
+- The game sends a checked JPEG to `/api/v1/vision/describe` in mode `player-portrait` with
+  `X-Chim-Playthrough-Id`, `X-Chim-Session-Id` and `X-Chim-Player-Signature`. The server checks
+  the active session again when publishing the image. This path bypasses NPC registration and
+  vision providers. It never advances the biography revision.
+
 ## Soulgaze gallery
 
 `Gallery` and `GalleryTools` keep the pictures and videos behind the Roleplay > Soulgaze > Gallery page

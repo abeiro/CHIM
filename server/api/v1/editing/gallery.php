@@ -75,6 +75,11 @@ function handleGallery(string $method, array $key): void
         $method === 'GET' ? galleryList() : galleryUpload();
         return;
     }
+    if (count($key) === 2 && $key[0] === 'player') {
+        requireEditMethod($method, ['GET', 'POST']);
+        galleryPlayer($key[1], $method);
+        return;
+    }
     if (count($key) === 2 && $key[0] === 'portraits') {
         requireEditMethod($method, ['DELETE']);
         $characterId = galleryCharacterId($key[1]);
@@ -342,4 +347,67 @@ function galleryCharacterId(mixed $value): int
     }
 
     return (int) $text;
+}
+
+/** Profile pictures are independent of the biography. A description is only a preview. */
+function galleryPlayer(string $id, string $method): void
+{
+    $profile = SoulgazeImageDAO::playerPortrait($id) ?? throw EditError::notFound('Playthrough not found.');
+    if ($method === 'GET') {
+        // A missing file must not suppress the next automatic capture.
+        if ($profile['generated'] && !Gallery::file($profile['generated'])) {
+            $profile['signature'] = '';
+            $profile['generated'] = null;
+        }
+        if ($profile['pinned'] && !Gallery::file($profile['pinned'])) {
+            $profile['pinned'] = null;
+        }
+        $profile['image_id'] = $profile['pinned'] ?? $profile['generated'] ?? '';
+        if (isset($_GET['thumbnail'])) {
+            if (!$profile['image_id']) {
+                http_response_code(204);
+                return;
+            }
+            header('Location: ../../../gallery/file/' . $profile['image_id'], true, 302);
+            return;
+        }
+        sendJsonResponse(200, $profile);
+        return;
+    }
+    $body = readEditBody(4096);
+    $action = $body['action'] ?? null;
+    if (array_diff(array_keys($body), ['action', 'image_id'])) {
+        throw EditError::invalid('Unexpected player portrait field.');
+    }
+    if ($action === 'refresh' || $action === 'automatic') {
+        if (!SoulgazeImageDAO::choosePlayerPortrait($id, null, $action === 'refresh')) {
+            throw EditError::invalid('Load this character in Skyrim first.');
+        }
+    } else {
+        $image = $body['image_id'] ?? '';
+        $item = Gallery::isId($image) ? SoulgazeImageDAO::find($image) : null;
+        if (!$item || !str_starts_with($item['mime'], 'image/') || !Gallery::file($image)) {
+            throw EditError::invalid('Choose an available picture from the gallery.');
+        }
+        if ($action === 'choose') {
+            SoulgazeImageDAO::choosePlayerPortrait($id, $image, false);
+        } elseif ($action === 'copy') {
+            Gallery::store(Gallery::bytes($image) ?? throw EditError::notFound('Picture missing.'), 'upload',
+                ['playthrough_id' => $id, 'subject_name' => $profile['character_name'] ?? 'Player']);
+        } elseif ($action === 'describe' && $image === $profile['image_id']) {
+            $connector = galleryVisionConnector(null) ?? throw EditError::unavailable('Choose a vision connector first.');
+            $jpeg = galleryJpegFor(Gallery::bytes($image) ?? throw EditError::notFound('Picture missing.'));
+            try {
+                $text = SceneDescription::describe($connector, $jpeg,
+                    'Describe only visible physical appearance in one short third-person paragraph. Do not infer identity or history.');
+            } catch (Throwable) {
+                throw EditError::unavailable('Could not describe this portrait. Check the vision connector.');
+            }
+            sendJsonResponse(200, ['appearance' => mb_substr(trim($text), 0, 1400)]);
+            return;
+        } else {
+            throw EditError::invalid('Unknown action or the portrait changed. Reload the picture.');
+        }
+    }
+    sendJsonResponse(200, SoulgazeImageDAO::playerPortrait($id));
 }
