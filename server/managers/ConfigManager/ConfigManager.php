@@ -2095,11 +2095,11 @@ final class ConfigManager
             'description' => 'How many alcoholic drinks within the drinking window make an NPC drunk.',
         ],
         self::NPC_DRUNK_WINDOW_HOURS => [
-            'type' => 'int', 'range' => [1, 24], 'default' => 2, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'int', 'range' => [1, 24], 'default' => 3, 'scopes' => self::EVERY_SCOPE,
             'description' => 'The game hours in which those drinks must be taken.',
         ],
         self::NPC_DRUNK_DURATION_HOURS => [
-            'type' => 'int', 'range' => [1, 24], 'default' => 4, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'int', 'range' => [1, 24], 'default' => 6, 'scopes' => self::EVERY_SCOPE,
             'description' => 'How many game hours an NPC stays drunk after its last drink.',
         ],
         self::CONTEXT_GROUP_NEARBY_ITEMS => [
