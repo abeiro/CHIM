@@ -395,7 +395,7 @@ text for the model: `world`, `character`, `playerBackground`, `knowledge`,
   a Rechat follow-up is never eligible, and names never count. Background
   Life and the dynamic biography worker do not set it, so their contexts carry
   no player background. The stored text and its audience are unchanged.
-- The limits come from `ConfigManager` (`context.max_events`, default 30;
+- The limits come from `ConfigManager` (`context.max_events`, default 80;
   `context.max_tokens`, default 2000).
 
 The DLL sends events to `POST /api/v1/context/event` (`api/v1/context/event.php`);

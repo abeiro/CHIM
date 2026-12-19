@@ -1962,7 +1962,7 @@ final class ConfigManager
         ],
         self::CONTEXT_MAX_EVENTS => [
             'unit' => 'events',
-            'type' => 'int', 'range' => [1, 200], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'int', 'range' => [1, 200], 'default' => 80, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Maximum number of past events included in dialogue history.',
         ],
         self::CONTEXT_MAX_TOKENS => [

@@ -109,7 +109,7 @@ final class SettingsProjectionTest extends TestCase
         $differences = $report['proposed']['default_profile_differences'];
         self::assertArrayNotHasKey('global', $report['proposed']);
         self::assertSame(['value' => 120, 'global' => 50, 'global_source' => 'global', 'character_pin' => true], $differences[self::WORDS]);
-        self::assertSame(['value' => 40, 'global' => 30, 'global_source' => 'default', 'character_pin' => true], $differences[ConfigManager::CONTEXT_MAX_EVENTS]);
+        self::assertSame(['value' => 40, 'global' => 80, 'global_source' => 'default', 'character_pin' => true], $differences[ConfigManager::CONTEXT_MAX_EVENTS]);
         self::assertFalse($differences[self::BOOKS]['value']);
         self::assertSame(['value' => '', 'global' => 'Speak plainly.', 'global_source' => 'global', 'character_pin' => false], $differences[self::GUIDANCE]);
 

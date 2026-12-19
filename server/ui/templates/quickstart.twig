@@ -61,7 +61,7 @@
                     {# Each card shows a short size line; the full description stays in the tooltip and the radio's description. #}
                     {% for id, item in {
                         recommended: ['Recommended', 'About 4,900 tokens', 'Full context for the best roleplay. About 4,900 tokens on a typical scene.'],
-                        reduced: ['Reduced', '65% of Recommended', 'About 65% of Recommended, with lighter lore and history.'],
+                        reduced: ['Reduced', '65% of Recommended', 'About 65% of Recommended, with lighter lore and history and fewer small gameplay events.'],
                         simple: ['Simple', '35% of Recommended', 'About 35% of Recommended. No lore, short history, fewer scene details.']
                     } %}
                         <label title="{{ item[2] }}"><input type="radio" name="qs-size" value="{{ id }}" aria-describedby="qs-size-{{ id }}" {{ loop.first ? 'checked' }}> <span><b data-size-name="{{ id }}">{{ item[0] }}</b> <small aria-hidden="true">{{ item[1] }}</small><span id="qs-size-{{ id }}" hidden>{{ item[2] }}</span></span></label>
@@ -71,7 +71,8 @@
                         <summary>What Simple leaves out</summary>
                         <ul>
                             <li>Lore articles, Short-Term Memory (Compact) and gap memories</li>
-                            <li>History cut to the last 10 events (about 500 tokens) and 1 recalled memory</li>
+                            <li>History cut to the last 25 events (about 500 tokens) and 1 recalled memory</li>
+                            <li>Most small gameplay events: only puzzle pillars, shrines, standing stones, discovered places, learned spells and persuasion stay on</li>
                             <li>The NPC's skills text, appearance and what it can see</li>
                             <li>Doors and passages, nearby creatures and loose items, and item descriptions</li>
                             <li>Nearby people's gear, summaries and looks, and the quest journal</li>

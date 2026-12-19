@@ -35,10 +35,10 @@ final class ProfileStarters
      */
     public const PROFILES = [
         'companion' => [
-            'label' => 'Followers', 'version' => 1,
+            'label' => 'Followers', 'version' => 2,
             'summary' => 'Your party and possible followers: remember more and talk more.',
             'settings' => [
-                'context.max_events' => 40,
+                'context.max_events' => 120,
                 'context.max_tokens' => 3000,
                 'memory.gap_memories.limit' => 3,
                 'dialogue.companion_comments.chance' => 20,
@@ -52,7 +52,7 @@ final class ProfileStarters
                 'diary.auto.nearby' => false,
             ],
             'changes' => [
-                'Longer history: 40 events, up to 3,000 tokens, and 3 gap memories',
+                'Longer history: 120 events, up to 3,000 tokens, and 3 gap memories',
                 'Comments more: after fights 20%, on overheard talk 15%, on quests 25%, on game events 60 (was 50)',
                 'Greets you after two game days apart',
                 'May sleep, toast or play a song in a Rechat follow-up',
@@ -69,7 +69,15 @@ final class ProfileStarters
      *
      * @var array<string, array<int, array<string, mixed>>>
      */
-    private const HISTORY = [];
+    private const HISTORY = [
+        // Version 1 kept 40 history events, which became fewer than the default once that rose to 80.
+        'companion' => [1 => [
+            'context.max_events' => 40, 'context.max_tokens' => 3000, 'memory.gap_memories.limit' => 3,
+            'dialogue.companion_comments.chance' => 20, 'dialogue.interjections.chance' => 15, 'quest.npc_comments.chance' => 25,
+            'dialogue.event_comments.chance' => 60, 'dialogue.auto_greeting.enabled' => true, 'dialogue.rechat.allow_actions' => true,
+            'bgl.relation' => 'companion', 'dialogue.private_thoughts.enabled' => true, 'diary.auto.nearby' => false,
+        ]],
+    ];
 
     /**
      * The rule ladder, top first. who names the NPCs in the preview sentence. Each faction is a verified Skyrim.esm
