@@ -638,7 +638,7 @@
             controls.forEach((control) => { control.disabled = true; });
             try {
                 const body = {action: 'conversation', playthrough_id: data.playthroughId, target_id: data.targetId,
-                    revision: prefs.revision, included, chance: prefs.chance, limit: prefs.limit, ...patch};
+                    revision: prefs.revision, included, chance: prefs.chance, limit: prefs.limit, automatic: prefs.automatic ?? 'lead', ...patch};
                 const result = await api('/narrators', {body});
                 data.prefs = result.preferences;
                 if (state.data === data && root.contains(notice)) {
@@ -1414,17 +1414,20 @@
             tabList.append(tabs[key]);
         }
         const panel = (key, ...nodes) => panels[key] = el('div', {role: 'tabpanel', id: 'narrators-panel-' + key, 'aria-labelledby': 'narrators-tab-' + key, class: 'npc-sec-layout'}, ...nodes);
-        // The chorus: one chance and reply limit for every narrator in this playthrough. It saves on change,
+        // The chorus: one chance, reply limit and automatic comment speaker for every narrator in this playthrough. It saves on change,
         // apart from this narrator's Save, like the In the chorus switch on the cards.
         const group = {
             chance: el('input', {id: 'narrators-g-chance', type: 'number', inputmode: 'numeric', min: 0, max: 100, step: 1, class: 'narrators-number', 'aria-describedby': 'narrators-g-chance-hint'}),
             limit: el('select', {id: 'narrators-g-limit', 'aria-describedby': 'narrators-g-limit-hint'}, el('option', {value: '1', text: '1'}), el('option', {value: '2', text: '2'}), el('option', {value: '3', text: '3'})),
+            automatic: el('select', {id: 'narrators-g-automatic', 'aria-describedby': 'narrators-g-automatic-hint'},
+                el('option', {value: 'lead', text: 'Lead voice only'}), el('option', {value: 'decide', text: 'Decision model picks'})),
             status: el('p', {class: 'hint narrators-group-status', role: 'status'}),
             busy: false,
         };
         group.chance.value = String(data.prefs.chance);
         group.limit.value = String(data.prefs.limit);
-        group.render = () => { group.chance.disabled = group.limit.disabled = group.busy || state.saving; };
+        group.automatic.value = data.prefs.automatic === 'decide' ? 'decide' : 'lead';
+        group.render = () => { group.chance.disabled = group.limit.disabled = group.automatic.disabled = group.busy || state.saving; };
         group.save = async () => {
             const chance = group.chance.value.trim() === '' ? NaN : Number(group.chance.value);
             if (!Number.isSafeInteger(chance) || chance < 0 || chance > 100) { group.status.textContent = 'Chance to join must be a whole number from 0 to 100.'; return; }
@@ -1435,7 +1438,8 @@
             group.status.textContent = 'Saving…';
             try {
                 const result = await api('/narrators', {body: {action: 'conversation', playthrough_id: playthroughId, target_id: state.data.targetId,
-                    revision: prefs.revision, included: prefs.included.filter((id) => available.includes(id)), chance, limit: Number(group.limit.value)}});
+                    revision: prefs.revision, included: prefs.included.filter((id) => available.includes(id)), chance, limit: Number(group.limit.value),
+                    automatic: group.automatic.value}});
                 state.data.prefs = result.preferences;
                 group.status.textContent = 'Saved for every narrator in this playthrough.';
             } catch (error) {
@@ -1446,7 +1450,7 @@
             }
         };
         // These controls are not narrator settings: their events never reach the narrator form.
-        for (const control of [group.chance, group.limit]) {
+        for (const control of [group.chance, group.limit, group.automatic]) {
             control.addEventListener('change', (event) => { event.stopPropagation(); group.save(); });
             control.addEventListener('input', (event) => event.stopPropagation());
         }
@@ -1460,6 +1464,9 @@
             el('div', {class: 'npc-field-cell narrators-behaviour-row'},
                 el('label', {class: 'npc-row', for: 'narrators-g-limit'}, el('span', {class: 'npc-row-name'}, 'Extra replies',
                     tip('Extra replies', 'The most extra narrator lines after one reply.', 'narrators-g-limit-hint')), group.limit)),
+            el('div', {class: 'npc-field-cell narrators-behaviour-row'},
+                el('label', {class: 'npc-row', for: 'narrators-g-automatic'}, el('span', {class: 'npc-row-name'}, 'Automatic comments',
+                    tip('Automatic comments', 'Who makes welcome, random, bored and quest comments and reads books aloud. The lead voice’s switches, chances and cooldowns still decide whether a comment happens.', 'narrators-g-automatic-hint')), group.automatic)),
             group.status);
         // The per-narrator switch; the actions themselves, their caps and the global switch stay on the Actions page.
         const globalOff = el('p', {class: 'hint narrators-actions-global', role: 'status', hidden: true, text: 'Narrator actions are off globally on the Actions page.'});
@@ -1488,7 +1495,7 @@
         panel('behaviour', el('div', {class: 'npc-sec-cols'},
             el('div', {class: 'npc-sec-col'},
                 section('Automatic comments',
-                    el('p', {class: 'hint', text: 'Only the lead voice speaks on its own. These apply while this narrator is the lead voice.'}),
+                    el('p', {class: 'hint', text: 'These switches, chances and cooldowns apply while this narrator is the lead voice. If the Chorus card lets the decision model pick, another narrator in the chorus may make the comment with its own prompts.'}),
                     behaviour('welcome_enabled'), behaviour('welcome_cooldown'),
                     behaviour('random_enabled'), behaviour('random_chance'), behaviour('random_cooldown'),
                     behaviour('bored_enabled'), behaviour('bored_chance'),

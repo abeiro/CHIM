@@ -38,6 +38,7 @@
 #include <map>
 #include <mutex>
 #include <random>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -758,8 +759,20 @@ namespace chim {
             }
             auto child = manifestOf(argResponse.body);
             const auto text = field(argResponse.body, "reply");
-            // The server names the entry that spoke. It must be the frozen addressee, never the current selection.
-            if (!child || child->token == operation.parent || field(argResponse.body, "narrator_id") != argReply.addressee.narratorId ||
+            // The server names the entry that spoke. It must be the frozen addressee, never the current selection, or
+            // after speaker_choice another ordinary member of the applied chorus on its unchanged definition.
+            const auto speaker = field(argResponse.body, "narrator_id");
+            const auto chosenMember = [&]() {
+                const auto& applied = *operation.applied;
+                if (!child || !argReply.addressee.chosen || std::find(applied.chorus.begin(), applied.chorus.end(), speaker) == applied.chorus.end()) {
+                    return false;
+                }
+                const auto before = applied.narrators.find(speaker);
+                const auto after = std::as_const(child->narrators).find(speaker);
+                return before != applied.narrators.end() && after != child->narrators.cend() && after->is_object() && !after->contains("object") &&
+                       field(*after, "definition_id") == field(*before, "definition_id");
+            };
+            if (!child || child->token == operation.parent || (speaker != argReply.addressee.narratorId && !chosenMember()) ||
                 !(argReply.joining ? guestMatches(*child, *operation.applied, argReply.addressee) :
                     speaksAs(*child, *operation.applied, argReply.addressee)) || text.empty() || text.size() > 1024) {
                 NarratorCheckpoint::finish(operation);
@@ -797,7 +810,10 @@ namespace chim {
             line.utteranceId = argReply.id;
             line.originEpoch = operation.session.localEpoch;
             line.microphoneEpoch = SpeakerManager::get().microphoneEpoch();
-            line.narrator = NarratorPresentation{entryName(child->narrators, argReply.addressee.narratorId), wav, argReply.admission,
+            if (argReply.addressee.chosen) {
+                spdlog::info("narrator_automatic_speaker speaker={}", speaker == argReply.addressee.narratorId ? "lead" : "chorus");
+            }
+            line.narrator = NarratorPresentation{entryName(child->narrators, speaker), wav, argReply.admission,
                 [reply = argReply]() {
                     return NarratorCheckpoint::current(reply.operation) && triggerCurrent(reply) &&
                            ChatView::narratorAdmissionCurrent(reply.admission);
@@ -918,6 +934,12 @@ namespace chim {
                 return false;
             }
             const bool joining = !argInvitation.empty();
+            // A welcome, random or bored line or a book item of the selected narrator may be made by another chorus
+            // member the server's decision model picks; only a server reporting narrator_automatic_speaker is asked.
+            const bool chosen = !joining && !addressed && !group && !argCommentary && argTurn.addressee.object.is_null() &&
+                                argTurn.addressee.narratorId == operation.applied->narratorId &&
+                                (welcome || kind == "random" || kind == "bored" || (argBook && !smartWait)) &&
+                                ServerHandshake::get().narratorAutomaticSpeaker();
             const auto id = joining ? argInvitation : automatic && !plugin ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
             auto body = request(operation, "generate", id);
             body["narrator_id"] = argTurn.addressee.narratorId;
@@ -950,6 +972,9 @@ namespace chim {
             if (!argTrigger.is_null()) {
                 body["trigger"] = std::move(argTrigger);
             }
+            if (chosen) {
+                body["speaker_choice"] = true;
+            }
             if (smartWait) {
                 body["smart_wait"] = {{"request_id", argBook->rid}};
             } else if (argBook && argBook->op == BOOK_SUMMARY) {
@@ -965,6 +990,7 @@ namespace chim {
                 }
             }
             PendingReply reply{operation, id, admission, argTurn.addressee, false, welcome};
+            reply.addressee.chosen = chosen;
             // Every reply has a deadline, so a lost notice or reply never keeps the lane busy.
             if (welcome || automatic || argBook) {
                 reply.resultDeadline = std::chrono::steady_clock::now() + AUTOMATIC_RESULT_WAIT;
@@ -3122,6 +3148,8 @@ namespace chim {
                 return skip("not_idle");
             }
             reply = PendingReply{*operation, occurrence, admission, *addressee};
+            // As for a welcome: another chorus member may make the comment once the lead voice's roll admitted it.
+            reply->addressee.chosen = ServerHandshake::get().narratorAutomaticSpeaker();
             reply->resultDeadline = std::chrono::steady_clock::now() + AUTOMATIC_RESULT_WAIT;
             reply->trigger = "quest";
             reply->manualSeen = argManualSeen;
@@ -3158,6 +3186,9 @@ namespace chim {
         }
         argBody["candidates"] = std::move(candidates);
         argBody["narrator"] = reply ? Json{{"parent", operation->parent}, {"narrator_id", reply->addressee.narratorId}} : Json(nullptr);
+        if (reply && reply->addressee.chosen) {
+            argBody["narrator"]["speaker_choice"] = true;
+        }
         const auto fence = post.fence;
         const auto queued = ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(argBody),
             [post = std::move(post)](const ApiResponse& argResponse) { settleQuest(post, argResponse); }, argSession.localEpoch,

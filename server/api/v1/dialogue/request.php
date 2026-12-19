@@ -3349,12 +3349,15 @@ function acceptQuestComment(array $wire): void
     }
     $narrator = $wire['narrator'];
     if ($narrator !== null) {
-        if (!is_array($narrator) || count($narrator) !== 2 || !is_string($narrator['parent'] ?? null) || !is_string($narrator['narrator_id'] ?? null)
+        // speaker_choice, only ever true, lets the decision model hand the line to another chorus member (narrator_automatic_speaker).
+        $choice = is_array($narrator) && array_key_exists('speaker_choice', $narrator);
+        if (!is_array($narrator) || count($narrator) !== ($choice ? 3 : 2) || ($choice && $narrator['speaker_choice'] !== true)
+            || !is_string($narrator['parent'] ?? null) || !is_string($narrator['narrator_id'] ?? null)
             || preg_match(MessageRequest::REQUEST_ID_PATTERN, $narrator['parent']) !== 1
             || preg_match(MessageRequest::REQUEST_ID_PATTERN, $narrator['narrator_id']) !== 1) {
             throw new InvalidArgumentException('The quest comment narrator is the applied checkpoint and its selected narrator.');
         }
-        $narrator = ['parent' => $narrator['parent'], 'narrator_id' => $narrator['narrator_id']];
+        $narrator = ['parent' => $narrator['parent'], 'narrator_id' => $narrator['narrator_id']] + ($choice ? ['speaker_choice' => true] : []);
     }
     $input = dialogueSession($wire) + [
         'type' => 'dialogue.quest_comment',
@@ -3647,6 +3650,15 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
             $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
             if ($facts === null || $seconds < 2.0) {
                 return;
+            }
+            // The lead voice's chance and cooldown admitted the comment; a chorus member the decision model picks may make it.
+            if (($input['narrator']['speaker_choice'] ?? false) === true) {
+                $prepared = NarratorCheckpoints::questSpeaker($input['playthrough_id'], $input['session_id'], $input['narrator']['parent'],
+                    $input['chain_id'], $input['narrator']['narrator_id'], $prepared, $facts['name']);
+                $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
+                if ($seconds < 2.0) {
+                    return;
+                }
             }
             $turnHooks = new DialogueTurnHooks(TurnKind::NARRATOR, $input['playthrough_id'], $input['gamets'], null,
                 is_string($prepared['settings']['name'] ?? null) ? $prepared['settings']['name'] : null, $input['chain_id']);
