@@ -30,16 +30,19 @@
  * moves the removed rows into a timeline branch (core_timeline_branch and
  * core_timeline_branch_row) instead of dropping them. The live tables end up
  * exactly as a plain cut leaves them; the player then keeps or deletes the
- * branch, and nothing waits for that answer. Editor deletes are kept as branches
+ * branch, and nothing waits for that answer. A later load of a save the
+ * branch holds puts it back (returnToBranch). Editor deletes are kept as branches
  * too (cause 'edit', EditArchiveDAO); the rollback list, limit and answers leave them out.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\ConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use InvalidArgumentException;
@@ -277,8 +280,12 @@ final class PlaythroughDAO
      * they are archived as a pending timeline branch instead of dropped
      * (0 turns that off); the result names it under "branch".
      *
+     * A load of a save that a kept or unanswered branch holds returns to that
+     * timeline first (returnToBranch): the result then names the branch put
+     * back under "returned", and "branch" is the timeline that load left.
+     *
      * @param (callable(): int)|null $cancelPending Cancels pending dialogue in the database and returns how many messages it cancelled.
-     * @return array{outcome: string, switched: bool, started: bool, deleted: int, reset: int, restored: int, known_point: bool, events_discarded: int, messages_cancelled: int, branch: ?array<string, mixed>}
+     * @return array{outcome: string, switched: bool, started: bool, deleted: int, reset: int, restored: int, known_point: bool, events_discarded: int, messages_cancelled: int, branch: ?array<string, mixed>, returned?: array<string, mixed>}
      */
     public static function restoreLoad(
         string $playthroughId,
@@ -293,7 +300,16 @@ final class PlaythroughDAO
 
         return $dao->connection()->transactional(static function () use ($dao, $playthroughId, $gamets, $cancelPending, $session, $archiveGap, $keptBranches, $player): array {
             $revision = $dao->lockControl(true);
+            $return = $dao->returnToBranch($playthroughId, $gamets, $session, $archiveGap, $keptBranches);
             $result = $dao->restoreRows($playthroughId, $gamets, $session, $archiveGap, $keptBranches);
+            if ($return !== null) {
+                // The first cut made the switch, and the timeline it left is the one the player is asked about.
+                $result['switched'] = $return['left']['switched'];
+                $result['started'] = $return['left']['started'];
+                $result['events_discarded'] += $return['left']['events_discarded'];
+                $result['branch'] = $return['left']['branch'] ?? $result['branch'];
+                $result['returned'] = $return['branch'];
+            }
             $dao->writePlayed($playthroughId, $player);
             $dao->writeCompanionCommentSession($playthroughId, $session);
             $result['messages_cancelled'] = $cancelPending === null ? 0 : $cancelPending();
@@ -987,6 +1003,69 @@ final class PlaythroughDAO
     }
 
     /**
+     * Puts a kept or unanswered rollback branch back when the player loads one of its saves; returns null for any other load.
+     *
+     * The archive holds the save points the rollback cut, with the exact game
+     * time the DLL sends back when such a save is loaded, so a load at one of
+     * them that no live save point matches belongs to that branch. The live
+     * timeline must still hold the branch's starting save point; a later cut
+     * before it removed that save point, and returning would leave a gap.
+     * The rows after the start (the timeline played since) are cut first, by
+     * the same rules as any load, so a long one is archived as a pending
+     * branch in turn. The archived rows then go back with their own ids and
+     * the branch becomes 'restored'; the caller's load to $gamets follows.
+     * When a row cannot go back, everything here is undone and the load runs
+     * as a plain one.
+     *
+     * @return array{branch: array<string, mixed>, left: array<string, mixed>}|null
+     */
+    private function returnToBranch(string $playthroughId, int $gamets, ?string $session, int $archiveGap, int $keptBranches): ?array
+    {
+        $connection = $this->connection();
+        $scope = ['playthrough' => $playthroughId, 'gamets' => $gamets];
+        if ($connection->fetchOne('SELECT 1 FROM core_save_point WHERE playthrough_id = :playthrough AND gamets = :gamets', $scope) !== false) {
+            return null;
+        }
+        $branch = $connection->fetchAssociative(<<<'SQL'
+            SELECT b.* FROM core_timeline_branch b
+            WHERE b.playthrough_id = :playthrough AND b.cause IN ('load', 'save') AND b.status IN ('pending', 'kept')
+                AND b.from_gamets < :gamets
+                AND EXISTS (SELECT 1 FROM core_timeline_branch_row r WHERE r.branch_id = b.branch_id
+                    AND r.table_name = 'core_save_point' AND r.row_data ->> 'gamets' = CAST(:gamets AS text))
+                AND EXISTS (SELECT 1 FROM core_save_point s WHERE s.playthrough_id = b.playthrough_id AND s.gamets = b.from_gamets)
+            ORDER BY b.created_at DESC, b.branch_id LIMIT 1 FOR UPDATE OF b
+            SQL, $scope);
+        if ($branch === false) {
+            return null;
+        }
+        $branchId = (string) $branch['branch_id'];
+        $connection->executeStatement('SAVEPOINT timeline_return');
+        try {
+            // Marked kept first, so the branch limit of the cut below never purges it.
+            $connection->executeStatement("UPDATE core_timeline_branch SET status = 'kept' WHERE branch_id = :branch", ['branch' => $branchId]);
+            $left = $this->restoreRows($playthroughId, (int) $branch['from_gamets'], $session, $archiveGap, $keptBranches);
+            EditArchiveDAO::putBack($connection, $branchId);
+            $returned = $connection->fetchAssociative(
+                "UPDATE core_timeline_branch SET status = 'restored', decided_at = NOW() WHERE branch_id = :branch RETURNING *",
+                ['branch' => $branchId]
+            );
+            $connection->executeStatement('RELEASE SAVEPOINT timeline_return');
+        } catch (EditArchiveConflict|ConstraintViolationException $exception) {
+            $connection->executeStatement('ROLLBACK TO SAVEPOINT timeline_return');
+            Logger::log(Logger::WARN, 'SaveState', sprintf(
+                'Timeline branch %s holds the loaded save at gamets %d but could not be put back (%s); the load runs as a plain one.',
+                $branchId,
+                $gamets,
+                $exception::class
+            ));
+
+            return null;
+        }
+
+        return ['branch' => self::branchView($returned), 'left' => $left];
+    }
+
+    /**
      * Starts archiving the rows a rollback to $gamets is about to cut, when they span at least $archiveGap; returns the branch id or null.
      *
      * The span runs from $gamets to the newest context event or memory after
@@ -1120,6 +1199,10 @@ final class PlaythroughDAO
             }
             if ($row['status'] === 'discarded') {
                 return ['outcome' => self::REJECTED, 'reason' => 'discarded', 'branch' => self::branchView($row)];
+            }
+            // A branch the player went back to is the live timeline again; it holds nothing to keep or delete.
+            if ($row['status'] === 'restored') {
+                return ['outcome' => self::REJECTED, 'reason' => 'restored', 'branch' => self::branchView($row)];
             }
             if ($target === 'discarded') {
                 $connection->executeStatement('DELETE FROM core_timeline_branch_row WHERE branch_id = :branch', ['branch' => $branchId]);

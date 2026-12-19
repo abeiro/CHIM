@@ -120,6 +120,18 @@ After a load:
   least `timeline.rollback_prompt_days` in-game days (default 1), the answer
   also carries a `rollback` object (below). The live data is the same either
   way; the player only decides whether the archive is kept.
+- **Loading a save from a kept timeline puts it back.** When the loaded
+  `gamets` matches a save the archive of a kept or unanswered branch holds,
+  and no live save point has it, the server returns to that timeline: what
+  was played since the branch's starting save is cut (and archived as a new
+  branch when it is long enough, which the answer's `rollback` then names),
+  the archived rows go back with their own ids, and the load to `gamets`
+  follows. The answer carries `timeline_returned: {branch_id, events,
+  memories}` and the branch becomes `restored`. The return is skipped, and
+  the load runs as a plain one, when a later cut already removed the
+  branch's starting save point or a row cannot be put back. Rows outside the
+  archived tables (plugin save stores, schedule outcomes, Background Life
+  positions) follow the load as usual.
 
 #### `rollback` and the player's answer (2026-12-02)
 
@@ -144,7 +156,7 @@ another timeline, or delete them?", then post the answer:
 
 `decision` is `keep` or `delete`. `200 {outcome, changed, branch}`; `404
 not_found` for a branch of another playthrough; `409 discarded` when a
-deleted branch is kept. The same answer again is accepted unchanged. Nothing
+deleted branch is kept, and `409 restored` for a branch a load put back. The same answer again is accepted unchanged. Nothing
 waits for it: an ignored prompt leaves the branch pending, which keeps it, and
 the Control Panel lists it for later. A `save/created` answer can carry the
 same field when a save made earlier than recorded events (a missed load) is
