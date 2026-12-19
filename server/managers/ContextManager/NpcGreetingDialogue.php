@@ -42,6 +42,7 @@ use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
@@ -450,8 +451,8 @@ final class NpcGreetingDialogue
             array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
         );
         $prompt = [
-            ['role' => 'system', 'content' => "Speak as {$name}. The player has come back after some time away. "
-                . 'Greet them in one brief sentence, at most ' . self::MAX_WORDS . ' words, spoken aloud. No actions. '
+            ['role' => 'system', 'content' => "Speak as {$name}. " . PromptWording::owned('npc_greeting') . ' '
+                . 'Say at most ' . self::MAX_WORDS . ' words. No actions. '
                 . 'Do not claim a fight, a quest, or facts you were not given. '
                 . PromptManager::replyInstructions($language, self::MAX_WORDS)],
             ['role' => 'system', 'content' => 'Character profile: ' . json_encode($profile, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],

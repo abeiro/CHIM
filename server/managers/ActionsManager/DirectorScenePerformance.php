@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Closure;
 use JsonException;
 
@@ -118,8 +119,8 @@ final class DirectorScenePerformance
         }
 
         return $turn . "Now {$name} speaks to {$listener}. Direction for this line, from the story rather than from anyone in it: "
-            . json_encode($line['instruction'], $flags) . ". Play that part as {$name} would really say it, in {$name}'s own voice and "
-            . 'character and following on from what was just said. Make its point come through. The direction is not something anybody said: never quote, '
+            . json_encode($line['instruction'], $flags) . '. ' . PromptWording::owned('director_scene_line', ['{{npc}}' => $name])
+            . ' The direction is not something anybody said: never quote, '
             . "summarize or mention it. Speak only for {$name}, to {$listener}. One or two short sentences spoken aloud, "
             . 'no actions or narration.';
     }

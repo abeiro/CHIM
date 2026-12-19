@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\ReferenceResolver\PluginFormId;
 
 final class PayBountyAction
@@ -38,8 +39,16 @@ final class PayBountyAction
      * The engine may have been asked to take stolen items. This line does not say that it did.
      * The comment offers no further action and no Rechat.
      */
-    public const FOLLOW_UP = 'Reply with one short confirmation that the bounty here is paid. '
-        . 'Do not offer another action. Do not say that any item was taken.';
+    public const FOLLOW_UP = 'Reply with one short confirmation that the bounty here is paid.';
+
+    // The fixed rules after the editable FOLLOW_UP wording.
+    private const FOLLOW_UP_RULES = 'Do not offer another action. Do not say that any item was taken.';
+
+    /** Returns the editable confirmation wording followed by the fixed rules. */
+    public static function followUp(): string
+    {
+        return PromptWording::owned('bounty_paid_reply') . ' ' . self::FOLLOW_UP_RULES;
+    }
 
     /** Donor speech wait, in seconds. The native peer uses it. It is not a result field. */
     public const SPEECH_WAIT_SECONDS = 12;

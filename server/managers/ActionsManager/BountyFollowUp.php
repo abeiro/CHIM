@@ -83,10 +83,10 @@ final class BountyFollowUp
     public static function replyShape(string $action): array
     {
         if ($action === PayBountyAction::ACTION) {
-            return ['follow_up' => PayBountyAction::FOLLOW_UP];
+            return ['follow_up' => PayBountyAction::followUp()];
         }
         if ($action === AddBountyAction::ACTION) {
-            return ['follow_up' => AddBountyAction::FOLLOW_UP, 'actions' => self::GUARD_ACTIONS];
+            return ['follow_up' => AddBountyAction::followUp(), 'actions' => self::GUARD_ACTIONS];
         }
 
         return ['follow_up' => ''];
