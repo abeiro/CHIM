@@ -736,7 +736,9 @@ final class PromptManager
      * object the NPC must give, so earlier answers are examples of the format.
      * compact: the whole history as one user message, one line per event,
      * inside <conversation_history>. Spoken lines are "Speaker: text (talking
-     * to Listener)", other events their own narrative text, in both modes.
+     * to Listener)", other events their own narrative text, in both modes. The
+     * listener is left out when the line before was spoken between the same two,
+     * either way round, so a back-and-forth names it once.
      *
      * @param mixed $history The history lines of the context.
      * @param array{0: int, 1: int}|null $now With exact timestamps, the gamets and gametm of the line being answered;
@@ -752,6 +754,8 @@ final class PromptManager
         $messages = [];
         $lines = [];
         $stamps = [];
+        // The speaker and listener of the row written last, while it was a spoken line.
+        $previous = null;
         foreach (is_array($history) ? $history : [] as $line) {
             if (!is_array($line) || !is_string($line['text'] ?? null) || $line['text'] === '') {
                 continue;
@@ -761,6 +765,10 @@ final class PromptManager
                 $stamps[] = self::historyStamp($line, $now[0], $now[1]);
             }
             $spoken = in_array($line['event_type'] ?? 'dialogue', self::SPOKEN_EVENT_TYPES, true);
+            $pair = $spoken ? [$line['speaker'] ?? null, $line['listener'] ?? null] : null;
+            $samePair = $pair !== null && $previous !== null && is_string($pair[1])
+                && ($previous === $pair || $previous === [$pair[1], $pair[0]]);
+            $previous = $pair;
             if ($historyMode !== 'compact' && $spoken && ($line['own'] ?? false) === true
                 && ($line['event_type'] ?? 'dialogue') === 'dialogue') {
                 $messages[] = ['role' => 'assistant', 'content' => self::earlierAnswer($line, $npcName)];
@@ -769,7 +777,7 @@ final class PromptManager
             // Spoken lines say who talks; other events, such as a book read, carry a narrative text of their own.
             $text = $line['text'];
             if ($spoken) {
-                $listener = is_string($line['listener'] ?? null) ? " (talking to {$line['listener']})" : '';
+                $listener = is_string($line['listener'] ?? null) && !$samePair ? " (talking to {$line['listener']})" : '';
                 $speaker = is_string($line['speaker'] ?? null) ? $line['speaker'] : 'Unknown';
                 $text = "{$speaker}: {$text}{$listener}";
             }

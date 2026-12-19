@@ -487,10 +487,10 @@ final class ContextManager
 
         $this->loadPluginMarks($events);
 
-        return QuestProgressText::fold(self::joinReplySegments(array_map(
+        return HistoryFold::fold(QuestProgressText::fold(self::joinReplySegments(array_map(
             fn (ContextEvent $event): array => $this->historyLine($event, $request->npcCharacterId),
             $events
-        )));
+        ))));
     }
 
     /** True when the event's characters present include the player ({"player": true}, any role). */
@@ -583,17 +583,24 @@ final class ContextManager
         }
         // Every event the NPC witnessed is history, newest first, until max_events or the token budget is
         // reached. Within each conversation candidates arrive newest first.
-        // The segments of one reply count as one event toward max_events, since the prompt joins them again.
+        // The segments of one reply count as one event toward max_events, since the prompt joins them again. So does
+        // a run of repeated actions HistoryFold writes as one line; each further event of the run adds only a few tokens.
         $counted = [];
+        $lastRun = null;
+        $lastKey = null;
         foreach ($candidates as $event) {
             if (isset($selected[spl_object_id($event)])) {
                 continue;
             }
-            $key = self::replyKey($event);
+            $run = HistoryFold::runKey($event);
+            $folded = $run !== null && $run === $lastRun;
+            $key = $folded ? $lastKey : self::replyKey($event);
+            $lastRun = $run;
+            $lastKey = $key;
             if (count($counted) >= $request->maxEvents && !isset($counted[$key])) {
                 break;
             }
-            $eventTokens = $event->estimatedTokens();
+            $eventTokens = $folded ? min($event->estimatedTokens(), HistoryFold::FOLDED_MEMBER_TOKENS) : $event->estimatedTokens();
             if ($tokens + $eventTokens > $request->maxTokens) {
                 break;
             }
@@ -665,12 +672,12 @@ final class ContextManager
             $shown = array_values(array_filter($shown, static fn (ContextEvent $event): bool => !self::isAmbientKill($event)));
         }
         $this->loadPluginMarks([...$shown, ...$pending]);
-        // One line per reply: the segments a reply was split into are joined again.
+        // One line per reply: the segments a reply was split into are joined again, and repeats are folded (HistoryFold).
         $history = array_values(array_filter(
-            QuestProgressText::fold(self::joinReplySegments(array_map(
+            HistoryFold::fold(QuestProgressText::fold(self::joinReplySegments(array_map(
                 fn (ContextEvent $event): array => $this->historyLine($event, $npcId),
                 self::inGameTimeOrder([...$shown, ...$pending])
-            ))),
+            )))),
             static fn (array $line): bool => ($line['event_type'] ?? null) !== ContextEventType::Dialogue->value
                 || (is_string($line['text'] ?? null) && $line['text'] !== '')
         ));
@@ -1419,6 +1426,10 @@ final class ContextManager
         }
         if ($text !== '' && $event->getEventType() === ContextEventType::QuestObjectiveDisplayed->value) {
             $line[QuestProgressText::LINE_KEY] = QuestProgressText::change($payload);
+        }
+        if (in_array($event->getEventType(), [ContextEventType::PlayerAction->value, ContextEventType::NpcAction->value], true)
+            && ($fold = HistoryFold::lineData($event, $this->nameOf($event, 'actor', null), $text)) !== null) {
+            $line[HistoryFold::LINE_KEY] = $fold;
         }
         foreach (self::REPLY_FIELDS as $field) {
             if (is_string($payload[$field] ?? null) && trim($payload[$field]) !== '') {

@@ -486,7 +486,7 @@ final class PromptManagerTest extends TestCase
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"happy",'
             . '"emotion_intensity":"strong","gesture":"","lang":"en","message":"Greetings! Well met."}'], $messages[4]);
         // A vanilla line stays as the game wrote it.
-        $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something? (talking to Varek)'], $messages[5]);
+        $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something?'], $messages[5]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
             . '"emotion_intensity":"medium","gesture":"","message":"Old line."}'], $messages[6]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[7]);
@@ -529,7 +529,7 @@ final class PromptManagerTest extends TestCase
 
         $this->assertCount(5, $messages);
         $this->assertSame(['role' => 'user', 'content' => "<conversation_history>\n- Varek: Hi! (talking to Nodie)\n"
-            . "- Nodie: Greetings! (talking to Varek)\n- Varek arrived at Rorikstead.\n</conversation_history>"], $messages[1]);
+            . "- Nodie: Greetings!\n- Varek arrived at Rorikstead.\n</conversation_history>"], $messages[1]);
         $this->assertStringContainsString('Dialogue turn for Nodie', $messages[3]['content']);
         $this->assertNotContains('assistant', array_column($messages, 'role'));
     }

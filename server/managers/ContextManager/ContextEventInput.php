@@ -29,6 +29,16 @@ final class ContextEventInput
     private const UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
     private const ROLE_PATTERN = '/^[a-z][a-z_]{0,31}$/';
     private const MAX_ID_LENGTH = 128;
+    // Game hours after which an idle action of the player or an NPC leaves prompts, unless the event sent its own
+    // lifetime. Like any short-lived event it is also left out of memories, diaries and biographies.
+    private const IDLE_ACTION_HOURS = [
+        'draw_weapon' => 1, 'sheathe_weapon' => 1, 'use_furniture' => 1, 'leave_furniture' => 1,
+        'consume_item' => 6, 'harvest' => 6,
+    ];
+    // Game hours a background bark (an ambient line that is not part of a scene) stays in prompts.
+    private const BARK_HOURS = 6;
+    // The ambient topic kinds that are barks; scene lines, and lines from a game that sends no kind, never expire.
+    private const BARK_KINDS = ['hello', 'combat', 'detection', 'misc'];
 
     /**
      * Keeps already validated values; use fromArray() to create one.
@@ -209,14 +219,31 @@ final class ContextEventInput
     /**
      * Returns the game time from which the event is no longer offered to prompts, or null when it never expires.
      *
-     * The event's own lifetime wins over the one its plugin type declares.
-     * Core types have none, so an ordinary event never expires.
+     * The event's own lifetime wins over the one its plugin type declares. Of the core types only idle actions
+     * (IDLE_ACTION_HOURS) and background barks (BARK_HOURS) have one, so an ordinary event never expires.
      */
     public function expiresGamets(): ?int
     {
-        $hours = $this->lifetimeHours ?? $this->pluginType?->lifetimeHours;
+        $hours = $this->lifetimeHours ?? $this->pluginType?->lifetimeHours ?? $this->coreLifetimeHours();
 
         return $hours === null ? null : $this->gamets + max(1, (int) round($hours * WorldManager::GAMETS_PER_HOUR));
+    }
+
+    /**
+     * Returns the lifetime a core event gets without one of its own: idle actions and ambient barks.
+     */
+    private function coreLifetimeHours(): ?int
+    {
+        $action = $this->payload['action'] ?? null;
+        if (($this->eventType === ContextEventType::PlayerAction || $this->eventType === ContextEventType::NpcAction)
+            && is_string($action) && isset(self::IDLE_ACTION_HOURS[$action])) {
+            return self::IDLE_ACTION_HOURS[$action];
+        }
+        if ($this->eventType === ContextEventType::AmbientDialogue && in_array($this->payload['topic_kind'] ?? null, self::BARK_KINDS, true)) {
+            return self::BARK_HOURS;
+        }
+
+        return null;
     }
 
     /**

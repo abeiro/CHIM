@@ -147,7 +147,30 @@ long-term memory. For the same reason the writers of lasting text, the
 Background Life diaries and letters and the dynamic biography, call
 `recentHistory($request, withoutExpiring: true)`, which leaves out every event
 with an expiry, live or not. Dialogue prompts keep showing live short-lived
-events. No core type has a lifetime.
+events.
+
+Without a lifetime of its own, a core event gets one only when it is idle
+(`ContextEventInput::IDLE_ACTION_HOURS`): `draw_weapon`, `sheathe_weapon`,
+`use_furniture` and `leave_furniture` last 1 game hour, `consume_item` and
+`harvest` 6. An `ambient_dialogue` bark (`topic_kind` hello, combat,
+detection or misc) lasts 6 game hours; scene lines, and lines without a
+kind, never expire.
+
+## Folded history
+
+`HistoryFold` folds the history lines when a prompt is built, after the reply
+segments and quest updates; stored events are never merged. A start that the
+same actor ends within 1 game hour and 8 lines drops out with its end
+(sitting down and getting up from the same furniture, drawing and sheathing a
+weapon). Back-to-back actions of one actor become one line: milestones of one
+skill (`Reece's Lockpicking skill rises from 20 to 100.`), items eaten,
+gathered or picked up (`Reece gathers Frost Mirriam x2, Nirnroot.`, at most 8
+items a line) and the same action written the same way (`... (6 times).`).
+Back-to-back spoken lines of one speaker to the same listener, within 10 game
+minutes and in the same conversation, become one line. A background line one
+speaker repeated word for word keeps only its newest copy. A folded line keeps
+its first line's ids and game time. Selection counts a run of actions once
+toward `max_events`, and each further event of it as 6 tokens.
 
 Save rollback is unchanged: a load deletes every event after the loaded game
 time, expired or not. Expired events are kept: a load may name a save the
