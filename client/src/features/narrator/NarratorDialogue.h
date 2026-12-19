@@ -23,13 +23,16 @@ namespace chim {
         // with its exact binding, or another ordinary narrator the player talks to without selecting it
         // (addressed). Replies and history are checked against this, never the selection. group marks a line to
         // the whole chorus: the entry stays empty until the server's route names the member it is for, which may
-        // be the selected narrator, and a guest of that chain may be the selected narrator too.
+        // be the selected narrator, and a guest of that chain may be the selected narrator too. chosen marks an
+        // automatic comment or book item of the selected narrator sent with speaker_choice: the answer may name
+        // another ordinary member of the chorus, who then speaks, while the selection stays as it was.
         struct Addressee {
             std::string narratorId;
             std::string definitionId;
             nlohmann::json object;
             bool addressed = false;
             bool group = false;
+            bool chosen = false;
         };
         // Local playback permission travels with the input, including through push-to-talk transcription.
         struct Turn {
