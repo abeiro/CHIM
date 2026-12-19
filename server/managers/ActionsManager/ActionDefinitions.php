@@ -17,6 +17,9 @@ use InvalidArgumentException;
 
 final class ActionDefinitions
 {
+    /** The longest built-in summary, one clause. Content actions keep ActionMetadata::SUMMARY_MAX for their authors. */
+    public const SUMMARY_MAX = 80;
+
     /** @var list<ActionDefinition>|null */
     private static ?array $all = null;
 
@@ -188,7 +191,8 @@ final class ActionDefinitions
     }
 
     /**
-     * Checks that the table is consistent: unique wire names, known scopes, a field for every flag receipt.
+     * Checks that the table is consistent: unique wire names, known scopes, a field for every flag receipt, and a
+     * built-in summary of one clause of at most SUMMARY_MAX characters.
      *
      * @throws InvalidArgumentException When a definition is malformed.
      */
@@ -212,6 +216,15 @@ final class ActionDefinitions
                     throw new InvalidArgumentException("The action name {$name} is invalid or declared twice.");
                 }
                 $seen[$name] = true;
+            }
+            // Every chat-model action line carries its summary, so a built-in one stays one short clause.
+            foreach ($definition->direct ? [] : $definition->promptRows() as $row) {
+                $summary = $row['summary'] ?? null;
+                if (is_string($summary) && (mb_strlen($summary, 'UTF-8') > self::SUMMARY_MAX
+                    || preg_match('/[.!?;]\s+\S/u', $summary) === 1)) {
+                    throw new InvalidArgumentException("The summary of {$row['name']} is longer than one clause of "
+                        . self::SUMMARY_MAX . ' characters.');
+                }
             }
         }
     }

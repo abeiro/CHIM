@@ -39,13 +39,44 @@ final class ScheduleAction
         . 'or every:3:YYYY-MM-DD (every N days starting on that date). Substitute actual days and Skyrim dates. '
         . 'Use once for a single appointment. Omit RULE on edits to preserve frequency. ';
 
-    public const INSTRUCTION = 'For an agreed schedule put in action_item new|stay|PLACE|HH:MM|MINUTES|PURPOSE|RULE '
-        . '(replace with actual visit or stay, exact place, 24-hour time, minutes). Use a short activity name for PURPOSE, without times or place. '
-        . 'To agree to meet the player use meet (wait for the player, once only) instead of visit or stay, '
-        . 'with MINUTES the longest you will wait and a once RULE. '
-        . self::RULES . 'For update_schedule replace new with the listed R number '
-        . 'and include the full revised plan. For cancel_schedule or resume_schedule put only R1 or the matching R number. '
-        . 'Never change locked routines. Ask if ambiguous.';
+    /**
+     * The only schedule rules a dialogue reply gets, as the action_item field's text. Agreeing to a change is an action, so
+     * a promise with an empty action is lost. It replaced three overlapping blocks; the PR that merged them maps each
+     * earlier sentence to its place here.
+     */
+    public const INSTRUCTION = 'Agreeing to a schedule change is an action: give action and action_item once, before message; '
+        . 'never promise a change with an empty action. create_schedule: new|stay|PLACE|HH:MM|MINUTES|PURPOSE|RULE '
+        . '(visit or stay, exact place, 24-hour time, minutes, PURPOSE a short activity name without times or place). '
+        . 'To meet the player use meet (you wait for them, once only) with MINUTES the longest wait and a once RULE. '
+        . self::RULES . 'update_schedule: the full revised plan with its listed R number instead of new. '
+        . 'cancel_schedule or resume_schedule: only that R number, such as R1. Status questions need no action. '
+        . 'Use only the timetable, even if an earlier promise differs. Never change locked routines. Ask if ambiguous. '
+        . 'For every N days, say the interval and start date, not weekdays. '
+        . 'Mon Morndas, Tue Tirdas, Wed Middas, Thu Turdas, Fri Fredas, Sat Loredas, Sun Sundas.';
+
+    /**
+     * Returns the answer fields with the schedule rules taken back out of action_item when none of the offered rows is a
+     * schedule action (ScheduleManager allowed one, then a user switch or rule withheld them all).
+     *
+     * @param array<string, string> $extraFields
+     * @param array<int, mixed> $offeredRows
+     * @return array<string, string>
+     */
+    public static function withoutUnofferedRules(array $extraFields, array $offeredRows): array {
+        $item = $extraFields['action_item'] ?? null;
+        $names = array_column(array_filter($offeredRows, 'is_array'), 'name');
+        if (!is_string($item) || !str_starts_with($item, self::INSTRUCTION) || array_intersect(array_keys(self::ACTIONS), $names) !== []) {
+            return $extraFields;
+        }
+        $others = trim(substr($item, strlen(self::INSTRUCTION)));
+        if ($others === '') {
+            unset($extraFields['action_item']);
+        } else {
+            $extraFields['action_item'] = $others;
+        }
+
+        return $extraFields;
+    }
 
     /** Only a validated proposal travels with the task receipt. */
     public static function result(string $action, ?string $item, array $offer, string $play, int $npc, ConfigManager $config): ?array {

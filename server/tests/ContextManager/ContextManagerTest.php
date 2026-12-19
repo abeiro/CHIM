@@ -792,10 +792,8 @@ final class ContextManagerTest extends TestCase
         $this->assertSame('Dragonsreach', $sections['world']['location']);
         $this->assertSame(['Exit to Skyrim'], $sections['pointsOfInterest']);
         $this->assertSame(['Faendal'], $sections['party']);
-        $this->assertSame(
-            ['read_book', 'resume_reading', 'stop_reading'],
-            array_column($sections['actions'], 'name')
-        );
+        // Without a paused reading only read_book is offered; resume_reading and stop_reading would do nothing.
+        $this->assertSame(['read_book'], array_column($sections['actions'], 'name'));
         $this->assertCount(2, $sections['history']);
         $this->assertSame('Lydia', $sections['history'][0]['speaker']);
         $this->assertSame('Player', $sections['history'][0]['listener']);

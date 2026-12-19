@@ -379,11 +379,13 @@ final class ActionCatalog
             'inputs_note' => $isRead ? '' : 'Nothing beyond the action name.',
             'two_step' => 'Written directly by the first call by its exact name, as in single-step mode.',
             'gates' => [
-                'Listed for a registered NPC when its prompt answers a dialogue line; not on observation turns or Rechat follow-ups, and not when MiniMe marks the line as needing no action. No game flag is needed to list it.',
+                $isRead
+                    ? 'Listed for a registered NPC when its prompt answers a dialogue line; not on observation turns or Rechat follow-ups, and not when MiniMe marks the line as needing no action. No game flag is needed to list it.'
+                    : 'Listed only while this NPC has a paused reading for the player, on a line the player says to it, even when MiniMe marks the line as needing no action.',
                 'Carried out only for a typed or spoken line from the player to a listener the game named, never for Rechat follow-ups or observations.',
                 $isRead
                     ? 'The game checks the reader and player inventories for the requested book.'
-                    : 'Whether a reading is paused or running is decided by the game, not by this catalog.',
+                    : 'The paused reading is reading state the server keeps for this NPC, not a game flag.',
                 'A book control the model did not write is never added, and the action and action_item stay as the model wrote them.',
             ],
             'limitation' => '',

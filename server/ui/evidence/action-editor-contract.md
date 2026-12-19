@@ -32,8 +32,8 @@ list. Complete subordinate-dialog/field visual acceptance remains open.
 
 ## Existing native action paths
 
-- `ActionsManager::actionsFor()` returns read_book, resume_reading and
-  stop_reading as name/description entries. `BookManager` and dialogue handling
+- `ActionsManager::actionsFor()` returns read_book as a name/description entry;
+  resume_reading and stop_reading join only while a reading is paused. `BookManager` and dialogue handling
   own their admission and execution. A static list does not prove possession,
   reading progress or permission to perform an action for a particular actor.
 - `CompanionOrders` defines follow_player, wait_here and end_order. Context and

@@ -14,7 +14,7 @@ use InvalidArgumentException;
 
 final class ScheduleManager {
     public const ACTIONS = [
-        'create_schedule' => 'Agree to visit or stay at a place once or on a repeating schedule, or to meet the player at a place once.',
+        'create_schedule' => 'Agree to visit or stay somewhere once or repeatedly, or meet the player once.',
         'update_schedule' => 'Change the time, duration, frequency or destination of one plan you manage.',
         'cancel_schedule' => 'Stop one of your own active plans.',
         'resume_schedule' => 'Restart one of your own disabled plans.',
