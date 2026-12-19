@@ -252,6 +252,8 @@ final class ServerBuild
                 'capabilities' => [
                     'actor_power_observation' => self::ACTOR_POWER_OBSERVATION,
                     'combat_bark' => self::COMBAT_BARK,
+                    // Combat actions decided before the reply, from the player's line (CombatDecision).
+                    'combat_decide_first' => true,
                     'director_scene_notes' => self::DIRECTOR_SCENE_NOTES,
                     'director_scene' => self::DIRECTOR_SCENE,
                     'multichat' => true,

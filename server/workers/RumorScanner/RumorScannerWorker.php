@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 namespace Chim\Workers\RumorScanner;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
 use Chim\Core\DbManager\Dao\RumorScanDAO;
@@ -278,7 +279,7 @@ final class RumorScannerWorker implements WorkerInterface
         $rumors = array_map(static fn (array $rumor): string => "- #{$rumor['update_id']}: "
             . mb_substr(self::oneLine(str_replace(OghmaGameplayRules::PLAYER, PlayerName::forDisplay(), $rumor['text'])), 0, self::MAX_LINE, 'UTF-8'), $day['rumors']);
 
-        return strtr($template, [
+        return strtr(PromptWording::worker('rumor_scan', $template), [
             '{{name}}' => self::oneLine(PlayerName::forDisplay()),
             '{{date}}' => 'game day ' . $day['day'],
             '{{log}}' => $log,

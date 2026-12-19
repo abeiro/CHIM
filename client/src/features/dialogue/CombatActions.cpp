@@ -311,6 +311,12 @@ namespace chim {
             finish(std::move(ended), ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
+        // An attack or surrender the server decided before the reply runs now; anything else asks the player first.
+        const auto direct = argPayload.find(DIRECT);
+        if (direct != argPayload.end() && direct->is_number_integer() && direct->get<int>() == 1 && (action == ATTACK || action == SURRENDER)) {
+            GameTask::add(tasks, [token]() { CombatActions::get().run(token); });
+            return;
+        }
         GameTask::add(tasks, [token]() { CombatActions::get().present(token); });
     }
 

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\IttConnector;
 use Chim\Core\Entities\System\Profile;
 use Chim\Core\Entities\System\VisionDescription;
@@ -64,8 +65,8 @@ final class NpcVision
      */
     public static function describeAppearance(IttConnector $connector, string $name, string $jpeg): string
     {
-        $instruction = 'Describe the physical appearance of the character in this picture, ' . $name . ', in two or three sentences: '
-            . 'build, face, hair, clothing and anything they carry. Ignore the background behind them (a portrait may use a star field), '
+        $instruction = 'Describe the physical appearance of the character in this picture, ' . $name . '. '
+            . PromptWording::owned('vision_npc_appearance') . ' Ignore the background behind them (a portrait may use a star field), '
             . 'any game interface, text or subtitles, and do not name anyone else. '
             . 'Start with: ' . $name . ' is';
 

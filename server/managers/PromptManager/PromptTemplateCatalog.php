@@ -294,6 +294,66 @@ final class PromptTemplateCatalog
             'label' => 'Object narration',
             'use' => 'The narrator answers privately in the voice of an object.',
         ],
+        'smart_wait' => [
+            'feature' => 'narration',
+            'label' => 'Smart Wait narration',
+            'use' => 'After a Smart Wait, the narrator privately tells the player what happened, from how long the wait lasted, what the player described and who was nearby. The faithfulness rules and the reply format stay fixed.',
+        ],
+        'narrator_reply' => [
+            'feature' => 'narration',
+            'label' => 'Narrator reply',
+            'use' => 'What a private narrator is asked to do when the player talks to it.',
+        ],
+        'narrator_commentary' => [
+            'feature' => 'narration',
+            'label' => 'Narrator scene commentary',
+            'use' => 'What a private narrator is asked to do when the player requests a comment on the current scene.',
+        ],
+        'narrator_reply_style' => [
+            'feature' => 'narration',
+            'label' => 'Narrator reply style',
+            'use' => 'The length and voice rule of every private narrator reply. Grounding, the untrusted-data rules and the reply format stay fixed.',
+        ],
+        'narrator_welcome' => [
+            'feature' => 'narration',
+            'label' => 'Narrator welcome',
+            'use' => 'How a narrator welcomes the player back on load. A welcome prompt set on the Narrators page goes before it.',
+        ],
+        'narrator_random' => [
+            'feature' => 'narration',
+            'label' => 'Narrator random scene',
+            'use' => 'The length and form of a random scene description. A random prompt set on the Narrators page goes before it; the rule to use only the supplied scene stays fixed.',
+        ],
+        'narrator_bored' => [
+            'feature' => 'narration',
+            'label' => 'Narrator bored remark',
+            'use' => 'The length and form of a bored remark. A bored prompt set on the Narrators page goes before it; the scene-only and no-question rules stay fixed.',
+        ],
+        'npc_greeting' => [
+            'feature' => 'dialogue',
+            'label' => 'NPC greeting',
+            'use' => 'An NPC greets the player who comes back after some time away. The word limit and the rule against invented facts stay fixed.',
+        ],
+        'interact_reaction' => [
+            'feature' => 'actions',
+            'label' => 'Interact reaction',
+            'use' => 'The NPC reacts aloud after the player used Interact on it. The word limit and the rules about recorded outcomes stay fixed.',
+        ],
+        'npc_bored_line' => [
+            'feature' => 'dialogue',
+            'label' => 'NPC bored line',
+            'use' => 'An idle NPC speaks up on its own, following the idle directive. The word limit, the directive and the spoken-only rules stay fixed.',
+        ],
+        'npc_overheard_comment' => [
+            'feature' => 'dialogue',
+            'label' => 'Overheard comment',
+            'use' => 'A companion remarks on something another character just said nearby. The word limit and the rules against repeating or answering for them stay fixed.',
+        ],
+        'npc_combat_lull' => [
+            'feature' => 'dialogue',
+            'label' => 'Combat lull comment',
+            'use' => 'A companion speaks when a fight goes quiet. The word limit and the rule against claiming kills or injuries stay fixed.',
+        ],
         'narrated_book_ending' => [
             'feature' => 'books',
             'label' => 'Narrated book ending',
@@ -323,6 +383,201 @@ final class PromptTemplateCatalog
             'feature' => 'background_life',
             'label' => 'Inception',
             'use' => 'The simulation uses this wording when an NPC has an Inception thought.',
+        ],
+        'requested_npc_diary_style' => [
+            'feature' => 'diaries',
+            'label' => 'Requested NPC diary style',
+            'use' => 'How a requested NPC diary entry is written: person, length and voice. The speaker rules, the evidence rule and the plain-text format stay fixed.',
+        ],
+        'player_diary_style' => [
+            'feature' => 'diaries',
+            'label' => 'Player diary style',
+            'use' => 'How a player diary entry is written: person, length and voice. The notes-only rule and the plain-text format stay fixed.',
+        ],
+        'bard_song' => [
+            'feature' => 'dialogue',
+            'label' => 'Bard song',
+            'use' => 'The style of a bard\'s song. The title plus four lines format stays fixed, because the song is checked and sung from it.',
+        ],
+        'individual_memory' => [
+            'feature' => 'memory',
+            'label' => 'Individual memory',
+            'use' => 'Writes an NPC\'s own memory of the events it witnessed. The character reference block stays fixed.',
+        ],
+        'continue_speaking' => [
+            'feature' => 'dialogue',
+            'label' => 'Continue speaking',
+            'use' => 'The turn when the player waits silently for the NPC to go on.',
+        ],
+        'inject_react' => [
+            'feature' => 'dialogue',
+            'label' => 'Inject and Chat reaction',
+            'use' => 'The turn when the NPC reacts to a scene note the player injected. The observation stays separate.',
+        ],
+        'npc_interrupt' => [
+            'feature' => 'dialogue',
+            'label' => 'Interruption',
+            'use' => 'Guidance when an NPC cuts in before the speaker finishes. The word limit stays fixed.',
+        ],
+        'npc_overlap' => [
+            'feature' => 'dialogue',
+            'label' => 'Overlap',
+            'use' => 'Guidance when an NPC starts talking over the last few words. The word limit stays fixed.',
+        ],
+        'bounty_added_reaction' => [
+            'feature' => 'actions',
+            'label' => 'Bounty added reaction',
+            'use' => 'A guard reacts after adding a bounty. The rules about further guard actions and taken items stay fixed.',
+        ],
+        'bounty_paid_reply' => [
+            'feature' => 'actions',
+            'label' => 'Bounty paid reply',
+            'use' => 'A guard confirms the bounty is paid. The rules about further actions and taken items stay fixed.',
+        ],
+        'check_inventory_reply' => [
+            'feature' => 'actions',
+            'label' => 'Check inventory reply',
+            'use' => 'The NPC talks about its inventory result. The no-follow-up-question rule stays fixed.',
+        ],
+        'inspect_surroundings_reply' => [
+            'feature' => 'actions',
+            'label' => 'Inspect surroundings reply',
+            'use' => 'The NPC talks about what it saw around it. The no-follow-up-question rule stays fixed.',
+        ],
+        'soulgaze_reply' => [
+            'feature' => 'actions',
+            'label' => 'Soulgaze reply',
+            'use' => 'The NPC describes its Soulgaze vision. The untrusted-evidence rule stays fixed.',
+        ],
+        'look_over_reply' => [
+            'feature' => 'actions',
+            'label' => 'Look over reply',
+            'use' => 'The NPC says what it noticed after walking up to someone ({{target}}). The observation-only rules stay fixed.',
+        ],
+        'narrator_joining' => [
+            'feature' => 'narration',
+            'label' => 'Narrator joining',
+            'use' => 'How a second narrator chimes in after the last one. The rule against speaking for others or repeating stays fixed.',
+        ],
+        'narrator_quest_comment' => [
+            'feature' => 'narration',
+            'label' => 'Narrator quest comment',
+            'use' => 'The length of a narrator quest comment. A quest comment prompt set on the Narrators page goes before it; the quest-facts and objective rules stay fixed.',
+        ],
+        'director_scene' => [
+            'feature' => 'director',
+            'label' => 'Director scene',
+            'use' => 'The opening of the Director scene planner. The beat rules, cast, limits and JSON schema stay fixed.',
+        ],
+        'director_spoken_line' => [
+            'feature' => 'director',
+            'label' => 'Director spoken line',
+            'use' => 'How an NPC is told to act out a direction for the player. The direction itself, length and grounding rules stay fixed.',
+        ],
+        'director_scene_line' => [
+            'feature' => 'director',
+            'label' => 'Director scene line',
+            'use' => 'How each NPC plays its beat in a Director scene ({{npc}}). The direction, the never-quote rule and length stay fixed.',
+        ],
+        'character_draft' => [
+            'feature' => 'biography',
+            'label' => 'Character draft',
+            'use' => 'The opening of the new NPC generator. The relationship, item and JSON rules stay fixed.',
+        ],
+        'npc_hypnosis' => [
+            'feature' => 'biography',
+            'label' => 'Hypnosis',
+            'use' => 'What hypnosis asks the model to rewrite. The fields to keep, the field limits and the JSON answer stay fixed.',
+        ],
+        'vision_npc_appearance' => [
+            'feature' => 'vision',
+            'label' => 'NPC appearance description',
+            'use' => 'What an NPC appearance description from a picture covers. The background, interface and name rules stay fixed.',
+        ],
+        'vision_item' => [
+            'feature' => 'vision',
+            'label' => 'Item picture description',
+            'use' => 'How an item is described from its picture. The not-visible answer and the no-instructions rule stay fixed.',
+        ],
+        'biography_field_core' => [
+            'feature' => 'biography',
+            'label' => 'Biography: core identity',
+            'use' => 'Dynamic Biography rules for the core identity field.',
+        ],
+        'biography_field_appearance' => [
+            'feature' => 'biography',
+            'label' => 'Biography: appearance',
+            'use' => 'Dynamic Biography rules for the appearance field.',
+        ],
+        'biography_field_occupation' => [
+            'feature' => 'biography',
+            'label' => 'Biography: occupation',
+            'use' => 'Dynamic Biography rules for the occupation field.',
+        ],
+        'biography_field_personality' => [
+            'feature' => 'biography',
+            'label' => 'Biography: personality',
+            'use' => 'Dynamic Biography rules for the personality field.',
+        ],
+        'biography_field_speechstyle' => [
+            'feature' => 'biography',
+            'label' => 'Biography: speech style',
+            'use' => 'Dynamic Biography rules for the speech style field.',
+        ],
+        'biography_field_goals' => [
+            'feature' => 'biography',
+            'label' => 'Biography: goals',
+            'use' => 'The opening line of the goals update. The operations format stays fixed.',
+        ],
+        'biography_field_rules' => [
+            'feature' => 'biography',
+            'label' => 'Biography: shared field rules',
+            'use' => 'Rules added to every rewritten text field: present tense, lasting traits, plain text.',
+        ],
+        'biography_recent_developments' => [
+            'feature' => 'biography',
+            'label' => 'Biography: recent developments',
+            'use' => 'What the recent developments note covers and how long it is. The unchanged answer and the evidence rule stay fixed.',
+        ],
+        'context_episodes_request' => [
+            'feature' => 'memory',
+            'label' => 'Memory episodes request',
+            'use' => 'What the memory episodes should keep. The JSON shape, counts and conversation numbering stay fixed.',
+        ],
+        'middle_term_request' => [
+            'feature' => 'memory',
+            'label' => 'Middle-term memory request',
+            'use' => 'The sections and length of the middle-term summary. The opening line and the required first heading stay fixed.',
+        ],
+        'rumor_scan' => [
+            'feature' => 'lore',
+            'label' => 'Rumor scanner',
+            'use' => 'What counts as a rumor worth spreading. The log, the existing rumors, the field rules and the JSON answer stay fixed.',
+        ],
+        'background_life_thought' => [
+            'feature' => 'background_life',
+            'label' => 'Background Life thought',
+            'use' => 'The thought asked for in a standard run.',
+        ],
+        'background_life_diary' => [
+            'feature' => 'background_life',
+            'label' => 'Background Life diary',
+            'use' => 'The diary entry asked for in a standard run.',
+        ],
+        'background_life_daily_thought' => [
+            'feature' => 'background_life',
+            'label' => 'Background Life daily thought',
+            'use' => 'The thought asked for in a daily run.',
+        ],
+        'background_life_daily_diary' => [
+            'feature' => 'background_life',
+            'label' => 'Background Life daily diary',
+            'use' => 'The optional diary entry asked for in a daily run.',
+        ],
+        'background_life_letter_reply' => [
+            'feature' => 'background_life',
+            'label' => 'Background Life letter reply',
+            'use' => 'How the NPC answers letters from the player. The required or expected marker and the letter format stay fixed.',
         ],
         'rated_reply_insights' => [
             'feature' => 'review',
@@ -497,7 +752,8 @@ final class PromptTemplateCatalog
         $protected = '';
         if ($file !== null) {
             [$worker, $filename] = explode('/', $file, 2);
-            $text = self::readTextFile(dirname(__DIR__, 2) . "/workers/{$worker}/templates/{$filename}.txt");
+            $extension = str_contains($filename, '.') ? '' : '.txt';
+            $text = self::readTextFile(dirname(__DIR__, 2) . "/workers/{$worker}/templates/{$filename}{$extension}");
             if ($text !== null) {
                 [$before, $source, $after] = PromptWording::templateParts($id, $text);
                 $protected = $before . $after;

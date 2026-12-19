@@ -35,11 +35,16 @@ final class SmartWaitScene
     /** The longest description, in UTF-8 bytes, as a Director scene note. */
     public const MAX_TEXT_BYTES = 500;
 
-    /** What the narrator is asked to do with the wait it is given. */
-    public const TURN = 'The player has just waited for the time in wait.duration and described in wait.player_description what happens '
-        . 'meanwhile. Tell the player privately what happened during the wait in two to four brief past-tense sentences, faithful to '
-        . 'that description and to who was nearby. Invent no deaths, fights, departures, decisions or other major events it does not '
-        . 'imply, and speak for no one';
+    /**
+     * The default editable wording of the narrator's Smart Wait request (Prompts Manager id smart_wait).
+     *
+     * The rules that keep the account faithful are fixed in NarratorReply's system message, so an edit cannot drop them.
+     */
+    public const TURN = 'The player just let wait.duration pass and wrote in wait.player_description what happens meanwhile. '
+        . 'Narrate that stretch of time back to them in your own voice as a short lived-in scene: two to four past-tense sentences, '
+        . 'addressed to the player as "you". Turn their description into moments rather than a summary: what they did, what they '
+        . 'noticed, how the light, weather or sounds shifted as the time passed. Let anyone in wait.people_nearby appear only in '
+        . 'small, believable moments that fit the description. End as the wait ends, with the player back in the present';
 
     // The people the narrator is told about; others are counted, not named.
     private const MAX_NAMES = 12;

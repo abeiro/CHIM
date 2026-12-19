@@ -49,13 +49,12 @@ final class RequestedDiaries
     // A cancel note older than this is removed; an operation ID is never sent again after that long.
     private const CANCEL_NOTE_SECONDS = 86400;
     private const MAX_REPLY_TOKENS = 700;
-    private const INSTRUCTIONS = 'Instruction: Roleplay as %s and write a private diary entry in the first person. '
-        . 'Each source line explicitly names the speaker and listener and states whether the diarist spoke, listened, or was present. '
+    // Follows the editable requested_npc_diary_style wording.
+    private const INSTRUCTIONS = 'Each source line explicitly names the speaker and listener and states whether the diarist spoke, listened, or was present. '
         . 'A "third-party speaker" is not the diarist; never attribute that speaker\'s words to the diarist. Keep the stated speaker and listener straight. '
-        . 'Use the profile to shape your voice and personality, but treat the historical lines as the only evidence for events. '
+        . 'Treat the historical lines as the only evidence for events. '
         . 'Do not invent names, places or events, '
-        . 'and do not quote the lines in full. Answer with the entry as plain text: no title, no date, no speaker label, '
-        . 'at most 250 words.';
+        . 'and do not quote the lines in full. Answer with the entry as plain text: no title, no date, no speaker label.';
 
     /** @var Closure(LlmConnector, LlmRequestRecorder): LLMWrapper */
     private readonly Closure $wrapperFor;
@@ -525,7 +524,8 @@ final class RequestedDiaries
                 ['role' => 'system', 'content' => PromptWording::owned('requested_npc_diary')],
                 ['role' => 'user', 'content' => $profileContext ?? throw new InvalidArgumentException('Requested diary profile context is required.')],
                 ['role' => 'user', 'content' => $history],
-                ['role' => 'user', 'content' => sprintf(self::INSTRUCTIONS, $subject['name'])],
+                ['role' => 'user', 'content' => 'Instruction: Roleplay as ' . $subject['name'] . '. '
+                    . PromptWording::owned('requested_npc_diary_style') . ' ' . self::INSTRUCTIONS],
             ]
             : [
                 ['role' => 'system', 'content' => $instructions],

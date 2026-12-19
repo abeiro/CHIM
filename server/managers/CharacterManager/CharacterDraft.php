@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\QuestAuthoring\QuestDefinition;
@@ -60,7 +61,8 @@ final class CharacterDraft
         'Tankard', 'Charcoal', 'Leather', 'Garlic', 'Honey', 'Firewood', 'Basket',
     ];
     private const TEXT = [
-        'npc_name' => ['original lore-friendly personal name', 120],
+        'npc_name' => ['original lore-friendly name: a given name with a family name or an earned epithet, '
+            . "in the naming style of the chosen face's race", 120],
         'occupation' => ['short trade and social role', 150],
         'npc_static_bio' => ['three to five sentences on origin, past choices and motivations', 2000],
         'personality' => ['temperament, a flaw, a preference and a specific habit', 1000],
@@ -283,6 +285,14 @@ final class CharacterDraft
                 $facts[$key] = mb_substr($fields[$key], 0, $limit);
             }
         }
+        if (isset($rules['npc_name'])) {
+            // Without a nudge the model keeps reusing one opening (three Tor- names in a row), so suggest a random initial.
+            $facts['name_initial'] = 'ABCDEFGHIJKLMNOPRSTUVWY'[random_int(0, 22)];
+            $rules['npc_name'] .= ', starting with name_initial unless the idea gives a name. Naming styles: Nord Norse, '
+                . 'Imperial Latin, Breton French, Redguard Arabic or Persian, Dunmer Dunmeri with a House-style surname, '
+                . 'Altmer long and formal, Bosmer short and elven, Orc with a gro- or gra- surname, '
+                . "Khajiit with a prefix such as J', Ri' or Dar', Argonian Jel-sounding or a descriptive phrase such as Walks-in-Rain";
+        }
         $choices = [];
         if (isset($wanted['face'])) {
             $choices['face'] = self::faceChoices($catalog['faces'], $current, $locks, $idea, $recipe['protection']);
@@ -383,7 +393,7 @@ final class CharacterDraft
         // Keep mod-supplied labels and descriptions outside the system instructions.
         $facts['available_ids'] = $choices + ($carry ? ['inventory' => $carry] : []);
         $messages = [
-            ['role' => 'system', 'content' => 'Draft one original NPC who belongs in Skyrim. Follow Elder Scrolls lore. '
+            ['role' => 'system', 'content' => PromptWording::owned('character_draft') . ' '
                 . 'Never invent ties to existing NPCs. A name or occupation alone implies no acquaintance, family tie, '
                 . 'shared history, allegiance, debt, blame or endorsement. Use only relationships stated in the idea or fixed text. '
                 . 'Use the idea when present. Otherwise invent a distinctive local resident. Respect fixed details. '

@@ -1966,12 +1966,12 @@ final class BglLifeWorker implements WorkerInterface
             '{{place}}' => $input['place'] === null ? 'somewhere in Skyrim' : "at {$input['place']}",
             '{{routine}}' => is_string($input['procedure']) && $input['procedure'] !== '' ? " Current routine: {$input['procedure']}." : '',
         ];
-        $replyRule = ($input['may_reply'] ?? false) === true ? trim(strtr($this->template('reply'), $values + [
+        $replyRule = ($input['may_reply'] ?? false) === true ? trim(strtr(PromptWording::worker('background_life_letter_reply', $this->template('reply')), $values + [
             '{{need}}' => ($input['letter_required'] ?? false) === true ? 'required' : 'expected',
         ])) : null;
         if ($mode !== 'daily') {
             $values += ($input['diary_due'] ?? true) ? [
-                '{{diary_line}}' => "2. diary (last in the answer): {$name}'s diary entry for the day, the only one today: what {$name} did, met, earned and felt since the last entry, in three to six sentences. Do not repeat the thought.",
+                '{{diary_line}}' => '2. diary (last in the answer): ' . PromptWording::owned('background_life_diary', ['{{npc}}' => $name]),
                 '{{shape}}' => '{"thought": "...", "diary": "..."}',
             ] : [
                 '{{diary_line}}' => "{$name} writes one diary entry a day, and today's is written: no diary in this run.",
@@ -2028,7 +2028,12 @@ final class BglLifeWorker implements WorkerInterface
         }
         // A chained step (see chain()) only decides: it is told what just happened instead of the thought and diary.
         $chain = $input['chain'] ?? null;
-        $request = $chain === null ? trim(strtr($this->template($mode), $values))
+        $modeTemplate = match ($mode) {
+            'daily' => PromptWording::worker('background_life_daily_diary', PromptWording::worker('background_life_daily_thought', $this->template('daily'))),
+            'standard' => PromptWording::worker('background_life_thought', $this->template('standard')),
+            default => $this->template($mode),
+        };
+        $request = $chain === null ? trim(strtr($modeTemplate, $values))
             : trim(strtr($this->template('chain'), $values + ['{{outcome}}' => $chain['outcome']]));
         // A standard run has no letter in its template: the reply, or else an offered letter, is asked for after it.
         $standardLetter = $replyRule ?? ($input['may_write'] && ($letterOffered || $letterRequired) ? $letterRule : null);

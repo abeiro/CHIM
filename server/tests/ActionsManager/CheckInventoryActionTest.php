@@ -47,7 +47,7 @@ final class CheckInventoryActionTest extends TestCase
         $this->assertStringContainsString('optional item name is ignored', CheckInventoryAction::actions()[0]['description']);
         $this->assertSame(
             'Reply with one short in-character line about the inventory result below. Do not ask follow-up questions.',
-            CheckInventoryAction::FOLLOW_UP
+            CheckInventoryAction::followUp()
         );
     }
 
