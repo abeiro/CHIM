@@ -34,6 +34,20 @@ final class ActionCatalog
      */
     private const ACTION_HOOKS = [Hooks::DIALOGUE_CONTEXT_SECTIONS];
 
+    /** Plain names of the places an action is offered (ActionDefinition scopes). */
+    private const SCOPE_LABELS = ['npc' => 'NPC dialogue', 'director' => 'Director scenes', 'narrator' => 'Narrator replies'];
+
+    /** Plain names of the confirmations the game shows (ActionDefinition::CONFIRM_*). */
+    private const CONFIRMATION_LABELS = [
+        ActionDefinition::CONFIRM_NONE => 'None of its own',
+        ActionDefinition::CONFIRM_PRISMA_PURCHASE => 'In-game purchase prompt',
+        ActionDefinition::CONFIRM_PRISMA_PAYMENT => 'In-game payment prompt',
+        ActionDefinition::CONFIRM_PRISMA_ARREST => 'In-game arrest prompt',
+        ActionDefinition::CONFIRM_MESSAGE_BOX => 'In-game message box',
+        ActionDefinition::CONFIRM_PRISMA_ACTION => 'In-game Allow or Cancel prompt',
+        ActionDefinition::CONFIRM_PRISMA_NARRATOR => 'In-game narrator prompt',
+    ];
+
     /** Readable names of the plugin states, as stored in core_plugins.state. */
     private const STATE_LABELS = [
         'enabled' => 'Enabled',
@@ -118,11 +132,108 @@ final class ActionCatalog
         $builtins = ActionEligibility::annotateBuiltins($builtins);
         // Plugin content actions that hide a built-in while they are offered ("replaces" in content.actions).
         $replacedBy = ContentActions::replacedBy();
+        $config = new ConfigManager();
         foreach ($builtins as $index => $action) {
             $builtins[$index]['replaced_by'] = $replacedBy[$action['id']] ?? [];
+            $builtins[$index]['owner_label'] = self::plainOwner($action);
+            $builtins[$index]['needs'] = self::needs((string) $action['id'], $config);
         }
 
-        return ['builtins' => $builtins, 'plugins' => $plugins, 'content' => self::content(), 'claims' => $claims];
+        return [
+            'builtins' => $builtins,
+            'plugins' => $plugins,
+            'content' => self::content(),
+            'claims' => $claims,
+            'choosing' => self::choosing($config),
+        ];
+    }
+
+    /**
+     * Tells whether a dialogue action can be chosen at all, from the settings ActionResolver::forDecisions() reads.
+     *
+     * ready is false with reason no_connector when neither a decision connector nor an action chat fallback is
+     * usable, and false with reason switched_off when decisions.enabled is off. It is null when the settings cannot
+     * be read. Only stored settings and connector rows are read; no connector is called.
+     *
+     * @return array{ready: ?bool, reason: string}
+     */
+    public static function choosing(ConfigManager $config): array
+    {
+        try {
+            [$connectorId, $fallbackId] = ActionResolver::decisionConnectors($config);
+            if ($connectorId === null && $fallbackId === null) {
+                return ['ready' => false, 'reason' => 'no_connector'];
+            }
+
+            return $config->get(ConfigManager::DECISIONS_ENABLED) === true
+                ? ['ready' => true, 'reason' => '']
+                : ['ready' => false, 'reason' => 'switched_off'];
+        } catch (Throwable) {
+            return ['ready' => null, 'reason' => 'unreadable'];
+        }
+    }
+
+    /**
+     * Returns the settings outside this page that an action also needs before it is offered.
+     *
+     * Each check is the action's own gate. ready is false while a global setting is off and true once it is set. It
+     * is null when the setting is kept per NPC, or cannot be read, so it is not checked here. href is relative to the UI base.
+     *
+     * @return list<array{text: string, href: string, link: string, ready: ?bool}>
+     */
+    public static function needs(string $id, ConfigManager $config): array
+    {
+        $settings = static fn (string $tab, string $key): string => '/configuration?'
+            . http_build_query(['tab' => 'settings', 'settings_tab' => $tab]) . '#setting-global-' . preg_replace('/[^a-z0-9]+/i', '-', $key);
+        $read = static function (Closure $check): ?bool {
+            try {
+                return $check();
+            } catch (Throwable) {
+                return null;
+            }
+        };
+        // TravelToAction::available() and ReturnBackHomeAction::available() accept only the NPC's own value.
+        $perNpc = static fn (string $what): array => [
+            'text' => 'Background Life on for the NPC, and that NPC\'s own "' . $what . '" setting on. It is off for every NPC by default, and no page sets it yet.',
+            'href' => '/configuration?tab=npc#entity/npc',
+            'link' => 'CHIM NPCs',
+            'ready' => null,
+        ];
+
+        return match ($id) {
+            UseSoulGazeAction::ACTION => [[
+                'text' => 'Allow Soulgaze turned on, and a vision model for the NPC.',
+                'href' => $settings('world', ConfigManager::USE_SOULGAZE_AUTHORIZED),
+                'link' => 'Settings → World',
+                'ready' => $read(static fn (): bool => UseSoulGazeAction::authorized()),
+            ]],
+            PerformSongAction::ACTION => [[
+                'text' => 'A bard music service. Only bards, or NPCs allowed to perform, sing.',
+                'href' => $settings('global-connectors', ConfigManager::MUSIC_CONNECTOR_ID),
+                'link' => 'Settings → Models',
+                'ready' => $read(static fn (): bool => PerformSongAction::hasMusicConnector($config)),
+            ]],
+            TravelToAction::ACTION => [$perNpc('travel with the player in dialogue')],
+            ReturnBackHomeAction::ACTION => [$perNpc('return home in dialogue')],
+            default => [],
+        };
+    }
+
+    /**
+     * Names who supplies a built-in in plain words: Narrator, NPC Plans, Companion orders or Core.
+     *
+     * @param array<string, mixed> $action
+     */
+    private static function plainOwner(array $action): string
+    {
+        $id = (string) $action['id'];
+
+        return match (true) {
+            in_array($id, NarratorActions::ACTIONS, true) => 'Narrator',
+            array_key_exists($id, ScheduleAction::ACTIONS) => 'NPC Plans',
+            $action['family'] === 'companion_orders' => 'Companion orders',
+            default => 'Core',
+        };
     }
 
     /**
@@ -1593,7 +1704,7 @@ final class ActionCatalog
     /**
      * Returns what the action's ActionDefinitions entry says, as catalog text.
      *
-     * @return array{request_flag: ?string, scopes: list<string>, receipt: string, confirmation: string, cooldown: string}|null
+     * @return array{request_flag: ?string, scopes: list<string>, used_in: string, receipt: string, receipt_field: string, confirmation: string, confirmation_id: string, cooldown: string}|null
      */
     private static function definitionFacts(string $name): ?array
     {
@@ -1602,9 +1713,9 @@ final class ActionCatalog
             return null;
         }
         $receipt = match (true) {
-            $definition->receipt === null => 'Not marked for an outcome report',
-            $definition->receipt === ActionDefinition::RECEIPT_NEVER => 'Accepted on a marked Rechat message only',
-            default => 'Marked for an outcome report' . ($definition->receiptField === null ? '' : " (result.{$definition->receiptField})"),
+            $definition->receipt === null => 'The game does not report the outcome',
+            $definition->receipt === ActionDefinition::RECEIPT_NEVER => 'Reported only on a marked Rechat message',
+            default => 'The game reports whether it happened',
         };
         $hold = $definition->cooldownFor($name);
         $cooldown = $hold === null ? '' : $hold['seconds'] . ' s (' . $hold['ledger'] . ')';
@@ -1612,8 +1723,11 @@ final class ActionCatalog
         return [
             'request_flag' => $definition->requestFlag,
             'scopes' => $definition->scopes,
+            'used_in' => implode(', ', array_map(static fn (string $scope): string => self::SCOPE_LABELS[$scope] ?? $scope, $definition->scopes)),
             'receipt' => $receipt,
-            'confirmation' => str_replace('_', ' ', $definition->confirmation),
+            'receipt_field' => $definition->receipt === null || $definition->receiptField === null ? '' : 'result.' . $definition->receiptField,
+            'confirmation' => self::CONFIRMATION_LABELS[$definition->confirmation] ?? str_replace('_', ' ', $definition->confirmation),
+            'confirmation_id' => $definition->confirmation,
             'cooldown' => $cooldown,
         ];
     }
@@ -1638,8 +1752,8 @@ final class ActionCatalog
         return [
             'id' => $id,
             'source' => 'builtin',
-            // The source has no display label; this is a plain reading of the ID.
-            'label' => ucfirst(str_replace('_', ' ', $id)),
+            // The label the action declares, or a plain reading of the ID when it declares none.
+            'label' => ActionMetadata::defaultLabel($id),
             'family' => $family,
             'family_label' => $familyLabel,
             'owner' => $owner,

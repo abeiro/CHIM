@@ -103,7 +103,8 @@ final class ActionGroups
     /**
      * Donor codes for the modes that have no leaf here.
      *
-     * Attack and Brawl are not executed. TravelTo is travel_to, and both walk-speed commands are set_pace.
+     * Attack and Brawl run as their own attack and brawl actions (CombatAction), each off by default and confirmed in
+     * game, not as modes of this donor group. TravelTo is travel_to, and both walk-speed commands are set_pace.
      *
      * @var list<array{selector: string, mode: string, donor: string}>
      */
@@ -126,7 +127,7 @@ final class ActionGroups
     }
 
     /**
-     * Returns the donor modes this server does not run.
+     * Returns the donor modes that have no leaf in a group here.
      *
      * @return list<array{selector: string, mode: string, donor: string}>
      */

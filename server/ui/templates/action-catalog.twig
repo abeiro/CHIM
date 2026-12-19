@@ -21,7 +21,8 @@
 {% set declarations = plugins.status == 'ok' ? plugins.declarations : [] %}
 {% set content = action_catalog.content|default([]) %}
 {% set total = builtins|length + declarations|length + content|length %}
-{% set category_labels = {movement: 'Movement', companion: 'Companion', combat: 'Combat', trade: 'Trade', items: 'Items', social: 'Social', services: 'Services', crime: 'Crime', books_music: 'Books & Music', narrator: 'Narrator', custom: 'Custom'} %}
+{% set category_labels = {movement: 'Movement', companion: 'Companion', combat: 'Combat', magic: 'Magic', trade: 'Trade', items: 'Items', social: 'Social', services: 'Services', crime: 'Crime', plans: 'Plans & tasks', books_music: 'Books & Music', narrator: 'Narrator', other: 'Other', custom: 'Custom', plugin: 'Plugin actions'} %}
+{% set choosing = action_catalog.choosing|default({ready: null}) %}
 {% if plugins.status != 'ok' %}{% set plugin_empty = 'Plugin actions could not be read, so none are listed.' %}
 {% elseif plugins.installed == 0 %}{% set plugin_empty = 'No plugins are installed, so no plugin actions are listed.' %}
 {% elseif plugins.unreadable is not empty %}{% set plugin_empty = 'No readable plugin manifest declares actions.' %}
@@ -32,6 +33,13 @@
 {% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-content-total="{{ content|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}" data-plugin-empty="{{ plugin_empty|e('html_attr') }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
+
+    {% if choosing.ready is same as(false) %}
+    {% set decisions_href = ui_base_path ~ '/configuration?tab=settings&settings_tab=global-connectors#setting-global-' ~ (choosing.reason == 'switched_off' ? 'decisions-enabled' : 'llm-decisions-connector-id') %}
+    <div class="ac-notice ac-notice-error" role="alert" data-ac-choosing="{{ choosing.reason|e('html_attr') }}">
+        <p>{% if choosing.reason == 'switched_off' %}<strong>No actions will be chosen:</strong> Use decision model is off.{% else %}<strong>No actions will be chosen:</strong> set a Decisions connector or an action fallback.{% endif %} <a href="{{ decisions_href|e('html_attr') }}">Settings → Models, Decisions</a></p>
+    </div>
+    {% endif %}
 
     <section class="ac-toolbar" id="entries" aria-label="Find actions">
         <div class="ac-toolbar-row">
@@ -79,16 +87,18 @@
     <div class="ac-list" data-ac-list aria-label="Actions">
         {% for action in builtins %}
         {% set key = 'b-' ~ action.id %}
-        <div class="ac-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="builtin" data-owner="core" data-id="{{ action.id|e('html_attr') }}" data-category="{{ action.metadata.fields.category.effective|default('social')|e('html_attr') }}" data-search="{{ [action.id, action.label, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% if action.metadata is defined %} data-search-fixed="{{ [action.id, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% endif %}>
+        {% set needs = action.needs|default([])|filter(need => need.ready is not same as(true)) %}
+        <div class="ac-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="builtin" data-owner="core" data-id="{{ action.id|e('html_attr') }}" data-category="{{ action.metadata.fields.category.effective|default('other')|e('html_attr') }}" data-search="{{ [action.id, action.label, action.family_label, action.owner_label]|join(' ')|lower|e('html_attr') }}"{% if action.metadata is defined %} data-search-fixed="{{ [action.id, action.family_label, action.owner_label]|join(' ')|lower|e('html_attr') }}"{% endif %}>
             <span class="ac-row-switch" data-ac-switch-slot></span>
             <button type="button" class="ac-row-main" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog">
                 <span class="action-name-text">{{ action.label }}</span>
                 <span class="ac-row-summary"{% if action.metadata is defined %} data-ac-row-text{% endif %}>{{ action.summary ?: action.instruction }}</span>
             </button>
             <span class="ac-badges">
-                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}{% if action.replaced_by %}<span class="ac-badge ac-badge-source" title="A plugin action hides this one while it is offered">Replaced by plugin</span>{% endif %}
+                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if needs is not empty %}{% set waiting = needs|filter(need => need.ready is same as(false)) is not empty %}<span class="ac-badge ac-badge-warn" data-ac-badge="needs" title="{{ waiting ? 'On, but not offered until the setting below is on' : 'On, but offered only to NPCs that have the setting below' }}">{{ waiting ? 'Not offered yet' : 'Needs an NPC setting' }}</span>{% endif %}{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}{% if action.replaced_by %}<span class="ac-badge ac-badge-source" title="A plugin action hides this one while it is offered">Replaced by plugin</span>{% endif %}
             </span>
             <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ action.label|e('html_attr') }}">Edit</button>
+            {% for need in needs %}<p class="ac-row-needs">Also needs: {{ need.text }} <a href="{{ (ui_base_path ~ need.href)|e('html_attr') }}">{{ need.link }}</a></p>{% endfor %}
         </div>
         {% endfor %}
         {% for item in declarations %}
@@ -143,19 +153,32 @@
     {% for action in builtins %}
     <template data-ac-detail="b-{{ action.id|e('html_attr') }}" data-title="{{ action.label|e('html_attr') }}" data-subtitle="Built-in · {{ action.family_label|e('html_attr') }}"{% if action.metadata is defined %} data-ac-meta="{{ action.metadata|json_encode|e('html_attr') }}"{% endif %}{% if action.policy is defined %} data-ac-policy="{{ action.policy|json_encode|e('html_attr') }}"{% endif %}{% if action.policy_unreadable is defined %} data-ac-policy-unreadable{% endif %}>
         <dl class="ac-facts">
-            <dt>Wire name</dt><dd><code>{{ action.id }}</code> <span class="helper-text">The model and the game use this name; the label is display text.</span></dd>
-            <dt>Owner</dt><dd><code>{{ action.owner }}</code> · Built-in, supplied with CHIM</dd>
+            <dt>ID</dt><dd><code>{{ action.id }}</code> <span class="helper-text">The model and the game use this ID. The label is the name people see.</span></dd>
+            <dt>Owner</dt><dd>{{ action.owner_label|default('Core') }} · built into CHIM</dd>
             {% if action.definition is defined %}
-            <dt>Request flag</dt><dd>{% if action.definition.request_flag %}<code>{{ action.definition.request_flag }}</code>{% else %}None{% endif %}</dd>
-            <dt>Scopes</dt><dd>{{ action.definition.scopes|join(', ') }}</dd>
-            <dt>Receipt</dt><dd>{{ action.definition.receipt }}</dd>
+            {% if action.metadata is not defined %}<dt>Used in</dt><dd>{{ action.definition.used_in }}</dd>{% endif %}
+            <dt>Outcome</dt><dd>{{ action.definition.receipt }}</dd>
             <dt>Confirmation</dt><dd>{{ action.definition.confirmation }}</dd>
             {% if action.definition.cooldown %}<dt>Cooldown</dt><dd>{{ action.definition.cooldown }}</dd>{% endif %}
             {% endif %}
-            <dt>Source file</dt><dd><code>{{ action.file }}</code></dd>
-            {% if action.first_call %}<dt>Two-step first call</dt><dd><code>{{ action.first_call }}</code></dd>{% endif %}
-            {% for pair in action.tech %}<dt>{{ pair[0] }}</dt><dd><code>{{ pair[1] }}</code></dd>{% endfor %}
+            {% for need in action.needs|default([]) %}<dt>Also needs</dt><dd>{{ need.text }} <a href="{{ (ui_base_path ~ need.href)|e('html_attr') }}">{{ need.link }}</a>{% if need.ready is same as(true) %} (set){% endif %}</dd>{% endfor %}
         </dl>
+        {# The code's own names: owner call site, game flag, source file, migrations and wire fields. #}
+        <details class="ac-technical">
+            <summary>Technical</summary>
+            <dl class="ac-facts">
+                <dt>Declared by</dt><dd><code>{{ action.owner }}</code></dd>
+                <dt>Source file</dt><dd><code>{{ action.file }}</code></dd>
+                {% if action.definition is defined %}
+                <dt>Request flag</dt><dd>{% if action.definition.request_flag %}<code>{{ action.definition.request_flag }}</code>{% else %}None{% endif %}</dd>
+                <dt>Scopes</dt><dd><code>{{ action.definition.scopes|join(', ') }}</code></dd>
+                {% if action.definition.receipt_field %}<dt>Receipt field</dt><dd><code>{{ action.definition.receipt_field }}</code></dd>{% endif %}
+                <dt>Confirmation</dt><dd><code>{{ action.definition.confirmation_id }}</code></dd>
+                {% endif %}
+                {% if action.first_call %}<dt>Two-step first call</dt><dd><code>{{ action.first_call }}</code></dd>{% endif %}
+                {% for pair in action.tech %}<dt>{{ pair[0] }}</dt><dd><code>{{ pair[1] }}</code></dd>{% endfor %}
+            </dl>
+        </details>
         <div data-ac-advanced-meta></div>
         <h4>Text sent to the model</h4>
         <pre class="json-preview ac-instruction"{% if action.metadata is defined %} data-ac-effective-instruction{% endif %}>{{ action.instruction }}</pre>
@@ -177,8 +200,8 @@
     {% set key = 'e-' ~ item.plugin_id ~ '--' ~ item.id %}
     <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.label|e('html_attr') }}" data-subtitle="Plugin · {{ item.plugin_name|e('html_attr') }}" data-ac-remote-owner="{{ item.plugin_id|e('html_attr') }}" data-ac-remote-id="{{ item.id|e('html_attr') }}">
         <dl class="ac-facts">
-            <dt>Wire name</dt><dd><code>{{ item.id }}</code></dd>
-            <dt>Plugin</dt><dd>{{ item.plugin_name }} · <code>{{ item.plugin_id }}</code> · declared in <code>provides.actions</code></dd>
+            <dt>ID</dt><dd><code>{{ item.id }}</code></dd>
+            <dt>Owner</dt><dd>Plugin ({{ item.plugin_name }}) · <code>{{ item.plugin_id }}</code> · declared in <code>provides.actions</code></dd>
             <dt>State</dt><dd>{{ item.state_label }}</dd>
             <dt>Version</dt><dd>Installed {{ item.installed_version }}{% if item.folder_version != item.installed_version %}, folder holds {{ item.folder_version }}{% endif %}</dd>
             <dt>Registration</dt><dd>{{ item.registration_label }}. {{ item.registration_text }}</dd>
@@ -197,8 +220,8 @@
     {% set key = 'c-' ~ item.owner ~ '--' ~ item.id %}
     <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.effective_label|e('html_attr') }}" data-subtitle="Plugin · {{ item.owner|e('html_attr') }}" data-ac-meta="{{ item.metadata|json_encode|e('html_attr') }}" data-ac-policy="{{ item.policy|json_encode|e('html_attr') }}">
         <dl class="ac-facts">
-            <dt>Wire name</dt><dd><code>{{ item.id }}</code> <span class="helper-text">The model and the game use this name; the label is display text.</span></dd>
-            <dt>Plugin</dt><dd><code>{{ item.owner }}</code> · declared in <code>content.actions</code>. Disable or uninstall the plugin to remove it.</dd>
+            <dt>ID</dt><dd><code>{{ item.id }}</code> <span class="helper-text">The model and the game use this ID. The label is the name people see.</span></dd>
+            <dt>Owner</dt><dd>Content (plugin <code>{{ item.owner }}</code>) · declared in <code>content.actions</code>. Disable or uninstall the plugin to remove it.</dd>
             <dt>Papyrus script</dt><dd><code>{{ item.script }}</code>.OnChimAction, answered with CHIM_API.CompleteRequest</dd>
             <dt>Arguments</dt><dd>{% if item.params is empty %}None{% else %}{% for name, text in item.params %}<code>{{ name }}</code> {{ text }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</dd>
             {% if item.replaces is defined and item.replaces is not empty %}<dt>Replaces</dt><dd>{% for builtin in item.replaces %}<code>{{ builtin }}</code>{% if not loop.last %}, {% endif %}{% endfor %} <span class="helper-text">Hidden while this action is offered, unless "Replace built-in actions" is off on the Behaviour tab.</span></dd>{% endif %}
