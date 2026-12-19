@@ -381,4 +381,9 @@ namespace chim {
         return std::format("player_item=({}) npc_item=({}) player_gold=({}) npc_gold=({})", describeStack(argStacks.playerItem),
             describeStack(argStacks.npcItem), describeStack(argStacks.playerGold), describeStack(argStacks.npcGold));
     }
+
+    std::string TradeTransfer::describeGold(const TradeStack& argPlayerGold, const TradeStack& argNpcGold) {
+        // Only the two stacks a gold request reads, in the order the transfer moves them.
+        return std::format("player_gold=({}) npc_gold=({})", describeStack(argPlayerGold), describeStack(argNpcGold));
+    }
 }
