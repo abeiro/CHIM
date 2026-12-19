@@ -1986,7 +1986,7 @@ final class BglLifeWorker implements WorkerInterface
             $lastLetter = ($input['last_letter'] ?? null) === null ? "{$name} has not written to {$player} before."
                 : "The last letter was written on " . WorldManager::clock($input['last_letter'])['date'] . '.';
             $letterRule = $input['may_write'] && ($letterOffered || $letterRequired)
-                ? trim(PromptWording::worker('background_life_letters', $this->template('letter'), $values + ['{{last_letter}}' => $lastLetter]))
+                ? trim(PromptWording::worker('background_life_letters', trim($this->template('letter')), $values + ['{{last_letter}}' => $lastLetter]))
                 : 'Do not write a letter.';
             if ($letterRequired) {
                 $letterRule = str_replace(

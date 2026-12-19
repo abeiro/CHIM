@@ -657,7 +657,8 @@ final class PromptTemplateCatalog
      */
     public function detail(string $id): ?array
     {
-        if (str_ends_with($id, PromptWording::FIXED_SUFFIX)) {
+        // A plugin fragment may itself end in __fixed; only templates have a fixed-instructions entry.
+        if (str_ends_with($id, PromptWording::FIXED_SUFFIX) && PluginPromptFragments::find($id) === null) {
             return $this->fixedDetail(substr($id, 0, -strlen(PromptWording::FIXED_SUFFIX)));
         }
         $files = self::TEMPLATES + self::ADDITIONAL_TEMPLATES;
@@ -676,7 +677,8 @@ final class PromptTemplateCatalog
     /** Identifies entries that save wording in the common store. */
     public static function isEditable(string $id): bool
     {
-        if (str_ends_with($id, PromptWording::FIXED_SUFFIX)) {
+        // A plugin fragment may itself end in __fixed; only templates have a fixed-instructions entry.
+        if (str_ends_with($id, PromptWording::FIXED_SUFFIX) && PluginPromptFragments::find($id) === null) {
             // Fixed instructions come only from template files; fixedDetail() says whether this one has any.
             $base = substr($id, 0, -strlen(PromptWording::FIXED_SUFFIX));
 
