@@ -69,11 +69,11 @@ Function ChangeName(Actor akTarget, String newFirstName, String newLastName)
 	
 	
 	string creatorMod=PO3_SKSEFunctions.GetFormModName(TargetBase,false)
-	If (creatorMod=="AIAgent.esp")
-		Debug.Trace("[REALNAMES - CHIM] Avoiding to rename (AIAgent.esp): "+akTarget.getDisplayName())
+	If (creatorMod=="CHIM.esp")
+		Debug.Trace("[REALNAMES - CHIM] Avoiding to rename (CHIM.esp): "+akTarget.getDisplayName())
 		ShouldRename=false
 	else
-		;Debug.Trace("[REALNAMES - CHIM] Allowing to rename (not AIAgent.esp):  "+akTarget.getDisplayName())
+		;Debug.Trace("[REALNAMES - CHIM] Allowing to rename (not CHIM.esp):  "+akTarget.getDisplayName())
 	EndIf
 	
 	if (StorageUtil.GetStringValue(akTarget,"forced_name","") != "" )
