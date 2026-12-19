@@ -10,6 +10,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ActionEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
 
@@ -385,6 +386,7 @@ namespace chim {
         ConsumeSelection::Kind kind = ConsumeSelection::Kind::Absent;
         bool called = false;
         bool accepted = false;
+        RE::AlchemyItem* drunkItem = nullptr;
         std::int32_t before = 0;
         std::string itemName;
         std::string notice;
@@ -413,6 +415,7 @@ namespace chim {
                     spdlog::info("consume_requested message_id={} npc={:08X} base={} plugin={}", argPending.messageId, argPending.actorId,
                         argPending.baseRid, argPending.basePlugin);
                     accepted = actor->DrinkPotion(match.alchemy, match.extra);
+                    drunkItem = match.alchemy;
                     called = true;
                 }
             }
@@ -466,6 +469,10 @@ namespace chim {
             return;
         }
         const auto proof = ConsumeSelection::prove(accepted, before, after.count);
+        if (proof == ConsumeSelection::Proof::Applied) {
+            // A proven drink is also the NPC's own consume_item, which the server reads for its drunk state.
+            ActionEvents::onNpcConsumed(actor, drunkItem);
+        }
         finish(argPending.messageId, argPending.actorId, ConsumeSelection::reportProof(proof), std::move(receipt), notice);
     }
 

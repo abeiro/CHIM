@@ -63,6 +63,7 @@ use Chim\Managers\CharacterManager\SkillObservation;
 use Chim\Managers\CharacterManager\NpcGameState;
 use Chim\Managers\CharacterManager\ActorPowerObservation;
 use Chim\Managers\CharacterManager\ActorVoiceState;
+use Chim\Managers\CharacterManager\DrunkState;
 use Chim\Managers\CharacterManager\FactionObservation;
 use Chim\Managers\WorldManager\NearbyItemObservation;
 use Chim\Managers\ContextManager\JournalObservation;
@@ -5864,6 +5865,11 @@ function processDialogue(
         $replyVoiceFilterId = ActorVoiceState::filterFor(
             $actorVoiceState, $listener !== null && characterId($listener) !== null ? $listener->rid : null, $voiceFilterId
         );
+        // A drunk NPC speaks slower and slurred, in front of its own filter; a werewolf or vampire lord keeps its beast voice.
+        $drunkHours = npcDrunkHours($input, $listener, $playthroughId, $request->requestId);
+        if ($drunkHours !== null && !in_array($replyVoiceFilterId, ['werewolf', 'vampire_lord'], true)) {
+            $replyVoiceFilterId = VoiceFilterCatalog::drunk($replyVoiceFilterId);
+        }
         // Read once per reply, from the same NPC as the voice; every line of the reply gets the same filter.
         $replyVoiceFilter = $replyVoiceFilterId === VoiceFilterCatalog::NONE
             ? null : new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
@@ -6035,7 +6041,7 @@ function processDialogue(
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null, bool $bardIntro = false) use (
             $groupOffer, &$hasNpcAudio, &$actionFeedback, &$pendingOrder, &$orderAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
-            &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
+            &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields, $drunkHours,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
             $relationship, $originalEventId, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
             $groupOrders, $groupRefusals, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
@@ -6292,6 +6298,10 @@ function processDialogue(
             if ($bardIntro) {
                 // The performer's introduction belongs to the performance, which replaces the bard's vanilla scene.
                 $payload['result']['bard_performance'] = true;
+            }
+            if ($drunkHours !== null) {
+                // The game lets a drunk NPC stumble now and then for this many more game hours.
+                $payload['result']['drunk_game_hours'] = round($drunkHours, 2);
             }
             if ($songAudio !== null) {
                 $payload['result']['bard_song'] = true;
@@ -12765,6 +12775,26 @@ function npcVoiceFilterId(?ReferenceResolution $listener, string $requestId): st
     }
 }
 
+
+/**
+ * Returns the game hours the responding NPC stays drunk, or null when it is sober.
+ *
+ * A request without a game time or an NPC, or a failed read (only logged), counts as sober.
+ */
+function npcDrunkHours(array $input, ?ReferenceResolution $listener, string $playthroughId, string $requestId): ?float
+{
+    $characterId = $listener === null ? null : characterId($listener);
+    if ($characterId === null || !is_int($input['gamets'] ?? null)) {
+        return null;
+    }
+    try {
+        return DrunkState::hoursLeft($playthroughId, $characterId, $input['gamets']);
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: drunk state of character {$characterId} unavailable: " . boundedLogText($exception->getMessage()));
+
+        return null;
+    }
+}
 
 /**
  * Returns text for a log line: on one line, without control characters, and at most 300 characters long.

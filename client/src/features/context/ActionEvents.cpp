@@ -724,6 +724,24 @@ namespace chim {
         sendAction(player, "pick_up_item", description, {{"item_name", itemName}, {"item_rid", ReferenceResolver::toRid(argItemId)}, {"count", argCount}});
     }
 
+    void ActionEvents::onNpcConsumed(RE::Actor* argActor, RE::AlchemyItem* argItem) {
+        // The base and its owning plugin are read together here, on the game thread; the server finds the item's
+        // tags by them. An item without a name, base or plugin cannot be told apart, so it is not sent.
+        if (!argActor || argActor->IsPlayerRef() || !argItem) {
+            return;
+        }
+        const auto name = Text::from(argItem->GetName());
+        const auto baseFormId = argItem->GetFormID();
+        const auto plugin = ReferenceResolver::owningPlugin(baseFormId);
+        if (name.empty() || plugin.empty() || ReferenceResolver::isRuntimeForm(baseFormId)) {
+            spdlog::info("npc_consume_ignored reason=no_identity npc={:08X} base={:08X}", argActor->GetFormID(), baseFormId);
+            return;
+        }
+        const bool food = argItem->IsFood();
+        sendAction(argActor, "consume_item", std::format("{} {} {}.", nameOf(argActor), food ? "consumes" : "drinks", name),
+            {{"item_name", name}, {"base_rid", ReferenceResolver::toRid(baseFormId)}, {"base_plugin", plugin}, {"kind", food ? "food" : "potion"}});
+    }
+
     void ActionEvents::onLoadReady(const LoadSession& argSession) {
         // Every load starts without a minimum, so an old server (404) or a lost answer keeps the
         // historical behaviour of reporting every named pickup.

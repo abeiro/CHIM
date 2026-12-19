@@ -481,6 +481,11 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_NEARBY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.nearby_items_descriptions_only';
     // The answering NPC's current werewolf or vampire lord form, from its validated voice state (ActorVoiceState).
     public const CONTEXT_INCLUDE_TRANSFORMATION_STATE = 'context.include.transformation_state';
+    // NPCs who drink too much alcohol stay drunk for a while (CharacterManager\DrunkState).
+    public const NPC_DRUNK_ENABLED = 'npc.drunk.enabled';
+    public const NPC_DRUNK_DRINKS = 'npc.drunk.drinks';
+    public const NPC_DRUNK_WINDOW_HOURS = 'npc.drunk.window_hours';
+    public const NPC_DRUNK_DURATION_HOURS = 'npc.drunk.duration_hours';
     public const CONTEXT_GROUP_NEARBY_ITEMS = 'context.group_nearby_items';
     public const CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.inventory_items_descriptions_only';
     // Opt-in: one approved opening sound on ordinary replies and Rechat, spoken only by that NPC.
@@ -2080,6 +2085,22 @@ final class ConfigManager
         self::CONTEXT_INCLUDE_TRANSFORMATION_STATE => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Tells the answering NPC it is currently a werewolf or vampire lord, from the fresh state the game sends with a direct line or a Rechat follow-up for that NPC.',
+        ],
+        self::NPC_DRUNK_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'An NPC who drinks too much alcohol gets drunk for a while: it talks and acts drunk, its voice is slower, and it may stagger.',
+        ],
+        self::NPC_DRUNK_DRINKS => [
+            'type' => 'int', 'range' => [1, 20], 'default' => 3, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How many alcoholic drinks within the drinking window make an NPC drunk.',
+        ],
+        self::NPC_DRUNK_WINDOW_HOURS => [
+            'type' => 'int', 'range' => [1, 24], 'default' => 2, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'The game hours in which those drinks must be taken.',
+        ],
+        self::NPC_DRUNK_DURATION_HOURS => [
+            'type' => 'int', 'range' => [1, 24], 'default' => 4, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How many game hours an NPC stays drunk after its last drink.',
         ],
         self::CONTEXT_GROUP_NEARBY_ITEMS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,

@@ -36,6 +36,7 @@
 #include "features/context/FollowerParty.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/KillDetails.h"
+#include "features/context/DrunkActors.h"
 #include "features/context/Reanimations.h"
 #include "features/context/Resurrections.h"
 #include "features/context/SmartWait.h"
@@ -266,6 +267,8 @@ namespace chim {
             }
             // Reanimations that began or ended are noticed here; it returns at once between its checks.
             Reanimations::get().poll();
+            // Drunk NPCs stumble now and then; it too returns at once between its checks.
+            DrunkActors::get().poll();
             // So are the dead NPCs that came back to life; it too returns at once between its checks.
             Resurrections::get().poll();
             // A recruit or a dismissal is told to the server here; it returns at once between its checks.
