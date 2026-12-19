@@ -6,12 +6,12 @@
  * The legacy result is what runtime resolves before SettingsMigration is
  * applied: ConfigManager::explain() with the default-profile fallback for
  * behaviour settings, NpcVoice for the voice connector and NpcVision for
- * vision. Chat modes are Global only (core_chat_mode) and are not projected. The
+ * vision. Chat modes and profile chat connectors do not use the legacy fallback profile and are not projected. The
  * proposal keeps every stored Global value, and adds the Global connector
  * settings (NPC_TTS_CONNECTOR_ID and VISION_CONNECTOR_ID) from the default
  * profile row, which runtime reads as Global until the apply, so a read
  * without a character is unchanged. While dialogue.connector.global_only is
- * stored as true, dialogue, voice and vision already read those Global rows,
+ * stored as true, voice and vision already inherit from Global,
  * so the legacy fallback profile columns are not copied over them. Where the legacy fallback profile holds a valid
  * setting value that differs from Global, an unassigned character that
  * inherits it gets a character pin with that value, or, for a profile-only

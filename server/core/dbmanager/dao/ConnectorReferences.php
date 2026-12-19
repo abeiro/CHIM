@@ -31,6 +31,16 @@ final class ConnectorReferences
         return $connection->fetchOne("SELECT id FROM core_{$type}_connector WHERE id = ?" . $suffix, [$id]) !== false;
     }
 
+    /** Probe before reading so a pending migration cannot abort the caller's transaction. */
+    public static function hasProfileChatTable(Connection $connection): bool
+    {
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            return (bool) $connection->fetchOne("SELECT to_regclass('core_profile_chat_mode') IS NOT NULL");
+        }
+
+        return $connection->createSchemaManager()->tablesExist(['core_profile_chat_mode']);
+    }
+
     /** Reports the references that an editor deletion would otherwise silently break. */
     public static function find(Connection $connection, string $type, int $id): array
     {
@@ -50,6 +60,16 @@ final class ConnectorReferences
         if ($type === 'llm') {
             foreach ($connection->fetchFirstColumn('SELECT name FROM core_chat_mode WHERE connector_id = ? ORDER BY position, id', [$id]) as $mode) {
                 $references[] = "Chat mode {$mode}";
+            }
+            $rows = [];
+            if (self::hasProfileChatTable($connection)) {
+                $rows = $connection->fetchAllAssociative(
+                    'SELECT profile_id, mode_key FROM core_profile_chat_mode WHERE connector_id = ? ORDER BY profile_id, mode_key LIMIT 5',
+                    [$id]
+                );
+            }
+            foreach ($rows as $row) {
+                $references[] = "Profile #{$row['profile_id']} (chat mode {$row['mode_key']})";
             }
         }
         foreach (ConfigManager::connectorSettings() as $key => $connectorType) {

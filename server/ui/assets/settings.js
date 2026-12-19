@@ -3979,15 +3979,20 @@ window.ChimSettings = (() => {
             const overridesHint = 'Only the settings this profile changes are saved here; everything else follows <a data-settings-destination href="'
                 + escape(uiBase) + '/configuration?tab=settings">Global Settings</a>. An NPC’s own override on its NPC page still wins. Off, 0 and blank are saved differences too.';
             // Donor connector rows (core_profiles.php $connectorGroups): icon, title, description, select. Empty means inherit here.
-            // Chat connectors are chosen per chat mode in Settings → Models (chat modes are Global), so a profile has no chat
-            // slots; its Dialogue Fallback is not edited here and its saved value is left untouched.
-            // Installs that store dialogue.connector.global_only take the dialogue model, voice and vision from Global only.
-            const globalOnly = config?.llm_routing?.dialogue_global_only === true;
-            const globalModelsNote = `Dialogue model and voice are set in <a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=global-connectors">Global settings</a>.`;
+            // Chat: one row per chat mode (Settings → Models); empty uses that mode's own connector. Each saves through
+            // /profile/{id}/chat-mode/{key}. The Dialogue Fallback is not edited here and its saved value is left untouched.
+            const llmChoices = data.choices.diary_connector_id || [];
+            const chatModeRows = (data.chat_modes || []).map((mode) => {
+                const modeConnector = llmChoices.find((choice) => Number(choice.id) === Number(mode.mode_connector_id));
+                return ['chat_mode_' + mode.mode_key,mode.name,'Chat connector NPCs on this profile use in the ' + escape(mode.name) + ' chat mode.',
+                    {choices:'diary_connector_id',value:mode.connector_id,chatMode:mode.mode_key,
+                        empty:modeConnector ? 'Chat mode default (' + connectorTitle(modeConnector) + ')' : 'Chat mode default'}];
+            });
             const connectorGroups = [
-                ...(globalOnly ? [] : [['Other Connectors','Voice and image services used by this profile.',[
+                ...(chatModeRows.length ? [['Chat','The language model NPCs on this profile reply with, per chat mode.',chatModeRows]] : []),
+                ['Other Connectors','Voice and image services used by this profile.',[
                     ['tts_connector_id','TTS Connector','Voice synthesis connector used for spoken output.'],
-                    ['itt_connector_id','ITT Connector','Image-to-text connector used for vision.']]]]),
+                    ['itt_connector_id','ITT Connector','Image-to-text connector used for vision.']]],
                 // Diaries use only this profile's own choice: empty is None (no diary connector), never Global or a fallback.
                 // The choices are the LLM connectors the profile read lists for the Diary connector.
                 ['Diary','Diaries written through this profile.',[
@@ -3995,11 +4000,11 @@ window.ChimSettings = (() => {
                         + (legacyId ? ' Also used for Player diaries while this is the legacy fallback profile.' : '') + ' None means no diary connector.',
                         {choices:'diary_connector_id',empty:'None',warning:'Changing this connector clears Auto Diary Wait consent for NPCs using this profile. You can grant it again on each NPC’s page. Player diaries may also need fresh consent.'}]]],
             ];
-            const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = ''} = {}]) => {
+            const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = '',value = record[field],chatMode = ''} = {}]) => {
                 const id = 'profile-connector-' + field.replaceAll('_','-');
                 const describedBy = (warning ? id + '-warning ' : '') + id + '-status';
-                return `<form class="setting-row connector-option-card" data-connector="${field}"><div class="setting-key"><span class="setting-icon" aria-hidden="true">${iconFor(field)}</span><label class="setting-label" for="${id}">${title}</label></div>`
-                    + `<div class="setting-desc">${description}</div><div class="setting-control"><select id="${id}" name="value" aria-describedby="${describedBy}">${options(data.choices[choices] || [],record[field],empty)}</select></div>`
+                return `<form class="setting-row connector-option-card" data-connector="${escape(field)}"${chatMode ? ` data-chat-mode="${escape(chatMode)}"` : ''}><div class="setting-key"><span class="setting-icon" aria-hidden="true">${chatMode ? '💬' : iconFor(field)}</span><label class="setting-label" for="${escape(id)}">${escape(title)}</label></div>`
+                    + `<div class="setting-desc">${description}</div><div class="setting-control"><select id="${escape(id)}" name="value" aria-describedby="${escape(describedBy)}">${options(data.choices[choices] || [],value,escape(empty))}</select></div>`
                     + (warning ? `<small class="hint" id="${id}-warning">⚠️ ${warning}</small>` : '')
                     + `<p class="setting-status" id="${id}-status" data-status role="status"></p></form>`;
             };
@@ -4030,7 +4035,6 @@ window.ChimSettings = (() => {
                                     <small class="hint" id="profile-core-prompt-source" data-prompt-source></small><p class="setting-status" id="profile-core-status" data-status role="status"></p></div>
                             </form></section>
                         <section class="connector-card profile-connectors-card" aria-labelledby="group-profile-connectors"><h2 class="connector-title" id="group-profile-connectors">Connector Selection</h2><div class="connector-subtitle">ⓘ Choose connector assignments for each role. Saved with Save All.</div>
-                            ${globalOnly ? `<p class="settings-note" data-global-models-note>${globalModelsNote}</p>` : ''}
                             <div class="connector-selection-grid">${connectorGroups.map(([title,description,fields]) => `<section class="connector-group-card"><h3 class="connector-group-title">${title}</h3><div class="connector-group-subtitle">${description}</div><div class="connector-group-fields">${fields.map(connectorCard).join('')}</div></section>`).join('')}</div>
                             <h3 class="provider-subsection-title">Stored inactive connectors</h3><p class="settings-note">This selection is stored and inactive in native dialogue.</p>${[['llm_formatter_id','Formatter Connector']].map(([field,title]) => readonlyRow(title,record[field] == null ? 'Not selected' : escape((() => { const item = (data?.choices?.diary_connector_id || []).find((choice) => Number(choice.id) === Number(record[field])); return item ? connectorTitle(item) : 'Stored connector (not listed)'; })()),` data-inactive-profile-connector="${field}"`)).join('')}
                             <h3 class="provider-subsection-title">Effective connectors</h3>${Object.entries(data.connectors).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('')}</section>
@@ -4056,8 +4060,8 @@ window.ChimSettings = (() => {
                     const saved = item.id === selected && record ? {...item,...record} : item;
                     // The profile the Default NPC follows before the settings migration.
                     const flag = saved.id === legacyId ? '<span class="pf-flag">Legacy fallback</span>' : '';
-                    // The donor's connector lines in its order (TTS, then ITT; chat modes are Global); an unset one inherits.
-                    const lines = globalOnly ? '' : Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
+                    // The donor's connector lines in its order (TTS, then ITT); an unset one inherits.
+                    const lines = Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
                         const set = saved[field] !== null && saved[field] !== undefined;
                         const value = set ? escape((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field])) ? connectorTitle((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field]))) : 'Missing connector') : 'Inherit';
                         return `<div class="pf-line${set ? '' : ' is-inherit'}"><span class="pf-icon" aria-hidden="true">${iconFor(field)}</span><span class="pf-key">${label}</span><span class="pf-val">${value}</span></div>`;
@@ -4300,6 +4304,12 @@ window.ChimSettings = (() => {
                 form.refreshControls = () => input.dispatchEvent(new Event('settings-refresh'));
                 bind(form,async () => {
                     const chosen = form.elements.value.value === '' ? null : Number(form.elements.value.value);
+                    const chatMode = form.dataset.chatMode;
+                    if (chatMode) {
+                        const result = await api(`/profile/${selected}/chat-mode/${encodeURIComponent(chatMode)}`,{connector_id:chosen},'PATCH');
+                        if (result?.mode_key !== chatMode || result.connector_id !== chosen) throw new Error('Invalid save response.');
+                        return;
+                    }
                     const body = {[field]:chosen};
                     const result = await api(`/profile/${selected}`,body);
                     verifyProfile(result?.item,selected,{[field]:chosen});

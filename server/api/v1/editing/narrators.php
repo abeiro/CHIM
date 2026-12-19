@@ -29,7 +29,7 @@
  * the shipped narrator, 409 stale_revision, 404); the next sync leaves it out
  * of that branch. A retired row lists with retired true and refuses edits (409
  * retired). The scoped list adds selected_id, the narrator the last witnessed
- * checkpoint had selected, connectors_global_only, and branch_synced per item.
+ * checkpoint had selected, and branch_synced per item.
  * This route never changes a bound object. Dialogue history,
  * bindings, form ids and checkpoint tokens are never returned.
  *

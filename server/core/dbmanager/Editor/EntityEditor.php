@@ -1677,6 +1677,51 @@ final class EntityEditor
     }
 
     /**
+     * Sets or clears a named profile's own chat connector for one chat mode.
+     *
+     * The body is {"connector_id": int|null}; null removes the choice so the mode's connector applies. The connector
+     * must be a configured dialogue connector. NPC Defaults hold no chat connectors.
+     *
+     * @param array<mixed> $values
+     * @return array{mode_key: string, connector_id: int|null}
+     */
+    public function updateProfileChatConnector(int $profileId, string $modeKey, array $values): array
+    {
+        if (!array_key_exists('connector_id', $values) || array_diff(array_keys($values), ['connector_id']) !== []) {
+            throw EditError::invalid('Supply only connector_id.');
+        }
+        $connectorId = $values['connector_id'];
+        if ($connectorId !== null && (!is_int($connectorId) || $connectorId < 1)) {
+            throw EditError::invalid('connector_id must be a connector id or null.');
+        }
+
+        return $this->entityManager->getConnection()->transactional(function (Connection $connection) use ($profileId, $modeKey, $connectorId): array {
+            $role = $connection->fetchAssociative('SELECT settings_role FROM core_profiles WHERE id = ?', [$profileId]);
+            if ($role === false) {
+                throw EditError::notFound('Profile not found.');
+            }
+            if ($role['settings_role'] !== null) {
+                throw EditError::invalid('NPC Defaults use the chat modes\' own connectors. Choose a connector on a named profile.');
+            }
+            if ($connection->fetchOne('SELECT 1 FROM core_chat_mode WHERE mode_key = ?', [$modeKey]) === false) {
+                throw EditError::notFound('Chat mode not found.');
+            }
+            if ($connectorId === null) {
+                $connection->executeStatement('DELETE FROM core_profile_chat_mode WHERE profile_id = ? AND mode_key = ?', [$profileId, $modeKey]);
+            } else {
+                $this->validateDialogueConnector($connectorId);
+                $connection->executeStatement(
+                    'INSERT INTO core_profile_chat_mode (profile_id, mode_key, connector_id) VALUES (?, ?, ?) '
+                    . 'ON CONFLICT (profile_id, mode_key) DO UPDATE SET connector_id = EXCLUDED.connector_id',
+                    [$profileId, $modeKey, $connectorId]
+                );
+            }
+
+            return ['mode_key' => $modeKey, 'connector_id' => $connectorId];
+        });
+    }
+
+    /**
      * Replaces both members of one allowlisted boolean pair when each override is still at its revision.
      *
      * The body is the same changes object as a global pair, except each
@@ -1818,6 +1863,10 @@ final class EntityEditor
      * use. It does not inherit Global, a dialogue slot, NPC Defaults, or a
      * value kept only in metadata.
      *
+     * A named profile read also includes chat_modes: every chat mode in list
+     * order with this profile's own connector for it (null when it uses the
+     * mode's connector, mode_connector_id). Other reads list none.
+     *
      * default_profile_id (a key the game plugin reads) names the legacy
      * fallback profile an NPC without one falls back to, or null when there
      * is none: once migrated, or on a fresh install. Without it NPCs inherit
@@ -1867,6 +1916,7 @@ final class EntityEditor
         }
 
         $choices = [];
+        $chatModes = [];
         if ($isNpcDefaults) {
             // No connector of its own and no slot to edit: the summaries an NPC without a profile choice gets, read-only.
             $connectors = [
@@ -1878,11 +1928,17 @@ final class EntityEditor
         } elseif ($name === 'profile') {
             $connection = $this->entityManager->getConnection();
             $choices = [
-                // The profile's LLM choices (diary, fallback, formatter); chat models are the Global chat modes.
+                // The profile's LLM choices (chat modes, diary, fallback, formatter).
                 'diary_connector_id' => $connection->fetchAllAssociative('SELECT id, label, model FROM core_llm_connector ORDER BY label, id'),
                 'tts_connector_id' => $connection->fetchAllAssociative('SELECT id, label FROM core_tts_connector ORDER BY label, id'),
                 'itt_connector_id' => $connection->fetchAllAssociative("SELECT id, label, metadata ->> 'model' AS model FROM core_itt_connector ORDER BY label, id"),
             ];
+            // Each chat mode with this profile's own connector for it (null: the mode's connector).
+            $own = NpcDialogueModel::profileConnectors($record['id']);
+            foreach (NpcDialogueModel::modes() as $mode => $definition) {
+                $chatModes[] = ['mode_key' => $mode, 'name' => $definition['name'], 'connector_id' => $own[$mode] ?? null,
+                    'mode_connector_id' => $definition['connector_id']];
+            }
             // Preview the selection an NPC assigned to this profile would use, including inheritance.
             $connectors['Dialogue model'] = $this->activeConversationConnector($record['id']);
             $connectors += $this->conversationConnectors($record['id']);
@@ -1902,6 +1958,7 @@ final class EntityEditor
             'settings' => $settings,
             'connectors' => $connectors,
             'choices' => $choices,
+            'chat_modes' => $chatModes,
             'warnings' => $manager->metadataWarnings($name, $record['metadata']),
             'default_profile_id' => $defaultId,
             'npc_defaults_profile_id' => $npcDefaultsId,
@@ -2019,7 +2076,7 @@ final class EntityEditor
             + ['requested_mode' => $mode];
     }
 
-    /** Shows which connector each chat mode selects, keyed by mode key. Chat modes are Global, so every profile sees the same. */
+    /** Shows which connector each chat mode selects for the profile, keyed by mode key. */
     private function conversationConnectors(?int $profileId): array
     {
         $connectors = [];

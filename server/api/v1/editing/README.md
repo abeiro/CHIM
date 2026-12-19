@@ -1178,7 +1178,7 @@ entity of the catalog. Any browser may use it; a POST needs
   branch_synced, retired, built_in, draft_status?}`, plus `objects` (bound
   talking objects, read-only), `observed`, `target_id` (opaque; the last
   checkpoint Skyrim reported), `selected_id` (the narrator that checkpoint had
-  selected) and `connectors_global_only`. `draft_status` is `untargeted`,
+  selected). `draft_status` is `untargeted`,
   `next_load`, `pending`, `awaiting_ack`, `applied` or `other_branch`.
 - `settings` holds `name`, `personality`, `background`, `style`, `voice`,
   `profile_id` and `read_all_history`, plus any of the optional welcome,

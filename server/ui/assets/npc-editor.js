@@ -1623,7 +1623,7 @@
         // Profile LLMs, the donor's one-line strip by the Profile row: the saved connector each chat mode resolves to for
         // this NPC, read-only. It comes from the same settings GET (setSettings): its connectors object as
         // EntityEditor::conversationConnectors reports every user-defined chat mode (keyed by mode key, with mode_name, in
-        // list order) with ConnectorReadiness status. Chat modes are Global, so every NPC shows the same connectors. Only
+        // list order) with ConnectorReadiness status; the NPC's profile may choose its own connector for a mode. Only
         // connector names, their source and readiness are shown; nothing is tested and no key is read or shown. The Diary
         // slot follows the chat modes when the read reports connectors.diary_connector_id: diaries use only the assigned
         // profile's Diary connector, with no dialogue, Global or NPC Defaults fallback. The donor's formatter slot has no

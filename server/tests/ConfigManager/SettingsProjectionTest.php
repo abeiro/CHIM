@@ -288,12 +288,11 @@ final class SettingsProjectionTest extends TestCase
     }
 
     /**
-     * A fresh marker makes voice and vision follow the stored Global connectors.
+     * A fresh marker makes voice and vision skip the default profile: the NPC's profile, then the stored Global connectors.
      *
-     * Profile columns, including the default profile, stay stored and are not
-     * copied over those rows. They are not overrides while the marker is true,
-     * and they do not block the settings migration. Removing the marker restores
-     * the default-profile route.
+     * The default profile's columns stay stored and are not copied over those
+     * rows, and they do not block the settings migration. Removing the marker
+     * restores the default-profile route.
      */
     public function testGlobalOnlyUsesStoredGlobalsForVoiceAndVision(): void
     {
@@ -303,17 +302,18 @@ final class SettingsProjectionTest extends TestCase
         $this->entityManager->clear();
 
         self::assertTrue(NpcDialogueModel::globalOnly());
-        // The default profile's voice 7 and profile 3's voice 4 are not the fresh route. The stored Global row is.
+        // The default profile's voice 7 is not the fresh route: an NPC without a profile choice gets the stored Global row.
         self::assertSame(
             ['connector_id' => 4, 'source' => 'global', 'profile_id' => null],
             NpcVoice::connectorFor(10, 1)
         );
+        // An explicit profile column still chooses.
         self::assertSame(
-            ['connector_id' => 4, 'source' => 'global', 'profile_id' => null],
+            ['connector_id' => 4, 'source' => 'npc_profile', 'profile_id' => 3],
             NpcVoice::connectorFor(13, 1)
         );
         self::assertSame(
-            ['connector_id' => 9, 'source' => 'global', 'profile_id' => null],
+            ['connector_id' => 9, 'source' => 'npc_profile', 'profile_id' => 2],
             NpcVision::connectorFor(2, 1)
         );
 

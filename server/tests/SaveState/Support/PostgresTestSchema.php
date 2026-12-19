@@ -250,6 +250,8 @@ final class PostgresTestSchema
         'Version20270301090000' => [],
         // Admits the narrator NPC action receipts and adds their ledger, whose checks no mapping covers.
         'Version20270301100000' => ['core_narrator_npc_action'],
+        // Profile chat connectors per chat mode.
+        'Version20270306090000' => ['core_profile_chat_mode'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

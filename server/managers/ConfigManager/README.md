@@ -1081,14 +1081,14 @@ override for a key.
 
 Profile connectors are separate from behavior settings. The NPC's profile
 chooses the dialogue model of each mode, voice connector, and vision connector.
-If a field is unset, the legacy fallback profile can choose it; once the
-settings migration is applied, the Global connector settings choose it
-instead (see [Settings migration](#settings-migration)). A fresh database also
-stores `dialogue.connector.global_only` as true. That row is not a setting.
-`NpcDialogueModel::globalOnly()` is true only for that boolean. Dialogue,
-NPC voice and vision then use only the stored Global connectors for all NPCs.
-Absent or false keeps the default-profile route, which is what an existing
-database keeps, including an explicit profile voice or vision column.
+For chat, a named profile can override each mode independently. An empty
+choice inherits that mode's connector. If neither is set, the same order
+applies to Standard. Rotate uses the assigned profile's choices too.
+
+For voice and vision, explicit profile choices take precedence. Empty
+choices inherit the Global setting after settings migration or when
+a fresh database stores `dialogue.connector.global_only` as true.
+Otherwise they inherit the legacy fallback profile.
 An explicit connector ID, including 1 or 4, is kept on that route. An empty
 NPC dialogue or voice route stays empty, before and after the migration.
 Vision is disabled when nothing chooses it. Speech input is selected globally.
@@ -1373,7 +1373,7 @@ voice IDs and authored guidance; keep it private and do not upload it.
   row (below). The dialogue model, voice and vision readers
   (`NpcDialogueModel`, `NpcVoice`, `NpcVision`) use them once the migration
   row exists. While `dialogue.connector.global_only` is true they use the
-  stored Global rows before that, and ignore profile columns.
+  stored Global rows before that, as the fallback for unset voice and vision choices.
 
 ### Keeping each effective value
 
@@ -1419,13 +1419,10 @@ the apply, when:
 
 A copy without either field restores the live row and is never blocked.
 
-Before the apply the legacy fallback profile row is the Global connector choice:
-for each dialogue mode the profile's mode, the legacy fallback profile's mode, the
-profile's Standard, then the legacy fallback profile's Standard; voice the profile,
-then the legacy fallback profile; vision the profile, then the legacy fallback profile.
-While `dialogue.connector.global_only` is true, dialogue, voice and vision
-already use the stored Global rows, so those columns are not the route and
-are not copied over a stored row.
+Before the apply, voice and vision inherit from the legacy fallback profile
+unless `dialogue.connector.global_only` is true. In that case, they inherit
+from Global and the legacy columns are not copied over a stored row.
+Chat mode choices are independent of this migration.
 An empty choice stays empty. The apply adds these Global settings (all
 global-only, editable like any other) where they are not stored, from that
 row, and lists them in `proposed.global_connectors`:
