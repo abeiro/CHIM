@@ -9,7 +9,9 @@
 #include <array>
 #include <limits>
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace chim {
     class NarratorCheckpoint {
@@ -35,6 +37,13 @@ namespace chim {
             // narrator_history_access object, an empty one included. A server from before that pair sends
             // neither, and this stays false.
             bool readAllHistory = false;
+            // The chorus the server reported with this answer: the selected narrator (the lead voice) first, then the
+            // other ordinary entries the player invited. Read from the playthrough's preferences when the answer was
+            // made, so it only decides whether the chat offers the whole chorus. Empty from a server without it.
+            std::vector<std::string> chorus;
+            // With two or more members, the chorus's shared dialogue up to this token, oldest first, as the server
+            // labelled it: {role, speaker, body} lines, or one text of "speaker: body" lines. Shown, never sent back.
+            nlohmann::json chorusHistory = nlohmann::json::array();
         };
 
         struct Operation {

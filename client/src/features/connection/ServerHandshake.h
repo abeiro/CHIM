@@ -196,6 +196,9 @@ namespace chim {
             bool        narratorTriggers = false;
             bool        narratorBooks = false;
             bool        narratorPromptTexts = false;
+            // server.capabilities.narrator_group, JSON true on its own: the server takes the checkpoint route's route
+            // action and group turns, so the chat offers the whole narrator chorus. Without it neither is ever sent.
+            bool        narratorGroup = false;
             // server.capabilities.distro_assistant, JSON true on its own, and server.assistant: the in-game assistant
             // is offered only when the capability is true and neither server.assistant.enabled nor
             // server.assistant.in_game is false. assistantName is
@@ -369,6 +372,8 @@ namespace chim {
         bool narratorTriggers() const;
         bool narratorBooks() const;
         bool narratorPromptTexts() const;
+        // Any thread: the current compatible connection reports narrator_group (see Result).
+        bool narratorGroup() const;
         // Any thread: true only while the current compatible connection offers the in-game assistant (see Result).
         bool distroAssistant() const;
         // Any thread: the assistant name the current connection reported, or empty when it reported none or the

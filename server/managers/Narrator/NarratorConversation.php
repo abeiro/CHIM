@@ -48,7 +48,7 @@ final class NarratorConversation
         if (!is_array($included) || !array_is_list($included) || count($included) > NarratorAuthoring::MAX_NARRATORS
             || array_filter($included, static fn ($speaker) => !is_string($speaker)) !== []
             || !is_int($input['chance'] ?? null) || $input['chance'] < 0 || $input['chance'] > 100
-            || !in_array($input['limit'] ?? null, [1, 2], true)) {
+            || !in_array($input['limit'] ?? null, [1, 2, 3], true)) {
             throw new InvalidArgumentException('Check the participants, chance and reply limit.');
         }
         // A narrator retired since the page read the list just leaves the conversation; it never blocks the save.

@@ -76,6 +76,12 @@
  * "addressed" carries its own history; "selected" stays the active narrator, which keeps its automatic lines.
  * The Talking badge follows "object" when set, else "selected". Make active ({"action": "narratorSelect"}) is the
  * only way the page changes the selected narrator.
+ * Narrator chorus (page version 47): the narrator data's "chorus" lists the chorus members (the selected narrator,
+ * shown as the lead voice, then the narrators invited on the Narrators page) and is empty unless the server takes
+ * the chorus. With two or more members the Narrator tab adds "Everyone in the chorus", which sends
+ * {"action": "narratorPick", "narrator": "group", ...}. While "group" is true the chorus is addressed: lines go with
+ * "target": "group", the server picks the member each line is for (the lead voice by default) and others may add a
+ * reaction. "chorusHistory" holds the chorus's shared lines, each with its speaker, for the transcript.
  * Direct (page version 17): {"action": "direct", "text", "token", "page", "request", "opening"} sends the line as a
  *   Director instruction to the NPCs, settled by chim4ChatSendResult like a typed line. No narrator change.
  * Director scene note (page version 20 on its own branch, merged in 21): a public note, written in its own box
@@ -910,6 +916,20 @@
     function showNarratorHistory(id, entry) {
         narratorHistory.textContent = '';
         narratorHistoryLabel.textContent = 'Private transcript';
+        // While the chorus is addressed its shared lines show instead, each with its speaker.
+        if (narratorState && narratorState.active && narratorState.group && Array.isArray(narratorState.chorusHistory)) {
+            narratorHistoryLabel.textContent = 'Transcript of the chorus';
+            narratorState.chorusHistory.forEach(function (line) {
+                var rows = typeof line === 'string' ? line.split('\n') :
+                    (line && typeof line.speaker === 'string' && typeof line.body === 'string' ? [line.speaker + ': ' + line.body] : []);
+                rows.forEach(function (text) {
+                    var row = document.createElement('p');
+                    row.textContent = text.replace(/^Player to /, 'You to ');
+                    narratorHistory.appendChild(row);
+                });
+            });
+            return;
+        }
         var speaker = narratorState && narratorState.definitions[narratorState.selected];
         var lines = narratorState && Array.isArray(narratorState.history) ? narratorState.history : [];
         var addressed = narratorState && narratorState.addressed;
@@ -998,14 +1018,18 @@
     // stays open.
     function showNarratorList() {
         narratorList.textContent = '';
-        var answering = narratorState && narratorState.active ? (narratorState.object || narratorState.selected) : null;
+        var group = !!(narratorState && narratorState.active && narratorState.group);
+        var answering = narratorState && narratorState.active && !group ? (narratorState.object || narratorState.selected) : null;
         var ids = narratorState ? Object.keys(narratorState.definitions).filter(function (id) {
             var entry = narratorState.definitions[id];
             return entry && entry.settings && typeof entry.settings.name === 'string' && !isObjectEntry(entry);
         }) : [];
-        ids.forEach(function (id) {
-            var entry = narratorState.definitions[id];
-            var talking = answering === id;
+        // The whole chorus comes first, once two narrators are in it.
+        var chorus = narratorState && Array.isArray(narratorState.chorus) ? narratorState.chorus : [];
+        var entries = (chorus.length >= 2 ? ['group'] : []).concat(ids);
+        entries.forEach(function (id) {
+            var entry = id === 'group' ? {settings: {name: 'Everyone in the chorus'}} : narratorState.definitions[id];
+            var talking = id === 'group' ? group : answering === id;
             var item = document.createElement('li');
             var button = document.createElement('button');
             var name = document.createElement('span');
@@ -1013,7 +1037,7 @@
             button.type = 'button';
             button.className = 'chatbox-target-item chatbox-group-member';
             button.setAttribute('aria-pressed', talking ? 'true' : 'false');
-            button.title = talking ? 'Talk to the NPCs again' : 'Talk to ' + entry.settings.name;
+            button.title = talking ? 'Talk to the NPCs again' : (id === 'group' ? 'Talk to every narrator in the chorus' : 'Talk to ' + entry.settings.name);
             name.className = 'chatbox-target-name';
             name.textContent = entry.settings.name;
             badge.className = 'chatbox-target-distance';
@@ -1060,7 +1084,7 @@
                     narratorDefinition.add(new Option(entry.settings.name + (isObjectEntry(entry) ? ' (object)' : ''), id));
                 }
             });
-            var addressedObject = narratorState.active && typeof narratorState.object === 'string' ? narratorState.object : '';
+            var addressedObject = narratorState.active && !narratorState.group && typeof narratorState.object === 'string' ? narratorState.object : '';
             shown = addressedObject || (typeof narratorState.selected === 'string' ? narratorState.selected : '');
         }
         narratorDefinition.value = shown;
@@ -1081,9 +1105,15 @@
         var addressedEntry = active && narratorState.object ? narratorState.definitions[narratorState.object] : null;
         var addressedName = addressedEntry && addressedEntry.settings && typeof addressedEntry.settings.name === 'string' ?
             addressedEntry.settings.name : '';
+        var answeringNote = active ? ', answering' : '';
+        if (addressedName) {
+            answeringNote = ', talking to ' + addressedName;
+        }
+        if (active && narratorState.group) {
+            answeringNote = ', talking to the chorus';
+        }
         narratorSlot.textContent = !narratorState ? 'Load a game to use the private narrator' :
-            (selectedName ? 'Selected: ' + selectedName : 'No narrator selected') +
-            (addressedName ? ', talking to ' + addressedName : (active ? ', answering' : ''));
+            (selectedName ? 'Selected: ' + selectedName : 'No narrator selected') + answeringNote;
         var automatic = narratorState && typeof narratorState.automaticProblem === 'string' ? narratorState.automaticProblem : '';
         narratorAutomatic.textContent = automatic;
         narratorAutomatic.hidden = automatic === '';
@@ -2144,6 +2174,8 @@
         showAssistant(data.assistant);
         if (assistantState.active) {
             currentTarget = 'assistant';
+        } else if (data.narrator && data.narrator.active && data.narrator.group === true) {
+            currentTarget = 'group';
         } else if (data.narrator && data.narrator.active) {
             // An addressed object answers instead of the selected narrator, which stays selected.
             var activeId = typeof data.narrator.object === 'string' && data.narrator.object !== '' ? data.narrator.object : data.narrator.selected;
@@ -3174,5 +3206,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 46;
+    window.chim4ChatVersion = 47;
 }());
