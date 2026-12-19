@@ -2074,6 +2074,7 @@
         }
         var body = document.createElement('div');
         body.className = 'story-entry-line';
+        if (row.classList.contains('player') && line.context === draftToken) showPlayerPortrait(body);
         if (typeof line.speaker === 'string' && line.speaker !== '') {
             var speaker = document.createElement('span');
             speaker.className = 'story-entry-speaker';
@@ -2163,12 +2164,28 @@
     // closed and opened again, and a line still waited on is asked about again. A malformed, repeated
     // or late target is ignored before anything changes, so it never clears a newer draft or moves the
     // page back to an earlier opening, whose commands the plugin would ignore.
+    var playerPortrait = '';
+    function showPlayerPortrait(body) {
+        if (!playerPortrait) return;
+        var image = document.createElement('img');
+        image.alt = '';
+        image.style.cssText = 'width:2em;height:2em;object-fit:cover;border-radius:50%;margin-right:.5em;vertical-align:middle';
+        image.onerror = function () { image.remove(); };
+        image.src = playerPortrait;
+        body.prepend(image);
+    }
     window.chim4ChatSetTarget = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) || !isNewerOpening(data.opening, opening)
             || typeof data.token !== 'string' || (data.token !== '' && !NUMBER_PATTERN.test(data.token))) {
             return;
         }
+        playerPortrait = /^https?:\/\/[^\s"'<>]+\/api\/v1\/gallery\/file\/[a-f0-9-]{36}$/.test(data.playerPortrait) ? data.playerPortrait : '';
+        log.querySelectorAll('.story-entry.player .story-entry-line').forEach(function (body) {
+            var old = body.querySelector('img');
+            if (old) old.remove();
+            if (data.token === contextToken) showPlayerPortrait(body);
+        });
         hideCue();
         chat.hidden = false;
         clearInterval(targetTimer);

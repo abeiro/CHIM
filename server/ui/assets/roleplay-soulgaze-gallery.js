@@ -124,7 +124,7 @@
         return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB';
     }
 
-    var SOURCE_LABELS = {scene: 'Scene', capture: 'Place', portrait: 'Portrait', action: 'NPC Soulgaze', upload: 'Upload', reimagine: 'Reimagined', animate: 'Animated', perception: 'NPC view'};
+    var SOURCE_LABELS = {player: 'Player portrait', scene: 'Scene', capture: 'Place', portrait: 'Portrait', action: 'NPC Soulgaze', upload: 'Upload', reimagine: 'Reimagined', animate: 'Animated', perception: 'NPC view'};
 
     function title(item) {
         return item.subject_name || item.location_name || SOURCE_LABELS[item.source] || 'Gallery item';
@@ -259,6 +259,7 @@
         viewer.querySelectorAll('button, select, textarea, input').forEach(function (control) { control.disabled = on; });
         viewer.querySelector('[data-sg-close]').disabled = false;
         if (!on && item()) {
+            viewer.querySelector('[data-sg-player]').disabled = isVideo(item()) || !playerId;
             viewer.querySelector('[data-sg-portrait]').disabled = isVideo(item());
             viewer.querySelector('[data-sg-appearance]').disabled = isVideo(item()) || pendingAppearances.has(item().image_id);
             viewer.querySelector('[data-sg-location]').disabled = item().subject_kind !== 'location';
@@ -286,6 +287,7 @@
             img.alt = it.description || title(it);
             media.appendChild(img);
         }
+        viewer.querySelector('[data-sg-copy-player]').hidden = it.source !== 'player';
         viewer.querySelector('[data-sg-title]').textContent = title(it);
         var meta = [SOURCE_LABELS[it.source] || it.source, when(it.created_at)];
         if (it.width && it.height) { meta.push(it.width + '×' + it.height); }
@@ -357,6 +359,33 @@
         });
     });
 
+    viewer.querySelector('[data-sg-copy-player]').addEventListener('click', function () {
+        var picture = item();
+        if (!picture || picture.source !== 'player') return;
+        setBusy(true);
+        request('POST', apiBase + '/gallery/player/' + picture.playthrough_id, {action: 'copy', image_id: picture.image_id})
+            .then(function () { status.textContent = 'Permanent copy saved to Uploads.'; })
+            .catch(function (error) { status.textContent = error.message; })
+            .finally(function () { setBusy(false); });
+    });
+    var playerId = root.dataset.playthrough;
+    if (!/^[a-f0-9-]{36}$/.test(playerId)) {
+        playerId = '';
+        request('GET', apiBase + '/playthrough?limit=1&filter[active]=true').then(function (result) {
+            playerId = result.items[0] && result.items[0].playthrough_id || '';
+            if (playerId && item()) viewer.querySelector('[data-sg-player]').disabled = isVideo(item());
+        }).catch(function () { viewer.querySelector('[data-sg-player]').disabled = true; });
+    }
+    viewer.querySelector('[data-sg-player]').addEventListener('click', function () {
+        if (!playerId || isVideo(item())) return;
+        var selected = item().image_id;
+        request('GET', apiBase + '/gallery/player/' + playerId).then(function (profile) {
+            if (!window.confirm('Use this picture for ' + (profile.character_name || 'this player') + '? Automatic updates will keep this choice.')) return;
+            return request('POST', apiBase + '/gallery/player/' + playerId, {action: 'choose', image_id: selected}).then(function () {
+                status.textContent = 'Player portrait selected.';
+            });
+        }).catch(function (error) { status.textContent = error.message; });
+    });
     viewer.querySelector('[data-sg-portrait]').addEventListener('click', function () {
         var npc = chosenNpc();
         if (!npc) { return; }

@@ -29,6 +29,7 @@
     <div class="sg-filters" role="group" aria-label="Show">
         <button type="button" class="sg-filter" data-sg-source="" aria-pressed="true">All</button>
         <button type="button" class="sg-filter" data-sg-source="captures" aria-pressed="false">Captures</button>
+        <button type="button" class="sg-filter" data-sg-source="player" aria-pressed="false">Player portraits</button>
         <button type="button" class="sg-filter" data-sg-source="upload" aria-pressed="false">Uploads</button>
         <button type="button" class="sg-filter" data-sg-source="tools" aria-pressed="false">Tool results</button>
         <button type="button" class="sg-filter" data-sg-source="video" aria-pressed="false">Videos</button>
@@ -49,9 +50,13 @@
         <label class="sg-field">Description<textarea rows="5" maxlength="4096" data-sg-description></textarea></label>
         <div class="sg-actions"><button type="button" class="save-button" data-sg-save>Save description</button><span class="sg-saved" data-sg-saved role="status"></span></div>
         <div class="sg-row" data-sg-portraits></div>
+        <div class="sg-actions">
+            <button type="button" class="secondary" data-sg-player>Use as player portrait</button>
+            <button type="button" class="secondary" data-sg-copy-player hidden>Save a copy</button>
+        </div>
         <label class="sg-field">NPC<input type="search" list="sg-npc-list" placeholder="Type an NPC name" data-sg-npc autocomplete="off"><datalist id="sg-npc-list" data-sg-npc-list></datalist></label>
         <div class="sg-actions">
-            <button type="button" class="secondary" data-sg-portrait title="Show this picture on the NPC's card">Use as portrait</button>
+            <button type="button" class="secondary" data-sg-portrait title="Show this picture on the NPC's card">Use as NPC portrait</button>
             <button type="button" class="secondary" data-sg-appearance title="Describe the NPC with their vision connector, save their appearance and fill the picture description">Describe appearance</button>
         </div>
         <div class="sg-actions">

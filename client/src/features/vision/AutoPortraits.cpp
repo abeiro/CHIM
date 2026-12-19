@@ -11,7 +11,11 @@
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
 
+#include "net/ApiClient.h"
+#include "skyrim/GameTask.h"
+
 #include <algorithm>
+#include <bit>
 #include <vector>
 
 namespace chim {
@@ -66,6 +70,127 @@ namespace chim {
         return found != images.end() ? found->second : std::string{};
     }
 
+    void AutoPortraits::onFaceChanged() {
+        faceChanged = true;
+        settled = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    }
+
+    std::string AutoPortraits::playerImage() const {
+        return playerEpoch == LoadEpoch::ready() ? playerPortrait : std::string{};
+    }
+
+    // Compare persistent form IDs and face values, never a pointer or a transient pose.
+    static std::string playerLook(RE::PlayerCharacter& argPlayer) {
+        const auto* race = argPlayer.GetRace();
+        std::string look = std::to_string(race ? race->GetFormID() : 0);
+        // Track the actual face too. Saves of the same playthrough can have different hair and sliders.
+        std::uint32_t face = 2166136261u;
+        const auto add = [&face](std::uint32_t argPart) { face = (face ^ argPart) * 16777619u; };
+        if (const auto* base = argPlayer.GetActorBase()) {
+            add(static_cast<std::uint32_t>(base->GetSex()));
+            add(std::bit_cast<std::uint32_t>(base->weight));
+            if (base->headRelatedData && base->headRelatedData->hairColor) {
+                add(base->headRelatedData->hairColor->GetFormID());
+            }
+            for (int index = 0; base->headParts && index < base->numHeadParts; ++index) {
+                if (base->headParts[index]) {
+                    add(base->headParts[index]->GetFormID());
+                }
+            }
+            if (base->faceData) {
+                for (const auto morph : base->faceData->morphs) {
+                    add(std::bit_cast<std::uint32_t>(morph));
+                }
+                for (const auto part : base->faceData->parts) {
+                    add(static_cast<std::uint32_t>(part));
+                }
+            }
+        }
+        look += "-" + std::to_string(face);
+        // Head, hair, torso, amulet, long hair, circlet and ears. Weapons and ammo do not affect the headshot.
+        for (const unsigned index : {0u, 1u, 2u, 5u, 11u, 12u, 13u}) {
+            const auto* part = argPlayer.GetWornArmor(static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(1u << index));
+            look += "-" + std::to_string(part ? part->GetFormID() : 0);
+        }
+        return look;
+    }
+
+    // Poll the gallery for manual requests even when automatic portraits are off. A load invalidates
+    // every pending result. Only the game thread inspects the player and updates this schedule.
+    bool AutoPortraits::updatePlayer(RE::PlayerCharacter& argPlayer, bool argAutomatic) {
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session || !argPlayer.Is3DLoaded() || argPlayer.IsDead()) {
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (playerEpoch != session->localEpoch) {
+            if (playerEpoch) {
+                faceChanged = false;
+            }
+            playerEpoch = session->localEpoch;
+            playerPortrait.clear();
+            observedLook.clear();
+            savedLook.clear();
+            requested = statusKnown = false;
+            checkStatus = {};
+        }
+        if (now >= checkStatus) {
+            checkStatus = now + std::chrono::seconds(20);
+            ApiClient::get().get("/api/v1/edit/gallery/player/" + session->playthroughId, [this, origin = *session, ticket = ++statusTicket](const ApiResponse& argAnswer) {
+                const auto* tasks = SKSE::GetTaskInterface();
+                if (!tasks || argAnswer.status != 200 || !argAnswer.body.is_object()) {
+                    return;
+                }
+                GameTask::add(tasks, [this, origin, ticket, data = argAnswer.body] {
+                    if (!LoadEpoch::matches(origin) || ticket != statusTicket || !data.contains("signature") || !data["signature"].is_string() ||
+                        !data.contains("image_id") || !data["image_id"].is_string() || !data.contains("refresh") || !data["refresh"].is_boolean()) {
+                        return;
+                    }
+                    const auto& image = data["image_id"].get_ref<const std::string&>();
+                    const auto& signature = data["signature"].get_ref<const std::string&>();
+                    if (image.size() <= 36 && signature.size() <= 256) {
+                        playerPortrait = image;
+                        savedLook = signature;
+                        requested = data["refresh"].get<bool>();
+                        statusKnown = true;
+                    }
+                });
+            }, session->localEpoch);
+        }
+        if (!statusKnown || (!argAutomatic && !requested) || !ManualCapture::hasActorRenderer()) {
+            return false;
+        }
+        const auto look = playerLook(argPlayer);
+        if (observedLook != look) {
+            observedLook = look;
+            settled = now + std::chrono::seconds(10);
+        }
+        if ((!requested && !faceChanged && look == savedLook) || now < settled) {
+            return false;
+        }
+        const bool changed = faceChanged;
+        running = ManualCapture::get().startHeadshot(argPlayer, true, [this, origin = *session, look, changed](const std::string& argImage, bool) {
+            running = false;
+            if (!LoadEpoch::matches(origin)) {
+                return;
+            }
+            if (argImage.empty()) {
+                faceChanged = faceChanged || changed;
+                settled = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+                return;
+            }
+            savedLook = look;
+            requested = false;
+            statusKnown = false;
+            checkStatus = {};
+        }, look);
+        if (running) {
+            ++statusTicket;
+            faceChanged = false;
+        }
+        return running;
+    }
+
     void AutoPortraits::onPlayerUpdate() {
         // Cheap until there is work: a clock check, then the lists. Combat, menus, a pause or another capture wait.
         const auto now = std::chrono::steady_clock::now();
@@ -75,11 +200,19 @@ namespace chim {
         nextCheck = now + CHECK_INTERVAL;
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* ui = RE::UI::GetSingleton();
-        if (!available() || !player || player->IsInCombat() || (ui && ui->GameIsPaused()) || Soulgaze::inputBlocked() ||
+        if (!player || player->IsInCombat() || (ui && ui->GameIsPaused()) || Soulgaze::inputBlocked() ||
             ManualCapture::get().isBusy()) {
             return;
         }
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        bool enabled;
+        {
+            std::lock_guard lock(mutex);
+            enabled = automatic.value_or(Config::get().visionAutoPortraits);
+        }
+        if (updatePlayer(*player, enabled) || !available()) {
+            return;
+        }
         std::string refresh;
         std::vector<std::string> candidates;
         {

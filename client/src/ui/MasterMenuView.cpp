@@ -842,6 +842,8 @@ namespace chim {
                 scanning = false;
                 reply(503, {{"error", "Could not start asset scan."}});
             }
+        } else if (action == "player") {
+            handOff("player", []() { BrowserView::openFromMenu(BrowserView::Page::PLAYER); });
         } else if (action == "narrators") {
             handOff("narrators", []() { ChatView::openFromMenu(true); });
         } else if (action == "chat") {

@@ -645,6 +645,7 @@
     // Settings is a child window, handed over once per opening like the panels above.
     // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.
     document.getElementById('interact-button').addEventListener('click', function () { handOver('interact'); });
+    document.getElementById('player-button').addEventListener('click', function () { handOver('player'); });
     document.getElementById('narrators-button').addEventListener('click', function () { handOver('narrators'); });
     document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });
 

@@ -554,7 +554,7 @@
             const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
             return `<li class="saves-card${item.active === true ? ' is-active' : ''}">
                 <div class="saves-card-main">
-                    <p class="saves-card-title"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
+                    <p class="saves-card-title"><img class="player-thumbnail" alt="" loading="lazy" src="${escapeHtml(apiBase)}/gallery/player/${escapeHtml(item.playthrough_id)}?thumbnail=1"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
                     ${item.label_detail ? `<p class="saves-card-detail">${escapeHtml(item.label_detail)}</p>` : ''}
                     ${facts ? `<p class="muted saves-card-facts">${facts}</p>` : ''}
                 </div>
@@ -1129,6 +1129,179 @@
         && (!withAudience || typeof item.bio_known_by_all === 'boolean')
         && (!withAppearance || typeof item.appearance === 'string')
         && Number.isSafeInteger(item.revision) && item.revision >= 0;
+
+    // Share the same picture and editor in the web page and the in-game Player window.
+    const mountPlayerPortrait = (item) => {
+        const host = page.querySelector('#background-container');
+        if (!host?.querySelector('.player-character') || !validPlaythroughId(item.playthrough_id)) return;
+        const id = item.playthrough_id;
+        const endpoint = apiBase + '/gallery/player/' + id;
+        const card = document.createElement('aside');
+        card.className = 'player-picture panel';
+        const name = item.character_name || 'Player';
+        const facts = [item.character_race, item.character_level ? 'Level ' + item.character_level : ''].filter(Boolean).join(' · ');
+        card.innerHTML = `
+            <div class="player-photo">
+                <img alt="" hidden>
+                <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(facts)}</span></div>
+            </div>
+            <p role="status"></p>
+            <div class="player-photo-actions">
+                <button type="button" data-photo="refresh" disabled>Refresh portrait</button>
+                <button type="button" data-photo="pick">Gallery</button>
+                <button type="button" data-photo="copy" disabled>Save a copy</button>
+                <button type="button" data-photo="automatic" hidden>Restore automatic</button>
+                <button type="button" data-photo="describe" disabled>Describe appearance</button>
+            </div>
+            <div class="player-photo-picker" hidden></div>
+            <div class="player-photo-preview" hidden><p></p><button type="button" data-photo="apply">Use in draft</button>
+                <button type="button" data-photo="cancel">Cancel</button></div>`;
+        const layout = document.createElement('div');
+        layout.className = 'player-profile-layout';
+        host.before(layout);
+        const content = document.createElement('div');
+        content.className = 'player-profile-content';
+        layout.append(card, content);
+        const nav = document.createElement('nav');
+        nav.className = 'player-profile-tabs';
+        nav.setAttribute('aria-label', 'Player sections');
+        const sections = [host, page.querySelector('.player-voice-defaults'), page.querySelector('#player-diary-container')];
+        const game = new URLSearchParams(location.search).has('ingame');
+        if (game) {
+            page.classList.add('in-game-player');
+            document.body.classList.add('player-embedded');
+            content.append(nav);
+            const select = index => {
+                sections.forEach((section, i) => { section.hidden = i !== index; });
+                Array.from(nav.children).forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+            };
+            ['Character', 'Voice & dialogue', 'Diary'].forEach((label, i) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = label;
+                button.onclick = () => select(i);
+                nav.append(button);
+                content.append(sections[i]);
+            });
+            select(new URLSearchParams(location.search).has('diary') ? 2 : 0);
+        } else {
+            content.append(host);
+        }
+        const art = npcRaceArt(item.character_race).match(/src="([^"]+)"/)?.[1] || uiBase + '/assets/npc-default.png';
+        card.querySelector('.player-photo').style.backgroundImage = 'url("' + art + '")';
+        const image = card.querySelector('img');
+        const status = card.querySelector('[role=status]');
+        const picker = card.querySelector('.player-photo-picker');
+        const preview = card.querySelector('.player-photo-preview');
+        const control = action => card.querySelector('[data-photo="' + action + '"]');
+        const appearance = host.querySelector('#background-appearance');
+        let profile, busy = false, timer;
+        const draw = data => {
+            const next = data.image_id;
+            if (!profile || next !== profile.image_id) {
+                image.hidden = true;
+                image.onload = () => { image.hidden = false; };
+                image.onerror = () => { image.hidden = true; };
+                if (next) image.src = apiRoot + '/gallery/file/' + next;
+                else image.removeAttribute('src');
+                preview.hidden = true;
+            }
+            profile = data;
+            status.textContent = data.refresh ? 'Refresh queued. Resume gameplay with Phantasm enabled.' :
+                data.pinned ? 'Gallery selection' : next ? 'Automatic portrait' :
+                    data.active ? 'Resume gameplay with Phantasm enabled or choose a picture.' : 'Choose a picture or load this character in Skyrim.';
+            if (data.pinned && data.refresh) status.textContent += ' Your gallery selection stays pinned.';
+            control('refresh').disabled = !data.active || data.refresh;
+            control('automatic').hidden = !data.pinned;
+            control('copy').disabled = !next;
+            control('describe').disabled = !next || !appearance;
+            const diary = page.querySelector('#player-diary-container .player-thumbnail');
+            if (diary && next && diary.dataset.portrait !== next) {
+                diary.dataset.portrait = next;
+                diary.src = apiRoot + '/gallery/file/' + next;
+            } else if (diary && !next) {
+                diary.hidden = true;
+                delete diary.dataset.portrait;
+            }
+        };
+        const run = async (action, chosen) => {
+            if (busy || !card.isConnected) return;
+            busy = true;
+            clearTimeout(timer);
+            card.setAttribute('aria-busy', 'true');
+            try {
+                if (action === 'pick') {
+                    picker.hidden = !picker.hidden;
+                    if (picker.hidden) return;
+                    picker.innerHTML = '<p>Loading pictures…</p>';
+                    let offset = 0;
+                    const more = document.createElement('button');
+                    more.type = 'button';
+                    more.textContent = 'More pictures';
+                    const load = async () => {
+                        more.disabled = true;
+                        const result = await request('/gallery?media=image&limit=24&offset=' + offset);
+                        if (!offset) picker.replaceChildren();
+                        for (const entry of result.items) {
+                            const button = document.createElement('button');
+                            button.type = 'button';
+                            button.dataset.photo = 'choose';
+                            button.dataset.id = entry.image_id;
+                            const thumb = document.createElement('img');
+                            thumb.alt = entry.subject_name || entry.description || 'Select picture';
+                            thumb.loading = 'lazy';
+                            thumb.src = apiRoot + '/gallery/file/' + entry.image_id;
+                            button.append(thumb);
+                            picker.append(button);
+                        }
+                        offset += result.items.length;
+                        if (!offset) picker.textContent = 'No pictures yet.';
+                        if (offset < result.total) picker.append(more);
+                        else more.remove();
+                        more.disabled = false;
+                    };
+                    more.onclick = () => load().catch(error => { status.textContent = error.message; more.disabled = false; });
+                    await load();
+                    return;
+                }
+                if (action === 'describe' && !confirm('Send this portrait to your configured vision provider? Charges may apply.')) return;
+                const response = await fetch(endpoint, action ? {
+                    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Chim-Request': 'soulgaze-gallery'},
+                    body: JSON.stringify({action, image_id: chosen || profile?.image_id})
+                } : {cache: 'no-store'});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Portrait unavailable.');
+                if (action === 'describe') {
+                    preview.querySelector('p').textContent = result.appearance;
+                    preview.hidden = false;
+                } else {
+                    draw(result);
+                    if (action === 'choose') picker.hidden = true;
+                    if (action === 'copy') status.textContent = 'Copy saved to Soulgaze uploads.';
+                }
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                busy = false;
+                card.removeAttribute('aria-busy');
+                if (card.isConnected && profile?.active) timer = setTimeout(() => run(), 15000);
+            }
+        };
+        card.onclick = event => {
+            const button = event.target.closest('[data-photo]');
+            if (!button || busy) return;
+            const action = button.dataset.photo;
+            if (action === 'cancel') preview.hidden = true;
+            else if (action === 'apply') {
+                if (appearance.readOnly || appearance.disabled) return;
+                if (appearance.value && !confirm('Replace the appearance in this draft? You still need to save it.')) return;
+                appearance.value = preview.querySelector('p').textContent;
+                appearance.dispatchEvent(new Event('input', {bubbles:true}));
+                preview.hidden = true;
+            } else run(action, button.dataset.id);
+        };
+        run();
+    };
 
     // compact: the Player page's Character card. It edits the same record with the same single revision-checked save,
     // under shorter labels, with the biography beside appearance and speech style.
@@ -4425,6 +4598,7 @@ ${escapeHtml(value)}</textarea>`;
         'player.menu_voice_wait': ['NPC answer timing', 'When the NPC starts answering a voiced choice.'],
         'player.menu_voice_skip_goodbye': ['Skip goodbye choices', 'Back and other navigation is never voiced.'],
         'player.menu_voice_cold_wait_ms': ['Wait for an unready choice (ms)', '0 to 5000. After this the NPC answers without your voice.'],
+        'player.spectator': ['Spectator mode', 'NPCs act as if you are not there.'],
         'player.auto_chat': ['Auto Chat', 'The chat’s Auto Chat mode (or a ** line) writes your spoken line from a short instruction. Off refuses those lines; nothing is said.'],
         'player.elevenlabs.model_id': ['Model', ''],
         'player.elevenlabs.speed': ['Speed', '0.7 to 1.2. Blank uses the default.'],
@@ -4995,13 +5169,15 @@ ${escapeHtml(value)}</textarea>`;
             .then((info) => { if (token === pageToken) npcSummary?.setVoiceInfo(info); return true; },
                 () => { if (token === pageToken) npcSummary?.setVoiceInfo(null); return false; });
         if (withBackground) renderBackgroundPanel(entity, item, page.querySelector('#background-container'), 'Player background', playerView);
+        if (playerView && withBackground) mountPlayerPortrait(item);
         if (playerView) bindPlayerPicker(page);
         if (playerView) renderPlayerVoice(page.querySelector('#player-voice'),token);
-        if (playerView) renderPlayerGame(page, item, token);
+        const embeddedPlayer = playerView && new URLSearchParams(location.search).has('ingame');
+        if (playerView && !embeddedPlayer) renderPlayerGame(page, item, token);
         // active-quests.js reads the loaded save's journal; another playthrough gets a note instead (the old Active Quests page).
-        if (playerView) window.ChimActiveQuests?.mount(page.querySelector('#player-quests-container'), { apiRoot, uiBase, historical: item.active === false });
+        if (playerView && !embeddedPlayer) window.ChimActiveQuests?.mount(page.querySelector('#player-quests-container'), { apiRoot, uiBase, historical: item.active === false });
         // player-books.js lists this playthrough's book reads (the old Roleplay > Books tab).
-        if (playerView) window.ChimPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
+        if (playerView && !embeddedPlayer) window.ChimPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
         // player-diary.js shows the full panel only for the active playthrough's current load.
         if (playerView && withBackground) window.ChimPlayerDiary?.mount(page.querySelector('#player-diary-container'), { playthroughId: String(item.playthrough_id), apiRoot, uiBase });
         if (withRelationships) renderRelationshipPanel(entity, item, page.querySelector('#relationship-container'));
