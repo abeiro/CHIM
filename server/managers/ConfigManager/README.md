@@ -112,7 +112,7 @@ built-in default, so every other setting still follows NPC defaults and Global:
 
 | Key | Companion | Default |
 |---|---|---|
-| `context.max_events` | 40 | 30 |
+| `context.max_events` | 120 | 80 |
 | `context.max_tokens` | 3000 | 2000 |
 | `memory.gap_memories.limit` | 3 | 2 |
 | `dialogue.companion_comments.chance` | 20 | 10 |
