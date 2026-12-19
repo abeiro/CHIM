@@ -194,7 +194,9 @@ namespace chim {
             bool  cameraHeading = false;     // CameraHeading: turn with the camera, not the body (old _camera_based_audio)
             bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
             float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
-            bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
+            bool  duckMusic = true;
+            bool  muffle = true;
+            bool  pauseWithMenus = true;     // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
             // VanillaVoiceRestoreSeconds: how long an NPC that spoke or was spoken to keeps its vanilla
