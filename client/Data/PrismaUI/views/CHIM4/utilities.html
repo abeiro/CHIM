@@ -98,14 +98,14 @@
                     </section>
 
                     <section class="layout-card quest-stop-row" aria-labelledby="quests-stop-title" data-help-id="quests-stop-help">
-                        <strong id="quests-stop-title">All AI quests</strong>
+                        <strong id="quests-stop-title">Stop AI quests</strong>
                         <button type="button" class="setting-btn" aria-labelledby="quests-stop quests-stop-title" id="quests-stop"
-                                aria-describedby="quests-stop-help">Stop</button>
+                                aria-describedby="quests-stop-help">Stop all</button>
                         <div class="tool-readback" role="group" aria-labelledby="quests-readback-label">
                             <div class="tool-readback-head">
                                 <span class="layout-label" id="quests-readback-label">AI quests</span>
                             </div>
-                            <p id="quests-status" class="tool-status" role="status" aria-live="polite">Stops every AI quest of this playthrough.</p>
+                            <p id="quests-status" class="tool-status" role="status" aria-live="polite">Stops all AI quests in this save.</p>
                         </div>
                     </section>
 
@@ -138,23 +138,25 @@
                         <textarea id="place-description" class="tool-input tool-textarea" maxlength="1000" rows="2"
                                   placeholder="A smoky camp of hides by the stream." data-help-id="place-description-help"></textarea>
                         <label class="tool-check" data-help-id="place-shared-help">
-                            <input type="checkbox" id="place-shared"> Keep for every playthrough
+                            <input type="checkbox" id="place-shared"> Use in all saves
                         </label>
                         <button type="button" class="setting-btn" id="place-create"
-                                aria-describedby="place-help">Save custom location here</button>
+                                aria-describedby="place-help">Save location</button>
+                        <p id="place-usage" class="tool-counts"></p>
                         <div class="tool-readback" role="group" aria-labelledby="place-readback-label">
                             <div class="tool-readback-head">
-                                <span class="layout-label" id="place-readback-label">Custom location here</span>
-                                <span class="tool-actions">
-                                    <button type="button" id="place-rename" class="layout-toggle-btn tool-small-btn"
-                                            data-help-id="place-rename-help" disabled>Save changes</button>
-                                    <button type="button" id="place-remove" class="layout-reset-btn"
-                                            data-help-id="place-remove-help" disabled>Remove</button>
-                                </span>
+                                <span class="layout-label" id="place-readback-label">Saved here</span>
                             </div>
                             <p id="place-here" class="tool-counts">No custom location here.</p>
                             <p id="place-detail" class="tool-counts"></p>
                             <p id="place-bgl" class="tool-counts tool-note" hidden></p>
+                            <!-- Save changes and Remove sit together under the saved location they act on. -->
+                            <span class="tool-actions">
+                                <button type="button" id="place-rename" class="layout-toggle-btn tool-small-btn"
+                                        data-help-id="place-rename-help" disabled>Save changes</button>
+                                <button type="button" id="place-remove" class="layout-reset-btn"
+                                        data-help-id="place-remove-help" disabled>Remove</button>
+                            </span>
                             <p id="place-status" class="tool-status" role="status" aria-live="polite"></p>
                         </div>
                     </section>
@@ -164,10 +166,10 @@
 
         <!--
             Footer: help for the control under the mouse or with keyboard focus, as in the original.
-            Its height is fixed; a longer help text scrolls inside it and can be reached with Tab.
+            It is collapsed until the first help text, then keeps one height; a longer help text scrolls inside it and can be reached with Tab.
         -->
-        <footer class="menu-footer" id="help-footer" tabindex="0" aria-label="Help for the selected control">
-            <div class="hint-text" id="hover-description">Select a tool to run</div>
+        <footer class="menu-footer is-empty" id="help-footer" tabindex="0" aria-label="Help for the selected control">
+            <div class="hint-text" id="hover-description"></div>
         </footer>
 
         <!-- Help texts: shown in the footer by utilities.js and read out with their control. -->
@@ -181,12 +183,12 @@
             <p id="place-size-help">How far around this spot still counts as the location.</p>
             <p id="place-types-help" data-tip="Pick what kind of place this is.">What kind of place this is: Home, Camp, Town, City, Inn, Shop, Farm or Landmark. Home, Town or City let Background Life send NPCs here and make it a valid home for an NPC.</p>
             <p id="place-description-help" data-tip="Describe the place for NPCs.">A short description NPCs read when you are here, up to 1000 characters. Optional.</p>
-            <p id="place-shared-help" data-tip="Share this custom location across all playthroughs.">Ticked: every playthrough knows the location. Not ticked: only this playthrough, like your character's own camp.</p>
+            <p id="place-shared-help" data-tip="Share this custom location across all saves.">Ticked: every save knows the location. Not ticked: only this save, like your character's own camp.</p>
             <p id="place-rename-help">Saves the name, types and description typed above to the custom location you are in.</p>
             <p id="place-remove-help">Forgets the custom location you are in. NPCs no longer know it.</p>
             <p id="voices-help" data-tip="Send one sample of each game voice for voice cloning.">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
             <p id="voices-stop-help">Stops the game voice export that is running.</p>
-            <p id="quests-stop-help" data-tip="Stop every AI quest running in this playthrough.">Stops every AI quest running in this playthrough. Its NPCs and the items and letters it placed in the world go once nobody sees them; items and letters you already carry stay yours. The quests stay saved in the AI Quest Manager, where they can be activated again. Loading an earlier save does not restart them. Press twice to confirm.</p>
+            <p id="quests-stop-help" data-tip="Stop every AI quest running in this save.">Stops every AI quest running in this save. Its NPCs and the items and letters it placed in the world go once nobody sees them; items and letters you already carry stay yours. The quests stay saved in the AI Quest Manager, where they can be activated again. Loading an earlier save does not restart them. Press twice to confirm.</p>
             <p id="menu-help">Open the CHIM menu. A running export goes on.</p>
             <p id="close-help">Close the Utilities window (Esc). A running export goes on.</p>
         </div>

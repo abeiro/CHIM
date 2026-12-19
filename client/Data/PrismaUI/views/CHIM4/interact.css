@@ -258,6 +258,22 @@ body {
     box-shadow: 0 0 0 5px var(--chim-focus-halo, rgba(0, 0, 0, 0.9));
 }
 
+/* Send is the primary action of the description box. */
+.interact-send {
+    border-color: var(--chim-accent, #dfbe86);
+    background: var(--chim-primary-fill, rgba(206, 210, 216, 0.2));
+}
+
+.interact-send[hidden] {
+    display: none;
+}
+
+/* An empty status line keeps only a small gap above the description box. */
+.interact-status:empty {
+    padding-top: 4px;
+    padding-bottom: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .interact-root[data-busy="true"] .interact-status::before {
         animation: none;

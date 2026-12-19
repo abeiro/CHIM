@@ -13,7 +13,7 @@
  *   {"action": "stop_locations"}    the locations Stop button
  *   {"action": "build_map_tiles"}   the Build map tiles button
  *   {"action": "stop_map_tiles"}    the map tiles Stop button
- *   {"action": "create_place", "name", "radius", "shared", "tags", "description"}  Save custom location here
+ *   {"action": "create_place", "name", "radius", "shared", "tags", "description"}  Save location
  *   {"action": "update_place", "location_id", "name", "tags", "description"}       Save changes, with the place ID as text
  *   {"action": "remove_place", "location_id"}                Remove, pressed a second time to confirm
  *   {"action": "stop_ai_quests"}    Stop all AI quests, pressed a second time to confirm
@@ -68,11 +68,12 @@
         document.body.classList.toggle('utilities-place', placeOnly);
         var title = document.getElementById('utilities-group-title');
         if (title) {
-            title.textContent = placeOnly ? 'Custom Location' : 'Utilities';
+            title.textContent = placeOnly ? 'Custom location' : 'Utilities';
         }
     };
 
-    var DEFAULT_HELP = 'Select a tool to run';
+    // The footer stays empty until a control with help is under the mouse or has focus.
+    var DEFAULT_HELP = '';
 
     var modal = document.getElementById('utilities-modal');
     var closeButton = document.getElementById('tools-close');
@@ -107,9 +108,10 @@
     // The place whose values were last put in the fields, so a new answer for the same place keeps what is being typed.
     var placeFilledFor = '';
     var placeStatus = document.getElementById('place-status');
+    var placeUsage = document.getElementById('place-usage');
     // The server ID of the named place the player stands in, as text; '' when there is none.
     var placeId = '';
-    // How that place is shown and whether it is kept for every playthrough, for the confirmation.
+    // How that place is shown and whether it is kept for all saves, for the confirmation.
     var placeShown = '';
     var placeIsShared = false;
     // Removal cannot be undone, so Remove asks first. The ID of the place a first press asked about;
@@ -133,9 +135,9 @@
     var questStopButton = document.getElementById('quests-stop');
     var questStopStatus = document.getElementById('quests-status');
     var questStopCard = questStopButton.parentNode;
-    var QUEST_STOP_LABEL = 'Stop';
+    var QUEST_STOP_LABEL = 'Stop all';
     var QUEST_STOP_CONFIRM_LABEL = 'Confirm stop';
-    var QUEST_STOP_IDLE = 'Stops every AI quest of this playthrough.';
+    var QUEST_STOP_IDLE = 'Stops all AI quests in this save.';
     // Stopping cannot be undone in game, so the first press only asks, like Remove. True while the
     // question waits for its second press; when it was asked, so a double click is not an answer.
     var questStopArmed = false;
@@ -166,6 +168,19 @@
     // Reads a count from the plugin's progress, treating anything else as zero.
     function count(value) {
         return typeof value === 'number' && value >= 0 ? Math.floor(value) : 0;
+    }
+
+    // "1 voice without a sample" or "N voices without a sample".
+    function voicesWithoutSample(missing) {
+        return missing + (missing === 1 ? ' voice' : ' voices') + ' without a sample';
+    }
+
+    // The plugin's status line in the window's words: "stored" reads "saved" and "refused" reads "skipped".
+    function statusText(message) {
+        if (typeof message !== 'string' || message === '') {
+            return 'Ready';
+        }
+        return message.replace(/\bstored\b/g, 'saved').replace(/\brefused\b/g, 'skipped');
     }
 
     // Finds the help text of an element: its own, or that of the nearest element around it.
@@ -219,6 +234,11 @@
         }
         footerHelp.classList.toggle('is-help-active', text !== '');
         footerHelp.classList.toggle('is-help-idle', text === '');
+        // The footer starts collapsed and opens with the first help text. It then keeps its height,
+        // so the centred window does not jump, and move the control under the mouse, on every hover.
+        if (shown !== '') {
+            helpFooter.classList.remove('is-empty');
+        }
     }
 
     // Scrolls the footer help by whole lines and says whether there was anything to scroll.
@@ -295,7 +315,7 @@
             questStopArmedAt = Date.now();
             statusBeforeQuestStop = questStopStatus.textContent;
             questStopButton.textContent = QUEST_STOP_CONFIRM_LABEL;
-            questStopStatus.textContent = 'Stop every AI quest of this playthrough? Their NPCs and placed objects are removed. Press '
+            questStopStatus.textContent = 'Stop all AI quests in this save? Their NPCs and placed objects are removed. Press '
                 + QUEST_STOP_CONFIRM_LABEL + ' to stop them, or use any other control to keep them.';
             if (typeof questStopStatus.scrollIntoView === 'function') {
                 questStopStatus.scrollIntoView({block: 'nearest'});
@@ -330,11 +350,20 @@
         var total = count(state.total);
         var done = count(state.stored) + count(state.failed);
         bar.style.width = (total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0) + '%';
-        counts.textContent = total > 0 || done > 0
-            ? done + ' of ' + total + ' sent: ' + count(state.stored) + ' stored, ' + count(state.failed) + ' failed, '
-                + count(state.missing) + ' voice types without a sample.'
-            : '';
-        status.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Ready';
+        var voiceParts = [done + ' of ' + total];
+        if (count(state.failed) > 0) {
+            voiceParts.push(count(state.failed) + ' failed');
+        }
+        if (count(state.missing) > 0) {
+            voiceParts.push(voicesWithoutSample(count(state.missing)));
+        }
+        var message = typeof state.message === 'string' ? state.message : '';
+        // The plugin's running line ("Sending {id} (N of M)...") and its result ("Done. N stored, F failed,
+        // M without a sample.") already count, so the counts line shows only when the message does not.
+        counts.textContent = (total > 0 || done > 0) && !/\d/.test(message) ? voiceParts.join(' \u00b7 ') : '';
+        status.textContent = statusText(message.replace(/\b(\d+) without a sample\b/, function (match, missing) {
+            return voicesWithoutSample(Number(missing));
+        }));
         exportButton.disabled = state.running === true;
         stopButton.disabled = state.running !== true;
         stopButton.closest('.layout-card').classList.toggle('running', state.running === true);
@@ -354,10 +383,33 @@
         var total = count(state.total);
         var sent = count(state.sent);
         locationsBar.style.width = (total > 0 ? Math.min(100, Math.round(sent * 100 / total)) : 0) + '%';
-        locationsCounts.textContent = total > 0
-            ? sent + ' of ' + total + ' sent: ' + count(state.stored) + ' stored, ' + count(state.refused) + ' refused.'
-            : '';
-        locationsStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Ready';
+        var message = typeof state.message === 'string' ? state.message : '';
+        // A finished export says its result once: the plugin's "Stopped. N of M locations stored, K refused."
+        // becomes "Stopped. N of M locations saved (K skipped).", and the counts line under it is left empty.
+        // "of M" is kept only while some locations were neither saved nor skipped.
+        var finished = /^(.*?)\s*\d+ of \d+ locations stored, \d+ refused\.$/.exec(message);
+        if (state.running !== true && total > 0 && (finished || message === '' || /^Done\./.test(message))) {
+            var lead = '';
+            if (finished && finished[1] !== '') {
+                lead = finished[1] + ' ';
+            } else if (/^Done\./.test(message)) {
+                lead = 'Done. ';
+            }
+            var stored = count(state.stored);
+            var skipped = count(state.refused);
+            var savedText;
+            if (stored + skipped < total) {
+                savedText = stored + ' of ' + total + ' locations saved';
+            } else {
+                savedText = stored + (stored === 1 ? ' location saved' : ' locations saved');
+            }
+            locationsCounts.textContent = '';
+            locationsStatus.textContent = lead + savedText + (skipped > 0 ? ' (' + skipped + ' skipped).' : '.');
+        } else {
+            // The plugin's running line already counts ("Sending locations (N of M)..."); counts show only when it does not.
+            locationsCounts.textContent = total > 0 && !/\d/.test(message) ? sent + ' of ' + total + ' sent' : '';
+            locationsStatus.textContent = statusText(message);
+        }
         locationsExportButton.disabled = state.running === true;
         locationsStopButton.disabled = state.running !== true;
         locationsStopButton.closest('.layout-card').classList.toggle('running', state.running === true);
@@ -377,13 +429,19 @@
         var total = count(state.total);
         var done = count(state.done);
         mapTilesBar.style.width = (total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0) + '%';
-        var sent = count(state.uploaded) + count(state.refused) > 0
-            ? ' ' + count(state.uploaded) + ' sent to the server, ' + count(state.refused) + ' refused.'
-            : '';
-        mapTilesCounts.textContent = total > 0
-            ? 'Built ' + done + ' of ' + total + ' tiles: ' + count(state.ready) + ' with terrain, ' + count(state.missing) + ' without.' + sent
-            : '';
-        mapTilesStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Ready';
+        // "N of M tiles · K without terrain · U sent · J skipped", like the other cards; zero parts are left out.
+        var tileParts = [done + ' of ' + total + ' tiles'];
+        if (count(state.missing) > 0) {
+            tileParts.push(count(state.missing) + ' without terrain');
+        }
+        if (count(state.uploaded) > 0) {
+            tileParts.push(count(state.uploaded) + ' sent');
+        }
+        if (count(state.refused) > 0) {
+            tileParts.push(count(state.refused) + ' skipped');
+        }
+        mapTilesCounts.textContent = total > 0 ? tileParts.join(' · ') : '';
+        mapTilesStatus.textContent = statusText(state.message);
         mapTilesBuildButton.disabled = state.running === true;
         mapTilesStopButton.disabled = state.running !== true;
         mapTilesStopButton.closest('.layout-card').classList.toggle('running', state.running === true);
@@ -429,21 +487,26 @@
         var parent = typeof state.parent === 'string' ? state.parent : '';
         var hold = typeof state.hold === 'string' ? state.hold : '';
         if (hasPlace) {
-            placeHere.textContent = state.name + (placeIsShared ? ' (every playthrough)' : ' (this playthrough)');
-            var where = parent !== '' ? 'under ' + parent + (hold !== '' && hold !== parent ? ', ' + hold : '') : (hold !== '' ? 'in ' + hold : '');
-            placeDetail.textContent = [tags.length > 0 ? tags.join(', ') : 'No type', where].filter(function (part) { return part !== ''; }).join(' · ');
-            placeBgl.hidden = false;
+            placeHere.textContent = state.name + (placeIsShared ? ' (all saves)' : ' (this save)');
+            var where = parent !== '' ? 'in ' + parent + (hold !== '' && hold !== parent ? ', ' + hold : '') : (hold !== '' ? 'in ' + hold : '');
+            // Types are shown capitalised whatever case the server stored them in.
+            var typeText = tags.length > 0 ? tags.map(function (tag) { return tag.charAt(0).toUpperCase() + tag.slice(1); }).join(', ') : 'No type';
+            placeDetail.textContent = [typeText, where].filter(function (part) { return part !== ''; }).join(' · ');
+            // Only a problem is shown: a place Background Life can already use needs no note.
+            placeBgl.hidden = state.bgl_place === true;
             placeBgl.classList.toggle('is-ready', state.bgl_place === true);
             placeBgl.textContent = state.bgl_place === true
-                ? 'Background Life can send NPCs here.'
-                : (parent === '' ? 'Not near a game location, so Background Life cannot send NPCs here.'
-                    : 'Add the type Home, Town or City so Background Life can send NPCs here.');
+                ? ''
+                : (parent === '' ? 'Not near a game location, so NPCs cannot visit.'
+                    : 'Add Home, Town or City so NPCs can visit.');
             // Standing in another place fills the fields with its values, so Save changes edits it.
             if (placeFilledFor !== state.place_id) {
                 placeFilledFor = state.place_id;
                 placeName.value = state.name;
                 placeDescription.value = typeof state.description === 'string' ? state.description : '';
-                placeTypeBoxes.forEach(function (box) { box.checked = tags.indexOf(box.value) !== -1; });
+                // A type ticks its box whatever case the server stored it in, so Save changes keeps it.
+                var lowerTags = tags.map(function (tag) { return tag.toLowerCase(); });
+                placeTypeBoxes.forEach(function (box) { box.checked = lowerTags.indexOf(box.value.toLowerCase()) !== -1; });
                 paintTypes();
             }
         } else {
@@ -461,11 +524,12 @@
             placeBgl.textContent = '';
         }
         var limit = count(state.limit);
-        var message = typeof state.message === 'string' ? state.message : '';
-        if (message === '' && limit > 0) {
-            message = count(state.count) + ' of ' + limit + ' custom locations of this playthrough saved.';
-        }
-        placeStatus.textContent = message;
+        // How many custom locations this save holds sits next to the button that adds one.
+        placeUsage.textContent = limit > 0 ? count(state.count) + ' / ' + limit + ' used in this save' : '';
+        placeStatus.textContent = typeof state.message === 'string' ? state.message : '';
+        // Standing in a saved location, Save changes leads and a new location is a quieter, separate action.
+        placeCreateButton.parentNode.classList.toggle('has-place', hasPlace);
+        placeCreateButton.textContent = hasPlace ? 'Add as new location' : 'Save location';
         placeCreateButton.disabled = busy;
         placeRenameButton.disabled = busy || !hasPlace;
         placeRemoveButton.disabled = busy || !hasPlace;
@@ -496,7 +560,7 @@
             removeArmedAt = Date.now();
             statusBeforeRemove = placeStatus.textContent;
             placeRemoveButton.textContent = REMOVE_CONFIRM_LABEL;
-            placeStatus.textContent = 'Remove ' + placeShown + (placeIsShared ? ' from every playthrough' : '')
+            placeStatus.textContent = 'Remove ' + placeShown + (placeIsShared ? ' from all saves' : '')
                 + '? This cannot be undone. Press ' + REMOVE_CONFIRM_LABEL + ' to remove it, or use any other control to keep it.';
             // In a short or narrow window the question may sit below the visible part of the content.
             if (typeof placeStatus.scrollIntoView === 'function') {

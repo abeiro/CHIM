@@ -642,3 +642,30 @@ button:disabled {
 .bgl-name strong { display: inline; vertical-align: middle; }
 .bgl-roster .btn-action { padding: 5px 8px; min-height: 28px; }
 .bgl-state-badge { padding: 3px 7px; font-weight: 600; }
+
+/* A long NPC name stays on one line and ends in an ellipsis; its title holds the full name. */
+.bgl-name { white-space: nowrap; }
+.bgl-name strong {
+    display: inline-block;
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The Own routine key keeps its own silver rim, so it is never read as a gold town marker. */
+#bgl-panel .bgl-map-legend .bgl-map-key.bgl-own,
+#bgl-panel .bgl-map-entry .bgl-map-key.bgl-own {
+    border-color: var(--bgl-own);
+}
+
+/* The map's NPC list heading and History's NPC label read like the tabs and the other labels. */
+#bgl-panel #bgl-map .bgl-map-side h3,
+#bgl-panel #bgl-history .bgl-history-bar label {
+    font-family: var(--chim-font-control, inherit);
+    font-size: 13px;
+    letter-spacing: normal;
+}
+
+/* Room under the last History entry and Load more, so neither is clipped by the panel's edge. */
+.bgl-history-scroll { padding-bottom: 16px; }

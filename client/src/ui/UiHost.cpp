@@ -195,32 +195,6 @@ namespace chim {
                     spdlog::warn("magelight_page_root_failed reason={}", lastError());
                 }
                 current = this;
-                if (!REL::Module::IsVR() && api->hostVersionNumber >= 11000 && api->QueryCapability("loadingScreen") == 1) {
-                    // Keep the loading panel separate from the in-game HUD. It never owns focus or a hotkey.
-                    const auto path = toUtf8(viewsFolder / "CHIM4" / "loading.html");
-                    ML::ViewDesc panel{};
-                    panel.size = sizeof(panel);
-                    panel.name = "CHIM loading";
-                    panel.htmlPath = path.c_str();
-                    panel.layer = ML::Layer::Hud;
-                    panel.clickThrough = true;
-                    panel.w = 352;
-                    panel.h = 104;
-                    panel.uiScale = 1.0F;
-                    panel.onDomReady = [](ML::ViewId argId) {
-                        if (auto* bridge = current.load()) {
-                            bridge->InteropCall(argId, "chimLoading", bridge->loadingText.load());
-                        }
-                    };
-                    ML::ViewId id = 0;
-                    if (api->CreateViewEx(mod, &panel, &id) == ML::Result::Ok) {
-                        if (api->SetViewLoadingScreen(id, true) == ML::Result::Ok) {
-                            loadingView = id;
-                        } else {
-                            api->DestroyView(id);
-                        }
-                    }
-                }
                 otherHost = static_cast<PRISMA_UI_API::IVPrismaUI1*>(PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1));
                 return true;
             }
@@ -714,28 +688,6 @@ namespace chim {
                     api->SetViewMainMenu(argView, true) == ML::Result::Ok;
             }
 
-            // Only fixed labels cross the page boundary, including on a late first document load.
-            std::atomic<const char*> loadingText{""};
-            std::atomic<ML::ViewId> loadingView{0};
-
-            void onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing) {
-                const auto view = loadingView.load();
-                if (!view || rendererDead) {
-                    return;
-                }
-                if (!argOpen) {
-                    api->ShowView(view, false);
-                    loadingText = "";
-                    return;
-                }
-                // The game thread can stop for the entire load. Show a snapshot, never an estimated percentage.
-                const char* text = !argConnected ? "Socket offline" : argSyncing ? "Connected - Syncing plugins" :
-                    LoadEpoch::ready() ? "Connected - Session ready" : "Connected - Starting session";
-                loadingText = text;
-                InteropCall(view, "chimLoading", text);
-                api->ShowView(view, true);
-            }
-
             // Capability check on the game thread for the status page.
             bool supportsVr() const { return api && api->QueryCapability("vr") == 1; }
 
@@ -1171,13 +1123,6 @@ namespace chim {
     bool UiHost::enableMainMenu(std::uint64_t argView) {
         auto* bridge = MagelightBridge::current.load();
         return bridge && bridge->enableMainMenu(argView);
-    }
-
-    void UiHost::onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing) {
-        auto* bridge = MagelightBridge::current.load();
-        if (bridge) {
-            bridge->onLoadingMenu(argOpen, argConnected, argSyncing);
-        }
     }
 
     bool UiHost::supportsVr() {

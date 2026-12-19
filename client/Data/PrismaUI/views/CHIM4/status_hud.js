@@ -1,8 +1,8 @@
 /* Passive CHIM Info HUD rendering. Native code pushes state in; the page sends nothing out and
    fetches, stores and schedules nothing. Version 5 is the Info HUD: the old Status bar card and MiniHUD
    merged into this one page, with every fact either showed. Version 6 drops the server link and open
-   mic rows; the server link is shown under the CHIM menu's title. "mode" is the LLM mode's name or null and
-   "profile" the targeted NPC's profile name or null; both show a dash until the plugin knows them. */
+   mic rows; the server link is shown under the CHIM menu's title. "mode" is the LLM mode's name or null
+   and shows a dash until the plugin knows it. "profile" is still validated but not shown. */
 (function () {
     'use strict';
     window.chim4StatusHudVersion = 6;
@@ -10,7 +10,6 @@
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
     var MAX_NAME_LENGTH = 80;
-    var MAX_PROFILE_LENGTH = 40;
     var DASH = '\u2013';
     // Longest chat mode name shown; the plugin sends the name of the mode in use, or Rotate.
     var MODE_MAX_LENGTH = 64;
@@ -19,7 +18,7 @@
         active: 'AI enabled',
         inactive: 'Registered, AI off',
         pending: 'Registering with the server...',
-        none: 'Not registered with the server'
+        none: 'Not a CHIM NPC'
     };
 
     var opening = '';
@@ -29,7 +28,6 @@
     var targetName = document.getElementById('target-name');
     var targetStatus = document.getElementById('target-status');
     var modeBadge = document.getElementById('mode-badge');
-    var targetProfile = document.getElementById('target-profile');
 
     // Decimal receipts stay exact even beyond JavaScript's integer precision.
     function newer(left, right) {
@@ -61,19 +59,18 @@
         targetStatus.textContent = '';
         voiceBadge.textContent = '';
         modeBadge.textContent = '';
-        targetProfile.textContent = '';
         hud.hidden = !facts;
         if (!facts) { return; }
         var target = facts.target;
         // Not known yet, or no registered NPC targeted: a dash, never an old value.
         modeBadge.textContent = facts.mode ? clip(facts.mode, MODE_MAX_LENGTH) : DASH;
         modeBadge.classList.toggle('unknown', !facts.mode);
-        targetProfile.textContent = facts.profile && target ? clip(facts.profile, MAX_PROFILE_LENGTH) : DASH;
-        targetProfile.classList.toggle('unknown', !(facts.profile && target));
         hud.dataset.corner = ['tl', 'tr', 'bl', 'br'][facts.corner] || 'tr';
         hud.classList.toggle('stacked', facts.stacked === true);
         voiceBadge.classList.toggle('on', facts.speaking);
-        voiceBadge.textContent = facts.speaking ? 'Speaking' : 'Quiet';
+        // Speaking is the only voice state worth the space; quiet shows nothing.
+        voiceBadge.textContent = facts.speaking ? 'Speaking' : '';
+        voiceBadge.hidden = !facts.speaking;
         targetRow.classList.toggle('has-target', !!target);
         targetRow.classList.toggle('blocked-target', !!target && target.registration !== 'active');
         targetName.textContent = target ? clip(target.name, MAX_NAME_LENGTH) : 'No target';

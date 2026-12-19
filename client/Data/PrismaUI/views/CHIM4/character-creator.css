@@ -6,6 +6,15 @@
 #creator-panel .cc-toolbar { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
 #creator-panel h2 { font-size:1.3rem; font-weight:500; color:var(--chim-heading); margin-right:auto; }
 #creator-panel #creator-list { width:min(19rem,100%); }
+/* Item NPC reuses the creator toolbar: a small Back beside the plain title. */
+#object-npc-panel .cc-toolbar { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
+#object-npc-panel .cc-toolbar h2 { margin:0 auto 0 0; padding:0; border:0; font-size:1.3rem; font-weight:500; color:var(--chim-heading); }
+#object-npc-panel .cc-toolbar button {
+    font:inherit; color:var(--chim-text); background:var(--chim-surface-raised); border:1px solid var(--chim-frame);
+    border-radius:4px; padding:.47rem .65rem; min-width:0; min-height:0; cursor:pointer;
+}
+#object-npc-panel .cc-toolbar button:hover { background:var(--chim-surface-raised-hover); border-color:var(--chim-accent); }
+#object-npc-panel .cc-toolbar button:focus-visible { outline:2px solid var(--chim-accent); }
 #creator-panel button, #creator-panel select, #creator-panel input, #creator-panel textarea {
     font:inherit; color:var(--chim-text); background:var(--chim-surface-raised); border:1px solid var(--chim-frame);
     border-radius:4px; padding:.47rem .65rem; min-width:0;
@@ -87,6 +96,8 @@
 #creator-panel summary, #creator-message { color:var(--chim-accent); margin-bottom:.45rem; }
 #creator-panel .cc-identity details textarea { margin-bottom:.5rem; }
 #creator-panel .char-create > .cc-actions button:first-child:enabled { background:var(--chim-primary-fill); }
+/* Refresh reloads the draft, so it sits apart from the save buttons. */
+#creator-panel .char-create > .cc-actions > button:last-child { margin-left:auto; }
 #creator-panel .cc-wardrobe button, #creator-panel .cc-faces button { padding:.3rem; font-size:.88rem; }
 #creator-panel button[aria-pressed=true] { color:var(--chim-accent); border-color:var(--chim-accent); background:var(--chim-primary-fill); }
 @media(max-width:760px) {

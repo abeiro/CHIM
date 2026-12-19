@@ -32,8 +32,6 @@ namespace chim {
         static std::string portraitFor(std::string_view argImage, std::uint32_t argHandle = 0);
         static void clearPortraits();
 
-        // Snapshot at the menu edge. Tasks queued during a load may not run until it ends.
-        static void onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing);
         enum class VrShortcut { Menu, Chat, Utilities };
         // Only report a live host that advertises headset rendering.
         static bool supportsVr();

@@ -5,8 +5,8 @@
    World view: wheel zooms around the cursor, dragging pans, Fit shows the whole map. Capitals are
    always shown, towns from 1.4 times the fitted zoom and other places from 2.5 times; their names
    from 3.2 times. Zooming in past the closest zoom over a town, or clicking it, opens its local map.
-   Town view: each building at its door with its name, the ground the buildings cover, a compass and a
-   1,000-unit scale bar, and NPC pins at their building, fanned out when several share one. The
+   Town view: each building at its door with its name, the ground the buildings cover, a compass,
+   and NPC pins at their building, fanned out when several share one. The
    breadcrumb, Backspace or Escape return to Skyrim.
    On the focused map the arrow keys pan, + and - zoom, Home fits, Tab moves between NPCs and towns
    (or buildings and NPCs in a town), Enter opens a town, a building's NPCs or an NPC's roster row, and
@@ -54,7 +54,6 @@
     // How far fanned NPC pins sit from their building, in CSS pixels.
     var FAN_PX = 17;
     var BUILDING_PX = 6;
-    var SCALE_UNITS = 1000;
     // Terrain tiles, built by native code from the player's own terrain LOD textures (CHIM ships none). A tile
     // of level L covers L x L cells of 4096 game units in TILE_PX pixels and is named after its south-west
     // cell, a multiple of L; Tamriel's tiles cover cells -96 to 95.
@@ -77,7 +76,7 @@
     // note says so.
     var LOCALMAP_SRC = /^cache\/localmap\/[a-z0-9-]{1,60}\/[a-z0-9-]{1,60}\/[a-z0-9-]{1,60}\.\d{1,12}\.jpg$/;
     var LOCALMAP = {alpha: 0.92, staleDays: 30};
-    var STATE_NAMES = {travel: 'Travelling', stay: 'Kept by Background Life', own: 'Own routine'};
+    var STATE_NAMES = {travel: 'Travelling', stay: 'Staying', own: 'Own routine'};
     var STAY_WORDS = {sleep: 'sleeping at', eat: 'eating at', work: 'working at', socialize: 'with others at', relax: 'staying at'};
 
     // Where Tamriel coordinates fall on the world view's frame, in map pixels.
@@ -97,7 +96,7 @@
 
     function doing(npc) {
         var drive = npc.drive;
-        if (!drive || !drive.action) { return 'On their own routine'; }
+        if (!drive || !drive.action) { return ''; }
         var words = drive.action === 'travel' ? (drive.home ? 'Going home to' : 'Travelling to') : (STAY_WORDS[drive.intent] || 'staying at');
         words = words.charAt(0).toUpperCase() + words.slice(1);
         return words + ' ' + (drive.place || 'an unknown place');
@@ -177,7 +176,7 @@
         toolbar.appendChild(legend);
         // Notes over the map's bottom-right corner: while tiles are still being built, and a town's capture date.
         var layers = element('div', 'bgl-map-layers');
-        var building = element('small', 'bgl-map-building', 'Building terrain from your game…');
+        var building = element('small', 'bgl-map-building', 'Loading map…');
         building.hidden = true;
         // Over a town drawn from the game's own local map: when the player saw it.
         var captureNote = element('small', 'bgl-map-building bgl-map-capture');
@@ -214,8 +213,8 @@
         var help = element('p', 'bgl-map-help');
         main.appendChild(help);
         var side = element('aside', 'bgl-map-side');
-        side.setAttribute('aria-label', 'NPC positions');
-        side.appendChild(element('h3', '', 'NPC positions'));
+        side.setAttribute('aria-label', 'NPCs');
+        side.appendChild(element('h3', '', 'NPCs'));
         var list = element('ul', 'bgl-map-list');
         side.appendChild(list);
         var hiddenNote = element('p', 'bgl-map-note');
@@ -283,11 +282,9 @@
             crumbWorld.disabled = !inTown;
             crumbSep.hidden = crumbTown.hidden = crumbNote.hidden = !inTown;
             crumbTown.textContent = inTown ? town.name : '';
-            crumbNote.textContent = inTown ? town.buildings.length + (town.buildings.length === 1 ? ' building' : ' buildings') + ' from your load order' : '';
+            crumbNote.textContent = '';
             fit.title = inTown ? 'Show the whole town' : 'Show the whole map';
-            help.textContent = inTown
-                ? 'Each building is drawn at its door. Backspace, Escape or ' + mapName + ' above the map returns to the world.'
-                : 'Scroll to zoom and drag to pan. Zoom into a town, or click it, to open its local map. Indoors, an NPC is drawn at the door out of the building.';
+            help.textContent = inTown ? 'Esc or Backspace to go back.' : 'Scroll to zoom, drag to pan, click a town to open it.';
             canvas.setAttribute('aria-label', inTown
                 ? 'Local map of ' + town.name + '. Arrow keys pan, plus and minus zoom, Tab moves between buildings and NPCs, Enter opens one, Backspace returns to ' + mapName + '.'
                 : 'Map of ' + mapName + '. Arrow keys pan, plus and minus zoom, Tab moves between NPCs and towns, Enter opens one' + (onHistory ? ' and H shows an NPC\'s History.' : '.'));
@@ -945,7 +942,6 @@
             groups.forEach(function (group) { placeLabel(group.items[0].npc.name, group.x, group.y, group.r, '600 12.5px "Segoe UI", sans-serif', palette.gold, taken); });
             spots.filter(function (spot) { return !occupied(spot); }).forEach(buildingLabel);
             drawCompass();
-            drawScale();
         }
 
         // ---- The game's local map ----
@@ -1027,20 +1023,6 @@
             context.textBaseline = 'bottom';
             context.fillText('N', 0, -23);
             context.restore();
-        }
-
-        function drawScale() {
-            var length = SCALE_UNITS * tview.s, x = 16, y = height - 16;
-            context.fillStyle = palette.halo;
-            context.fillRect(x - 6, y - 26, Math.max(length, 70) + 12, 32);
-            context.fillStyle = palette.text;
-            context.fillRect(x, y - 3, length, 3);
-            context.fillRect(x, y - 8, 2, 8);
-            context.fillRect(x + length - 2, y - 8, 2, 8);
-            context.font = '12px "Segoe UI", sans-serif';
-            context.textAlign = 'left';
-            context.textBaseline = 'bottom';
-            context.fillText('1,000 units', x, y - 9);
         }
 
         function draw() {
@@ -1133,8 +1115,13 @@
                 var place = npc.place || 'Unknown place';
                 if (npc.pos.interior) { place += npc.pos.cell && npc.pos.cell !== npc.place ? ' · indoors: ' + npc.pos.cell : ' · indoors'; }
                 entry.appendChild(element('span', '', place));
-                entry.appendChild(element('span', '', doing(npc)));
-                entry.appendChild(element('small', '', npc.seen ? 'Last seen ' + npc.seen.date + (npc.seen.time ? ', ' + npc.seen.time : '') : 'Not seen yet'));
+                if (doing(npc)) { entry.appendChild(element('span', '', doing(npc))); }
+                // As in the roster: the era and year ("4E 201") never break across lines.
+                var seenText = 'Not seen yet';
+                if (npc.seen && npc.seen.date) {
+                    seenText = 'Last seen ' + npc.seen.date.replace(/(\d+E) (\d+)/, '$1 $2') + (npc.seen.time ? ', ' + npc.seen.time : '');
+                }
+                entry.appendChild(element('small', '', seenText));
                 if (onHistory) {
                     var history = element('button', 'btn-action bgl-map-card-history', 'History');
                     history.type = 'button';

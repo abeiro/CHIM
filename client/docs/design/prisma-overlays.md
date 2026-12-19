@@ -144,7 +144,7 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
   `{"opening", "answer": "buy" | "give" | "cancel"}`. An NPC action question (`ConfirmationView::openAction`,
   used by attack, brawl and surrender) echoes `"confirm" | "cancel"`.
 - The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
-  "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "connection" | "newPlaythrough", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "connection", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
   without a known kind. Page version `13` (`window.chim4ConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the caller's native fallback.
 - Connection, version and plugin warnings share one pausing, dismiss-only dialog. A connection

@@ -40,6 +40,7 @@
     var outcomeMessage = document.getElementById('interact-outcome-message');
     var hintText = root.querySelector('.interact-hint');
     var cancelButton = document.getElementById('interact-cancel');
+    var sendButton = document.getElementById('interact-send');
     var describeBox = document.getElementById('interact-describe');
     var intentField = document.getElementById('interact-intent');
     var itemButton = document.getElementById('interact-item');
@@ -230,8 +231,8 @@
     // ---- Describe box and pickers ----
 
     function updateChoices() {
-        itemButton.textContent = 'Item: ' + (chosenItem ? chosenItem.name : 'none');
-        magicButton.textContent = 'Magic: ' + (chosenMagic ? chosenMagic.name : 'none');
+        itemButton.textContent = chosenItem ? 'Item: ' + chosenItem.name : 'No item';
+        magicButton.textContent = chosenMagic ? 'Spell: ' + chosenMagic.name : 'No spell';
         countWrap.hidden = !chosenItem || chosenItem.count <= 1;
         if (chosenItem) {
             var most = Math.min(MAX_ITEM_COUNT, chosenItem.count);
@@ -309,7 +310,7 @@
         if (pickerKind === 'item') { chosenItem = found; } else { chosenMagic = found; }
         closePicker();
         updateChoices();
-        statusText.textContent = 'Describe what you do, or choose an action.';
+        statusText.textContent = '';
         intentField.focus();
     }
 
@@ -330,7 +331,7 @@
         pickerRows[model.picker] = rows;
         if (pickerKind === model.picker) {
             renderPicker();
-            statusText.textContent = rows.length === 0 ? 'Nothing to choose.' : 'Choose one, or None.';
+            statusText.textContent = rows.length === 0 ? 'Nothing to choose.' : '';
         }
         return true;
     }
@@ -379,17 +380,18 @@
         outcomeMessage.textContent = '';
         actionList.hidden = true;
         cancelButton.textContent = 'Cancel';
+        sendButton.hidden = true;
         describeBox.hidden = true;
+        // Every state has a Cancel or Close button, so only the description box keeps a key hint.
+        hintText.textContent = '';
 
         if (model.state === 'opening') {
             statusText.textContent = model.message || 'Finding what you can do…';
-            hintText.textContent = 'Esc close';
             if (previousState !== 'opening') { cancelButton.focus(); }
             return;
         }
         if (model.state === 'unavailable') {
             statusText.textContent = model.message || 'Interact actions are not available right now.';
-            hintText.textContent = 'Enter or Esc close';
             cancelButton.textContent = 'Close';
             cancelButton.focus();
             return;
@@ -403,13 +405,13 @@
             describeBox.hidden = !describeEnabled;
             if (!describeEnabled) {
                 statusText.textContent = model.message || 'Interact is not available for this target.';
-                hintText.textContent = 'Enter or Esc close';
                 cancelButton.textContent = 'Close';
                 cancelButton.focus();
                 return;
             }
             statusText.textContent = model.message || '';
-            hintText.textContent = 'Enter send · Shift+Enter new line · Esc close';
+            hintText.textContent = 'Shift+Enter for a new line';
+            sendButton.hidden = false;
             intentField.focus();
             return;
         }
@@ -419,12 +421,10 @@
         if (model.state === 'awaiting') {
             if (describeSent) {
                 statusText.textContent = model.message || 'Working…';
-                hintText.textContent = 'Esc cancel';
                 cancelButton.textContent = 'Cancel';
             } else {
                 statusText.textContent = model.message
                     || (chosen ? chosen + '…' : 'Working…') + ' Closing this will not stop the action.';
-                hintText.textContent = 'Esc close';
                 cancelButton.textContent = 'Close';
             }
             if (previousState !== 'awaiting') { cancelButton.focus(); }
@@ -440,8 +440,8 @@
         outcomeMessage.textContent = outcome.message
             || (outcome.status === 'unknown' ? 'The action reported a result CHIM does not recognise.' : '');
         outcomeMessage.hidden = !outcomeMessage.textContent;
-        statusText.textContent = (chosen ? chosen + ' — ' : '') + outcomeWord + '.';
-        hintText.textContent = 'Enter or Esc close';
+        // The outcome heading already says Done (or the like); the status line only names a listed action.
+        statusText.textContent = chosen;
         cancelButton.textContent = 'Close';
         cancelButton.focus();
     }
@@ -516,6 +516,7 @@
     itemButton.addEventListener('click', function () { openPicker('item'); });
     magicButton.addEventListener('click', function () { openPicker('magic'); });
     cancelButton.addEventListener('click', cancel);
+    sendButton.addEventListener('click', submitDescribe);
 
     // A click beside the panel must not take the keyboard away from the chooser.
     root.addEventListener('mousedown', function (event) {
@@ -539,7 +540,7 @@
             event.preventDefault();
             if (pickerKind) {
                 closePicker();
-                statusText.textContent = 'Describe what you do, or choose an action.';
+                statusText.textContent = '';
                 intentField.focus();
                 return;
             }
@@ -579,6 +580,7 @@
             if (event.repeat || Date.now() - armedAt < SELECT_ARM_DELAY_MS) { return; }
             if (focusedIndex >= 0) { choose(focusedIndex); }
             else if (active === cancelButton) { cancel(); }
+            else if (active === sendButton) { submitDescribe(); }
             else if (viewState !== 'choosing') { cancel(); }
             return;
         }
@@ -604,6 +606,7 @@
             if (!describeBox.hidden) { stops.push(intentField, itemButton, magicButton); }
             if (current) { stops.push(current); }
             stops.push(cancelButton);
+            if (!sendButton.hidden) { stops.push(sendButton); }
             var index = stops.indexOf(active);
             var target = stops[index < 0 ? 0 : (index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length];
             if (all.indexOf(target) >= 0) { focusOption(target); } else { target.focus(); }
