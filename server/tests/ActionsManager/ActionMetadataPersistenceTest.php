@@ -178,6 +178,15 @@ final class ActionMetadataPersistenceTest extends TestCase
             self::assertArrayNotHasKey('addressed', $states[$index]);
             self::assertStringNotContainsString('for that companion alone', $questions[$index]);
         }
+        // A selected group, or a line aimed at nobody, is said to everyone: the model is told an unnamed order is for all.
+        foreach ([2, 4] as $index) {
+            self::assertSame('all companions', $states[$index]['spoken_to'] ?? null);
+            self::assertStringContainsString('speaking to all companions', $questions[$index]);
+        }
+        foreach ([0, 1, 3, 5] as $index) {
+            self::assertArrayNotHasKey('spoken_to', $states[$index]);
+            self::assertStringNotContainsString('speaking to all companions', $questions[$index]);
+        }
         $outage = static fn (): array => throw new \RuntimeException('Unavailable');
         self::assertNull($plan($offer, $members, $outage, 'How are you today?'));
         self::assertNull($plan($offer, $members, static fn (): array => []));

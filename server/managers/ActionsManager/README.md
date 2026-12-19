@@ -91,8 +91,11 @@ player picked (routing reason `crosshair` or `chosen`, from a client that still 
 a line), the plan's state names that companion (`addressed`), and an order that names no companion and
 uses no group word ("come here", "follow me") stays that companion's own: the scope is `normal`. A
 listener the client chose only because it was nearest (reason `nearest`, or no reason) was not
-addressed: "let's go" said to nobody in particular is read as an order for the followers. A selected
-group, or a client that sends no `selected`, keeps the group reading.
+addressed. With `selected: true`, or `false` and reason `nearest`, the state says
+`"spoken_to": "all companions"` and the scope and per-companion questions say that an unnamed order
+("let's go", "follow me", "wait here") is for everyone. Without that hint the decision model read
+"let's go" said to the air as one person's line (`normal` 0.99). A client that sends no `selected`, or
+no reason, gets neither hint.
 A sleeping companion hears only what is said to it: the client leaves a sleeping (or falling asleep)
 member out of the roster unless it is the line's listener, so "come here" to an awake companion never
 wakes another.
