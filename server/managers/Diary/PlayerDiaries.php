@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\Diary;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\PlayerDiary;
@@ -68,7 +69,6 @@ final class PlayerDiaries
 
     private const MANUAL_CONSENT_VERSION = 'player-diary.consent.v1';
     private const STANDING_CONSENT_VERSION = 'player-diary.standing.v1';
-    private const MAX_REPLY_TOKENS = 700;
     // How often a call that is out checks whether it was revoked, in seconds.
     private const REVOKE_CHECK_SECONDS = 1.0;
     // Follows the editable player_diary_style wording.
@@ -589,7 +589,7 @@ final class PlayerDiaries
 
                 return $revoked;
             },
-            options: ['max_tokens' => self::MAX_REPLY_TOKENS],
+            options: ['max_tokens' => PromptTokenLimits::get('player_diary')],
             meta: ['purpose' => self::PURPOSE, 'omit_payload_logs' => true],
         );
 

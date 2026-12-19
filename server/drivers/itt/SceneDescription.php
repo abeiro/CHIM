@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Drivers\Itt;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\Base\AbstractMediaRequestLog;
 use Chim\Core\Entities\System\ApiBadge;
@@ -27,8 +28,6 @@ final class SceneDescription
     public const MAX_SIDE = 1280;
     public const MAX_TEXT_BYTES = 1024;
     private const MAX_RESPONSE_BYTES = 32768;
-    // Room for a model that reasons before it answers; was 150, which a reasoning model used up thinking.
-    private const MAX_TOKENS = 1024;
     private const CHAT_TIMEOUT_SECONDS = 20;
     // OpenRouter's reasoning settings: off, or the least a model that must reason allows; never returned.
     private const NO_REASONING = ['enabled' => false, 'exclude' => true];
@@ -200,7 +199,7 @@ final class SceneDescription
     {
         $body = [
             'model' => $model,
-            'max_tokens' => self::MAX_TOKENS,
+            'max_tokens' => PromptTokenLimits::get('vision_scene'),
             'messages' => [[
                 'role' => 'user',
                 'content' => [
@@ -227,7 +226,7 @@ final class SceneDescription
         }
         $payload = json_encode([
             'prompt' => 'USER: [img-1] ' . $text . "\nASSISTANT:",
-            'n_predict' => 256,
+            'n_predict' => PromptTokenLimits::get('vision_scene', PromptTokenLimits::LLAMA_DEFAULT),
             'temperature' => 0.0,
             'image_data' => [['data' => base64_encode($jpeg), 'id' => 1]],
         ], JSON_THROW_ON_ERROR);

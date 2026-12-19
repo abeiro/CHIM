@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EditError;
@@ -50,7 +51,6 @@ final class NpcHypnosis
     public const MAX_INSTRUCTION_LENGTH = 500;
     // Active goals one Hypnosis may set.
     public const MAX_ACTIVE_GOALS = 5;
-    private const MAX_ANSWER_TOKENS = 1500;
     // The model call ends before the game stops waiting (the plugin's 120 s), so a late save never surprises it.
     public const MODEL_READ_TIMEOUT_SECONDS = 75.0;
     public const MODEL_TOTAL_TIMEOUT_SECONDS = 90.0;
@@ -429,7 +429,7 @@ final class NpcHypnosis
 
         return $connectorId === null ? null : new LlmTextCompletion(
             (int) $connectorId,
-            ['max_tokens' => self::MAX_ANSWER_TOKENS],
+            ['max_tokens' => PromptTokenLimits::get('npc_hypnosis')],
             self::MODEL_READ_TIMEOUT_SECONDS,
             self::MODEL_TOTAL_TIMEOUT_SECONDS
         );

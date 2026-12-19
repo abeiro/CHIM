@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 namespace Chim\Workers\RumorScanner;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
@@ -368,6 +369,6 @@ final class RumorScannerWorker implements WorkerInterface
         }
         $connectorId = ConfigManager::resolveTaskConnector(null, ConfigManager::LLM_BACKGROUND_LARGE)['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => 1500]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('rumor_scan')]);
     }
 }

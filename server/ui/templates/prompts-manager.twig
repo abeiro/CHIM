@@ -71,6 +71,19 @@
                         <p class="pm-owner pm-inline-relations" id="pm-inline-relations" hidden></p>
                     </header>
 
+                    <div class="pm-field pm-tokens" id="pm-tokens" hidden>
+                        <label class="pm-field-label" for="pm-token-value">Output token limit</label>
+                        <p class="pm-help" id="pm-token-status"></p>
+                        <div class="pm-actions">
+                            <input type="text" inputmode="numeric" class="form-control" id="pm-token-value" aria-describedby="pm-token-status pm-token-message">
+                            <button type="button" class="btn btn-save" id="pm-token-save">Save limit</button>
+                            <button type="button" class="btn btn-cancel" id="pm-token-discard" hidden>Discard limit draft</button>
+                            <button type="button" class="btn btn-clear" id="pm-token-reset" hidden>Reset to default</button>
+                            <button type="button" class="btn btn-edit" id="pm-token-refresh" hidden>Check saved limit</button>
+                        </div>
+                        <p class="pm-help" id="pm-token-message" role="status"></p>
+                    </div>
+
                     <div class="info-box pm-callout" id="pm-owner-action" role="group" aria-labelledby="pm-owner-action-title" hidden>
                         <p class="pm-callout-title" id="pm-owner-action-title">This wording is edited in settings</p>
                         <p id="pm-owner-action-text"></p>

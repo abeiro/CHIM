@@ -60,6 +60,7 @@ use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PromptManager\PromptTemplateCatalog;
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
@@ -83,10 +84,6 @@ final class DynamicBiographyWorker implements WorkerInterface
 
     // NPCs considered per run; the rest wait for the next run.
     private const MAX_CANDIDATES = 200;
-    // The answer is at most a long paragraph; this leaves room for a model that thinks before it writes.
-    private const MAX_ANSWER_TOKENS = 1500;
-    // Personality is about three paragraphs (NpcDynamicBiography::MAX_PERSONALITY_LENGTH), so its call gets more room.
-    private const MAX_PERSONALITY_TOKENS = 3000;
     // Labels the model reads for each field, in sheet order.
     private const LABELS = [
         'core' => 'Core identity',
@@ -978,7 +975,7 @@ final class DynamicBiographyWorker implements WorkerInterface
         }
         $connectorId = self::connectorId();
 
-        return $connectorId === null ? $completion : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_PERSONALITY_TOKENS]);
+        return $connectorId === null ? $completion : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('biography_field_personality')]);
     }
 
     /**
@@ -991,7 +988,7 @@ final class DynamicBiographyWorker implements WorkerInterface
         }
         $connectorId = self::connectorId();
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('biography_recent_developments')]);
     }
 
     /**

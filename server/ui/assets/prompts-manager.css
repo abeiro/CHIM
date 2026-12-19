@@ -172,6 +172,10 @@
 .prompts-page .pm-wording { margin-top: 12px; }
 .prompts-page .pm-field { margin: 0 0 16px; }
 .prompts-page .pm-field-label { display: block; margin: 0 0 6px; color: rgb(242, 124, 17); font-family: inherit; font-size: 1rem; font-weight: bold; }
+.prompts-page .pm-tokens { margin-top: 12px; }
+.prompts-page .pm-tokens .form-control { width: 7rem; }
+.prompts-page .pm-tokens .form-control[aria-invalid=true] { border-color: #c65353; }
+.prompts-page #pm-token-message:empty { margin: 0; }
 .prompts-page .pm-wording #pm-source { max-height: 240px; }
 /* A setting-owned prompt: which saved level (Global or one named profile) this editor reads and writes. */
 .prompts-page .pm-scope { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(242, 124, 17, 0.3); border-radius: 4px; background: rgba(255, 255, 255, 0.02); }

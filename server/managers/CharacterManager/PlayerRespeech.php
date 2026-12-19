@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\Playthrough;
@@ -141,7 +142,7 @@ final class PlayerRespeech
                 readTimeout: 3.0,
                 totalTimeout: 4.0,
                 maxResponseBytes: 8192,
-                options: ['max_tokens' => 384],
+                options: ['max_tokens' => PromptTokenLimits::get('player_respeech')],
                 meta: ['purpose' => 'player_respeech', 'omit_payload_logs' => true],
             );
 

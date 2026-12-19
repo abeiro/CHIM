@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\NpcBiographyGeneration;
 use Chim\Core\Entities\System\WorkerUnit;
@@ -46,7 +47,7 @@ final class BiographyGenerator
         'goals' => ['goal', 'one personal ambition achievable through conversation alone', 500],
     ];
     // A whole biography is far longer than the dialogue lines connectors are tuned for.
-    private const MAX_ANSWER_TOKENS = 2500;
+    public const MAX_ANSWER_TOKENS = 2500;
     // The longest name, game value or base description sent to the model, in characters.
     public const MAX_INPUT_CHARACTERS = 2000;
     // The longest custom instructions an author may add from the editor, in characters.
@@ -222,6 +223,6 @@ final class BiographyGenerator
             [ConfigManager::LLM_CHARACTER]
         )['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('biography_draft')]);
     }
 }

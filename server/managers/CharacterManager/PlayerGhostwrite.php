@@ -28,6 +28,7 @@ use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\ListenerManager\InlineNarration;
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\ReferenceField;
@@ -340,7 +341,7 @@ final class PlayerGhostwrite
                 readTimeout: 5.0,
                 totalTimeout: 6.0,
                 maxResponseBytes: 8192,
-                options: ['max_tokens' => 384],
+                options: ['max_tokens' => PromptTokenLimits::get('player_auto_chat')],
                 meta: ['purpose' => self::isShortInstruction($instruction) ? 'player_auto_chat_continue' : 'player_auto_chat'],
             );
             $response = $this->model->run($request, static fn () => null);

@@ -62,6 +62,7 @@ declare(strict_types=1);
 
 namespace Chim\Workers\BglLife;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\BglDiary;
 use Chim\Core\Entities\System\BglLetter;
@@ -2594,7 +2595,7 @@ final class BglLifeWorker implements WorkerInterface
         )['connector_id'];
 
         // Room for the run's answer, and for a reasoning model's thinking, whatever the connector's own limit.
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => 3000]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('background_life_simulation')]);
     }
 
     /**
