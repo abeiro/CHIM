@@ -2,7 +2,11 @@
 
 /**
  * core()->memories(): adds long-term memories for an NPC, stored like the memories core copies from its own sources,
- * lists the memories an NPC can recall, and removes a memory the plugin added.
+ * lists the memories an NPC can recall, removes a memory the plugin added, and edits, forgets or restores any memory.
+ *
+ * edit(), forget() and restore() go through the Memories page's editor: each change is in the edit audit with the
+ * channel "plugin" and can be undone there. A forgotten memory is kept but no longer recalled. These changes stay when
+ * the plugin is uninstalled.
  *
  * @api
  */
@@ -13,6 +17,10 @@ namespace Chim\Managers\PluginManager\Api\Core;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Memory;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Lib\Logger;
+use Chim\Managers\MemoryManager\MemoryEditor;
+use LogicException;
 use InvalidArgumentException;
 
 final class MemoryWriter
@@ -160,5 +168,69 @@ final class MemoryWriter
 
             return $memory;
         }, $rows);
+    }
+
+    /**
+     * Changes fields of any memory of the active playthrough and returns the editor's answer.
+     *
+     * $changes may hold text (at most 8,000 characters), tags, emotion, importance and memory_type. A changed text or
+     * tags make the memory's embedding be computed again. outcome is "edited", or a refusal such as "not_found".
+     *
+     * @param array<string, mixed> $changes
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function edit(int $memoryId, array $changes): array
+    {
+        $playthroughId = $this->core->requirePlaythrough()['id'];
+        // The editor refuses a stale revision; a plugin call applies to the memory as it is now.
+        $revision = Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT revision FROM core_memory WHERE id = ? AND playthrough_id = ?', [$memoryId, $playthroughId]);
+        if ($revision === false) {
+            return ['outcome' => 'not_found'];
+        }
+
+        return $this->logged("Memory {$memoryId} edited", MemoryEditor::edit($playthroughId, $memoryId, (int) $revision, $changes, EditArchiveDAO::CHANNEL_PLUGIN, null));
+    }
+
+    /**
+     * Forgets up to 200 memories of the active playthrough: they are kept but no longer recalled.
+     *
+     * @param list<int> $memoryIds
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function forget(array $memoryIds): array
+    {
+        return $this->logged('Memories ' . implode(', ', $memoryIds) . ' forgotten',
+            MemoryEditor::forget($this->core->requirePlaythrough()['id'], $memoryIds, EditArchiveDAO::CHANNEL_PLUGIN, null));
+    }
+
+    /**
+     * Brings back up to 200 forgotten memories of the active playthrough.
+     *
+     * @param list<int> $memoryIds
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function restore(array $memoryIds): array
+    {
+        return $this->logged('Memories ' . implode(', ', $memoryIds) . ' restored',
+            MemoryEditor::restore($this->core->requirePlaythrough()['id'], $memoryIds, EditArchiveDAO::CHANNEL_PLUGIN, null));
+    }
+
+    /**
+     * Writes a memory change the editor accepted to the plugin's log and returns the answer as it is.
+     *
+     * @param array<string, mixed> $answer
+     * @return array<string, mixed>
+     */
+    private function logged(string $what, array $answer): array
+    {
+        if (isset($answer['audit_id'])) {
+            Logger::log(Logger::INFO, 'Plugin:' . $this->pluginId, "{$what}.");
+        }
+
+        return $answer;
     }
 }

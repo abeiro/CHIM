@@ -7,6 +7,10 @@
  * A hide or a note is kept beside the event, never in it: core's event row never changes and no event is deleted.
  * They count only while the plugin is enabled, and deleting the plugin's data deletes them.
  *
+ * delete() removes events for good, as the History page's delete does: it is in the edit audit with the channel
+ * "plugin", and undoDelete() or the History page can put the events back for 30 days. Deletes stay when the plugin is
+ * uninstalled.
+ *
  * @api
  */
 declare(strict_types=1);
@@ -16,6 +20,10 @@ namespace Chim\Managers\PluginManager\Api\Core;
 use Chim\Core\DbManager\Dao\PluginDataDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Lib\Logger;
+use Chim\Managers\ContextManager\ContextEventRemoval;
+use LogicException;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -152,5 +160,37 @@ final class EventReader
         Database::boot();
 
         return PluginDataDAO::markEvent($this->pluginId, $eventId, $hidden, $note, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+    }
+
+    /**
+     * Deletes up to 200 events of the active playthrough under the History page's rules and says what happened to each.
+     *
+     * Events still in progress, cited by a relationship as proof, or that a diary was written from (unless
+     * $includeDiaries) are kept, with a reason. branch names the deletion for undoDelete().
+     *
+     * @param list<int> $eventIds
+     * @return array{outcome: string, deleted?: list<string>, kept?: list<array{id: string, reason: string}>, absent?: list<string>, branch?: array<string, mixed>|null}
+     * @throws LogicException When no playthrough is active.
+     */
+    public function delete(array $eventIds, bool $includeDiaries = false): array
+    {
+        $answer = ContextEventRemoval::remove($this->core->requirePlaythrough()['id'], $eventIds, $includeDiaries,
+            EditArchiveDAO::CHANNEL_PLUGIN, null, 'event.delete.plugin');
+        if (($answer['deleted'] ?? []) !== []) {
+            Logger::log(Logger::INFO, 'Plugin:' . $this->pluginId, 'Events ' . implode(', ', $answer['deleted']) . ' deleted.');
+        }
+
+        return $answer;
+    }
+
+    /**
+     * Puts back the events of one deletion, by the branch id delete() reported, and returns the answer.
+     *
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function undoDelete(string $branchId): array
+    {
+        return ContextEventRemoval::undo($this->core->requirePlaythrough()['id'], $branchId, EditArchiveDAO::CHANNEL_PLUGIN, null);
     }
 }

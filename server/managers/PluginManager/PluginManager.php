@@ -34,8 +34,12 @@ use Chim\Core\Entities\System\OghmaCustom;
 use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Managers\DatabaseBackups\BackupStore;
+use Chim\Managers\PluginManager\Api\Core\ActionEditor;
 use Chim\Managers\PluginManager\Api\Core\ConfigAccess;
+use Chim\Managers\PluginManager\Api\Core\NpcEditor;
+use Chim\Managers\PluginManager\Api\Core\NpcProfiles;
 use Chim\Managers\PluginManager\Api\Core\ProfileWriter;
+use Chim\Managers\PluginManager\Api\Core\PromptEditor;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\InstallablePlugin;
 use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
@@ -887,10 +891,15 @@ final class PluginManager implements PluginFailures
                     );
                 }
             }
-            // Profile and setting changes made through core() go back, each where nobody changed it since. Each runs in
-            // its own transaction, before the data steps, so one that is kept never rolls the uninstall back.
+            // Value changes made through core() go back, each where nobody changed it since. Each runs in its own
+            // transaction, before the data steps, so one that is kept never rolls the uninstall back.
             ProfileWriter::undoAll($id);
             ConfigAccess::undoAll($id);
+            ConfigAccess::undoOverrides($id);
+            NpcEditor::undoAll($id);
+            NpcProfiles::undoAll($id);
+            PromptEditor::undoAll($id);
+            ActionEditor::undoAll($id);
             if ($deleteData) {
                 // The database steps commit together, so a failed undo file leaves the plugin and its data as they were.
                 PluginData::transactional(function () use ($id): void {
