@@ -1,13 +1,13 @@
 <?php
 
 /**
- * Starter profiles of the Profiles page. One starter ships today: the Companion profile, the "Possible followers"
+ * Starter profiles of the Profiles page. One starter ships today: the Followers profile, the "Possible followers"
  * rule that gives it to new NPCs in PotentialFollowerFaction, and the follower profile when that is empty. More
  * starters are added as data in PROFILES and RULES.
  *
  * Nothing is created on install. The page previews what Create would do, then creates only what is missing, in one
  * transaction. Each starter profile stores metadata.starter = {key, version}; a profile without that marker is never
- * changed, so a user's own "Companion" stays and the starter is named "Companion (starter)". A starter whose settings
+ * changed, so a user's own "Followers" stays and the starter is named "Followers (starter)". A starter whose settings
  * still equal the shipped settings of its stored version is unedited and takes a newer shipped version; an edited one
  * is never overwritten. Starters change behaviour settings only: no prompt, connector, slot, diary connector, dynamic
  * profile or Background Life control. Existing NPCs keep their profile until the user runs Apply to existing NPCs.
@@ -35,7 +35,7 @@ final class ProfileStarters
      */
     public const PROFILES = [
         'companion' => [
-            'label' => 'Companion', 'version' => 1,
+            'label' => 'Followers', 'version' => 1,
             'summary' => 'Your party and possible followers: remember more and talk more.',
             'settings' => [
                 'context.max_events' => 40,

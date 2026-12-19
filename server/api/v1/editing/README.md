@@ -202,7 +202,7 @@ exception class. Nothing calls a provider or the game.
   it creates each `missing` starter with `metadata.settings` (validated like a
   profile save) and `metadata.starter = {key, version}`, updates each `update`
   starter, adds each `missing` rule under the rule limit, and sets
-  `profiles.follower_profile_id` to the Companion starter only when it is
+  `profiles.follower_profile_id` to the Followers starter only when it is
   empty. It answers `created`, `updated`, `rules_created`,
   `follower_profile_id` (null when it was not set) and the new `preview`. A
   second run with nothing missing changes nothing.

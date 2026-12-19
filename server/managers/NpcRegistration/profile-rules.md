@@ -50,7 +50,7 @@ catches, with the same count as the rule editor.
 - Create adds only what is missing. A rule is added only when no rule names the
   same faction alone and gives the same starter profile (on or off).
 - A profile of yours with the same name is never changed; the starter is named
-  "Companion (starter)".
+  "Followers (starter)".
 - The follower profile (**While following you**) is set to Companion only when
   it is empty.
 - NPCs you already met keep their profile. The result links to **Apply to
