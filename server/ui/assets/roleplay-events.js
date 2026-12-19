@@ -227,15 +227,33 @@
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no events were requested. Reload this page.</p>';
         return;
     }
-    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
+    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, url, signal} = window.ChimRoleplayActivity;
     const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
     let scope = null;
     // Deleting is done by roleplay-event-edits.js on the paged view (select rows, Delete latest, Recently deleted).
-    // The donor's saved type hiding stays named here with its reason.
-    const missing = unavailable('Hide event type: not available', [
-        ['Hide event type (saved)', 'No saved display preference with its own ownership exists. Use the exact event type filter to include one type instead.'],
-        ['Delete all', 'Not offered: Delete latest 100 at a time keeps every delete previewed and undoable.'],
-    ]);
+    const preferenceKey = document.querySelector('.roleplay-page').dataset.uiBase + ':event-log:hidden-types';
+    let hidden = [];
+    try {
+        const saved = JSON.parse(localStorage.getItem(preferenceKey));
+        if (Array.isArray(saved)) hidden = [...new Set(saved.filter(name => typeof name === 'string' && name.trim()))];
+    } catch { /* Storage can be disabled. Keep the log readable. */ }
+
+    // Restart at the newest page so live polling, totals and row selection all use the same filter.
+    const changeHidden = names => {
+        try {
+            if (names.length) localStorage.setItem(preferenceKey, JSON.stringify(names));
+            else localStorage.removeItem(preferenceKey);
+        } catch {
+            document.querySelector('[data-hide-error]').textContent = 'Allow browser storage to save hidden event types.';
+            return;
+        }
+        const next = new URL(location.href);
+        next.searchParams.set('playthrough', scope);
+        next.searchParams.delete('offset');
+        next.searchParams.delete('record');
+        if (names.includes(next.searchParams.get('event_type'))) next.searchParams.delete('event_type');
+        location.replace(next);
+    };
 
     // Filter the detail read itself by both event ID and timeline; never fetch an unscoped record first.
     const openEvent = async (id, opener = null) => {
@@ -329,6 +347,16 @@
         const region = list.querySelector('.table-container');
         const scroll = region ? [region.scrollTop, region.scrollLeft] : null;
         list.innerHTML = html;
+        // Include historical plugin types and keep Hide usable if the registry is unavailable.
+        const picker = document.querySelector('[data-hide-type]');
+        const known = new Set([...picker.options].map(option => option.value));
+        for (const tag of list.querySelectorAll('.activity-tag')) {
+            const name = tag.textContent;
+            if (name && !known.has(name)) {
+                picker.add(new Option(name, name));
+                known.add(name);
+            }
+        }
         list.querySelectorAll('[data-event]').forEach(button => button.addEventListener('click', () => { openEvent(button.dataset.event, button); }));
         const next = list.querySelector('.table-container');
         if (next && scroll) [next.scrollTop, next.scrollLeft] = scroll;
@@ -376,6 +404,7 @@
     const readEvents = async (q, eventType, order) => {
         const query = new URLSearchParams({limit:'50', 'filter[playthrough_id]':scope, q, ...order});
         if (eventType) query.set('filter[event_type]', eventType);
+        for (const name of hidden) query.append('hide_type[]', name);
         const result = await api('/context-event?' + query);
         if (!Array.isArray(result.items) || result.items.some(item => item?.playthrough_id !== scope)) throw new Error('The API returned an event outside the selected playthrough.');
         return result;
@@ -425,7 +454,7 @@
                 if (read === generation && !waiting()) {
                     for (const item of result.items) if (!firstSeen.has(item.id)) firstSeen.set(item.id, tick);
                     // A row stays marked for three reads after it first appeared; nothing is marked on the first read.
-                    const html = table(result.items, q || eventType ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough yet.',
+                    const html = table(result.items, q || eventType || hidden.length ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough yet.',
                         item => firstSeen.get(item.id) > 0 && tick - firstSeen.get(item.id) < 3);
                     if (html !== shown) { showList(list, html); shown = html; }
                     announce(`Live · ${result.total} events · newest ${result.items.length} by recording order`, ` · updated ${new Date().toLocaleTimeString()}`);
@@ -467,17 +496,33 @@
         addTools(live
             ? `<a class="button btn-secondary activity-button" href="${escape(pageUrl(0))}">Stop live</a><span class="activity-live-indicator">Live</span>`
             : `<a class="button btn-secondary activity-button" href="${escape(url({playthrough:scope, q, event_type:eventType, live:'1'}))}" title="Toggle live monitoring">Auto refresh</a>`, true);
-        const footer = '<p class="muted">Event text and payload previews stop at 400 characters. An event the server refused, or a plugin dropped, was never stored and is not listed.</p>';
+        const form = document.querySelector('#activity-filters');
+        const options = [...(form.elements.event_type.options ?? [])].filter(option => option.value && !hidden.includes(option.value));
+        form.insertAdjacentHTML('beforeend', `
+            <label>Hide event type<select data-hide-type><option value="">Choose type...</option>${options.map(option => `<option>${escape(option.value)}</option>`).join('')}</select></label>
+            ${hidden.map(name => `<button type="button" data-show-type="${escape(name)}">Show ${escape(name)}</button>`).join('')}
+            ${hidden.length > 1 ? '<button type="button" data-clear-hidden>Show all types</button>' : ''}
+            <span role="alert" data-hide-error></span>`);
+        const picker = form.querySelector('[data-hide-type]');
+        picker.addEventListener('change', () => {
+            if (picker.value) changeHidden([...hidden, picker.value]);
+            picker.value = '';
+        });
+        form.querySelectorAll('[data-show-type]').forEach(button => {
+            button.addEventListener('click', () => changeHidden(hidden.filter(name => name !== button.dataset.showType)));
+        });
+        form.querySelector('[data-clear-hidden]')?.addEventListener('click', () => changeHidden([]));
+        const footer = '<p class="muted">Hidden types apply to all saves in this browser only. Recording, AI history and Delete latest are unchanged. Event text and payload previews stop at 400 characters. An event the server refused, or a plugin dropped, was never stored and is not listed.</p>';
         if (live) {
-            content.innerHTML = `<div class="activity-pager"><div class="event-actions"><button type="button" data-live-pause aria-pressed="false">Pause</button></div>${missing}</div>
+            content.innerHTML = `<div class="activity-pager"><div class="event-actions"><button type="button" data-live-pause aria-pressed="false">Pause</button></div></div>
                 <p class="activity-summary"><span role="status" data-live-status>Loading events…</span><span data-live-updated></span></p>${referencePanel}<div data-event-list></div>${footer}`;
         } else {
             const {result:list, offset} = await readPage(50, offset => readEvents(q, eventType, {offset:String(offset), event_order:'log'}),
                 offset => pageUrl(offset, validId(params.get('record')) ? params.get('record') : null));
             if (signal.aborted) return;
-            content.innerHTML = `<div class="activity-pager">${pagination('Event pages', offset, list.total, 50, pageUrl)}${missing}</div>
+            content.innerHTML = `<div class="activity-pager">${pagination('Event pages', offset, list.total, 50, pageUrl)}</div>
                 <p class="activity-summary">${list.total} events · newest game time first, then PC clock order, recorded time and event ID</p>${referencePanel}<div data-event-list></div>${footer}`;
-            showList(content.querySelector('[data-event-list]'), table(list.items, q || eventType ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough.', () => false, true));
+            showList(content.querySelector('[data-event-list]'), table(list.items, q || eventType || hidden.length ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough.', () => false, true));
             // roleplay-event-edits.js adds the delete controls to this page of events.
             document.dispatchEvent(new CustomEvent('chim:eventlog-page', {detail:{scope, content, list:content.querySelector('[data-event-list]'), total:list.total}}));
         }
