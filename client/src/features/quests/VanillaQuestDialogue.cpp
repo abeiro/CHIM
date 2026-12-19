@@ -680,7 +680,7 @@ namespace chim {
     void VanillaQuestDialogue::askPlayer(const Sent& argSent, const RunOrder& argRun, RE::Actor& argSpeaker) {
         // One question at a time. A reply that plays as several lines gets a decision per line: when a
         // later line picks the same game line of the same NPC, the open question stays. A run of another
-        // line replaces it; its dialog is closed here, on the game thread, before the new one opens.
+        // line replaces the question in place so the dialog keeps focus.
         auto* data = RE::TESDataHandler::GetSingleton();
         auto* info = data ? PluginForms::lookup<RE::TESTopicInfo>(*data, argRun.info.localId, argRun.info.plugin) : nullptr;
         std::optional<Confirming> replaced;
@@ -698,7 +698,6 @@ namespace chim {
         }
         if (replaced) {
             spdlog::info("vanilla_quest_run_cancelled message_id={} action_id={} reason=replaced", replaced->sent.messageId, replaced->run.actionId);
-            ConfirmationView::close(replaced->token, ConfirmationView::Kind::ACTION);
         }
         const auto sentOption = std::ranges::find_if(argSent.options, [info](const SentOption& argOption) {
             return info && info->GetFormID() == argOption.infoId;
@@ -714,7 +713,7 @@ namespace chim {
             std::lock_guard lock(stateMutex);
             confirming = Confirming{token, argSent, argRun};
         }
-        if (!ConfirmationView::openAction(token, argSent.originEpoch, message, &VanillaQuestDialogue::onConfirmAnswer)) {
+        if (!ConfirmationView::openAction(token, argSent.originEpoch, message, &VanillaQuestDialogue::onConfirmAnswer, replaced ? replaced->token : 0)) {
             {
                 std::lock_guard lock(stateMutex);
                 if (confirming && confirming->token == token) {

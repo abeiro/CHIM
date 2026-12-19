@@ -90,7 +90,8 @@ namespace chim {
         // Ask before an NPC action. VR uses a native menu with Cancel first. On desktop Cancel has
         // focus. Only Confirm grants permission. Refusal cancels the action. isAnswerable() and close()
         // take Kind::ACTION, so an action token never matches another caller's opening.
-        static bool openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
+        static bool openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer,
+            std::uint64_t argReplacedToken = 0);
 
         // The game's own Cancel/Confirm message box for an NPC action, for a caller whose CHIM dialog was refused.
         // Refuses under a menu, a pause or another open question. isAnswerable() and close() take Kind::ACTION.
@@ -156,6 +157,7 @@ namespace chim {
 
         // Checks that the dialog can own the screen, then shows argMessage as a question of argKind
         // and takes the focus. The caller stores its handler only after this returned true.
+        static void sendQuestion(Kind argKind, const std::string& argMessage);
         static bool show(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, bool argHasHandler);
 
         // The page was loaded or reloaded: closes an open dialog and checks the new page's version.

@@ -420,21 +420,38 @@ namespace chim {
             GameTask::add(tasks, std::move(argWork));
         }
 
-        // Sets an object property to argForm as the declared type sees it: the script of that type bound
-        // to the form, or the form's own native object when the declared type is one of its native types.
-        // False when the form has neither, so the property cannot hold what the game would put there.
-        bool setFormProperty(RE::BSScript::Variable& argVariable, RE::TESForm* argForm, const RE::BSScript::TypeInfo& argDeclared) {
+        // Resolve a form or its quest alias, then require a bound script or a compatible native object.
+        bool setObjectProperty(RE::BSScript::Variable& argVariable, const QuestDialogue::ScriptProperty& argProperty,
+            const RE::BSScript::TypeInfo& argDeclared) {
+            auto* form = argProperty.form;
             auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
             auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
             const auto* declaredClass = argDeclared.IsObject() ? argDeclared.GetTypeInfo() : nullptr;
-            if (!policy || !argForm || !declaredClass) {
+            if (!policy || !form || !declaredClass || argProperty.alias < -1) {
                 return false;
             }
-            const auto                                handle = policy->GetHandleForObject(argForm->GetFormType(), argForm);
+            // An alias property holds the alias itself, even when it has no assigned reference yet.
+            const void* source = form;
+            auto typeId = static_cast<RE::VMTypeID>(form->GetFormType());
+            if (argProperty.alias >= 0) {
+                auto* quest = form->As<RE::TESQuest>();
+                if (!quest) {
+                    return false;
+                }
+                const auto found = std::ranges::find_if(quest->aliases, [&](const auto* alias) {
+                    return alias && alias->owningQuest == quest && alias->aliasID == static_cast<std::uint32_t>(argProperty.alias);
+                });
+                if (found == quest->aliases.end()) {
+                    return false;
+                }
+                source = *found;
+                typeId = (*found)->GetVMTypeID();
+            }
+            const auto handle = policy->GetHandleForObject(typeId, source);
             RE::BSTSmartPointer<RE::BSScript::Object> object;
             if (!vm->FindBoundObject(handle, declaredClass->GetName(), object) || !object) {
                 RE::BSScript::Variable native;
-                RE::BSScript::PackHandle(&native, argForm, static_cast<RE::VMTypeID>(argForm->GetFormType()));
+                RE::BSScript::PackHandle(&native, source, typeId);
                 object = native.GetObject();
                 bool matches = false;
                 for (const auto* type = object ? object->GetTypeInfo() : nullptr; type && !matches; type = type->GetParent()) {
@@ -481,8 +498,8 @@ namespace chim {
                 auto* variable = type ? object->GetProperty(RE::BSFixedString(property.name.c_str())) : nullptr;
                 bool  set = variable != nullptr;
                 if (set && property.type == PROPERTY_OBJECT) {
-                    // A quest alias cannot be named here; an explicit None stays None.
-                    set = property.alias < 0 && (property.objectRaw == 0 || setFormProperty(*variable, property.form, *type));
+                    // Only an explicit None can omit the referenced form.
+                    set = (property.alias == -1 && property.objectRaw == 0) || setObjectProperty(*variable, property, *type);
                 } else if (set && property.type == PROPERTY_STRING) {
                     variable->SetString(property.text);
                 } else if (set && property.type == PROPERTY_INT) {
