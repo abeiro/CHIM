@@ -6,7 +6,7 @@
  * PUT .../portrait, POST .../appearance, .../location-look and .../tools/<tool> ({hint, traits}: traits asks the server
  * to read the character's distinctive features with ITT first; the choice is remembered in localStorage). Pictures above 7 MB, or of another
  * type, are re-encoded to JPEG in the browser before upload. ?portrait_for=<character_id>&npc=<name> opens the picker:
- * choosing a picture makes it that NPC's portrait. Also switches the page between Gallery and Looks (?view=looks).
+ * choosing a picture makes it that NPC's portrait. Also switches the page between Gallery and Descriptions (?view=looks).
  */
 (function () {
     'use strict';
@@ -17,7 +17,7 @@
     }
     var params = new URLSearchParams(window.location.search);
 
-    // Gallery / Looks switch; the choice is kept in the address so a reload stays on it.
+    // Gallery / Descriptions switch; the choice is kept in the address so a reload stays on it.
     function showView(view, push) {
         shell.querySelectorAll('[data-sg-view]').forEach(function (button) {
             button.setAttribute('aria-pressed', button.dataset.sgView === view ? 'true' : 'false');
@@ -302,7 +302,7 @@
         status.textContent = it.prompt ? 'Made with: ' + it.prompt : '';
         setBusy(false);
         viewer.querySelector('[data-sg-location]').title = it.subject_kind === 'location'
-            ? 'Store this description as the look of ' + (it.location_name || 'this place') + ' and lock it'
+            ? 'Store this as the description of ' + (it.location_name || 'this place') + ' and lock it'
             : 'Only a place capture knows its location';
         if (!viewer.open) { viewer.showModal(); }
     }
@@ -409,10 +409,10 @@
 
     viewer.querySelector('[data-sg-location]').addEventListener('click', function () {
         var it = item();
-        if (!window.confirm('Store this description as the look of ' + (it.location_name || 'this place') + ' and lock it? Prompts in every playthrough show it.')) { return; }
+        if (!window.confirm('Store this as the description of ' + (it.location_name || 'this place') + ' and lock it? Prompts in every playthrough show it.')) { return; }
         setBusy(true);
         request('POST', apiBase + '/gallery/' + it.image_id + '/location-look', {locked: true}).then(function (data) {
-            status.textContent = 'Stored and locked as the look of ' + (data.location || 'this place') + '. See the Looks tab.';
+            status.textContent = 'Stored and locked as the description of ' + (data.location || 'this place') + '. See the Descriptions tab.';
             setBusy(false);
         }).catch(function (error) { status.textContent = error.message; setBusy(false); });
     });
