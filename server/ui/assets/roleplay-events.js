@@ -489,7 +489,7 @@
         const live = params.get('live') === '1';
         const types = await readRegistry().catch(() => null);
         if (signal.aborted) return;
-        scope = await loadFilters(`${typeField(eventType, types)}<label>Search text fields<input name="q" type="search" value="${escape(q)}" placeholder="Recorded text, not payload"></label>${live ? '<input type="hidden" name="live" value="1">' : ''}`);
+        scope = await loadFilters(`${typeField(eventType, types)}<label>Search text fields<input name="q" type="search" value="${escape(q)}"></label>${live ? '<input type="hidden" name="live" value="1">' : ''}`);
         if (signal.aborted || !scope) return;
         const pageUrl = (offset, record) => url({playthrough:scope, q, event_type:eventType, offset:String(offset), ...(record ? {record} : {})});
         // The donor toolbar starts with Auto Refresh, or Stop Live and the LIVE marker while it runs; Pause sits by the pages.
