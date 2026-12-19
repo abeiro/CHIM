@@ -125,8 +125,8 @@ final class ContentActions
     }
 
     /**
-     * Returns the plugin content actions that replace a built-in, as built-in => list of {owner, id, label}, for the
-     * Action Catalog. Their replace switch is not read: the catalog shows the declaration and the switch beside it.
+     * Returns the plugin content actions that can replace a built-in, as built-in => list of {owner, id, label}, for
+     * the Actions page. An action that is off, or whose replace_builtins switch is off, never replaces, so it is left out.
      *
      * @return array<string, list<array{owner: string, id: string, label: string}>>
      */
@@ -134,8 +134,16 @@ final class ContentActions
     {
         $byBuiltin = [];
         foreach (self::all() as $action) {
-            foreach ($action['replaces'] ?? [] as $builtin) {
-                $byBuiltin[$builtin][] = ['owner' => $action['owner'], 'id' => $action['id'], 'label' => $action['label']];
+            if (($action['replaces'] ?? []) === []) {
+                continue;
+            }
+            $effective = ActionMetadata::effective($action['owner'], $action['id']);
+            if ($effective === null || $effective['blocked'] || ($effective['values'][ActionMetadata::REPLACE_FIELD] ?? true) !== true) {
+                continue;
+            }
+            $label = is_string($effective['values']['label'] ?? null) ? $effective['values']['label'] : $action['label'];
+            foreach ($action['replaces'] as $builtin) {
+                $byBuiltin[$builtin][] = ['owner' => $action['owner'], 'id' => $action['id'], 'label' => $label];
             }
         }
 

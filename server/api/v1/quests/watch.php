@@ -78,7 +78,7 @@ function handleQuestWatch(string $method): void
             ? QuestProgress::createDefault()->watch($playthrough, (int) $gamets)
             : QuestProgress::createDefault()->watch($playthrough, (int) $gamets, (int) $actorLimit);
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'QuestEngine', 'quest_watch_failed (' . $exception::class . ')');
+        Logger::log(Logger::ERROR, 'QuestEngine', 'quest_watch_failed (' . Logger::failureSummary($exception) . ')');
         sendJsonResponse(503, ['error' => 'unavailable']);
         return;
     }

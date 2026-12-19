@@ -3,8 +3,9 @@
 // 0x00103656. The plugin requests both on the game thread, without a Papyrus script, on SE/AE and
 // VR alike. The second idle is requested only while this action still owns the gap. PlayIdle's
 // answer is recorded as a dispatch. It is not treated as the animation finishing. Nothing is saved.
-// A direct line and a Director scene do not post an action receipt. A Rechat continuation stores
-// its own offer and posts one receipt from the native result. See docs/design/dialogue-actions.md.
+// A direct toast the server marked posts one action receipt from the native result. A Rechat
+// continuation stores its own offer and posts one the same way. A Director scene posts none.
+// See docs/design/dialogue-actions.md.
 
 #pragma once
 
@@ -92,8 +93,10 @@ namespace chim {
             std::optional<ActionReceipt> argReceipt);
 
         // API worker: a dialogue.action whose result.action is toast and whose result field is JSON true.
-        // A parent-bearing payload is rejected here. A direct receipt is not posted.
-        void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload);
+        // A parent-bearing payload is rejected here. argReceipt is set only when the server marked this message;
+        // it is posted once, from the refusal here or from the native result.
+        void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+            std::optional<ActionReceipt> argReceipt);
 
         // Game thread: the actor died or entered bleedout. No other idle is requested for them.
         void onActorLost(RE::FormID argActorId);
@@ -144,6 +147,7 @@ namespace chim {
             bool rechat = false;
             std::string parentRequestId;
             std::uint64_t rechatFence = 0;
+            // A continuation, or a direct toast the server marked. A Director scene pose has none.
             std::optional<ActionReceipt> receipt;
         };
 
@@ -192,16 +196,16 @@ namespace chim {
         // Neither value means the idle finished or even started on screen.
         bool noteIdle(RE::Actor* actor, const std::string& token, RE::FormID idleId, bool accepted);
 
-        // Game thread. Ends this toast once and posts a continuation's receipt. reason is "dispatched",
+        // Game thread. Ends this toast once and posts its receipt, if it has one. reason is "dispatched",
         // "cancelled" or "idle_missing". actor is null when the toast's actor is gone or was replaced.
         void settle(RE::Actor* actor, const std::string& token, std::string_view reason);
 
         // Rechat ownership remains valid while the same fence and capabilities survive.
         bool rechatPoseCurrent(const Pose& argPose) const;
 
-        // Posts the continuation receipt once. A direct or Director pose has none. Do not call under mutex.
+        // Posts the pose's receipt once, when it has one. Do not call under mutex.
         // reason "load" is discarded locally and is not posted.
-        void finishRechat(Pose& argPose, ActionReceipts::Outcome argOutcome, const char* argReason);
+        void finishReceipt(Pose& argPose, ActionReceipts::Outcome argOutcome, const char* argReason);
 
         // Caller holds mutex. Removes continuation poses that have not started.
         // An empty chain removes every chain. A toast that has started stays in the map.

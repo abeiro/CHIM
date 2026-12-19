@@ -462,7 +462,7 @@ final class PromptManager
         $format = $this->template($formatId, $values);
         // Keep the commitment and its argument together before speech in two-step schedule replies.
         if ($formatId === 'response_format_two_step' && isset($extraFields['action_item'])
-            && array_intersect(array_keys(ScheduleAction::ACTIONS), array_column($sections['actions'] ?? [], 'name'))) {
+            && array_intersect([...array_keys(ScheduleAction::ACTIONS), DialogueActions::SCHEDULE_FAMILY], array_column($sections['actions'] ?? [], 'name'))) {
             $format = str_replace('physically does now', 'does now, including agreeing to change a schedule,', $format);
             $speech = strpos($format, ',"message":');
             if ($speech !== false) {

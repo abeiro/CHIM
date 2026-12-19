@@ -96,7 +96,9 @@ final class MyModPlugin implements PluginInterface {
 - A **filter** runs while the game waits and returns its value object. Keep it quick.
 - An **event** tells handlers something happened while the game waits.
 - A **deferred** event runs later in the `plugin-events` worker, at least once. Make handlers safe to
-  run twice, for example with the event id as a unique key.
+  run twice, for example with the event id as a unique key. Queuing one wakes the worker, so it usually
+  runs within a few seconds. While another background job is running it waits for that run to end, which
+  can take a few minutes. A failed handler is retried after 1, 2, 4... minutes.
 
 | Hook | Kind | Payload | When |
 |---|---|---|---|

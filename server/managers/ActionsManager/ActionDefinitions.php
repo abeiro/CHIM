@@ -17,6 +17,9 @@ use InvalidArgumentException;
 
 final class ActionDefinitions
 {
+    /** The longest built-in summary, one clause. Content actions keep ActionMetadata::SUMMARY_MAX for their authors. */
+    public const SUMMARY_MAX = 80;
+
     /** @var list<ActionDefinition>|null */
     private static ?array $all = null;
 
@@ -188,7 +191,8 @@ final class ActionDefinitions
     }
 
     /**
-     * Checks that the table is consistent: unique wire names, known scopes, a field for every flag receipt.
+     * Checks that the table is consistent: unique wire names, known scopes, a field for every flag receipt, and a
+     * built-in summary of one clause of at most SUMMARY_MAX characters.
      *
      * @throws InvalidArgumentException When a definition is malformed.
      */
@@ -212,6 +216,15 @@ final class ActionDefinitions
                     throw new InvalidArgumentException("The action name {$name} is invalid or declared twice.");
                 }
                 $seen[$name] = true;
+            }
+            // Every chat-model action line carries its summary, so a built-in one stays one short clause.
+            foreach ($definition->direct ? [] : $definition->promptRows() as $row) {
+                $summary = $row['summary'] ?? null;
+                if (is_string($summary) && (mb_strlen($summary, 'UTF-8') > self::SUMMARY_MAX
+                    || preg_match('/[.!?;]\s+\S/u', $summary) === 1)) {
+                    throw new InvalidArgumentException("The summary of {$row['name']} is longer than one clause of "
+                        . self::SUMMARY_MAX . ' characters.');
+                }
             }
         }
     }
@@ -281,7 +294,6 @@ final class ActionDefinitions
                 owner: InspectAction::class,
                 rows: static fn (): array => InspectAction::actions(),
                 scopes: ['npc'],
-                candidates: ['inspect_candidates'],
                 resolution: 'actor',
                 receipt: [ActionReceiptShapes::class, 'inspect'],
                 receiptField: InspectAction::RESULT_FIELD,
@@ -390,8 +402,8 @@ final class ActionDefinitions
                 scopes: ['npc'],
                 requestFlag: ToastAction::CAPABILITY,
                 resolution: 'toast',
-                // A Rechat toast receipt is accepted. covers() never marks a direct toast.
-                receipt: ActionDefinition::RECEIPT_NEVER,
+                // A direct toast is marked here; a Rechat toast is marked by ToastAction::finishRechatToast().
+                receipt: $flag,
                 receiptField: ToastAction::RESULT_FIELD,
                 cooldown: ['seconds' => ToastAction::DONOR_COOLDOWN_SECONDS, 'ledger' => 'toast issued'],
                 sceneAdmission: ActionDeclaration::SCENE_ARGUMENT_FREE,
@@ -773,7 +785,13 @@ final class ActionDefinitions
             // (NarratorActions), never by a dialogue line, so no row is ever listed on an NPC or Director turn.
             ...array_map(static fn (string $action): ActionDefinition => new ActionDefinition(
                 family: $action,
-                label: ucfirst(str_replace('_', ' ', $action)),
+                label: match ($action) {
+                    NarratorActions::SPAWN_ITEM => 'Grant item',
+                    NarratorActions::GIVE_GOLD => 'Grant gold',
+                    NarratorActions::TELEPORT_NPC => 'Teleport NPC',
+                    NarratorActions::SPAWN_NPC => 'Spawn NPC',
+                    default => 'Teleport player',
+                },
                 owner: NarratorActions::class,
                 rows: static fn (): array => NarratorActions::rowsFor($action),
                 scopes: NarratorActions::SCOPES,
@@ -781,12 +799,9 @@ final class ActionDefinitions
                 receipt: [NarratorActions::class, 'coversReceipt'],
                 receiptField: $action,
                 confirmation: ActionDefinition::CONFIRM_PRISMA_NARRATOR,
-                metadata: [...$text, ...match ($action) {
-                    NarratorActions::SPAWN_ITEM => [NarratorActions::COUNT_FIELD],
-                    NarratorActions::GIVE_GOLD => [NarratorActions::AMOUNT_FIELD],
-                    default => [],
-                }],
-                capability: NarratorActions::CAPABILITY,
+                metadata: [...$text, ...array_keys(NarratorActions::CAP_FIELDS[$action])],
+                // The two NPC actions have their own health key, so a plugin lists them only to a server that reads them.
+                capability: in_array($action, NarratorActions::NPC_ACTIONS, true) ? NarratorActions::NPC_CAPABILITY : NarratorActions::CAPABILITY,
             ), NarratorActions::ACTIONS),
             // Wired by hand in the dialogue route. They have no registry row, but the catalog and receipts read them.
             new ActionDefinition(
@@ -797,6 +812,8 @@ final class ActionDefinitions
                 scopes: ['npc'],
                 requestFlag: TakeHeldItemAction::CAPABILITY,
                 candidates: [TakeHeldItemAction::FIELD],
+                receipt: [TakeHeldItemAction::class, 'coversReceipt'],
+                receiptField: TakeHeldItemAction::RESULT_FIELD,
                 registered: false,
                 name: TakeHeldItemAction::ACTION,
             ),

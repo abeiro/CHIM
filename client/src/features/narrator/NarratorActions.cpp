@@ -3,11 +3,13 @@
 #include "features/narrator/NarratorActions.h"
 #include "skyrim/PluginForms.h"
 
+#include "core/AgentRegistry.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/npcs/CharacterCreator.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -36,6 +38,13 @@ namespace chim {
         constexpr auto BUTTON_ALLOW = "Allow";
         constexpr std::size_t MAX_NAME_BYTES = 80;
         constexpr std::size_t MAX_PLUGIN_BYTES = 255;
+        // UTF-8 room for the server's 150-character occupation and 300-character idea, and a race name.
+        constexpr std::size_t MAX_OCCUPATION_BYTES = 600;
+        constexpr std::size_t MAX_IDEA_BYTES = 1200;
+        constexpr std::size_t MAX_RACE_BYTES = 40;
+        // The server's spawn refusals the receipt may repeat; any other answer is reported as apply_failed.
+        constexpr std::array SPAWN_REFUSALS{"cap_playthrough", "cap_hour", "cap_active", "disabled", "session_mismatch",
+            "binding_mismatch", "name_taken", "draft_invalid"};
         // Gold001, the vanilla gold coin.
         constexpr RE::FormID GOLD_FORM = 0x0000000F;
 
@@ -100,6 +109,49 @@ namespace chim {
             return std::all_of(argText.begin(), argText.end(), [](unsigned char argChar) {
                 return (argChar >= '0' && argChar <= '9') || (argChar >= 'A' && argChar <= 'F');
             });
+        }
+
+        // True for a FormID written as eight upper-case hex digits.
+        bool hexId(const std::string& argText) {
+            return argText.size() == 8 && std::all_of(argText.begin(), argText.end(), [](unsigned char argChar) {
+                return (argChar >= '0' && argChar <= '9') || (argChar >= 'A' && argChar <= 'F');
+            });
+        }
+
+        // The actor of a server actor link: a plugin (matched without regard to case) and local FormID, or the full
+        // runtime rid when the plugin is empty. nullptr when it is not loaded or not an actor.
+        RE::Actor* linkedActor(const std::string& argPlugin, const std::string& argRefId) {
+            const auto id = ReferenceResolver::parseRid(argRefId);
+            if (!id) {
+                return nullptr;
+            }
+            if (argPlugin.empty()) {
+                return ReferenceResolver::findActor(*id);
+            }
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!data) {
+                return nullptr;
+            }
+            for (const auto* file : data->files) {
+                if (file && _stricmp(file->fileName, argPlugin.c_str()) == 0) {
+                    return ReferenceResolver::findActor(std::string_view(file->fileName), *id);
+                }
+            }
+            return nullptr;
+        }
+
+        // True when argActor is asleep or waking. Sitting and riding are awake.
+        bool sleeping(RE::Actor& argActor) {
+            const auto* state = argActor.AsActorState();
+            switch (state ? state->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal) {
+                case RE::SIT_SLEEP_STATE::kWantToSleep:
+                case RE::SIT_SLEEP_STATE::kWaitingForSleepAnim:
+                case RE::SIT_SLEEP_STATE::kIsSleeping:
+                case RE::SIT_SLEEP_STATE::kWantToWake:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         // The loaded form of a plugin (matched without regard to case) and local FormID, or nullptr.
@@ -198,9 +250,13 @@ namespace chim {
         if (dropOther) {
             drop(ActionReceipts::Outcome::CANCELLED, "new_line");
         }
+        // An older server refuses a list with a name it does not know, so the NPC actions need their own key.
+        const bool npcActions = ServerHandshake::get().narratorNpcActions();
         nlohmann::json names = nlohmann::json::array();
         for (const auto action : ACTIONS) {
-            names.push_back(std::string(action));
+            if (npcActions || (action != TELEPORT_NPC && action != SPAWN_NPC)) {
+                names.push_back(std::string(action));
+            }
         }
         return names;
     }
@@ -303,6 +359,35 @@ namespace chim {
             return std::nullopt;
         }
         const auto& fields = *found;
+        if (effect.action == TELEPORT_NPC) {
+            effect.name = text(fields, "name");
+            effect.basePlugin = text(fields, "plugin");
+            effect.baseId = text(fields, "refid");
+            const auto plugin = fields.find("plugin");
+            const auto character = fields.size() == 4 ? boundedInteger(fields, "character_id", 1, 2147483647) : std::nullopt;
+            if (!character || plugin == fields.end() || !plugin->is_string() || !plainName(effect.name, MAX_NAME_BYTES) ||
+                (!effect.basePlugin.empty() && !pluginName(effect.basePlugin)) || !hexId(effect.baseId) ||
+                (effect.basePlugin.empty() && !effect.baseId.starts_with("FF"))) {
+                argReason = "npc_invalid";
+                return std::nullopt;
+            }
+            effect.characterId = *character;
+            return effect;
+        }
+        if (effect.action == SPAWN_NPC) {
+            effect.name = text(fields, "name");
+            effect.occupation = text(fields, "occupation");
+            effect.race = text(fields, "race");
+            effect.sex = text(fields, "sex");
+            effect.idea = text(fields, "idea");
+            if (fields.size() != 5 || !plainName(effect.name, MAX_NAME_BYTES) || !plainName(effect.occupation, MAX_OCCUPATION_BYTES) ||
+                !plainName(effect.race, MAX_RACE_BYTES) || (effect.sex != "Male" && effect.sex != "Female") ||
+                !plainName(effect.idea, MAX_IDEA_BYTES)) {
+                argReason = "npc_invalid";
+                return std::nullopt;
+            }
+            return effect;
+        }
         if (effect.action == SPAWN_ITEM) {
             effect.basePlugin = text(fields, "base_plugin");
             effect.baseId = text(fields, "base_id");
@@ -345,6 +430,11 @@ namespace chim {
         // The same parse and run as an allowed narrator action; the assistant's turn already passed the cancel checks.
         const char* reason = nullptr;
         auto effect = parse(argResult, reason);
+        if (effect && (effect->action == TELEPORT_NPC || effect->action == SPAWN_NPC)) {
+            // The assistant never moves or makes NPCs; only a narrator reply the player allowed does.
+            effect.reset();
+            reason = "binding_mismatch";
+        }
         if (!effect) {
             spdlog::info("assistant_action_rejected reason={}", reason);
             notify("The assistant's game action could not be run.");
@@ -363,6 +453,13 @@ namespace chim {
         }
         if (argEffect.action == GIVE_GOLD) {
             return std::format("give you {} gold", argEffect.amount);
+        }
+        if (argEffect.action == TELEPORT_NPC) {
+            return std::format("bring {} to your side", argEffect.name);
+        }
+        if (argEffect.action == SPAWN_NPC) {
+            return std::format("bring a new character near you: {}, a {} {}, {}", argEffect.name, argEffect.race,
+                argEffect.sex == "Female" ? "woman" : "man", argEffect.occupation);
         }
         return std::format("move you to {}", argEffect.name);
     }
@@ -607,6 +704,14 @@ namespace chim {
             }
             return;
         }
+        if (effect.action == TELEPORT_NPC) {
+            moveNpc(argConfirmation, *player);
+            return;
+        }
+        if (effect.action == SPAWN_NPC) {
+            spawnNpc(argConfirmation, *player);
+            return;
+        }
         if (effect.action == SPAWN_ITEM) {
             auto* form = lookup(effect.basePlugin, effect.baseId);
             auto* item = form && givableItem(*form) ? form->As<RE::TESBoundObject>() : nullptr;
@@ -669,5 +774,142 @@ namespace chim {
         spdlog::info("narrator_action_run message_id={} action={} marker={:08X}", messageId, effect.action, marker->GetFormID());
         // MoveTo starts the move; the engine reports nothing more, so applied means the confirmed move was started.
         report(argConfirmation.receipt, ActionReceipts::Outcome::APPLIED, "teleported");
+    }
+
+    void NarratorActions::moveNpc(const Confirmation& argConfirmation, RE::PlayerCharacter& argPlayer) {
+        // Game thread. The rules are the ones docs/design/narrator-actions.md lists under "Teleport NPC"; the server
+        // already left out essential NPCs, NPCs it does not know and NPCs still in their cooldown.
+        const auto& effect = argConfirmation.effect;
+        const auto refuse = [&argConfirmation](const char* argReason, const std::string& argNotice) {
+            spdlog::info("narrator_action_rejected message_id={} reason={}", argConfirmation.messageId, argReason);
+            report(argConfirmation.receipt, ActionReceipts::Outcome::REFUSED, argReason);
+            notify(argNotice);
+        };
+        auto* actor = linkedActor(effect.basePlugin, effect.baseId);
+        const auto* shown = actor ? actor->GetDisplayFullName() : nullptr;
+        if (!actor || actor->IsPlayerRef() || actor->IsDeleted() || actor->IsDisabled() || !actor->GetParentCell() || !shown ||
+            _stricmp(shown, effect.name.c_str()) != 0) {
+            refuse("npc_unavailable", std::format("{} cannot be found.", effect.name));
+            return;
+        }
+        // A runtime (FF) rid can be reused, so it must be the NPC this load registered; a plugin actor may also be one
+        // the server registered in an earlier load.
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(actor->GetFormID()));
+        if ((agent && (agent->state != Agent::State::MANAGED || agent->characterId != effect.characterId)) ||
+            (!agent && effect.basePlugin.empty())) {
+            refuse("npc_not_registered", std::format("{} is not a CHIM character in this game.", effect.name));
+            return;
+        }
+        const auto* state = actor->AsActorState();
+        if (!state || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive || actor->IsDead()) {
+            refuse("npc_dead", std::format("{} cannot come: they are not alive.", effect.name));
+            return;
+        }
+        if (actor->IsEssential() || actor->IsProtected()) {
+            refuse("npc_protected", std::format("{} is protected by a quest and is not moved.", effect.name));
+            return;
+        }
+        if (actor->IsCommandedActor() || actor->IsOnMount()) {
+            refuse("npc_unavailable", std::format("{} cannot be moved right now.", effect.name));
+            return;
+        }
+        if (actor->IsInCombat() || argPlayer.IsInCombat()) {
+            refuse(actor->IsInCombat() ? "npc_in_combat" : "combat", std::format("{} cannot be moved during a fight.", effect.name));
+            return;
+        }
+        if (actor->GetCurrentScene() || argPlayer.GetCurrentScene()) {
+            refuse("npc_in_scene", std::format("{} is busy in a scene.", effect.name));
+            return;
+        }
+        if (sleeping(*actor)) {
+            refuse("npc_sleeping", std::format("{} is asleep.", effect.name));
+            return;
+        }
+        // An actor outside in another worldspace (Solstheim, Blackreach, a mod land) is not pulled across; from an
+        // interior, or within one worldspace, MoveTo is the engine's own safe cell move.
+        const auto* actorCell = actor->GetParentCell();
+        const auto* playerCell = argPlayer.GetParentCell();
+        if (!playerCell || (!actorCell->IsInteriorCell() && !playerCell->IsInteriorCell() && actor->GetWorldspace() != argPlayer.GetWorldspace())) {
+            refuse("npc_other_worldspace", std::format("{} is too far away, in another land.", effect.name));
+            return;
+        }
+        actor->MoveTo(&argPlayer);
+        spdlog::info("narrator_action_run message_id={} action={} actor={:08X}", argConfirmation.messageId, effect.action, actor->GetFormID());
+        // As with the player's teleport, applied means the confirmed move was started.
+        report(argConfirmation.receipt, ActionReceipts::Outcome::APPLIED, "npc_teleported");
+    }
+
+    void NarratorActions::spawnNpc(const Confirmation& argConfirmation, RE::PlayerCharacter& argPlayer) {
+        // Game thread. Checks the player's place first; the server then imports the profile and calls character.spawn,
+        // which this Allow's one-use ticket lets place the character at the player.
+        const auto& effect = argConfirmation.effect;
+        const auto refuse = [&argConfirmation](const char* argReason, const std::string& argNotice) {
+            spdlog::info("narrator_action_rejected message_id={} reason={}", argConfirmation.messageId, argReason);
+            report(argConfirmation.receipt, ActionReceipts::Outcome::REFUSED, argReason);
+            notify(argNotice);
+        };
+        auto* ui = RE::UI::GetSingleton();
+        auto* cell = argPlayer.GetParentCell();
+        if (argPlayer.IsInCombat()) {
+            refuse("combat", "No one new can arrive during a fight.");
+            return;
+        }
+        if (argPlayer.GetCurrentScene() || (ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME))) {
+            refuse("in_scene", "No one new can arrive during a conversation or a scene.");
+            return;
+        }
+        if (!cell || !argPlayer.Is3DLoaded()) {
+            refuse("place_unavailable", "No one new can arrive here right now.");
+            return;
+        }
+        // The cell DATA bit 0x04 is named kCanTravelFromHere in the engine headers, but a set bit means "Can't Travel From Here".
+        if (cell->IsInteriorCell() && cell->cellFlags.any(RE::TESObjectCELL::Flag::kCanTravelFromHere)) {
+            refuse("place_forbidden", "No one new can arrive in this place.");
+            return;
+        }
+        const auto ticket = Uuid::random();
+        CharacterCreator::approveNarratorSpawn(ticket);
+        const nlohmann::json body = {{"action", SPAWN_ROUTE_ACTION}, {"playthrough_id", argConfirmation.session.playthroughId},
+            {"session_id", argConfirmation.session.sessionId}, {"operation_id", argConfirmation.operationId},
+            {"message_id", argConfirmation.messageId}, {"request_id", ticket}};
+        const auto messageId = argConfirmation.messageId;
+        const auto receipt = argConfirmation.receipt;
+        const auto name = effect.name;
+        const bool queued = ApiClient::get().post(
+            SPAWN_PATH, body,
+            [messageId, receipt, name](const ApiResponse& argResponse) {
+                // API worker. A load withdrew the request: like any load, the question and its report are dropped.
+                if (argResponse.withdrawn) {
+                    if (receipt) {
+                        ActionReceipts::get().discard(*receipt);
+                    }
+                    return;
+                }
+                const bool answered = argResponse.status == 200 && argResponse.body.is_object();
+                const auto spawned = answered ? argResponse.body.find("spawned") : argResponse.body.end();
+                if (answered && spawned != argResponse.body.end() && spawned->is_boolean() && spawned->get<bool>()) {
+                    spdlog::info("narrator_action_run message_id={} action={} character_id={}", messageId, SPAWN_NPC,
+                        argResponse.body.value("character_id", 0));
+                    report(receipt, ActionReceipts::Outcome::APPLIED, "npc_spawned");
+                    ViewSupport::onGameThread([name]() { notify(std::format("{} arrives.", name)); });
+                    return;
+                }
+                const auto said = answered ? text(argResponse.body, "reason") : std::string();
+                const auto known = std::find_if(SPAWN_REFUSALS.begin(), SPAWN_REFUSALS.end(), [&said](const char* argReason) { return said == argReason; });
+                const char* reason = known != SPAWN_REFUSALS.end() ? *known : (said == "place_failed" ? "place_failed" : "apply_failed");
+                const bool refused = known != SPAWN_REFUSALS.end();
+                spdlog::info("narrator_action_{} message_id={} action={} reason={} status={}", refused ? "rejected" : "failed", messageId, SPAWN_NPC,
+                    reason, argResponse.status);
+                report(receipt, refused ? ActionReceipts::Outcome::REFUSED : ActionReceipts::Outcome::FAILED, reason);
+                const auto notice = said.starts_with("cap_") ? std::string("The narrator cannot bring anyone new right now.")
+                                                             : std::format("{} could not be brought.", name);
+                ViewSupport::onGameThread([notice]() { notify(notice); });
+            },
+            argConfirmation.session.localEpoch);
+        if (!queued) {
+            spdlog::info("narrator_action_failed message_id={} action={} reason=apply_failed", messageId, SPAWN_NPC);
+            report(receipt, ActionReceipts::Outcome::FAILED, "apply_failed");
+            notify(std::format("{} could not be brought.", name));
+        }
     }
 }

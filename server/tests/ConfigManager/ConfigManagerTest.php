@@ -392,6 +392,19 @@ final class ConfigManagerTest extends TestCase
     }
 
     /**
+     * Family action lines are a global switch, off until benchmarked.
+     */
+    public function testFamilyActionLinesAreAGlobalSwitchOffByDefault(): void
+    {
+        $manager = new ConfigManager();
+        self::assertFalse($manager->get(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES));
+        $definition = array_column($manager->definitions(), null, 'key')[ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES];
+        self::assertSame([ConfigManager::SCOPE_GLOBAL], $definition['scopes']);
+        $manager->set(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES, true);
+        self::assertTrue($manager->isOn(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES));
+    }
+
+    /**
      * minime.timeout_ms is retired. Stored rows stay and are ignored. minime.action_trigger is a global
      * switch again, on by default. Dialogue calls use a 400 ms budget unless the caller passes another limit.
      */

@@ -41,7 +41,7 @@ final class InspectSurroundingsAction
     private const ACTIONS = [
         [
             'name' => self::ACTION,
-            'summary' => 'Look around and assess who or what is nearby, including people, creatures, and possible threats.',
+            'summary' => 'Look around and assess the people, creatures and possible threats nearby.',
             'description' => 'Look around from where you stand and assess who or what is nearby, including people, creatures, and possible threats. '
                 . 'Name nobody and nothing. The game looks and reports what is there. '
                 . 'Use when the player asks you to look around, or you want to see who is nearby.',

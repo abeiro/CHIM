@@ -734,6 +734,7 @@ namespace chim {
         }
 
         // Checks exact registration and engine reference on the input-poll thread only. An object NPC is never an actor.
+        // An NPC that ended the conversation takes no turn while its hold lasts.
         RE::NiPointer<RE::Actor> currentRechatActor(const RechatExchange& argExchange, const std::string& argRid) {
             const auto found = argExchange.audience.find(argRid);
             if (found == argExchange.audience.end() || found->second.object) {
@@ -746,7 +747,7 @@ namespace chim {
             auto actor = identity.handle.get();
             if (!actor || actor->GetFormID() != identity.formId || actor->IsDeleted() || actor->IsDisabled() ||
                 actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess ||
-                restingForRechat(actor.get()) || SpeakerEligibility::busyInGame(*actor)) {
+                restingForRechat(actor.get()) || SpeakerEligibility::busyInGame(*actor) || EndConversation::get().unavailable(actor.get())) {
                 return {};
             }
             return actor;
@@ -1760,6 +1761,19 @@ namespace chim {
         // A follow-up asked for after this would come from NPCs the player left behind, so none is asked for.
         spdlog::info("rechat_ended reason=place_changed chain={}", chain);
         resetRechat(true);
+    }
+
+    void DialogueResults::endRechatChain(const std::string& argChain) {
+        // The chain is read under the Rechat lock; the reset takes that lock itself, so it runs after this one.
+        {
+            std::lock_guard lock(rechatMutex);
+            const auto& exchange = exchanges.front();
+            if (argChain.empty() || !exchange || exchange->chain != argChain) {
+                return;
+            }
+        }
+        spdlog::info("rechat_ended reason=end_conversation chain={}", argChain);
+        resetRechat(true, true);
     }
 
     void DialogueResults::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {

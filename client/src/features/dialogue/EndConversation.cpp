@@ -1,8 +1,12 @@
 // End conversation. The server names the closing reply message; SpeakerManager's existing completion
-// decides whether that line was spoken. The hold only changes who can be chosen to listen.
+// decides whether that line was spoken. A spoken close ends that NPC's part of the conversation.
 
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/EndConversation.h"
+#include "features/dialogue/PlayerAttention.h"
+#include "features/speech/SpeakerManager.h"
 #include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
@@ -40,6 +44,28 @@ namespace chim {
                 return;
             }
             ActionReceipts::get().report(*argReceipt, argOutcome, argReason);
+        }
+
+        // Game thread. Lets the NPC's own AI choose its package again, unless a scene, combat or a quest package
+        // owns it: those are left exactly as they are. Returns the receipt reason. No walk is ordered.
+        const char* resumeOwnBehaviour(RE::FormID argSpeakerId) {
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
+            if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
+                return "conversation_ended";
+            }
+            const auto* package = actor->GetCurrentPackage();
+            const char* kept = actor->GetCurrentScene() ? "ended_scene"
+                : actor->IsInCombat()                   ? "ended_combat"
+                : package && package->ownerQuest        ? "ended_quest_package"
+                                                        : nullptr;
+            if (kept) {
+                spdlog::info("end_conversation_ai_untouched npc={:08X} reason={}", argSpeakerId, kept);
+                return kept;
+            }
+            if (actor->GetActorRuntimeData().currentProcess) {
+                actor->EvaluatePackage(true, false);
+            }
+            return "conversation_ended";
         }
     }
 
@@ -229,7 +255,7 @@ namespace chim {
     }
 
     void EndConversation::schedule(Pending argPending, bool argSpoken) {
-        // The speaker thread must not touch the actor. The task applies the hold, or records that the line
+        // The speaker thread must not touch the actor. The task applies the ending, or records that the line
         // was not spoken. OrderQuest and Background Life are not asked to release a package.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
@@ -242,7 +268,9 @@ namespace chim {
 
     void EndConversation::apply(const Pending& argPending, bool argSpoken) {
         // Game thread. An unspoken close cancels the hold. A spoken close remembers this actor until HOLD
-        // elapses or the load changes, whichever comes first. No package stack is edited.
+        // elapses or the load changes, whichever comes first, then ends its part of the conversation: its
+        // remaining lines, its Rechat turns, the reply wait, the listener hold and the head turn. No package
+        // stack is edited.
         if (!LoadEpoch::matches(argPending.session)) {
             if (argPending.receipt) {
                 ActionReceipts::get().discard(*argPending.receipt);
@@ -275,10 +303,20 @@ namespace chim {
             report(argPending.receipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             return;
         }
-        DialogueRequests::releaseVoiceFocus(argPending.speakerId);
-        spdlog::info("end_conversation_held message_id={} npc={:08X} character_id={} seconds={}", argPending.actionMessageId,
-            argPending.speakerId, argPending.characterId, static_cast<int>(HOLD.count()));
-        report(argPending.receipt, ActionReceipts::Outcome::APPLIED, "held");
+        // 1. Lines of this NPC still queued or playing stop; other speakers keep theirs. 2. Its reply wait and
+        //    listener hold end, so it walks again, and its head turn is released. 3. It leaves a group
+        //    conversation that goes on; alone, the exchange ends on the server too, so no follow-up is asked for.
+        SpeakerManager::get().stopSpeaker(argPending.speakerId);
+        ConversationManners::endConversationWith(argPending.speakerId);
+        PlayerAttention::release(argPending.speakerId);
+        const bool othersStay = DialogueRequests::endConversationWith(argPending.speakerId);
+        if (!othersStay) {
+            DialogueResults::endRechatChain(argPending.chainId);
+        }
+        const char* reason = resumeOwnBehaviour(argPending.speakerId);
+        spdlog::info("end_conversation_applied message_id={} npc={:08X} character_id={} seconds={} group_continues={} reason={}",
+            argPending.actionMessageId, argPending.speakerId, argPending.characterId, static_cast<int>(HOLD.count()), othersStay, reason);
+        report(argPending.receipt, ActionReceipts::Outcome::APPLIED, reason);
     }
 
     bool EndConversation::unavailable(RE::Actor* argActor) {

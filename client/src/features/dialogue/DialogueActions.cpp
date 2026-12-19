@@ -646,13 +646,12 @@ namespace chim {
             // The captured NPC and reference are checked again on the game thread before anything moves.
             const auto taken = result.find(TakeHeldItem::RESULT_FIELD);
             if (taken != result.end() && taken->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
-                TakeHeldItem::get().onAction(argMessageId, *session, argPayload);
+                TakeHeldItem::get().onAction(argMessageId, *session, argPayload, receipt);
             } else {
                 spdlog::info("take_held_item_rejected message_id={} reason=binding_mismatch", argMessageId);
-            }
-            if (receipt) {
-                // The server does not mark this action; a stray mark is not answered.
-                spdlog::info("take_held_item_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+                }
             }
             return;
         }
@@ -669,7 +668,7 @@ namespace chim {
             }
             return;
         }
-        if (action == Toast::ACTION && (result.contains("rechat_parent_request_id") || argPayload.contains("action_receipt"))) {
+        if (action == Toast::ACTION && result.contains("rechat_parent_request_id")) {
             const auto flag = result.find(Toast::RESULT_FIELD);
             if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
@@ -687,12 +686,12 @@ namespace chim {
             const auto flag = result.find(Toast::RESULT_FIELD);
             if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
-                // Both idles are requested on the game thread. A direct receipt is not posted for this action.
-                Toast::get().onAction(argMessageId, *session, argPayload);
+                // Both idles are requested on the game thread. The receipt follows the native result.
+                Toast::get().onAction(argMessageId, *session, argPayload, receipt);
             } else {
                 spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
-                if (argPayload.contains("action_receipt")) {
-                    spdlog::info("toast_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
                 }
             }
             return;

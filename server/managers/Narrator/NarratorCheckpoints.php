@@ -17,6 +17,31 @@
  * conversation (a read_all_history opt-in still applies). Its answers, and `resolve` with that narrator as
  * `addressed_id`, add `addressed_id` and `addressed_history` like an object's.
  *
+ * The chorus is the selected narrator (the lead voice) and the ordinary narrators the playthrough's preferences
+ * include. `route` {playthrough_id, session_id, parent, text} picks, read-only and without a claim, which member a
+ * line to the whole chorus is for: {narrator_id, via}. `named` is the one member addressed by name at its start;
+ * `decided` is the decision model's choice (purpose narrator.group_route) among the named members, or all of them;
+ * `lead` is the lead voice when the model chose none, was unsure, failed or no decision connector is usable. `input`
+ * and `generate` then name that member with `group: true`, never with `addressed` or `object`; such a turn only answers
+ * the player, `selected` never changes, and only the lead voice may receive `narrator_actions`. Its guests are any
+ * other member, the lead voice included, and its invitation carries `group: true`, so the guest's ordinary
+ * join_conversation is checked against the chorus instead of the included list. A client that never sends `group`
+ * sees nothing change.
+ *
+ * After any reply that may invite a guest, when the chance roll passes, the decision model chooses the next speaker
+ * among the candidates or nobody (purpose narrator.next_speaker), outside the checkpoint lock; without a usable
+ * decision connector a candidate is drawn at random as before. Decisions never ask a chat model.
+ *
+ * Automatic comments stay the lead voice's unless the playthrough's preferences set `automatic` to `decide`. Then a
+ * welcome, random or bored `generate`, a book reading or a book summary that carries `speaker_choice: true` (the
+ * plugin sends it only to a server reporting narrator_automatic_speaker), and a quest comment whose `narrator` carries
+ * it, still names the lead voice and passes the lead voice's switches, but before the claim the decision model picks
+ * the chorus member who speaks (purpose narrator.automatic_speaker). That member speaks with its own cue prompt,
+ * persona, profile and voice, its line enters its own history, and the answer's `narrator_id` names it; `selected`
+ * never changes. None, low confidence, a timeout or no usable decision connector leaves the line to the lead voice,
+ * and so does a chorus of one. A book's reader is chosen when a reading starts and keeps that book: every later item
+ * of it, a resume included, is read by the member the reading's state names while its definition is unchanged.
+ *
  * `generate` may carry `trigger` {kind, occurrence_id}. The kind `welcome` has the selected narrator
  * greet the player once on a load, without a player line, when that narrator's welcome is enabled. Its
  * occurrence is the load itself, so occurrence_id repeats session_id, and that session must still be the
@@ -56,7 +81,8 @@
  * NarratorQuestComments, and when the selected ordinary narrator wins, questNarrator(), prepareQuest() and
  * publishQuest() commit its line as an ordinary child under the occurrence UUID as operation, so `reply`
  * returns it like any generated line. The occurrence's generation claim is released once that child is
- * committed, as the child then refuses the occurrence; one that fails keeps it.
+ * committed, as the child then refuses the occurrence; one that fails keeps it. When `narrator` carries
+ * `speaker_choice`, questSpeaker() may hand the admitted line to another chorus member first (see above).
  *
  * `generate` may instead carry `book` {rid, op}: the selected ordinary narrator reads the open, already captured
  * book aloud (see managers/BookManager/README.md). It never comes with a trigger, scene, commentary or object.
@@ -64,7 +90,7 @@
  * the child the game applies after playback confirms an item; nothing else on the server points at the current
  * line. A line is the book's exact text and stays out of the narrator's history; a comment and the closing
  * remark are ordinary narrator lines. `reply` of a book child, and `resolve` of a manifest whose reading
- * belongs to the selected narrator's current definition, add `book` {rid, status}. A book child is one whose
+ * belongs to its reader's current definition (see bookSummary()), add `book` {rid, status}. A book child is one whose
  * reading differs from its parent's. Like a welcome, it belongs to its load: admission, retry, publication and
  * `reply` need the session to be the playthrough's current load, and a failed one releases its claim.
  *
@@ -146,6 +172,10 @@ use Chim\Managers\BookManager\NarratorBookSequence;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\SmartWaitScene;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\SpeechTarget;
+use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
@@ -207,22 +237,38 @@ final class NarratorCheckpoints
     private const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'plugin'];
     // What a book request asks: a reading (new, or the one left off), the next item, or going on after a stop.
     private const BOOK_OPS = ['start', 'next', 'resume'];
+    // The automatic comments a chorus member may make instead of the lead voice, as the decision instruction names them.
+    private const AUTOMATIC_EVENTS = [
+        'welcome' => 'welcome back after loading a save',
+        'random' => 'random remark on the scene',
+        'bored' => 'bored remark while nothing happens',
+        'quest' => 'comment on a quest update',
+        'book' => 'reading of a book aloud',
+        'book_summary' => 'summary of an open book',
+    ];
 
     public static function handle(array $input, ?callable $accepted = null): array
     {
         $playthrough = self::id($input['playthrough_id'] ?? null);
         $session = self::id($input['session_id'] ?? null);
         $action = $input['action'] ?? null;
-        if (!in_array($action, ['resolve', 'edit', 'select', 'input', 'generate', 'reply', 'sync_authored', 'cancel', 'retire'], true)) {
+        if (!in_array($action, ['resolve', 'edit', 'select', 'input', 'generate', 'reply', 'sync_authored', 'cancel', 'retire', 'route'], true)) {
             throw new InvalidArgumentException();
         }
         $exact = ['cancel' => ['action', 'operation_id', 'playthrough_id', 'session_id'],
-            'retire' => ['action', 'narrator_id', 'operation_id', 'parent', 'playthrough_id', 'session_id']][$action] ?? null;
+            'retire' => ['action', 'narrator_id', 'operation_id', 'parent', 'playthrough_id', 'session_id'],
+            'route' => ['action', 'parent', 'playthrough_id', 'session_id', 'text']][$action] ?? null;
         if ($exact !== null && (array_diff(array_keys($input), $exact) !== [] || array_diff($exact, array_keys($input)) !== [])) {
             throw new InvalidArgumentException();
         }
         if ($action === 'cancel') {
             return ['cancelled' => self::cancel($playthrough, $session, self::id($input['operation_id']))];
+        }
+        if ($action === 'route') {
+            $parent = self::id($input['parent']);
+
+            return ['playthrough_id' => $playthrough, 'session_id' => $session, 'operation_id' => null, 'parent' => $parent]
+                + self::route($playthrough, $session, $parent, self::text($input['text'], 4000, true));
         }
 
         $parent = ($input['parent'] ?? null) === null ? null : self::id($input['parent']);
@@ -241,9 +287,15 @@ final class NarratorCheckpoints
         if (array_key_exists('addressed', $input) && (!in_array($action, ['input', 'generate'], true) || $input['addressed'] !== true)) {
             throw new InvalidArgumentException();
         }
+        // A line to the whole chorus is a player turn too, never one to a narrator in private or to an object.
+        if (array_key_exists('group', $input) && (!in_array($action, ['input', 'generate'], true) || $input['group'] !== true
+            || array_key_exists('addressed', $input) || array_key_exists('object', $input))) {
+            throw new InvalidArgumentException();
+        }
         // Only a generate is ever triggered, reads a book, summarizes one or tells of a Smart Wait.
         if ($action !== 'generate' && (array_key_exists('trigger', $input) || array_key_exists('book', $input)
-            || array_key_exists('book_summary', $input) || array_key_exists(SmartWaitScene::FIELD, $input))) {
+            || array_key_exists('book_summary', $input) || array_key_exists(SmartWaitScene::FIELD, $input)
+            || array_key_exists('speaker_choice', $input))) {
             throw new InvalidArgumentException();
         }
         $digest = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
@@ -365,7 +417,7 @@ final class NarratorCheckpoints
                 }
                 $manifest['selected'] = $narrator;
             } else {
-                if (!self::addressable($manifest, $narrator, $input)) {
+                if (!self::addressable($manifest, $narrator, $input, NarratorConversation::read($playthrough))) {
                     throw new DomainException();
                 }
                 $body = self::text($input['text'] ?? null, 4000, true);
@@ -388,13 +440,26 @@ final class NarratorCheckpoints
         if (!isset($result['result'])) {
             throw new DomainException();
         }
+        // The members of the answer's chorus, read from the playthrough's current preferences, so the game knows when to
+        // offer it, and with two or more their shared dialogue up to this checkpoint, each line labelled with its speaker.
+        $answer = $result['result'];
+        $narrators = isset($answer['narrators']) ? (array) $answer['narrators'] : [];
+        $answer['chorus'] = $narrators === [] ? [] : self::chorus(['selected' => $answer['selected'], 'narrators' => $narrators],
+            NarratorConversation::read($playthrough));
+        if (count($answer['chorus']) >= 2 && is_string($answer['token'] ?? null)) {
+            $names = [];
+            foreach ($answer['chorus'] as $id) {
+                $names[$id] = (string) ($narrators[$id]['settings']['name'] ?? '');
+            }
+            $answer['chorus_history'] = NarratorConversation::history($playthrough, $answer['token'], $names);
+        }
 
         return [
             'playthrough_id' => $playthrough,
             'session_id' => $session,
             'operation_id' => $operation,
             'parent' => $parent,
-        ] + $result['result'];
+        ] + $answer;
     }
 
     /**
@@ -486,6 +551,19 @@ final class NarratorCheckpoints
             array_keys($input)) !== []) {
             throw new InvalidArgumentException();
         }
+        // A line to the chorus only answers the player.
+        $group = ($input['group'] ?? false) === true;
+        if ($group && ($commentary || array_intersect(['trigger', 'book', 'book_summary', 'join_conversation', SmartWaitScene::FIELD],
+            array_keys($input)) !== [])) {
+            throw new InvalidArgumentException();
+        }
+        // Only a welcome, random or bored line, a book reading or a book summary of the lead voice may be handed to another member.
+        $choice = array_key_exists('speaker_choice', $input);
+        if ($choice && ($input['speaker_choice'] !== true || $addressed || $group || $commentary
+            || array_intersect(['object', 'join_conversation', SmartWaitScene::FIELD], array_keys($input)) !== []
+            || !(in_array($trigger, ['welcome', 'random', 'bored'], true) || $book !== null || $summaryRid !== null))) {
+            throw new InvalidArgumentException();
+        }
         $welcome = $trigger === 'welcome';
         // Overrides of nobody apply to the narrator, but dialogue.unprompted.decide may skip or claim its own lines.
         if ($trigger !== null && $turnId === null) {
@@ -494,9 +572,13 @@ final class NarratorCheckpoints
                 return ['status' => 'skipped', 'reason' => (string) $decision['reason']];
             }
         }
+        // Asked outside the checkpoint lock and before the claim; the lead voice speaks unless a member was chosen.
+        $speaker = $choice ? self::automaticSpeaker($playthrough, $session, $parent, $operation, $narrator,
+            $book !== null ? ($book['op'] === 'start' ? 'book' : 'book_continue') : ($summaryRid !== null ? 'book_summary' : $trigger),
+            $book['rid'] ?? $summaryRid, $scene) : $narrator;
         $prepare = Playthrough::withActivePlaythrough($playthrough, static function () use (
             $playthrough, $session, $parent, $operation, $digest, $narrator, $commentary, $welcome, $book, $summaryRid, $waitId, $input, $trigger, $ambient, $turnId,
-            $addressed
+            $addressed, $group, $speaker
         ): array {
             // A triggered line, a book item, a book summary or a Smart Wait is for the current load only, so a retry from an earlier load is refused even after it completed.
             if (($trigger !== null || $book !== null || $summaryRid !== null || $waitId !== null) && !Playthrough::companionCommentSessionMatches($playthrough, $session)) {
@@ -515,17 +597,22 @@ final class NarratorCheckpoints
             // Private correlation only. The heard checkpoint and its single-use operation still authorize each guest.
             $conversationId = isset($input['conversation_id']) ? self::id($input['conversation_id']) : null;
             $prefs = NarratorConversation::read($playthrough);
+            // A chorus chain stays one: its guests may be any member, the lead voice included.
+            $group = $group || ($joining && ($invite['group'] ?? false) === true);
             if ($joining && (($invite['token'] ?? null) !== $parent || $invite['session'] !== $session
                 || $invite['operation'] !== $operation || $invite['speaker'] !== $narrator
                 || ($invite['conversation_id'] ?? null) !== $conversationId
-                || $invite['revision'] !== $prefs['revision'] || !in_array($narrator, $prefs['included'], true)
+                || $invite['revision'] !== $prefs['revision']
+                || !in_array($narrator, $group ? self::chorus($manifest, $prefs) : $prefs['included'], true)
                 || !Playthrough::companionCommentSessionMatches($playthrough, $session)
                 || array_intersect(array_keys($input), ['scene', 'commentary', 'object', 'book', 'book_summary', 'trigger', 'narrator_actions', SmartWaitScene::FIELD])
                 || isset($manifest['narrators'][$narrator]['object']))) {
                 throw new DomainException();
             }
             // Scene commentary, triggered lines, book readings and summaries belong to the selected narrator; an object only answers the player.
-            if ($manifest === null || (!$joining && !self::addressable($manifest, $narrator, $input))
+            // In the chorus, typed narrator actions stay with the lead voice.
+            if ($manifest === null || (!$joining && !self::addressable($manifest, $narrator, $input, $prefs))
+                || ($group && array_key_exists('narrator_actions', $input) && $manifest['selected'] !== $narrator)
                 || (($commentary || $trigger !== null || $book !== null || $summaryRid !== null || $waitId !== null)
                     && isset($manifest['narrators'][$narrator]['object']))) {
                 throw new DomainException();
@@ -559,8 +646,21 @@ final class NarratorCheckpoints
                     return ['skip' => 'gate_unavailable'];
                 }
             }
+            // The lead voice's settings decided above whether the line happens. A member the decision model chose then
+            // speaks with its own definition and history while it is still in a chorus that decides; else the lead voice does.
+            $lead = $settings;
+            $speaking = $narrator;
+            if ($speaker !== $narrator && $prefs['automatic'] === 'decide' && in_array($speaker, self::chorus($manifest, $prefs), true)) {
+                $chosen = $dao->definition($speaker, $manifest['narrators'][$speaker]['definition']);
+                if ($chosen !== null && ($chosen['profile_id'] === null || Profile::findById($chosen['profile_id']) !== null)) {
+                    $speaking = $speaker;
+                    $entry = $manifest['narrators'][$speaker];
+                    $settings = $chosen;
+                    $history = $entry['head'] === null ? [] : $dao->history($speaker, $entry['head']);
+                }
+            }
             // Decided before the claim, so a refused reading or summary leaves the operation free.
-            $reading = $book === null ? null : self::admitBook($playthrough, $session, $manifest, $narrator, $entry['definition'], $settings, $book);
+            $reading = $book === null ? null : self::admitBook($playthrough, $session, $manifest, $speaking, $entry['definition'], $settings, $book);
             $summary = $summaryRid === null ? null : self::admitBookSummary($playthrough, $session, $summaryRid);
             $wait = $waitId === null ? null : SmartWaitScene::admit($playthrough, $session, $waitId);
             if (!$dao->claimGeneration($operation, $session)) {
@@ -568,7 +668,7 @@ final class NarratorCheckpoints
             }
             // Taken in the generation claim's transaction, so one is never kept without the other: a welcome inside its
             // cooldown, or already given this load, gives the operation back and is skipped.
-            if ($welcome && !NarratorWelcome::open($playthrough)->claim($session, $settings['welcome_cooldown'] ?? self::WELCOME_COOLDOWN_DEFAULT)) {
+            if ($welcome && !NarratorWelcome::open($playthrough)->claim($session, $lead['welcome_cooldown'] ?? self::WELCOME_COOLDOWN_DEFAULT)) {
                 $dao->releaseGeneration($operation);
                 return ['skip' => 'cooldown'];
             }
@@ -589,6 +689,7 @@ final class NarratorCheckpoints
             $share = !isset($entry['object']) && $trigger === null && $book === null && $summary === null && $wait === null;
 
             $candidates = [];
+            $about = [];
             if ($share) {
                 // A narrator talked to without being selected is a one-to-one talk: no group conversation, no guests.
                 $members = $addressed ? [] : [$manifest['selected'], ...$prefs['included']];
@@ -601,10 +702,14 @@ final class NarratorCheckpoints
                         && !in_array($id, $members, true)) {
                         continue;
                     }
-                    $names[$id] = $dao->definition($id, $member['definition'])['name'];
-                    if (!$addressed && $id !== $manifest['selected'] && in_array($id, $prefs['included'], true)
-                        && (!$joining || !in_array($id, $invite['spoken'], true))) {
+                    $definition = $dao->definition($id, $member['definition']);
+                    $names[$id] = $definition['name'];
+                    // In a chorus chain any member but the speaker may add a line, the lead voice too; otherwise only invited narrators.
+                    $guest = $group ? $id !== $narrator && in_array($id, $members, true)
+                        : $id !== $manifest['selected'] && in_array($id, $prefs['included'], true);
+                    if (!$addressed && $guest && (!$joining || !in_array($id, $invite['spoken'], true))) {
                         $candidates[] = $id;
+                        $about[$id] = is_string($definition['personality'] ?? null) ? $definition['personality'] : '';
                     }
                 }
                 $settings['joining'] = $joining;
@@ -612,11 +717,15 @@ final class NarratorCheckpoints
             }
 
             return [
+                'speaker' => $speaking,
                 'manifest' => $manifest,
                 'settings' => $settings,
                 'history' => $history,
                 'context' => $context ?? $history,
                 'candidates' => $candidates,
+                'names' => $names ?? [],
+                'about' => $about,
+                'group' => $group,
                 'prefs' => $prefs,
                 'joining' => $joining,
                 'conversation_id' => $conversationId,
@@ -641,7 +750,7 @@ final class NarratorCheckpoints
         }
 
         try {
-            $answer = self::publishReply($playthrough, $session, $parent, $operation, $digest, $narrator, $prepared, $scene, $commentary, $trigger === 'plugin' ? 'random' : $trigger,
+            $answer = self::publishReply($playthrough, $session, $parent, $operation, $digest, $prepared['speaker'], $prepared, $scene, $commentary, $trigger === 'plugin' ? 'random' : $trigger,
                 $turnId === null ? TurnKind::NARRATOR : TurnKind::PLUGIN_TURN);
             // A plugin's narrator turn ends with its line; one that failed is ended by the expiry sweep.
             if ($turnId !== null) {
@@ -717,8 +826,15 @@ final class NarratorCheckpoints
             $text = NarratorReply::generate($prepared['settings'], [], null, '', false, false, null,
                 ['title' => $reading['title'], 'heard' => $item['heard'], 'end' => $item['kind'] === 'end'], turnHooks: $turnHooks, requestId: $operation);
         }
+        // Each extra line, the first or a later one, rolls the chance to join on its own; the roll only gates the decision.
+        $spoken = $prepared['joining'] ? $prepared['manifest']['invitation']['spoken'] : [];
+        $prefs = $prepared['prefs'];
+        $guest = null;
+        if ($prepared['candidates'] && count($spoken) < $prefs['limit'] && random_int(1, 100) <= $prefs['chance']) {
+            $guest = self::nextSpeaker($playthrough, $session, $operation, $narrator, $prepared, $text);
+        }
         $publish = Playthrough::withActivePlaythrough($playthrough, static function () use (
-            $playthrough, $session, $parent, $operation, $digest, $narrator, $prepared, $text, $reading, $item, $summary
+            $playthrough, $session, $parent, $operation, $digest, $narrator, $prepared, $text, $reading, $item, $summary, $spoken, $prefs, $guest
         ): array {
             // Every line is for the load that asked; once another load or none is current it is dropped, and so is one the game cancelled.
             $dao = NarratorBranches::open($playthrough);
@@ -738,16 +854,17 @@ final class NarratorCheckpoints
             }
             $token = self::newId();
             // A single-use operation is valid only on this exact child and load. Each guest can speak once.
-            $spoken = $prepared['joining'] ? $manifest['invitation']['spoken'] : [];
             unset($manifest['invitation']);
-            $prefs = $prepared['prefs'];
-            // Each extra line, the first or a later one, rolls the chance to join on its own.
-            if ($prepared['candidates'] && count($spoken) < $prefs['limit'] && random_int(1, 100) <= $prefs['chance']) {
-                $guest = $prepared['candidates'][array_rand($prepared['candidates'])];
+            // The chosen guest is invited only while the conversation settings it was chosen under still hold.
+            if ($guest !== null && in_array($guest, $prepared['candidates'], true)
+                && NarratorConversation::read($playthrough)['revision'] === $prefs['revision']) {
                 $manifest['invitation'] = ['token' => $token, 'session' => $session, 'operation' => self::newId(),
                     'speaker' => $guest, 'spoken' => [...$spoken, $guest], 'revision' => $prefs['revision']];
                 if ($prepared['conversation_id'] !== null) {
                     $manifest['invitation']['conversation_id'] = $prepared['conversation_id'];
+                }
+                if ($prepared['group']) {
+                    $manifest['invitation']['group'] = true;
                 }
             }
             // A summary carries the parent's reading over unchanged; only its action tells it apart, and its
@@ -812,8 +929,8 @@ final class NarratorCheckpoints
     }
 
     /**
-     * Commits an admitted quest narrator line as the child of $parent under the occurrence $operation, then prepares
-     * its optional voice; null, with nothing committed, unless $inTime() holds and the load is still current, $parent
+     * Commits an admitted quest narrator line, $narrator's or that of the chorus member questSpeaker() put in
+     * $prepared, as the child of $parent under the occurrence $operation, then prepares its optional voice; null, with nothing committed, unless $inTime() holds and the load is still current, $parent
      * still has $narrator selected with the same definition opted in, and the game has not cancelled the occurrence.
      * A committed line releases the occurrence claim, as its child now refuses the occurrence; otherwise it stays taken.
      * $inTime() runs last, inside the publishing transaction, so database work it does (ending the admission and
@@ -837,15 +954,21 @@ final class NarratorCheckpoints
                 || ($current['settings']['quest_comment_enabled'] ?? false) !== true || $dao->generationCancelled($operation)) {
                 return null;
             }
+            $manifest = $current['manifest'];
+            // A chorus member questSpeaker() chose speaks only while it is still in the chorus on the same definition.
+            $speaker = $prepared['speaker'] ?? $narrator;
+            if ($speaker !== $narrator && (($manifest['narrators'][$speaker]['definition'] ?? null) !== $prepared['speaker_definition']
+                || !in_array($speaker, self::chorus($manifest, NarratorConversation::read($playthrough)), true))) {
+                return null;
+            }
             // Last, and in this transaction: the caller's deadline and admission ticket, which starts the shared
             // cooldown only together with the committed line.
             if (!$inTime()) {
                 return null;
             }
-            $manifest = $current['manifest'];
             $entry = self::newId();
-            $dao->appendEntry($narrator, $entry, $manifest['narrators'][$narrator]['head'], 'narrator', $text);
-            $manifest['narrators'][$narrator]['head'] = $entry;
+            $dao->appendEntry($speaker, $entry, $manifest['narrators'][$speaker]['head'], 'narrator', $text);
+            $manifest['narrators'][$speaker]['head'] = $entry;
             $token = self::newId();
             $dao->appendManifest($token, $parent, $operation, $session, 'generate', $digest, $manifest);
             // The committed child refuses the occurrence from now on.
@@ -978,8 +1101,10 @@ final class NarratorCheckpoints
                 throw new DomainException();
             }
             $item = self::bookItem($before, $after);
+            // The reader is the lead voice, or the chorus member chosen when the reading started.
             $reader = $after['book']['state']['narrator_id'];
-            if ($after['selected'] !== $reader || $speaker !== ($item['kind'] === 'line' ? null : $reader)) {
+            if (!is_array($after['narrators'][$reader] ?? null) || isset($after['narrators'][$reader]['object'])
+                || $speaker !== ($item['kind'] === 'line' ? null : $reader)) {
                 throw new DomainException();
             }
             if ($item['kind'] === 'line') {
@@ -1074,15 +1199,18 @@ final class NarratorCheckpoints
     }
 
     /**
-     * An ordinary turn must carry no binding and address the selected narrator, or with `addressed` another
-     * ordinary narrator of the manifest. An object turn must repeat the exact stored binding of that entry,
-     * so a request can never reach another object.
+     * An ordinary turn must carry no binding and address the selected narrator, with `addressed` another
+     * ordinary narrator of the manifest, or with `group` any member of the chorus. An object turn must repeat
+     * the exact stored binding of that entry, so a request can never reach another object.
      */
-    private static function addressable(array $manifest, string $narrator, array $input): bool
+    private static function addressable(array $manifest, string $narrator, array $input, array $prefs): bool
     {
         $entry = $manifest['narrators'][$narrator] ?? null;
-        if ($entry === null || (isset($entry['object']) && array_key_exists('addressed', $input))) {
+        if ($entry === null || (isset($entry['object']) && (array_key_exists('addressed', $input) || array_key_exists('group', $input)))) {
             return false;
+        }
+        if (($input['group'] ?? false) === true) {
+            return in_array($narrator, self::chorus($manifest, $prefs), true);
         }
         if (!isset($entry['object'])) {
             $addressed = ($input['addressed'] ?? false) === true;
@@ -1090,6 +1218,283 @@ final class NarratorCheckpoints
         }
 
         return self::sameBinding(self::binding($input['object'] ?? null), $entry['object']);
+    }
+
+    /** The chorus of this manifest: the lead voice (selected) first, then each invited ordinary narrator still on it; empty without a lead. */
+    private static function chorus(array $manifest, array $prefs): array
+    {
+        $lead = $manifest['selected'];
+        if ($lead === null) {
+            return [];
+        }
+        $members = [$lead];
+        foreach ($prefs['included'] as $id) {
+            if ($id !== $lead && is_array($manifest['narrators'][$id] ?? null) && !isset($manifest['narrators'][$id]['object'])) {
+                $members[] = $id;
+            }
+        }
+
+        return array_values(array_unique($members));
+    }
+
+    /**
+     * The chorus member a line to the whole chorus is meant for, read-only: the one member named at its start, else the
+     * decision model's choice among the named members, or all of them, else the lead voice. Nothing is claimed or written,
+     * and the model is asked outside any lock while the load stays current.
+     *
+     * @return array{narrator_id: string, via: 'named'|'decided'|'lead'}
+     */
+    private static function route(string $playthrough, string $session, string $parent, string $text): array
+    {
+        $read = Playthrough::withActivePlaythrough($playthrough, static function () use ($playthrough, $session, $parent): array {
+            $dao = NarratorBranches::open($playthrough);
+            $manifest = $dao->manifest($parent);
+            if ($manifest === null || $manifest['selected'] === null || !Playthrough::companionCommentSessionMatches($playthrough, $session)) {
+                throw new DomainException();
+            }
+            $members = [];
+            foreach (self::chorus($manifest, NarratorConversation::read($playthrough)) as $id) {
+                $definition = $dao->definition($id, $manifest['narrators'][$id]['definition']) ?? throw new DomainException();
+                $members[] = ['id' => $id, 'name' => (string) $definition['name'],
+                    'about' => is_string($definition['personality'] ?? null) ? $definition['personality'] : ''];
+            }
+
+            return ['lead' => $manifest['selected'], 'members' => $members];
+        });
+        $chorus = $read['result'] ?? throw new DomainException();
+        // A narrator's name often carries a title ("Brother Ivo", "Old Tam"), so each capitalised word of it also
+        // counts as its name; several members answering to one word stay ambiguous.
+        $candidates = [];
+        foreach ($chorus['members'] as $member) {
+            $candidates[] = ['id' => $member['id'], 'name' => $member['name']];
+            foreach (preg_split('/\s+/u', trim($member['name']), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+                if (mb_strlen($word) >= 3 && preg_match('/^\p{Lu}/u', $word) === 1 && $word !== $member['name']) {
+                    $candidates[] = ['id' => $member['id'], 'name' => $word];
+                }
+            }
+        }
+        $named = array_values(array_unique(SpeechTarget::candidatesNamedAtStart(['text' => $text, 'candidates' => $candidates])));
+        if (count($named) === 1) {
+            return ['narrator_id' => $named[0], 'via' => 'named'];
+        }
+        $pool = $named === [] ? $chorus['members']
+            : array_values(array_filter($chorus['members'], static fn (array $member): bool => in_array($member['id'], $named, true)));
+        $connector = count($pool) >= 2 ? self::decisionConnector() : null;
+        $chosen = $connector === null ? null : self::askNarrator($connector, 'narrator.group_route',
+            'The player wrote one line to a private chorus of narrators only the player hears. Choose the narrator the line is meant for, '
+                . 'by name, title, role or what is asked of them. Choose none when it is for the whole chorus or nobody in particular.',
+            'The line is for the whole chorus or nobody in particular, so the lead voice answers.', ['player_line' => mb_substr($text, 0, 1000)],
+            $pool, 1500, [], static fn (): bool => !Playthrough::companionCommentSessionMatches($playthrough, $session));
+        if (!Playthrough::companionCommentSessionMatches($playthrough, $session)) {
+            throw new DomainException();
+        }
+
+        return $chosen === null ? ['narrator_id' => $chorus['lead'], 'via' => 'lead'] : ['narrator_id' => $chosen, 'via' => 'decided'];
+    }
+
+    /**
+     * The guest invited to add a line after $text: the decision model's choice among the candidates, or nobody when it
+     * chose none or gave no usable answer. Without a usable decision connector a candidate is drawn at random, as before.
+     */
+    private static function nextSpeaker(string $playthrough, string $session, string $operation, string $narrator, array $prepared, string $text): ?string
+    {
+        $candidates = $prepared['candidates'];
+        $connector = self::decisionConnector();
+        if ($connector === null) {
+            return $candidates[array_rand($candidates)];
+        }
+        $name = $prepared['names'][$narrator] ?? (string) ($prepared['settings']['name'] ?? 'The narrator');
+        // The last lines of the exchange, this one included, each cut short; a compact history is one text of lines.
+        $lines = [];
+        foreach ($prepared['context'] as $line) {
+            foreach (is_array($line) ? [($line['speaker'] ?? $name) . ': ' . $line['body']] : explode("\n", (string) $line) as $one) {
+                $lines[] = $one;
+            }
+        }
+        $lines[] = $name . ': ' . $text;
+        $members = array_map(static fn (string $id): array => ['id' => $id, 'name' => (string) ($prepared['names'][$id] ?? ''),
+            'about' => $prepared['about'][$id] ?? ''], $candidates);
+        $branch = NarratorBranches::open($playthrough);
+
+        return self::askNarrator($connector, 'narrator.next_speaker',
+            $name . ' just spoke the last line of a private exchange with the player. Choose the one other narrator who would naturally add a brief '
+                . 'reaction now: the player spoke to several of them, the line invites a reply, or that narrator has a clear reason to chime in. '
+                . 'Choose none when the exchange feels complete or nobody has a reason to speak.',
+            'Nobody adds a line: the exchange is complete or nothing invites a reaction.',
+            ['last_lines' => array_map(static fn (string $one): string => mb_substr($one, 0, 300), array_slice($lines, -6))],
+            $members, 2500, ['request_id' => $operation],
+            static fn (): bool => !Playthrough::companionCommentSessionMatches($playthrough, $session) || $branch->generationCancelled($operation));
+    }
+
+    /**
+     * The chorus member who makes an automatic comment the lead voice $lead of $parent is due to make, else $lead.
+     * $event is a key of AUTOMATIC_EVENTS, or book_continue for a later item or a resume of a reading. Read-only and
+     * asked outside the lock: nothing is claimed. The lead voice keeps the comment when the playthrough leaves automatic
+     * comments to it, its own switch for the event is off, the chorus has one member, or the decision model chose none,
+     * was unsure, failed or timed out, or no decision connector is usable. A book whose unfinished reading a chorus
+     * member holds stays with that reader, and the model is not asked.
+     */
+    private static function automaticSpeaker(string $playthrough, string $session, string $parent, string $operation, string $lead, string $event,
+        ?string $rid, ?array $scene, ?string $quest = null): string
+    {
+        $read = Playthrough::withActivePlaythrough($playthrough, static function () use ($playthrough, $session, $parent, $operation, $lead, $event, $rid): ?array {
+            $dao = NarratorBranches::open($playthrough);
+            $manifest = $dao->manifest($parent);
+            $prefs = NarratorConversation::read($playthrough);
+            $entry = $manifest['narrators'][$lead] ?? null;
+            // A retry is answered from its committed child, so it asks nothing either.
+            if ($manifest === null || $manifest['selected'] !== $lead || !is_array($entry) || isset($entry['object']) || $prefs['automatic'] !== 'decide'
+                || $dao->operation($operation) !== null || !Playthrough::companionCommentSessionMatches($playthrough, $session)) {
+                return null;
+            }
+            $settings = $dao->definition($lead, $entry['definition']);
+            $switch = ['welcome' => 'welcome_enabled', 'random' => 'random_enabled', 'bored' => 'bored_enabled',
+                'quest' => 'quest_comment_enabled', 'book_summary' => 'books_only_narrator'][$event] ?? null;
+            if ($settings === null || ($switch !== null && ($settings[$switch] ?? false) !== true)) {
+                return null;
+            }
+            $chorus = self::chorus($manifest, $prefs);
+            $title = null;
+            if ($rid !== null) {
+                try {
+                    $stored = BookSummary::createDefault()->storedBook($rid);
+                } catch (InvalidArgumentException) {
+                    return null;
+                }
+                $title = (string) $stored->getTitle();
+                // The reader of this book's unfinished reading keeps it; admitBook still checks its definition and text.
+                $state = $manifest['book']['state'] ?? null;
+                $reader = is_array($state) ? ($state['narrator_id'] ?? null) : null;
+                if (($event === 'book' || $event === 'book_continue') && in_array($reader, $chorus, true)
+                    && ($state['book_id'] ?? null) === (int) $stored->getId() && ($state['finished'] ?? null) !== true) {
+                    return ['reader' => $reader];
+                }
+            }
+            if ($event === 'book_continue' || count($chorus) < 2) {
+                return null;
+            }
+            $members = [];
+            foreach ($chorus as $id) {
+                $definition = $dao->definition($id, $manifest['narrators'][$id]['definition']);
+                if ($definition !== null) {
+                    $members[] = ['id' => $id, 'name' => (string) $definition['name'],
+                        'about' => is_string($definition['personality'] ?? null) ? $definition['personality'] : ''];
+                }
+            }
+
+            return ['members' => $members, 'title' => $title];
+        });
+        $chorus = $read['result'] ?? null;
+        if (isset($chorus['reader'])) {
+            return $chorus['reader'];
+        }
+        $connector = count($chorus['members'] ?? []) >= 2 ? self::decisionConnector() : null;
+        if ($connector === null) {
+            return $lead;
+        }
+        // The moment as the game described it, each part bounded.
+        $context = ['event' => self::AUTOMATIC_EVENTS[$event]];
+        $place = array_filter([$scene['name'] ?? null, $scene['hold'] ?? null, $scene['weather'] ?? null], 'is_string');
+        if ($place !== []) {
+            $context['scene'] = mb_substr(implode(', ', $place), 0, 300);
+        }
+        if ($chorus['title'] !== null) {
+            $context['book_title'] = mb_substr($chorus['title'], 0, 200);
+        }
+        if ($quest !== null) {
+            $context['quest'] = mb_substr($quest, 0, 200);
+        }
+        $branch = NarratorBranches::open($playthrough);
+        $chosen = self::askNarrator($connector, 'narrator.automatic_speaker',
+            'A ' . self::AUTOMATIC_EVENTS[$event] . ' is due from a private chorus of narrators only the player hears. '
+                . 'Choose the narrator who fits this moment best, by personality and what they care about.',
+            'No narrator stands out for this moment, so the lead voice speaks.', $context, $chorus['members'], 2000,
+            ['request_id' => $operation],
+            static fn (): bool => !Playthrough::companionCommentSessionMatches($playthrough, $session) || $branch->generationCancelled($operation));
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::INFO, 'Narrator', 'Automatic ' . $event . ' speaker: ' . ($chosen === null ? 'lead' : 'decided'));
+
+        return $chosen ?? $lead;
+    }
+
+    /**
+     * Hands an admitted quest comment of the lead voice $lead to the chorus member the decision model picks (see
+     * automaticSpeaker()), with that member's own settings, history and player background; $prepared, from
+     * prepareQuest(), is returned unchanged when the lead voice keeps it. publishQuest() checks the member again.
+     *
+     * @param array{manifest: array, definition: string, settings: array, history: array, background: string} $prepared
+     */
+    public static function questSpeaker(string $playthrough, string $session, string $parent, string $operation, string $lead, array $prepared, string $quest): array
+    {
+        $speaker = self::automaticSpeaker($playthrough, $session, $parent, $operation, $lead, 'quest', null, null, $quest);
+        if ($speaker === $lead) {
+            return $prepared;
+        }
+        $read = Playthrough::withActivePlaythrough($playthrough, static function () use ($playthrough, $parent, $lead, $speaker, $prepared): ?array {
+            $current = self::questNarrator($playthrough, $parent, $lead);
+            $entry = $current['manifest']['narrators'][$speaker] ?? null;
+            if ($current === null || $current['definition'] !== $prepared['definition']
+                || !in_array($speaker, self::chorus($current['manifest'], NarratorConversation::read($playthrough)), true)) {
+                return null;
+            }
+            $dao = NarratorBranches::open($playthrough);
+            $settings = $dao->definition($speaker, $entry['definition']);
+            if ($settings === null || ($settings['profile_id'] !== null && Profile::findById($settings['profile_id']) === null)) {
+                return null;
+            }
+
+            return ['speaker' => $speaker, 'speaker_definition' => $entry['definition'], 'settings' => $settings,
+                'history' => $entry['head'] === null ? [] : $dao->history($speaker, $entry['head']),
+                'background' => self::background($playthrough, $settings)] + $prepared;
+        });
+
+        return $read['result'] ?? $prepared;
+    }
+
+    /** The saved decision connector while decisions are on, else null. Narrator choices never fall back to a chat model. */
+    private static function decisionConnector(): ?int
+    {
+        $config = new ConfigManager();
+        $connector = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+
+        return $connector !== null && $config->get(ConfigManager::DECISIONS_ENABLED) === true ? $connector : null;
+    }
+
+    /**
+     * Asks the decision model for one of $members ({id, name, about}) or none. Null when it chose none, was unsure,
+     * timed out, failed or was cancelled.
+     */
+    private static function askNarrator(int $connector, string $purpose, string $instruction, string $none, array $context, array $members, int $timeoutMs, array $meta, \Closure $cancelWhen): ?string
+    {
+        $options = [];
+        foreach (array_slice($members, 0, ChoiceQuestion::EXTENDED_MAX_OPTIONS) as $index => $member) {
+            $about = trim($member['about']);
+            // ChoiceQuestion refuses a description with a line break, so whitespace is collapsed first.
+            $options['n' . ($index + 1)] = ['id' => 'n' . ($index + 1), 'member' => $member['id'], 'description' => mb_substr((string) preg_replace('/\s+/u', ' ',
+                $member['name'] . ($about !== '' ? ': ' . mb_substr($about, 0, 200) : '')), 0, 300)];
+        }
+        try {
+            $result = TypedChoice::forDecisionConnector($connector)->choose(new ChoiceQuestion(
+                purpose: $purpose,
+                instruction: $instruction,
+                context: $context,
+                options: array_map(static fn (array $option): array => ['id' => $option['id'], 'description' => $option['description']], array_values($options)),
+                fallback: ChoiceQuestion::NONE,
+                allowNone: true,
+                timeoutMs: $timeoutMs,
+                cancelWhen: $cancelWhen,
+                meta: $meta,
+                maxOptions: ChoiceQuestion::EXTENDED_MAX_OPTIONS,
+                noneDescription: $none,
+            ));
+        } catch (\Throwable $failure) {
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::WARN, 'Narrator', 'Decision ' . $purpose . ' failed: ' . $failure::class);
+            return null;
+        }
+        if ($result->source !== ChoiceResult::SOURCE_MODEL) {
+            return null;
+        }
+
+        return $options[$result->chosen]['member'] ?? null;
     }
 
     /** Whether a normalized binding is exactly a stored one, whatever key order the manifest's JSONB gave it. */
@@ -1203,7 +1608,8 @@ final class NarratorCheckpoints
     }
 
     /**
-     * Admits one book item for the selected narrator and returns it with the reading as the child keeps it.
+     * Admits one book item for its reader (the selected narrator, or the chorus member chosen to read it) and returns
+     * it with the reading as the child keeps it.
      *
      * `start` continues this narrator definition's unfinished reading of the same book while its text is
      * unchanged, resuming it when it waits, and otherwise begins a new one with the definition's cadence.
@@ -1302,16 +1708,17 @@ final class NarratorCheckpoints
     }
 
     /**
-     * The manifest's reading as {book: {rid, status}} when it is the selected narrator's under its current
-     * definition, otherwise nothing; status is reading, waiting (for an explicit resume) or finished.
+     * The manifest's reading as {book: {rid, status}} when its reader, the selected narrator or the chorus member
+     * chosen to read it, is an ordinary entry still on its current definition, otherwise nothing; status is reading,
+     * waiting (for an explicit resume) or finished.
      */
     private static function bookSummary(array $manifest): array
     {
         $book = $manifest['book'] ?? null;
         $state = $book['state'] ?? null;
-        $selected = $manifest['selected'] ?? null;
-        if (!is_array($state) || $selected === null || ($state['narrator_id'] ?? null) !== $selected
-            || ($state['definition_id'] ?? null) !== ($manifest['narrators'][$selected]['definition'] ?? null)) {
+        $reader = is_array($state) && is_string($state['narrator_id'] ?? null) ? $manifest['narrators'][$state['narrator_id']] ?? null : null;
+        if (($manifest['selected'] ?? null) === null || !is_array($reader) || isset($reader['object'])
+            || ($state['definition_id'] ?? null) !== ($reader['definition'] ?? null)) {
             return [];
         }
         $status = ($state['finished'] ?? null) === true ? 'finished' : (($state['waiting'] ?? null) === true ? 'waiting' : 'reading');

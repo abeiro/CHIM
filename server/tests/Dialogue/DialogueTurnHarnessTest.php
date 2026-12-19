@@ -4,7 +4,7 @@
  * Runs whole dialogue turns through the real API with DialogueTurnHarness, for the turn's main paths.
  *
  * Each test is one scenario: a plain three-line reply, the player's own voice (slow, and ready during prep), a
- * two-step action, an order agreed to in words only, a Cheat Mode direction, a nameless actor nearby, a reply cancelled while it streams, and a voice provider that fails. Each also records its
+ * two-step action, an order agreed to in words only, the four schedule replies, a Cheat Mode direction, a nameless actor nearby, a reply cancelled while it streams, and a voice provider that fails. Each also records its
  * snapshot and timings when CHIM_TURN_SNAPSHOT_DIR is set, so a change meant only to make the turn faster can
  * show its turn is unchanged:
  *
@@ -19,8 +19,12 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Dialogue;
 
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\NpcTaskAction;
 use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Tests\Dialogue\Support\DialogueTurnHarness;
@@ -150,6 +154,69 @@ final class DialogueTurnHarnessTest extends TestCase
     }
 
     /**
+     * Each schedule operation the reply names, with its action_item, is published as that schedule action and plan,
+     * and the chat messages carry the schedule rules once. With family lines on, the four schedule actions are one
+     * chat line and a reply that names the family is still published as the operation its action_item names.
+     */
+    public function testScheduleRepliesArePublishedAsTheirPlans(): void
+    {
+        $db = Database::getEntityManager()->getConnection();
+        $place = (int) $db->fetchOne("INSERT INTO core_location (kind, name, plugin, baseid, position_source, source, created_at, updated_at) "
+            . "VALUES ('game', 'Riverwood', 'skyrim.esm', '00012345', 'none', 'fixture', NOW(), NOW()) RETURNING location_id");
+        $db->executeStatement("INSERT INTO core_location_marker (location_id, marker_type, plugin, baseid) "
+            . "VALUES (?, 'location_center', 'skyrim.esm', '000000C0')", [$place]);
+        $npc = (int) $db->fetchOne('SELECT character_id FROM core_npc_actor WHERE refid = ?', [DialogueTurnHarness::NPC_RID]);
+        $plan = ['kind' => 'stay', 'destination_location_id' => $place, 'arrive_minute' => 600, 'travel_minutes' => 30,
+            'duration_minutes' => 120, 'recurrence' => 'daily'];
+        $dao = new NpcScheduleDAO($db);
+        $dao->write(DialogueTurnHarness::PLAYTHROUGH, $npc, null, $plan + ['name' => 'Fishing', 'enabled' => true], null, origin: 'dialogue');
+        $dao->write(DialogueTurnHarness::PLAYTHROUGH, $npc, null, ['arrive_minute' => 1200, 'duration_minutes' => 60]
+            + $plan + ['name' => 'Reading', 'enabled' => false], null, origin: 'dialogue');
+
+        // The decision model's options are the offered schedule actions in table order, then create_task.
+        foreach ([
+            'create' => ['create_schedule', 'new|visit|Riverwood|15:00|60|Shopping|once:tomorrow', 'o1',
+                ['id' => null, 'kind' => 'visit', 'name' => 'Shopping', 'arrive_minute' => 900, 'duration_minutes' => 60, 'enabled' => true]],
+            'update' => ['update_schedule', 'R1|stay|Riverwood|08:00|90|Fishing', 'o2',
+                ['id' => 1, 'kind' => 'stay', 'name' => 'Fishing', 'arrive_minute' => 480, 'duration_minutes' => 90, 'enabled' => true]],
+            'cancel' => ['cancel_schedule', 'R1', 'o3',
+                ['id' => 1, 'kind' => 'stay', 'name' => 'Fishing', 'arrive_minute' => 600, 'duration_minutes' => 120, 'enabled' => false]],
+            'resume' => ['resume_schedule', 'R2', 'o4',
+                ['id' => 2, 'kind' => 'stay', 'name' => 'Reading', 'arrive_minute' => 1200, 'duration_minutes' => 60, 'enabled' => true]],
+            'family' => [DialogueActions::SCHEDULE_FAMILY, 'R1|stay|Riverwood|08:00|90|Fishing', 'o2',
+                ['id' => 1, 'kind' => 'stay', 'name' => 'Fishing', 'arrive_minute' => 480, 'duration_minutes' => 90, 'enabled' => true]],
+        ] as $operation => [$written, $item, $choice, $plan]) {
+            if ($operation === 'family') {
+                $this->harness->setting(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES, true);
+            }
+            $action = $operation === 'family' ? 'update_schedule' : $written;
+            $turn = $this->harness->run(['llm' => self::reply($written, $item), 'minime_action' => 'TRIGGER', 'decision' => ['q1' => $choice]], [
+                DialogueActions::CAPABILITY => 1,
+                ActionReceipt::CAPABILITY => 1,
+                NpcTaskAction::CAPABILITY => 1,
+                'npc_schedules' => 1,
+                'dialogue' => ['text' => 'Can we change your plans?'],
+                'routing' => ['target_mode' => 'direct'],
+                'location' => ['cell_rid' => '0001A26F'],
+                'actors' => ['present' => [['rid' => DialogueTurnHarness::NPC_RID, 'name' => DialogueTurnHarness::NPC_NAME]]],
+            ]);
+            DialogueTurnHarness::record('schedule-' . $operation, $turn);
+            $actions = array_values(array_filter($turn['messages'], static fn (array $message): bool => $message['type'] === DialogueActions::MESSAGE_TYPE));
+            $result = $actions[0]['payload']['result'] ?? [];
+            $this->assertSame($action, $result['action'] ?? null, json_encode($turn['messages']) . $turn['log']);
+            $proposal = $result[$action]['proposal'] ?? [];
+            $fields = ['id' => $proposal['id'] ?? null] + ($proposal['fields'] ?? []);
+            $this->assertSame($plan, array_map(static fn (string $key): mixed => array_key_exists($key, $fields) ? $fields[$key] : 'missing', array_combine(array_keys($plan), array_keys($plan))), $operation);
+            $chat = implode("\n", array_column(json_decode($turn['llm_bodies'][0], true, flags: JSON_THROW_ON_ERROR)['messages'], 'content'));
+            $this->assertSame(1, substr_count($chat, 'new|stay|PLACE|HH:MM'), $operation);
+        }
+        $this->assertStringContainsString('schedule: Agree to visit, stay at or meet the player at a place, change a plan, cancel a plan or resume a plan.', $chat);
+        $this->assertDoesNotMatchRegularExpression('/^update_schedule: /m', $chat);
+        $decision = array_values(array_filter($turn['calls'], static fn (array $call): bool => str_contains($call['body'], 'spoken_intent')));
+        $this->assertStringContainsString('"spoken_intent":"update_schedule"', $decision[0]['body'] ?? '');
+    }
+
+    /**
      * A Cheat Mode direction reaches only its own turn: it gets no player line or voice, and the next prompt lacks it.
      */
     public function testCheatModeDirectionIsNeitherVoicedNorRemembered(): void
@@ -223,11 +290,11 @@ final class DialogueTurnHarnessTest extends TestCase
      *
      * @return list<array{text: string, delay_ms?: int}>
      */
-    private static function reply(string $action = ''): array
+    private static function reply(string $action = '', ?string $item = null): array
     {
         $head = json_encode([
             'character' => DialogueTurnHarness::NPC_NAME, 'listener' => 'Player', 'emotion' => 'neutral', 'emotion_intensity' => 'medium',
-            'gesture' => '', 'lang' => 'en', 'action' => $action,
+            'gesture' => '', 'lang' => 'en', 'action' => $action, ...($item === null ? [] : ['action_item' => $item]),
         ], JSON_THROW_ON_ERROR);
 
         return [

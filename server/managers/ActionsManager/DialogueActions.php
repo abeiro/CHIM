@@ -112,6 +112,79 @@ final class DialogueActions
         return $listed;
     }
 
+    /** The chat-list name of the schedule family; written by the model, it reads like an empty schedule intent. */
+    public const SCHEDULE_FAMILY = 'schedule';
+
+    /**
+     * The families dialogue.actions.family_lines folds into one chat line each: family => [leaf ID => operation].
+     * Only the chat list changes. The decision call still offers each leaf, and receipts, gates and cooldowns stay
+     * keyed on the leaf IDs. Reading is written by exact name, so its line names each control.
+     */
+    private const FAMILIES = [
+        self::SCHEDULE_FAMILY => ['create_schedule' => 'agree to visit, stay at or meet the player at a place', 'update_schedule' => 'change a plan',
+            'cancel_schedule' => 'cancel a plan', 'resume_schedule' => 'resume a plan'],
+        'task' => [NpcTaskAction::CREATE => 'promise to do something later', NpcTaskAction::RESOLVE => 'mark one of your task reminders done or dropped'],
+        'reading' => ['read_book' => 'read_book (read a named book aloud)', 'resume_reading' => 'resume_reading (continue the paused reading)',
+            'stop_reading' => 'stop_reading (stop it)'],
+        'order' => [CompanionOrders::FOLLOW_ACTION => 'follow the player', CompanionOrders::WAIT_ACTION => 'wait here',
+            CompanionOrders::SEAT_ACTION => 'sit down', CompanionOrders::SLEEP_ACTION => 'take a nap', 'end_order' => 'go back to your own business'],
+        'move' => [ComeCloserAction::ACTION => 'come closer to the player', MoveToAction::ACTION => 'walk over to someone here',
+            FollowActorAction::ACTION => 'follow someone else here'],
+        'look' => [InspectAction::ACTION => 'look over a person or body', InspectSurroundingsAction::ACTION => 'look around',
+            CheckInventoryAction::ACTION => 'check your own inventory'],
+        'give' => [GiveGoldToAction::ACTION => 'give gold', GiveItemToAction::ACTION => 'give a carried item'],
+        'exchange' => [OpenInventoryAction::ACTION => 'open your inventory to trade items', AcceptGiftAction::ACTION => 'open the gift menu to accept a gift'],
+        'crime' => [AddBountyAction::ACTION => 'add a bounty for a crime', PayBountyAction::ACTION => 'let the player pay their bounty',
+            ForgiveCrimeAction::ACTION => 'forgive crimes and clear the bounty', ArrestPlayerAction::ACTION => 'arrest the player'],
+    ];
+
+    /** What a family line adds after its operations. */
+    private const FAMILY_ENDINGS = [
+        'reading' => ', by exact name, only when the player explicitly asks',
+        'give' => ' to the player or someone here',
+        'crime' => ' in your jurisdiction',
+    ];
+
+    /**
+     * Returns summarized() rows with each family of two or more offered members folded into one line, at the place of
+     * its first member. A family with one offered member, and every action outside the families, keeps its own row.
+     *
+     * @param list<array<string, mixed>> $listed What summarized() returned.
+     * @return list<array<string, mixed>>
+     */
+    public static function familyRows(array $listed): array
+    {
+        $familyOf = [];
+        foreach (self::FAMILIES as $family => $members) {
+            foreach (array_keys($members) as $leaf) {
+                $familyOf[$leaf] = $family;
+            }
+        }
+        $offered = [];
+        foreach ($listed as $row) {
+            if (isset($familyOf[$row['name']])) {
+                $offered[$familyOf[$row['name']]][] = $row['name'];
+            }
+        }
+        $rows = [];
+        foreach ($listed as $row) {
+            $family = $familyOf[$row['name']] ?? null;
+            if ($family === null || count($offered[$family]) < 2) {
+                $rows[] = $row;
+                continue;
+            }
+            if ($offered[$family][0] !== $row['name']) {
+                continue;
+            }
+            $operations = array_map(static fn (string $leaf): string => self::FAMILIES[$family][$leaf], $offered[$family]);
+            $last = array_pop($operations);
+            $rows[] = ['name' => $family, 'description' => ucfirst(implode(', ', $operations) . ' or ' . $last)
+                . (self::FAMILY_ENDINGS[$family] ?? '') . '.'];
+        }
+
+        return $rows;
+    }
+
     /**
      * Tells whether the two-step resolver asks for the action of one reply.
      *

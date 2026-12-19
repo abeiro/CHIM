@@ -15,14 +15,17 @@ use InvalidArgumentException;
 /** Preferences belong to the playthrough. Dialogue always follows the loaded checkpoint. */
 final class NarratorConversation
 {
-    /** Older playthroughs start with no invited narrators or queued edits. */
+    /** Who makes the chorus's welcome, random, bored and quest comments and reads its books: the lead voice, or the member a decision model picks. */
+    public const AUTOMATIC_MODES = ['lead', 'decide'];
+
+    /** Older playthroughs start with no invited narrators or queued edits, and the lead voice makes every automatic comment. */
     public static function read(string $playthrough): array
     {
         $json = Database::getEntityManager()->getConnection()->fetchOne(
             'SELECT narrator_preferences FROM core_playthrough WHERE playthrough_id = ?', [$playthrough]
         );
         return json_decode($json ?: '{}', true, 8, JSON_THROW_ON_ERROR)
-            + ['revision' => 0, 'included' => [], 'chance' => 15, 'limit' => 2, 'behavior' => []];
+            + ['revision' => 0, 'included' => [], 'chance' => 15, 'limit' => 2, 'automatic' => 'lead', 'behavior' => []];
     }
 
     /** Show where a switch is waiting without exposing the save's checkpoint token. */
@@ -48,8 +51,9 @@ final class NarratorConversation
         if (!is_array($included) || !array_is_list($included) || count($included) > NarratorAuthoring::MAX_NARRATORS
             || array_filter($included, static fn ($speaker) => !is_string($speaker)) !== []
             || !is_int($input['chance'] ?? null) || $input['chance'] < 0 || $input['chance'] > 100
-            || !in_array($input['limit'] ?? null, [1, 2], true)) {
-            throw new InvalidArgumentException('Check the participants, chance and reply limit.');
+            || !in_array($input['limit'] ?? null, [1, 2, 3], true)
+            || (array_key_exists('automatic', $input) && !in_array($input['automatic'], self::AUTOMATIC_MODES, true))) {
+            throw new InvalidArgumentException('Check the participants, chance, reply limit and automatic comments.');
         }
         // A narrator retired since the page read the list just leaves the conversation; it never blocks the save.
         $retired = array_column(array_filter($list['items'], static fn ($row) => !empty($row['retired'])), 'id');
@@ -82,6 +86,8 @@ final class NarratorConversation
         $prefs['included'] = array_values(array_unique(array_diff($included, [$prefs['pending'] ?? $list['selected_id']])));
         $prefs['chance'] = $input['chance'];
         $prefs['limit'] = $input['limit'];
+        // A page from before the choice sends none and keeps what was saved.
+        $prefs['automatic'] = $input['automatic'] ?? $prefs['automatic'];
         ++$prefs['revision'];
         Database::getEntityManager()->getConnection()->update('core_playthrough',
             ['narrator_preferences' => json_encode($prefs, JSON_THROW_ON_ERROR)], ['playthrough_id' => $id]);

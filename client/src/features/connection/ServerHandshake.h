@@ -118,6 +118,9 @@ namespace chim {
             // server.capabilities.narrator_actions: a narrator reply generate may carry narrator_actions and get one
             // narrator.action.
             bool        narratorActions = false;
+            // server.capabilities.narrator_npc_actions: that list may also name narrator_teleport_npc and
+            // narrator_spawn_npc.
+            bool        narratorNpcActions = false;
             // server.capabilities.pick_up_item: a direct line may carry pick_up_item and pick_up_item_targets.
             bool        pickUpItem = false;
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
@@ -196,6 +199,13 @@ namespace chim {
             bool        narratorTriggers = false;
             bool        narratorBooks = false;
             bool        narratorPromptTexts = false;
+            // server.capabilities.narrator_group, JSON true on its own: the server takes the checkpoint route's route
+            // action and group turns, so the chat offers the whole narrator chorus. Without it neither is ever sent.
+            bool        narratorGroup = false;
+            // server.capabilities.narrator_automatic_speaker, JSON true on its own: welcome, random, bored and quest
+            // comments and book work may carry speaker_choice, and the answer may name another chorus member. Without
+            // it speaker_choice is never sent.
+            bool        narratorAutomaticSpeaker = false;
             // server.capabilities.distro_assistant, JSON true on its own, and server.assistant: the in-game assistant
             // is offered only when the capability is true and neither server.assistant.enabled nor
             // server.assistant.in_game is false. assistantName is
@@ -326,6 +336,9 @@ namespace chim {
         // Any thread: the current generation while this connection reports narrator_actions as JSON true, else nothing.
         std::optional<std::uint64_t> narratorActionsGeneration() const;
 
+        // Any thread: true while this connection reports both narrator_actions and narrator_npc_actions as JSON true.
+        bool narratorNpcActions() const;
+
         // Any thread: the current generation while this connection reports take_held_item as JSON true, else nothing.
         // A direct line asks before it sets take_held_item and again right before the request is written.
         std::optional<std::uint64_t> takeHeldItemGeneration() const;
@@ -369,6 +382,10 @@ namespace chim {
         bool narratorTriggers() const;
         bool narratorBooks() const;
         bool narratorPromptTexts() const;
+        // Any thread: the current compatible connection reports narrator_group (see Result).
+        bool narratorGroup() const;
+        // Any thread: the current compatible connection reports narrator_automatic_speaker (see Result).
+        bool narratorAutomaticSpeaker() const;
         // Any thread: true only while the current compatible connection offers the in-game assistant (see Result).
         bool distroAssistant() const;
         // Any thread: the assistant name the current connection reported, or empty when it reported none or the

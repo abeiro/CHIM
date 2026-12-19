@@ -26,7 +26,7 @@ final class PerformSongAction
     /** Only the game can report a safe performer. An explicit profile choice overrides occupation. */
     public static function allowed(ConfigManager $config, int $npcId, ?string $role): bool
     {
-        if (!in_array($role, ['bard', 'other'], true) || $config->get(ConfigManager::MUSIC_CONNECTOR_ID) === 0) {
+        if (!in_array($role, ['bard', 'other'], true) || !self::hasMusicConnector($config)) {
             return false;
         }
         return match ($config->getForCharacter('bard.performer', $npcId)) {
@@ -34,6 +34,12 @@ final class PerformSongAction
             'auto' => $role === 'bard' || !$config->isOn('bard.restrict'),
             default => false,
         };
+    }
+
+    /** Songs need the one global music connector; 0 is Off. The Actions page reads the same check. */
+    public static function hasMusicConnector(ConfigManager $config): bool
+    {
+        return $config->get(ConfigManager::MUSIC_CONNECTOR_ID) !== 0;
     }
 
     /** Confirm a request separately from the NPC's willingness before using paid generation. */

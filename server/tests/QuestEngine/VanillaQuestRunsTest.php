@@ -84,6 +84,19 @@ final class VanillaQuestRunsTest extends TestCase
     }
 
     /**
+     * A decision without a result (every outcome but shadow and run) is stored; the table takes only a JSON object.
+     */
+    public function testRecordStoresADecisionWithoutResult(): void
+    {
+        $stored = VanillaQuestDecisionDAO::record(self::PLAYTHROUGH, self::SESSION, 7, [
+            'request_id' => 'req', 'mode' => 'shadow', 'outcome' => 'none', 'reason' => 'model_none', 'options_count' => 1,
+            'chosen_info' => null, 'chosen_quest' => null, 'probability' => null, 'result' => [],
+        ]);
+        self::assertSame(VanillaQuestDecisionDAO::ACCEPTED, $stored['outcome']);
+        self::assertSame([], $stored['decision']['result']);
+    }
+
+    /**
      * Stores one decision row decided the given interval ago.
      */
     private function decision(string $playthrough, int $message, string $outcome, string $ago): void
