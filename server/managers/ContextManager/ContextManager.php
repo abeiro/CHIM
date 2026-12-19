@@ -117,6 +117,8 @@ final class ContextManager
         'bgl.diary' => ConfigManager::CONTEXT_INCLUDE_BGL_DIARY,
         // Stored with the NPCs who talked as its characters and no party, so only their histories match it.
         'bgl.conversation' => ConfigManager::CONTEXT_INCLUDE_BGL_CONVERSATION,
+        // Stored with the NPC and the merchant it traded with as its characters and no party.
+        'bgl.trade' => ConfigManager::CONTEXT_INCLUDE_BGL_TRADE,
         // Named recipients only. The editor stores an empty party, so a follower who was not named does not see it.
         'editor.event' => ConfigManager::CONTEXT_INCLUDE_EDITOR_EVENT,
         // Only the followers who were with the player; an identity-only objective names nobody.
@@ -1358,8 +1360,8 @@ final class ContextManager
      */
     private static function sceneEventTypes(): array
     {
-        // Only the participants receive a Background Life conversation, and only the followers quest progress.
-        $excluded = [...self::PRIVATE_EVENT_TYPES, ContextEventType::BglConversation, ContextEventType::QuestObjectiveDisplayed];
+        // Only the participants receive a Background Life conversation or trade, and only the followers quest progress.
+        $excluded = [...self::PRIVATE_EVENT_TYPES, ContextEventType::BglConversation, ContextEventType::BglTrade, ContextEventType::QuestObjectiveDisplayed];
 
         return array_values(array_map(
             static fn (ContextEventType $type): string => $type->value,

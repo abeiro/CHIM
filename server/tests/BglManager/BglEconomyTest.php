@@ -9,6 +9,7 @@ namespace Chim\Tests\BglManager;
 
 use Chim\Core\Entities\System\BglLedger;
 use Chim\Core\Entities\System\BglTask;
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Managers\BglManager\BglEconomy;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\BglManager\BglPositionResolver;
@@ -238,6 +239,61 @@ final class BglEconomyTest extends TestCase
         self::assertSame('executed', $economy->execute($real, $lydia, self::merchant()['actor'])['status']);
         self::assertSame(['transfer_id' => "ledger-{$real['id']}", 'actor' => $lydia, 'merchant' => self::merchant()['actor'],
             'give' => ['item' => ['rid' => '0006851E'], 'count' => 1], 'take' => null, 'gold' => 150], $calls[0]);
+    }
+
+    /**
+     * A deal with a merchant CHIM knows is written to the context as bgl.trade once it happened (simulated, or carried
+     * out by the game), with the NPC and the merchant as its only characters, so nobody else has it in their history.
+     */
+    public function testTradesWithMerchantsReachTheContextOfBothOnly(): void
+    {
+        $belethor = $this->database->addNpc('Belethor');
+        $nazeem = $this->database->addNpc('Nazeem');
+        $merchant = ['character_id' => $belethor, 'name' => 'Belethor'] + self::merchant();
+        $calls = 0;
+        $economy = new BglEconomy(callGame: static function () use (&$calls): array {
+            $calls++;
+            return ['gold' => 200, 'merchant_gold' => 750];
+        });
+        $sale = ['name' => 'sell', 'item' => 'Ruby', 'count' => 1, 'from' => 'Belethor', 'reason' => null];
+
+        $simulated = $economy->settle(self::PLAYTHROUGH, $this->lydia, 9 * self::HOUR, null, $sale, self::INVENTORY, [$merchant]);
+        self::assertSame('simulated', $simulated['status']);
+        BglEconomy::recordTrade($simulated, 9 * self::HOUR, 5, null);
+        $market = $economy->settle(self::PLAYTHROUGH, $this->lydia, 10 * self::HOUR, null, ['from' => null] + $sale, self::INVENTORY, [$merchant]);
+        BglEconomy::recordTrade($market, 10 * self::HOUR, 0, null);
+        $real = $economy->settle(self::PLAYTHROUGH, $this->lydia, 11 * self::HOUR, null,
+            ['name' => 'buy', 'item' => 'Iron Ingot', 'count' => 2] + $sale, self::INVENTORY, [$merchant], true);
+        BglEconomy::recordTrade($real, 11 * self::HOUR, 0, null);
+        self::assertSame(1, $this->trades(), 'only the simulated merchant deal so far: no market sale, nothing proposed');
+        self::assertSame('executed', $economy->execute($real, ['plugin' => 'skyrim.esm', 'refid' => '000A2C94'], $merchant['actor'])['status']);
+        self::assertSame(1, $calls);
+        self::assertSame(2, $this->trades());
+
+        $seen = static fn (int $characterId): array => array_map(
+            static fn (ContextEvent $event): string => $event->getPayload()['text'],
+            ContextEvent::findHappened(self::PLAYTHROUGH, 99 * self::HOUR, 0, null, 10, ['bgl.trade'], $characterId)
+        );
+        $expected = ['Lydia bought 2 Iron Ingot from Belethor for 22 gold.', 'Lydia sold 1 Ruby to Belethor for 150 gold.'];
+        self::assertSame($expected, $seen($this->lydia));
+        self::assertSame($expected, $seen($belethor));
+        self::assertSame([], $seen($nazeem), 'nobody else has the deal');
+        $event = $this->database->connection->fetchAssociative(
+            "SELECT characters_present, party, payload FROM core_context_event WHERE event_type = 'bgl.trade' ORDER BY id LIMIT 1"
+        );
+        self::assertEquals([['character_id' => $this->lydia, 'role' => 'seller'], ['character_id' => $belethor, 'role' => 'buyer']],
+            json_decode($event['characters_present'], true));
+        self::assertSame([], json_decode($event['party'], true));
+        self::assertEquals(['action' => 'sell', 'item' => 'Ruby', 'count' => 1, 'gold' => 150, 'ledger_id' => (int) $simulated['id']],
+            array_diff_key(json_decode($event['payload'], true), ['text' => true]));
+    }
+
+    /**
+     * Counts the bgl.trade events stored.
+     */
+    private function trades(): int
+    {
+        return (int) $this->database->connection->fetchOne("SELECT COUNT(*) FROM core_context_event WHERE event_type = 'bgl.trade'");
     }
 
     /**

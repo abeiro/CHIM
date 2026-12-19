@@ -1774,6 +1774,8 @@ final class BglLifeWorker implements WorkerInterface
                 $row = $this->economy()->settle($run['playthrough_id'], $run['character_id'], $run['gamets'], $runId, $line,
                     $inventory, $merchants, $input['real'], $input['product'] ?? null);
                 [$inventory, $merchants] = BglEconomy::afterDeal($row, $inventory, $merchants);
+                // A simulated deal with a merchant has happened now; a real one is recorded once the game carries it out.
+                BglEconomy::recordTrade($row, (int) $run['gamets'], (int) $input['gametm'], $input['location_id']);
                 $rows[] = $row;
                 $fulfilled ??= self::soldOrder($row, $line['order'] ?? null, $open);
                 if ($row['status'] === BglLedger::PROPOSED) {

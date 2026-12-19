@@ -196,6 +196,21 @@ final class EventTypeRegistry
             'required' => ['text', 'summary', 'conversation_id'],
             'roles' => ['speaker'],
         ],
+        'bgl.trade' => [
+            'description' => 'A purchase or sale a Background Life NPC made with a merchant, once it was simulated or the game carried it out. '
+                . 'Only Background Life writes it, and only the NPC and the merchant have it.',
+            'recorded_by' => EventTypeDefinition::RECORDED_BY_SERVER,
+            'fields' => [
+                'text' => ['type' => 'string', 'description' => 'The line the prompt shows: who bought or sold what, from or to whom, for how much gold.'],
+                'action' => ['type' => 'string', 'description' => 'buy or sell, as the NPC did it.'],
+                'item' => ['type' => 'string', 'description' => 'The item name.'],
+                'count' => ['type' => 'integer', 'description' => 'How many.'],
+                'gold' => ['type' => 'integer', 'description' => 'The gold that changed hands.'],
+                'ledger_id' => ['type' => 'integer', 'description' => 'The core_bgl_ledger row of the deal.'],
+            ],
+            'required' => ['text', 'action', 'item', 'count', 'gold', 'ledger_id'],
+            'roles' => ['buyer', 'seller'],
+        ],
         'editor.event' => [
             'description' => 'A note the NPC history editor wrote for the NPCs it names. Only that editor writes it. '
                 . 'Each named NPC sees the text in its own prompt; a scene, the party, memories and diaries do not.',
