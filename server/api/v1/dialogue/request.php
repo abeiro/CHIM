@@ -2653,8 +2653,8 @@ function eventCommentRecentLines(string $playthroughId, int $characterId): array
 function boredLineTurn(string $direction): array
 {
     return [
-        'instruction' => 'It has been quiet for a while and nobody has said anything to you. On your own initiative, say one brief '
-            . 'sentence, at most 20 words, to ' . PlayerName::forDisplay() . ', who is near you. Follow this direction in your own voice: '
+        'instruction' => PromptWording::owned('npc_bored_line', ['{{player}}' => PlayerName::forDisplay()])
+            . ' Say at most 20 words. Follow this direction in your own voice: '
             . json_encode($direction, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . '. '
             . 'Write only the words you say aloud: no actions, gestures, sighs or stage directions, and no asterisks. '
             . 'Do not address anyone else, do not repeat what you already said, and do not invent facts.',
@@ -2835,16 +2835,15 @@ function processCompanionComment(
             $inScene = $scene === '' ? '' : ', the scene below';
             if ($overheard) {
                 $situation = "Only one brief sentence, at most 20 words, spoken aloud. No actions. " . $eventFact . ' '
-                    . "Add one brief remark of your own about what they said, to the player beside you or to them. "
+                    . PromptWording::owned('npc_overheard_comment') . ' '
                     . "Do not repeat their words, do not answer for them, and do not claim facts beyond what you heard. ";
             } elseif ($eventFact !== null) {
                 $situation = "Address the player, who is near you. Only one brief sentence, at most 20 words, spoken aloud. No actions. "
                     . $eventFact . ' ' . PromptWording::owned('npc_event_comment') . ' '
                     . "Do not address or name anyone else, and do not claim facts beyond what is said here{$inScene} or what you recently witnessed. ";
             } else {
-                $situation = "Address your player companion. "
+                $situation = PromptWording::owned('npc_combat_lull') . ' '
                     . "Only one brief sentence, at most 20 words, spoken aloud. No actions. "
-                    . "The fighting has quieted for the moment. Nobody has said anything to you. "
                     . "Do not claim a victory, a kill, a death, an injury, or facts about any opponent. ";
             }
             if ($eventFact !== null) {
