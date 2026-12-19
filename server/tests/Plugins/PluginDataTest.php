@@ -269,7 +269,7 @@ final class PluginDataTest extends TestCase
         self::assertNull($core->events()->marks($eventId));
         self::assertSame(0, (int) $connection?->fetchOne("SELECT COUNT(*) FROM core_plugin_change WHERE plugin_id = 'ledger'"));
         $this->expectException(InvalidArgumentException::class);
-        $core->config()->set('bard.autonomous', true, 'Not on the list.');
+        $core->config()->set('no.such.setting', true, 'Not a setting.');
     }
 
     /** A read from the outgoing playthrough cannot be applied to the newly active one. */

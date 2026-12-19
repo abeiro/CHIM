@@ -570,17 +570,25 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->memories()->add($id, $text, $gamets)` | A long-term memory your plugin owns. NPCs recall it only while your plugin is enabled. |
 | `core()->memories()->list($id, $options)` | Memories the NPC can recall now; options `limit`, `offset`, `fromGamets`, `toGamets`, `onlyMine`, `withEmbedding` |
 | `core()->memories()->remove($memoryId)` | Deletes a memory your plugin added (the `id` from `list()`); false for any other memory |
+| `core()->memories()->edit($memoryId, $changes)`, `forget($ids)`, `restore($ids)` | Edits, forgets or restores any memory ([below](#change-chims-data)) |
 | `core()->relationship()->adjust($id, $otherId, $delta, $reason)` | Moves affinity by −20 to 20. Toward the player it applies after the next spoken reply. |
 | `core()->relationship()->setType($id, $otherId, $type, $reason)` | Sets the relationship type; toward the player only `neutral`, `grateful` or `suspicious` |
 | `core()->speech()->recent($characterId, $limit)` | Spoken dialogue lines, newest first: `[{eventId, gamets, gametm, speaker, speakerName, listenerName, text}]`. `speaker` is a character id, `CoreService::PLAYER` or null. `$characterId` (optional) keeps the lines that NPC was there for. Up to 100. |
 | `core()->books()->recent($limit)` | Books, notes and letters the player read: `[{eventId, gamets, bookId, title, kind, readFrom}]`. Up to 50. |
 | `core()->quests()->recent($limit)` | Quest objectives shown as new, completed or failed: `[{eventId, gamets, quest, objective, state, plugin, baseId}]`. Up to 50. |
 | `core()->quests()->journal()` | The player's journal as the game last sent it: `{gamets, complete, quests: [{name, objectives, active}]}`, or null |
+| `core()->quests()->drafts()`, `saveDraft()`, `activate()`, `stop()` | Authored quests ([below](#change-chims-data)) |
 | `core()->diaries()->recent($characterId, $limit)` | Diary entries, newest first: `[{entryId, source, characterId, gamets, text}]`. An NPC's id, `CoreService::PLAYER`, or null for all. Up to 20. |
-| `core()->config()->get($key)` | One chim setting from a short list ([below](#change-chims-data)) |
+| `core()->config()->get($key)`, `set($key, $value, $reason)` | Any Global chim setting ([below](#change-chims-data)) |
+| `core()->config()->getFor($scope, $id, $key)`, `setFor()`, `clearFor()` | A setting's override on one NPC or NPC profile ([below](#change-chims-data)) |
+| `core()->npcEditor()->update($id, $fields, $reason)` | An NPC's name, voice, profile, profile lock, favourite flag and AI switch ([below](#change-chims-data)) |
+| `core()->tasks()->list()`, `assign()`, `edit()`, `cancel()`, `complete()` | NPC tasks ([below](#change-chims-data)) |
+| `core()->npcProfiles()->list()`, `get()`, `create()`, `update()`, `delete()` | NPC profiles, the sets of connectors NPCs pick ([below](#change-chims-data)) |
+| `core()->prompts()->get($templateId)`, `setAddition()` | The user's prompt template additions ([below](#change-chims-data)) |
+| `core()->actions()->get($owner, $id)`, `set()`, `setPolicy()` | Action overrides such as `enabled`, and offer rules ([below](#change-chims-data)) |
 | `core()->profiles()->update($id, $fields, $reason)` | Changes an NPC's profile texts ([below](#change-chims-data)) |
 | `core()->events()->hide($eventId)`, `unhide()`, `annotate($eventId, $note)`, `marks()` | Hides an event from the dialogue history, or adds a note to its line ([below](#change-chims-data)) |
-| `core()->config()->set($key, $on, $reason)` | Turns one of a few chim switches on or off ([below](#change-chims-data)) |
+| `core()->events()->delete($eventIds, $includeDiaries)`, `undoDelete($branchId)` | Deletes events, as the History page does ([below](#change-chims-data)) |
 | `core()->oghma()->add($topic, $article)`, `update()`, `remove()`, `list()` | Oghma topics your plugin owns ([below](#change-chims-data)) |
 | `core()->automations()->saveScript()`, `addTrigger()`, `run()`, `stop()`, `triggers()`, `runs()` ... | Your own NPC scripts and triggers ([below](#automations)) |
 
@@ -593,9 +601,17 @@ inventory before the player first speaks to it, and the in-game AI package an NP
 
 ### Change chim's data
 
-Change chim's own data through `core()` and `setNpcData()`. Every change is tagged with your plugin id
-and written to chim's log under `Plugin:<id>`, with your reason where the helper takes one. Power users
+Change chim's own data through `core()` and `setNpcData()`. Every helper goes through the same code and
+checks as the page that makes the change, with chim's full rights. Every change is tagged with your plugin
+id and written to chim's log under `Plugin:<id>`, with your reason where the helper takes one. Power users
 may also write a short list with SQL ([below](#with-sql)); `core()` is the easier and safer way.
+
+**What uninstall puts back.** Changed values go back when your plugin is uninstalled, each one only where
+nobody changed it since: Global settings, NPC and profile setting overrides, NPC fields, NPC profile
+texts, NPC profile columns, prompt additions and action overrides and rules. Things you create or remove
+stay: tasks, authored quests, NPC profiles you create or delete, deleted events, and edited, forgotten or
+restored memories (event deletes and memory edits can be undone on the History and Memories pages).
+When another plugin changed the same value after yours, its value stays.
 
 **NPC profiles.** `core()->profiles()->update($id, ['personality' => '...'], 'Why')` writes some of
 `bio`, `personality`, `occupation`, `appearance` and `speechStyle` (each up to 4,000 characters; `''`
@@ -618,21 +634,58 @@ the event row does not change, and memories, diaries and the readers still see i
 count only while your plugin is enabled. Like tags, they go with their event and are not copied with a
 playthrough copy.
 
-**Settings.** Your own settings stay in the manifest `settings`. For chim's own Global settings:
+**Settings.** Your own settings stay in the manifest `settings`. `core()->config()->get($key)` reads any
+chim setting's Global value and `set($key, $value, $reason)` sets any setting that has a Global scope, with
+the settings pages' checks (type, choices, ranges); a refused key or value throws
+`\InvalidArgumentException`. API keys are not settings, so they are out of reach.
 
-| Key | `get()` | `set()` |
-|---|---|---|
-| `player.spectator` | yes | yes |
-| `conversations.enabled` | yes | yes |
-| `interact.enabled` | yes | yes |
-| `book.comments_enabled` | yes | yes |
-| `player.auto_chat` | yes | no |
-| `decisions.enabled` | yes | no |
-| `oghma.enabled` | yes | no |
-| `dialogue.private_thoughts.enabled` | yes | no |
+`getFor($scope, $id, $key)` reads a setting's override on one NPC (`'npc'`, by character id) or NPC profile
+(`'profile'`): `{present, value, effective}`. `setFor($scope, $id, $key, $value, $reason)` sets it and
+`clearFor($scope, $id, $key, $reason)` removes it, for settings whose scopes allow that, as the Settings tabs
+of the NPC editor and the Profiles page do.
 
-`set()` takes `true` or `false` and throws `\InvalidArgumentException` for any other key. The lists
-are `ConfigAccess::READABLE` and `ConfigAccess::WRITABLE`.
+**NPCs.** `core()->npcEditor()->update($id, $fields, $reason)` writes any of `name` (one line, up to 100
+characters), `voice` (a voice id, `''` for none), `profile` (an NPC profile id, or null; NPC Defaults
+cannot be assigned), `profileLocked`, `favorite` and `active` (the AI switch, saved as an explicit choice).
+It returns `{status, fields}` with `changed`, `unchanged` or `not_found`. Name, voice, profile and lock go
+through the NPC editor's save, so `npc.saved` hears them.
+
+**NPC tasks.** `core()->tasks()` works on the active playthrough, through the NPC editor's Tasks store:
+`list($characterId)` (with the `witness` `complete()` needs), `assign($characterId, $definition)`,
+`edit($taskId, $characterId, $definition, $expectedRevision)`, `cancel(...)` and `complete(...)`. A
+definition is `{"format_version": 1, "kind": "reminder", "text": "..."}` or
+`{"format_version": 1, "kind": "destination", "destination": {"location_id": "<id>"}}`. Each answers the
+store's `{outcome, changed, reason, task}`; a refusal has `outcome` `rejected` and a `reason`.
+
+**Authored quests.** `core()->quests()->drafts()` lists the Quest Authoring drafts of the active
+playthrough. `saveDraft($questId, $expectedRevision, $definition)` saves a new revision (null `$questId`
+creates a quest), `activate($questId, $revision)` activates the latest revision and `stop($questId)` stops
+one, or every one with null, in the current load. A definition is
+`{"version": 1, "title", "briefing", "steps": [{"id", "objective", "trigger": {"type": "dialogue_intent", "character_id", "intent"}}]}`,
+with the optional `cast`, `topics` and step `assets` the editor allows. A refusal has `outcome` `rejected`.
+
+**Deleting events.** `core()->events()->delete($eventIds, $includeDiaries)` deletes up to 200 events of the active
+playthrough under the History page's rules: an event still in progress, cited by a relationship, or that a
+diary was written from (unless `$includeDiaries`) is kept, with a reason. `branch.branch_id` in the answer
+undoes it with `undoDelete($branchId)`, or the History page can, for 30 days.
+
+**Memories.** `core()->memories()->edit($memoryId, $changes)` changes any memory's `text`, `tags`,
+`emotion`, `importance` or `memory_type`; `forget($memoryIds)` stops up to 200 memories being recalled and
+`restore($memoryIds)` brings them back. They go through the Memories page's editor and its undo.
+
+**NPC profiles (connector sets).** `core()->npcProfiles()` lists, reads, creates, updates and deletes the
+profiles on the Profiles page, by column (`label`, `tts_connector_id`, `itt_connector_id`, `llm_formatter_id`,
+`llm_fallback_id`, `diary_connector_id`). NPC Defaults is never listed. Settings on a profile go through
+`config()->setFor('profile', ...)`, so `metadata` is refused here.
+
+**Prompts.** `core()->prompts()->get($templateId)` returns a template as the Prompts Manager shows it, with
+its addition. `setAddition($templateId, $text, $reason)` sets the user's addition to an editable template
+(up to 4,000 characters, only the placeholders the template allows); `''` or null removes it.
+
+**Actions.** `core()->actions()->get($owner, $id)` returns an action's `{revision, overrides, policy}`
+(built-in actions have owner `core`). `set($owner, $id, $set, $reset, $reason)` sets field overrides such
+as `enabled` or `description` and clears the fields in `$reset`; `setPolicy($owner, $id, $policy, $reason)`
+replaces its offer rules (`[]` clears them). Both use the Actions page's checks.
 
 **NPC data.** Your own data on an NPC goes in `setNpcData($id, $data)`: your key of the NPC's
 `core_npc.plugins_data`. It is saved with the game and comes back when an older save loads. Other plugins'
@@ -857,7 +910,7 @@ object's methods small and stable: they are your public API.
 
 | Exception | When |
 |---|---|
-| `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare, a chim setting not on the `core()->config()` lists |
+| `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare, an unknown chim setting or a value its checks refuse |
 | `\LogicException` | `saveStore()->set()` or `core()->requirePlaythrough()` before a save is loaded; an `llm()`, `tts()`, `stt()` or `vision()` call or a voiced `say()` in a filter, event or action; `llm()`, `tts()`, `stt()`, `vision()` or `game()` in `install()` or `upgrade()` |
 | `GameNotConnectedException` | `startTurn()`, `runAction()` or `director()` with no game connected |
 | `LlmCallFailedException` | Every `llm()->chat()` route failed |

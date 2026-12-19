@@ -70,7 +70,9 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - Services: `core()` readers and writers (NPCs with appearance, speech style, factions and last known
   inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
   with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
-  (`core()->oghma()`), your own automations (`core()->automations()`), and a short list of chim settings; changes are tagged, logged and put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
+  (`core()->oghma()`), your own automations (`core()->automations()`), every Global setting and NPC or profile setting
+  overrides (`core()->config()`), NPC fields (`core()->npcEditor()`), NPC tasks, authored quests, event deletes, memory
+  edits, NPC profiles, prompt additions and action settings; changes are tagged, logged and changed values put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()` (`chat()` and `decide()`), `tts()` (including `synthesizeWith()`), `stt()`, `vision()`, `saveStore()`,
   `npcData()` and `globalStore()`.
 - Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`

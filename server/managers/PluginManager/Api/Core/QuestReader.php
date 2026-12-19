@@ -1,7 +1,12 @@
 <?php
 
 /**
- * core()->quests(): reads the quest objectives the game showed the player, and the player's newest journal.
+ * core()->quests(): reads the quest objectives the game showed the player and the player's newest journal, and writes
+ * authored quests.
+ *
+ * Authored quests are the ones the Quest Authoring page makes: drafts with revisions, then an active revision NPCs
+ * play out. The methods go through the same store with its checks and limits; they belong to the active playthrough
+ * and are not removed when the plugin is uninstalled.
  *
  * @api
  */
@@ -9,9 +14,15 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager\Api\Core;
 
+use Chim\Core\DbManager\Dao\QuestAuthoringDAO;
+use Chim\Core\Entities\System\AssistantStore;
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QuestAuthoring;
+use Chim\Lib\Logger;
 use Chim\Managers\ContextManager\QuestProgressText;
 use InvalidArgumentException;
+use LogicException;
 
 final class QuestReader
 {
@@ -22,7 +33,7 @@ final class QuestReader
      *
      * @internal Built by core(); plugins never create it.
      */
-    public function __construct(private readonly CoreService $core)
+    public function __construct(private readonly CoreService $core, private readonly string $pluginId = '')
     {
     }
 
@@ -86,5 +97,74 @@ final class QuestReader
         }
 
         return ['gamets' => $event->getGamets(), 'complete' => ($payload['complete'] ?? null) === true, 'quests' => array_values($payload['quests'])];
+    }
+
+    /**
+     * Returns the authored quest drafts of the active playthrough, with their latest and active revisions.
+     *
+     * @return list<array<string, mixed>>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function drafts(): array
+    {
+        return QuestAuthoringDAO::listDrafts($this->core->requirePlaythrough()['id']);
+    }
+
+    /**
+     * Saves an authored quest draft as a new revision and returns the store's answer.
+     *
+     * Null $questId creates a quest; otherwise $expectedRevision must be its latest revision. $definition is the quest
+     * as the Quest Authoring page saves it. A refusal is {"outcome": "rejected", "reason": ...}, such as
+     * invalid_definition, unknown_character or stale_revision. Saving never activates.
+     *
+     * @param array<string, mixed> $definition
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function saveDraft(?string $questId, ?int $expectedRevision, array $definition): array
+    {
+        // A new quest needs a request id, which makes a retried create safe; each call here is its own request.
+        $requestId = $questId === null ? AssistantStore::uuid() : null;
+
+        return $this->logged('saved', QuestAuthoringDAO::saveDraft($this->core->requirePlaythrough()['id'], $questId, $expectedRevision, $definition, $requestId));
+    }
+
+    /**
+     * Activates one revision of an authored quest, which must be its latest, and returns the store's answer.
+     *
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function activate(string $questId, int $revision): array
+    {
+        return $this->logged('activated', QuestAuthoringDAO::activate($this->core->requirePlaythrough()['id'], $questId, $revision));
+    }
+
+    /**
+     * Stops one active authored quest, or every one when $questId is null, in the current load, and returns the answer.
+     *
+     * @return array<string, mixed>
+     * @throws LogicException When no save is loaded.
+     */
+    public function stop(?string $questId = null): array
+    {
+        $session = Playthrough::findActiveSession() ?? throw new LogicException('No save is loaded; load a save first.');
+
+        return $this->logged('stopped', QuestAuthoring::stop($session['playthrough_id'], $session['session_id'], $questId));
+    }
+
+    /**
+     * Writes an accepted quest change to the plugin's log and returns the store's answer as it is.
+     *
+     * @param array<string, mixed> $answer
+     * @return array<string, mixed>
+     */
+    private function logged(string $what, array $answer): array
+    {
+        if (($answer['outcome'] ?? null) !== 'rejected') {
+            Logger::log(Logger::INFO, 'Plugin:' . $this->pluginId, 'Authored quest ' . ($answer['quest_id'] ?? 'all') . " {$what}.");
+        }
+
+        return $answer;
     }
 }

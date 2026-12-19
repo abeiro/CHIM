@@ -40,7 +40,9 @@ final class EditArchiveDAO
     public const CHANNEL_WEB = 'web';
     public const CHANNEL_GAME = 'game';
     public const CHANNEL_MCP = 'mcp';
-    public const CHANNELS = [self::CHANNEL_WEB, self::CHANNEL_GAME, self::CHANNEL_MCP];
+    // A server plugin, through core()->events() or core()->memories().
+    public const CHANNEL_PLUGIN = 'plugin';
+    public const CHANNELS = [self::CHANNEL_WEB, self::CHANNEL_GAME, self::CHANNEL_MCP, self::CHANNEL_PLUGIN];
 
     // How long, and how many, deletes stay undoable per playthrough.
     public const RETENTION_DAYS = 30;

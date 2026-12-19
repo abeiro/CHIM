@@ -163,7 +163,9 @@ card (`backup_failed`); the install goes on. "Delete data" keeps the backups unl
 A factory reset (`DatabaseReset`) does not scan plugin schemas. Like a single save delete, it returns the deleted
 playthroughs and `DatabaseBackupEditor` sends `playthrough.deleted` for each, so plugins delete their own rows.
 
-`ConfigAccess::set()` writes the setting and its change record in one transaction. On uninstall, `undoAll()` keeps a
+`ConfigAccess::set()` writes the setting and its change record in one transaction. The other value writers
+(`NpcEditor`, `NpcProfiles`, `PromptEditor`, `ActionEditor` and `ConfigAccess` overrides) record through
+`PluginChanges`, whose `undoAll()` applies the same rules per change kind on uninstall. On uninstall, `undoAll()` keeps a
 setting another plugin changed later (`PluginDataDAO::laterChange()`); when that plugin's change started from this
 plugin's value, its record takes over this plugin's original value.
 

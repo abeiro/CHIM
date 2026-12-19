@@ -73,6 +73,16 @@ final class CoreService
 
     private ?Automations $automations = null;
 
+    private ?NpcEditor $npcEditor = null;
+
+    private ?NpcTasks $tasks = null;
+
+    private ?NpcProfiles $npcProfiles = null;
+
+    private ?PromptEditor $prompts = null;
+
+    private ?ActionEditor $actions = null;
+
     /**
      * @param string $pluginId The plugin the writes are made for.
      *
@@ -228,11 +238,11 @@ final class CoreService
     }
 
     /**
-     * Returns the reader of quest updates and the player's journal.
+     * Returns the reader of quest updates and the player's journal, and the writer of authored quests.
      */
     public function quests(): QuestReader
     {
-        return $this->quests ??= new QuestReader($this);
+        return $this->quests ??= new QuestReader($this, $this->pluginId);
     }
 
     /**
@@ -257,6 +267,46 @@ final class CoreService
     public function automations(): Automations
     {
         return $this->automations ??= new Automations($this->pluginId);
+    }
+
+    /**
+     * Returns the writer of NPC names, voices, profiles, profile locks, favourite flags and AI switches.
+     */
+    public function npcEditor(): NpcEditor
+    {
+        return $this->npcEditor ??= new NpcEditor($this->pluginId);
+    }
+
+    /**
+     * Returns the NPC tasks of the active playthrough: assign, edit, cancel and complete them.
+     */
+    public function tasks(): NpcTasks
+    {
+        return $this->tasks ??= new NpcTasks($this, $this->pluginId);
+    }
+
+    /**
+     * Returns the NPC profiles (sets of connectors NPCs pick): list, create, change and delete them.
+     */
+    public function npcProfiles(): NpcProfiles
+    {
+        return $this->npcProfiles ??= new NpcProfiles($this->pluginId);
+    }
+
+    /**
+     * Returns the reader and writer of the user's prompt template additions.
+     */
+    public function prompts(): PromptEditor
+    {
+        return $this->prompts ??= new PromptEditor($this->pluginId);
+    }
+
+    /**
+     * Returns the reader and writer of NPC action overrides and offer rules.
+     */
+    public function actions(): ActionEditor
+    {
+        return $this->actions ??= new ActionEditor($this->pluginId);
     }
 
     /**
