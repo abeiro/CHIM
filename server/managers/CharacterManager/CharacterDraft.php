@@ -62,7 +62,7 @@ final class CharacterDraft
     ];
     private const TEXT = [
         'npc_name' => ['original lore-friendly name: a given name with a family name or an earned epithet, '
-            . "in the naming tradition of the chosen face's race", 120],
+            . "in the naming style of the chosen face's race", 120],
         'occupation' => ['short trade and social role', 150],
         'npc_static_bio' => ['three to five sentences on origin, past choices and motivations', 2000],
         'personality' => ['temperament, a flaw, a preference and a specific habit', 1000],
@@ -288,7 +288,10 @@ final class CharacterDraft
         if (isset($rules['npc_name'])) {
             // Without a nudge the model keeps reusing one opening (three Tor- names in a row), so suggest a random initial.
             $facts['name_initial'] = 'ABCDEFGHIJKLMNOPRSTUVWY'[random_int(0, 22)];
-            $rules['npc_name'] .= ', starting with name_initial unless the idea gives a name';
+            $rules['npc_name'] .= ', starting with name_initial unless the idea gives a name. Naming styles: Nord Norse, '
+                . 'Imperial Latin, Breton French, Redguard Arabic or Persian, Dunmer Dunmeri with a House-style surname, '
+                . 'Altmer long and formal, Bosmer short and elven, Orc with a gro- or gra- surname, '
+                . "Khajiit with a prefix such as J', Ri' or Dar', Argonian Jel-sounding or a descriptive phrase such as Walks-in-Rain";
         }
         $choices = [];
         if (isset($wanted['face'])) {
