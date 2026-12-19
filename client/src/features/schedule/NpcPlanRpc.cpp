@@ -1,5 +1,5 @@
 // NPC plan steps on the game side. See NpcPlanRpc.h. The walk uses the shared approach offset and the
-// CHIM_Helpers.PlanApproach script (PlanWalkTo for an object, a plan-owned Wait beside it for a follower); the note uses BglLetterNotes' stored text and
+// CHIM_Helpers.PlanApproach script (PlanWalkTo for an object, a plan-owned walk order to a point beside it for a follower); the note uses BglLetterNotes' stored text and
 // CHIM_Helpers.PlanNoteGive; a sit uses CompanionOrders' Sit order.
 
 #include "features/schedule/NpcPlanRpc.h"
@@ -524,13 +524,31 @@ namespace chim {
             return nullptr;
         }
         // A follower's own follow package outranks PathToReference (on the rig it kept the same distance for 60 minutes),
-        // so it walks by a plan-owned Wait placed beside the object. That package outranks the follow package, takes the
-        // order over from a script's sit, and leaves a wait the player gave alone; ending it on arrival or release gives
-        // the follower back to its follow package.
+        // so it walks by a plan-owned order whose package travels to a point beside the object (the rig showed the earlier
+        // Wait package's HoldPosition never moved it). That package outranks the follow package, takes the order over from
+        // a script's sit, stands a seated follower up as the Sit package does, and leaves a wait the player gave alone;
+        // ending it on arrival or release gives the follower back to its follow package. One that does not bring the
+        // follower nearer within PROGRESS_LIMIT gives way to PlanWalkTo, so the step does not just run into the timeout.
+        auto& orders = CompanionOrders::get();
         const bool follower = PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE;
         if (follower && !argStep.orderFailed && walkByOrder(argStep, argActor, *target)) {
             getUp(argStep, argActor);
-            return nullptr;
+            if (!orders.holdsPlanWalk(argActor, argStep.targetId)) {
+                return nullptr;
+            }
+            if (!argStep.progressSince) {
+                spdlog::info("npc_plan_walk_order_held token={} actor={:08X} object={:08X} distance={:.0f}", argStep.token, argStep.actorId,
+                    argStep.targetId, distance);
+            }
+            if (!stalled(argStep, distance)) {
+                return nullptr;
+            }
+            spdlog::info("npc_plan_walk_no_progress token={} actor={:08X} object={:08X} route=order distance={:.0f} best={:.0f} next=path",
+                argStep.token, argStep.actorId, argStep.targetId, distance, argStep.progressBest);
+            orders.endPlanOrder(argStep.actor, argStep.actorId);
+            argStep.walkOrder = false;
+            argStep.orderFailed = true;
+            argStep.progressSince.reset();
         }
         // A follower whose order failed only gets up: the plan's Follow order would resume its following and undo a wait
         // the player gave. One a script seated is let off its seat first, or the Sit order seats it again.
@@ -538,6 +556,13 @@ namespace chim {
             endSitOrder(argStep);
         }
         getUp(argStep, argActor);
+        // PlanWalkTo is a follower's last route: once issued, a follower that still does not come nearer fails the step, so
+        // the server's on_fail decides at once instead of after its timeout.
+        if (follower && argStep.helperIssue != 0 && stalled(argStep, distance)) {
+            spdlog::info("npc_plan_walk_no_progress token={} actor={:08X} object={:08X} route=path distance={:.0f} best={:.0f} next=none",
+                argStep.token, argStep.actorId, argStep.targetId, distance, argStep.progressBest);
+            return "no_progress";
+        }
         const bool standing = follower ? !seated(argActor) : standUp(argStep, argActor);
         const auto now = std::chrono::steady_clock::now();
         if (!standing || argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL) {
@@ -600,9 +625,20 @@ namespace chim {
             static_cast<int>(argActor.AsActorState()->GetSitSleepState()));
     }
 
+    bool NpcPlanRpc::stalled(Step& argStep, float argDistance) {
+        // The first look only starts the time.
+        const auto now = std::chrono::steady_clock::now();
+        if (!argStep.progressSince || argDistance < argStep.progressBest - PROGRESS_DISTANCE) {
+            argStep.progressSince = now;
+            argStep.progressBest = argDistance;
+            return false;
+        }
+        return now - *argStep.progressSince >= PROGRESS_LIMIT;
+    }
+
     bool NpcPlanRpc::walkByOrder(Step& argStep, RE::Actor& argActor, RE::TESObjectREFR& argTarget) {
         // PathToReference and KeepOffsetFromActor did not move NPCs held by their own packages in game; an order package
-        // does. An object is walked to by a Wait placed beside it, an actor by Follow or Follow Actor.
+        // does. An object is walked to by the plan walk order to a point beside it, an actor by Follow or Follow Actor.
         auto& orders = CompanionOrders::get();
         const auto now = std::chrono::steady_clock::now();
         auto* targetActor = argStep.object ? nullptr : argTarget.As<RE::Actor>();

@@ -19,8 +19,8 @@ namespace chim {
         constexpr RE::FormID XMARKER_ID = 0x3B;
         // Skyrim.esm SitCrossLeggedMarker: the ground seat placed when no furniture can be used.
         constexpr RE::FormID GROUND_SEAT_ID = 0xC4EFD;
-        // How far from the object waitBeside() places its point, in game units: within NpcPlanRpc::APPROACH_DISTANCE
-        // with the Wait package's 64-unit hold radius, and off the object itself.
+        // How far from the object walkBeside() places its point, in game units: well within NpcPlanRpc::APPROACH_DISTANCE,
+        // and off the object itself.
         constexpr float BESIDE_DISTANCE = 100.0f;
         constexpr std::uint32_t ACTOR_ALIAS = 0;
         constexpr std::uint32_t ACTOR_ALIAS_FLAGS = (1u << 1) | (1u << 18);
@@ -572,9 +572,11 @@ namespace chim {
         return marker && fillPoint(argActor, *marker, Mode::WAIT, "wait_point");
     }
 
-    bool OrderQuest::waitBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject) {
-        // The point is on the straight line from the object to the actor, at the object's height.
-        if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
+    bool OrderQuest::walkBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject) {
+        // The point is on the straight line from the object to the actor, at the object's height. The exact Sleep package
+        // is the one order package whose first procedure is Travel to alias 1 (HoldPosition and Sit never travel to a
+        // plain marker), so its mode carries the walk; the step ends the order on arrival, before its Sleep procedure.
+        if (!hasExactSleep() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
             return false;
         }
         auto spot = argObject.GetPosition();
@@ -587,7 +589,7 @@ namespace chim {
             spot.y += dy / length * BESIDE_DISTANCE;
         }
         auto* marker = placePoint(argObject, spot, markerBase, "walk_point");
-        return marker && fillPoint(argActor, *marker, Mode::WAIT, "walk_point");
+        return marker && fillPoint(argActor, *marker, Mode::SLEEP, "walk_point");
     }
 
     bool OrderQuest::sit(RE::Actor& argActor, RE::TESObjectREFR& argSeat) {

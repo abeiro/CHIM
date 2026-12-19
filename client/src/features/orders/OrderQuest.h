@@ -208,10 +208,12 @@ namespace chim {
         // wait. argActor was just bound.
         bool wait(RE::Actor& argActor);
 
-        // As wait(), but the marker is placed BESIDE_DISTANCE from argObject on argActor's side (at argObject when
-        // argActor is nearer), so the Wait package's HoldPosition walks argActor there first. Used by an NPC script's
-        // walk to an object, whose target can stand where nobody can (a spit over a fire). argActor was just bound.
-        bool waitBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject);
+        // Creates a marker BESIDE_DISTANCE from argObject on argActor's side (at argObject when argActor is nearer), fills
+        // alias 1 with it and sets the exact Sleep mode, whose package starts with Travel to alias 1 and so walks argActor
+        // there; the Wait package's HoldPosition never moves it (seen on the rig). Used by an NPC script's walk to an
+        // object, whose target can stand where nobody can (a spit over a fire); the walk ends the order on arrival, before
+        // the package's Sleep procedure. argActor was just bound. False without hasExactSleep().
+        bool walkBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject);
 
         // Fills alias 1 with argTarget, an actor CHIM did not create, and sets the mode to follow that
         // actor. argActor was just bound. The target is never disabled or deleted. False without

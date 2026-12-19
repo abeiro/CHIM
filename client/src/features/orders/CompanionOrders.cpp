@@ -1377,8 +1377,9 @@ namespace chim {
     }
 
     bool CompanionOrders::queuePlanWalkTo(RE::Actor& argActor, RE::TESObjectREFR& argObject, const LoadSession& argSession) {
-        // queuePlanFollow's checks; start() checks the object again before the point is placed.
-        if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+        // queuePlanFollow's checks, and the exact Sleep package that carries the walk; start() checks the object again
+        // before the point is placed.
+        if (!sleepAvailable.load() || !sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
             spdlog::info("companion_order_not_queued source=npc_plan verb=walk_to npc={:08X} reason=not_eligible", argActor.GetFormID());
             return false;
         }
@@ -1860,11 +1861,12 @@ namespace chim {
                 argSlot.seatOrder.pin();
             }
         } else if (applied && argCommand.walkToFormId != 0) {
-            // A script's walk to an object: the Wait point goes beside it, so the Wait package walks the NPC there. The
-            // object may have gone since it was queued.
+            // A script's walk to an object: a point goes beside it and the exact Sleep package's Travel walks the NPC there,
+            // standing it up first as the Sit package does. The object may have gone since it was queued.
             const auto object = argCommand.walkTo.get();
             applied = object && object->GetFormID() == argCommand.walkToFormId && !object->IsDisabled() && !object->IsDeleted() &&
-                      argSlot.quest.waitBeside(argActor, *object);
+                      argSlot.quest.walkBeside(argActor, *object);
+            wanted = OrderQuest::Mode::SLEEP;
         } else if (applied && sit) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             argSlot.seatOrder.begin(argSlot.sitResumesFollow);

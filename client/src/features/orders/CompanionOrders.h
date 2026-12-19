@@ -105,8 +105,8 @@ namespace chim {
         // Set only for an NPC script's sit (queuePlanSit): the furniture the NPC must use. No other seat is tried.
         RE::ObjectRefHandle seat;
         RE::FormID seatFormId = 0;
-        // Set only for an NPC script's walk to an object (queuePlanWalkTo, a Wait verb): the object the Wait point is
-        // placed beside, so the Wait package walks the NPC there.
+        // Set only for an NPC script's walk to an object (queuePlanWalkTo, a Wait verb): the object the walk point is
+        // placed beside (OrderQuest::walkBeside), so the exact Sleep package's Travel walks the NPC there.
         RE::ObjectRefHandle walkTo;
         RE::FormID walkToFormId = 0;
     };
@@ -313,11 +313,12 @@ namespace chim {
         // qualify or this game has no Sit package.
         bool queuePlanSit(RE::Actor& argActor, RE::TESObjectREFR& argSeat, const LoadSession& argSession);
 
-        // Game thread, from an NPC script's approach to a world object: queues a plan-owned Wait order whose point is
-        // placed beside argObject (OrderQuest::waitBeside), a follower too. Its package outranks a follower's own follow
-        // package and walks argActor there; the player's WaitingForPlayer is not touched. endPlanOrder() ends it, and a
+        // Game thread, from an NPC script's approach to a world object: queues a plan-owned order whose point is placed
+        // beside argObject (OrderQuest::walkBeside), a follower too. Its package (the exact Sleep package, which starts with
+        // Travel to that point) outranks a follower's own follow package and walks argActor there; the player's
+        // WaitingForPlayer is not touched. endPlanOrder() ends it, and a
         // follower then follows again. Nothing is told to the player when it is refused; the plan asks again. False
-        // when argActor does not qualify.
+        // when argActor does not qualify or this game has no exact Sleep package.
         bool queuePlanWalkTo(RE::Actor& argActor, RE::TESObjectREFR& argObject, const LoadSession& argSession);
 
         // Game thread: true while argActor holds its applied plan-owned walk to argObjectId (queuePlanWalkTo).
@@ -433,7 +434,7 @@ namespace chim {
             RE::FormID bedFormId = 0;
             // Given by an NPC plan walk (CompanionOrderCommand::planOwned); write() leaves it out of the save.
             bool planOwned = false;
-            // The object a plan-owned Wait was placed beside (queuePlanWalkTo), or 0.
+            // The object a plan-owned walk point was placed beside (queuePlanWalkTo), or 0.
             RE::FormID walkToFormId = 0;
         };
 

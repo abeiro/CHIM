@@ -293,7 +293,7 @@ final class NpcScriptInterpreter
 
                 return true;
             case 'log':
-                $this->log($script, $node['path'], $node['text']);
+                $this->log($script, $node['path'], $this->fill($script, $node['text']));
                 $this->nextNode($script, $index, $scope);
 
                 return true;
@@ -1199,7 +1199,7 @@ final class NpcScriptInterpreter
     }
 
     /**
-     * A power node's text with each {{name}} replaced by that variable's value (true/false, a number, text, or a form's
+     * A power or log node's text with each {{name}} replaced by that variable's value (true/false, a number, text, or a form's
      * name); a variable not set is left empty.
      *
      * @param array<string, mixed> $script

@@ -170,7 +170,10 @@ active plan or script claims (`character_id = ? OR actors @> ARRAY[?]::bigint[]`
   `{actor: {var}}`: the variable's form (such as an NPC the script placed) is sent as the step's actor in place of the
   character's one placed actor; the game uses the same CHIM order walk, which needs the NPC to be one CHIM manages.
 - A script's `approach` with a `{form}` or `{var}` target, and `sit`, send the object as `target_ref` (`{plugin, id}`)
-  instead of `target_name`. The game walks to an object with `CHIM_Helpers.PlanWalkTo` (PathToReference). `sit` is a
+  instead of `target_name`. The game walks to an object with `CHIM_Helpers.PlanWalkTo` (PathToReference); a follower
+  walks there by a plan-owned CHIM order whose package travels to a point beside the object (the exact Sleep package,
+  ended on arrival), then by PlanWalkTo when that brings it no nearer within 15 seconds, and the step fails with
+  `no_progress` when neither does. `sit` is a
   plan-owned CHIM Sit order pinned to that one seat (`CompanionOrders::queuePlanSit`); it is done once the NPC sits.
   Its held task then moves to the script's `$seated` list instead of being released, so the NPC stays seated; `stand`
   for that NPC, or the script's end in the same load (`tidyUp`), releases it and the NPC gets up. A load drops the
