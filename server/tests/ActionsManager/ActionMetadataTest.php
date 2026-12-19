@@ -489,7 +489,7 @@ final class ActionMetadataTest extends TestCase
         $this->assertNotNull($spawn);
         $this->assertFalse($teleport['fields']['enabled']['default']);
         $this->assertFalse($spawn['fields']['enabled']['default']);
-        $this->assertSame('Narrator spawn NPC', $spawn['fields']['label']['default']);
+        $this->assertSame('Spawn NPC', $spawn['fields']['label']['default']);
         $this->assertSame(10, $spawn['fields'][NarratorNpcActions::PER_PLAYTHROUGH_FIELD]['default']);
         $this->assertSame(2, $spawn['fields'][NarratorNpcActions::PER_HOUR_FIELD]['default']);
         $this->assertSame(10, $teleport['fields'][NarratorNpcActions::COOLDOWN_FIELD]['default']);

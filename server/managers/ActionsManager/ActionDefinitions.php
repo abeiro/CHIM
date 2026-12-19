@@ -788,6 +788,8 @@ final class ActionDefinitions
                 label: match ($action) {
                     NarratorActions::SPAWN_ITEM => 'Grant item',
                     NarratorActions::GIVE_GOLD => 'Grant gold',
+                    NarratorActions::TELEPORT_NPC => 'Teleport NPC',
+                    NarratorActions::SPAWN_NPC => 'Spawn NPC',
                     default => 'Teleport player',
                 },
                 owner: NarratorActions::class,
