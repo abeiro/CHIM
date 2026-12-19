@@ -488,6 +488,11 @@ if ($route === 'quests/vanilla-decide') {
     handleVanillaQuestDecide($method);
     return;
 }
+if ($route === 'quests/vanilla-ran') {
+    require __DIR__ . '/v1/quests/vanilla-ran.php';
+    handleVanillaQuestRan($method);
+    return;
+}
 
 // The game's quest progress watch and reports are answered the same way: no
 // plugin sees them, and a report is stored only for the active playthrough

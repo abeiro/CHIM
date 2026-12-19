@@ -16,7 +16,9 @@
  * so would change nothing. The rules run in the scope quest.vanilla.scope
  * names: by default only quests an allow rule names may run a line. A pick
  * below the live floor of 0.65 is not run, and live runs are capped per real
- * hour (quest.vanilla.max_runs_per_hour) from the stored decisions. Otherwise,
+ * hour (quest.vanilla.max_runs_per_hour) from the runs the game reported as
+ * dispatched (POST /api/v1/quests/vanilla-ran), so a cancelled or refused run
+ * does not count. Otherwise,
  * in shadow mode (the default) the decision is only stored, and in live mode
  * the answer tells the game which info to run, the quest stage it expects, so
  * the game can refuse a stage that moved since, and whether the player is
@@ -87,7 +89,7 @@ final class VanillaQuestDecision
      * @param Closure(): list<array<string, mixed>> $rules
      * @param Closure(ChoiceQuestion, int): ChoiceResult $ask
      * @param Closure(string, string, int, array): array $record VanillaQuestDecisionLog::record().
-     * @param (Closure(string): int)|null $recentRuns Live runs of the playthrough in the last hour; null counts none.
+     * @param (Closure(string): int)|null $recentRuns Runs the game reported for the playthrough in the last hour; null counts none.
      */
     public function __construct(
         private readonly Closure $settings,

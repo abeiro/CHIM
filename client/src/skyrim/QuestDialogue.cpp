@@ -16,6 +16,7 @@
 #include <cstring>
 #include <fstream>
 #include <thread>
+#include <tuple>
 #include <unordered_set>
 
 namespace chim {
@@ -30,7 +31,10 @@ namespace chim {
         constexpr std::uint32_t BRANCH_BLOCKING = 2;
         // VMAD property types read here.
         constexpr std::uint8_t PROPERTY_OBJECT = 1;
+        constexpr std::uint8_t PROPERTY_STRING = 2;
         constexpr std::uint8_t PROPERTY_INT = 3;
+        constexpr std::uint8_t PROPERTY_FLOAT = 4;
+        constexpr std::uint8_t PROPERTY_BOOL = 5;
         // The highest stage the server accepts; a quest stage is a 16-bit index.
         constexpr std::int32_t MAX_STAGE = 65535;
 
@@ -127,30 +131,34 @@ namespace chim {
             return argText;
         }
 
-        // Skips one VMAD property value of argType, or reads it when it is an object or an int.
-        bool readPropertyValue(ByteReader& argReader, std::uint8_t argType, std::int16_t argObjectFormat, std::uint32_t& argObject, std::int32_t& argInt) {
+        // Reads one VMAD property value of argType into argValue; an array is skipped.
+        bool readPropertyValue(ByteReader& argReader, std::uint8_t argType, std::int16_t argObjectFormat, QuestDialogue::ScriptProperty& argValue) {
             std::uint32_t count = 0;
             std::string   text;
+            std::uint8_t  flag = 0;
             switch (argType) {
                 case 0:
                     return true;
                 case PROPERTY_OBJECT: {
                     // Format 1: FormID, alias, unused. Format 2: unused, alias, FormID.
                     std::uint16_t skipped = 0;
-                    std::int16_t  alias = 0;
                     if (argObjectFormat == 1) {
-                        return argReader.read(argObject) && argReader.read(alias) && argReader.read(skipped);
+                        return argReader.read(argValue.objectRaw) && argReader.read(argValue.alias) && argReader.read(skipped);
                     }
-                    return argReader.read(skipped) && argReader.read(alias) && argReader.read(argObject);
+                    return argReader.read(skipped) && argReader.read(argValue.alias) && argReader.read(argValue.objectRaw);
                 }
-                case 2:
-                    return argReader.readString(text);
+                case PROPERTY_STRING:
+                    return argReader.readString(argValue.text);
                 case PROPERTY_INT:
-                    return argReader.read(argInt);
-                case 4:
-                    return argReader.skip(4);
-                case 5:
-                    return argReader.skip(1);
+                    return argReader.read(argValue.intValue);
+                case PROPERTY_FLOAT:
+                    return argReader.read(argValue.floatValue);
+                case PROPERTY_BOOL:
+                    if (!argReader.read(flag)) {
+                        return false;
+                    }
+                    argValue.boolValue = flag != 0;
+                    return true;
                 case 11:
                     return argReader.read(count) && argReader.skip(static_cast<std::size_t>(count) * 8);
                 case 12:
@@ -188,6 +196,8 @@ namespace chim {
             }
             std::vector<RE::TESQuest*>                      quests;
             std::vector<std::pair<std::string, std::int32_t>> stages;
+            // Each script's property values by script name, and whether it also sets an array.
+            std::vector<std::tuple<std::string, std::vector<QuestDialogue::ScriptProperty>, bool>> scripts;
             for (std::uint16_t script = 0; script < scriptCount; ++script) {
                 std::string   name;
                 std::uint8_t  status = 0;
@@ -195,36 +205,45 @@ namespace chim {
                 if (!reader.readString(name) || (version >= 4 && !reader.read(status)) || !reader.read(propertyCount)) {
                     return false;
                 }
+                auto& [scriptName, values, arrays] = scripts.emplace_back(name, std::vector<QuestDialogue::ScriptProperty>{}, false);
                 for (std::uint16_t property = 0; property < propertyCount; ++property) {
-                    std::string   propertyName;
-                    std::uint8_t  type = 0;
-                    std::uint8_t  propertyStatus = 0;
-                    std::uint32_t object = 0;
-                    std::int32_t  value = -1;
-                    if (!reader.readString(propertyName) || !reader.read(type) || (version >= 4 && !reader.read(propertyStatus)) ||
-                        !readPropertyValue(reader, type, objectFormat, object, value)) {
+                    QuestDialogue::ScriptProperty value;
+                    std::uint8_t                  propertyStatus = 0;
+                    if (!reader.readString(value.name) || !reader.read(value.type) || (version >= 4 && !reader.read(propertyStatus)) ||
+                        !readPropertyValue(reader, value.type, objectFormat, value)) {
                         return false;
                     }
-                    if (type == PROPERTY_OBJECT) {
-                        auto* form = resolveRaw(argFile, object);
-                        if (auto* quest = form ? form->As<RE::TESQuest>() : nullptr) {
+                    if (value.type == PROPERTY_OBJECT) {
+                        value.form = resolveRaw(argFile, value.objectRaw);
+                        if (auto* quest = value.form ? value.form->As<RE::TESQuest>() : nullptr) {
                             quests.push_back(quest);
                         }
-                    } else if (type == PROPERTY_INT && value >= 0 && value <= MAX_STAGE) {
+                    } else if (value.type == PROPERTY_INT && value.intValue >= 0 && value.intValue <= MAX_STAGE) {
                         // A stage a fragment sets: an int property named like "stage", "beginStage" or
                         // "endStage". Prerequisite and minimum stages ("PrereqStage", "MinStage") are
                         // compared, not set, so they are left out. This is a naming heuristic.
-                        const auto name = lower(propertyName);
-                        if (name.find("stage") != std::string::npos && name.find("prereq") == std::string::npos &&
-                            name.find("min") == std::string::npos && name.find("required") == std::string::npos) {
-                            stages.emplace_back(name, value);
+                        const auto lowered = lower(value.name);
+                        if (lowered.find("stage") != std::string::npos && lowered.find("prereq") == std::string::npos &&
+                            lowered.find("min") == std::string::npos && lowered.find("required") == std::string::npos) {
+                            stages.emplace_back(lowered, value.intValue);
                         }
+                    }
+                    if (value.type > PROPERTY_BOOL) {
+                        arrays = true;
+                    } else if (value.type != 0) {
+                        values.push_back(std::move(value));
                     }
                 }
             }
             std::uint8_t extraVersion = 0;
             std::uint8_t flags = 0;
             if (reader.read(extraVersion) && reader.read(flags) && reader.readString(argRecord.script)) {
+                for (auto& [scriptName, values, arrays] : scripts) {
+                    if (_stricmp(scriptName.c_str(), argRecord.script.c_str()) == 0) {
+                        argRecord.properties = std::move(values);
+                        argRecord.unsupportedProperty = arrays;
+                    }
+                }
                 for (int bit = 0; bit < 2; ++bit) {
                     if ((flags & (1 << bit)) == 0) {
                         continue;
@@ -399,6 +418,88 @@ namespace chim {
                 return;
             }
             GameTask::add(tasks, std::move(argWork));
+        }
+
+        // Sets an object property to argForm as the declared type sees it: the script of that type bound
+        // to the form, or the form's own native object when the declared type is one of its native types.
+        // False when the form has neither, so the property cannot hold what the game would put there.
+        bool setFormProperty(RE::BSScript::Variable& argVariable, RE::TESForm* argForm, const RE::BSScript::TypeInfo& argDeclared) {
+            auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
+            const auto* declaredClass = argDeclared.IsObject() ? argDeclared.GetTypeInfo() : nullptr;
+            if (!policy || !argForm || !declaredClass) {
+                return false;
+            }
+            const auto                                handle = policy->GetHandleForObject(argForm->GetFormType(), argForm);
+            RE::BSTSmartPointer<RE::BSScript::Object> object;
+            if (!vm->FindBoundObject(handle, declaredClass->GetName(), object) || !object) {
+                RE::BSScript::Variable native;
+                RE::BSScript::PackHandle(&native, argForm, static_cast<RE::VMTypeID>(argForm->GetFormType()));
+                object = native.GetObject();
+                bool matches = false;
+                for (const auto* type = object ? object->GetTypeInfo() : nullptr; type && !matches; type = type->GetParent()) {
+                    matches = _stricmp(type->GetName(), declaredClass->GetName()) == 0;
+                }
+                if (!matches) {
+                    return false;
+                }
+            }
+            argVariable.SetObject(object, argDeclared.GetRawType());
+            return true;
+        }
+
+        // Skyrim binds a topic info's fragment script only while it plays the info itself. This creates an
+        // object of argType, gives it every property value the VMAD sets, and binds it to the info's handle,
+        // as the game does. Null, with nothing bound, when any value cannot be set as the game would set it.
+        RE::BSTSmartPointer<RE::BSScript::Object> bindForRun(RE::BSScript::ObjectTypeInfo& argType, RE::VMHandle argHandle,
+            const QuestDialogue::FragmentRecord& argRecord, const char*& argRefusal) {
+            auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
+            auto* binder = vm ? vm->GetObjectBindPolicy() : nullptr;
+            RE::BSTSmartPointer<RE::BSScript::Object> object;
+            if (!policy || !binder || !policy->IsHandleObjectAvailable(argHandle)) {
+                argRefusal = "handle_unavailable";
+                return nullptr;
+            }
+            if (argRecord.unsupportedProperty) {
+                argRefusal = "array_property";
+                return nullptr;
+            }
+            if (!vm->CreateObject(argType.GetName(), object) || !object) {
+                argRefusal = "create_failed";
+                return nullptr;
+            }
+            const auto* declared = argType.GetPropertyIter();
+            for (const auto& property : argRecord.properties) {
+                const RE::BSScript::TypeInfo* type = nullptr;
+                for (std::uint32_t index = 0; declared && index < argType.GetNumProperties(); ++index) {
+                    if (_stricmp(declared[index].name.c_str(), property.name.c_str()) == 0) {
+                        type = &declared[index].info.type;
+                        break;
+                    }
+                }
+                auto* variable = type ? object->GetProperty(RE::BSFixedString(property.name.c_str())) : nullptr;
+                bool  set = variable != nullptr;
+                if (set && property.type == PROPERTY_OBJECT) {
+                    // A quest alias cannot be named here; an explicit None stays None.
+                    set = property.alias < 0 && (property.objectRaw == 0 || setFormProperty(*variable, property.form, *type));
+                } else if (set && property.type == PROPERTY_STRING) {
+                    variable->SetString(property.text);
+                } else if (set && property.type == PROPERTY_INT) {
+                    variable->SetSInt(property.intValue);
+                } else if (set && property.type == PROPERTY_FLOAT) {
+                    variable->SetFloat(property.floatValue);
+                } else if (set && property.type == PROPERTY_BOOL) {
+                    variable->SetBool(property.boolValue);
+                }
+                if (!set) {
+                    spdlog::warn("quest_dialogue_property_unset script={} property={} type={}", argRecord.script, property.name, property.type);
+                    argRefusal = "property_unset";
+                    return nullptr;
+                }
+            }
+            binder->BindObject(object, argHandle);
+            return object;
         }
     }
 
@@ -765,11 +866,12 @@ namespace chim {
 
     QuestDialogue::RunOutcome QuestDialogue::runFragments(RE::Actor* argSpeaker, RE::TESTopicInfo* argInfo, std::uint64_t argEpoch,
         std::function<void(bool)> argDone) {
-        // Finds the TIF script bound to the info and calls its begin fragment, then its end fragment once
-        // the begin call returned, each with the speaker as akSpeakerRef. A function the script lacks is
-        // skipped, as the game skips it; when neither exists nothing runs. A say-once info is then marked
-        // said, which the save keeps through the change flag. A refused dispatch is reported: the begin
-        // one as UNAVAILABLE, the end one through argDone(false).
+        // Finds the TIF script bound to the info, or binds one for this run (bindForRun), and calls its
+        // begin fragment, then its end fragment once the begin call returned, each with the speaker as
+        // akSpeakerRef. A function the script lacks is skipped, as the game skips it; when neither exists
+        // nothing runs. A say-once info is then marked said, which the save keeps through the change flag.
+        // A refused dispatch is reported: the begin one as UNAVAILABLE, the end one through argDone(false).
+        // A binding made for the run is released when the run ends, however it ends.
         const auto fragment = record(argInfo);
         auto*      vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
         auto*      policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
@@ -778,7 +880,21 @@ namespace chim {
         }
         const auto infoId = argInfo->GetFormID();
         const auto speakerId = argSpeaker->GetFormID();
-        auto       finish = [infoId, speakerId, argEpoch, linked = fragment.linkedTopics, argDone]() {
+        auto       runBinding = std::make_shared<RE::BSTSmartPointer<RE::BSScript::Object>>();
+        const auto release = [runBinding]() {
+            auto* machine = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            if (*runBinding && machine) {
+                machine->UnbindObject(*runBinding);
+            }
+            runBinding->reset();
+        };
+        argDone = [release, done = std::move(argDone)](bool argFinished) {
+            release();
+            if (done) {
+                done(argFinished);
+            }
+        };
+        auto finish = [infoId, speakerId, argEpoch, linked = fragment.linkedTopics, argDone]() {
             onGameThread([infoId, speakerId, argEpoch, linked, argDone]() {
                 if (LoadEpoch::current() != argEpoch) {
                     spdlog::info("quest_dialogue_run_stopped step=mark_said reason=game_replaced info={:08X}", infoId);
@@ -822,8 +938,15 @@ namespace chim {
         const auto                                handle = policy->GetHandleForObject(RE::FormType::Info, argInfo);
         RE::BSTSmartPointer<RE::BSScript::Object> object;
         if (!vm->FindBoundObject(handle, fragment.script.c_str(), object) || !object) {
-            spdlog::warn("quest_dialogue_run_refused reason=unbound info={:08X} script={}", infoId, fragment.script);
-            return RunOutcome::UNBOUND;
+            const char* refusal = nullptr;
+            object = bindForRun(*type, handle, fragment, refusal);
+            if (!object) {
+                spdlog::warn("quest_dialogue_run_refused reason=unbound detail={} info={:08X} script={}", refusal ? refusal : "none", infoId,
+                    fragment.script);
+                return RunOutcome::UNBOUND;
+            }
+            *runBinding = object;
+            spdlog::info("quest_dialogue_bound_for_run info={:08X} script={} properties={}", infoId, fragment.script, fragment.properties.size());
         }
         // One call: dispatches argFragment on the bound script, then argNext once it returned; false when
         // the script engine refused it.
@@ -858,7 +981,11 @@ namespace chim {
             endStep();
             return RunOutcome::QUEUED;
         }
-        return call(begin, endStep) ? RunOutcome::QUEUED : RunOutcome::UNAVAILABLE;
+        if (!call(begin, endStep)) {
+            release();
+            return RunOutcome::UNAVAILABLE;
+        }
+        return RunOutcome::QUEUED;
     }
 
     QuestDialogue::RunOutcome QuestDialogue::runSay(RE::Actor* argSpeaker, RE::TESTopicInfo* argInfo) {

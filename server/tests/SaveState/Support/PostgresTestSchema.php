@@ -250,6 +250,8 @@ final class PostgresTestSchema
         'Version20270301090000' => [],
         // Admits the narrator NPC action receipts and adds their ledger, whose checks no mapping covers.
         'Version20270301100000' => ['core_narrator_npc_action'],
+        // Adds core_vanilla_quest_decision.ran_at, which the run cap counts; no new table.
+        'Version20270305110000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

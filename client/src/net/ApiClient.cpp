@@ -420,6 +420,11 @@ namespace chim {
         return postBinary("/api/v1/quests/vanilla-decide", argBody, "application/json", argStop, {}, std::chrono::seconds(8), 64 * 1024);
     }
 
+    ApiResponse ApiClient::postVanillaRan(const std::string& argBody, std::stop_token argStop) const {
+        // One row update on the server; the answer is a short JSON object.
+        return postBinary("/api/v1/quests/vanilla-ran", argBody, "application/json", argStop, {}, std::chrono::seconds(5), 4 * 1024);
+    }
+
     ApiResponse ApiClient::postHypnosis(const std::string& argBody, std::stop_token argStop) const {
         // One profile rewrite by a model; the answer is a short JSON object.
         return postBinary("/api/v1/npc/hypnosis", argBody, "application/json", argStop, {}, std::chrono::seconds(HYPNOSIS_TIMEOUT_SECONDS), 16 * 1024);

@@ -1430,6 +1430,11 @@ namespace chim {
             // A stage can complete or rename what the journal shows.
             QuestMemory::markJournalStale();
         });
+        listen<RE::TESQuestStartStopEvent>([](const RE::TESQuestStartStopEvent& argEvent) {
+            if (argEvent.started) {
+                VanillaQuestDialogue::get().onQuestStarted(argEvent.formID);
+            }
+        });
 
         // Every key sink below is registered even while its key is unbound, since the MCM can bind or change
         // a key while the game runs; each sink reads its key on every batch of input events.
