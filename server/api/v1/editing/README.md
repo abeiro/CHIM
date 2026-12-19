@@ -64,6 +64,9 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | POST | `/edit/npc-profile-rule/order` | Puts every rule in the given order, priorities 10 apart, in one transaction. Body `{"rules": [{"id", "priority"}]}`. |
 | POST | `/edit/npc-profile-rule/apply-preview` | Lists exactly which NPCs met earlier the rules would change now. Body `{"include_assigned": bool}`. |
 | POST | `/edit/npc-profile-rule/apply` | Changes those NPCs, or with `"undo": true` puts the old profiles back. Body `{"rows": [...]}`. |
+| POST | `/edit/profile-starters/preview` | What Starter profiles would create, each rule's count among the NPCs met, the follower profile and the `revision`. Body `{}`. |
+| POST | `/edit/profile-starters/create` | Creates the missing starters and rules and an empty follower profile at that revision. Body `{"expected_revision"}`. |
+| POST | `/edit/profile-starters/remove` | Deletes the starter rules and the starter profiles nothing uses at that revision. Body `{"expected_revision"}`. |
 | GET | `/edit/playthrough` | Lists playthroughs ("saves" in the UI). Each item adds `label` and `label_detail` from `SaveLabel`; `last_played_at` stays raw for the browser's relative time. |
 | POST | `/edit/save-name` | Sets the player's name for a save. Body: `playthrough_id` and `save_name` (trimmed, at most 80 characters, no control characters; `""` clears it). Active and inactive saves; writes only `save_name`. Local, same-origin (`save-name`). |
 | GET | `/edit/playthrough/{playthrough_id}/background` | Reads a playthrough's player background. |
@@ -169,6 +172,46 @@ for preview and order, 1 KiB for apply-preview, 128 KiB for apply.
   rule check. It answers `changed` (with `old_profile_id`) and `skipped`. A lock
   wait or deadlock rolls back the batch (409). More than 500 rows: 400, nothing
   changed.
+
+### Starter profiles
+
+`ProfileStarters` (`core/dbmanager/Editor/ProfileStarters.php`) holds the shipped
+starters as data. The three POST routes need same-origin JSON with
+`X-Chim-Request: profile-starters` (otherwise 403 `invalid_origin`). Other
+methods answer 405, another path or any query option 404. Bodies are at most
+1 KiB, answers are not cached, and an unexpected failure answers 500 with a
+generic message while the log gets only `profile_starters_failed` and the
+exception class. Nothing calls a provider or the game.
+
+- `POST /edit/profile-starters/preview` with `{}` answers `revision`,
+  `profiles` (each `key`, shipped `name`, `id` or null, the `label` it has or
+  will get, `version`, `stored_version`, `status`, `summary` and `changes` in
+  plain words), `rules` (each `label`, `who`, `priority`, `faction`, `profile`
+  key, `status` `missing` or `present` and `matches`: NPCs met the rule catches,
+  from the Assignment rules preview), `known`, `counts_note` (set when the
+  preview refuses to count above 50,000 NPCs) and `follower` (`starter`,
+  `profile_id`, `label`, `status` `empty`, `starter` or `other`). Read-only.
+- Profile status: `missing` (will be created), `ready` (stored settings equal
+  the shipped ones), `update` (an older version whose settings equal what that
+  version shipped: Create moves it to the current settings) or `edited` (never
+  changed by Create).
+- `POST /edit/profile-starters/create` with `{"expected_revision"}` takes the
+  starter, rule and follower-setting locks, reads the state again and refuses
+  with 409 when the revision differs (a starter, a rule, a colliding profile
+  name or the stored follower profile changed). Otherwise, in one transaction,
+  it creates each `missing` starter with `metadata.settings` (validated like a
+  profile save) and `metadata.starter = {key, version}`, updates each `update`
+  starter, adds each `missing` rule under the rule limit, and sets
+  `profiles.follower_profile_id` to the Companion starter only when it is
+  empty. It answers `created`, `updated`, `rules_created`,
+  `follower_profile_id` (null when it was not set) and the new `preview`. A
+  second run with nothing missing changes nothing.
+- `POST /edit/profile-starters/remove` with `{"expected_revision"}` deletes the
+  starter rules, then each starter profile that no NPC, other rule or narrator
+  uses and that is not the legacy fallback profile, and clears the follower
+  profile when it pointed at a deleted starter. It answers `rules_removed`,
+  `removed`, `kept` (each with `reason` `npcs`, `rules`, `narrator` or
+  `fallback` and the `npcs` count), `follower_cleared` and the new `preview`.
 
 ### Listing options
 

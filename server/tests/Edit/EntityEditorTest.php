@@ -14,6 +14,7 @@ use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\DbManager\Editor\EntityCatalog;
 use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Core\DbManager\Editor\NpcProfileRuleLadder;
+use Chim\Core\DbManager\Editor\ProfileStarters;
 use Chim\Core\Entities\Base\AbstractNpcCustom;
 use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
 use Chim\Core\Entities\Relationships\RelationshipPair;
@@ -2238,6 +2239,113 @@ final class EntityEditorTest extends TestCase
             self::assertNull($connection->fetchOne('SELECT profile_id FROM core_npc WHERE character_id = ?', [$hadvar]));
             self::assertSame('changed', $editor->applyProfileRules($undo)['skipped'][0]['reason']);
             $this->assertEditError(400, fn () => $editor->applyProfileRules(['rows' => array_fill(0, NpcProfileRuleLadder::APPLY_MAX + 1, $rows[0])]));
+        } finally {
+            $schema->drop();
+        }
+    }
+
+    /**
+     * Starter profiles: Create makes the Companion starter and its rule once, renames it beside a user's own
+     * "Companion", sets the follower profile only when empty, refuses a stale preview, never touches an edited starter,
+     * and Remove keeps a starter NPCs still use. No visible default profile is created and Global stays the fallback.
+     */
+    public function testProfileStartersOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        try {
+            $connection = $schema->connection;
+            $starters = new ProfileStarters($connection);
+            $config = new ConfigManager();
+            $named = static fn (): int => (int) $connection->fetchOne('SELECT COUNT(*) FROM core_profiles WHERE settings_role IS NULL');
+            $before = $named();
+            $roles = $connection->fetchAllAssociative('SELECT id, settings_role FROM core_profiles WHERE settings_role IS NOT NULL ORDER BY id');
+            $mine = (int) $connection->fetchOne("INSERT INTO core_profiles (label) VALUES ('companion') RETURNING id");
+            $other = (int) $connection->fetchOne("INSERT INTO core_profiles (label) VALUES ('Lydia') RETURNING id");
+            $faction = (int) $connection->fetchOne(
+                "INSERT INTO core_faction (plugin, local_formid, game_name) VALUES ('Skyrim.esm', '0005C84D', 'PotentialFollowerFaction') RETURNING id"
+            );
+            $npc = static function (string $name, bool $follower) use ($connection, $faction): int {
+                $id = (int) $connection->fetchOne("INSERT INTO core_npc (canonical_name, metadata) VALUES (?, '{}') RETURNING character_id", [$name]);
+                $connection->insert('core_npc_actor', ['character_id' => $id, 'plugin' => '', 'refid' => sprintf('FF%06X', $id), 'name' => $name, 'race' => 'NordRace']);
+                if ($follower) {
+                    $connection->insert('core_npc_faction', ['character_id' => $id, 'faction_id' => $faction]);
+                }
+
+                return $id;
+            };
+            $lydia = $npc('Lydia', true);
+            $npc('Belethor', false);
+
+            $preview = $starters->preview([]);
+            self::assertSame(['companion'], array_column($preview['profiles'], 'key'));
+            self::assertSame(['missing', 'Companion (starter)'], [$preview['profiles'][0]['status'], $preview['profiles'][0]['label']]);
+            self::assertSame([['missing', 1]], array_map(static fn (array $rule): array => [$rule['status'], $rule['matches']], $preview['rules']));
+            self::assertSame([2, 'empty'], [$preview['known'], $preview['follower']['status']]);
+            $this->assertEditError(400, fn () => $starters->create(['expected_revision' => 'nope']));
+            $this->assertEditError(400, fn () => $starters->preview(['extra' => true]));
+
+            // A profile renamed after the preview makes the preview stale.
+            $connection->executeStatement("UPDATE core_profiles SET label = 'Companion (starter)' WHERE id = ?", [$other]);
+            $this->assertEditError(409, fn () => $starters->create(['expected_revision' => $preview['revision']]));
+            $connection->executeStatement("UPDATE core_profiles SET label = 'Lydia' WHERE id = ?", [$other]);
+
+            $done = $starters->create(['expected_revision' => $starters->preview([])['revision']]);
+            self::assertCount(1, $done['created']);
+            $companion = $done['created'][0]['id'];
+            self::assertSame('Companion (starter)', $done['created'][0]['label']);
+            self::assertSame(['Possible followers'], array_column($done['rules_created'], 'label'));
+            self::assertSame($companion, $done['follower_profile_id']);
+            self::assertSame($companion, $config->get(ConfigManager::FOLLOWER_PROFILE_ID));
+            self::assertSame($before + 3, $named());
+            self::assertSame('companion', (string) $connection->fetchOne('SELECT label FROM core_profiles WHERE id = ?', [$mine]));
+            $metadata = json_decode((string) $connection->fetchOne('SELECT metadata FROM core_profiles WHERE id = ?', [$companion]), true);
+            self::assertSame(['key' => 'companion', 'version' => 1], $metadata['starter']);
+            self::assertEqualsCanonicalizing(ProfileStarters::PROFILES['companion']['settings'], $metadata['settings']);
+            self::assertTrue($metadata['settings']['dialogue.private_thoughts.enabled']);
+            self::assertArrayNotHasKey('diary.auto.enabled', $metadata['settings']);
+            self::assertSame(
+                ['skyrim.esm|0005C84D', 100, $companion],
+                array_values(array_map(static fn (mixed $value): mixed => is_numeric($value) ? (int) $value : $value,
+                    $connection->fetchAssociative('SELECT faction, priority, profile_id FROM core_npc_profile_rule')))
+            );
+            self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM core_npc WHERE profile_id IS NOT NULL'));
+            self::assertSame($roles, $connection->fetchAllAssociative('SELECT id, settings_role FROM core_profiles WHERE settings_role IS NOT NULL ORDER BY id'));
+
+            // Running it again changes nothing.
+            $again = $starters->create(['expected_revision' => $done['preview']['revision']]);
+            self::assertSame([[], [], [], null], [$again['created'], $again['updated'], $again['rules_created'], $again['follower_profile_id']]);
+            self::assertSame($before + 3, $named());
+            self::assertSame('ready', $again['preview']['profiles'][0]['status']);
+
+            // A deleted rule comes back; the follower profile the user picked meanwhile stays.
+            $connection->executeStatement('DELETE FROM core_npc_profile_rule');
+            $config->set(ConfigManager::FOLLOWER_PROFILE_ID, $other);
+            // An edited starter is never overwritten.
+            $metadata['settings']['context.max_events'] = 55;
+            $connection->executeStatement('UPDATE core_profiles SET metadata = CAST(? AS jsonb) WHERE id = ?', [json_encode($metadata), $companion]);
+            $preview = $starters->preview([]);
+            self::assertSame(['edited', 'other'], [$preview['profiles'][0]['status'], $preview['follower']['status']]);
+            $again = $starters->create(['expected_revision' => $preview['revision']]);
+            self::assertSame([[], 1, null], [$again['updated'], count($again['rules_created']), $again['follower_profile_id']]);
+            self::assertSame($other, $config->get(ConfigManager::FOLLOWER_PROFILE_ID));
+            self::assertStringContainsString('55', (string) $connection->fetchOne('SELECT metadata FROM core_profiles WHERE id = ?', [$companion]));
+
+            // Remove keeps the starter Lydia uses, then deletes it once she has another profile.
+            $config->set(ConfigManager::FOLLOWER_PROFILE_ID, $companion);
+            $connection->executeStatement('UPDATE core_npc SET profile_id = ? WHERE character_id = ?', [$companion, $lydia]);
+            $removed = $starters->remove(['expected_revision' => $starters->preview([])['revision']]);
+            self::assertSame([1, [], false], [$removed['rules_removed'], $removed['removed'], $removed['follower_cleared']]);
+            self::assertSame([['npcs', 1]], array_map(static fn (array $kept): array => [$kept['reason'], $kept['npcs']], $removed['kept']));
+            self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM core_npc_profile_rule'));
+            $connection->executeStatement('UPDATE core_npc SET profile_id = NULL WHERE character_id = ?', [$lydia]);
+            $removed = $starters->remove(['expected_revision' => $removed['preview']['revision']]);
+            self::assertSame([[$companion], true], [array_column($removed['removed'], 'id'), $removed['follower_cleared']]);
+            self::assertNull($config->get(ConfigManager::FOLLOWER_PROFILE_ID));
+            self::assertSame($before + 2, $named());
+            self::assertSame('missing', $removed['preview']['profiles'][0]['status']);
         } finally {
             $schema->drop();
         }

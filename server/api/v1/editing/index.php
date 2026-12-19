@@ -28,6 +28,10 @@
  * - POST   /edit/npc-profile-rule/apply-preview   lists exactly which NPCs met earlier the rules would change.
  * - POST   /edit/npc-profile-rule/apply           changes those reviewed NPCs, or puts them back with undo.
  *          The four POSTs need same-origin JSON with X-Chim-Request: npc-profile-rules (403 invalid_origin).
+ * - POST   /edit/profile-starters/preview          what Add starter profiles would create, with the revision to send back.
+ * - POST   /edit/profile-starters/create           creates the missing starters, their rules and an empty follower profile.
+ * - POST   /edit/profile-starters/remove           deletes the starter rules and the starter profiles nothing uses.
+ *          The three POSTs need same-origin JSON with X-Chim-Request: profile-starters (403 invalid_origin).
  * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {} or {"instructions": "..."}).
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
  * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh).
@@ -121,6 +125,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Core\DbManager\Editor\NpcProfileRuleLadder;
+use Chim\Core\DbManager\Editor\ProfileStarters;
 use Chim\Core\DbManager\Editor\CharacterCreation;
 use Chim\Core\Entities\System\DialogueResponses;
 use Chim\Core\Entities\System\LlmRequestLogBrowser;
@@ -298,6 +303,27 @@ try {
             'order' => $ladder->order(readEditBody(16384)),
             'apply-preview' => $ladder->applyPreview(readEditBody(1024)),
             'apply' => $editor->applyProfileRules(readEditBody(131072)),
+        });
+        return;
+    }
+
+    // Add starter profiles on the Profiles page: preview, then create or remove at the previewed revision.
+    if ($editEntity === 'profile-starters') {
+        header('Cache-Control: no-store');
+        requireEditMethod($editMethod, ['POST']);
+        if (!in_array($editKey, [['preview'], ['create'], ['remove']], true) || $_GET !== []) {
+            throw EditError::notFound('Unknown starter profile path.');
+        }
+        if (!SameOriginRequest::check($_SERVER, 'profile-starters')) {
+            sendJsonResponse(403, ['error' => 'invalid_origin']);
+            return;
+        }
+        $starters = new ProfileStarters(Database::getEntityManager()->getConnection());
+        $body = readEditBody(1024);
+        sendJsonResponse(200, match ($editKey[0]) {
+            'preview' => $starters->preview($body),
+            'create' => $starters->create($body),
+            'remove' => $starters->remove($body),
         });
         return;
     }
@@ -1192,6 +1218,9 @@ try {
     }
     if ($editEntity === 'profile-settings-preset') {
         $failure = 'profile_settings_preset_failed (' . $exception::class . ')';
+    }
+    if ($editEntity === 'profile-starters') {
+        $failure = 'profile_starters_failed (' . $exception::class . ')';
     }
     if ($editEntity === 'oghma-access-preview') {
         $failure = 'oghma_access_preview_failed (' . $exception::class . ')';
