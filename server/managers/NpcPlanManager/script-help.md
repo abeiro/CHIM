@@ -34,7 +34,7 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   A wrong name, count or type is refused with the function's signature; use `papyrus_describe` to look one up.
 - `console {command, self?}`: one console line, as typed with `self` selected (`placeatme` only without `self`).
 - `set {var, value}` or `set {var, add}`: stores a value, or adds a number.
-- `log {text}`: a line in the script's status log.
+- `log {text}`: a line in the script's status log and the server log; `{{variable}}` placeholders are filled.
 - `wait {seconds}` (1-3600, real time) or `wait {minutes}` (game minutes).
 - NPC plan steps, each with `actor` (the NPC who does it): `travel {actor, place}`, `stay {actor, place, minutes}`,
   `say {actor, text, mode}` (mode `line` or `improvise`), `approach {actor, target}` (an actor near the NPC, or
@@ -52,8 +52,9 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   reach or sit on fails the step (`not_seated`); a seat someone else sits on or has reserved is refused (`seat_taken`);
   furniture without a sitting marker is refused (`not_a_seat`). No other seat is tried. A retried step logs each
   failed attempt's reason.
-- A follower (`{"role": "follower"}`) can `sit` and `approach` an object (it walks there by a CHIM order, waits there
-  for the rest of the step and follows again after; a "wait here" the player gave stays), and
+- A follower (`{"role": "follower"}`) can `sit` and `approach` an object (it walks there by a CHIM order and follows
+  again after; a "wait here" the player gave stays; a follower that does not get nearer fails the step with
+  `no_progress`), and
   `approach` the player (its own follow package brings it; done once near). `approach` to another actor, `give` and
   `follow_player` refuse a follower (`player_teammate`), which ends the script.
 - CHIM powers: `decide`, `ask`, `remember`, `event`, `narrate` and `state` (topic `powers`).

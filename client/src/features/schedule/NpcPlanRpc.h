@@ -23,11 +23,13 @@
 // cannot be stopped; release clears the offset, and the path runs until it arrives or fails.
 // An NPC script's approach may name a world object instead (target_ref, a form): the NPC is stood up as above and
 // walked there by CHIM_Helpers.PlanWalkTo (PathToReference), done within APPROACH_DISTANCE; that path cannot be stopped
-// either. A follower's own follow package outranks PathToReference, so a follower is walked there by a plan-owned Wait
-// order whose point is placed beside the object (CompanionOrders::queuePlanWalkTo); it takes a script's Sit over, leaves
+// either. A follower's own follow package outranks PathToReference, so a follower is walked there by a plan-owned order
+// whose point is placed beside the object (CompanionOrders::queuePlanWalkTo); its package starts with Travel to that
+// point, which stands a seated follower up and walks it as the Sit package does. It takes a script's Sit over, leaves
 // a wait the player gave (WaitingForPlayer) alone, and ends on arrival or release, so the follower follows again. A
-// follower whose order could not be queued or did not take effect within ORDER_LIMIT is only got up
-// (InitiateGetUpPackage) and walked by PlanWalkTo, never given the Follow order, so a wait the player gave stays. An NPC script's sit (target_ref, furniture with a free sitting marker) queues a plan-owned Sit order on that
+// follower whose order could not be queued, did not take effect within ORDER_LIMIT, or did not bring it PROGRESS_DISTANCE
+// nearer within PROGRESS_LIMIT is only got up (InitiateGetUpPackage) and walked by PlanWalkTo, never given the Follow
+// order, so a wait the player gave stays; when that does not bring it nearer either, the step fails (no_progress). An NPC script's sit (target_ref, furniture with a free sitting marker) queues a plan-owned Sit order on that
 // one seat (CompanionOrders::queuePlanSit) and is done once the NPC sits there; it fails when the order was refused or
 // ended first (not_seated). The NPC stays seated after done, until the server releases the step: the order ends and
 // the NPC gets up. A newer sit of the same NPC takes the order over, so releasing the older one changes nothing.
@@ -73,6 +75,10 @@ namespace chim {
         static constexpr std::chrono::seconds ORDER_LIMIT{2 * REISSUE_INTERVAL.count()};
         // A walking NPC still seated this long is asked to get up by the game's own get-up package (getUp).
         static constexpr std::chrono::seconds GET_UP_AFTER{2 * REISSUE_INTERVAL.count()};
+        // A follower's walk to an object that has not come PROGRESS_DISTANCE nearer within PROGRESS_LIMIT moves on to the
+        // next walk route, or fails after the last one. The Sit order brought a follower 448 units in 7 to 8 seconds.
+        static constexpr std::chrono::seconds PROGRESS_LIMIT{15};
+        static constexpr float PROGRESS_DISTANCE = 64.0f;
         // The longest a note or item hand-over may take to show in the recipient's inventory.
         static constexpr std::chrono::seconds HANDOVER_LIMIT{10};
         // How long a follow_player Follow order must hold before the step is done.
@@ -115,7 +121,7 @@ namespace chim {
             std::chrono::steady_clock::time_point handedAt;
             // The recipient's count of the item before the hand-over, to see it arrive.
             std::int32_t recipientBefore = 0;
-            // True from the plan-owned Follow, Follow Actor, Sit or walk-to Wait order being queued until the plan ends it, or until a
+            // True from the plan-owned Follow, Follow Actor, Sit or walk-to-object order being queued until the plan ends it, or until a
             // newer step of the same NPC queues its own (ownOrder).
             bool walkOrder = false;
             std::chrono::steady_clock::time_point lastOrder;
@@ -132,6 +138,10 @@ namespace chim {
             // When the walking NPC was first seen seated, while it still is, and the last getUp request.
             std::optional<std::chrono::steady_clock::time_point> seatedSince;
             std::chrono::steady_clock::time_point lastGetUp;
+            // A follower's walk to an object: when the NPC last came PROGRESS_DISTANCE nearer on the current route, and the
+            // nearest distance then.
+            std::optional<std::chrono::steady_clock::time_point> progressSince;
+            float progressBest = 0.0f;
         };
 
         NpcPlanRpc() = default;
@@ -151,7 +161,7 @@ namespace chim {
         void advance(Step& argStep);
 
         // Walks the NPC to the player or a near actor with the plan-owned Follow or Follow Actor order, or a follower to an
-        // object with a plan-owned Wait beside it, asked for again every REISSUE_INTERVAL until it holds. Its package
+        // object with a plan-owned walk order to a point beside it, asked for again every REISSUE_INTERVAL until it holds. Its package
         // stands a seated NPC up; advance() ends it on arrival. False, with the order ended, once it could not be queued
         // or was not in effect after ORDER_LIMIT.
         bool walkByOrder(Step& argStep, RE::Actor& argActor, RE::TESObjectREFR& argTarget);
@@ -174,6 +184,10 @@ namespace chim {
         // the helper returned short), a follower by walkByOrder first, and is done within APPROACH_DISTANCE. Returns why
         // the step fails, or nullptr.
         const char* advanceToObject(Step& argStep, RE::Actor& argActor);
+
+        // True once argDistance has not dropped PROGRESS_DISTANCE below the step's best for PROGRESS_LIMIT; each such drop
+        // starts the time again.
+        static bool stalled(Step& argStep, float argDistance);
 
         // advance() for a sit: done once the plan-owned Sit order holds the NPC on its seat, failed once that order is gone.
         void advanceSit(Step& argStep, RE::Actor& argActor);
