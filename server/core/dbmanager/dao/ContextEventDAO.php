@@ -386,6 +386,33 @@ final class ContextEventDAO
     }
 
     /**
+     * Returns the newest consume_item actions of one NPC from $sinceGamets up to $gamets, newest first.
+     *
+     * @return list<array{id: int, gamets: int, payload: array<string, mixed>}>
+     */
+    public static function findNpcConsumeEvents(string $playthroughId, int $characterId, int $sinceGamets, int $gamets, int $limit): array
+    {
+        $rows = self::getInstance()->entityManager->getConnection()->fetchAllAssociative(
+            'SELECT id, gamets, payload FROM core_context_event WHERE playthrough_id = :playthrough '
+            . "AND event_type = 'npc.action' AND (payload->>'action') = 'consume_item' "
+            . 'AND gamets >= :since AND gamets <= :gamets AND characters_present @> CAST(:actor AS jsonb) '
+            . 'ORDER BY gamets DESC, id DESC LIMIT ' . max(1, $limit),
+            [
+                'playthrough' => $playthroughId,
+                'since' => $sinceGamets,
+                'gamets' => $gamets,
+                'actor' => json_encode([['character_id' => $characterId, 'role' => 'actor']], JSON_THROW_ON_ERROR),
+            ]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'gamets' => (int) $row['gamets'],
+            'payload' => is_array($payload = json_decode((string) $row['payload'], true)) ? $payload : [],
+        ], $rows);
+    }
+
+    /**
      * Tells whether the character died after an event and was still dead at a game time: its newest death, as the
      * victim of a kill or on its own, has no later return from the dead.
      */

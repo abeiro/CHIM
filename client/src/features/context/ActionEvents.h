@@ -101,6 +101,11 @@ namespace chim {
         // argMinimumStackValue skips priced stacks whose total gold value is below it; zero checks no price.
         static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount, std::int64_t argMinimumStackValue = 0);
 
+        // Game thread. The NPC argActor drank or ate argItem through CHIM (the consume action, or an item the player
+        // handed over). Sent as its consume_item with the item's base and plugin, so the server can tell alcohol
+        // apart and know when the NPC is drunk. Unlike the player's consume_item it is not a small gameplay event.
+        static void onNpcConsumed(RE::Actor* argActor, RE::AlchemyItem* argItem);
+
         // Game thread, once per session from SaveState's ready handler: the minimum stack value goes
         // back to zero for argSession and one GET of the pickup policy is queued for it.
         static void onLoadReady(const LoadSession& argSession);

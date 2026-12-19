@@ -435,6 +435,24 @@ death and its time has not run out. The answering NPC then gets a
 `<reanimated>` block in its character section, and other NPCs see
 `[reanimated corpse]` on its nearby row. No profile or biography is written.
 
+An NPC's `consume_item` (the NPC as `actor`) is sent when it drinks or eats
+through CHIM: the consume action, or an item the player hands over with
+Interact. It carries `item_name`, `base_rid`, `base_plugin` and `kind`
+(`food` or `potion`). `CharacterManager/DrunkState` reads these: an NPC that
+takes `npc.drunk.drinks` alcoholic drinks within `npc.drunk.window_hours`
+game hours is drunk for `npc.drunk.duration_hours` after its last drink, and a
+drink taken while drunk extends it. A death or return from the dead after that
+drink ends it. A drink is alcohol when its tags hold `alcohol`: its Items page
+tags when it has any, else the `tags` the bundled item catalog gives it
+(`core_item_description.tags`, which tags the vanilla and DLC drinks). A drink
+the catalog does not know and nobody tagged counts when its name holds a word
+such as mead or wine. The
+answering NPC then gets a `<drunk>` block in its character section, its reply
+audio is slowed and slurred in front of its own voice filter, and each reply
+line carries `result.drunk_game_hours` so the game makes it stumble now and
+then; a reply without it stops the stumbling at once. Nothing is stored, so a
+save rollback undoes it.
+
 A later `resurrected` event ends a reanimation the same way, and it undoes the
 NPC's death: `ContextEventDAO::diedAfter` reads only the newest death or return
 from the dead, so an NPC that came back is no longer reported as dead (for

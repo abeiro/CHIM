@@ -17,6 +17,7 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/DrunkActors.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
@@ -3063,6 +3064,16 @@ namespace chim {
         }
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={} {}", argMessageId, line->speakerId, !line->audioPath.empty(),
             turnIds(line->requestId, line->chainId, sessionId));
+        // A drunk NPC's reply says how long it stays drunk; a reply without it means the NPC is sober now
+        // (time ran out, it died, or the feature was switched off), so it stops stumbling.
+        if (!isPlayerLine && kind == "npc_reply") {
+            const auto drunkHours = result.find("drunk_game_hours");
+            if (drunkHours != result.end() && drunkHours->is_number()) {
+                DrunkActors::get().note(line->speakerId, drunkHours->get<double>(), argOriginEpoch);
+            } else {
+                DrunkActors::get().forget(line->speakerId);
+            }
+        }
         // An order is taken here, at most once, and applied only if its line is accepted for playback.
         auto batch = !isPlayerLine && kind == "npc_reply" && !line->rechatChild ? CompanionOrders::get().takeGroup(result, *line, sessionId)
             : std::vector<CompanionOrderCommand>{};

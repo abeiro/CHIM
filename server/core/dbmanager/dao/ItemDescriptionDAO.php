@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Chim\Core\DbManager\Dao;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
@@ -29,7 +30,7 @@ final class ItemDescriptionDAO
     private const TIME_FORMAT = 'Y-m-d H:i:s.uP';
 
     // The package columns, in the order the import writes them.
-    private const ROW_COLUMNS = ['reported_plugin', 'name', 'description', 'row_sha256'];
+    private const ROW_COLUMNS = ['reported_plugin', 'name', 'description', 'tags', 'row_sha256'];
 
     private static ?self $instance = null;
 
@@ -88,7 +89,7 @@ final class ItemDescriptionDAO
      * Keys missing from the package are kept. Called inside inImportTransaction(),
      * with the checksums read in the same transaction.
      *
-     * @param list<array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, row_sha256: string}> $rows
+     * @param list<array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, tags: string, row_sha256: string}> $rows
      * @param array<string, string> $storedChecksums "plugin|baseid" => row_sha256 already stored.
      * @return array{inserted: int, updated: int, unchanged: int}
      */
@@ -163,6 +164,37 @@ final class ItemDescriptionDAO
             'factory' => is_array($row) && $row['factory'] !== null ? (string) $row['factory'] : null,
             'custom' => is_array($row) && $row['custom'] !== null ? (string) $row['custom'] : null,
         ];
+    }
+
+    /**
+     * Returns the catalog and Items page tags of these keys, keyed "plugin|baseid"; a key neither table has is left out.
+     *
+     * factory is null when the catalog has no row for the key, custom when no authored or generated row exists.
+     *
+     * @param list<array{plugin: string, baseid: string}> $keys Canonical keys.
+     * @return array<string, array{factory: ?string, custom: ?string}>
+     */
+    public static function findTags(array $keys): array
+    {
+        if ($keys === []) {
+            return [];
+        }
+        $wanted = array_map(static fn (array $key): string => $key['plugin'] . '|' . $key['baseid'], $keys);
+        $tags = [];
+        foreach (self::getInstance()->connection()->fetchAllAssociative(
+            "SELECT COALESCE(f.plugin, c.plugin) AS plugin, COALESCE(f.baseid, c.baseid) AS baseid, f.tags AS factory, c.tags AS custom "
+            . 'FROM core_item_description f FULL JOIN core_item_description_custom c ON c.plugin = f.plugin AND c.baseid = f.baseid '
+            . "WHERE (COALESCE(f.plugin, c.plugin) || '|' || COALESCE(f.baseid, c.baseid)) IN (:keys)",
+            ['keys' => $wanted],
+            ['keys' => ArrayParameterType::STRING]
+        ) as $row) {
+            $tags[$row['plugin'] . '|' . $row['baseid']] = [
+                'factory' => $row['factory'] === null ? null : (string) $row['factory'],
+                'custom' => $row['custom'] === null ? null : (string) $row['custom'],
+            ];
+        }
+
+        return $tags;
     }
 
     /** Send only installed keys to the game. Report authored rows excluded before native lookup. */

@@ -1815,6 +1815,8 @@ final class PromptManager
         $parts[] = '- ' . self::escape($npcName) . ($identity !== '' && !$selection->excludes('character.identity') ? ': ' . self::escape($identity) : '');
         // Only while reanimation magic holds the NPC; the profile text below stays as written.
         $parts[] = self::section('reanimated', self::escape((string) ($profile['reanimated'] ?? '')));
+        // Only while the NPC is drunk (DrunkState).
+        $parts[] = self::section('drunk', self::escape((string) ($profile['drunk'] ?? '')));
 
         $equipment = [];
         if (!$hasInventory) {
@@ -2083,6 +2085,9 @@ final class PromptManager
         }
         if (is_string($profile['reanimated'] ?? null) && $profile['reanimated'] !== '') {
             $own[] = self::escape($profile['reanimated']);
+        }
+        if (is_string($profile['drunk'] ?? null) && $profile['drunk'] !== '') {
+            $own[] = self::escape($profile['drunk']);
         }
         $condition = [];
         foreach ($selection->excludes('character.condition') ? [] : ($profile['condition'] ?? []) as $stat => $value) {
