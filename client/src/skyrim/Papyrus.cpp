@@ -41,6 +41,7 @@
 #include "features/speech/MouthBusy.h"
 #include "features/plugins/PluginApi.h"
 #include "features/factions/FactionExport.h"
+#include "features/vision/AutoPortraits.h"
 #include "features/voices/VoiceExport.h"
 #include "features/plugins/NpcOverrides.h"
 #include "ui/UiHost.h"
@@ -421,6 +422,7 @@ namespace {
         {"VR.HeadGestures", [](const chim::Config& argConfig) { return argConfig.vrHeadGestures; }},
         {"VR.Wave", [](const chim::Config& argConfig) { return argConfig.vrWave; }},
         {"VR.Gestures", [](const chim::Config& argConfig) { return argConfig.vrGestures; }},
+        {"Vision.AutoPortraits", [](const chim::Config& argConfig) { return argConfig.visionAutoPortraits; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };
 
@@ -1418,7 +1420,7 @@ namespace chim {
         return static_cast<std::int32_t>(chim::Config::defaultKey(*key));
     }
 
-    // Writes one allowlisted on/off setting to chim.ini. It applies the next time the game starts.
+    // Writes one allowlisted on/off setting to chim.ini. Only automatic portraits apply immediately here.
     bool Papyrus::setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue) {
         const auto found = std::ranges::find_if(FLAG_SETTINGS, [&argSetting](const auto& argEntry) { return sameName(argEntry.name, argSetting); });
         if (found == std::end(FLAG_SETTINGS)) {
@@ -1430,7 +1432,11 @@ namespace chim {
             return false;
         }
         savedFlags.store(name, argValue);
-        spdlog::info("papyrus_config_flag_saved setting={} value={} applies=next_start", name, argValue);
+        const bool live = sameName(name, "Vision.AutoPortraits");
+        if (live) {
+            AutoPortraits::get().setAutomatic(argValue);
+        }
+        spdlog::info("papyrus_config_flag_saved setting={} value={} applies={}", name, argValue, live ? "now" : "next_start");
         return true;
     }
 

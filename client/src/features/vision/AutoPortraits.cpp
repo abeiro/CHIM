@@ -22,7 +22,14 @@ namespace chim {
 
     bool AutoPortraits::available() {
         // VR renders only an actor under the crosshair, so a headshot of an NPC nobody aims at would always fail.
-        return Config::get().visionAutoPortraits && !REL::Module::IsVR() && ManualCapture::hasActorRenderer();
+        return !REL::Module::IsVR() && ManualCapture::hasActorRenderer();
+    }
+
+    void AutoPortraits::setAutomatic(bool argEnabled) {
+        // A capture already in progress can finish. Manual refresh remains available.
+        std::lock_guard lock(mutex);
+        automatic = argEnabled;
+        nextAutomatic = std::chrono::steady_clock::now() + AUTOMATIC_PAUSE;
     }
 
     void AutoPortraits::onManaged(const std::string& argRid, const std::string& argSessionId, const std::string& argImageId) {
@@ -32,13 +39,15 @@ namespace chim {
             sessionId = argSessionId;
             images.clear();
             waiting.clear();
+            lastChecked.clear();
             refreshes.clear();
         }
         if (!argImageId.empty()) {
             images[argRid] = argImageId;
             waiting.erase(argRid);
         } else if (!images.contains(argRid) && waiting.size() < MAX_WAITING) {
-            waiting.try_emplace(argRid, 0);
+            // Give each newcomer time to load without postponing older requests.
+            waiting.try_emplace(argRid);
         }
     }
 
@@ -84,10 +93,18 @@ namespace chim {
             }
             if (!refreshes.empty()) {
                 refresh = refreshes.front().first;
-            }
-            for (const auto& [rid, attempts] : waiting) {
-                if (attempts < MAX_ATTEMPTS) {
-                    candidates.push_back(rid);
+            } else if (automatic.value_or(Config::get().visionAutoPortraits) && now >= nextAutomatic && !waiting.empty()) {
+                auto entry = waiting.upper_bound(lastChecked);
+                const auto count = std::min(BATCH_SIZE, waiting.size());
+                for (std::size_t index = 0; index < count; ++index) {
+                    if (entry == waiting.end()) {
+                        entry = waiting.begin();
+                    }
+                    lastChecked = entry->first;
+                    if (entry->second.attempts < MAX_ATTEMPTS && now >= entry->second.readyAt) {
+                        candidates.push_back(lastChecked);
+                    }
+                    ++entry;
                 }
             }
         }
@@ -101,8 +118,7 @@ namespace chim {
         }
         // Let the renderer collect standing loops from the portraits we already owe before it draws
         // seated or busy actors. Manual refresh stays first. No extra shots and no live pose changes.
-        constexpr std::size_t PRIME_LIMIT = 16;
-        const auto end = candidates.begin() + std::min(PRIME_LIMIT, candidates.size());
+        const auto end = candidates.end();
         const auto standing = std::find_if(candidates.begin(), end, [player](const std::string& argRid) {
             const auto agent = AgentRegistry::get().find(argRid);
             if (!agent || agent->state != Agent::State::MANAGED || !agent->actorHandle) {
@@ -155,14 +171,14 @@ namespace chim {
         const auto name = Text::limit(agent->name, 64);
         const auto started = ManualCapture::get().startHeadshot(*subject, argRefresh, [this, argRid, argRefresh, name](const std::string& argImageId, bool argStored) {
             running = false;
-            nextCheck = std::chrono::steady_clock::now() + PAUSE_AFTER;
             {
                 std::lock_guard lock(mutex);
+                nextAutomatic = std::chrono::steady_clock::now() + AUTOMATIC_PAUSE;
                 if (!argImageId.empty()) {
                     images[argRid] = argImageId;
                     waiting.erase(argRid);
                 } else if (const auto found = waiting.find(argRid); found != waiting.end()) {
-                    ++found->second;
+                    ++found->second.attempts;
                 }
             }
             // Only a refresh the player asked for is announced; automatic headshots are silent.
