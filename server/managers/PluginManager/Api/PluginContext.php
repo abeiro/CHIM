@@ -95,7 +95,7 @@ interface PluginContext
     public function core(): CoreService;
 
     /**
-     * Returns the service that calls the user's chat connectors.
+     * Returns the service that calls the user's chat connectors and asks their decision connectors.
      *
      */
     public function llm(): LlmService;
@@ -111,6 +111,16 @@ interface PluginContext
      *
      */
     public function tts(): TtsService;
+
+    /**
+     * Returns the service that turns recordings into text with the user's speech-to-text connectors.
+     */
+    public function stt(): SttService;
+
+    /**
+     * Returns the service that describes images with the user's vision connectors.
+     */
+    public function vision(): VisionService;
 
     /**
      * Asks the worker supervisor to run one of this plugin's workers soon, for example after a route

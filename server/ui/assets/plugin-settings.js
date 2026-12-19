@@ -23,15 +23,18 @@
         + '.chim-settings input:not([type=checkbox]),.chim-settings select,.chim-settings textarea{box-sizing:border-box;width:100%;max-width:480px;padding:5px 7px;font:inherit}'
         + '.chim-settings-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.chim-settings-status[data-error]{color:#e86a5a}';
 
+    // The connector list in the plugin answer that each connector setting type picks from.
+    const CONNECTOR_KINDS = {llm_connector: 'llm', decision_connector: 'decision', tts_connector: 'tts', stt_connector: 'stt', vision_connector: 'vision'};
+
     // Builds the input of one setting from its declaration and current value.
     const inputFor = (name, setting, connectors) => {
         let input;
         let choices = null;
         if (setting.type === 'enum') {
             choices = (setting.options || []).map(option => ({value: option, label: option}));
-        } else if (setting.type === 'llm_connector' || setting.type === 'tts_connector') {
-            // 0 uses the Global connector; the others are the connectors chim lists.
-            const rows = connectors[setting.type === 'llm_connector' ? 'llm' : 'tts'] || [];
+        } else if (CONNECTOR_KINDS[setting.type]) {
+            // 0 uses the Global connector; the others are the connectors chim lists for that kind.
+            const rows = connectors[CONNECTOR_KINDS[setting.type]] || [];
             choices = [{value: 0, label: 'Global default'}].concat(rows.map(row => ({value: row.id, label: row.label || ('#' + row.id)})));
         }
         if (choices) {
@@ -66,7 +69,7 @@
     // Reads an input back as the declared type; undefined when a number field does not hold a number.
     const valueOf = (input, setting) => {
         if (setting.type === 'boolean') return input.checked;
-        if (['integer', 'number', 'llm_connector', 'tts_connector'].includes(setting.type)) {
+        if (setting.type === 'integer' || setting.type === 'number' || CONNECTOR_KINDS[setting.type]) {
             const number = Number(input.value);
             if (input.value.trim() === '' || !Number.isFinite(number) || (setting.type !== 'number' && !Number.isInteger(number))
                 || (typeof setting.min === 'number' && number < setting.min) || (typeof setting.max === 'number' && number > setting.max)) return undefined;

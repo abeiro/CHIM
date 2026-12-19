@@ -245,7 +245,8 @@ No new harness is needed. In order of cost:
    - Run handlers: `filter()`, `notify()`, `deliver()` (deferred events), `route()`, `runWorker()`.
    - Build payloads: `contextSections()`, `gameEventRecorded()`, `turnRequested()`, `saveLoaded()`,
      `actionCompleted()`, `replyCompleted()`, `actionCall()`.
-   - `useService('database', $stub)` gives `database()`, `game()` or `tts()` a test double.
+   - `useService('database', $stub)` gives `database()`, `game()` or `tts()` a test double. `core()`,
+     `llm()`, `stt()` and `vision()` need a real chim and throw.
    - Not covered: action cooldowns, and saves do not cut `saveStore()`.
 4. **Live:** link the folder, play, and read the logs.
 

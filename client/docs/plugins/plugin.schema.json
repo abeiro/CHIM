@@ -284,7 +284,7 @@
       "additionalProperties": false,
       "required": ["type", "default"],
       "properties": {
-        "type": {"enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "tts_connector", "secret"]},
+        "type": {"enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "decision_connector", "tts_connector", "stt_connector", "vision_connector", "secret"]},
         "default": {"description": "A value of the setting's type. A connector setting takes a connector id, 0 for none. A secret takes \"\"."},
         "label": {"description": "Shown in the settings form."},
         "description": {"description": "Shown in the settings form."},
@@ -304,7 +304,7 @@
         {"if": {"properties": {"type": {"const": "integer"}}}, "then": {"properties": {"default": {"type": "integer"}}}},
         {"if": {"properties": {"type": {"const": "number"}}}, "then": {"properties": {"default": {"type": "number"}}}},
         {"if": {"properties": {"type": {"enum": ["string", "text"]}}}, "then": {"properties": {"default": {"type": "string"}}}},
-        {"if": {"properties": {"type": {"enum": ["llm_connector", "tts_connector"]}}}, "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}},
+        {"if": {"properties": {"type": {"enum": ["llm_connector", "decision_connector", "tts_connector", "stt_connector", "vision_connector"]}}}, "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}},
         {"if": {"properties": {"type": {"const": "secret"}}}, "then": {"properties": {"default": {"const": ""}}}}
       ]
     },

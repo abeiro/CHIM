@@ -70,7 +70,8 @@ final class ManifestReader
     public const WORKER_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
     public const ACTION_PATTERN = '/^[A-Za-z][A-Za-z0-9_]{0,63}$/';
     private const SETTING_TYPES = [
-        'string', 'text', 'integer', 'number', 'boolean', 'enum', 'llm_connector', 'tts_connector', 'secret',
+        'string', 'text', 'integer', 'number', 'boolean', 'enum', 'llm_connector', 'decision_connector', 'tts_connector',
+        'stt_connector', 'vision_connector', 'secret',
     ];
     // "min" and "max" are for integer and number settings only.
     private const SETTING_FIELDS = ['type', 'default', 'label', 'description', 'options', 'min', 'max'];
@@ -1131,7 +1132,7 @@ final class ManifestReader
             'integer' => is_int($value) && self::inRange($value, $setting),
             'number' => (is_int($value) || is_float($value)) && self::inRange($value, $setting),
             'boolean' => is_bool($value),
-            'llm_connector', 'tts_connector' => is_int($value) && $value >= 0,
+            'llm_connector', 'decision_connector', 'tts_connector', 'stt_connector', 'vision_connector' => is_int($value) && $value >= 0,
             'enum' => is_array($setting['options'] ?? null) && in_array($value, $setting['options'], true),
             default => false,
         };

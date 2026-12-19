@@ -17,8 +17,8 @@
  *                                         has "latest": its newest GitHub release tag, or null.
  * - GET   /plugins/releases            {"releases": {"owner/repo": tag or null}}: the newest GitHub release tag of
  *                                         each installed plugin whose manifest homepage is a GitHub repository.
- * - GET   /plugins/{id}                describes one plugin, with the chat and voice connectors its
- *                                         llm_connector and tts_connector settings may pick ("connectors").
+ * - GET   /plugins/{id}                describes one plugin, with the connectors its connector settings may pick
+ *                                         ("connectors": llm, decision, tts, stt and vision).
  * - GET   /plugins/{id}/image          the picture its manifest "image" names, or 404.
  * - GET   /plugins/{id}/logs?severity=&limit=  its newest server log lines, newest first, and its failure record
  *                                         (pluginLogs()).
@@ -648,9 +648,10 @@ function pluginsCatalogImages(array $repos): array
 }
 
 /**
- * Returns the connectors a plugin's connector settings may pick: chat connectors that can write dialogue, and voice connectors.
+ * Returns the connectors a plugin's connector settings may pick, by kind: chat connectors that can write dialogue,
+ * decision connectors, voice, speech-to-text and vision connectors.
  *
- * @return array{llm: list<array{id: int, label: string}>, tts: list<array{id: int, label: string}>}
+ * @return array<'llm'|'decision'|'tts'|'stt'|'vision', list<array{id: int, label: string}>>
  */
 function pluginConnectorChoices(): array
 {
@@ -660,8 +661,13 @@ function pluginConnectorChoices(): array
         $rows
     ));
 
+    $vision = Database::getEntityManager()->getConnection()->fetchAllAssociative('SELECT id, label FROM core_itt_connector ORDER BY label, id');
+
     return [
         'llm' => $pick(array_filter($choices['llm'] ?? [], static fn (array $row): bool => ($row['decision_only'] ?? false) !== true)),
+        'decision' => $pick(array_filter($choices['llm'] ?? [], static fn (array $row): bool => ($row['decision_only'] ?? false) === true)),
         'tts' => $pick($choices['player.tts_connector_id'] ?? []),
+        'stt' => $pick($choices['stt.connector_id'] ?? []),
+        'vision' => $pick($vision),
     ];
 }
