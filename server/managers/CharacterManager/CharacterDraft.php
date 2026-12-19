@@ -61,7 +61,8 @@ final class CharacterDraft
         'Tankard', 'Charcoal', 'Leather', 'Garlic', 'Honey', 'Firewood', 'Basket',
     ];
     private const TEXT = [
-        'npc_name' => ['original lore-friendly personal name', 120],
+        'npc_name' => ['original lore-friendly name: a given name with a family name or an earned epithet, '
+            . "in the naming tradition of the chosen face's race", 120],
         'occupation' => ['short trade and social role', 150],
         'npc_static_bio' => ['three to five sentences on origin, past choices and motivations', 2000],
         'personality' => ['temperament, a flaw, a preference and a specific habit', 1000],
@@ -283,6 +284,11 @@ final class CharacterDraft
             } elseif (is_string($fields[$key] ?? null)) {
                 $facts[$key] = mb_substr($fields[$key], 0, $limit);
             }
+        }
+        if (isset($rules['npc_name'])) {
+            // Without a nudge the model keeps reusing one opening (three Tor- names in a row), so suggest a random initial.
+            $facts['name_initial'] = 'ABCDEFGHIJKLMNOPRSTUVWY'[random_int(0, 22)];
+            $rules['npc_name'] .= ', starting with name_initial unless the idea gives a name';
         }
         $choices = [];
         if (isset($wanted['face'])) {
