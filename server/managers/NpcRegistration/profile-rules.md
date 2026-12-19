@@ -39,6 +39,26 @@ Rules never change NPCs you already met by themselves. **Apply to existing NPCs*
 - **Undo** puts the old profiles back, only for NPCs still unchanged since the apply.
 - The follower profile and each NPC's own settings are not touched.
 
+## Starter profiles
+
+**Profiles → Starter profiles** previews and creates the shipped starter: the
+**Companion** profile and the rule **Possible followers** (faction
+`Skyrim.esm|0005C84D`, PotentialFollowerFaction, priority 100, the same FormID
+as the Basic shortcut and the client's `PlayerFollowers.h`). The preview shows how many NPCs you have met the rule
+catches, with the same count as the rule editor.
+
+- Create adds only what is missing. A rule is added only when no rule names the
+  same faction alone and gives the same starter profile (on or off).
+- A profile of yours with the same name is never changed; the starter is named
+  "Companion (starter)".
+- The follower profile (**While following you**) is set to Companion only when
+  it is empty.
+- NPCs you already met keep their profile. The result links to **Apply to
+  existing NPCs**.
+- **Remove starter profiles…** deletes the starter rule and each starter profile
+  no NPC, rule or narrator uses, lists the ones it kept, and empties the follower
+  profile when it pointed at a deleted starter.
+
 ## Rules and the follower profile
 
 Profile rules apply once, when an NPC first registers. They never run again on their own, so a rule cannot react to an NPC joining or leaving your party.

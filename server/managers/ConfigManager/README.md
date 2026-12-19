@@ -103,6 +103,40 @@ An override that is not valid for the setting is skipped, so the next level
 decides. The resolver still accepts legacy boolean strings such as `"1"`, `"on"`,
 and `"off"`. New writes use JSON booleans.
 
+### Starter profiles
+
+**Starter profiles** on the Profiles page creates ready-made named profiles on
+request; nothing is created on install and no migration adds them. One starter
+ships: **Companion**. It stores only the settings whose value differs from the
+built-in default, so every other setting still follows NPC defaults and Global:
+
+| Key | Companion | Default |
+|---|---|---|
+| `context.max_events` | 40 | 30 |
+| `context.max_tokens` | 3000 | 2000 |
+| `memory.gap_memories.limit` | 3 | 2 |
+| `dialogue.companion_comments.chance` | 20 | 10 |
+| `dialogue.interjections.chance` | 15 | 10 |
+| `quest.npc_comments.chance` | 25 | 10 |
+| `dialogue.event_comments.chance` | 60 | 50 |
+| `dialogue.auto_greeting.enabled` | true | false |
+| `dialogue.rechat.allow_actions` | true | false |
+| `bgl.relation` | companion | detached |
+| `dialogue.private_thoughts.enabled` | true | false |
+| `diary.auto.nearby` | false | true |
+
+Auto Diary (`diary.auto.enabled`) stays off because off is its default, so it is
+not stored; `diary.auto.nearby` off means that if the user turns Auto Diary on,
+only waits in the party write. Private thoughts add no model call. A starter sets
+no prompt, connector, slot, Diary Connector, dynamic profile or Background Life
+control. Its rule "Possible followers" (`Skyrim.esm|0005C84D`, priority 100)
+assigns it at registration, so the assigned-profile readers listed above see it
+too, and Create sets the follower profile to it only when that is empty. The
+hidden Global profile stays the fallback; no starter is a default. Each starter
+carries `metadata.starter = {key, version}`; the routes and statuses are in
+`api/v1/editing/README.md`, "Starter profiles". Quickstart's prompt-size check
+reports Companion's history overrides as a profile override, as for any profile.
+
 ### Hidden Global profile and legacy fallback profile
 
 Migration `Version20270221090000` gives the hidden Global profile (the NPC

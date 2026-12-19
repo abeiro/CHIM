@@ -366,6 +366,16 @@ and category. The protected record is not listed; `profile=<its id>` shows a
 pointer to Global Settings, where its kept exceptions are shown. The generic editors remain at
 `/ui/entity/profile` and `/ui/entity/config`.
 
+**Starter profiles** (beside Assignment rules, `assets/profile-starters.js`) opens a
+dialog that previews the shipped starter (today only Companion): its changes in
+plain words, its rule with the number of NPCs met it catches, and what happens
+to the follower profile. **Create** sends the preview's revision, so a change
+made meanwhile is refused and the preview read again. The result offers **Apply
+to existing NPCs…**, which opens the Assignment rules dialog on that list.
+**Remove starter profiles…** asks first, then lists what it deleted and kept.
+Closing after a change refreshes the profile list. Quickstart's saved summary
+links to `configuration?tab=profiles&starters=1`, which opens the dialog once.
+
 The NPC editor's Info tab shows the NPC's saved profile and voice connector.
 An NPC without an assigned profile uses Global settings after migration.
 Use the Profile control on General to change the assignment.

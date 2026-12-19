@@ -1941,6 +1941,7 @@ window.ChimSettings = (() => {
         let allowDeparture = false;
         let discarded = false;
         let disposeRules = null;
+        let disposeStarters = null;
         let disposePresets = null;
         // Settings → Connectors (settings-connectors.js): releases its observers and picker.
         let disposeConnectors = null;
@@ -4004,7 +4005,7 @@ window.ChimSettings = (() => {
                     <details class="llm-left profile-picker" open>
                         <summary>Profile: ${escape(record ? profileTitle(record) : 'Choose a profile')}</summary>
                         <div class="profile-picker-content">
-                        <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-secondary" data-profile-rules>Assignment rules</button></div>
+                        <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-secondary" data-profile-rules>Assignment rules</button><button type="button" class="btn-secondary" data-profile-starters>Starter profiles</button></div>
                         <form data-profile-search class="profile-search list-filters"><label for="profile-search-input">Find a profile</label><div class="profile-search-row"><input type="search" id="profile-search-input" name="q" value="${escape(search)}" placeholder="Name"><button type="submit" class="btn-secondary">Search</button></div></form>
                         <div class="connector-card profile-slots"><h2 class="connector-title" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Profile Slots</h2>${[1,2,3,4].map((slot) => `<div class="slot-row"><span class="slot-key">Slot ${slot}</span><span class="slot-val" data-profile-slot="${slot}">Loading…</span></div>`).join('')}</div>
                         <p data-profile-page role="status"></p><div class="conn-list" data-profile-list></div>
@@ -4150,6 +4151,8 @@ window.ChimSettings = (() => {
             });
             disposeRules?.();
             disposeRules = window.ChimProfileRules.bind(container.querySelector('[data-profile-rules]'),{apiBase,uiBase});
+            disposeStarters?.();
+            disposeStarters = window.ChimProfileStarters.bind(container.querySelector('[data-profile-starters]'),{apiBase,rulesButton:container.querySelector('[data-profile-rules]'),onChange:() => container.querySelector('[data-profile-refresh]')?.click()});
             const newButton = container.querySelector('[data-new-profile]');
             newButton.addEventListener('click',async () => {
                 if (uncertainCreation || newButton.dataset.created || !mayLeave()) return;
@@ -4359,7 +4362,7 @@ window.ChimSettings = (() => {
             if (dirty() || page !== 'profiles' || !selected) return false;
             try { return Number(window.sessionStorage.getItem(appliedKey(selected)) || 0) > profileReadAt; } catch { return false; }
         };
-        return {navigate,discarded:() => discarded,stale,dispose:() => {jumpSpy?.disconnect();panelWatch?.disconnect();disposeRules?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
+        return {navigate,discarded:() => discarded,stale,dispose:() => {jumpSpy?.disconnect();panelWatch?.disconnect();disposeRules?.();disposeStarters?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
     }
     // The shell's search (settings-search.js) names each setting as this page does and links to its row.
     const catalog = {categories,groupTitles,relocated,editable,settingPairs,settingTab,settingGroup,settingLabel,descriptionOf,rowId};

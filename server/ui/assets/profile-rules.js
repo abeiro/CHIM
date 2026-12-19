@@ -639,6 +639,8 @@ window.ChimProfileRules = (() => {
                 // On a phone an empty list opens on the examples, which sit in the detail pane.
                 phoneDetail = view === 'start';
                 render();
+                // Starter profiles' "Apply to existing NPCs" opens the dialog on that list.
+                if (button.dataset.openView === 'apply') { delete button.dataset.openView; openApply(false); }
             } catch (error) {
                 if (live()) root.innerHTML = `<p class="pr-error" role="alert">${escape(error.message)} Close and open the rules again to retry.</p>`;
             }
