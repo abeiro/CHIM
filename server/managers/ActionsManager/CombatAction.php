@@ -26,6 +26,7 @@ namespace Chim\Managers\ActionsManager;
 
 use Chim\Core\DbManager\Dao\ActionMetadataDAO;
 use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Throwable;
 
@@ -351,8 +352,9 @@ final class CombatAction
     /**
      * Resolves one reply for $name against the frozen offer.
      *
-     * Attack needs exactly one frozen target and nothing else. Brawl and surrender take no argument and
-     * always name the player. An item, a mode or a nonzero amount drops every combat action.
+     * Attack needs exactly one frozen target and nothing else. Brawl and surrender always name the player:
+     * they take no target, but a target that only names the player (see namesPlayer()) is the same answer.
+     * Any other target, an item, a mode or a nonzero amount drops every combat action.
      *
      * @param array<string, mixed> $reply
      * @param list<array{rid: string, name: string}> $targets
@@ -370,7 +372,13 @@ final class CombatAction
         $replyTarget = self::filled($reply, self::TARGET_FIELD);
         $resolverTarget = self::filled($reply, 'target');
         if ($name !== self::ATTACK) {
-            return $replyTarget || $resolverTarget ? null : ['target_rid' => RuntimeId::PLAYER];
+            foreach ([self::TARGET_FIELD => $replyTarget, 'target' => $resolverTarget] as $field => $filled) {
+                if ($filled && !self::namesPlayer($reply[$field])) {
+                    return null;
+                }
+            }
+
+            return ['target_rid' => RuntimeId::PLAYER];
         }
         if ($replyTarget === $resolverTarget) {
             return null;
@@ -412,6 +420,26 @@ final class CombatAction
         }
 
         return $action === self::ATTACK || $result['target_rid'] === RuntimeId::PLAYER;
+    }
+
+    /**
+     * Tells whether a target the model wrote for brawl or surrender is only the player, who is always the opponent.
+     *
+     * Models often repeat the player's name ("brawl Varek") or write player, you or me. The player's character name
+     * comes from PlayerName::configured(); while it is unknown, only the generic words count.
+     */
+    public static function namesPlayer(mixed $target): bool
+    {
+        if (!is_string($target)) {
+            return false;
+        }
+        $target = mb_strtolower(trim($target));
+        if (in_array($target, ['player', 'the player', 'you', 'me', RuntimeId::PLAYER, strtolower(RuntimeId::PLAYER)], true)) {
+            return true;
+        }
+        $playerName = mb_strtolower(trim(PlayerName::configured()));
+
+        return $playerName !== '' && $target === $playerName;
     }
 
     /**
