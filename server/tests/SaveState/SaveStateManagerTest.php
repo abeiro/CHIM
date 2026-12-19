@@ -571,22 +571,23 @@ final class SaveStateManagerTest extends TestCase
         self::assertSame('Shared edit', $this->connection->fetchOne('SELECT personality FROM core_npc WHERE character_id = ?', [$lydia]));
         self::assertSame('true', $this->connection->fetchOne("SELECT config_value::text FROM core_config_setting WHERE config_key = 'test.runtime_copy'"));
 
-        // A newer save can have task and schedule marks that the copy does not carry.
+        // A copy carries its own save points, marks and story rows, so newer saves and retention never block it.
+        $event = $this->recordEquip(1500);
+        $withEvent = Playthrough::copyNpcRuntime(self::PLAYTHROUGH);
         $this->save(2000);
-        $this->saveAs(self::OTHER_PLAYTHROUGH, 2000);
-        $newer = Playthrough::copyNpcRuntime(self::PLAYTHROUGH);
-        self::assertFalse(Playthrough::restoreNpcRuntime(self::PLAYTHROUGH, $archive));
-        self::assertSame($newer, Playthrough::copyNpcRuntime(self::PLAYTHROUGH));
-        $this->load(2000);
-
-        // Retention prunes the original save witness and its corresponding task and schedule marks.
         $this->save(3000);
-        $this->save(4000);
-        $this->save(5000);
+        $this->connection->executeStatement('DELETE FROM core_context_event WHERE id = ?', [$event]);
         $this->saveAs(self::OTHER_PLAYTHROUGH, 3000);
-        $retained = Playthrough::copyNpcRuntime(self::PLAYTHROUGH);
-        self::assertFalse(Playthrough::restoreNpcRuntime(self::PLAYTHROUGH, $archive));
-        self::assertSame($retained, Playthrough::copyNpcRuntime(self::PLAYTHROUGH));
+        // A version 1 copy still restores only while the save points match it exactly.
+        $old = json_decode($archive, true, 512, JSON_THROW_ON_ERROR);
+        $old['version'] = 1;
+        unset($old['tables'], $old['player']);
+        $beforeOld = Playthrough::copyNpcRuntime(self::PLAYTHROUGH);
+        self::assertFalse(Playthrough::restoreNpcRuntime(self::PLAYTHROUGH, json_encode($old, JSON_THROW_ON_ERROR)));
+        self::assertSame($beforeOld, Playthrough::copyNpcRuntime(self::PLAYTHROUGH));
+        self::assertTrue(Playthrough::restoreNpcRuntime(self::PLAYTHROUGH, $withEvent));
+        self::assertSame($withEvent, Playthrough::copyNpcRuntime(self::PLAYTHROUGH));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM core_context_event WHERE id = ?', [$event]));
     }
 
     /**

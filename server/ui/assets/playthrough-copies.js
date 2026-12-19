@@ -1,5 +1,5 @@
 /**
- * Control Panel › Playthrough Management: named copies of a playthrough's NPC runtime.
+ * Control Panel › Playthrough Management: named copies of a playthrough (NPC runtime, save points and story rows).
  * GET /edit/playthrough-copies lists {playthroughs:[{playthrough_id, active, last_saved_gamets}],
  * copies:[{copy_id, playthrough_id, label, created_at}], deleted_copies:[{...same header, deleted_at}]}. POST the same
  * path with {playthrough_id, label} makes a copy; POST /edit/playthrough-copies/{copy_id}/restore with {} restores one.
@@ -11,7 +11,7 @@
  * Every request, the read included, sends X-Chim-Request: playthrough-copies with a JSON Content-Type, as the
  * route's same-origin check requires. One write runs at a time; every write, answered or not, is followed by a fresh
  * read so the lists show the server's state. A restore asks for confirmation first and is offered only while the
- * copy's original playthrough is listed and inactive; whether its retained saves still match is the server's call.
+ * copy's original playthrough is listed and inactive; whether it can be restored is the server's call.
  */
 (() => {
     'use strict';
@@ -100,7 +100,7 @@
         copy: {unknown: 'The copy may or may not have been made. ', missing: 'That playthrough no longer exists.',
             refused: 'The copy was refused.', said: 'The copy was refused. ', failed: 'The copy failed. '},
         restore: {unknown: 'The restore may or may not have run. ', missing: 'That copy no longer exists.',
-            refused: 'The original playthrough must be inactive and its retained save points must match the copy.',
+            refused: 'The original playthrough must be inactive, an older copy’s save points must still match, and every NPC the copy names must still exist.',
             said: 'The restore was refused. ', failed: 'The restore failed. '},
         preview: {unknown: 'The deletion could not be reviewed, so nothing was deleted. ',
             missing: 'The deletion could not be reviewed, so nothing was deleted. One or more of those copies may no longer exist.',
@@ -544,9 +544,9 @@
 
     function confirmRestore(copy, label, opener) {
         openDialog('Restore this copy?', [
-            el('p', {}, 'Save ', el('strong', {text: saveName(copy.playthrough_id)}), ' will use the NPC runtime and history saved in copy ',
+            el('p', {}, 'Save ', el('strong', {text: saveName(copy.playthrough_id)}), ' will go back to everything saved in copy ',
                 el('strong', {text: `“${label}”`}), copy.created_at ? ` (made ${timeText(copy.created_at)})` : '', '.'),
-            el('p', {text: 'Restoring replaces NPC runtime and history for the original playthrough. Keep that playthrough inactive and use the copy only while its retained save points still match.'}),
+            el('p', {text: 'Restoring replaces that playthrough’s NPC states, save points, events, memories, diaries, relationships, quests and the rest of the copy with the copied versions. What happened after the copy is lost. Keep that playthrough inactive while you restore.'}),
         ], 'Restore copy', 'btn-primary', opener, () => {
             write('restore', PATH + '/' + encodeURIComponent(String(copy.copy_id)) + '/restore', {}, `Copy “${label}” was restored to save ${saveName(copy.playthrough_id)}.`);
         });

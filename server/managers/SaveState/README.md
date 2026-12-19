@@ -178,18 +178,28 @@ save of an NPC first met after that save still clears those of that NPC.
 A new game is noticed at its first save or load, so send `save/created` (or
 `save/loaded`) as early as the game allows.
 
-### Server-side NPC runtime copies
+### Server-side playthrough copies
 
-`Playthrough::copyNpcRuntime()` returns a copy of one playthrough's current
-NPC runtime, retained NPC history and save points. `Playthrough::restoreNpcRuntime()`
-accepts a server-created copy for its original inactive playthrough. It replaces
-that slice in one transaction. Restore requires the original playthrough to
-have the same retained save points as the copy and at least one save point.
-Task and schedule marks still refer to those same saves. Load the matching game save after restoring
-to project the copied runtime. Global settings, shared authored NPC fields and
-actor links stay as stored. The copy does not include the Skyrim save, events,
-relationship and narrator checkpoints, tasks, schedules, or other timeline
-stores. This backend primitive has no browser route.
+`Playthrough::copyNpcRuntime()` returns a version 2 copy of one playthrough:
+its NPC runtime, retained NPC history and save points, the rows of every
+`PlaythroughDAO::COPY_TABLES` table (events, memories, diaries, private
+thoughts, dynamic profiles, relationships, task and schedule progress and
+marks, AI quests, milestones, vanilla quest decisions, Oghma, Background Life,
+narrator checkpoints and transcripts, places visited, character creation and
+plugin data) and the player's background, speech style and appearance. Rows
+keep their ids; memory embeddings are left out and rebuilt by the embedding
+worker. Logs, queues, per-load leases, Background Life positions and prices,
+vision descriptions, assistant chats and the copies themselves stay out.
+
+`Playthrough::restoreNpcRuntime()` accepts a server-created copy for its
+original inactive playthrough and replaces all of that in one transaction. A
+version 2 copy carries its own save points and marks, so it restores whatever
+was saved since. A version 1 copy (runtime, history and save points only) is
+still restored only while the playthrough's save points match it exactly. A
+copied row whose parent is gone, such as an NPC deleted since, refuses the
+whole restore. Load a game save after restoring to project the copied runtime.
+Global settings, shared authored NPC fields, task and schedule definitions and
+actor links stay as stored. The copy does not include the Skyrim save itself.
 
 ### Relationship checkpoint and retention (2026-11-25)
 
