@@ -3998,7 +3998,7 @@ window.ChimSettings = (() => {
                 ['Diary','Diaries written through this profile.',[
                     ['diary_connector_id','Diary Connector','Used for diaries of NPCs assigned this profile.'
                         + (legacyId ? ' Also used for Player diaries while this is the legacy fallback profile.' : '') + ' None means no diary connector.',
-                        {choices:'diary_connector_id',empty:'None',warning:'Changing this connector clears Auto Diary Wait consent for NPCs using this profile. You can grant it again on each NPC’s page. Player diaries may also need fresh consent.'}]]],
+                        {choices:'diary_connector_id',empty:'None'}]]],
             ];
             const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = '',value = record[field],chatMode = ''} = {}]) => {
                 const id = 'profile-connector-' + field.replaceAll('_','-');
