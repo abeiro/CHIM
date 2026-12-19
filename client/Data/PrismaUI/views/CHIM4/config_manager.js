@@ -2642,6 +2642,8 @@
                 {kind: 'number', label: 'Main volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice line. chim.ini allows up to 500%.'},
                 {kind: 'number', label: 'Head voice volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
                 {kind: 'flag', label: 'Directional audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
+                {kind: 'flag', label: 'Lower music during speech', setting: 'Audio.DuckMusic', help: 'Lowers music while foreground speech or a bard song plays.'},
+                {kind: 'flag', label: 'Muffle obstructed voices', setting: 'Audio.Muffle', help: 'Softens spatial NPC voices out of sight or underwater.'},
                 {kind: 'flag', label: 'Pause in menus', setting: 'Audio.PauseWithMenus', help: 'Pauses speech while a menu pauses the game.'}
             ]},
             {title: 'Voice & face', rows: [

@@ -500,6 +500,8 @@ function ShowVoice()
 	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of every AI voice line. chim.ini allows up to 500%.")
 	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
 	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
+	AddFlag("Lower music during speech", "Audio.DuckMusic", "Lowers music while foreground speech or a bard song plays.")
+	AddFlag("Muffle obstructed voices", "Audio.Muffle", "Softens spatial NPC voices out of sight or underwater.")
 	AddFlag("Pause in Menus", "Audio.PauseWithMenus", "Pauses speech while a menu pauses the game.")
 	if CHIM_Functions.isDependencyLoaded("VR")
 		; Wait only for the device list. No microphone is opened by this request.

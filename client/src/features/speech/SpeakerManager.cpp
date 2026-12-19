@@ -1793,7 +1793,7 @@ namespace chim {
                         }
                     }
                     const bool bfaAnimating = facial->startedSeen && !facial->terminalSeen;
-                    const auto read = tickOnGameThread(speakerId, writeMouth && !bfaAnimating, frame);
+                    const auto read = tickOnGameThread(speakerId, writeMouth && !bfaAnimating, frame, *state);
                     {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = read;
@@ -2327,7 +2327,7 @@ namespace chim {
         return true;
     }
 
-    SpeakerManager::Snapshot SpeakerManager::tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame) {
+    SpeakerManager::Snapshot SpeakerManager::tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame, TickState& argState) {
         // Mouth frame first, then the positions the worker needs. In VR the listener is the headset
         // (camera root), because the player reference can stay behind the player's real position.
         Snapshot snapshot;
@@ -2370,6 +2370,24 @@ namespace chim {
         auto*       ui = RE::UI::GetSingleton();
         // A book summary is heard while the player keeps reading, like a line heard in an item menu.
         snapshot.gamePaused = ui && ui->GameIsPaused() && !ui->IsItemMenuOpen() && !ui->IsMenuOpen(RE::BookMenu::MENU_NAME);
+        const auto& mix = Config::get().audio;
+        if (mix.spatial && mix.muffle && actor && actor != playerCharacter &&
+            argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID) {
+            // Avoid a visibility query on every lip frame. Submersion takes precedence over walls.
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= argState.nextSightCheck) {
+                bool unused = false;
+                argState.obstructed = !playerCharacter->HasLineOfSight(actor, unused);
+                argState.nextSightCheck = now + std::chrono::milliseconds(250);
+            }
+            const bool submerged = playerCharacter->GetActorRuntimeData().boolFlags.all(RE::Actor::BOOL_FLAGS::kUnderwater) ||
+                actor->GetActorRuntimeData().boolFlags.all(RE::Actor::BOOL_FLAGS::kUnderwater);
+            snapshot.muffle = submerged ? 1.0f : (argState.obstructed ? 0.5f : 0.0f);
+        }
+        if (snapshot.muffle != argState.lastMuffle) {
+            spdlog::info("voice_muffle speaker={:08X} amount={}", argSpeakerId, snapshot.muffle);
+            argState.lastMuffle = snapshot.muffle;
+        }
         snapshot.speakerX = speaker.x;
         snapshot.speakerY = speaker.y;
         snapshot.speakerZ = speaker.z;
@@ -2386,6 +2404,7 @@ namespace chim {
         const float y = argSnapshot.speakerY - argSnapshot.listenerY;
         AudioPlacement placement;
         placement.centered = false;
+        placement.muffle = argSnapshot.muffle;
         placement.x = x * std::cos(argSnapshot.heading) - y * std::sin(argSnapshot.heading);
         if (Config::get().audio.invertHeading) {
             placement.x = -placement.x;

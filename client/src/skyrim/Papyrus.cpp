@@ -405,6 +405,8 @@ namespace {
 
     constexpr ReadableSetting<bool> FLAG_SETTINGS[] = {
         {"Audio.Spatial", [](const chim::Config& argConfig) { return argConfig.audio.spatial; }},
+        {"Audio.DuckMusic", [](const chim::Config& argConfig) { return argConfig.audio.duckMusic; }},
+        {"Audio.Muffle", [](const chim::Config& argConfig) { return argConfig.audio.muffle; }},
         {"Audio.PauseWithMenus", [](const chim::Config& argConfig) { return argConfig.audio.pauseWithMenus; }},
         {"Dialogue.SceneSafety", [](const chim::Config& argConfig) { return argConfig.sceneSafety; }},
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},

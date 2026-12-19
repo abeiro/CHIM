@@ -218,6 +218,55 @@ namespace chim {
             return CombatBark::get().ownsOutput() ? "combat_bark" : "";
         }
 
+        // Read each local slider once. Dialogue may inherit Master through intermediate categories.
+        void updateSpeechMix(bool argReady) {
+            auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
+            if (!defaults) {
+                return;
+            }
+            auto& audio = AudioManager::get();
+            if (argReady) {
+                auto* master = defaults->GetObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMasterSoundCategory);
+                auto* voice = defaults->GetObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kDialogueVoiceCategory);
+                float gain = master ? master->volumeMult : 1.0f;
+                // Bound traversal even for malformed sound records supplied by mods.
+                for (int depth = 0; voice && voice != master && depth < 8; ++depth) {
+                    gain *= voice->volumeMult;
+                    voice = voice->parentCategory;
+                }
+                static float previous = -1.0f;
+                if (std::isfinite(gain) && gain >= 0.0f && gain != previous) {
+                    audio.setGameGain(gain);
+                    spdlog::info("audio_game_gain value={}", gain);
+                    previous = gain;
+                }
+            }
+
+            // Attenuation is separate from the persisted slider. Leave a later change by the game or another mod alone.
+            static bool active = false;
+            static std::uint16_t original = 0;
+            static std::uint16_t applied = 0;
+            const bool wanted = argReady && Config::get().audio.duckMusic && audio.foregroundPlaying();
+            if (active == wanted) {
+                return;
+            }
+            auto* music = defaults->GetObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMusicSoundCategory);
+            if (!music) {
+                return;
+            }
+            const auto current = music->GetCategoryAttenuation();
+            if (wanted) {
+                constexpr unsigned DUCK_CENTIBELS = 600;
+                original = current;
+                applied = static_cast<std::uint16_t>(std::min(65535u, current + DUCK_CENTIBELS));
+                music->SetCategoryAttenuation(applied);
+            } else if (current == applied) {
+                music->SetCategoryAttenuation(original);
+            }
+            active = wanted;
+            spdlog::info("music_duck {} before={} after={}", active ? "on" : "off", current, music->GetCategoryAttenuation());
+        }
+
         // Shared by the native update and the VR input pump. Only the native hook calls the engine.
         void pollPlayerServices(RE::PlayerCharacter* argPlayer) {
             if (!ActorCondition::onMainThread()) {
@@ -231,6 +280,7 @@ namespace chim {
             if (!argPlayer || argPlayer != RE::PlayerCharacter::GetSingleton()) {
                 return;
             }
+            updateSpeechMix(LoadEpoch::ready());
             // A subtitle can appear between topic events or without a topic notification.
             static std::chrono::steady_clock::time_point nextSubtitleScan{};
             const auto now = std::chrono::steady_clock::now();
@@ -1048,6 +1098,7 @@ namespace chim {
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
                         if (LoadEpoch::current() == epoch) {
+                            updateSpeechMix(false);
                             UiHost::clearPortraits();
                             MasterMenuView::onGameEnding();
                             DiariesView::onGameEnding();
@@ -1163,6 +1214,7 @@ namespace chim {
                 VrWrist::cancel();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
+                updateSpeechMix(false);
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("pre_load");
                 HeadTracking::forgetAll("pre_load");
@@ -1220,6 +1272,7 @@ namespace chim {
                 VrWrist::cancel();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
+                updateSpeechMix(false);
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("new_game");
                 HeadTracking::forgetAll("new_game");

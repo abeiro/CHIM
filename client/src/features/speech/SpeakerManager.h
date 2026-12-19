@@ -334,6 +334,7 @@ namespace chim {
         struct Snapshot {
             bool  speakerGone = false;
             bool  gamePaused = false;
+            float muffle = 0.0f;
             float speakerX = 0, speakerY = 0, speakerZ = 0;
             float listenerX = 0, listenerY = 0, listenerZ = 0;
             float heading = 0;
@@ -344,6 +345,10 @@ namespace chim {
         struct TickState {
             std::mutex        mutex;
             Snapshot          snapshot;
+            // Only the game-thread task touches this line's visibility cache.
+            std::chrono::steady_clock::time_point nextSightCheck{};
+            bool obstructed = false;
+            float lastMuffle = 0.0f;
             bool              hasSnapshot = false;
             std::atomic<bool> taskPending{false};
         };
@@ -431,7 +436,7 @@ namespace chim {
         static bool beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched);
 
         // Game thread: writes argFrame to the speaker's face (when argMoveMouth) and reads a snapshot.
-        static Snapshot tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame);
+        static Snapshot tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame, TickState& argState);
 
         // Speaker position relative to the listener, turned by the listener's heading.
         static AudioPlacement placementFor(const Snapshot& argSnapshot);

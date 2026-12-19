@@ -562,6 +562,10 @@ namespace chim {
                 }
             } else if (section == "audio" && key == "pausewithmenus") {
                 config.audio.pauseWithMenus = flag(value);
+            } else if (section == "audio" && key == "duckmusic") {
+                config.audio.duckMusic = flag(value);
+            } else if (section == "audio" && key == "muffle") {
+                config.audio.muffle = flag(value);
             } else if (section == "audio" && key == "preclip") {
                 number(key, value, 0.0f, 2.0f, config.audio.preClip);
             } else if (section == "audio" && key == "postclip") {
