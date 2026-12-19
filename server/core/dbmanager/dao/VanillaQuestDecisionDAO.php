@@ -139,6 +139,16 @@ final class VanillaQuestDecisionDAO
                 return ['outcome' => self::REJECTED, 'reason' => 'inactive_session'];
             }
             $connection = self::connection();
+            // Split speech has several message IDs for one player request. Only one may offer a live action.
+            if ($decision['outcome'] === 'run' && $connection->fetchOne(
+                "SELECT 1 FROM core_vanilla_quest_decision WHERE playthrough_id = :playthrough AND session_id = :session "
+                . "AND request_id = :request AND outcome = 'run' LIMIT 1",
+                ['playthrough' => $playthroughId, 'session' => $sessionId, 'request' => $decision['request_id']]
+            ) !== false) {
+                $decision['outcome'] = 'none';
+                $decision['reason'] = 'already_offered';
+                $decision['result'] = [];
+            }
             $inserted = $connection->fetchOne(
                 'INSERT INTO core_vanilla_quest_decision (playthrough_id, session_id, message_id, request_id, mode, outcome, reason, '
                 . 'options_count, chosen_info, chosen_quest, probability, result) VALUES (:playthrough, :session, :message, :request, '
@@ -167,7 +177,7 @@ final class VanillaQuestDecisionDAO
             }
 
             return ['outcome' => self::ACCEPTED, 'decision' => $stored, 'inserted' => $inserted !== false];
-        });
+        }, serializeDialogue: true);
 
         return $outcome['outcome'] === PlaythroughDAO::ACCEPTED
             ? $outcome['result']
