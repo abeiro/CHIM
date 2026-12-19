@@ -11,6 +11,7 @@ namespace Chim\Tests\ActionsManager;
 use Chim\Managers\ActionsManager\ActionChoices;
 use Chim\Managers\ActionsManager\ActionDefinitions;
 use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\PickUpItemAction;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -115,6 +116,31 @@ final class PickUpItemActionTest extends TestCase
         $this->assertStringContainsString('Accepted objects: ["Iron Sword","Dreamstride"].', $row['description']);
         $this->assertSame('Exactly one of: ["Iron Sword","Dreamstride"].', $row['arguments']['target']);
         $this->assertSame(['target' => 'action_target'], $row['fields']);
+    }
+
+    /**
+     * Log 9611: the decision model named an offered object but also copied a carried item's FormID into item.
+     * The label is the only argument, so the stray item and amount are ignored; an unoffered target still drops it.
+     */
+    public function testAStrayItemBesideAnOfferedLabelKeepsTheAction(): void
+    {
+        $items = PickUpItemAction::candidates(['pick_up_item_targets' => [
+            ['rid' => 'FF001234', 'name' => 'Nord Mead', 'distance' => 150.0],
+        ]], self::OWNER);
+        $offered = ['pick_up_item' => PickUpItemAction::rowFor(PickUpItemAction::actions()[0], $items)];
+
+        $this->assertSame(
+            ['action' => 'pick_up_item', 'action_target' => 'Nord Mead'],
+            ActionResolver::fieldsFor(['action' => 'pick_up_item', 'target' => 'Nord Mead', 'item' => '0x00034C5D', 'amount' => 0], $offered, [], [])
+        );
+        $this->assertSame(
+            ['action' => 'pick_up_item', 'action_target' => 'Nord Mead'],
+            ActionResolver::fieldsFor(['action' => 'pick_up_item', 'target' => 'Nord Mead', 'item' => '', 'amount' => 2], $offered, [], [])
+        );
+        $this->assertSame(
+            ['action' => ''],
+            ActionResolver::fieldsFor(['action' => 'pick_up_item', 'target' => 'Black-Briar Mead', 'item' => '0x00034C5D', 'amount' => 0], $offered, [], [])
+        );
     }
 
     public function testNoObjectsLeavesTheRowWithoutChoices(): void
