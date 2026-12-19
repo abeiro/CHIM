@@ -1,5 +1,5 @@
 {# Soulgaze: the gallery of kept frames, uploads and tool results, and the stored looks of NPCs and places.
-   Included by roleplay.twig for tab=soulgaze. ?view=looks opens Looks; anything else opens the Gallery.
+   Included by roleplay.twig for tab=soulgaze. ?view=looks opens Descriptions; anything else opens the Gallery.
 
    Gallery (roleplay-soulgaze-gallery.js, /edit/gallery): every picture and video, newest first, with a viewer, upload,
    delete, an editable description, Use as NPC portrait, Describe appearance (writes the NPC's appearance), Lock as
@@ -7,7 +7,7 @@
    character's distinctive traits with ITT and add them to its prompt). ?portrait_for=<character_id> opens
    it as the NPC portrait picker. Files are served by /api/v1/gallery/file.
 
-   Looks (roleplay-soulgaze.js, /edit/playthrough/{id}/looks): the playthrough's NPC looks and every place look.
+   Descriptions (roleplay-soulgaze.js, /edit/playthrough/{id}/looks): the playthrough's NPC looks and every place look.
    Prompts show a look's authored text while it has any, else the text described from a frame.
 
    Inputs: ui_base_path, api_base_path (the edit API), api_root_path, roleplay_scope (?playthrough=, may be null).
@@ -17,7 +17,7 @@
 <div class="soulgaze" data-soulgaze>
 <nav class="sg-views" aria-label="Soulgaze views">
     <button type="button" class="sg-view" data-sg-view="gallery" aria-pressed="true">Gallery</button>
-    <button type="button" class="sg-view" data-sg-view="looks" aria-pressed="false">Looks</button>
+    <button type="button" class="sg-view" data-sg-view="looks" aria-pressed="false">Descriptions</button>
 </nav>
 <p class="sg-help">In game, the <b>Soulgaze key</b> (tap: capture this place, double-tap: the NPC under your crosshair, which also becomes their portrait, hold: the NPC comments) or the chat window's Soulgaze menu capture what you see. Descriptions use the <a href="{{ ui_base_path|e }}/configuration?tab=ittcfg">ITT connector</a>; keeping frames, gallery space and background vision are in <a href="{{ ui_base_path|e }}/configuration?tab=settings&amp;settings_tab=world">World rules</a>.</p>
 
@@ -55,7 +55,7 @@
             <button type="button" class="secondary" data-sg-appearance title="Describe the NPC with their vision connector, save their appearance and fill the picture description">Describe appearance</button>
         </div>
         <div class="sg-actions">
-            <button type="button" class="secondary" data-sg-location title="Store this description as the place's look and lock it">Lock as location description</button>
+            <button type="button" class="secondary" data-sg-location title="Store this as the place's description and lock it">Lock as location description</button>
         </div>
         <label class="sg-field">Tools (local ComfyUI or paid third-party services)<select data-sg-tool><option value="">Choose a tool…</option></select></label>
         <label class="sg-check" title="Before reimagining, the vision (ITT) connector lists freckles, moles, scars, skin tone, eye colour and gaze, and unusual lip colour, and they are added to the prompt. One extra vision call."><input type="checkbox" data-sg-traits> Read distinctive traits first (ITT)</label>
@@ -75,7 +75,7 @@
 </dialog>
 </section>
 
-<section class="soulgaze-looks" aria-label="Stored looks" data-soulgaze-looks data-sg-panel="looks" hidden
+<section class="soulgaze-looks" aria-label="Stored descriptions" data-soulgaze-looks data-sg-panel="looks" hidden
     data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}"
     data-playthrough="{{ roleplay_scope|default('')|e }}">
 <div class="sg-bar">
@@ -84,13 +84,13 @@
         <button type="button" class="sg-filter" data-sg-filter="npc" aria-pressed="false">NPCs</button>
         <button type="button" class="sg-filter" data-sg-filter="location" aria-pressed="false">Places</button>
     </div>
-    <input type="search" class="sg-search" placeholder="Search names and text" aria-label="Search looks" data-sg-search>
+    <input type="search" class="sg-search" placeholder="Search names and text" aria-label="Search descriptions" data-sg-search>
     <span class="sg-status" data-sg-vision role="status"></span>
 </div>
 <div role="alert" class="sg-alert" data-sg-alert hidden></div>
-<p class="sg-empty" data-sg-loading>Loading looks…</p>
+<p class="sg-empty" data-sg-loading>Loading descriptions…</p>
 <ul class="sg-list" data-sg-list hidden></ul>
-<p class="sg-empty" data-sg-empty hidden>No looks are stored yet. Use Soulgaze in game, or turn on background vision.</p>
+<p class="sg-empty" data-sg-empty hidden>No descriptions are stored yet. Use Soulgaze in game, or turn on background vision.</p>
 <h2 class="sg-subhead">What NPCs see</h2>
 <p class="sg-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. That reply reads the scan (World rules › NPC perception).</p>
 <ul class="sg-list" data-sg-perception hidden></ul>

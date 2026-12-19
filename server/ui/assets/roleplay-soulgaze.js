@@ -133,7 +133,7 @@
         edit.type = 'button';
         var lock = el('button', 'secondary', item.locked ? 'Unlock' : 'Lock');
         lock.type = 'button';
-        lock.title = item.locked ? 'Let new frames change this look again' : 'Keep this look: new frames will not change it';
+        lock.title = item.locked ? 'Let new frames change this description again' : 'Keep this description: new frames will not change it';
         var forget = el('button', 'secondary', 'Forget description');
         forget.type = 'button';
         forget.title = 'Drop the text described from a frame, so the next frame describes it again';
@@ -147,7 +147,7 @@
             save(item, item.authored, !item.locked, [lock, edit, forget]);
         });
         forget.addEventListener('click', function () {
-            if (!window.confirm('Forget the described look of ' + (item.name || 'this subject') + '? The next frame describes it again.')) {
+            if (!window.confirm('Forget the description of ' + (item.name || 'this subject') + '? The next frame describes it again.')) {
                 return;
             }
             busy([lock, edit, forget], true);
@@ -170,7 +170,7 @@
         showAlert('');
         busy(buttons, true);
         return request('PUT', lookPath(item), {authored: authored, locked: locked, expected: item.updated_at}).then(load, function (error) {
-            showAlert(error.status === 409 ? 'This look changed in the meantime; the list was reloaded. Check it and try again.' : error.message);
+            showAlert(error.status === 409 ? 'This description changed in the meantime; the list was reloaded. Check it and try again.' : error.message);
             if (error.status === 409) {
                 load();
             }
@@ -184,7 +184,7 @@
             return;
         }
         var form = el('form', 'sg-editor');
-        var label = el('label', null, 'Authored look (shown in prompts instead of the described text; empty uses the described text)');
+        var label = el('label', null, 'Authored description (shown in prompts instead of the described text; empty uses the described text)');
         var area = el('textarea');
         area.rows = 4;
         area.maxLength = MAX_TEXT;
@@ -223,8 +223,8 @@
         list.hidden = shown.length === 0;
         empty.hidden = shown.length !== 0;
         empty.textContent = items.length === 0
-            ? 'No looks are stored yet. Use Soulgaze in game, or turn on background vision.'
-            : 'No looks match.';
+            ? 'No descriptions are stored yet. Use Soulgaze in game, or turn on background vision.'
+            : 'No descriptions match.';
     }
 
     function load() {

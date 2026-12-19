@@ -1,4 +1,4 @@
-/* Roleplay › Soulgaze (roleplay-soulgaze.twig): Gallery and Looks. Scoped to [data-soulgaze]; compact and flat. */
+/* Roleplay › Soulgaze (roleplay-soulgaze.twig): Gallery and Descriptions. Scoped to [data-soulgaze]; compact and flat. */
 [data-soulgaze] .sg-bar {
     display: flex;
     flex-wrap: wrap;
@@ -50,7 +50,7 @@
 [data-soulgaze] .sg-editor textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; resize: vertical; }
 [data-soulgaze] .sg-lock { margin-top: 6px; }
 
-/* Gallery / Looks switch */
+/* Gallery / Descriptions switch */
 [data-soulgaze] .sg-views { display: flex; gap: 4px; margin: 0 0 8px; }
 [data-soulgaze] .sg-view[aria-pressed="true"] { border-color: rgb(242, 124, 17); color: rgb(242, 124, 17); }
 [data-soulgaze] .sg-upload { cursor: pointer; display: inline-flex; align-items: center; }
