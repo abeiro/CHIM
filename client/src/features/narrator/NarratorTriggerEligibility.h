@@ -7,6 +7,7 @@
 // own judgement that the game is quiet, and a roll function that is called only when a chance is checked.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -22,6 +23,8 @@ namespace chim {
         static constexpr std::int32_t COOLDOWN_MIN = 0;
         static constexpr std::int32_t COOLDOWN_MAX = 10;
         static constexpr auto DEFAULT_IDLE_INTERVAL = std::chrono::seconds(60);
+        // A longer gap between two idle polls is a pause (a menu or a hitch) and is not counted as quiet time.
+        static constexpr auto MAX_POLL_GAP = std::chrono::seconds(1);
 
         // The five narrator trigger settings, read by the caller from the approved definition. A setting
         // out of range refuses that trigger rather than guessing a value.
@@ -95,6 +98,7 @@ namespace chim {
             highestEpoch = argEpoch;
             epoch = argEpoch;
             idleSince = argNow;
+            lastPoll = argNow;
             return true;
         }
 
@@ -128,7 +132,8 @@ namespace chim {
         }
 
         // Polled by the caller with its own judgement that the game is quiet (no speech, combat, scene,
-        // dialogue, menu or pending reply). A busy poll restarts the interval. After a full quiet interval
+        // dialogue, menu or pending reply). A busy poll restarts the interval. The game does not poll while it is
+        // paused, so a gap longer than MAX_POLL_GAP between polls is not counted. After a full quiet interval
         // this returns one new occurrence and starts the next interval, so each interval yields at most one
         // and a miss is never rolled again. The same occurrence is meant for every idle candidate: the NPC
         // arbiter owns that occurrence and offers it to its candidates, while decideIdle is the narrator's
@@ -137,6 +142,10 @@ namespace chim {
             if (epoch == 0 || argEpoch != epoch) {
                 return std::nullopt;
             }
+            if (const auto gap = argNow - lastPoll; gap > MAX_POLL_GAP) {
+                idleSince = std::min(idleSince + gap, argNow);
+            }
+            lastPoll = argNow;
             if (!argQuiet) {
                 idleSince = argNow;
                 openIdle.reset();
@@ -274,6 +283,7 @@ namespace chim {
         std::uint64_t epoch = 0;
         std::uint64_t serial = 0;
         Clock::time_point idleSince{};
+        Clock::time_point lastPoll{};
         std::optional<Occurrence> openIdle;
         std::uint64_t lastIdleDecided = 0;
         std::uint64_t lastSequence = 0;
