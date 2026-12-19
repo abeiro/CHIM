@@ -6,7 +6,7 @@
     previous wording are optional disclosures below the editor. template.wording_mode "replace" swaps the default
     for the saved wording, "append" (older additive entries) writes it after the default. A record whose wording
     lives in existing settings (owner_edit=true) offers an explicit link to them; a record made of live inputs only
-    says so. Formats CHIM adds (protected_format) sit in their own read-only disclosure, never in the editable text.
+    says so. Fixed instructions CHIM adds sit in their own disclosure: read-only, or their own editor when the server allows writes.
     A record with a setting_key edits that existing setting here for Global or one named profile (Applies to), through
     `api_base_path` (/api/v1/edit) with the settings page's compare-and-set writes; Settings keeps no second editor.
     At narrow widths the page becomes one pane with Back to prompts. Expects `prompt_catalog` from
@@ -99,6 +99,25 @@
                             <details class="pm-disclosure" id="pm-protected" hidden>
                                 <summary>Fixed instructions</summary>
                                 <pre class="readonly-content pm-text" id="pm-protected-text"></pre>
+                                <div class="pm-fixed-editor" id="pm-fixed-editor" hidden>
+                                    <p class="warning-box pm-callout">CHIM and the game read this text. Keep the answer format, field names and variables, or replies can stop working. Changes apply to every NPC on this server.</p>
+                                    <p class="pm-help" id="pm-fixed-status"></p>
+                                    <textarea id="pm-fixed-draft" class="form-control" rows="12" spellcheck="false" aria-label="Fixed instructions" aria-describedby="pm-fixed-status pm-fixed-help pm-fixed-error"></textarea>
+                                    <p class="pm-error" id="pm-fixed-error" hidden></p>
+                                    <p class="pm-help" id="pm-fixed-help"></p>
+                                    <div class="warning-box pm-confirm" id="pm-fixed-confirm" role="group" aria-labelledby="pm-fixed-confirm-question" hidden>
+                                        <p id="pm-fixed-confirm-question">Clear the edited fixed instructions and use the default? The edit is kept on the server as the previous value.</p>
+                                        <div class="pm-actions">
+                                            <button type="button" class="btn btn-clear" id="pm-fixed-confirm-yes">Clear and use default</button>
+                                            <button type="button" class="btn btn-cancel" id="pm-fixed-confirm-no">Cancel</button>
+                                        </div>
+                                    </div>
+                                    <div class="pm-actions">
+                                        <button type="button" class="btn btn-save" id="pm-fixed-save">Save fixed instructions</button>
+                                        <button type="button" class="btn btn-cancel" id="pm-fixed-discard" hidden>Discard changes</button>
+                                        <button type="button" class="btn btn-clear" id="pm-fixed-reset" hidden>Clear…</button>
+                                    </div>
+                                </div>
                             </details>
                         </div>
 

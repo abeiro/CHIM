@@ -43,6 +43,7 @@ final class PromptTemplateOverrides
         'unknown_placeholder' => 'Only variables listed for this prompt may be used.',
         'malformed_placeholder' => 'Use double braces only around a listed variable.',
         'invalid_encoding' => 'The addition is not valid UTF-8 text.',
+        'wording_marker' => 'Keep {{wording}} exactly once, where the prompt wording goes.',
     ];
 
     private ?Connection $connection = null;
@@ -76,6 +77,10 @@ final class PromptTemplateOverrides
             mb_strlen($text, 'UTF-8') > self::MAX_CHARACTERS => 'too_long',
             default => self::placeholderError($text, $placeholders),
         };
+        // Fixed instructions around wording must say once where that wording goes.
+        if ($error === null && in_array('wording', $placeholders, true) && substr_count($text, PromptWording::WORDING_MARKER) !== 1) {
+            $error = 'wording_marker';
+        }
 
         return $error === null ? [$text, null] : [null, $error];
     }

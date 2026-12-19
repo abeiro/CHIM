@@ -8,8 +8,8 @@
    previous wording are optional disclosures. template.wording_mode "replace" (the norm) uses the saved wording
    instead of the default; "append" (older additive entries kept for compatibility) writes it after the default.
    A record whose wording lives in existing settings (owner_edit=true) offers an explicit link there; a record of
-   live inputs only says so on purpose. Protected formats (protected_format) are shown read-only, never offered as
-   text. A record with a known setting_key is that existing setting, edited here for Global or one named profile
+   live inputs only says so on purpose. Fixed instructions (fixed_text) are read-only unless the server lets this
+   request write them; then they have their own editor, saved through /fixed apart from the wording. A record with a known setting_key is that existing setting, edited here for Global or one named profile
    (Applies to) through the settings edit API (api_base_path) with its compare-and-set writes: Global sends the
    presence and value it read, a profile the revision it read. Inherit removes that level's value, as in Settings. At narrow widths the page is one pane with Back to prompts. All text is set with textContent, so
    placeholders and markup stay literal. */
@@ -30,6 +30,9 @@
         live: $('pm-live'), liveText: $('pm-live-text'),
         wording: $('pm-wording'), source: $('pm-source'), sourceMissing: $('pm-source-missing'), sourceChanged: $('pm-source-changed'),
         protectedNote: $('pm-protected'), protectedText: $('pm-protected-text'),
+        fixedEditor: $('pm-fixed-editor'), fixedStatus: $('pm-fixed-status'), fixedDraft: $('pm-fixed-draft'), fixedError: $('pm-fixed-error'),
+        fixedHelp: $('pm-fixed-help'), fixedSave: $('pm-fixed-save'), fixedDiscard: $('pm-fixed-discard'), fixedReset: $('pm-fixed-reset'),
+        fixedConfirm: $('pm-fixed-confirm'), fixedConfirmYes: $('pm-fixed-confirm-yes'), fixedConfirmNo: $('pm-fixed-confirm-no'),
         additionStatus: $('pm-addition-status'), note: $('pm-addition-note'), noteText: $('pm-addition-note-text'), retry: $('pm-addition-retry'),
         editor: $('pm-editor'), editorActions: $('pm-editor-actions'),
         conflict: $('pm-conflict'), conflictTitle: $('pm-conflict-title'), conflictText: $('pm-conflict-text'), conflictSaved: $('pm-conflict-saved'),
@@ -79,6 +82,9 @@
     let listAccess = null;
     let listCheck = api ? 'checking' : 'off';
     const drafts = new Map();
+    // Saved fixed instructions per template ID, and unsaved fixed drafts as {text, etag}.
+    const fixedStates = new Map();
+    const fixedDrafts = new Map();
     // Setting-owned prompts: the Global saved state per key for the list, the scopes this page can write, the chosen
     // scope, and unsaved drafts per `${id}@${scope}` as {inherit, text, basis}: the saved state they were written on.
     const settingStates = new Map();
@@ -234,9 +240,10 @@
         }
         if (kind(entry) === 'missing') return badge('Unavailable', 'danger');
         const state = states.get(entry.id)?.state;
+        const fixedState = fixedStates.get(entry.id)?.state;
         const append = modeOf(entry) === 'append';
-        if (state === 'active') return badge(append ? 'Addition' : 'Custom', 'active');
-        if (state === 'stale' || state === 'invalid') return badge(append ? 'Addition inactive' : 'Custom inactive', 'warn');
+        if (state === 'active' || fixedState === 'active') return badge(append ? 'Addition' : 'Custom', 'active');
+        if (['stale', 'invalid'].includes(state) || ['stale', 'invalid'].includes(fixedState)) return badge(append ? 'Addition inactive' : 'Custom inactive', 'warn');
         if (state === 'shipped') return badge('Default', 'default');
         return null;
     }
@@ -330,7 +337,7 @@
         status.className = 'pm-item-status';
         const main = statusBadge(entry);
         if (main) status.append(main);
-        if (drafts.has(entry.id) || hasSettingDraft(entry.id)) status.append(badge('Unsaved', 'draft'));
+        if (drafts.has(entry.id) || fixedDrafts.has(entry.id) || hasSettingDraft(entry.id)) status.append(badge('Unsaved', 'draft'));
         button.append(name, meta, status);
         li.append(button);
         return li;
@@ -373,9 +380,8 @@
     }
 
     /* Returns an error message for a draft, or '' when the server should accept it. Wording is never saved empty. */
-    function draftError(text, limits) {
+    function draftError(text, limits, noun = modeOf(view?.entry) === 'append' ? 'addition' : 'custom prompt') {
         const normalized = normalize(text);
-        const noun = modeOf(view?.entry) === 'append' ? 'addition' : 'custom prompt';
         if (/[^\P{Cc}\t\n]/u.test(normalized)) return 'Remove the control character; only tabs and line breaks are allowed.';
         const trimmed = normalized.trim();
         if (trimmed === '') return `An empty ${noun} can’t be saved. Use Clear to go back to the default.`;
@@ -472,7 +478,10 @@
             renderAccess();
             return;
         }
-        result.data.templates.forEach((entry) => { if (entry?.override) states.set(entry.id, entry.override); });
+        result.data.templates.forEach((entry) => {
+            if (entry?.override) states.set(entry.id, entry.override);
+            if (entry?.fixed) fixedStates.set(entry.id, entry.fixed);
+        });
         listAccess = result.data.access;
         listCheck = 'done';
         renderAccess();
@@ -600,11 +609,136 @@
         $('pm-previous-append-help').hidden = !previousAppend || append;
     }
 
-    /* Shows a format CHIM adds and protects (such as a reply schema) read-only; it is never offered as editable text. */
+    /* Shows the fixed instructions CHIM adds (such as a reply schema): read-only, or in their own editor when writable. */
     function renderProtected(entry) {
         const format = str(entry.protected_format);
         el.protectedNote.hidden = format === '';
         writeText(el.protectedText, format);
+        renderFixed();
+    }
+
+    // The fixed text the editor starts from: the saved replacement, else what the server ships.
+    const fixedSaved = () => (typeof view?.fixed?.addition === 'string' ? normalize(view.fixed.addition) : str(view?.entry?.fixed_text));
+    const fixedWritable = () => Boolean(view?.fixed?.writable) && str(view.entry.fixed_text) !== '';
+
+    const FIXED_STATE = {
+        shipped: () => 'Default: the fixed instructions CHIM ships are used.',
+        active: (o) => `Edited (revision ${o.revision}): used instead of the default for every NPC on this server.`,
+        stale: () => 'Inactive: saved for an earlier default, so the default is used. Review it and save again to use it.',
+        invalid: () => 'Inactive: the stored text no longer passes the checks, so the default is used. Edit it and save again to use it.',
+    };
+
+    /* Keeps the fixed-instructions editor in step with the snapshot; a kept draft returns, with a note if the server moved on. */
+    function renderFixed() {
+        const writable = fixedWritable();
+        el.fixedEditor.hidden = !writable;
+        el.protectedText.hidden = writable;
+        el.fixedConfirm.hidden = true;
+        if (!writable) return;
+        el.protectedNote.hidden = false;
+        const fixed = view.fixed;
+        const kept = fixedDrafts.get(view.id);
+        el.fixedDraft.value = kept ? kept.text : fixedSaved();
+        el.fixedStatus.textContent = kept && kept.etag !== fixed.etag
+            ? 'The fixed instructions changed on the server since this draft. Your draft is kept; discard it to see the saved text, or save it to replace that.'
+            : FIXED_STATE[fixed.state]?.(fixed) ?? '';
+        const names = fixed.limits.placeholders.filter((name) => name !== 'wording');
+        el.fixedHelp.textContent = (fixed.limits.placeholders.includes('wording') ? `${placeholder('wording')} marks where the prompt wording goes; keep it once. ` : '')
+            + (names.length ? `Variables: ${names.map(placeholder).join(', ')}` : 'No variables.');
+        refreshFixed();
+    }
+
+    /* Returns an error message for a fixed-instructions draft, or '' when the server should accept it. */
+    function fixedError(text, limits) {
+        const trimmed = normalize(text).trim();
+        if (trimmed === '') return 'Fixed instructions can’t be empty. Use Clear to go back to the default.';
+        if (limits.placeholders.includes('wording') && trimmed.split(placeholder('wording')).length !== 2) {
+            return `Keep ${placeholder('wording')} exactly once, where the prompt wording goes.`;
+        }
+        return draftError(text, limits, 'fixed instructions');
+    }
+
+    /* Redraws the fixed editor's buttons and error, and keeps its draft across switching prompts. */
+    function refreshFixed() {
+        if (!fixedWritable()) return;
+        const fixed = view.fixed;
+        const dirty = el.fixedDraft.value !== fixedSaved();
+        const error = dirty || ['stale', 'invalid'].includes(fixed.state) ? fixedError(el.fixedDraft.value, fixed.limits) : '';
+        el.fixedError.textContent = error;
+        el.fixedError.hidden = error === '';
+        el.fixedDraft.setAttribute('aria-invalid', String(error !== ''));
+        el.fixedDraft.readOnly = Boolean(view.fixedBusy);
+        el.fixedSave.disabled = Boolean(view.fixedBusy) || error !== '' || (!dirty && !['stale', 'invalid'].includes(fixed.state));
+        el.fixedDiscard.hidden = !dirty;
+        el.fixedDiscard.disabled = Boolean(view.fixedBusy);
+        el.fixedReset.hidden = fixed.addition == null || !el.fixedConfirm.hidden;
+        el.fixedReset.disabled = Boolean(view.fixedBusy);
+        const had = fixedDrafts.has(view.id);
+        // A draft keeps the server state it was written against, so a later snapshot can say it moved on.
+        if (dirty) fixedDrafts.set(view.id, { text: el.fixedDraft.value, etag: fixedDrafts.get(view.id)?.etag ?? fixed.etag });
+        else fixedDrafts.delete(view.id);
+        if (had !== fixedDrafts.has(view.id)) render();
+    }
+
+    /* Takes the fixed-instructions state from a snapshot or write answer. */
+    function setFixed(fixed) {
+        view.fixed = fixed && typeof fixed === 'object' ? { ...fixed, limits: limitsOf(fixed.limits) } : null;
+        if (view.fixed) fixedStates.set(view.id, view.fixed);
+        renderFixed();
+        render();
+    }
+
+    /* Saves the fixed-instructions draft or clears back to the default, never retrying by itself. */
+    async function writeFixed(kindName) {
+        const current = view;
+        const id = view.id;
+        const fixed = view.fixed;
+        const text = normalize(el.fixedDraft.value).trim();
+        if (kindName === 'save') {
+            const error = fixedError(el.fixedDraft.value, fixed.limits);
+            if (error) { refreshFixed(); el.fixedDraft.focus(); announce(error); return; }
+        }
+        view.fixedBusy = true;
+        refreshFixed();
+        el.fixedStatus.textContent = kindName === 'save' ? 'Saving…' : 'Clearing…';
+        const result = await call(`/${encodeURIComponent(id)}/fixed`, kindName === 'save'
+            ? { method: 'PUT', etag: fixed.etag, body: { addition: text } }
+            : { method: 'DELETE', etag: fixed.etag });
+        if (view !== current) {
+            if (result.ok && result.data?.fixed) {
+                fixedDrafts.delete(id);
+                fixedStates.set(id, result.data.fixed);
+            }
+            render();
+            return;
+        }
+        view.fixedBusy = false;
+        if (result.ok && result.data?.fixed) {
+            fixedDrafts.delete(id);
+            setFixed(result.data.fixed);
+            announce(kindName === 'save'
+                ? `Fixed instructions saved as revision ${view.fixed.revision}.`
+                : 'Cleared; the default fixed instructions are used. The edit is kept as the previous value.');
+            el.fixedDraft.focus();
+            return;
+        }
+        if (result.status === 412) {
+            // Someone else changed it: take the server state and keep the draft for comparison.
+            const fresh = await call(`/${encodeURIComponent(id)}`);
+            if (view !== current) return;
+            if (fresh.ok && fresh.data?.fixed) setFixed(fresh.data.fixed);
+            else renderFixed();
+            announce('The fixed instructions changed on the server. Your draft is kept. Review it, then save again.');
+            return;
+        }
+        const message = result.uncertain
+            ? 'The server did not confirm the change. Reload the page to see the saved state before trying again.'
+            : `${str(result.data?.error) || `The server refused the change (HTTP ${result.status}).`} Nothing was changed.`;
+        renderFixed();
+        el.fixedError.textContent = message;
+        el.fixedError.hidden = false;
+        el.fixedDraft.focus();
+        announce(message);
     }
 
     /* Shows a snapshot from the server; mode says why it was loaded (open, conflict, uncertain, saved or superseded). */
@@ -613,6 +747,8 @@
         const before = view.override;
         view.override = override;
         view.access = data.access;
+        view.fixed = data.fixed && typeof data.fixed === 'object' ? { ...data.fixed, limits: limitsOf(data.fixed.limits) } : null;
+        if (view.fixed) fixedStates.set(view.id, view.fixed);
         el.note.hidden = true;
         el.additionStatus.textContent = '';
         states.set(view.id, override);
@@ -626,7 +762,7 @@
             el.sourceChanged.hidden = false;
         } else if (template) {
             // The snapshot is the authority on how the wording is used and what CHIM protects.
-            const fields = Object.fromEntries(['wording_mode', 'protected_format'].filter((key) => key in template).map((key) => [key, template[key]]));
+            const fields = Object.fromEntries(['wording_mode', 'protected_format', 'fixed_text'].filter((key) => key in template).map((key) => [key, template[key]]));
             if (Object.keys(fields).length) {
                 view.entry = { ...view.entry, ...fields };
                 catalog.templates[index] = view.entry;
@@ -1499,7 +1635,7 @@
         if (view.uncertain) unconfirmed.set(view.id, { revision: view.revisionBefore ?? view.override?.revision, intended: view.intended });
         loadToken++;
         window.clearTimeout(errorTimer);
-        const kept = drafts.has(view.id) || hasSettingDraft(view.id) ? view.entry.label : null;
+        const kept = drafts.has(view.id) || fixedDrafts.has(view.id) || hasSettingDraft(view.id) ? view.entry.label : null;
         view = null;
         if (kept) announce(`Unsaved draft for ${kept} kept. Select it again to continue.`);
     }
@@ -1528,14 +1664,14 @@
             if (focus) el.title.focus();
             return;
         }
-        if (view?.busy || view?.setting?.busy) {
+        if (view?.busy || view?.fixedBusy || view?.setting?.busy) {
             announce('Wait until the change is saved or refused before opening another prompt.');
             return;
         }
         leaveView();
         selectedId = id;
         rememberSelection(id);
-        view = { id, entry, override: null, access: null, base: null, busy: false, uncertain: false, conflict: false, reviewed: false, confirming: null };
+        view = { id, entry, override: null, fixed: null, fixedBusy: false, access: null, base: null, busy: false, uncertain: false, conflict: false, reviewed: false, confirming: null };
         const pending = unconfirmed.get(id);
         if (pending) Object.assign(view, { uncertain: true, revisionBefore: pending.revision, intended: pending.intended });
 
@@ -1777,8 +1913,38 @@
         announce(`The previous wording is in the draft. Save to use it again.`);
     });
 
+    el.fixedDraft.addEventListener('input', refreshFixed);
+    el.fixedDraft.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            if (!el.fixedSave.disabled) writeFixed('save');
+        }
+    });
+    el.fixedSave.addEventListener('click', () => writeFixed('save'));
+    el.fixedDiscard.addEventListener('click', () => {
+        fixedDrafts.delete(view.id);
+        renderFixed();
+        render();
+        el.fixedDraft.focus();
+        announce('Fixed-instructions changes discarded.');
+    });
+    el.fixedReset.addEventListener('click', () => {
+        el.fixedConfirm.hidden = false;
+        el.fixedReset.hidden = true;
+        el.fixedConfirmNo.focus();
+    });
+    el.fixedConfirmNo.addEventListener('click', () => {
+        el.fixedConfirm.hidden = true;
+        refreshFixed();
+        el.fixedReset.focus();
+    });
+    el.fixedConfirmYes.addEventListener('click', () => {
+        el.fixedConfirm.hidden = true;
+        writeFixed('reset');
+    });
+
     window.addEventListener('beforeunload', (event) => {
-        if (drafts.size > 0 || settingDrafts.size > 0 || view?.busy || view?.setting?.busy) { event.preventDefault(); event.returnValue = ''; }
+        if (drafts.size > 0 || fixedDrafts.size > 0 || settingDrafts.size > 0 || view?.busy || view?.fixedBusy || view?.setting?.busy) { event.preventDefault(); event.returnValue = ''; }
     });
 
     /* ---- Start ---- */

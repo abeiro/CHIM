@@ -1448,8 +1448,12 @@ final class PromptManager
                 : $value;
         }
 
-        if (in_array($name, ['first_meeting', 'new_acquaintance', 'response_format', 'response_format_two_step', 'rechat_response_format'], true)) {
+        if (in_array($name, ['first_meeting', 'new_acquaintance'], true)) {
             return trim(strtr($text, $replacements));
+        }
+        if (in_array($name, ['response_format', 'response_format_two_step', 'rechat_response_format'], true)) {
+            // The whole answer format is fixed text, which the operator may replace in the Prompts Manager.
+            return trim(strtr(PromptWording::parts($name, trim($text))[2], $replacements));
         }
 
         return PromptWording::renderTemplate($name, $text, $replacements);

@@ -7,6 +7,8 @@
  * GET    prompt-templates/{id}            one template's shipped text and, for protected requests, its addition
  * PUT    prompt-templates/{id}/override   {"addition": "..."} with If-Match; saves and answers the new snapshot
  * DELETE prompt-templates/{id}/override   with If-Match; resets to the shipped text, keeping the old addition
+ * PUT    prompt-templates/{id}/fixed      {"addition": "..."} with If-Match; replaces the template's fixed instructions
+ * DELETE prompt-templates/{id}/fixed      with If-Match; goes back to the shipped fixed instructions
  *
  * Saved and previous additions are shown, and writes allowed, only for a
  * request LocalAccess allows (a user the web server logged in, or this
@@ -96,11 +98,13 @@ final class PromptTemplateEndpoint
     public function handle(array $server, string $method, string $route): array
     {
         try {
-            if (preg_match('#^prompt-templates(?:/([a-z][a-z0-9_]{0,79})(/override)?)?$#D', $route, $match) !== 1) {
+            if (preg_match('#^prompt-templates(?:/([a-z][a-z0-9_]{0,79})(/override|/fixed)?)?$#D', $route, $match) !== 1) {
                 return self::refusal('not_found');
             }
             $id = $match[1] ?? '';
             $isOverride = ($match[2] ?? '') !== '';
+            // Fixed instructions are stored as their own entry beside the wording.
+            $slot = ($match[2] ?? '') === '/fixed' ? $id . PromptWording::FIXED_SUFFIX : $id;
             if ($id === '') {
                 return $method === 'GET' ? $this->listing($server) : self::refusal('method_not_allowed', 'GET');
             }
@@ -110,14 +114,14 @@ final class PromptTemplateEndpoint
             if (!$isOverride) {
                 return $method === 'GET' ? $this->detail($server, $id) : self::refusal('method_not_allowed', 'GET');
             }
-            if (!PromptTemplateCatalog::isEditable($id)) {
+            if (!PromptTemplateCatalog::isEditable($slot) || $this->catalog->detail($slot) === null) {
                 return self::refusal('read_only', 'GET');
             }
             if ($method !== 'PUT' && $method !== 'DELETE') {
                 return self::refusal('method_not_allowed', 'PUT, DELETE');
             }
 
-            return $this->write($server, $method, $id);
+            return $this->write($server, $method, $id, $slot);
         } catch (Throwable $exception) {
             // Only the class is logged: a message could hold SQL or request text.
             Logger::log(Logger::ERROR, 'PromptTemplateEndpoint', 'Request failed (' . $exception::class . ').');
@@ -137,11 +141,15 @@ final class PromptTemplateEndpoint
         $protected = LocalAccess::allows($server);
         $store = $this->storeStatus();
         $ids = array_column(array_filter($catalog['templates'], static fn (array $entry): bool => $entry['editable']), 'id');
-        $stored = $protected && $store === 'ready' ? $this->overrides->readMany($ids) : [];
+        $fixedIds = array_map(static fn (array $entry): string => $entry['id'] . PromptWording::FIXED_SUFFIX,
+            array_filter($catalog['templates'], static fn (array $entry): bool => $entry['has_fixed']));
+        $stored = $protected && $store === 'ready' ? $this->overrides->readMany([...$ids, ...$fixedIds]) : [];
         foreach ($catalog['templates'] as &$entry) {
             $entry['override'] = $entry['editable']
                 ? $this->override($entry['id'], $protected, $store, false, $stored[$entry['id']] ?? null)
                 : null;
+            $fixed = $entry['id'] . PromptWording::FIXED_SUFFIX;
+            $entry['fixed'] = $entry['has_fixed'] ? $this->override($fixed, $protected, $store, false, $stored[$fixed] ?? null) : null;
         }
         unset($entry);
 
@@ -162,11 +170,11 @@ final class PromptTemplateEndpoint
     }
 
     /**
-     * Checks a PUT or DELETE, then saves or resets the addition with compare-and-set on its revision.
+     * Checks a PUT or DELETE, then saves or resets the wording or fixed instructions ($slot) with compare-and-set on its revision.
      *
      * @param array<string, mixed> $server
      */
-    private function write(array $server, string $method, string $id): array
+    private function write(array $server, string $method, string $id, string $slot): array
     {
         if (!LocalAccess::allows($server)) {
             return self::refusal('forbidden');
@@ -193,13 +201,13 @@ final class PromptTemplateEndpoint
             return self::refusal('precondition_required');
         }
         $overrides = $this->overrides;
-        $expected = $overrides->revisionFromEtag($id, $ifMatch);
+        $expected = $overrides->revisionFromEtag($slot, $ifMatch);
         if ($expected === null) {
             return self::refusal('stale');
         }
 
         if ($method === 'DELETE') {
-            $revision = $overrides->reset($id, $expected);
+            $revision = $overrides->reset($slot, $expected);
         } else {
             $body = $this->readBody(self::MAX_BODY_BYTES + 1);
             if ($body === false || strlen($body) > self::MAX_BODY_BYTES) {
@@ -209,11 +217,11 @@ final class PromptTemplateEndpoint
             if ($addition === null) {
                 return self::refusal('invalid_input');
             }
-            [$text, $error] = PromptTemplateOverrides::validate($addition, $this->catalog->detail($id)['placeholders'] ?? []);
+            [$text, $error] = PromptTemplateOverrides::validate($addition, $this->catalog->detail($slot)['placeholders'] ?? []);
             if ($text === null) {
                 return self::answer(422, ['error' => PromptTemplateOverrides::INVALID[$error], 'code' => $error]);
             }
-            $revision = $overrides->save($id, $text, $expected);
+            $revision = $overrides->save($slot, $text, $expected);
         }
 
         if ($revision === null) {
@@ -232,9 +240,13 @@ final class PromptTemplateEndpoint
     {
         $template = $this->catalog->detail($id);
         $override = $template['editable'] ? $this->override($id, $protected, $store, true) : null;
+        $fixedId = $id . PromptWording::FIXED_SUFFIX;
+        $fixed = ($template['fixed_text'] ?? '') !== '' && PromptTemplateCatalog::isEditable($fixedId)
+            ? $this->override($fixedId, $protected, $store, true) : null;
         $headers = is_string($override['etag'] ?? null) ? ['ETag' => $override['etag']] : [];
 
-        return self::answer(200, ['template' => $template, 'override' => $override, 'access' => ['protected' => $protected, 'store' => $store]], $headers);
+        return self::answer(200, ['template' => $template, 'override' => $override, 'fixed' => $fixed,
+            'access' => ['protected' => $protected, 'store' => $store]], $headers);
     }
 
     /**
