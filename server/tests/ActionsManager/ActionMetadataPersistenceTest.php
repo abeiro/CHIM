@@ -199,6 +199,21 @@ final class ActionMetadataPersistenceTest extends TestCase
         $outage = static fn (): array => throw new \RuntimeException('Unavailable');
         self::assertNull($plan($offer, $members, $outage, 'How are you today?'));
         self::assertNull($plan($offer, $members, static fn (): array => []));
+        // A failed or empty answer is reported as failed, so an unaimed line can withhold the listener's own orders.
+        // A scope of normal is an answer, not a failure.
+        $failed = static fn (\Closure $ask): bool => GroupOrders::plan(
+            $offer, ['actors' => ['present' => $members], 'gamets' => 1000, 'dialogue' => ['text' => "Let's go."]],
+            '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
+            static fn (): bool => false, static fn (): bool => true, $ask
+        )[2];
+        self::assertTrue($failed($outage));
+        self::assertTrue($failed(static fn (): array => []));
+        self::assertFalse($failed(static fn (): array => ['scope' => ['normal' => 100, 'all' => 0]]));
+        self::assertTrue(GroupOrders::unaimed(['selected' => false], ['routing' => ['reason' => 'nearest']]));
+        self::assertTrue(GroupOrders::unaimed(['selected' => true], ['routing' => ['reason' => 'crosshair']]));
+        self::assertFalse(GroupOrders::unaimed(['selected' => false], ['routing' => ['reason' => 'crosshair']]));
+        self::assertFalse(GroupOrders::unaimed(['selected' => false], ['routing' => ['reason' => 'chosen']]));
+        self::assertFalse(GroupOrders::unaimed([], []));
         self::assertSame([], $plan($offer, $members, static fn (): array => ['scope' => ['normal' => 0, 'all' => 100]]));
 
         // Match the offered and present labels so only the duplicate-name check can reject these two actors.
