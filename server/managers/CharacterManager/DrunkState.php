@@ -63,21 +63,14 @@ final class DrunkState
     // Whole words that mark a drink no tag and no list entry decides, such as a modded "Honey Mead".
     private const NAME_PATTERN = '/\b(ale|beer|mead|wine|bloodwine|brandy|cider|flin|matze|rum|shein|sujamma)\b/iu';
 
-    /** @var array<string, ?float> Answers already worked out in this request, by playthrough, character and game time. */
-    private static array $answers = [];
-
     /**
      * Returns the game hours the NPC stays drunk after $gamets, or null when it is sober or the feature is off for it.
      */
     public static function hoursLeft(string $playthroughId, int $characterId, int $gamets): ?float
     {
-        $key = "{$playthroughId}|{$characterId}|{$gamets}";
-        if (array_key_exists($key, self::$answers)) {
-            return self::$answers[$key];
-        }
         $config = new ConfigManager();
         if (!$config->isOn(ConfigManager::NPC_DRUNK_ENABLED, $characterId)) {
-            return self::$answers[$key] = null;
+            return null;
         }
         $needed = (int) $config->getForCharacter(ConfigManager::NPC_DRUNK_DRINKS, $characterId);
         $window = (int) $config->getForCharacter(ConfigManager::NPC_DRUNK_WINDOW_HOURS, $characterId) * WorldManager::GAMETS_PER_HOUR;
@@ -102,10 +95,10 @@ final class DrunkState
         }
         if ($until === null || $last === null || $gamets > $until
             || ContextEventDAO::lifeChangeAfter($playthroughId, $characterId, $last['id'], $last['gamets'], $gamets) !== null) {
-            return self::$answers[$key] = null;
+            return null;
         }
 
-        return self::$answers[$key] = ($until - $gamets) / WorldManager::GAMETS_PER_HOUR;
+        return ($until - $gamets) / WorldManager::GAMETS_PER_HOUR;
     }
 
     /** Writes what a drunk NPC is told about itself. */
