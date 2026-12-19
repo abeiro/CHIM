@@ -1,5 +1,6 @@
 // Reports what the player and a follower handed each other in one follower inventory exchange, what the
-// player gave an NPC in the GiftMenu, how
+// player gave an NPC in the GiftMenu, what the player sold to and bought from a merchant in the BarterMenu
+// or in a confirmed purchase, how
 // either one's worn equipment changed during it, and how the player's worn equipment changed in the
 // player's own InventoryMenu, as npc.action context events (payload.action items_transferred or
 // equipment_changed). The server writes the text and keeps them in the history of the actors and the
@@ -31,6 +32,15 @@
 // is resolved and checked once, on the engine thread after the close. Only items that went to that
 // receiver are sent. What the NPC then wears is not followed, and neither is a menu where the player
 // receives.
+//
+// BarterMenu: the merchant can be any loaded, living NPC, and the window needs no patch either. It
+// collects every item that moves between the player and any container while the menu is open, as plain
+// FormIDs. After the close, on the engine thread, the merchant is resolved and checked once, and only
+// moves with the merchant or with the merchant container of one of its vendor factions are kept (the
+// engine may move sold goods to that container instead of the actor). They are sent as trade facts
+// (payload.trade true): the items the player sold (give), the items the player bought (take), and last
+// the gold that changed hands, added up to one amount in the direction the player paid or received it.
+// A confirmed purchase (ConfirmedTrading) sends the same facts through reportPurchase().
 //
 // All facts of a window share its close time and are queued in order with the load captured at its
 // start; the exchange uses the audience captured at its first transfer, the InventoryMenu the audience
@@ -72,6 +82,10 @@ namespace chim {
         static constexpr std::size_t MAX_EQUIP_RECORDS = 32;
         // At most this many item moves are kept per GiftMenu; the rest is dropped with one warning.
         static constexpr std::size_t MAX_GIFT_MOVES = 256;
+        // At most this many item moves are kept per BarterMenu; the rest is dropped with one warning.
+        static constexpr std::size_t MAX_BARTER_MOVES = 512;
+        // The base form of gold coins.
+        static constexpr RE::FormID GOLD_FORM_ID = 0xF;
 
         // The one shared instance.
         static ItemEvents& get();
@@ -80,7 +94,7 @@ namespace chim {
         // When they cannot be installed the feature stays off and says so once in the log.
         void install();
 
-        // A menu opened or closed (any thread). Follows ContainerMenu, InventoryMenu and GiftMenu; a
+        // A menu opened or closed (any thread). Follows ContainerMenu, InventoryMenu, GiftMenu and BarterMenu; a
         // loading screen drops everything.
         void onMenu(const RE::BSFixedString& argMenuName, bool argOpening);
 
@@ -94,6 +108,10 @@ namespace chim {
         // Game thread. Queues "the player gave argCount argName to argNpc" for an item that changed hands outside any
         // menu, such as a held item the NPC took. Call it only after the item was seen in the NPC's inventory.
         static void reportGiven(RE::Actor& argNpc, RE::FormID argBase, const std::string& argName, std::int32_t argCount);
+
+        // Game thread. Queues the trade facts of a completed confirmed purchase: the player bought argCount
+        // of argBase from argNpc and paid argPrice gold. Call it only after the transfer completed.
+        static void reportPurchase(RE::Actor& argNpc, RE::FormID argBase, std::int32_t argCount, std::int32_t argPrice);
 
     private:
         // How far an exchange window got.
@@ -162,6 +180,8 @@ namespace chim {
             // Items left out because they have no name the server accepts.
             std::uint32_t              unnamedItems = 0;
             bool                       truncated = false;
+            // A trade with a merchant: every fact carries payload.trade true.
+            bool                       trade = false;
         };
 
         // The player's InventoryMenu window currently open.
@@ -187,6 +207,24 @@ namespace chim {
             std::uint32_t         receiverHandle = 0;  // native handle value; resolved only on the engine thread
             std::vector<GiftMove> moves;
             bool                  truncated = false;
+        };
+
+        // One item move between the player and another container while a BarterMenu is open.
+        struct BarterMove {
+            RE::FormID   other = 0;  // the container on the other side
+            RE::FormID   base = 0;
+            std::int32_t count = 0;
+            bool         give = true;  // true when the item left the player
+        };
+
+        // The BarterMenu window currently open.
+        struct BarterWindow {
+            bool                    open = false;
+            std::uint64_t           token = 0;
+            std::uint64_t           epoch = 0;           // LoadEpoch::current() when it opened
+            std::uint32_t           merchantHandle = 0;  // native handle value; resolved only on the engine thread
+            std::vector<BarterMove> moves;
+            bool                    truncated = false;
         };
 
         // The patched transfer call running now, so an item event can be matched to it.
@@ -229,6 +267,25 @@ namespace chim {
 
         // Engine thread: checks the receiver of a closed GiftMenu and queues what the player gave it.
         static void sendGift(const GiftWindow& argGift);
+
+        // A BarterMenu opened (any thread): starts a window with the merchant's handle.
+        void openBarterWindow();
+
+        // A BarterMenu closed (any thread): ends the window and sends it on the engine thread.
+        void closeBarterWindow();
+
+        // Engine thread: checks the merchant of a closed BarterMenu and queues what the player sold and
+        // bought there and the gold that changed hands.
+        static void sendBarter(const BarterWindow& argBarter);
+
+        // Engine thread: queues argMoves, all with argMerchant, as trade facts of the load argEpoch: sold
+        // items, bought items, then the net gold. Returns the number of facts sent; argUnnamed counts the
+        // items left out because they have no name.
+        static std::size_t queueTrade(RE::Actor& argMerchant, std::uint64_t argToken, std::uint64_t argEpoch, const std::vector<BarterMove>& argMoves,
+            std::uint32_t& argUnnamed);
+
+        // Engine thread: the merchant containers of every vendor faction argActor belongs to now.
+        static std::vector<RE::FormID> merchantContainers(RE::Actor& argActor);
 
         // Caller holds stateMutex: rejects the open window, keeping the first reason.
         void rejectLocked(const char* argReason);
@@ -288,6 +345,7 @@ namespace chim {
         Window          window;
         InventoryWindow inventory;
         GiftWindow      gift;
+        BarterWindow    barter;
         ActiveCall      call;
         std::uint64_t   nextToken = 0;
         // Set once by install(), before any game thread runs game code; only read afterwards.

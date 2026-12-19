@@ -98,6 +98,7 @@ final class EventTypeRegistry
                 'description' => ['type' => 'string', 'description' => 'A sentence about it; it becomes the text when none is sent.'],
                 ...self::FIGHT_AND_MAGIC_FIELDS,
                 'direction' => ['type' => 'enum', 'description' => 'Item transfers only: which way the items went.', 'options' => ['give', 'take']],
+                'trade' => ['type' => 'boolean', 'description' => 'Item transfers only: true when it was a trade with a merchant (sold, bought, paid or received).'],
                 'items' => ['type' => 'list', 'description' => 'Item transfers and equipment changes only: 1 to 32 items with a name and a count or an equipped flag.'],
                 'text' => self::TEXT_LINE,
             ],
