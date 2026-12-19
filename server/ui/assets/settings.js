@@ -1054,7 +1054,7 @@ window.ChimSettings = (() => {
         'context.detail_events.enabled':'Master switch for the events below. Off, none of them is sent. Applies from the next load.',
         'context.detail_events.pull_lever':'You or a nearby NPC pulls a lever or a chain.',
         'context.detail_events.rotate_pillar':'You or a nearby NPC turns a puzzle pillar.',
-        'context.detail_events.use_claw_door':'You set a dragon claw into a sealed Nordic door.',
+        'context.detail_events.use_claw_door':'You try the dragon claw keyhole of a sealed Nordic door.',
         'context.detail_events.pray_shrine':'You pray at a shrine of the Divines.',
         'context.detail_events.standing_stone':'You take the blessing of a standing stone.',
         'context.detail_events.press_button':'You or a nearby NPC presses a Dwemer or Imperial button.',
