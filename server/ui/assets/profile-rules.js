@@ -161,7 +161,9 @@ window.ChimProfileRules = (() => {
 
             const openRule = rule => {
                 const base = rule ? Object.fromEntries(FIELDS.map(k => [k, rule[k]])) : null;
-                const draft = {...blank(), ...(rule ?? {})};
+                // A new rule, in either mode, starts above every existing rule, so a rule the user adds wins over older ones
+                // (including the Followers starter rule) until they move it.
+                const draft = {...blank(), ...(rule ? {} : {priority: Math.max(0, ...rules.map(r => r.priority)) + 10}), ...(rule ?? {})};
                 ed = {base, draft, labelAuto: !rule || rule.label === autoLabel(draft), errors: {}, preview: null};
                 ed.kind = kindOf(draft);
                 schedulePreview();
