@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\QueuedMessage;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use DateTimeImmutable;
@@ -49,7 +50,16 @@ final class CheckInventoryAction
      * The follow-up instruction pinned from the donor action seed.
      * The game report is the action_observation section under it.
      */
-    public const FOLLOW_UP = 'Reply with one short in-character line about the inventory result below. Do not ask follow-up questions.';
+    public const FOLLOW_UP = 'Reply with one short in-character line about the inventory result below.';
+
+    // The fixed rules after the editable FOLLOW_UP wording.
+    private const FOLLOW_UP_RULES = 'Do not ask follow-up questions.';
+
+    /** Returns the editable reply wording followed by the fixed rule. */
+    public static function followUp(): string
+    {
+        return PromptWording::owned('check_inventory_reply') . ' ' . self::FOLLOW_UP_RULES;
+    }
 
     /** Shown in the prompt's action list only while this line offered the action. */
     private const ACTIONS = [

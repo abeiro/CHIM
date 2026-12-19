@@ -15,6 +15,7 @@
  */
 declare(strict_types=1);
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Dao\NpcGreetingDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\DialogueRequest;
@@ -394,8 +395,7 @@ try {
         $sceneMessages = [
             [
                 'role' => 'system',
-                'content' => 'You are the director of one Skyrim scene. You set the scene and tell each NPC what to do; you never '
-                    . 'write dialogue. The user text is what the player wants to happen: off-stage direction that nobody in the scene said or heard. '
+                'content' => PromptWording::owned('director_scene') . ' The user text is what the player wants to happen: off-stage direction that nobody in the scene said or heard. '
                     . 'Break it into beats in their natural order, one per line, ' . $audience
                     . 'Whoever the direction is about acts it out in person: if it says that someone is hurt and asks for help, that NPC '
                     . 'complains and asks, and another NPC reacts afterwards. Never have one NPC relay what another should say. '
