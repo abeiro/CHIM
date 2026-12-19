@@ -71,9 +71,9 @@ final class PlayerDiaries
     private const MAX_REPLY_TOKENS = 700;
     // How often a call that is out checks whether it was revoked, in seconds.
     private const REVOKE_CHECK_SECONDS = 1.0;
-    private const INSTRUCTIONS = 'Write in the first person as %1$s, looking back on what the notes below say. Use only these notes: do not invent names, '
-        . 'places or events, and do not quote the lines in full. Answer with the entry as plain text: no title, no date, '
-        . 'no speaker label, at most 250 words.';
+    // Follows the editable player_diary_style wording.
+    private const INSTRUCTIONS = 'Use only these notes: do not invent names, places or events, and do not quote the lines in full. '
+        . 'Answer with the entry as plain text: no title, no date, no speaker label.';
 
     /** @var Closure(LlmConnector, LlmRequestRecorder): LLMWrapper */
     private readonly Closure $wrapperFor;
@@ -644,7 +644,8 @@ final class PlayerDiaries
         }
 
         return [
-            ['role' => 'system', 'content' => PromptWording::owned('player_diary', ['{{player}}' => $playerName]) . ' ' . sprintf(self::INSTRUCTIONS, $playerName)],
+            ['role' => 'system', 'content' => PromptWording::owned('player_diary', ['{{player}}' => $playerName]) . ' '
+                . PromptWording::owned('player_diary_style') . ' ' . self::INSTRUCTIONS],
             ['role' => 'user', 'content' => implode("\n\n", $notes)],
         ];
     }

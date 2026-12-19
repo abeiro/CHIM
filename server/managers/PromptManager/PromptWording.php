@@ -38,6 +38,20 @@ final class PromptWording
         'narrated_books' => 'You are reading this book aloud to the player and pause after the passage already heard.',
         'narrated_book_ending' => 'You have just finished reading this book aloud to the player.',
         'smart_wait' => SmartWaitScene::TURN,
+        'narrator_reply' => 'Reply to the latest player line',
+        'narrator_commentary' => 'Comment on this scene',
+        'narrator_reply_style' => 'Write one short spoken reply in the supplied voice and style.',
+        'narrator_welcome' => 'Keep the welcome to one or two brief sentences, with a short recap drawn only from the recent private dialogue and scene when there is any.',
+        'narrator_random' => 'Keep it to one or two short present-tense sentences about the current scene.',
+        'narrator_bored' => 'Keep it to one short private observation about the current scene.',
+        'npc_greeting' => 'The player has come back after some time away. Greet them in one brief sentence, spoken aloud.',
+        'interact_reaction' => 'The player, who is near you, just did something to you. React in one brief sentence, spoken aloud.',
+        'npc_bored_line' => 'It has been quiet for a while and nobody has said anything to you. On your own initiative, say one brief sentence to {{player}}, who is near you.',
+        'npc_overheard_comment' => 'Add one brief remark of your own about what they said, to the player beside you or to them.',
+        'npc_combat_lull' => 'Address your player companion. The fighting has quieted for the moment and nobody has said anything to you.',
+        'requested_npc_diary_style' => 'Write a private diary entry in the first person, at most 250 words. Use the profile to shape your voice and personality.',
+        'player_diary_style' => 'Write in the first person, looking back on what the notes below say, in at most 250 words.',
+        'bard_song' => 'Compose an original Skyrim tavern ballad that rhymes. Use relevant facts from the public introduction if supplied.',
         'narrated_book_summary' => 'its subject, its main points and how it ends.',
         'vision_background' => 'build, face, hair, clothing, armour and anything carried.',
         'vision_place' => 'what kind of place it is, its buildings or landscape, light and mood.',
@@ -60,6 +74,7 @@ final class PromptWording
         'dynamic_biography' => 'DynamicBiography/system',
         'context_episodes' => 'MemoryContext/system',
         'middle_term_memory' => 'MiddleTerm/system',
+        'individual_memory' => 'IndividualMemory/system',
         'background_life_simulation' => 'BglLife/system',
         'background_life_letters' => 'BglLife/letter',
         'background_life_inception' => 'BglLife/inception',
@@ -114,6 +129,13 @@ final class PromptWording
                 }
 
                 return [substr($source, 0, $offset + 1), substr($rest, 0, $suffix), substr($rest, $suffix)];
+            }
+        }
+        if ($id === 'individual_memory') {
+            // The opening rules are editable. The character reference block stays in place.
+            $reference = strpos($source, 'Character reference:');
+            if ($reference !== false) {
+                return ['', substr($source, 0, $reference), substr($source, $reference)];
             }
         }
         if (in_array($id, ['dynamic_biography', 'context_episodes', 'middle_term_memory', 'background_life_simulation', 'background_life_conversation'], true)) {

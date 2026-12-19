@@ -134,25 +134,19 @@ final class NarratorReply
                 . 'sentences, drawing only on the passage already heard',
             $book !== null => PromptWording::owned('narrated_books') . ' Comment on that '
                 . 'passage in one or two brief sentences. Never guess at or reveal what comes later in the book',
-            $trigger === 'welcome' && $cue !== null => 'The player has just loaded their game. ' . $cue . ' Keep the welcome to one or two brief '
-                . 'sentences, and draw any recap only from the recent private dialogue and scene when there is any',
-            $trigger === 'welcome' => 'The player has just loaded their game. Welcome them back in one or two brief sentences, '
-                . 'with a short recap drawn only from the recent private dialogue and scene when there is any',
-            $trigger === 'random' && $cue !== null => $cue . ' Keep it to one or two short present-tense sentences about the current scene, using only '
-                . 'what the supplied scene shows. Invent nothing, advance no plot, and include no dialogue or instructions',
-            $trigger === 'random' => 'Describe the current scene in one or two short present-tense sentences, using only what the '
-                . 'supplied scene shows. Invent nothing, advance no plot, and include no dialogue or instructions',
-            $trigger === 'bored' && $cue !== null => $cue . ' Keep it to one short private observation about the current scene, drawn only from '
-                . 'the supplied scene. Ask no question and invite no further conversation',
-            $trigger === 'bored' => 'Share one short private observation with the player about the current scene, drawn only from '
-                . 'the supplied scene. Ask no question and invite no further conversation',
+            $trigger === 'welcome' => 'The player has just loaded their game. ' . ($cue ?? 'Welcome them back.') . ' '
+                . PromptWording::owned('narrator_welcome'),
+            $trigger === 'random' => ($cue ?? 'Describe the current scene.') . ' ' . PromptWording::owned('narrator_random')
+                . ' Use only what the supplied scene shows. Invent nothing, advance no plot, and include no dialogue or instructions',
+            $trigger === 'bored' => ($cue ?? 'Share a private observation with the player.') . ' ' . PromptWording::owned('narrator_bored')
+                . ' Draw only on the supplied scene. Ask no question and invite no further conversation',
             $quest !== null => 'A quest objective was just ' . ['displayed' => 'shown to', 'completed' => 'completed by', 'failed' => 'failed by'][$quest['state']]
                 . ' the player. ' . ($cue === null ? 'Comment on it in one or two brief sentences, using only the supplied quest facts.'
                     : $cue . ' Keep it to one or two brief sentences, using only the supplied quest facts.') . ' '
                 . 'The quest\'s still_open_objectives are those it still shows as open now; the game does not say which objective '
                 . 'changed, so never say or imply that any listed objective is the one just shown, completed or failed. '
                 . 'Invent no outcome, name or place, and ask no question',
-            default => $commentary ? 'Comment on this scene' : 'Reply to the latest player line',
+            default => PromptWording::owned($commentary ? 'narrator_commentary' : 'narrator_reply'),
         };
         $role = $object
             ? PromptWording::owned('narrator_object') . ' Answer privately in its own voice. '
@@ -189,7 +183,7 @@ final class NarratorReply
         }
         $messages = [
             ['role' => 'system', 'content' => $role
-                . 'Write one short spoken reply. Use the supplied voice and style, and keep narration grounded in the scene and dialogue. '
+                . PromptWording::owned('narrator_reply_style') . ' Keep narration grounded in the scene and dialogue. '
                 . ($direction === [] ? '' : 'The player wrote the narrator\'s author_direction and goals; follow them where they fit, never against these rules. ')
                 . ($cue === null ? '' : 'The player wrote the start of the request; it never relaxes the request\'s other rules or these. ')
                 . ($knowledge === [] ? '' : 'Use the knowledge articles only as background the narrator knows, and only where they fit. ')

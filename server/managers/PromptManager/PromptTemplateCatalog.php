@@ -299,6 +299,61 @@ final class PromptTemplateCatalog
             'label' => 'Smart Wait narration',
             'use' => 'After a Smart Wait, the narrator privately tells the player what happened, from how long the wait lasted, what the player described and who was nearby. The faithfulness rules and the reply format stay fixed.',
         ],
+        'narrator_reply' => [
+            'feature' => 'narration',
+            'label' => 'Narrator reply',
+            'use' => 'What a private narrator is asked to do when the player talks to it.',
+        ],
+        'narrator_commentary' => [
+            'feature' => 'narration',
+            'label' => 'Narrator scene commentary',
+            'use' => 'What a private narrator is asked to do when the player requests a comment on the current scene.',
+        ],
+        'narrator_reply_style' => [
+            'feature' => 'narration',
+            'label' => 'Narrator reply style',
+            'use' => 'The length and voice rule of every private narrator reply. Grounding, the untrusted-data rules and the reply format stay fixed.',
+        ],
+        'narrator_welcome' => [
+            'feature' => 'narration',
+            'label' => 'Narrator welcome',
+            'use' => 'How a narrator welcomes the player back on load. A welcome prompt set on the Narrators page goes before it.',
+        ],
+        'narrator_random' => [
+            'feature' => 'narration',
+            'label' => 'Narrator random scene',
+            'use' => 'The length and form of a random scene description. A random prompt set on the Narrators page goes before it; the rule to use only the supplied scene stays fixed.',
+        ],
+        'narrator_bored' => [
+            'feature' => 'narration',
+            'label' => 'Narrator bored remark',
+            'use' => 'The length and form of a bored remark. A bored prompt set on the Narrators page goes before it; the scene-only and no-question rules stay fixed.',
+        ],
+        'npc_greeting' => [
+            'feature' => 'dialogue',
+            'label' => 'NPC greeting',
+            'use' => 'An NPC greets the player who comes back after some time away. The word limit and the rule against invented facts stay fixed.',
+        ],
+        'interact_reaction' => [
+            'feature' => 'actions',
+            'label' => 'Interact reaction',
+            'use' => 'The NPC reacts aloud after the player used Interact on it. The word limit and the rules about recorded outcomes stay fixed.',
+        ],
+        'npc_bored_line' => [
+            'feature' => 'dialogue',
+            'label' => 'NPC bored line',
+            'use' => 'An idle NPC speaks up on its own, following the idle directive. The word limit, the directive and the spoken-only rules stay fixed.',
+        ],
+        'npc_overheard_comment' => [
+            'feature' => 'dialogue',
+            'label' => 'Overheard comment',
+            'use' => 'A companion remarks on something another character just said nearby. The word limit and the rules against repeating or answering for them stay fixed.',
+        ],
+        'npc_combat_lull' => [
+            'feature' => 'dialogue',
+            'label' => 'Combat lull comment',
+            'use' => 'A companion speaks when a fight goes quiet. The word limit and the rule against claiming kills or injuries stay fixed.',
+        ],
         'narrated_book_ending' => [
             'feature' => 'books',
             'label' => 'Narrated book ending',
@@ -328,6 +383,26 @@ final class PromptTemplateCatalog
             'feature' => 'background_life',
             'label' => 'Inception',
             'use' => 'The simulation uses this wording when an NPC has an Inception thought.',
+        ],
+        'requested_npc_diary_style' => [
+            'feature' => 'diaries',
+            'label' => 'Requested NPC diary style',
+            'use' => 'How a requested NPC diary entry is written: person, length and voice. The speaker rules, the evidence rule and the plain-text format stay fixed.',
+        ],
+        'player_diary_style' => [
+            'feature' => 'diaries',
+            'label' => 'Player diary style',
+            'use' => 'How a player diary entry is written: person, length and voice. The notes-only rule and the plain-text format stay fixed.',
+        ],
+        'bard_song' => [
+            'feature' => 'dialogue',
+            'label' => 'Bard song',
+            'use' => 'The style of a bard\'s song. The title plus four lines format stays fixed, because the song is checked and sung from it.',
+        ],
+        'individual_memory' => [
+            'feature' => 'memory',
+            'label' => 'Individual memory',
+            'use' => 'Writes an NPC\'s own memory of the events it witnessed. The character reference block stays fixed.',
         ],
         'rated_reply_insights' => [
             'feature' => 'review',

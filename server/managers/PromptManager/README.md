@@ -143,18 +143,21 @@ from the game and the database is XML-escaped. Empty sections are omitted.
 ### Narrator wording
 
 The private narrator (`managers/Narrator/NarratorReply.php`) is not rendered by
-`render()`. Only the opening role sentence of each kind of turn is editable
-wording in the Prompts Manager (`PromptWording::owned()`): `narrator_checkpoints`
-(an ordinary narrator's turn), `narrator_object` (a talking object),
-`narrated_books`, `narrated_book_ending` and `narrated_book_summary`. The
-Smart Wait request (`smart_wait`, default `SmartWaitScene::TURN`) is editable
-whole; its faithfulness rules stay fixed in the system message. The inline
-narration voices use `general_instructions_inline_narration_narrator` and
-`_npc`. Everything else in a narrator prompt is fixed in `NarratorReply`: the
-sentence that gives the narrator its own configured name (`narrator.name`), the
-request for each cue (reply, scene commentary, welcome, random, bored, quest
-comment), their grounding rules, the untrusted-data rules and the
-JSON reply format. A narrator's own prompt texts (`prompt_head`, `goals`,
+`render()`. Its editable wording in the Prompts Manager (`PromptWording::owned()`)
+is the opening role sentence of each kind of turn (`narrator_checkpoints` for an
+ordinary narrator's turn, `narrator_object` for a talking object,
+`narrated_books`, `narrated_book_ending` and `narrated_book_summary`), the reply
+style rule (`narrator_reply_style`), the reply and scene commentary requests
+(`narrator_reply`, `narrator_commentary`) and the length and form of the
+welcome, random and bored cues (`narrator_welcome`, `narrator_random`,
+`narrator_bored`). A cue prompt set on the Narrators page goes before that
+wording. The Smart Wait request (`smart_wait`, default `SmartWaitScene::TURN`)
+is editable whole. The inline narration voices use
+`general_instructions_inline_narration_narrator` and `_npc`. The rest of a
+narrator prompt is fixed in `NarratorReply`: the sentence that gives the
+narrator its own configured name (`narrator.name`), the joining and quest
+comment requests, every grounding and faithfulness rule, the untrusted-data
+rules and the JSON reply format. A narrator's own prompt texts (`prompt_head`, `goals`,
 `oghma_knowledge_tags` and the welcome, random, bored and quest comment
 prompts) are its settings, edited on the Narrators page, not templates here.
 
