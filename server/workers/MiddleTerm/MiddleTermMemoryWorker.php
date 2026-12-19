@@ -255,7 +255,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
             $messages[] = ['role' => 'user', 'content' => "# Previous Context History Summary:\n" . end($summaries)];
         }
         $messages[] = ['role' => 'user', 'content' => "# Context History\n{$history}"];
-        $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), $values)];
+        $messages[] = ['role' => 'user', 'content' => strtr(PromptWording::worker('middle_term_request', $this->template('request')), $values)];
         // Plugins that name the memory_summary turn kind add prompt text and filter the messages.
         $messages = (new DialogueTurnHooks(
             TurnKind::MEMORY_SUMMARY, $playthroughId, (int) $memories[count($memories) - 1]['gamets'], (int) $characterId, (string) $work['name']

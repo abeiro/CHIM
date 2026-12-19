@@ -59,6 +59,7 @@ use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\PromptManager\PromptTemplateCatalog;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
@@ -330,10 +331,11 @@ final class DynamicBiographyWorker implements WorkerInterface
                 return null;
             }
             $limit = NpcDynamicBiography::maxLengthOf($field);
-            $template = $this->template("field-{$field}");
+            $template = $this->fieldTemplate($field);
             if ($field !== 'goals') {
                 $written = trim((string) $current[$field]) !== '';
-                $template .= "\n" . $this->template('field-rules') . "\n" . $this->template($written ? 'field-unchanged' : 'field-empty');
+                $template .= "\n" . PromptWording::worker('biography_field_rules', $this->template('field-rules'))
+                    . "\n" . $this->template($written ? 'field-unchanged' : 'field-empty');
             }
             $fieldValues = $values + [
                 '{{max_characters}}' => (string) $limit,
@@ -367,7 +369,7 @@ final class DynamicBiographyWorker implements WorkerInterface
         if (!$this->settings()['enabled']) {
             return null;
         }
-        $request = strtr($this->template('request'), $values + [
+        $request = strtr(PromptWording::worker('biography_recent_developments', $this->template('request')), $values + [
             '{{max_characters}}' => (string) NpcDynamicBiography::MAX_TEXT_LENGTH,
             '{{unchanged}}' => self::UNCHANGED,
         ]);
@@ -997,6 +999,17 @@ final class DynamicBiographyWorker implements WorkerInterface
      *
      * @throws RuntimeException When the template file is missing.
      */
+    /**
+     * Returns one field's template with its Prompts Manager wording; a field without an editable entry keeps its file.
+     */
+    private function fieldTemplate(string $field): string
+    {
+        $id = "biography_field_{$field}";
+
+        return PromptTemplateCatalog::isEditable($id) ? PromptWording::worker($id, $this->template("field-{$field}"))
+            : $this->template("field-{$field}");
+    }
+
     private function template(string $name): string
     {
         $text = @file_get_contents("{$this->templateDirectory}/{$name}.txt");

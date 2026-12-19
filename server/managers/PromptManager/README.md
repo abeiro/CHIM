@@ -150,13 +150,14 @@ ordinary narrator's turn, `narrator_object` for a talking object,
 style rule (`narrator_reply_style`), the reply and scene commentary requests
 (`narrator_reply`, `narrator_commentary`) and the length and form of the
 welcome, random and bored cues (`narrator_welcome`, `narrator_random`,
-`narrator_bored`). A cue prompt set on the Narrators page goes before that
-wording. The Smart Wait request (`smart_wait`, default `SmartWaitScene::TURN`)
+`narrator_bored`), the joining reaction (`narrator_joining`) and the length of
+a quest comment (`narrator_quest_comment`). A cue prompt set on the Narrators
+page goes before that wording. The Smart Wait request (`smart_wait`, default `SmartWaitScene::TURN`)
 is editable whole. The inline narration voices use
 `general_instructions_inline_narration_narrator` and `_npc`. The rest of a
 narrator prompt is fixed in `NarratorReply`: the sentence that gives the
-narrator its own configured name (`narrator.name`), the joining and quest
-comment requests, every grounding and faithfulness rule, the untrusted-data
+narrator its own configured name (`narrator.name`), the quest event sentence,
+every grounding and faithfulness rule, the untrusted-data
 rules and the JSON reply format. A narrator's own prompt texts (`prompt_head`, `goals`,
 `oghma_knowledge_tags` and the welcome, random, bored and quest comment
 prompts) are its settings, edited on the Narrators page, not templates here.
@@ -550,6 +551,11 @@ Prompts Manager reads its catalog from `PromptTemplateCatalog`. A custom
 prompt replaces its editable wording. Required formats and live context
 remain in their runtime sections. The wait-triggered diary uses its existing
 global or profile setting.
+
+A worker template file can hold the editable wording of one entry or more
+(`PromptWording::WORKER_FILES`); `PromptWording::templateParts()` cuts each
+entry's region out of the file, and the text before and after it stays fixed.
+The Background Life daily template has two regions, its thought and its diary.
 
 Legacy `first_meeting` and `new_acquaintance` additions stay after the
 shipped note under the fixed precedence label in ordinary dialogue.

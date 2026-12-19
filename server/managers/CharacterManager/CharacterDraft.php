@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\QuestAuthoring\QuestDefinition;
@@ -383,7 +384,7 @@ final class CharacterDraft
         // Keep mod-supplied labels and descriptions outside the system instructions.
         $facts['available_ids'] = $choices + ($carry ? ['inventory' => $carry] : []);
         $messages = [
-            ['role' => 'system', 'content' => 'Draft one original NPC who belongs in Skyrim. Follow Elder Scrolls lore. '
+            ['role' => 'system', 'content' => PromptWording::owned('character_draft') . ' '
                 . 'Never invent ties to existing NPCs. A name or occupation alone implies no acquaintance, family tie, '
                 . 'shared history, allegiance, debt, blame or endorsement. Use only relationships stated in the idea or fixed text. '
                 . 'Use the idea when present. Otherwise invent a distinctive local resident. Respect fixed details. '

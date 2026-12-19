@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\ReferenceResolver\PluginFormId;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 
@@ -37,8 +38,16 @@ final class AddBountyAction
      * Another guard action is eligible only from a fresh observation on that comment.
      * Nothing in this line claims an item was taken.
      */
-    public const FOLLOW_UP = 'Reply with one short in-character reaction to the bounty you just added. '
-        . 'You may use another eligible guard action from the list. Do not say that any item was taken.';
+    public const FOLLOW_UP = 'Reply with one short in-character reaction to the bounty you just added.';
+
+    // The fixed rules after the editable FOLLOW_UP wording.
+    private const FOLLOW_UP_RULES = 'You may use another eligible guard action from the list. Do not say that any item was taken.';
+
+    /** Returns the editable reaction wording followed by the fixed guard rules. */
+    public static function followUp(): string
+    {
+        return PromptWording::owned('bounty_added_reaction') . ' ' . self::FOLLOW_UP_RULES;
+    }
 
     /** Single-step reply field. Two-step mode fills the same field from target. */
     public const TARGET_FIELD = 'action_target';

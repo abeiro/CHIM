@@ -127,7 +127,7 @@ final class NarratorReply
             default => null,
         };
         $request = match (true) {
-            ($settings['joining'] ?? false) === true => 'React to the last narrator in one brief sentence in your own voice. Never speak for anyone else or repeat the last line',
+            ($settings['joining'] ?? false) === true => PromptWording::owned('narrator_joining') . ' Never speak for anyone else or repeat the last line',
             $summary !== null => $summary['turn'],
             $wait !== null => PromptWording::owned('smart_wait'),
             $book !== null && $book['end'] => PromptWording::owned('narrated_book_ending') . ' Close the reading in one or two brief '
@@ -141,8 +141,8 @@ final class NarratorReply
             $trigger === 'bored' => ($cue ?? 'Share a private observation with the player.') . ' ' . PromptWording::owned('narrator_bored')
                 . ' Draw only on the supplied scene. Ask no question and invite no further conversation',
             $quest !== null => 'A quest objective was just ' . ['displayed' => 'shown to', 'completed' => 'completed by', 'failed' => 'failed by'][$quest['state']]
-                . ' the player. ' . ($cue === null ? 'Comment on it in one or two brief sentences, using only the supplied quest facts.'
-                    : $cue . ' Keep it to one or two brief sentences, using only the supplied quest facts.') . ' '
+                . ' the player. ' . ($cue ?? 'Comment on it.') . ' ' . PromptWording::owned('narrator_quest_comment')
+                . ' Use only the supplied quest facts. '
                 . 'The quest\'s still_open_objectives are those it still shows as open now; the game does not say which objective '
                 . 'changed, so never say or imply that any listed objective is the one just shown, completed or failed. '
                 . 'Invent no outcome, name or place, and ask no question',

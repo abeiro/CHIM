@@ -96,7 +96,7 @@ final class BountyFollowUpTest extends TestCase
         $pay = BountyFollowUp::replyShape(PayBountyAction::ACTION);
         $add = BountyFollowUp::replyShape(AddBountyAction::ACTION);
 
-        $this->assertSame(PayBountyAction::FOLLOW_UP, $pay['follow_up']);
+        $this->assertSame(PayBountyAction::followUp(), $pay['follow_up']);
         $this->assertArrayNotHasKey('actions', $pay);
         $this->assertArrayNotHasKey('rechat', $pay);
         $this->assertSame(BountyFollowUp::GUARD_ACTIONS, $add['actions']);

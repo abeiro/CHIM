@@ -6,6 +6,11 @@ declare(strict_types=1);
 namespace Chim\Managers\PromptManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Managers\ActionsManager\AddBountyAction;
+use Chim\Managers\ActionsManager\CheckInventoryAction;
+use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Managers\ActionsManager\PayBountyAction;
+use Chim\Managers\ContextManager\ContinueSpeaking;
 use Chim\Managers\ContextManager\SmartWaitScene;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Throwable;
@@ -51,6 +56,26 @@ final class PromptWording
         'npc_combat_lull' => 'Address your player companion. The fighting has quieted for the moment and nobody has said anything to you.',
         'requested_npc_diary_style' => 'Write a private diary entry in the first person, at most 250 words. Use the profile to shape your voice and personality.',
         'player_diary_style' => 'Write in the first person, looking back on what the notes below say, in at most 250 words.',
+        'continue_speaking' => ContinueSpeaking::TURN,
+        'inject_react' => ContinueSpeaking::REACT_TURN,
+        'npc_interrupt' => 'Cut in before they finish. React to what was just said with an objection, correction or urgent command, such as "Wait, ...". No preface.',
+        'npc_overlap' => 'Start speaking over the last few words with one short spontaneous reaction.',
+        'bounty_added_reaction' => AddBountyAction::FOLLOW_UP,
+        'bounty_paid_reply' => PayBountyAction::FOLLOW_UP,
+        'check_inventory_reply' => CheckInventoryAction::FOLLOW_UP,
+        'inspect_surroundings_reply' => InspectSurroundingsAction::FOLLOW_UP,
+        'soulgaze_reply' => 'Describe the current Soulgaze vision to the player, briefly and in character.',
+        'look_over_reply' => 'You just walked over to {{target}} and looked them over closely, as you said you would. As the NPC, say briefly and in character what you noticed, to the player.',
+        'narrator_joining' => 'React to the last narrator in one brief sentence in your own voice.',
+        'narrator_quest_comment' => 'Keep it to one or two brief sentences.',
+        'director_scene' => 'You are the director of one Skyrim scene. You set the scene and tell each NPC what to do; you never write dialogue.',
+        'director_spoken_line' => 'The player has directed what you do next. Follow this direction now, in your own voice and character:',
+        'director_scene_line' => 'Play that part as {{npc}} would really say it, in {{npc}}\'s own voice and character and following on from what was just said. Make its point come through.',
+        'character_draft' => 'Draft one original NPC who belongs in Skyrim. Follow Elder Scrolls lore.',
+        'npc_hypnosis' => 'You edit character sheets for NPCs in a Skyrim roleplay game. The player has hypnotised this character and given them one instruction. Rewrite only the personality, the speech style and the active goals so the character now follows the instruction from their own point of view, as a lasting change.',
+        'vision_npc_appearance' => 'In two or three sentences: build, face, hair, clothing and anything they carry.',
+        'vision_item' => 'In one or two short sentences describe only what the item looks like: its shape, materials, colours and notable details. Start with "A" or "An", as in: "A long wooden staff topped with a red crystalline orb held in place by curved metal prongs."',
+        'background_life_diary' => '{{npc}}\'s diary entry for the day, the only one today: what {{npc}} did, met, earned and felt since the last entry, in three to six sentences. Do not repeat the thought.',
         'bard_song' => 'Compose an original Skyrim tavern ballad that rhymes. Use relevant facts from the public introduction if supplied.',
         'narrated_book_summary' => 'its subject, its main points and how it ends.',
         'vision_background' => 'build, face, hair, clothing, armour and anything carried.',
@@ -75,6 +100,21 @@ final class PromptWording
         'context_episodes' => 'MemoryContext/system',
         'middle_term_memory' => 'MiddleTerm/system',
         'individual_memory' => 'IndividualMemory/system',
+        'biography_field_core' => 'DynamicBiography/field-core',
+        'biography_field_appearance' => 'DynamicBiography/field-appearance',
+        'biography_field_occupation' => 'DynamicBiography/field-occupation',
+        'biography_field_personality' => 'DynamicBiography/field-personality',
+        'biography_field_speechstyle' => 'DynamicBiography/field-speechstyle',
+        'biography_field_goals' => 'DynamicBiography/field-goals',
+        'biography_field_rules' => 'DynamicBiography/field-rules',
+        'biography_recent_developments' => 'DynamicBiography/request',
+        'context_episodes_request' => 'MemoryContext/request',
+        'middle_term_request' => 'MiddleTerm/request',
+        'rumor_scan' => 'RumorScanner/scan.md',
+        'background_life_thought' => 'BglLife/standard',
+        'background_life_daily_thought' => 'BglLife/daily',
+        'background_life_daily_diary' => 'BglLife/daily',
+        'background_life_letter_reply' => 'BglLife/reply',
         'background_life_simulation' => 'BglLife/system',
         'background_life_letters' => 'BglLife/letter',
         'background_life_inception' => 'BglLife/inception',
@@ -131,6 +171,50 @@ final class PromptWording
                 return [substr($source, 0, $offset + 1), substr($rest, 0, $suffix), substr($rest, $suffix)];
             }
         }
+        // [id, start marker (kept before the wording), end marker (kept after it)] for worker files with one editable region.
+        $regions = [
+            'biography_recent_developments' => [null, '- Only what the summary'],
+            'context_episodes_request' => [null, null],
+            'middle_term_request' => ["\n", 'Begin your answer with'],
+            'rumor_scan' => ['## What to write', '- When the day repeats'],
+            'background_life_thought' => ['1. thought: ', '{{diary_line}}'],
+            'background_life_daily_thought' => ['1. thought: ', '2. diary'],
+            'background_life_daily_diary' => ['2. diary (optional, last in the answer): ', '{{letter_rule}}'],
+            'background_life_letter_reply' => ['): ', null],
+        ];
+        if ($id === 'context_episodes_request') {
+            // Only the sentences about what to keep are editable; the JSON shape, counts and conversation numbering stay.
+            $start = strpos($source, 'Preserve ordinary roleplay details');
+            $end = strpos($source, 'Use at most 24 short tags');
+            if ($start !== false && $end !== false && $end > $start) {
+                return [substr($source, 0, $start), substr($source, $start, $end - $start), substr($source, $end)];
+            }
+        } elseif (isset($regions[$id])) {
+            [$startMarker, $endMarker] = $regions[$id];
+            $start = 0;
+            if ($startMarker !== null) {
+                $found = strpos($source, $startMarker);
+                $start = $found === false ? null : $found + strlen($startMarker);
+            }
+            if ($start !== null) {
+                if ($startMarker === '## What to write') {
+                    // The heading and its blank line stay protected.
+                    $start += strspn($source, "\r\n", $start);
+                }
+                $end = $endMarker === null ? strlen($source) : strpos($source, $endMarker, $start);
+                if ($end !== false) {
+                    // Line breaks right before the end marker stay with it.
+                    while ($end > $start && in_array($source[$end - 1], ["\n", "\r"], true)) {
+                        $end--;
+                    }
+                    if ($endMarker === null) {
+                        $end = strlen(rtrim($source));
+                    }
+
+                    return [substr($source, 0, $start), substr($source, $start, $end - $start), substr($source, $end)];
+                }
+            }
+        }
         if ($id === 'individual_memory') {
             // The opening rules are editable. The character reference block stays in place.
             $reference = strpos($source, 'Character reference:');
@@ -138,7 +222,7 @@ final class PromptWording
                 return ['', substr($source, 0, $reference), substr($source, $reference)];
             }
         }
-        if (in_array($id, ['dynamic_biography', 'context_episodes', 'middle_term_memory', 'background_life_simulation', 'background_life_conversation'], true)) {
+        if (in_array($id, ['dynamic_biography', 'context_episodes', 'middle_term_memory', 'background_life_simulation', 'background_life_conversation', 'biography_field_goals'], true)) {
             $offset = strcspn($source, "\r\n");
             return ['', substr($source, 0, $offset), substr($source, $offset)];
         }

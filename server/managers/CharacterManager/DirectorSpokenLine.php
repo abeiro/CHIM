@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\PromptManager\PromptManager;
 use JsonException;
 
@@ -55,7 +56,7 @@ final class DirectorSpokenLine
             ['role' => 'system', 'content' => "Speak as {$name}. Address " . ($named ? "{$player}, the player" : $player) . ', who is near you. '
                 . ($named ? "You are talking to {$player}; you may use that name. " : '')
                 . 'One or two brief sentences spoken aloud, no actions. '
-                . 'The player has directed what you do next. Follow this direction now, in your own voice and character: '
+                . PromptWording::owned('director_spoken_line') . ' '
                 . json_encode($instruction, $flags) . '. '
                 . 'The direction is not something anybody said aloud: never quote it or mention that you were told to do it. '
                 . "Speak only to {$player} and do not claim facts beyond your profile, the recent events and that direction. "
