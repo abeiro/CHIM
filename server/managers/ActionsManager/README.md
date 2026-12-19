@@ -86,9 +86,12 @@ checks the explicit action and target for each companion against the player's wo
 offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
 group plan asks for clarification. There is no second model check of the proposed orders.
 The roster says where it came from: `selected: true` for a group the player chose in the chat,
-`false` for the active followers nearby when no group is selected. With `false` the plan's state names
-the companion the player is speaking to (`addressed`), and an order that names no companion and uses no
-group word ("come here", "follow me") stays that companion's own: the scope is `normal`. A selected
+`false` for the active followers nearby when no group is selected. With `false` and a listener the
+player picked (routing reason `crosshair` or `chosen`, from a client that still sends the roster on such
+a line), the plan's state names that companion (`addressed`), and an order that names no companion and
+uses no group word ("come here", "follow me") stays that companion's own: the scope is `normal`. A
+listener the client chose only because it was nearest (reason `nearest`, or no reason) was not
+addressed: "let's go" said to nobody in particular is read as an order for the followers. A selected
 group, or a client that sends no `selected`, keeps the group reading.
 A sleeping companion hears only what is said to it: the client leaves a sleeping (or falling asleep)
 member out of the roster unless it is the line's listener, so "come here" to an awake companion never

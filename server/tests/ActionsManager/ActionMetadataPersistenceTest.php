@@ -148,8 +148,9 @@ final class ActionMetadataPersistenceTest extends TestCase
             'n2' => ['wait_here' => 100, 'skip' => 0],
         ];
         self::assertCount(2, $plan($offer, $members, $all));
-        // Without a selected group the roster is only the followers: the companion spoken to is named, and the scope
-        // question says an unnamed order is that companion's. A selected group, or a client that does not say, keeps the group reading.
+        // Without a selected group the roster is only the followers: a companion the player picked (crosshair or Scene
+        // drawer) is named, and the scope question says an unnamed order is that companion's. A selected group, a client
+        // that does not say, or a listener the client chose only because it was nearest keeps the group reading.
         $states = [];
         $questions = [];
         $capture = static function (string $purpose, string $json, array $asked) use (&$states, &$questions): array {
@@ -158,15 +159,22 @@ final class ActionMetadataPersistenceTest extends TestCase
             return ['scope' => ['normal' => 100, 'all' => 0]];
         };
         $input = ['actors' => ['present' => $members], 'gamets' => 1000, 'dialogue' => ['text' => 'Come here!']];
-        foreach ([['selected' => false], ['selected' => true], []] as $source) {
+        $routed = static fn (?string $reason): array => $reason === null ? $input : $input + ['routing' => ['reason' => $reason]];
+        $cases = [
+            [['selected' => false], 'crosshair'], [['selected' => false], 'chosen'], [['selected' => true], 'crosshair'],
+            [[], 'crosshair'], [['selected' => false], 'nearest'], [['selected' => false], null],
+        ];
+        foreach ($cases as [$source, $reason]) {
             self::assertNull(GroupOrders::plan(
-                $source + $offer, $input, '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
+                $source + $offer, $routed($reason), '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
                 static fn (): bool => false, static fn (): bool => true, $capture, 'FF000002'
             )[0]);
         }
-        self::assertSame('Aela', $states[0]['addressed'] ?? null);
-        self::assertStringContainsString('for that companion alone', $questions[0]);
-        foreach ([1, 2] as $index) {
+        foreach ([0, 1] as $index) {
+            self::assertSame('Aela', $states[$index]['addressed'] ?? null);
+            self::assertStringContainsString('for that companion alone', $questions[$index]);
+        }
+        foreach ([2, 3, 4, 5] as $index) {
             self::assertArrayNotHasKey('addressed', $states[$index]);
             self::assertStringNotContainsString('for that companion alone', $questions[$index]);
         }

@@ -32,6 +32,12 @@ final class GroupOrders {
         return trim($label) === '' ? null : $label;
     }
 
+    /** Whether the player picked the line's listener, rather than the client choosing the nearest one. */
+    private static function listenerPicked(array $input): bool {
+        $reason = $input['routing']['reason'] ?? null;
+        return $reason === 'crosshair' || $reason === 'chosen';
+    }
+
     /** Return the proposals and their frozen roster. Null keeps normal dialogue, an empty plan asks for clarification. */
     public static function plan(
         array $offer,
@@ -61,9 +67,11 @@ final class GroupOrders {
             }
             $names = [];
             $addressed = null;
-            // Only a group the player selected in the chat takes an unnamed order for everyone. Without one the roster is
-            // just the active followers nearby, and "come here" said to one of them is that one's order.
-            $followersOnly = ($offer['selected'] ?? null) === false;
+            // Only a group the player selected in the chat, or a line said to nobody in particular, takes an unnamed order
+            // for everyone. Without a selected group the roster is just the active followers nearby, and "come here" is
+            // the listener's own order only when the player picked that listener (crosshair or Scene drawer). A listener
+            // the client chose because it was nearest was not addressed: "let's go" said to the air is for the followers.
+            $followersOnly = ($offer['selected'] ?? null) === false && self::listenerPicked($input);
             foreach ($members as $index => $member) {
                 $rid = RuntimeId::tryParse($member['rid'] ?? null)?->value;
                 $name = self::presentName($input, $rid);
