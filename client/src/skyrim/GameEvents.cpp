@@ -284,6 +284,7 @@ namespace chim {
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
+            EquipGear::remover().onPlayerUpdate();
             // A known-spell cast waiting for its witness expires here. The call returns at once when none is waiting.
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
@@ -1136,6 +1137,7 @@ namespace chim {
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
+                EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 NarratorActions::get().clear();
@@ -1190,6 +1192,7 @@ namespace chim {
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
+                EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 NarratorActions::get().clear();
@@ -1648,6 +1651,7 @@ namespace chim {
                     Toast::get().onActorLost(dying->GetFormID());
                     releaseOwnedApproach(dying);
                     EquipGear::get().onActorLost(dying->GetFormID());
+                    EquipGear::remover().onActorLost(dying->GetFormID());
                     ConsumeItem::get().onActorLost(dying->GetFormID());
                     CastSpellExecute::get().onActorLost(dying->GetFormID());
                 }
@@ -1683,6 +1687,7 @@ namespace chim {
                 Toast::get().onActorLost(actor->GetFormID());
                 releaseOwnedApproach(actor);
                 EquipGear::get().onActorLost(actor->GetFormID());
+                EquipGear::remover().onActorLost(actor->GetFormID());
                 ConsumeItem::get().onActorLost(actor->GetFormID());
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
@@ -1898,24 +1903,21 @@ namespace chim {
             ItemEvents::get().onEquip(argEvent);
             // Equip gear only settles its own watched base, and only on the main thread.
             auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
-            if (!argEvent.equipped || !actor || argEvent.baseObject == 0) {
+            if (!actor || argEvent.baseObject == 0) {
                 return;
             }
             const auto baseId = argEvent.baseObject;
             // The player eating, drinking a potion or applying a poison.
-            if (actor->IsPlayerRef()) {
+            if (argEvent.equipped && actor->IsPlayerRef()) {
                 runOnGameThread([baseId]() { DetailEvents::onPlayerEquipped(baseId); });
             }
             // Actor::GetHandle is the handle the offer stored. The refr handle is a different type.
             const auto actorId = actor->GetFormID();
             const auto handle = actor->GetHandle().native_handle();
-            if (ActorCondition::onMainThread()) {
-                EquipGear::get().onEquipEvent(actorId, handle, baseId);
-                return;
-            }
-            if (const auto* tasks = SKSE::GetTaskInterface()) {
-                GameTask::add(tasks, [actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
-            }
+            runOnGameThread([actorId, handle, baseId, equipped = argEvent.equipped]() {
+                EquipGear::get().onEquipEvent(actorId, handle, baseId, equipped);
+                EquipGear::remover().onEquipEvent(actorId, handle, baseId, equipped);
+            });
         });
 
         spdlog::info("script_events_registered count=24");

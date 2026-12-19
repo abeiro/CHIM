@@ -1110,7 +1110,7 @@ final class ActionMetadata
             in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon'], true) => 'combat',
             in_array($id, ['cast_known_spell', 'use_soulgaze'], true) => 'magic',
             in_array($id, ['offer_sale', 'take_gold_from_player', 'give_gold_to', 'give_item_to'], true) => 'trade',
-            in_array($id, ['open_inventory', 'accept_gift', 'equip_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
+            in_array($id, ['open_inventory', 'accept_gift', 'equip_gear', 'remove_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
             in_array($id, ['toast', 'end_conversation'], true) => 'social',
             in_array($id, ['rent_room', 'hire_carriage', 'hire_ferry', 'training'], true) => 'services',
             in_array($id, ['forgive_crime', 'add_bounty', 'pay_bounty', 'arrest_player'], true) => 'crime',

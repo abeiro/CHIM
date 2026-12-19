@@ -1106,6 +1106,20 @@ An older game sends no flag, so the action is never listed. An older server
 does not advertise `server.capabilities.use_soulgaze`, so a newer game does
 not send the flag to it.
 
+### Remove gear
+
+A direct player line with `dialogue_actions: 1` and `remove_gear: 1` can offer removal outside combat.
+The game requires `server.capabilities.remove_gear` to be JSON `true`. The server freezes a separate
+copy of the listener inventory before hooks. Only unique worn armor and clothing with `wear_slots`
+qualify. Equip can be offered alongside it for unworn items. Two-step replies name worn pieces.
+Single-step replies use their offered base IDs.
+
+`dialogue.action` returns `result.action = "remove_gear"` and `result.remove_gear` with
+`base_rid`, `base_plugin` and optional `also` for up to nine more pieces. The first piece owns
+the receipt. `applied` with `gear_removed` means it was present and unworn after the call.
+The NPC may put it back on later. There is no original CHIM dialogue action to port.
+HerikaServer has only the raw `UnequipItem` script command.
+
 ### Equip gear
 
 When health advertises `server.capabilities.equip_gear` as JSON literal
@@ -1784,7 +1798,7 @@ comment, is ignored. The health field is
 the game omits `action_receipts` and does not look for `action_receipt`. An
 older game omits the flag, and then no `dialogue.action` is marked.
 
-Only a core `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze` or companion order (`follow_player`,
+Only a core `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `remove_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze` or companion order (`follow_player`,
 `wait_here`, `end_order`, `take_seat`, `go_to_sleep`) published from that still-bound line gets
 top-level integer `action_receipt: 1`. A trade offer, a Director Follow, Wait, Release
 or Sit order, a single-step reply field and any other action do not. A Director
@@ -1802,7 +1816,7 @@ bytes, and no other fields:
 | `origin_request_id`, `chain_id`, `session_id`, `playthrough_id` | the UUIDs copied from that message and its request |
 | `owner_rid` | the NPC runtime id on the message |
 | `character_id` | the JSON integer character id on the message |
-| `action` | `result.action`: `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze`, `follow_player`, `wait_here`, `end_order`, `take_seat`, `go_to_sleep` or `cast_known_spell` |
+| `action` | `result.action`: `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `remove_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze`, `follow_player`, `wait_here`, `end_order`, `take_seat`, `go_to_sleep` or `cast_known_spell` |
 | `outcome` | `applied`, `refused`, `cancelled`, `expired`, `failed` or `unknown` |
 | `reason` | optional; a code of 1 to 32 characters, `[a-z][a-z0-9_]*`, never a sentence |
 

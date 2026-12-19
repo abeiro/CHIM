@@ -90,6 +90,7 @@ final class TurnActionSet
         bool $returnBackHome = false,
         bool $sleep = false,
         bool $castKnownSpell = false,
+        bool $removeGear = false
     ): array {
         return self::offeredRows($offersActions, [
             'companion_orders' => $orders,
@@ -103,6 +104,7 @@ final class TurnActionSet
             'sheathe_weapon' => $sheatheWeapon,
             'come_closer' => $comeCloser,
             'equip_gear' => $equipGear,
+            'remove_gear' => $removeGear,
             'toast' => $toast,
             'forgive_crime' => $forgiveCrime,
             'open_inventory' => $openInventory,

@@ -78,6 +78,10 @@ The same direct line carries `"come_closer": 1` only when that health answer has
 generation, and the listener is a managed NPC who is awake, loaded and not in combat. The line that opens a Rechat keeps
 the flag. It is an integer `1`. It is removed before the POST if the generation changed
 (`come_closer_dropped reason=server_capability_changed`). No other request carries it.
+A direct line may also carry `"remove_gear": 1` when the live health answer has JSON `true` for
+`server.capabilities.remove_gear` and the listener is out of combat with worn armor or clothing
+in `listener_inventory`. The plugin checks the connection again before sending.
+
 The same direct line carries `"equip_gear": 1` only when that health answer has
 `server.capabilities.equip_gear` as the JSON boolean `true`, that answer is still the live
 generation, and the line already carries `listener_inventory`. The listener has to be the managed,
@@ -212,6 +216,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `accept_gift`: see below. It names no target. The game opens the donor gift menu.
 - `training`: see below. It names no skill and no fee. The game opens the stock training menu.
 - `come_closer`: see below. It names no target. The NPC walks toward the player.
+- `remove_gear` takes off a worn piece of armor or clothing and leaves it in the NPC inventory.
 - `equip_gear`: see below. It names one base from that line's `listener_inventory`. The game equips that stack.
 - `consume`: see below. It names one base from that line's `listener_inventory`. The game drinks that stack.
 - `toast`: see below. It names no target. The NPC is asked to play the toast idle, then the release idle.
@@ -666,6 +671,21 @@ bleedout stops the walk. Its token can release only its own offset on the curren
 clears the ownership record.
 
 Not verified in game.
+
+## Remove gear
+
+"Take off your helmet" selects a worn row with `wear_slots`. The server returns
+`result.remove_gear` with `base_rid` and `base_plugin`. For "take off your armour", `also` can
+carry nine more pieces. As with equip, the first piece owns the receipt. Later pieces run in order.
+No weapon, ammo, spell or shout qualifies. Nothing is dropped, given away or removed in bulk.
+
+The separate removal watch rechecks the actor and stack. Quest items, ambiguous stacks and absent
+items are refused. A piece no longer worn is refused with `not_equipped`. A player cancel before
+the call invalidates the token. Loading discards the pending receipt.
+`CHIM_Helpers.UnequipOwnedItem` calls `beginRemoveGear`, then `npc.UnequipItem(item, false, true)`,
+then `noteRemoveGear`. An unequip event only prompts another read. Without proof in four seconds
+the outcome is `unknown`, with no retry. The NPC can put the piece back on after an `applied`
+receipt. Removal does not persist across outfit changes or reloads by design.
 
 ## Equip gear
 
@@ -1489,6 +1509,7 @@ Reported only for something the plugin actually observed:
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
 | `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
 | `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that the follow-up Wait order applied. A gap of 250 or less can arrive without issuing movement. |
+| `gear_removed` | After the call, the same stack was present and unworn | The NPC will leave it off or every additional piece came off. |
 | `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, a mismatched pool was corrected, or the optional comment was sent or spoken. |

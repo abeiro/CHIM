@@ -161,6 +161,7 @@ namespace chim {
             bool        moveTo = false;
             bool        setPace = false;
             bool        equipGear = false;
+            bool        removeGear = false;
             bool        consume = false;
             bool        toast = false;
             bool        forgiveCrime = false;
@@ -517,6 +518,7 @@ namespace chim {
         // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
         // sets equip_gear and again right before the request is written.
         std::optional<std::uint64_t> equipGearGeneration() const;
+        std::optional<std::uint64_t> removeGearGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.consume as JSON true, else nothing. A direct line asks before it

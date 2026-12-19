@@ -90,6 +90,17 @@ bool function EquipOwnedItem(Actor npc, Form item, String token) global
 	return true
 endFunction
 
+bool function UnequipOwnedItem(Actor npc, Form item, String token) global
+	; Removes worn gear on npc only after chim.dll accepts this one-shot token.
+	; UnequipItem is the next call: prevent equip false, silent true.
+	if (!CHIM_Functions.beginRemoveGear(npc, item, token))
+		return false
+	endIf
+	npc.UnequipItem(item, false, true)
+	CHIM_Functions.noteRemoveGear(npc, item, token)
+	return true
+endFunction
+
 bool function CastOwnedSpell(Actor caster, Spell knownSpell, Actor target, String token) global
 	; Casts knownSpell from caster at target only after chim.dll accepts this one-shot token.
 	; Spell.Cast is the next call. target is the captured actor. Self, and a location anchored

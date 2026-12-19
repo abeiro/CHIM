@@ -413,7 +413,8 @@ final class ActionResolver
         array $followActors = [],
         array $castOffer = [],
         array $recentDialogue = [],
-        ?string &$failure = null
+        ?string &$failure = null,
+        ?array $removeGearInventory = null
     ): array {
         $inspectCandidates = InspectAction::candidates($input, $ownerRid);
         $names = [];
@@ -444,7 +445,7 @@ final class ActionResolver
         $result = $this->resolveAction(
             $actions, $intent, $input, $reply, $inspectCandidates, $nearbyFact, $meta, $cancelWhen, $identifiedInventory,
             $consumeInventory, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer,
-            array_slice($recentDialogue, -4), $speech['hints']
+            array_slice($recentDialogue, -4), $speech['hints'], $removeGearInventory
         );
 
         // Keep diagnostics out of the validated action fields.
@@ -456,7 +457,8 @@ final class ActionResolver
             return ['action' => ''];
         }
 
-        return self::keepsNamedGear($result, $input, $reply, $identifiedInventory) ? $result : ['action' => ''];
+        $gearInventory = ($result['action'] ?? '') === RemoveGearAction::ACTION ? $removeGearInventory : $identifiedInventory;
+        return self::keepsNamedGear($result, $input, $reply, $gearInventory) ? $result : ['action' => ''];
     }
 
     /**
@@ -499,8 +501,9 @@ final class ActionResolver
             return ['action' => ''];
         }
         $equipForms = EquipGearAction::offeredForms($identifiedInventory);
+        $removeForms = []; // Removal is never a combat choice.
         $consumeForms = ConsumeAction::offeredForms($consumeInventory);
-        $answers = self::candidateAnswers($byName, $input, [], $equipForms, $consumeForms, [], null, [], [], [],
+        $answers = self::candidateAnswers($byName, $input, [], $equipForms, $removeForms, $consumeForms, [], null, [], [], [],
             ['player' => null, 'reply' => null], $castOffer);
         $spells = [];
         $targetNames = [];
@@ -525,7 +528,7 @@ final class ActionResolver
                 };
                 foreach ($pairs as $target) {
                     $answer = ['action' => CastKnownSpellAction::ACTION, 'target' => $target, 'item' => $spell['rid'], 'amount' => 0];
-                    $fields = self::checked($answer, $byName, $input, [], $equipForms, $consumeForms, [], null, [], [], [], 0, $castOffer);
+                    $fields = self::checked($answer, $byName, $input, [], $equipForms, $removeForms, $consumeForms, [], null, [], [], [], 0, $castOffer);
                     if ($fields !== null) {
                         $answers[] = ['answer' => $answer, 'fields' => $fields];
                     }
@@ -645,7 +648,8 @@ final class ActionResolver
         array $followActors = [],
         array $castOffer = [],
         array $recentDialogue = [],
-        array $nameHints = []
+        array $nameHints = [],
+        ?array $removeGearInventory = null
     ): array {
         $byName = [];
         foreach ($actions as $action) {
@@ -669,7 +673,7 @@ final class ActionResolver
         }
         $viaChat = fn (): array => $this->chatResolved(
             $byName, $intent, $input, $reply, $inspectCandidates, $nearbyFact, $meta, $cancelWhen,
-            $identifiedInventory, $consumeInventory, $giveGoldRecipients, $giveGoldStock,
+            $identifiedInventory, $removeGearInventory, $consumeInventory, $giveGoldRecipients, $giveGoldStock,
             $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $recentDialogue, $nameHints
         );
         // Without the decision model, or with "always use the chat fallback", the chat connector gets its own prompt.
@@ -677,11 +681,12 @@ final class ActionResolver
             return $viaChat();
         }
         $equipForms = EquipGearAction::offeredForms(is_array($identifiedInventory) ? $identifiedInventory : null);
+        $removeForms = RemoveGearAction::offeredForms($removeGearInventory, true);
         $consumeForms = ConsumeAction::offeredForms(is_array($consumeInventory) ? $consumeInventory : null);
         $playerText = self::playerText($input, $intent, $meta);
         $amounts = self::statedAmounts($playerText, $reply, $meta);
         $actorNames = array_column(array_merge($inspectCandidates, $giveGoldRecipients, $giveItemRecipients, $followActors), 'name', 'rid');
-        $itemNames = array_column(array_merge($giveItemStacks, $consumeForms, $identifiedInventory['items'] ?? []), 'name', 'base_rid');
+        $itemNames = array_column(array_merge($giveItemStacks, $consumeForms, $identifiedInventory['items'] ?? [], $removeGearInventory['items'] ?? []), 'name', 'base_rid');
         $castSpellNames = [];
         $castTargetNames = [];
         foreach (is_array($castOffer['spells'] ?? null) ? $castOffer['spells'] : [] as $spell) {
@@ -699,6 +704,7 @@ final class ActionResolver
             $input,
             $inspectCandidates,
             $equipForms,
+            $removeForms,
             $consumeForms,
             $giveGoldRecipients,
             $giveGoldStock,
@@ -730,7 +736,7 @@ final class ActionResolver
             $options[] = ['id' => 'c' . (count($options) + 1), 'description' => $description, 'answer' => $answer['answer']];
         }
         $distances = self::actorDistances($input);
-        $hint = self::itemHint($reply, $identifiedInventory, $consumeInventory, $giveItemStacks);
+        $hint = self::itemHint($reply, $identifiedInventory, $removeGearInventory, $consumeInventory, $giveItemStacks);
         if ($this->pruneOptions) {
             // Drop people, items and places nothing in the turn points at, so most turns need one decision call.
             $options = ActionOptionPruning::pruned(
@@ -867,7 +873,7 @@ final class ActionResolver
             && $result->probabilityOf($result->chosen) < self::MIN_REFERENCE_CONFIDENCE
             && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION], true)
                 || in_array(ActionRegistry::find($chosen['action'])?->resolution, [
-                    'actor', 'follow_actor', 'gear', 'consume', 'sale', 'give_gold_to', 'give_item_to',
+                    'actor', 'follow_actor', 'gear', 'ungear', 'consume', 'sale', 'give_gold_to', 'give_item_to',
                     CombatAction::RESOLUTION_TARGET, CastKnownSpellAction::ACTION,
                 ], true))) {
             foreach ($options as $option) {
@@ -879,7 +885,7 @@ final class ActionResolver
             }
         }
 
-        return self::fieldsFor($chosen, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer);
+        return self::fieldsFor($chosen, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $removeForms);
     }
 
     /**
@@ -1262,6 +1268,7 @@ final class ActionResolver
         array $input,
         array $inspectCandidates,
         array $equipForms,
+        array $removeForms,
         array $consumeForms,
         array $giveGoldRecipients,
         ?int $giveGoldStock,
@@ -1275,7 +1282,7 @@ final class ActionResolver
         $bareAnswers = [];
         foreach ($byName as $name => $action) {
             $bare = ['action' => $name, 'target' => '', 'item' => '', 'amount' => 0];
-            $accepted = self::checked($bare, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, null, $castOffer);
+            $accepted = self::checked($bare, $byName, $input, $inspectCandidates, $equipForms, $removeForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, null, $castOffer);
             if ($accepted !== null) {
                 $bareAnswers[] = ['answer' => $bare, 'fields' => $accepted];
                 // A plugin content action with a target or item keeps its bare option and also gets the filled ones.
@@ -1284,8 +1291,8 @@ final class ActionResolver
                 }
             }
             $amount = self::amountFor(ActionRegistry::find($name)?->resolution, $amounts);
-            foreach (self::expanded($name, $action, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveItemRecipients, $giveItemStacks, $followActors, $amount, $castOffer) as $answer) {
-                $accepted = self::checked($answer, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $amount, $castOffer);
+            foreach (self::expanded($name, $action, $input, $inspectCandidates, $equipForms, $removeForms, $consumeForms, $giveGoldRecipients, $giveItemRecipients, $giveItemStacks, $followActors, $amount, $castOffer) as $answer) {
+                $accepted = self::checked($answer, $byName, $input, $inspectCandidates, $equipForms, $removeForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $amount, $castOffer);
                 if ($accepted !== null) {
                     $built[] = ['answer' => $answer, 'fields' => $accepted];
                 }
@@ -1316,6 +1323,7 @@ final class ActionResolver
         array $input,
         array $inspectCandidates,
         array $equipForms,
+        array $removeForms,
         array $consumeForms,
         array $giveGoldRecipients,
         ?int $giveGoldStock,
@@ -1325,7 +1333,7 @@ final class ActionResolver
         ?int $amount,
         array $castOffer = []
     ): ?array {
-        $fields = self::fieldsFor($answer, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer);
+        $fields = self::fieldsFor($answer, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $removeForms);
         if (($fields['action'] ?? '') === '') {
             return null;
         }
@@ -1374,6 +1382,7 @@ final class ActionResolver
         array $input,
         array $inspectCandidates,
         array $equipForms,
+        array $removeForms,
         array $consumeForms,
         array $giveGoldRecipients,
         array $giveItemRecipients,
@@ -1406,8 +1415,8 @@ final class ActionResolver
             }
         } elseif ($declaration?->resolution === 'take_gold' && $amount !== null) {
             $answers[] = ['action' => $name, 'target' => '', 'item' => '', 'amount' => $amount];
-        } elseif ($declaration?->resolution === 'gear') {
-            foreach ($equipForms as $form) {
+        } elseif (in_array($declaration?->resolution, ['gear', 'ungear'], true)) {
+            foreach (($declaration->resolution === 'ungear' ? $removeForms : $equipForms) as $form) {
                 $answers[] = ['action' => $name, 'target' => '', 'item' => '0x' . $form['base_rid'], 'amount' => 0];
             }
         } elseif ($declaration?->resolution === 'consume') {
@@ -1576,7 +1585,7 @@ final class ActionResolver
                 $value = array_column(CombatAction::resolverTargets($action), 'name', 'rid')[(string) $value] ?? '';
             } elseif ($field === 'action_target' && in_array($resolution, ['actor', 'follow_actor', 'give_gold_to', 'give_item_to'], true)) {
                 $value = $resolution === 'actor' ? '' : ($actorNames[(string) $value] ?? '');
-            } elseif ($field === 'action_item' && in_array($resolution, ['gear', 'consume', 'give_item_to'], true)) {
+            } elseif ($field === 'action_item' && in_array($resolution, ['gear', 'ungear', 'consume', 'give_item_to'], true)) {
                 $id = preg_replace('/^0x/i', '', (string) $value);
                 $value = $itemNames[$id] ?? '';
             }
@@ -1736,7 +1745,8 @@ final class ActionResolver
         array $giveItemRecipients = [],
         array $giveItemStacks = [],
         array $followActors = [],
-        array $castOffer = []
+        array $castOffer = [],
+        array $removeForms = []
     ): array
     {
         $name = is_string($answer['action'] ?? null) ? $answer['action'] : '';
@@ -1851,12 +1861,12 @@ final class ActionResolver
                     AddBountyAction::ITEM_FIELD => $typed['action_item'],
                 ];
         }
-        if ($declaration?->resolution === 'gear') {
+        if (in_array($declaration?->resolution, ['gear', 'ungear'], true)) {
             // The item must be one offered base FormID, or several of one outfit. A name, a target or an amount publishes nothing.
             $rawAmount = $answer['amount'] ?? 0;
             $pieces = $target !== '' || ($rawAmount !== 0 && $rawAmount !== 0.0)
                 ? []
-                : EquipGearAction::matchSet($item, $equipForms);
+                : EquipGearAction::matchSet($item, $declaration->resolution === 'ungear' ? $removeForms : $equipForms);
 
             return $pieces === []
                 ? ['action' => '']
@@ -1991,6 +2001,7 @@ final class ActionResolver
         array $meta,
         ?Closure $cancelWhen,
         ?array $identifiedInventory,
+        ?array $removeGearInventory,
         ?array $consumeInventory,
         array $giveGoldRecipients,
         ?int $giveGoldStock,
@@ -2018,7 +2029,7 @@ final class ActionResolver
                         . 'Use these action definitions: ' . json_encode(array_values($byName), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)],
                     ['role' => 'user', 'content' => $intent],
                 ]
-                : self::chatMessages($byName, $intent, $input, $reply, $candidates, $nearbyFact, $identifiedInventory, $consumeInventory, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $recentDialogue, $nameHints);
+                : self::chatMessages($byName, $intent, $input, $reply, $candidates, $nearbyFact, $identifiedInventory, $removeGearInventory, $consumeInventory, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $recentDialogue, $nameHints);
             $request = new LLMRequest(
                 messages: $messages,
                 stream: false,
@@ -2043,6 +2054,7 @@ final class ActionResolver
             return ['action' => '', 'failure' => ChoiceResult::REASON_CALL_FAILED];
         }
         $equipForms = EquipGearAction::offeredForms(is_array($identifiedInventory) ? $identifiedInventory : null);
+        $removeForms = RemoveGearAction::offeredForms($removeGearInventory, true);
         $consumeForms = ConsumeAction::offeredForms(is_array($consumeInventory) ? $consumeInventory : null);
         $resolution = ActionRegistry::find(is_string($answer['action'] ?? null) ? $answer['action'] : '')?->resolution;
         if (in_array($resolution, ['sale', 'take_gold', 'give_gold_to', 'add_bounty'], true) && self::answerUsesAmount($answer)) {
@@ -2051,12 +2063,12 @@ final class ActionResolver
             if ($amount === null) {
                 return ['action' => ''];
             }
-            $fields = self::checked($answer, $byName, $input, $candidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $amount, $castOffer);
+            $fields = self::checked($answer, $byName, $input, $candidates, $equipForms, $removeForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $amount, $castOffer);
 
             return $fields ?? ['action' => ''];
         }
 
-        return self::fieldsFor($answer, $byName, $input, $candidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer);
+        return self::fieldsFor($answer, $byName, $input, $candidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $removeForms);
     }
 
     /**
@@ -2079,6 +2091,7 @@ final class ActionResolver
         array $candidates,
         string $nearbyFact,
         ?array $identifiedInventory,
+        ?array $removeGearInventory,
         ?array $consumeInventory,
         array $giveGoldRecipients,
         ?int $giveGoldStock,
@@ -2091,6 +2104,7 @@ final class ActionResolver
     ): array {
         $definitions = [];
         $rows = EquipGearAction::withOfferedForms($byName, EquipGearAction::offeredForms($identifiedInventory), $identifiedInventory);
+        $rows = RemoveGearAction::withOfferedForms($rows, RemoveGearAction::offeredForms($removeGearInventory, true), $removeGearInventory);
         $rows = ConsumeAction::withOfferedForms($rows, ConsumeAction::offeredForms($consumeInventory));
         $rows = GiveGoldToAction::withOfferedRecipients($rows, $giveGoldRecipients, $giveGoldStock);
         $rows = GiveItemToAction::withOfferedChoices($rows, $giveItemRecipients, $giveItemStacks);
@@ -2122,7 +2136,7 @@ final class ActionResolver
             $data['recent_dialogue'] = $recentDialogue;
         }
         // The first call's item is a hint only; fieldsFor() still checks it against the offered forms.
-        $hint = self::itemHint($reply, $identifiedInventory, $consumeInventory, $giveItemStacks);
+        $hint = self::itemHint($reply, $identifiedInventory, $removeGearInventory, $consumeInventory, $giveItemStacks);
         if ($hint !== null) {
             $data['intent_item'] = $hint;
         }
@@ -2209,8 +2223,13 @@ final class ActionResolver
      * @param array<string, mixed> $reply
      * @param list<array{base_rid: string, name: string, count: int}> $giveItemStacks
      */
-    private static function itemHint(array $reply, ?array $identifiedInventory, ?array $consumeInventory, array $giveItemStacks): ?string
-    {
+    private static function itemHint(
+        array $reply,
+        ?array $identifiedInventory,
+        ?array $removeGearInventory,
+        ?array $consumeInventory,
+        array $giveItemStacks
+    ): ?string {
         $raw = $reply['action_item'] ?? null;
         if (!is_string($raw) || trim($raw) === '') {
             return null;
@@ -2220,7 +2239,7 @@ final class ActionResolver
             return self::oneLine($raw, 200);
         }
         $names = [];
-        foreach ([$identifiedInventory['items'] ?? [], $consumeInventory['items'] ?? [], $giveItemStacks] as $rows) {
+        foreach ([$identifiedInventory['items'] ?? [], $removeGearInventory['items'] ?? [], $consumeInventory['items'] ?? [], $giveItemStacks] as $rows) {
             foreach (is_array($rows) ? $rows : [] as $row) {
                 if (is_array($row) && is_string($row['base_rid'] ?? null) && is_string($row['name'] ?? null)) {
                     $names[$row['base_rid']] = $row['name'];
@@ -2232,7 +2251,7 @@ final class ActionResolver
     }
 
     /**
-     * False when an equip_gear answer does not fit the items the first call named.
+     * False when the gear answer does not fit the items the first call named.
      *
      * The first call names what to wear (action_item) by inventory name, several separated by commas, or rarely by
      * base FormID. When one of those items can be put on, the answer must include one of them; it may add the rest of
@@ -2247,7 +2266,7 @@ final class ActionResolver
      */
     private static function keepsNamedGear(array $result, array $input, array $reply, ?array $identifiedInventory): bool
     {
-        if (($result['action'] ?? '') !== EquipGearAction::ACTION) {
+        if (!in_array($result['action'] ?? '', [EquipGearAction::ACTION, RemoveGearAction::ACTION], true)) {
             return true;
         }
         $named = $reply['action_item'] ?? null;
@@ -2296,7 +2315,7 @@ final class ActionResolver
                 $wearable = true;
             }
         }
-        if ($wearable || $wornSlots === 0 || $chosenSlots === []) {
+        if ($result['action'] === RemoveGearAction::ACTION || $wearable || $wornSlots === 0 || $chosenSlots === []) {
             return false;
         }
         foreach ($chosenSlots as $slots) {

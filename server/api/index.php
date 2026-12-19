@@ -60,6 +60,7 @@ use Chim\Managers\ActionsManager\UseSoulGazeAction;
 use Chim\Managers\VisionManager\NpcPerception;
 use Chim\Managers\ActionsManager\EndConversationAction;
 use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\RemoveGearAction;
 use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use Chim\Managers\ActionsManager\ForgiveCrimeAction;
 use Chim\Managers\ActionsManager\AddBountyAction;
@@ -706,7 +707,9 @@ $actionReceiptBinding = null;
 $lineActionBindings = [];
 $checkInventoryDetail = null;
 $equipGearBinding = null;
+$removeGearBinding = null;
 $equipGearInventory = null;
+$removeGearInventory = null;
 $toastBinding = null;
 $takeHeldItemBinding = null;
 $takeHeldItemSnapshot = null;
@@ -913,6 +916,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $hasActionReceipts = property_exists($decoded, ActionReceipt::CAPABILITY);
         $hasLineBoundAction = ActionDefinitions::requestNamesLineFlag($decoded);
         $hasEquipGear = property_exists($decoded, EquipGearAction::CAPABILITY);
+        $hasRemoveGear = property_exists($decoded, RemoveGearAction::CAPABILITY);
         $hasToast = property_exists($decoded, ToastAction::CAPABILITY);
         $hasTakeHeldItem = property_exists($decoded, TakeHeldItemAction::CAPABILITY)
             || property_exists($decoded, TakeHeldItemAction::FIELD);
@@ -945,7 +949,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $hasMakeFollower = property_exists($decoded, MakeFollowerAction::CAPABILITY);
         $hasReturnBackHome = property_exists($decoded, 'return_back_home');
         if ($hasLineBoundAction || $hasEffects || $hasBounty || $hasSpells || $hasSkills || $hasFaction || $hasNearbyItems || $hasJournal || $hasOrders || $hasTrade
-            || $hasTwoStepTrade || $hasActions || $hasActionReceipts || $hasEquipGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveGold || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSeats || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
+            || $hasTwoStepTrade || $hasActions || $hasActionReceipts || $hasEquipGear || $hasRemoveGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveGold || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSeats || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
             $original = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
         }
         if ($hasReturnBackHome) {
@@ -1145,6 +1149,18 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                 }
             }
             unset($decoded->{EquipGearAction::CAPABILITY});
+        }
+        if ($hasRemoveGear) {
+            if (($original[RemoveGearAction::CAPABILITY] ?? null) === 1) {
+                $removeGearBinding = RemoveGearAction::origin($original);
+                if ($removeGearBinding !== null && !CombatDecision::inCombat($original, $removeGearBinding['owner_rid'])
+                    && is_array($original['listener_inventory'] ?? null)) {
+                    $removeGearInventory = RemoveGearAction::freezeInventory(
+                        InventoryObservation::canonical($original['listener_inventory'], 'listener_inventory'), true
+                    );
+                }
+            }
+            unset($decoded->{RemoveGearAction::CAPABILITY});
         }
         // A toast is the same kind of offer. The donor target stays blank and is not a request field.
         // Only the integer 1 binds. The native peer owns the standing and awake checks.
@@ -1373,7 +1389,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             unset($decoded->listener_spells);
         }
         if ($hasLineBoundAction || $hasEffects || $hasBounty || $hasSpells || $hasSkills || $hasFaction || $hasNearbyItems || $hasJournal || $hasOrders
-            || $hasTwoStepTrade || $hasActionReceipts || $hasEquipGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
+            || $hasTwoStepTrade || $hasActionReceipts || $hasEquipGear || $hasRemoveGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
             $body = json_encode(
                 $decoded,
                 JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE

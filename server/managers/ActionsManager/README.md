@@ -890,6 +890,20 @@ rewritten or outdated line publishes nothing. A receipt that does not match the
 stored message, or that arrives after the load has moved on, is refused. The
 same receipt again changes nothing. This is not full donor parity.
 
+### Remove gear
+
+A direct player line with `dialogue_actions: 1` and `remove_gear: 1` can offer removal outside combat.
+The game requires `server.capabilities.remove_gear` to be JSON `true`. The server freezes a separate
+copy of the listener inventory before hooks. Only unique worn armor and clothing with `wear_slots`
+qualify. Equip can be offered alongside it for unworn items. Two-step replies name worn pieces.
+Single-step replies use their offered base IDs.
+
+`dialogue.action` returns `result.action = "remove_gear"` and `result.remove_gear` with
+`base_rid`, `base_plugin` and optional `also` for up to nine more pieces. The first piece owns
+the receipt. `applied` with `gear_removed` means it was present and unworn after the call.
+The NPC may put it back on later. There is no original CHIM dialogue action to port.
+HerikaServer has only the raw `UnequipItem` script command.
+
 ### Equip gear
 
 `equip_gear` (`EquipGearAction`) follows the donor command `EquipGear` at HerikaServer

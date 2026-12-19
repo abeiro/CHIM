@@ -198,8 +198,20 @@ namespace chim {
 
     EquipGear& EquipGear::get() {
         // One instance for the process. The offer and the watch are not saved.
-        static EquipGear instance;
+        static EquipGear instance(false);
         return instance;
+    }
+
+    EquipGear& EquipGear::remover() {
+        // Both flags can be on one line without replacing each other's captured inventory.
+        static EquipGear instance(true);
+        return instance;
+    }
+
+    std::optional<std::uint64_t> EquipGear::connectionGeneration() const {
+        // Recheck the negotiated action through the last token check.
+        auto& server = ServerHandshake::get();
+        return removing ? server.removeGearGeneration() : server.equipGearGeneration();
     }
 
     std::optional<EquipGear::Gate> EquipGear::gate(RE::Actor& argActor, const LoadSession& argSession, std::int64_t argCharacterId,
@@ -218,7 +230,7 @@ namespace chim {
             return std::nullopt;
         }
         argBlock = Block::Ineligible;
-        if (argActor.AsActorState()->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive) {
+        if ((removing && argActor.IsInCombat()) || argActor.AsActorState()->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive) {
             return std::nullopt;
         }
         return Gate{agent->characterId, handle};
@@ -239,7 +251,7 @@ namespace chim {
         const auto items = argInventory.find("items");
         if (items != argInventory.end() && items->is_array()) {
             for (const auto& item : *items) {
-                if (!item.is_object()) {
+                if (!item.is_object() || (removing && (!item.contains("wear_slots") || !item.value("equipped", false)))) {
                     continue;
                 }
                 const auto rid = text(item, "base_rid");
@@ -328,19 +340,19 @@ namespace chim {
 
     void EquipGear::labelUnknown(std::int64_t argMessageId, const char* argReason) {
         // Records the missing worn proof locally even when a receipt was not negotiated.
-        spdlog::info("equip_gear_unknown message_id={} reason={}", argMessageId, argReason ? argReason : "");
+        spdlog::info("{}_unknown message_id={} reason={}", removing ? REMOVE : ACTION, argMessageId, argReason ? argReason : "");
     }
 
     void EquipGear::finish(Ended argEnded) {
-        // Applied requires worn or equipped proof. A current unproven outcome is unknown. An old load drops its receipt.
+        // Applied requires the requested inventory state. A current unproven outcome is unknown. An old load drops its receipt.
         // A token taken off the game thread is refused. Stale and load keep their own endings.
         if (!argEnded.taken) {
             return;
         }
         if (argEnded.applied) {
-            spdlog::info("equip_gear_observed message_id={} npc={:08X}", argEnded.messageId, argEnded.actorId);
+            spdlog::info("{}_observed message_id={} npc={:08X}", removing ? REMOVE : ACTION, argEnded.messageId, argEnded.actorId);
             if (argEnded.receipt) {
-                ActionReceipts::get().report(*argEnded.receipt, ActionReceipts::Outcome::APPLIED, "gear_equipped");
+                ActionReceipts::get().report(*argEnded.receipt, ActionReceipts::Outcome::APPLIED, argEnded.reason);
             }
             return;
         }
@@ -350,7 +362,7 @@ namespace chim {
         const auto reason = std::string_view(argEnded.reason);
         // Taken under the lock with the exact unissued token. A later watch is not this refusal.
         if (reason == "not_game_thread") {
-            spdlog::info("equip_gear_rejected message_id={} reason=not_game_thread", argEnded.messageId);
+            spdlog::info("{}_rejected message_id={} reason=not_game_thread", removing ? REMOVE : ACTION, argEnded.messageId);
             if (argEnded.receipt) {
                 ActionReceipts::get().report(*argEnded.receipt, ActionReceipts::Outcome::REFUSED, argEnded.reason);
             }
@@ -383,7 +395,7 @@ namespace chim {
         std::optional<ActionReceipt> argReceipt) {
         // The action names the actor, the chain and one base the direct line captured.
         const auto result = argPayload.value("result", nlohmann::json::object());
-        const auto gear = result.find(RESULT_FIELD);
+        const auto gear = result.find(removing ? REMOVE : RESULT_FIELD);
         const auto requestId = text(argPayload, "origin_request_id");
         const auto chainId = text(argPayload, "chain_id");
         const auto owner = text(result, "owner_rid");
@@ -395,11 +407,11 @@ namespace chim {
             (!hasAlso || (also->is_array() && !also->empty() && also->size() < MAX_PIECES));
         const auto baseRid = gearObject ? text(*gear, "base_rid") : std::string();
         const auto basePlugin = gearObject ? text(*gear, "base_plugin") : std::string();
-        const auto connection = ServerHandshake::get().equipGearGeneration();
+        const auto connection = connectionGeneration();
         const bool bound = !requestId.empty() && !chainId.empty() && actorId && characterId && *characterId > 0 && canonicalRid(baseRid) &&
             !basePlugin.empty() && basePlugin.size() <= 255;
         if (!bound) {
-            spdlog::info("equip_gear_rejected message_id={} reason=binding_mismatch", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=binding_mismatch", removing ? REMOVE : ACTION, argMessageId);
             if (argReceipt) {
                 ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
@@ -444,7 +456,7 @@ namespace chim {
                             return argIdentity.baseRid == pieceRid && argIdentity.basePlugin == piecePlugin && !argIdentity.ambiguous;
                         });
                         if (known == capturedOffer->identities.end() || pieceRid == baseRid) {
-                            spdlog::info("equip_gear_piece_skipped message_id={} base={} reason=item_absent", argMessageId, pieceRid);
+                            spdlog::info("{}_piece_skipped message_id={} base={} reason=item_absent", removing ? REMOVE : ACTION, argMessageId, pieceRid);
                             continue;
                         }
                         auto next = *ready;
@@ -459,11 +471,11 @@ namespace chim {
         }
         finish(std::move(expired));
         if (replay) {
-            spdlog::info("equip_gear_replay message_id={}", argMessageId);
+            spdlog::info("{}_replay message_id={}", removing ? REMOVE : ACTION, argMessageId);
             return;
         }
         if (superseded) {
-            spdlog::info("equip_gear_rejected message_id={} reason=superseded", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=superseded", removing ? REMOVE : ACTION, argMessageId);
             if (argReceipt) {
                 ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             }
@@ -471,14 +483,14 @@ namespace chim {
         }
         if (absent || ambiguous) {
             const char* reason = ambiguous ? "ambiguous_stack" : "item_absent";
-            spdlog::info("equip_gear_rejected message_id={} reason={}", argMessageId, reason);
+            spdlog::info("{}_rejected message_id={} reason={}", removing ? REMOVE : ACTION, argMessageId, reason);
             if (argReceipt) {
                 ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, reason);
             }
             return;
         }
         if (mismatch || !ready) {
-            spdlog::info("equip_gear_rejected message_id={} reason=binding_mismatch", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=binding_mismatch", removing ? REMOVE : ACTION, argMessageId);
             if (argReceipt) {
                 ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
@@ -491,7 +503,7 @@ namespace chim {
         // The API worker must not touch the actor. The task rechecks the captured chain before the call.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
-            spdlog::info("equip_gear_rejected message_id={} reason=helper_unavailable", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=helper_unavailable", removing ? REMOVE : ACTION, argPending.messageId);
             if (argPending.receipt) {
                 ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             }
@@ -501,7 +513,7 @@ namespace chim {
     }
 
     bool EquipGear::proven(const Watch& argWatch, bool& argLost) {
-        // The watched base has to still be that one stack, and a worn or equipped read has to say so.
+        // Both modes require the same stack to remain present. Removal also requires it to be unworn.
         argLost = true;
         if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argWatch.session) || argWatch.formId == 0 || argWatch.baseRid.empty()) {
             return false;
@@ -516,7 +528,7 @@ namespace chim {
             return false;
         }
         argLost = false;
-        return stack->worn;
+        return stack->worn != removing;
     }
 
     void EquipGear::request(const Pending& argPending) {
@@ -531,13 +543,13 @@ namespace chim {
             return;
         }
         if (!ActorCondition::onMainThread()) {
-            spdlog::info("equip_gear_rejected message_id={} reason=actors_unavailable", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=actors_unavailable", removing ? REMOVE : ACTION, argPending.messageId);
             if (argPending.receipt) {
                 ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
             }
             return;
         }
-        const auto connection = ServerHandshake::get().equipGearGeneration();
+        const auto connection = connectionGeneration();
         bool reserved = false;
         bool busy = false;
         bool current = false;
@@ -571,14 +583,14 @@ namespace chim {
         }
         finish(std::move(stale));
         if (!current) {
-            spdlog::info("equip_gear_rejected message_id={} reason=superseded", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=superseded", removing ? REMOVE : ACTION, argPending.messageId);
             if (argPending.receipt) {
                 ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             }
             return;
         }
         if (busy || !reserved) {
-            spdlog::info("equip_gear_rejected message_id={} reason=actor_not_eligible", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=actor_not_eligible", removing ? REMOVE : ACTION, argPending.messageId);
             if (argPending.receipt) {
                 ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::REFUSED, "actor_not_eligible");
             }
@@ -604,14 +616,14 @@ namespace chim {
             refuse(itemReason(itemBlock), ActionReceipts::Outcome::REFUSED);
             return;
         }
-        if (stack->worn) {
-            refuse("already_equipped", ActionReceipts::Outcome::REFUSED);
+        if (stack->worn == removing) {
+            refuse(removing ? "not_equipped" : "already_equipped", ActionReceipts::Outcome::REFUSED);
             return;
         }
         const auto token = Uuid::random();
         bool armed = false;
         Ended dropped;
-        const auto stillConnection = ServerHandshake::get().equipGearGeneration();
+        const auto stillConnection = connectionGeneration();
         {
             std::lock_guard lock(mutex);
             const auto still = capturedOffer && capturedOffer->chainId == argPending.chainId && capturedOffer->connection == argPending.connection &&
@@ -636,7 +648,7 @@ namespace chim {
         if (!armed) {
             return;
         }
-        if (!Papyrus::equipOwnedItem(actor, stack->object, token)) {
+        if (!Papyrus::equipOwnedItem(actor, stack->object, token, removing)) {
             Ended ended;
             {
                 std::lock_guard lock(mutex);
@@ -668,14 +680,14 @@ namespace chim {
             ended.receipt = std::move(watch->receipt);
             releaseWatchLocked();
         }
-        spdlog::info("equip_gear_rejected message_id={} reason={}", ended.messageId, argReason ? argReason : "");
+        spdlog::info("{}_rejected message_id={} reason={}", removing ? REMOVE : ACTION, ended.messageId, argReason ? argReason : "");
         if (ended.receipt) {
             ActionReceipts::get().report(*ended.receipt, argOutcome, argReason);
         }
     }
 
     void EquipGear::prove(std::int64_t argMessageId) {
-        // Game thread. The call has returned. Worn settles it. A stack that is still there and unworn
+        // Game thread. The call has returned. A stack that is still there in its previous state
         // keeps waiting for the equip event. A different stack is unknown and is not requested again.
         Ended ended;
         bool check = false;
@@ -693,8 +705,8 @@ namespace chim {
             return;
         }
         bool lost = false;
-        const bool worn = proven(copy, lost);
-        if (!worn && !lost) {
+        const bool observed = proven(copy, lost);
+        if (!observed && !lost) {
             return;
         }
         {
@@ -704,10 +716,10 @@ namespace chim {
             }
             Ended settled;
             settled.taken = true;
-            settled.applied = worn && !lost;
+            settled.applied = observed && !lost;
             settled.messageId = watch->messageId;
             settled.actorId = watch->actorId;
-            settled.reason = settled.applied ? "gear_equipped" : "not_observed";
+            settled.reason = settled.applied ? (removing ? "gear_removed" : "gear_equipped") : "not_observed";
             settled.receipt = std::move(watch->receipt);
             releaseWatchLocked();
             ended = std::move(settled);
@@ -726,7 +738,7 @@ namespace chim {
         // (seen with bSpeedUpNativeCalls off). request() already read the actor and the live stack on the game
         // thread just before it queued the helper, so off that thread only the state checks and the form ids
         // are compared here, and no engine state is read. Worn proof is still read on the game thread after
-        // EquipItem returns, so applied is reported only when the stack is seen worn.
+        // the helper returns, so applied requires the requested worn state.
         const bool onMain = ActorCondition::onMainThread();
         Watch armed;
         Ended dropped;
@@ -740,7 +752,7 @@ namespace chim {
             }
             dropped = expireLocked(Clock::now());
             if (!dropped.taken && watch && watch->token == argToken && !watch->issued) {
-                const auto generation = ServerHandshake::get().equipGearGeneration();
+                const auto generation = connectionGeneration();
                 const bool bound = LoadEpoch::matches(watch->session) && activeChain == watch->chainId && activeConnection &&
                     *activeConnection == watch->connection && generation && *generation == watch->connection && capturedOffer &&
                     capturedOffer->chainId == watch->chainId && capturedOffer->connection == watch->connection &&
@@ -786,18 +798,18 @@ namespace chim {
                 reject(armed.messageId, stack ? "item_absent" : itemReason(itemBlock), ActionReceipts::Outcome::REFUSED);
                 return false;
             }
-            if (stack->worn) {
-                reject(armed.messageId, "already_equipped", ActionReceipts::Outcome::REFUSED);
+            if (stack->worn == removing) {
+                reject(armed.messageId, removing ? "not_equipped" : "already_equipped", ActionReceipts::Outcome::REFUSED);
                 return false;
             }
         } else {
-            spdlog::info("equip_gear_begin_off_game_thread message_id={} checked_by=request", armed.messageId);
+            spdlog::info("{}_begin_off_game_thread message_id={} checked_by=request", removing ? REMOVE : ACTION, armed.messageId);
         }
         bool still = false;
         Ended rebound;
         {
             std::lock_guard lock(mutex);
-            const auto generation = ServerHandshake::get().equipGearGeneration();
+            const auto generation = connectionGeneration();
             still = watch && watch->token == argToken && watch->issued && !watch->returned && watch->messageId == armed.messageId &&
                 LoadEpoch::matches(armed.session) && activeChain == armed.chainId && activeConnection &&
                 *activeConnection == armed.connection && generation && *generation == armed.connection;
@@ -814,7 +826,7 @@ namespace chim {
         if (!still) {
             return false;
         }
-        spdlog::info("equip_gear_requested message_id={} npc={:08X} base={} plugin={}", armed.messageId, armed.actorId, armed.baseRid,
+        spdlog::info("{}_requested message_id={} npc={:08X} base={} plugin={}", removing ? REMOVE : ACTION, armed.messageId, armed.actorId, armed.baseRid,
             armed.basePlugin);
         return true;
     }
@@ -825,7 +837,7 @@ namespace chim {
         // not a longer wait and not worn proof. Papyrus queues one hop, and this return is not worn proof.
         if (argToken.empty() || !ActorCondition::onMainThread()) {
             if (!argToken.empty()) {
-                spdlog::warn("equip_gear_note_refused reason=not_game_thread");
+                spdlog::warn("{}_note_refused reason=not_game_thread", removing ? REMOVE : ACTION);
             }
             return;
         }
@@ -875,9 +887,9 @@ namespace chim {
         finish(std::move(ended));
     }
 
-    void EquipGear::onEquipEvent(RE::FormID argActorId, std::uint32_t argNativeHandle, RE::FormID argBaseId) {
+    void EquipGear::onEquipEvent(RE::FormID argActorId, std::uint32_t argNativeHandle, RE::FormID argBaseId, bool argEquipped) {
         // Game thread. An equip before note(), or of another actor or base, does not settle this request.
-        if (!ActorCondition::onMainThread() || argBaseId == 0) {
+        if (argEquipped == removing || !ActorCondition::onMainThread() || argBaseId == 0) {
             return;
         }
         Ended ended;
