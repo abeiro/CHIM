@@ -48,9 +48,12 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
 - `sit {actor, furniture}`: the NPC sits on that furniture (`{"form": ...}` or `{"var": ...}`, loaded, with a free
   sitting marker: a chair, bench, stool or camp seat; not a bedroll). Done once it sits; it stays seated, also while it
   speaks, until `stand {actor}` or the script's end (also when it fails or is stopped), then it gets up. Takes
-  `on_fail`, `retries`, `timeout_minutes` like a plan step, and `{"actor": {"var": ...}}`. A taken or unreachable seat
-  fails the step (`not_seated`); no other seat is tried.
-- A follower (`{"role": "follower"}`) can `sit` and `approach` an object (it waits there and follows again after), and
+  `on_fail`, `retries`, `timeout_minutes` like a plan step, and `{"actor": {"var": ...}}`. A seat the NPC could not
+  reach or sit on fails the step (`not_seated`); a seat someone else sits on or has reserved is refused (`seat_taken`);
+  furniture without a sitting marker is refused (`not_a_seat`). No other seat is tried. A retried step logs each
+  failed attempt's reason.
+- A follower (`{"role": "follower"}`) can `sit` and `approach` an object (it walks there by a CHIM order, waits there
+  for the rest of the step and follows again after; a "wait here" the player gave stays), and
   `approach` the player (its own follow package brings it; done once near). `approach` to another actor, `give` and
   `follow_player` refuse a follower (`player_teammate`), which ends the script.
 - CHIM powers: `decide`, `ask`, `remember`, `event`, `narrate` and `state` (topic `powers`).

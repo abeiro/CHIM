@@ -1,5 +1,5 @@
 // NPC plan steps on the game side. See NpcPlanRpc.h. The walk uses the shared approach offset and the
-// CHIM_Helpers.PlanApproach script (PlanWalkTo for an object); the note uses BglLetterNotes' stored text and
+// CHIM_Helpers.PlanApproach script (PlanWalkTo for an object, a plan-owned Wait beside it for a follower); the note uses BglLetterNotes' stored text and
 // CHIM_Helpers.PlanNoteGive; a sit uses CompanionOrders' Sit order.
 
 #include "features/schedule/NpcPlanRpc.h"
@@ -253,11 +253,19 @@ namespace chim {
         const bool follower = PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE;
         if (step.object) {
             const auto* base = reference->GetBaseObject();
-            if (step.kind == Kind::SIT && (!base || !base->Is(RE::FormType::Furniture) || SeatFinder::freeMarkers(*reference, *actor) == 0)) {
-                return RpcOutcome::failure("not_a_seat", "target_ref is not loaded furniture with a free sitting marker.");
+            if (step.kind == Kind::SIT && (!base || !base->Is(RE::FormType::Furniture))) {
+                return RpcOutcome::failure("not_a_seat", "target_ref is not furniture.");
             }
             if (!actor->Is3DLoaded() || !reference->Is3DLoaded() || actor->GetPosition().GetDistance(reference->GetPosition()) > TARGET_RANGE) {
                 return RpcOutcome::failure("target_too_far", "The object is not loaded near the NPC; add a travel step to its place first.");
+            }
+            // The markers are read from the loaded model, so these come after the load check.
+            if (step.kind == Kind::SIT && SeatFinder::sitMarkerCount(*reference) == 0) {
+                return RpcOutcome::failure("not_a_seat", "target_ref is furniture without a sitting marker.");
+            }
+            if (step.kind == Kind::SIT && SeatFinder::freeMarkers(*reference, *actor) == 0) {
+                SeatFinder::logUse(*reference, *actor);
+                return RpcOutcome::failure("seat_taken", "Someone else sits on or has reserved every sitting marker of that seat.");
             }
             if (otherCell(*actor, *reference)) {
                 return RpcOutcome::failure("target_other_cell", "The object is on the other side of a load door; add a travel step to its place first.");
@@ -515,9 +523,17 @@ namespace chim {
         if (!argActor.Is3DLoaded() || !target->Is3DLoaded()) {
             return nullptr;
         }
-        // A follower only gets up: the plan's Follow order would resume its following and undo a wait the player gave.
-        // One a script seated is let off its seat first, or the Sit order seats it again.
+        // A follower's own follow package outranks PathToReference (on the rig it kept the same distance for 60 minutes),
+        // so it walks by a plan-owned Wait placed beside the object. That package outranks the follow package, takes the
+        // order over from a script's sit, and leaves a wait the player gave alone; ending it on arrival or release gives
+        // the follower back to its follow package.
         const bool follower = PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE;
+        if (follower && !argStep.orderFailed && walkByOrder(argStep, argActor, *target)) {
+            getUp(argStep, argActor);
+            return nullptr;
+        }
+        // A follower whose order failed only gets up: the plan's Follow order would resume its following and undo a wait
+        // the player gave. One a script seated is let off its seat first, or the Sit order seats it again.
         if (follower) {
             endSitOrder(argStep);
         }
@@ -584,11 +600,13 @@ namespace chim {
             static_cast<int>(argActor.AsActorState()->GetSitSleepState()));
     }
 
-    bool NpcPlanRpc::walkByOrder(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
-        // PathToReference and KeepOffsetFromActor did not move NPCs held by their own packages in game; an order package does.
+    bool NpcPlanRpc::walkByOrder(Step& argStep, RE::Actor& argActor, RE::TESObjectREFR& argTarget) {
+        // PathToReference and KeepOffsetFromActor did not move NPCs held by their own packages in game; an order package
+        // does. An object is walked to by a Wait placed beside it, an actor by Follow or Follow Actor.
         auto& orders = CompanionOrders::get();
         const auto now = std::chrono::steady_clock::now();
-        if (orders.followPace(argActor)) {
+        auto* targetActor = argStep.object ? nullptr : argTarget.As<RE::Actor>();
+        if (argStep.object ? orders.holdsPlanWalk(argActor, argStep.targetId) : orders.followPace(argActor).has_value()) {
             return true;
         }
         const auto giveUp = [&](const char* argReason) {
@@ -607,10 +625,16 @@ namespace chim {
             return true;
         }
         argStep.lastOrder = now;
-        const bool queued = argTarget.IsPlayerRef() ? orders.queuePlanFollow(argActor, argStep.session, true)
-                                                    : orders.queuePlanFollowActor(argActor, argTarget, argStep.session);
+        bool queued = false;
+        if (argStep.object) {
+            queued = orders.queuePlanWalkTo(argActor, argTarget, argStep.session);
+        } else if (targetActor) {
+            queued = targetActor->IsPlayerRef() ? orders.queuePlanFollow(argActor, argStep.session, true)
+                                                : orders.queuePlanFollowActor(argActor, *targetActor, argStep.session);
+        }
+        const float distance = targetActor ? ActorApproach::distance(&argActor, targetActor) : argActor.GetPosition().GetDistance(argTarget.GetPosition());
         spdlog::info("npc_plan_walk_ordered token={} actor={:08X} target={:08X} distance={:.0f} queued={}", argStep.token, argStep.actorId,
-            argStep.targetId, ActorApproach::distance(&argActor, &argTarget), queued);
+            argStep.targetId, distance, queued);
         if (!queued) {
             return giveUp("not_queued");
         }

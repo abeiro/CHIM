@@ -47,15 +47,18 @@ namespace chim {
         }
 
         // The marker each actor other than argNpc occupies, by furniture FormID. An actor sitting on a
-        // marker whose index is unknown is recorded as UINT32_MAX and takes one marker away.
+        // marker whose index is unknown is recorded as UINT32_MAX and takes one marker away. The game keeps
+        // the furniture an actor used after it stands up, so an actor in the normal posture occupies nothing:
+        // such a stale record kept a chair taken for good (T4 rig: every later sit refused).
         std::unordered_map<RE::FormID, std::vector<std::uint32_t>> occupants(RE::Actor& argNpc) {
             std::unordered_map<RE::FormID, std::vector<std::uint32_t>> found;
             const auto record = [&](RE::Actor* argActor) {
                 if (!argActor || argActor == &argNpc) {
                     return;
                 }
+                const auto* state = argActor->AsActorState();
                 const auto seat = argActor->GetOccupiedFurniture().get();
-                if (!seat) {
+                if (!seat || !state || state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal) {
                     return;
                 }
                 const auto* process = argActor->GetActorRuntimeData().currentProcess;
@@ -72,6 +75,16 @@ namespace chim {
             return found;
         }
 
+        // True when a reservation on a seat still belongs to a live actor other than argNpc. The game can leave the
+        // reservation of an actor that is gone, dead or disabled on the furniture.
+        bool reservedByOther(const RE::MarkerUsedData& argEntry, RE::Actor& argNpc) {
+            if (argEntry.actorinMarker == argNpc.GetHandle()) {
+                return false;
+            }
+            const auto holder = argEntry.actorinMarker.get();
+            return holder && !holder->IsDead() && !holder->IsDisabled() && !holder->IsDeleted();
+        }
+
         // The free sitting markers of argSeat, given the occupants of every seat and argSeat's own
         // reservations (an actor walking to a marker reserves it before it sits).
         std::uint32_t countFree(RE::TESObjectREFR& argSeat, RE::Actor& argNpc, const std::unordered_map<RE::FormID, std::vector<std::uint32_t>>& argOccupants) {
@@ -84,9 +97,8 @@ namespace chim {
                 busy = found->second;
             }
             if (const auto* reserved = argSeat.extraList.GetByType<RE::ExtraReservedMarkers>()) {
-                const auto npcHandle = argNpc.GetHandle();
                 for (const auto& entry : reserved->reservedMarkerArray) {
-                    if (entry.actorinMarker != npcHandle) {
+                    if (reservedByOther(entry, argNpc)) {
                         busy.push_back(entry.markerID);
                     }
                 }
@@ -225,6 +237,33 @@ namespace chim {
     std::uint32_t SeatFinder::freeMarkers(RE::TESObjectREFR& argSeat, RE::Actor& argNpc) {
         // The same count find() uses, for one seat.
         return countFree(argSeat, argNpc, occupants(argNpc));
+    }
+
+    std::uint32_t SeatFinder::sitMarkerCount(const RE::TESObjectREFR& argSeat) {
+        return static_cast<std::uint32_t>(sitMarkers(argSeat).size());
+    }
+
+    void SeatFinder::logUse(RE::TESObjectREFR& argSeat, RE::Actor& argNpc) {
+        // Who holds argSeat's markers, so a seat refused as taken can be checked against the game.
+        std::string held;
+        if (auto* lists = RE::ProcessLists::GetSingleton()) {
+            lists->ForEachHighActor([&](RE::Actor* argActor) {
+                const auto seat = argActor && argActor != &argNpc ? argActor->GetOccupiedFurniture().get() : nullptr;
+                if (seat && seat.get() == &argSeat) {
+                    const auto* state = argActor->AsActorState();
+                    held += fmt::format(" occupant={:08X}:{}", argActor->GetFormID(), state ? static_cast<int>(state->GetSitSleepState()) : -1);
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+        if (const auto* reserved = argSeat.extraList.GetByType<RE::ExtraReservedMarkers>()) {
+            for (const auto& entry : reserved->reservedMarkerArray) {
+                const auto holder = entry.actorinMarker.get();
+                held += fmt::format(" reserved={:08X}:{}:{}", holder ? holder->GetFormID() : 0, entry.markerID, reservedByOther(entry, argNpc));
+            }
+        }
+        spdlog::info("seat_use seat={:08X} npc={:08X} sit_markers={} free={}{}", argSeat.GetFormID(), argNpc.GetFormID(), sitMarkerCount(argSeat),
+            freeMarkers(argSeat, argNpc), held);
     }
 
     bool SeatFinder::isSeatedOn(RE::Actor& argNpc, const RE::TESObjectREFR& argSeat) {

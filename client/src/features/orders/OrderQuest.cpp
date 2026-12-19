@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 #include <string_view>
 
@@ -18,6 +19,9 @@ namespace chim {
         constexpr RE::FormID XMARKER_ID = 0x3B;
         // Skyrim.esm SitCrossLeggedMarker: the ground seat placed when no furniture can be used.
         constexpr RE::FormID GROUND_SEAT_ID = 0xC4EFD;
+        // How far from the object waitBeside() places its point, in game units: within NpcPlanRpc::APPROACH_DISTANCE
+        // with the Wait package's 64-unit hold radius, and off the object itself.
+        constexpr float BESIDE_DISTANCE = 100.0f;
         constexpr std::uint32_t ACTOR_ALIAS = 0;
         constexpr std::uint32_t ACTOR_ALIAS_FLAGS = (1u << 1) | (1u << 18);
         constexpr std::uint32_t MARKER_ALIAS_FLAGS = 1u << 1;
@@ -564,8 +568,26 @@ namespace chim {
         if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
             return false;
         }
-        auto* marker = placePoint(argActor, markerBase, "wait_point");
+        auto* marker = placePoint(argActor, argActor.GetPosition(), markerBase, "wait_point");
         return marker && fillPoint(argActor, *marker, Mode::WAIT, "wait_point");
+    }
+
+    bool OrderQuest::waitBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject) {
+        // The point is on the straight line from the object to the actor, at the object's height.
+        if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
+            return false;
+        }
+        auto spot = argObject.GetPosition();
+        const auto from = argActor.GetPosition();
+        const float dx = from.x - spot.x;
+        const float dy = from.y - spot.y;
+        const float length = std::sqrt(dx * dx + dy * dy);
+        if (std::isfinite(length) && length > BESIDE_DISTANCE) {
+            spot.x += dx / length * BESIDE_DISTANCE;
+            spot.y += dy / length * BESIDE_DISTANCE;
+        }
+        auto* marker = placePoint(argObject, spot, markerBase, "walk_point");
+        return marker && fillPoint(argActor, *marker, Mode::WAIT, "walk_point");
     }
 
     bool OrderQuest::sit(RE::Actor& argActor, RE::TESObjectREFR& argSeat) {
@@ -581,7 +603,7 @@ namespace chim {
         if (!hasGroundSeat() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
             return false;
         }
-        auto* seat = placePoint(argActor, groundSeatBase, "ground_seat");
+        auto* seat = placePoint(argActor, argActor.GetPosition(), groundSeatBase, "ground_seat");
         return seat && fillPoint(argActor, *seat, Mode::SIT, "ground_seat");
     }
 
@@ -599,19 +621,18 @@ namespace chim {
         if (!hasSleepFallback() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
             return false;
         }
-        auto* anchor = placePoint(argActor, markerBase, "sleep_anchor");
+        auto* anchor = placePoint(argActor, argActor.GetPosition(), markerBase, "sleep_anchor");
         return anchor && fillPoint(argActor, *anchor, Mode::SLEEP_FALLBACK, "sleep_anchor");
     }
 
-    RE::TESObjectREFR* OrderQuest::placePoint(RE::Actor& argActor, RE::TESBoundObject* argBase, const char* argWhat) {
-        // Placed in the actor's cell, where it stands and facing as it faces.
+    RE::TESObjectREFR* OrderQuest::placePoint(RE::TESObjectREFR& argNear, const RE::NiPoint3& argAnchor, RE::TESBoundObject* argBase, const char* argWhat) {
+        // Placed in argNear's cell and worldspace.
         auto* data = RE::TESDataHandler::GetSingleton();
-        auto* cell = argActor.GetParentCell();
+        auto* cell = argNear.GetParentCell();
         if (!data || !cell || !argBase) {
             return nullptr;
         }
-        const auto anchor = argActor.GetPosition();
-        const auto handle = data->CreateReferenceAtLocation(argBase, anchor, argActor.GetAngle(), cell, argActor.GetWorldspace(), nullptr, nullptr, {},
+        const auto handle = data->CreateReferenceAtLocation(argBase, argAnchor, argNear.GetAngle(), cell, argNear.GetWorldspace(), nullptr, nullptr, {},
             false, true);
         const auto created = handle.get();
         if (!created) {
@@ -621,7 +642,7 @@ namespace chim {
         // From here the point is CHIM's: release() deletes it even when a check below fails.
         createdMarker = {handle, created->GetFormID()};
         if (created->GetBaseObject() != argBase || created->GetFormID() < 0xFF000000 || created->GetParentCell() != cell ||
-            created->GetPosition().GetDistance(anchor) > 1.0f) {
+            created->GetPosition().GetDistance(argAnchor) > 1.0f) {
             spdlog::warn("companion_orders_point_refused point={} reason=differs", argWhat);
             return nullptr;
         }

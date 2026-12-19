@@ -735,6 +735,8 @@ final class NpcScriptInterpreter
             return true;
         }
         if ($outcome !== 'plan_failed' && $step['on_fail'] === 'retry' && $step['attempt'] <= $step['retries']) {
+            // Each failed attempt's own reason is logged, so a later attempt's reason does not hide the first.
+            $this->log($script, $node['path'], "attempt {$step['attempt']} failed: " . ($reason ?? 'failed') . '; trying again');
             $step['state'] = 'pending';
             $step['reason'] = $reason;
             $step['not_before_gamets'] = $scope['gamets'] + NpcPlanValidator::gametsOf(10);
