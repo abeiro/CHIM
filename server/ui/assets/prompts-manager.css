@@ -188,6 +188,9 @@
 .prompts-page .pm-disclosure[open] > summary { color: #f3d8a0; }
 .prompts-page .pm-disclosure .readonly-content { margin: 6px 0; max-height: 220px; }
 .prompts-page .pm-disclosure > .pm-help { margin: 6px 0 0; font-size: 0.85em; }
+.prompts-page .pm-fixed-editor { display: grid; gap: 6px; margin: 6px 0 0; }
+.prompts-page .pm-fixed-editor .pm-callout, .prompts-page .pm-fixed-editor .pm-help, .prompts-page .pm-fixed-editor .pm-error { margin: 0; }
+.prompts-page .pm-fixed-editor textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9em; }
 .prompts-page .pm-extras { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .prompts-page .pm-help { margin: 6px 0; color: #b0b0b0; font-size: 0.9em; }
 .prompts-page .pm-help code, .prompts-page .pm-callout code { color: #c9d3e5; }

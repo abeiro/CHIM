@@ -121,6 +121,49 @@ final class PromptWording
         'background_life_conversation' => 'BglLife/conversation',
     ];
 
+    /** Suffix of the stored row that replaces a template's fixed instructions. */
+    public const FIXED_SUFFIX = '__fixed';
+
+    /** Marks where the wording sits inside edited fixed instructions. */
+    public const WORDING_MARKER = '{{wording}}';
+
+    /**
+     * Returns a template's fixed instructions as one editable text, '' when it has none.
+     *
+     * The marker shows where the wording goes; a template whose whole text is fixed has no marker.
+     */
+    public static function fixedText(string $id, string $source): string
+    {
+        // Templates sharing one file each own part of it; editing the rest from one would overwrite the other's wording.
+        $file = self::WORKER_FILES[$id] ?? null;
+        if ($file !== null && count(array_keys(self::WORKER_FILES, $file, true)) > 1) {
+            return '';
+        }
+        [$before, $wording, $after] = self::templateParts($id, $source);
+        if ($before . $after === '') {
+            return '';
+        }
+
+        return $before === '' && $wording === '' ? $after : $before . self::WORDING_MARKER . $after;
+    }
+
+    /** Splits a template like templateParts(), with active saved fixed instructions in place of the shipped ones. */
+    public static function parts(string $id, string $source): array
+    {
+        [$before, $wording, $after] = self::templateParts($id, $source);
+        $fixed = self::fixedText($id, $source);
+        if ($fixed === '') {
+            return [$before, $wording, $after];
+        }
+        $saved = self::resolve($id . self::FIXED_SUFFIX, $fixed);
+        if (!str_contains($fixed, self::WORDING_MARKER)) {
+            return ['', $wording, $saved];
+        }
+        $pieces = explode(self::WORDING_MARKER, $saved);
+
+        return count($pieces) === 2 ? [$pieces[0], $wording, $pieces[1]] : [$before, $wording, $after];
+    }
+
     /** Separates the editable wording from the instructions consumed by the game or parser. */
     public static function templateParts(string $id, string $source): array
     {
@@ -233,7 +276,7 @@ final class PromptWording
     /** Reassembles a worker template, leaving its full runtime data and output rules in place. */
     public static function worker(string $id, string $source, array $values = []): string
     {
-        [$before, $wording, $after] = self::templateParts($id, $source);
+        [$before, $wording, $after] = self::parts($id, $source);
 
         return strtr($before, $values) . self::resolve($id, $wording, $values) . strtr($after, $values);
     }
@@ -241,7 +284,7 @@ final class PromptWording
     /** Displays no extra instruction unless the operator has authored one. */
     public static function renderTemplate(string $id, string $source, array $values): string
     {
-        [$before, $wording, $after] = self::templateParts($id, trim($source));
+        [$before, $wording, $after] = self::parts($id, trim($source));
         $custom = self::resolve($id, $wording, $values, escape: true);
         if ($wording === '' && $custom !== '') {
             $custom .= "\n";
