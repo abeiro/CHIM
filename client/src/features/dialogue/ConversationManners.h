@@ -65,6 +65,10 @@ namespace chim {
         // still answering an earlier line, which checkHold then sees through.
         static void onChatClosed();
 
+        // Game thread. argActor ended the conversation (end_conversation): its reply wait and its listener hold
+        // end now, so it gets its vanilla voice back and walks again. Another NPC's attention or hold is kept.
+        static void endConversationWith(RE::FormID argActor);
+
     private:
         using Clock = std::chrono::steady_clock;
 

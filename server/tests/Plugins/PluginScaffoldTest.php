@@ -32,7 +32,7 @@ final class PluginScaffoldTest extends PluginTestCase
     {
         $this->folder = sys_get_temp_dir() . '/chim-scaffold-' . bin2hex(random_bytes(4));
         mkdir($this->folder);
-        $scaffold = new PluginScaffold('scaffold-probe', ['section', 'action', 'page', 'worker', 'papyrus']);
+        $scaffold = new PluginScaffold('scaffold-probe', ['section', 'action', 'page', 'npc_tab', 'worker', 'papyrus']);
         $files = $scaffold->write($this->folder);
         self::assertSame(PluginScaffold::PARTS, $scaffold->parts(), 'papyrus brings the event part along');
         self::assertContains('Scripts/Source/ScaffoldProbeChim.psc', $files);
@@ -63,13 +63,18 @@ final class PluginScaffoldTest extends PluginTestCase
         $done = $this->filter(Hooks::PLUGIN_ACTION_COMPLETED, $this->actionCompleted('ScaffoldProbeAction'));
         self::assertNotNull($done->followUpInstruction);
 
-        // Plugin API 2: one page served from web/, and no permissions or provides lists.
+        // One page served from web/, and no permissions or provides lists.
         $manifest = json_decode((string) file_get_contents($this->folder . '/scaffold-probe/' . $scaffold->pluginPath() . '/plugin.json'), true);
         self::assertSame('web/index.php', $manifest['page']['url']);
         self::assertArrayNotHasKey('permissions', $manifest);
         self::assertArrayNotHasKey('provides', $manifest);
         self::assertArrayNotHasKey('include_noticed', $manifest['settings'], 'chim derives the event switch.');
         self::assertSame(200, $this->route('GET', 'notes')?->status);
+        // The npc_tab part: its tab saves a note per NPC through its own routes, into the plugin's NPC data.
+        self::assertSame('web/npc.php', $manifest['npc_tab']['url']);
+        self::assertSame(200, $this->route('PUT', 'npc/7', '{"note": "Owes me a mead."}')?->status);
+        self::assertSame(['note' => 'Owes me a mead.'], $this->route('GET', 'npc/7')?->body);
+        self::assertSame(400, $this->route('PUT', 'npc/7', '{"note": 5}')?->status);
         self::assertSame(WorkerReport::DONE, $this->runWorker('scaffold-probe-tidy')->status());
         self::assertSame([], $this->failures());
 

@@ -26,7 +26,8 @@ namespace chim {
         constexpr int           CACHE_VERSION = 1;
         constexpr std::size_t   READ_CHUNK_BYTES = 1024 * 1024;
         constexpr std::uint32_t MAX_REQUIRES_GAME_FILES = 32;
-        constexpr std::uint32_t MAX_REQUIRES_SKSE = 16;
+        // requires.script_extender.
+        constexpr std::uint32_t MAX_REQUIRES_SCRIPT_EXTENDER = 16;
         // The manifest allows 1-100 characters; a longer name is ignored and the id is shown instead.
         constexpr std::size_t   MAX_NAME_BYTES = 400;
 
@@ -255,8 +256,8 @@ namespace chim {
                 }
             }
 
-            // requires.game_files, requires.skse and requires.game_api_level are checked here because only the game knows
-            // what is loaded and which game API it has.
+            // requires.game_files, requires.script_extender and requires.game_api_level
+            // are checked here because only the game knows what is loaded and which game API it has.
             const auto requirements = manifest.find("requires");
             if (requirements == manifest.end() || !requirements->is_object()) {
                 return true;
@@ -281,15 +282,16 @@ namespace chim {
                     }
                 }
             }
-            const auto skse = requirements->find("skse");
-            if (skse != requirements->end() && skse->is_array()) {
-                std::uint32_t count = 0;
-                for (const auto& sksePlugin : *skse) {
-                    if (!sksePlugin.is_string() || ++count > MAX_REQUIRES_SKSE) {
+            std::uint32_t extenderCount = 0;
+            const auto extender = requirements->find("script_extender");
+            if (extender != requirements->end() && extender->is_array()) {
+                for (const auto& sksePlugin : *extender) {
+                    if (!sksePlugin.is_string() || ++extenderCount > MAX_REQUIRES_SCRIPT_EXTENDER) {
                         continue;
                     }
                     const auto& name = sksePlugin.get_ref<const std::string&>();
-                    if (!argInput.isSksePluginLoaded || !argInput.isSksePluginLoaded(name)) {
+                    if ((!argInput.isSksePluginLoaded || !argInput.isSksePluginLoaded(name)) &&
+                        std::find(argPlugin.missing.begin(), argPlugin.missing.end(), name) == argPlugin.missing.end()) {
                         argPlugin.missing.push_back(name);
                     }
                 }

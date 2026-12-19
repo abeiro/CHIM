@@ -71,14 +71,14 @@ final class PlayerDiaries
     private const MAX_REPLY_TOKENS = 700;
     // How often a call that is out checks whether it was revoked, in seconds.
     private const REVOKE_CHECK_SECONDS = 1.0;
-    private const INSTRUCTIONS = 'Write in the first person as %1$s, looking back on what the notes below say. Use only these notes: do not invent names, '
-        . 'places or events, and do not quote the lines in full. Answer with the entry as plain text: no title, no date, '
-        . 'no speaker label, at most 250 words.';
+    // Follows the editable player_diary_style wording.
+    private const INSTRUCTIONS = 'Use only these notes: do not invent names, places or events, and do not quote the lines in full. '
+        . 'Answer with the entry as plain text: no title, no date, no speaker label.';
 
     /** @var Closure(LlmConnector, LlmRequestRecorder): LLMWrapper */
     private readonly Closure $wrapperFor;
     private readonly string $lockDirectory;
-    private readonly int $profileId;
+    private readonly ?int $profileId;
 
     /**
      * Creates the manager.
@@ -86,14 +86,15 @@ final class PlayerDiaries
      * @param Closure(LlmConnector, LlmRequestRecorder): LLMWrapper|null $wrapperFor Builds the wrapper of the checked
      *        connector with the given recorder; tests pass scripted ones. By default it calls the connector over the network.
      * @param string|null $lockDirectory Where the per-playthrough lock files live; the server cache by default.
-     * @param int|null $profileId The default profile whose Diary Connector is used; ConfigManager::defaultProfileId() by default.
+     * @param int|null $profileId The legacy fallback profile whose Diary Connector is used first; by default
+     *        ConfigManager::settingsFallbackProfileId(), none on a fresh or migrated install, which uses the Global diary model.
      */
     public function __construct(?Closure $wrapperFor = null, ?string $lockDirectory = null, ?int $profileId = null)
     {
         $this->wrapperFor = $wrapperFor
             ?? static fn (LlmConnector $connector, LlmRequestRecorder $recorder): LLMWrapper => LLMWrapper::fromConnector($connector, null, $recorder);
         $this->lockDirectory = $lockDirectory ?? dirname(__DIR__, 2) . '/cache';
-        $this->profileId = $profileId ?? ConfigManager::defaultProfileId();
+        $this->profileId = ConfigManager::settingsFallbackProfileId(configured: $profileId);
     }
 
     /**
@@ -205,7 +206,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Writes the manual entry for the previewed sources with one call to the default profile's Diary Connector, or returns the one already written.
+     * Writes the manual entry for the previewed sources with one call to the legacy fallback profile's Diary Connector, or returns the one already written.
      *
      * The call happens only when consent is true, the Player diary is on, and
      * the sources, the destination and the settings revision still give the
@@ -284,7 +285,7 @@ final class PlayerDiaries
      * The settings belong to the playthrough: another playthrough starts with
      * every switch off and no consent, and saves and loads never change them.
      * consent_fingerprint is what the page sends back to grant the standing
-     * consent; it is null when the default profile has no Diary Connector.
+     * consent; it is null when the legacy fallback profile has no Diary Connector.
      * standing_consent.current is false when the consent was granted for a
      * destination or policy that changed since, and automatic entries are
      * then refused until it is granted again.
@@ -643,7 +644,8 @@ final class PlayerDiaries
         }
 
         return [
-            ['role' => 'system', 'content' => PromptWording::owned('player_diary', ['{{player}}' => $playerName]) . ' ' . sprintf(self::INSTRUCTIONS, $playerName)],
+            ['role' => 'system', 'content' => PromptWording::owned('player_diary', ['{{player}}' => $playerName]) . ' '
+                . PromptWording::owned('player_diary_style') . ' ' . self::INSTRUCTIONS],
             ['role' => 'user', 'content' => implode("\n\n", $notes)],
         ];
     }
@@ -715,7 +717,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Returns the default profile's Diary Connector and destination, or null when it has none.
+     * Returns the legacy fallback profile's Diary Connector and destination, or null when it has none.
      *
      * @return array{profile_id: int, connector_id: int, destination: array<string, mixed>}|null
      */

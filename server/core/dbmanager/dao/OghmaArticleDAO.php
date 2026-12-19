@@ -30,6 +30,9 @@ final class OghmaArticleDAO
         'keywords', 'category', 'row_sha256',
     ];
 
+    // The authored rows prompts read (alias c): every row no plugin owns, and a plugin's rows while it is enabled.
+    private const READ_CUSTOM = "(c.plugin_id IS NULL OR EXISTS (SELECT 1 FROM core_plugins p WHERE p.id = c.plugin_id AND p.state = 'enabled'))";
+
     private static ?self $instance = null;
 
     /**
@@ -164,7 +167,8 @@ final class OghmaArticleDAO
      * Returns the names under which each topic can be found: supplied articles and custom-only topics.
      *
      * Only the short name columns are read, never the text. A custom-only
-     * topic is found under its own topic, not under a stored version key.
+     * topic is found under its own topic, not under a stored version key,
+     * and one a plugin owns only while that plugin is enabled.
      *
      * @return list<array{topic: string, aliases: string, retrieval_phrases: string}>
      */
@@ -172,8 +176,8 @@ final class OghmaArticleDAO
     {
         $rows = self::getInstance()->connection()->fetchAllAssociative(
             'SELECT topic, aliases, retrieval_phrases FROM core_oghma_article '
-            . "UNION ALL SELECT topic, '' AS aliases, '' AS retrieval_phrases "
-            . "FROM core_oghma_custom WHERE kind = 'custom_only' "
+            . "UNION ALL SELECT c.topic, '' AS aliases, '' AS retrieval_phrases "
+            . "FROM core_oghma_custom c WHERE c.kind = 'custom_only' AND " . self::READ_CUSTOM . ' '
             . 'ORDER BY topic'
         );
 
@@ -235,7 +239,7 @@ final class OghmaArticleDAO
      *
      * A topic without a supplied article has factory null; one without
      * additions has custom null. Provenance and the inactive retrieval
-     * columns are not read.
+     * columns are not read. Rows of a plugin that is not enabled count as none.
      *
      * @param list<string> $topics
      * @return array<string, array{factory: ?array<string, string>, custom: ?array<string, mixed>}>
@@ -252,8 +256,8 @@ final class OghmaArticleDAO
             . 'c.topic AS custom_topic, c.kind AS c_kind, '
             . 'c.basic_text AS c_basic_text, c.basic_tags AS c_basic_tags, '
             . 'c.advanced_text AS c_advanced_text, c.advanced_tags AS c_advanced_tags '
-            . 'FROM core_oghma_article a FULL OUTER JOIN core_oghma_custom c ON c.topic = a.topic '
-            . 'WHERE a.topic IN (:articleTopics) OR c.topic IN (:customTopics)',
+            . 'FROM core_oghma_article a FULL OUTER JOIN (SELECT * FROM core_oghma_custom c WHERE ' . self::READ_CUSTOM . ') c '
+            . 'ON c.topic = a.topic WHERE a.topic IN (:articleTopics) OR c.topic IN (:customTopics)',
             ['articleTopics' => $topics, 'customTopics' => $topics],
             ['articleTopics' => ArrayParameterType::STRING, 'customTopics' => ArrayParameterType::STRING]
         );

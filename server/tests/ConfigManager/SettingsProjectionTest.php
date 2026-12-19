@@ -70,7 +70,8 @@ final class SettingsProjectionTest extends TestCase
         $this->global(self::WORDS, 50);
         $this->global(self::GUIDANCE, 'Speak plainly.');
         $this->global(ConfigManager::CONVERSATION_MODE, 'rotate');
-        // The default profile: an intentional false, an explicit blank and a legacy key spelling.
+        // The legacy fallback profile, as its migration records it: an intentional false, an explicit blank and a legacy key spelling.
+        $this->global(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => 1]);
         $this->profile(1, 'Default', ['llm_primary_id' => 2, 'llm_secondary_id' => 3, 'tts_connector_id' => 7],
             [self::WORDS => 120, self::BOOKS => false, self::GUIDANCE => '', self::LANGUAGE => 'de', 'CONTEXT_MAX_EVENTS' => 40]);
         $this->profile(2, 'Scholars', ['llm_primary_id' => 4, 'itt_connector_id' => 9], []);
@@ -108,7 +109,7 @@ final class SettingsProjectionTest extends TestCase
         $differences = $report['proposed']['default_profile_differences'];
         self::assertArrayNotHasKey('global', $report['proposed']);
         self::assertSame(['value' => 120, 'global' => 50, 'global_source' => 'global', 'character_pin' => true], $differences[self::WORDS]);
-        self::assertSame(['value' => 40, 'global' => 30, 'global_source' => 'default', 'character_pin' => true], $differences[ConfigManager::CONTEXT_MAX_EVENTS]);
+        self::assertSame(['value' => 40, 'global' => 80, 'global_source' => 'default', 'character_pin' => true], $differences[ConfigManager::CONTEXT_MAX_EVENTS]);
         self::assertFalse($differences[self::BOOKS]['value']);
         self::assertSame(['value' => '', 'global' => 'Speak plainly.', 'global_source' => 'global', 'character_pin' => false], $differences[self::GUIDANCE]);
 

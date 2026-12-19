@@ -35,15 +35,15 @@ final class NpcVoice
      * Returns the TTS connector that voices an NPC, or null when none is chosen.
      *
      * The NPC's profile chooses it; an NPC without a profile, or whose profile
-     * chooses none, uses the default profile (default_profile_id) until the
+     * chooses none, uses the legacy fallback profile (ConfigManager::legacyFallbackProfileId()) until the
      * settings migration is applied, then ConfigManager::NPC_TTS_CONNECTOR_ID.
      * While NpcDialogueModel::globalOnly() is true, only that Global row is
      * used: profile columns are not overrides. An explicit connector, including
      * 4, is kept on every other route. When neither level chooses one the
      * result is null, before and after the migration, and the NPC speaks
      * without audio. A lookup failure is thrown, so a caller never speaks
-     * with a connector nobody chose. The default profile is read from the
-     * application settings unless given. Dialogue calls this for every spoken
+     * with a connector nobody chose. The legacy fallback profile is the recorded
+     * one unless given. Dialogue calls this for every spoken
      * line, so it makes no query beyond those lookups and whether the
      * migration row or the fresh marker exists.
      */
@@ -196,7 +196,7 @@ final class NpcVoice
     }
 
     /**
-     * Returns the NPC's profile ID (null without one) and the default profile ID, null once the settings migration is applied.
+     * Returns the NPC's profile ID (null without one) and the legacy fallback profile ID, null once the settings migration is applied.
      *
      * @return array{0: int|null, 1: int|null}
      */

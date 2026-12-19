@@ -28,6 +28,21 @@ final class RuntimeLogRecord
         'worker-supervisor' => 'worker-supervisor.out',
     ];
 
+    /**
+     * Returns the folder this server's runtime logs are in: the folder of PHP's error_log when that is an absolute
+     * php-errors.log path (Logger writes there), else DIRECTORY. A second runtime on the same machine (a lab or
+     * test server with its own log folder) so reads its own lines, never the main install's.
+     */
+    public static function directory(): string
+    {
+        $file = (string) ini_get('error_log');
+        if (str_starts_with($file, '/') && basename($file) === self::FILES['application']) {
+            return dirname($file);
+        }
+
+        return self::DIRECTORY;
+    }
+
     private const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE'];
 
     private const LEVELS = [

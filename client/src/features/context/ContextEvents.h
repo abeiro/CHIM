@@ -88,8 +88,8 @@ namespace chim {
         static void sendExternal(const std::string& argEventType, const std::vector<std::pair<RE::Actor*, std::string>>& argCharacters,
             nlohmann::json argPayload);
 
-        // The player's followers loaded near the player, as [{rid}] (game thread). Also sent with book reads,
-        // which the server turns into context events.
+        // The player's followers, as [{rid}] (game thread): loaded ones and remembered unloaded ones, as
+        // FollowerParty::members() reads them. Also sent with book reads, which the server turns into context events.
         static nlohmann::json party();
 
         // rids of the managed-kind NPCs that can see an event: alive, loaded and within [Context]

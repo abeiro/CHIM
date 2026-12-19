@@ -1,10 +1,12 @@
 <?php
 
 /**
- * Sent with playthrough.copied (deferred, API 1.8): the user stored a copy of a playthrough's NPC data, or restored one.
+ * Sent with playthrough.copied (deferred): the user stored a copy of a playthrough's NPC data, or restored one.
  *
  * Copies hold core's NPC runtime data only. A plugin that keeps playthrough data of its own can store its own
  * snapshot under copyId on "created", and put it back on "restored".
+ *
+ * @api
  */
 declare(strict_types=1);
 

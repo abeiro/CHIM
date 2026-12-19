@@ -1,16 +1,18 @@
 <?php
 
 /**
- * Filtered by plugin.action.completed (API 1.6): the game's result of one of this plugin's actions that ran in game.
+ * Filtered by plugin.action.completed: the game's result of one of this plugin's actions that ran in game.
  *
  * It runs only for the plugin that owns the action, inside the game's
  * result request. followUp() makes the acting NPC say one line about the
  * result, written from the instruction, as a plugin turn. chim ignores
  * it unless the status is succeeded or failed, so a cancelled action stays silent.
  *
- * Since API 1.8 an action may report more than one result, for example a
+ * An action may report more than one result, for example a
  * success at once and a failure later, or a real result after "expired".
  * Each result runs the hook again; firstResult is false for every later one.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -31,7 +33,7 @@ final class ActionCompletedPayload
      * @param string $status One of STATUSES.
      * @param string $detail What the script answered, at most 200 bytes.
      * @param string|null $followUpInstruction Set by followUp().
-     * @param bool $firstResult False for a later result of the same request (API 1.8).
+     * @param bool $firstResult False for a later result of the same request.
      */
     public function __construct(
         public readonly string $pluginId,

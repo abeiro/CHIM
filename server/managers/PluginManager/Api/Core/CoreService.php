@@ -8,6 +8,8 @@
  * The data services connect to the database on first use, so call them in
  * handlers, never in register(). Writes go through the same managers and
  * checks as core's own code.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -55,8 +57,36 @@ final class CoreService
 
     private ?PlayerReader $player = null;
 
+    private ?ProfileWriter $profiles = null;
+
+    private ?ConfigAccess $config = null;
+
+    private ?SpeechReader $speech = null;
+
+    private ?BookReader $books = null;
+
+    private ?QuestReader $quests = null;
+
+    private ?DiaryReader $diaries = null;
+
+    private ?OghmaWriter $oghma = null;
+
+    private ?Automations $automations = null;
+
+    private ?NpcEditor $npcEditor = null;
+
+    private ?NpcTasks $tasks = null;
+
+    private ?NpcProfiles $npcProfiles = null;
+
+    private ?PromptEditor $prompts = null;
+
+    private ?ActionEditor $actions = null;
+
     /**
      * @param string $pluginId The plugin the writes are made for.
+     *
+     * @internal Built by the plugin context; plugins call $context->core().
      */
     public function __construct(private readonly string $pluginId)
     {
@@ -128,7 +158,7 @@ final class CoreService
     }
 
     /**
-     * Returns the context event reader.
+     * Returns the context event reader, which also hides events from the dialogue history and adds notes to them.
      */
     public function events(): EventReader
     {
@@ -176,9 +206,113 @@ final class CoreService
     }
 
     /**
+     * Returns the NPC profile writer.
+     */
+    public function profiles(): ProfileWriter
+    {
+        return $this->profiles ??= new ProfileWriter($this->pluginId);
+    }
+
+    /**
+     * Returns the reader and writer of the Global settings plugins may use.
+     */
+    public function config(): ConfigAccess
+    {
+        return $this->config ??= new ConfigAccess($this->pluginId);
+    }
+
+    /**
+     * Returns the reader of spoken dialogue lines.
+     */
+    public function speech(): SpeechReader
+    {
+        return $this->speech ??= new SpeechReader($this);
+    }
+
+    /**
+     * Returns the reader of the books the player read.
+     */
+    public function books(): BookReader
+    {
+        return $this->books ??= new BookReader($this);
+    }
+
+    /**
+     * Returns the reader of quest updates and the player's journal, and the writer of authored quests.
+     */
+    public function quests(): QuestReader
+    {
+        return $this->quests ??= new QuestReader($this, $this->pluginId);
+    }
+
+    /**
+     * Returns the reader of diary entries.
+     */
+    public function diaries(): DiaryReader
+    {
+        return $this->diaries ??= new DiaryReader($this);
+    }
+
+    /**
+     * Returns the writer of this plugin's own Oghma topics.
+     */
+    public function oghma(): OghmaWriter
+    {
+        return $this->oghma ??= new OghmaWriter($this->pluginId);
+    }
+
+    /**
+     * Returns this plugin's own NPC scripts and triggers: save, add, run, stop and list them at run time.
+     */
+    public function automations(): Automations
+    {
+        return $this->automations ??= new Automations($this->pluginId);
+    }
+
+    /**
+     * Returns the writer of NPC names, voices, profiles, profile locks, favourite flags and AI switches.
+     */
+    public function npcEditor(): NpcEditor
+    {
+        return $this->npcEditor ??= new NpcEditor($this->pluginId);
+    }
+
+    /**
+     * Returns the NPC tasks of the active playthrough: assign, edit, cancel and complete them.
+     */
+    public function tasks(): NpcTasks
+    {
+        return $this->tasks ??= new NpcTasks($this, $this->pluginId);
+    }
+
+    /**
+     * Returns the NPC profiles (sets of connectors NPCs pick): list, create, change and delete them.
+     */
+    public function npcProfiles(): NpcProfiles
+    {
+        return $this->npcProfiles ??= new NpcProfiles($this->pluginId);
+    }
+
+    /**
+     * Returns the reader and writer of the user's prompt template additions.
+     */
+    public function prompts(): PromptEditor
+    {
+        return $this->prompts ??= new PromptEditor($this->pluginId);
+    }
+
+    /**
+     * Returns the reader and writer of NPC action overrides and offer rules.
+     */
+    public function actions(): ActionEditor
+    {
+        return $this->actions ??= new ActionEditor($this->pluginId);
+    }
+
+    /**
      * Records plugin.<id>.<name> of this plugin from PHP, with the checks of the game's SendContextEvent, and returns its event id.
      *
-     * $actors and $roles are parallel lists: each actor's character id, or self::PLAYER for the player (API 1.12), and
+     * $actors and $roles are parallel lists: each actor's character id, or self::PLAYER for the player, and
      * its role (a declared role or "present"). The event takes the playthrough's newest game time.
      *
      * @param list<int|string> $actors

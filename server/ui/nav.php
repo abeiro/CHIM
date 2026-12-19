@@ -20,7 +20,7 @@ declare(strict_types=1);
 $navigation = [
     // The Configuration hub tabs: the router's list of /configuration?tab= keys (the CHIM menus below regroup them). Donor config_hub.php groups, labels, icons and order (HerikaServer 47eaae92), with one
     // Settings entry (the Global Settings page); Profiles, Narration and Player are in the `settings` list below.
-    // Action Catalog keeps its chim name: it is read-only, not the donor's Action Editor. Locations and Animations have
+    // Actions (the Action Catalog page) keeps its chim name: it is not the donor's Action Editor. Locations and Animations have
     // no donor tab, so they follow the donor tabs. TTS Studio is a sub-tab of TTS (the `tts` row), so its pages mark TTS.
     // `entity` is the record type each tab opened in the old editor; CHIM NPCs still opens there (#entity/npc).
     'hub' => [
@@ -44,7 +44,7 @@ $navigation = [
             ['key' => 'oghma', 'icon' => '📜', 'label' => 'Oghma Infinium', 'entity' => 'oghma-custom', 'href' => '/configuration?tab=oghma'],
             ['key' => 'items', 'icon' => '📖', 'label' => 'Items', 'entity' => 'item-descriptions', 'href' => '/configuration?tab=items'],
             ['key' => 'animations', 'icon' => '🎭', 'label' => 'Animations', 'entity' => 'animations', 'href' => '/configuration?tab=animations'],
-            ['key' => 'actions', 'icon' => '⚔️', 'label' => 'Action Catalog', 'entity' => 'actions', 'href' => '/configuration?tab=actions'],
+            ['key' => 'actions', 'icon' => '⚔️', 'label' => 'Actions', 'entity' => 'actions', 'href' => '/configuration?tab=actions'],
             ['key' => 'prompts', 'icon' => '💬', 'label' => 'Prompts Manager', 'entity' => 'prompts', 'href' => '/configuration?tab=prompts'],
             ['key' => 'locations', 'icon' => '📍', 'label' => 'Locations', 'entity' => 'locations', 'href' => '/configuration?tab=locations'],
             ['key' => 'factions', 'icon' => '🛡️', 'label' => 'Factions', 'entity' => 'factions', 'href' => '/configuration?tab=factions'],
@@ -103,7 +103,7 @@ $navigation = [
         ]],
         ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
             ['key' => 'backgroundlife', 'icon' => '🗺️', 'label' => 'Background Life', 'href' => '/?section=roleplay&tab=backgroundlife'],
-            ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quest Manager', 'href' => '/?section=roleplay&tab=questgen', 'gap' => 'AI Quest Manager is not in CHIM 4 yet.'],
+            ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quests', 'href' => '/?section=roleplay&tab=questgen', 'gap' => 'AI Quests are coming soon.', 'soon' => true],
         ]],
     ],
 

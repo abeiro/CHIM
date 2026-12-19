@@ -120,6 +120,18 @@ After a load:
   least `timeline.rollback_prompt_days` in-game days (default 1), the answer
   also carries a `rollback` object (below). The live data is the same either
   way; the player only decides whether the archive is kept.
+- **Loading a save from a kept timeline puts it back.** When the loaded
+  `gamets` matches a save the archive of a kept or unanswered branch holds,
+  and no live save point has it, the server returns to that timeline: what
+  was played since the branch's starting save is cut (and archived as a new
+  branch when it is long enough, which the answer's `rollback` then names),
+  the archived rows go back with their own ids, and the load to `gamets`
+  follows. The answer carries `timeline_returned: {branch_id, events,
+  memories}` and the branch becomes `restored`. The return is skipped, and
+  the load runs as a plain one, when a later cut already removed the
+  branch's starting save point or a row cannot be put back. Rows outside the
+  archived tables (plugin save stores, schedule outcomes, Background Life
+  positions) follow the load as usual.
 
 #### `rollback` and the player's answer (2026-12-02)
 
@@ -144,7 +156,7 @@ another timeline, or delete them?", then post the answer:
 
 `decision` is `keep` or `delete`. `200 {outcome, changed, branch}`; `404
 not_found` for a branch of another playthrough; `409 discarded` when a
-deleted branch is kept. The same answer again is accepted unchanged. Nothing
+deleted branch is kept, and `409 restored` for a branch a load put back. The same answer again is accepted unchanged. Nothing
 waits for it: an ignored prompt leaves the branch pending, which keeps it, and
 the Control Panel lists it for later. A `save/created` answer can carry the
 same field when a save made earlier than recorded events (a missed load) is
@@ -166,18 +178,28 @@ save of an NPC first met after that save still clears those of that NPC.
 A new game is noticed at its first save or load, so send `save/created` (or
 `save/loaded`) as early as the game allows.
 
-### Server-side NPC runtime copies
+### Server-side playthrough copies
 
-`Playthrough::copyNpcRuntime()` returns a copy of one playthrough's current
-NPC runtime, retained NPC history and save points. `Playthrough::restoreNpcRuntime()`
-accepts a server-created copy for its original inactive playthrough. It replaces
-that slice in one transaction. Restore requires the original playthrough to
-have the same retained save points as the copy and at least one save point.
-Task and schedule marks still refer to those same saves. Load the matching game save after restoring
-to project the copied runtime. Global settings, shared authored NPC fields and
-actor links stay as stored. The copy does not include the Skyrim save, events,
-relationship and narrator checkpoints, tasks, schedules, or other timeline
-stores. This backend primitive has no browser route.
+`Playthrough::copyNpcRuntime()` returns a version 2 copy of one playthrough:
+its NPC runtime, retained NPC history and save points, the rows of every
+`PlaythroughDAO::COPY_TABLES` table (events, memories, diaries, private
+thoughts, dynamic profiles, relationships, task and schedule progress and
+marks, AI quests, milestones, vanilla quest decisions, Oghma, Background Life,
+narrator checkpoints and transcripts, places visited, character creation and
+plugin data) and the player's background, speech style and appearance. Rows
+keep their ids; memory embeddings are left out and rebuilt by the embedding
+worker. Logs, queues, per-load leases, Background Life positions and prices,
+vision descriptions, assistant chats and the copies themselves stay out.
+
+`Playthrough::restoreNpcRuntime()` accepts a server-created copy for its
+original inactive playthrough and replaces all of that in one transaction. A
+version 2 copy carries its own save points and marks, so it restores whatever
+was saved since. A version 1 copy (runtime, history and save points only) is
+still restored only while the playthrough's save points match it exactly. A
+copied row whose parent is gone, such as an NPC deleted since, refuses the
+whole restore. Load a game save after restoring to project the copied runtime.
+Global settings, shared authored NPC fields, task and schedule definitions and
+actor links stay as stored. The copy does not include the Skyrim save itself.
 
 ### Relationship checkpoint and retention (2026-11-25)
 

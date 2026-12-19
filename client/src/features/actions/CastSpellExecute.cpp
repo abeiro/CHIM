@@ -85,14 +85,12 @@ namespace chim {
             return true;
         }
 
-        // Combat or bleedout, named for the server's closed refusal list. Null when neither applies.
+        // Bleedout, named for the server's closed refusal list. Null otherwise. A caster in combat may cast: spells are
+        // a combat action the server can decide before the reply.
         const char* casterBlock(const RE::Actor& argActor) {
             const auto* state = argActor.AsActorState();
             if (state && state->IsBleedingOut()) {
                 return CastSpellReceipt::REASON_BLEEDOUT;
-            }
-            if (argActor.IsInCombat()) {
-                return CastSpellReceipt::REASON_COMBAT;
             }
             return nullptr;
         }

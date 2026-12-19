@@ -41,15 +41,80 @@
                     <label for="qs-model">Model ID</label>
                     <div class="qs-line"><input id="qs-model" list="qs-models" placeholder="Choose or type a model ID" autocomplete="off" spellcheck="false"><button type="button" data-models>Load models</button></div>
                     <datalist id="qs-models"></datalist>
-                    <p>This model handles Standard, Powerful, Director and background tasks. Default vision and Decisions will be off.</p>
+                    <p>This model handles Standard, Powerful, Director and background tasks. Decisions, default vision and the reply backup stay off unless OpenRouter fills them.</p>
                 </div>
-                <label data-nano hidden><input type="checkbox" data-turbo> Enable Turbo</label>
+                <div data-context hidden>
+                    <label for="qs-context">Context window</label>
+                    <select id="qs-context" aria-describedby="qs-context-note">
+                        <option value="">Choose…</option>
+                        <option value="under8k">Less than 8K</option>
+                        <option value="8k">8K</option>
+                        <option value="16k">16K</option>
+                        <option value="32k">32K</option>
+                        <option value="64k">64K or more</option>
+                    </select>
+                    <p id="qs-context-note" data-context-note>Load models to detect it, or choose the context length your model is loaded with in LM Studio.</p>
+                    <p class="qs-warn" data-thinking hidden>Thinking models are slow and may break replies. Prefer an instruct model.</p>
+                </div>
+                <fieldset class="qs-size" data-sizes>
+                    <legend>Prompt size <small data-size-current></small></legend>
+                    {# Each card shows a short size line; the full description stays in the tooltip and the radio's description. #}
+                    {% for id, item in {
+                        recommended: ['Recommended', 'About 4,900 tokens', 'Full context for the best roleplay. About 4,900 tokens on a typical scene.'],
+                        reduced: ['Reduced', '65% of Recommended', 'About 65% of Recommended, with lighter lore and history and fewer small gameplay events (no furniture use, eating or gathering).'],
+                        simple: ['Simple', '35% of Recommended', 'About 35% of Recommended. No lore, short history, fewer scene details.']
+                    } %}
+                        <label title="{{ item[2] }}"><input type="radio" name="qs-size" value="{{ id }}" aria-describedby="qs-size-{{ id }}" {{ loop.first ? 'checked' }}> <span><b data-size-name="{{ id }}">{{ item[0] }}</b> <small aria-hidden="true">{{ item[1] }}</small><span id="qs-size-{{ id }}" hidden>{{ item[2] }}</span></span></label>
+                    {% endfor %}
+                    <p class="qs-warn" data-size-warn hidden>Larger prompts make local replies slower and can exceed your model's context.</p>
+                    <details data-simple-list hidden>
+                        <summary>What Simple leaves out</summary>
+                        <ul>
+                            <li>Lore articles, Short-Term Memory (Compact) and gap memories</li>
+                            <li>History cut to the last 25 events (at most 2,500 tokens) and 1 recalled memory</li>
+                            <li>Most small gameplay events: only puzzle pillars, shrines, standing stones, discovered places, learned spells and persuasion stay on</li>
+                            <li>The NPC's skills text, appearance and what it can see</li>
+                            <li>Doors and passages, nearby creatures and loose items, and item descriptions</li>
+                            <li>Nearby people's gear, summaries and looks, and the quest journal</li>
+                        </ul>
+                    </details>
+                </fieldset>
+                <div data-bundle hidden>
+                    <p>Paused for local speed: Background Life, relationship updates, rumors.</p>
+                    <details>
+                        <summary>Everything that changes</summary>
+                        <ul>
+                            <li>Background Life: no AI-planned days and no automatic enrolment</li>
+                            <li>Relationship updates and the rumor scanner are paused</li>
+                            <li>Recollections wait for 20 memories instead of 10</li>
+                            <li>Fewer unprompted remarks: event comments 25, at most 2 unprompted lines per 10 minutes, overheard remarks 5%</li>
+                            <li>One reply at a time, waiting up to 45 seconds for the first words</li>
+                            <li>Still on: NPC replies, combat barks, quest and book comments, memory summaries, Recollections, biography autofill and memory search</li>
+                        </ul>
+                    </details>
+                </div>
+                <div class="qs-turbo" data-turbo-box hidden>
+                    <label><input type="checkbox" data-turbo> Turbo replies</label>
+                    <div class="qs-note" data-turbo-warn hidden>
+                        <p class="qs-warn">Turbo sends each NPC line to up to three providers at once and uses the fastest. Every provider asked may bill you, so a line can cost up to 3x the prompt cost, sometimes more. Applies to Standard and Powerful dialogue only.</p>
+                        <p class="qs-warn" data-turbo-nano hidden>Turbo picks providers directly, so NanoGPT bills these replies pay-as-you-go, outside any subscription.</p>
+                        <p>To turn it off later, open <a href="{{ ui_base_path|e }}/configuration?tab=llm" target="_blank" rel="noopener">LLM Connectors ↗</a>, edit the Standard or Powerful connector and clear Turbo.</p>
+                    </div>
+                </div>
+                <div class="qs-router" data-router hidden>
+                    <label><input type="checkbox" data-router-use aria-describedby="qs-router-note"> <span>Use OpenRouter for decisions, vision and the reply backup <small>Optional</small></span></label>
+                    <div data-router-entry hidden>
+                        <label for="qs-router">OpenRouter key</label>
+                        <input type="password" id="qs-router" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="qs-router-note">
+                    </div>
+                    <p id="qs-router-note" data-router-note role="status"></p>
+                </div>
                 <details data-details>
                     <summary>View recommended models</summary>
                 {% for provider, models in {
-                    openrouter: ['DeepSeek V4 Flash', 'GLM 5.2', 'DeepSeek V4 Flash', 'Gemini 3.1 Flash Lite', 'DeepSeek V4 Pro', 'Decision model', 'Gemini 3.5 Flash Lite'],
-                    ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Off', 'Off'],
-                    nanogpt: ['DeepSeek V4 Flash 0423', 'GLM 5.2', 'DeepSeek V4 Flash 0423', 'GLM 5.3 Flash', 'DeepSeek V4 Pro 0423', 'Off', 'GLM 5.3 Flash']
+                    openrouter: ['DeepSeek V4.1 Flash', 'MiniMax M3', 'DeepSeek V4.1 Flash', 'Gemma 4 31B', 'MiMo 2.6 Pro', 'Decision model', 'Gemma 4 31B'],
+                    ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Decision model via OpenRouter, or off', 'Gemma 4 31B via OpenRouter, or off'],
+                    nanogpt: ['DeepSeek V4.1 Flash', 'MiniMax M3', 'DeepSeek V4.1 Flash', 'Gemma 4 31B', 'MiMo 2.6 Pro', 'Decision model', 'Gemma 4 31B']
                 } %}
                     <dl data-defaults="{{ provider }}" {% if provider != 'openrouter' %}hidden{% endif %}>
                         <dt>Standard &amp; default background</dt><dd>{{ models[0] }}</dd>
@@ -62,9 +127,13 @@
                     </dl>
                 {% endfor %}
                 </details>
-                <p data-race>Turbo requests faster replies from up to three providers. Each may charge you.</p>
-                <div class="qs-line"><button type="button" data-test>Test dialogue</button><span data-cost></span></div>
+                <div class="qs-line"><button type="button" data-test>Test dialogue</button></div>
                 <p role="status" data-test-result></p>
+                <div class="qs-review" data-review hidden>
+                    <div data-conflicts></div>
+                    <ul data-pins></ul>
+                    <p data-overrides></p>
+                </div>
             </section>
             <section class="qs-panel">
                 <h2><span>3</span> Speech &amp; microphone</h2>
@@ -79,17 +148,11 @@
                 <p role="status" data-mic-result></p>
             </section>
         </div>
-        <section class="qs-player">
-            <h2><span>4</span> Your character <small>Optional</small></h2>
-            <p>After loading a save, tell NPCs about your character’s background and speech style.</p>
-            <a href="{{ ui_base_path|e }}/configuration?tab=player" target="_blank" rel="noopener">Edit player biography ↗</a>
-        </section>
         <footer>
             <div class="qs-checks" role="status" aria-label="Setup checks">
-                <span data-ai>Checking AI…</span><span data-voice>Checking voices…</span><span data-listen>Checking speech…</span><span data-mic-state>Mic untested</span>
+                <span data-ai>Checking AI…</span><span data-voice>Checking voices…</span><span data-listen>Checking speech…</span>
             </div>
             <div class="qs-scope">
-                <p>Applies to all playthroughs. Custom overrides stay in place.</p>
                 <p role="alert" data-error></p>
             </div>
             <button type="button" class="qs-primary" data-save>Save setup →</button>
@@ -97,8 +160,9 @@
     </div>
     <section class="qs-panel" data-done hidden>
         <h2 tabindex="-1">Settings saved</h2>
-        <p data-summary></p>
+        <ul data-summary></ul>
         <p>Start Skyrim with CHIM enabled and load a save. Open chat to speak to an NPC or bind Push to Talk in the game settings.</p>
+        <p>Want followers to remember more and talk more? <a href="{{ ui_base_path|e }}/configuration?tab=profiles&amp;starters=1">Add the Followers starter profile</a></p>
         <div class="qs-line"><a class="qs-primary" href="{{ ui_base_path|e }}/?section=home">Go to Home →</a><a href="{{ ui_base_path|e }}/configuration?tab=player">Edit player biography</a></div>
     </section>
 </div>

@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Tells plugins and game mods about core's own happenings (API 2.1): memories stored, diary entries written,
- * relationship changes the game applied and NPC plans that ended.
+ * Tells plugins and game mods about core's own happenings: memories stored, diary entries written,
+ * relationship changes the game applied, NPC plans that ended and NPC records saved (npc.saved, plugins only).
  *
  * Each happening is one deferred hook for the plugins that declared it, and, when at least one enabled plugin
  * listed its name in the manifest's "game_events", one plugin.core_event push: the game sends a fixed mod event
@@ -27,12 +27,13 @@ use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
+use Chim\Managers\PluginManager\Api\Payload\NpcSavedEvent;
 use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
 use Throwable;
 
 final class CoreEvents
 {
-    // The mod event of each "game_events" name; ManifestReader::GAME_EVENTS lists the same names.
+    // The mod event of each "game_events" name; ManifestReader accepts exactly these names.
     public const GAME_EVENTS = [
         'memory' => 'CHIM_MemoryAdded',
         'diary' => 'CHIM_DiaryWritten',
@@ -44,6 +45,27 @@ final class CoreEvents
     // The most memories one memory.recorded event lists, and the most CHIM_MemoryAdded lists (numArg is the full count).
     private const MAX_MEMORIES = 50;
     private const MAX_GAME_MEMORIES = 5;
+
+    // The plugin whose core() write is running now (writtenBy()); npc.saved is not sent back to it.
+    private static ?string $writer = null;
+
+    /**
+     * Runs a core write a plugin asked for, so the npc.saved it causes skips that plugin and cannot loop.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function writtenBy(string $pluginId, callable $work): mixed
+    {
+        $previous = self::$writer;
+        self::$writer = $pluginId;
+        try {
+            return $work();
+        } finally {
+            self::$writer = $previous;
+        }
+    }
 
     /**
      * Tells whether a plugin declared the hook or listed the game event, so callers can skip reading what they would send.
@@ -226,6 +248,54 @@ final class CoreEvents
         self::publish(Hooks::NPC_PLAN_FINISHED, $event, 'plan', $event->playthroughId, [
             'plan_id' => $event->planId, 'kind' => $event->kind, 'status' => $event->status, 'reason' => $event->reason, 'origin' => $event->origin,
         ], $event->characterId, $event->status === 'completed' ? 1.0 : 0.0);
+    }
+
+    /**
+     * Tells whether an enabled plugin declared the hook, so callers can skip reading what they would send.
+     */
+    public static function listening(string $hook): bool
+    {
+        try {
+            return PluginHost::shared()->isUsed($hook);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'Plugins', "Could not check who hears {$hook}: " . $exception->getMessage());
+
+            return false;
+        }
+    }
+
+    /**
+     * Queues npc.saved when an NPC save (EntityEditor::update()) changed one or more of the columns it was sent.
+     *
+     * $before and $after are the NPC record as the editor reads it; $sent the column names the save was given. Only
+     * plugins hear it; there is no game event.
+     *
+     * @param array<string, mixed> $before
+     * @param array<string, mixed> $after
+     * @param list<string> $sent
+     */
+    public static function npcSaved(array $before, array $after, array $sent): void
+    {
+        // The voice filter preset is written to voicefilter.
+        if (in_array('voice_filter_preset', $sent, true)) {
+            $sent[] = 'voicefilter';
+        }
+        // metadata_revision and expected_* only guard the save; they are not NPC fields.
+        $fields = array_values(array_filter(array_unique($sent), static fn (string $field): bool => $field !== 'metadata_revision'
+            && !str_starts_with($field, 'expected_') && array_key_exists($field, $after) && ($before[$field] ?? null) !== $after[$field]));
+        if ($fields === [] || !is_int($after['character_id'] ?? null)) {
+            return;
+        }
+        sort($fields);
+        try {
+            PluginHost::shared()->defer(
+                Hooks::NPC_SAVED,
+                new NpcSavedEvent($after['character_id'], (string) ($after['canonical_name'] ?? ''), $fields),
+                exceptId: self::$writer
+            );
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'Plugins', 'Could not publish ' . Hooks::NPC_SAVED . ': ' . $exception->getMessage());
+        }
     }
 
     /**

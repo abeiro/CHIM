@@ -307,9 +307,6 @@ window.ChimCharacterCreator = (() => {
         identity.className = 'cc-identity';
         root.insertBefore(identity,status);
         const inputs = {};
-        const overview = document.createElement('small');
-        overview.className = 'cc-overview';
-        root.insertBefore(overview,actions);
         const review = document.createElement('section');
         review.className = 'cc-review';
         review.hidden = true;
@@ -318,8 +315,8 @@ window.ChimCharacterCreator = (() => {
         tools.className = 'cc-generator';
         tools.innerHTML = '<div class="cc-mode"><button type="button" aria-pressed="true">Basic</button><button type="button" aria-pressed="false">Advanced</button></div>'+
             '<div class="cc-idea"><label>Describe your character<textarea rows="3" maxlength="1500" placeholder="A retired Imperial courier who runs a Riften inn and still delivers letters in secret..."></textarea></label>'+
-            '<small>Leave blank for a random character. You can review the draft before saving.</small></div>'+
-            '<details class="cc-advanced"><summary>AI regeneration and field locks</summary>'+
+            '<small>Leave blank for a random character.</small></div>'+
+            '<details class="cc-advanced"><summary>Regenerate with AI</summary>'+
             '<div class="cc-sections"><span>Regenerate</span></div><div class="cc-locks"></div></details>';
         root.insertBefore(tools,identity);
         const idea = tools.querySelector('textarea'), modes = tools.querySelectorAll('.cc-mode button');
@@ -474,14 +471,7 @@ window.ChimCharacterCreator = (() => {
                     (saved?.locked ? ' This placement is locked.' : ' Or select a replacement in Advanced.');
             }
             fields.disabled = pending || !!saved?.locked;
-            if (recipe && catalog && !id) {
-                const start = recipe.location ? catalog.locations[recipe.location] || 'Unknown location' : 'Near player';
-                const locked = locks.querySelectorAll(':checked').length;
-                overview.textContent = start+'  /  '+recipe.disposition+'  /  '+recipe.items.length+' items'+
-                    (locked ? '  /  '+locked+(locked === 1 ? ' field locked' : ' fields locked') : '');
-            }
             const basic = root.classList.contains('cc-basic');
-            overview.hidden = !!id || (basic && review.hidden);
             actions.hidden = (basic && review.hidden) || !!(saved?.linked && !saved.locked);
             reload.hidden = basic;
             edit.hidden = !!id;
@@ -714,6 +704,7 @@ window.ChimCharacterCreator = (() => {
             get('earlier').disabled = start === 0;
             get('later').disabled = start+pageSize >= matches.length;
             get('range').textContent = matches.length ? (start+1)+'–'+Math.min(matches.length,start+pageSize)+' of '+matches.length : 'No outfits found';
+            get('earlier').hidden = get('later').hidden = !matches.length;
             grid.textContent = '';
             for (const option of matches.slice(start,start+pageSize)) {
                 const card = button(option.text,() => run(() => outfit(option.value)));
@@ -723,8 +714,11 @@ window.ChimCharacterCreator = (() => {
                 grid.append(outfitPreview(option.value,card));
             }
         }
+        // The outfit load() recommends for the occupation; its button hides while that outfit is chosen.
+        let suggestion;
         function showOutfit() {
             const key = get('outfit').value;
+            get('default').hidden = !!suggestion && key === suggestion;
             const current = get('current');
             // Without a preset, Phantasm can still show the worn body piece, else the one covering the most slots.
             const worn = key || !phantasm().stills || !catalog.faces[recipe.face] ? [] :
@@ -807,7 +801,7 @@ window.ChimCharacterCreator = (() => {
                 line.append(title,count,toggle,remove);
                 list.append(line);
             }
-            get('total').textContent = recipe.items.length+' / 64 items';
+            get('total').textContent = recipe.items.length+(recipe.items.length === 1 ? ' item' : ' items')+' (max 64)';
             const worn = recipe.items.filter(row => row.equip);
             const matches = key => {
                 const ids = catalog.outfits[key][1];
@@ -852,6 +846,8 @@ window.ChimCharacterCreator = (() => {
             const results = get('results');
             results.textContent = '';
             get('summary').textContent = data.total ? (offset+1)+'–'+Math.min(offset+30,data.total)+' of '+data.total : 'No matches';
+            // No results: hide the pager row; the empty list says enough.
+            get('summary').parentElement.hidden = !data.total;
             get('prev').disabled = !offset;
             get('next').disabled = offset+30 >= data.total;
             get('prev').onclick = () => search(offset-30).catch(report);
@@ -930,7 +926,7 @@ window.ChimCharacterCreator = (() => {
                 }
                 const transfer = document.createElement('details');
                 transfer.className = 'cc-advanced';
-                transfer.innerHTML = '<summary>Import character JSON</summary><textarea aria-label="Character JSON" placeholder="Paste a version 1.0 character export"></textarea>';
+                transfer.innerHTML = '<summary>Import</summary><textarea aria-label="Character JSON" placeholder="Paste a character export"></textarea>';
                 transfer.append(button('Load into form',() => {
                     try {
                         const doc = JSON.parse(transfer.querySelector('textarea').value);
@@ -959,12 +955,12 @@ window.ChimCharacterCreator = (() => {
             await fill(recipe.items.map(row => row.id),true);
             fields.innerHTML = '<legend>Appearance</legend><div class="cc-preview"><div class="cc-options"><label>Race<select data-race></select></label><label>Sex<select data-sex></select></label><label>Face<select data-face></select></label><button type="button" data-random>Random face</button><label>Disposition<select data-disposition></select></label><label>Protection<select data-protection></select></label></div>'+
                 '<div class="cc-faces" data-portraits role="group" aria-label="Face presets"></div><div class="cc-current" data-current></div></div>'+
-                '<small>Custom faces use matching head tiles when available. Otherwise the outfit shows a reference model. Custom sets may list pieces. Headgear may cover hair or facial features. Colours and fit may vary in game.</small>'+
-                '<div class="cc-advanced"><h3>Outfit & inventory</h3><details data-packs hidden><summary>Asset packs</summary><small>Refresh to rescan Data/CHIM/CharacterAssets. Add .disabled to a pack folder name to turn it off.</small></details><div class="cc-actions"><button type="button" data-browse aria-expanded="false">Browse outfits</button><select aria-label="Outfit" data-outfit></select><button type="button" data-default></button><button type="button" data-shuffle>Random outfit</button><button type="button" data-clear>Clear worn</button></div><small>Changing outfits replaces worn pieces and keeps carried items.</small>'+
+                '<small>Colours and fit may vary in game.</small>'+
+                '<div class="cc-advanced"><h3>Outfit & inventory</h3><details data-packs hidden><summary>Asset packs</summary></details><div class="cc-actions"><button type="button" data-browse aria-expanded="false">Browse outfits</button><select aria-label="Outfit" data-outfit></select><button type="button" data-default></button><button type="button" data-shuffle>Random outfit</button><button type="button" data-clear>Clear worn</button></div>'+
                 '<div data-browser hidden><div class="cc-actions"><select data-outfitSource aria-label="Outfit source" hidden></select><input type="search" data-filter placeholder="Search outfits" aria-label="Search outfits"><button type="button" data-earlier>Previous outfits</button><span data-range aria-live="polite"></span><button type="button" data-later>Next outfits</button></div>'+
                 '<div class="cc-wardrobe" data-wardrobe role="group" aria-label="Outfit presets"></div></div><div class="cc-list" data-inventory></div><small data-total></small><small data-replacement hidden></small>'+
                 '<div class="cc-actions"><select data-itemSource aria-label="Item source" hidden></select><input data-search type="search" aria-label="Find items" placeholder="Name, description or ID" maxlength="100"><select data-category aria-label="Category"></select><select data-slot aria-label="Wearable slot"></select></div><div class="cc-actions"><button type="button" data-prev>Previous</button><span data-summary></span><button type="button" data-next>Next</button></div><div class="cc-list" data-results></div>'+
-                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel to<select data-destination></select></label></div><label><input type="checkbox" data-background> Enable Background Life on first link</label><small>Use Schedules for recurring plans. Placement locks these settings for this profile.</small></div>';
+                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel to<select data-destination></select></label></div><label><input type="checkbox" data-background> Enable Background Life on first link</label><small>Placement is fixed once saved.</small></div>';
             if (catalog.packs?.length || catalog.skippedPacks || catalog.itemSkips) {
                 const packs = get('packs');
                 packs.hidden = false;
@@ -1060,11 +1056,11 @@ window.ChimCharacterCreator = (() => {
             get('face').onchange = () => selectFace(get('face').value);
             get('background').checked = recipe.background;
             get('background').onchange = () => { recipe.background = get('background').checked; dirty(); };
-            let suggestion;
             const recommend = () => {
                 const role = inputs.occupation?.value ?? saved.occupation;
                 suggestion = suggestions.find(([pattern,key]) => catalog.outfits[key] && pattern.test(String(role).toLowerCase()))?.[1] || '01DC10';
                 get('default').textContent = 'Use '+catalog.outfits[suggestion][0];
+                get('default').hidden = get('outfit').value === suggestion;
             };
             if (!id) inputs.occupation.oninput = () => { dirty(); recommend(); };
             options(get('outfit'),[['','Custom pieces'],...Object.entries(catalog.outfits).map(([key,[label]]) => [key,key.includes(':') ? label+' · '+key.split(':')[0] : label]).sort((a,b) => a[1].localeCompare(b[1]))]);
@@ -1186,9 +1182,9 @@ window.ChimCharacterCreator = (() => {
                 (result.complete ? '' : ' Some placement steps could not be verified.');
             showFigure();
         }
-        const save = button('Save character',() => run(saveDraft));
+        const save = button('Save',() => run(saveDraft));
         const spawn = button('Spawn character',() => run(spawnSaved));
-        const saveSpawn = button('Save & Spawn',() => run(async () => {
+        const saveSpawn = button('Save and spawn',() => run(async () => {
             await saveDraft();
             if (root.isConnected && id && saved.session) await spawnSaved();
         }));

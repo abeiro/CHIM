@@ -67,7 +67,7 @@
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {
             // A frame load does not prove HTTP success; error pages also fire this event.
-            if (!retired && current === opening) status.textContent = 'Use × Close to leave. Save changes in the server page first.';
+            if (!retired && current === opening) status.textContent = '';
         });
         frame.src = url.href;
         slot.append(frame);

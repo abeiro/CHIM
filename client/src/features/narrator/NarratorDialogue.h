@@ -17,12 +17,22 @@ namespace chim {
         static constexpr auto TRANSCRIBE_PATH = "/api/v1/narrator/transcribe";
         // The shipped default narrator. The server refuses to retire it, so the plugin never offers to.
         static constexpr auto DEFAULT_NARRATOR_ID = "6e617272-6174-4f72-8d65-6661756c7401";
-        // The entry a turn speaks with, frozen when the turn begins: the selected narrator, or one bound
-        // object with its exact binding. Replies and history are checked against this, never the selection.
+        // The chat's line target for the whole chorus, in place of an entry/definition pair.
+        static constexpr auto GROUP_TARGET = "group";
+        // The entry a turn speaks with, frozen when the turn begins: the selected narrator, one bound object
+        // with its exact binding, or another ordinary narrator the player talks to without selecting it
+        // (addressed). Replies and history are checked against this, never the selection. group marks a line to
+        // the whole chorus: the entry stays empty until the server's route names the member it is for, which may
+        // be the selected narrator, and a guest of that chain may be the selected narrator too. chosen marks an
+        // automatic comment or book item of the selected narrator sent with speaker_choice: the answer may name
+        // another ordinary member of the chorus, who then speaks, while the selection stays as it was.
         struct Addressee {
             std::string narratorId;
             std::string definitionId;
             nlohmann::json object;
+            bool addressed = false;
+            bool group = false;
+            bool chosen = false;
         };
         // Local playback permission travels with the input, including through push-to-talk transcription.
         struct Turn {
@@ -172,20 +182,25 @@ namespace chim {
         // Empty while the player update hook runs; otherwise the one line the chat shows in the Private narrator
         // panel, since every automatic narrator feature starts from that update.
         static std::string automaticProblem();
-        // The configured name of the entry the player now addresses, the selected narrator or a bound object;
-        // empty while an NPC is the target. Any thread.
+        // The configured name of the entry the player now addresses, the selected narrator, a bound object or
+        // another narrator talked to privately; empty while an NPC is the target. Any thread.
         static std::string targetName(const LoadSession& argSession);
         // Game thread: drops the narrator target when the entry it names is no longer in the applied manifest,
         // such as a retired object or a selection that became null, so nothing is sent to an entry that is gone.
         static void dropMissingTarget(const LoadSession& argSession);
 
         // The chat target is opt-in; choosing an NPC leaves the saved narrator selection intact. A non-empty
-        // argObject addresses that bound object instead of the selected narrator; changing it cancels the turn.
-        static void setTarget(const LoadSession& argSession, bool argNarrator, std::string argObject = {});
+        // argObject addresses that entry instead of the selected narrator: a bound object, or another ordinary
+        // narrator, which stays unselected. argGroup with no object addresses the whole chorus. Changing any of
+        // them cancels the turn. The target lasts for this load only.
+        static void setTarget(const LoadSession& argSession, bool argNarrator, std::string argObject = {}, bool argGroup = false);
         static bool isTarget(const LoadSession& argSession);
-        // The addressed object entry, or empty while the selected narrator or an NPC is the target.
+        // The whole chorus is the target, and the connection still reports narrator_group.
+        static bool targetGroup(const LoadSession& argSession);
+        // The addressed object or unselected narrator, or empty while the selected narrator or an NPC is the
+        // target. An entry that has since become the selected narrator reads as empty.
         static std::string targetObject(const LoadSession& argSession);
-        // Read the addressed object's saved transcript without advancing the persistent checkpoint.
+        // Read the addressed entry's saved transcript without advancing the persistent checkpoint.
         static bool refreshObjectHistory(const LoadSession& argSession, const std::string& argObject, std::string_view argExpectedParent);
         // Any thread, plain IDs only: the addressed object was moved, stored, taken or unloaded. Cancels its
         // turn, queued reply and playback while that turn is still the newest narrator work.

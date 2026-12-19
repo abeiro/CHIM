@@ -4,13 +4,15 @@
  * Filtered by tts.text: the text a voice is about to speak, for pronunciation fixes and similar changes.
  *
  * The cache key was chosen from the original text, so a filter must give the
- * same result every time for the same text. withVoiceParams() (plugin API
- * 1.7) asks for another tempo, pitch or voice filter for this one line, and
- * since 1.10.1 a wobble or muffle (for example a drunk slur); chim applies
+ * same result every time for the same text. withVoiceParams() asks for
+ * another tempo, pitch or voice filter for this one line, and a wobble or
+ * muffle (for example a drunk slur); chim applies
  * them with ffmpeg after the voice is made, so every driver gets them.
- * withProviderParams() (API 1.8) passes sampling parameters to the provider;
+ * withProviderParams() passes sampling parameters to the provider;
  * only drivers that send request options (PocketTTS, Higgs, Inworld) use them,
  * and a value the connector itself sets wins.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -56,8 +58,8 @@ final class TtsTextPayload
      *
      * - tempo: 0.5 to 2.0 (1.0 is normal speed).
      * - pitch: -12 to 12 semitones (0 is the voice's own pitch).
-     * - wobble: 0 to 1 (API 1.10.1), a slow pitch drift and volume sway such as a drunk slur; 0 adds none.
-     * - muffle: 0 to 1 (API 1.10.1), a low-pass filter from 9 kHz (just above 0) down to 2.2 kHz (1); 0 adds none.
+     * - wobble: 0 to 1, a slow pitch drift and volume sway such as a drunk slur; 0 adds none.
+     * - muffle: 0 to 1, a low-pass filter from 9 kHz (just above 0) down to 2.2 kHz (1); 0 adds none.
      * - filter: a voice filter id of the NPC voice filter list (VoiceFilterCatalog), added on top of the NPC's own filter.
      *
      * @param array<string, mixed> $params
@@ -83,7 +85,7 @@ final class TtsTextPayload
     }
 
     /**
-     * Returns a copy that sends sampling parameters to the voice provider for this line (API 1.8); given keys replace earlier ones.
+     * Returns a copy that sends sampling parameters to the voice provider for this line; given keys replace earlier ones.
      *
      * - temperature: 0 to 2.
      * - top_p: 0 to 1.

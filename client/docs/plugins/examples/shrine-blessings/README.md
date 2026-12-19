@@ -1,8 +1,8 @@
 # Sample: Shrine Blessings
 
-A finished plugin with both halves, on plugin API 2.0 and game API 2.
+A finished plugin with both halves, on plugin API 1.0 and game API level 1.
 
-Status: the server half passes `pack` with no warnings on chim `codex/plugin-api-2`, and
+Status: the server half passes `pack` with no warnings, and
 `ShrineBlessingsChim.psc` compiles against [CHIM_API.psc](../../CHIM_API.psc) with 0 errors and 0
 warnings. There is no ESP in this folder, so it has not been played in game; [The ESP](#the-esp) says
 what to make.
@@ -13,8 +13,8 @@ It was started from the [skeleton](../../author-kit.md#new):
 php bin/plugins.php new shrine-blessings --with section,action,page,event,papyrus
 ```
 
-then filled in: the `noticed` event became `prayed`, the action became `GrantBlessing`, the notes
-table became `plugin_shrine_blessings_log`, and the Quest script became a player alias script.
+then filled in: the `noticed` event became `prayed`, the action became `GrantBlessing`, the `notes`
+table became `log`, and the Quest script became a player alias script.
 
 ## What it does
 
@@ -64,11 +64,11 @@ Make `ShrineBlessings.esp` in the Creation Kit, with `Skyrim.esm` as its only ma
    ```text
    .\build.ps1 -ModFolder "<MO2 folder>\mods\Shrine Blessings" -Compile
      -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe"
-     -ImportDirs "<CHIM_4>\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"
+     -ImportDirs "<CHIM mod folder>\Source\Scripts;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"
    ```
 
    It checks the server half with `pack`, compiles the script and copies the ESP, the `.pex` and the
-   plugin folder. Add `-Zip shrine-blessings-2.0.0.zip` for a release zip. Do not ship `CHIM_API.pex`.
+   plugin folder. Add `-Zip shrine-blessings-1.0.0.zip` for a release zip. Do not ship `CHIM_API.pex`.
 2. Start the game. CHIM uploads and enables the plugin on connect.
 
 To work on the server half without the game, link it in dev mode

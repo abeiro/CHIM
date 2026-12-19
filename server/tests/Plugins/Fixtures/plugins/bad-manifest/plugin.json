@@ -1,7 +1,7 @@
 {
   "id": "Bad_Name",
   "version": "one",
-  "api": "^2.0",
+  "api": "^1.0",
   "entry": "NoNamespace",
   "autoload": {
     "psr-4": {
@@ -35,10 +35,17 @@
     "memory",
     "weather"
   ],
+  "games": [
+    "morrowind"
+  ],
   "page": {
     "title": "",
     "url": "../outside",
     "frame": "nav"
+  },
+  "npc_tab": {
+    "title": "A tab title longer than thirty characters",
+    "url": "../outside"
   },
   "pages": [
     {

@@ -728,7 +728,7 @@ namespace chim {
         if (!argAgent.race.empty()) {
             npc["race"] = argAgent.race;
         }
-        // Always sent: the server replaces its stored flag with each registration (plugin API 1.15, isEssential).
+        // Always sent: the server replaces its stored flag with each registration (isEssential).
         npc[ESSENTIAL_FIELD] = argAgent.essential;
         if (!argAgent.className.empty()) {
             npc["class"] = argAgent.className;

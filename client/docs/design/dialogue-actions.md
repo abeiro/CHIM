@@ -431,10 +431,37 @@ line reports `cancelled/unspoken`. A new turn or connection cancels a pending ac
 `cancelled/superseded`. A replay of the same action message is ignored. A different second
 action for that turn is refused as `binding_mismatch`.
 
-After the closing line completes, the named NPC stays out of listener selection for 60 seconds.
-The hold is keyed to the actor, character and load. It clears when the player loads a save.
-Companion orders and Background Life keep ownership of their own packages. The server offers
-this action in either resolution mode on an eligible direct line. A Rechat continuation is excluded; the line that opens a Rechat is not.
+After the closing line completes, on the game thread, the named NPC ends its part of the
+conversation, as CHIM 3's `AIAgentAIMind.EndConversation` did:
+
+1. It stays out of listener selection for 60 seconds. The hold is keyed to the actor, character
+   and load. It clears when the player loads a save.
+2. Its lines still queued, being prepared or playing stop (`SpeakerManager::stopSpeaker`). Other
+   speakers keep theirs.
+3. It gets no Rechat turn while the hold lasts.
+4. Its reply wait and listener hold end (`ConversationManners`), so it gets its vanilla voice back
+   and walks again. Its head turn is released (`PlayerAttention`, `HeadTracking`).
+5. Its VR listener preference ends.
+6. In a group conversation it leaves the group with the chat line `<NPC> left the group
+   conversation.`, and the other members go on talking. Otherwise the Rechat exchange of that
+   chain ends, on the server too, so no follow-up is asked for.
+7. Its own AI chooses its package again (`EvaluatePackage`), so it may walk away. No walk is
+   ordered.
+
+A scene, combat or a quest package keeps the NPC's AI as it is: steps 1 to 6 still apply, the
+package is not re-evaluated and `end_conversation_ai_untouched` is logged. With Scene Safety on, an
+NPC in a scene or vanilla dialogue first waits for it to end, as every action does (see speech.md).
+
+The receipt is `applied` with one of these reasons:
+
+- `conversation_ended`: the AI was re-evaluated.
+- `ended_scene`, `ended_combat` or `ended_quest_package`: the AI was left to that scene, fight or
+  quest package.
+
+Nothing is spoken for the action and no follow-up reply is asked for. Companion orders and
+Background Life keep ownership of their own packages; no package is added, removed or restarted.
+The server offers this action in either resolution mode on an eligible direct line. A Rechat
+continuation is excluded; the line that opens a Rechat is not.
 
 Not verified in game.
 
@@ -768,7 +795,13 @@ first idle on that exact actor. Cleanup is logged as cancellation.
 
 `PlayIdle`'s return value is logged as `accepted` with `completion=false`. `toast_requests_issued`
 means both requests were recorded. Neither line means the idle started on screen or finished.
-A direct line and a Director scene do not post an action receipt.
+When the server marked the message (`action_receipt: 1`, on a direct line that sent
+`action_receipts: 1`), the plugin posts one receipt: `unknown` / `idles_dispatched` once both
+requests were made. `PlayIdle` is not completion, so it is never `applied`. A refused offer is
+`refused/binding_mismatch`, a line that moved on is `cancelled/superseded`, and a cancelled gap is
+`cancelled` with the stop reason. A load discards it. With the receipt the catalog's Ask first
+works for Toast, and a question the player cancels gives the hold back. A Director scene toast
+posts no receipt.
 
 The gap before the second request stays open while that actor's line is being prepared or spoken,
 including the download before sound starts. Two quiet reads after that line leaves are required so
@@ -1134,7 +1167,18 @@ The server may answer:
 
 `take_held_item` must be a JSON object whose only field is `item_rid`, the rid that line exposed.
 Anything else, another NPC or character, or a second message for the same offer is refused and
-logged. The server does not mark it for a receipt.
+logged. On a line that sent `action_receipts: 1` the server marks it for a receipt, and the plugin
+posts one outcome:
+
+- `applied` / `item_transferred` once the NPC's count of that base reads higher.
+- `refused` with `binding_mismatch`, `actors_unavailable`, `item_absent`, `out_of_reach`,
+  `movement_held` or `still_held`.
+- `cancelled` with `superseded`, `replaced` or `interrupted`.
+- `unknown` with `not_observed` or `unobservable`.
+- `failed` with `helper_unavailable` or `not_game_thread`.
+
+A load discards it. The receipt lets the catalog's saved cooldown (real seconds since that NPC's last
+applied take) and Ask first apply to this action.
 
 On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
 combat, on the captured load, chain and capability generation. The object must still be the same

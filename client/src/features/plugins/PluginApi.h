@@ -1,4 +1,4 @@
-// The game API for CHIM 4 plugins (docs/plugins/game-api.md), game API version 2: the CHIM_API Papyrus natives this
+// The game API for CHIM 4 plugins (docs/plugins/game-api.md), game API level 1: the CHIM_API Papyrus natives this
 // class owns and the mod events plugins listen for. The reference script is papyrus/Source/CHIM_API.psc, a byte copy
 // of docs/plugins/CHIM_API.psc. Natives that reuse older implementations are bound by their owners: Papyrus
 // (SendContextEvent, RequestTurn, SetMouthBusy, IsMouthBusy) and InteractActions (the Interact chooser's actions).
@@ -28,11 +28,14 @@ namespace chim {
     class PluginApi {
     public:
         static constexpr auto SCRIPT_NAME = "CHIM_API";
-        // Game API version and the additive level within it (game-api.md). Version 2 started at level 0; level 1 added
-        // FindNearbyActor, action targets, actor state kept until cleared, the load hook and the argument readers; level 2
-        // added ClearActorStateForAll; level 3 added the core happening mod events below; level 4 added CallRoute and Ask.
-        static constexpr std::int32_t API_VERSION = 2;
-        static constexpr std::int32_t API_LEVEL = 4;
+        // Game API interface number and the additive level within it (game-api.md). The number is 1, as in ChimApiV1, and
+        // changes only when the API breaks. Level 1 is the first release; each release that adds functions adds 1.
+        static constexpr std::int32_t API_VERSION = 1;
+        static constexpr std::int32_t API_LEVEL = 1;
+        // Which game and which game client this is. The plugin sync sends both, and CHIM_Ready carries HOST_ID in strArg,
+        // so the server and other mods can tell games and game clients apart (game-api.md, sync.md).
+        static constexpr auto GAME_ID = "skyrim";
+        static constexpr auto HOST_ID = "chim4";
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
@@ -47,12 +50,12 @@ namespace chim {
         static constexpr auto PLUGIN_REMOVED_EVENT = "CHIM_PluginRemoved";
         // How a turn of CHIM_API.RequestTurn ended (PluginTurns sends it).
         static constexpr auto TURN_RESULT_EVENT = "CHIM_PluginTurnResult";
-        // chim's own happenings (level 3), sent by PluginRpc's plugin.core_event while a plugin lists them in game_events.
+        // chim's own happenings, sent by PluginRpc's plugin.core_event while a plugin lists them in game_events.
         static constexpr auto MEMORY_ADDED_EVENT = "CHIM_MemoryAdded";
         static constexpr auto DIARY_WRITTEN_EVENT = "CHIM_DiaryWritten";
         static constexpr auto RELATIONSHIP_SETTLED_EVENT = "CHIM_RelationshipSettled";
         static constexpr auto PLAN_FINISHED_EVENT = "CHIM_PlanFinished";
-        // The answers of CHIM_API.CallRoute and CHIM_API.Ask (level 4), and the most bytes their strArg JSON holds.
+        // The answers of CHIM_API.CallRoute and CHIM_API.Ask, and the most bytes their strArg JSON holds.
         static constexpr auto ROUTE_ANSWERED_EVENT = "CHIM_RouteAnswered";
         static constexpr auto ASK_ANSWERED_EVENT = "CHIM_AskAnswered";
         static constexpr std::size_t MAX_ANSWER_EVENT_BYTES = 4096;
@@ -118,8 +121,8 @@ namespace chim {
         // Any thread, when a load begins: a waiting Confirm question is answered as cancelled.
         void onGameEnding();
 
-        // Game thread: asks Allow or Cancel for a plugin action with confirmation "prisma_action". argDone hears
-        // the answer once on the game thread (1 allowed, 0 cancelled or interrupted, -1 no answer within argTimeout);
+        // Game thread: asks Allow or Cancel for a plugin action with confirmation "ask".
+        // argDone hears the answer once on the game thread (1 allowed, 0 cancelled or interrupted, -1 no answer within argTimeout);
         // a load drops the question without an answer. False when the prompt cannot be shown now.
         bool askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone);
 
@@ -184,6 +187,9 @@ namespace chim {
         static std::int32_t getSettingInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault);
         static float getSettingFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault);
         static bool getSettingBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault);
+        static std::int32_t getArgInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault);
+        static float getArgFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault);
+        static bool getArgBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault);
         static bool callRoute(RE::StaticFunctionTag*, std::string argPluginId, std::string argMethod, std::string argPath, std::string argQueryJson,
             std::string argBodyJson, std::string argToken);
         static bool ask(RE::StaticFunctionTag*, std::string argPluginId, std::string argAskName, std::string argArgsJson, std::string argToken);

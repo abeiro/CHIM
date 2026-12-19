@@ -68,8 +68,7 @@ try {
     }
     $noConnector = false;
     $describer = static function (string $jpeg, string $instruction, ?int $profileId) use (&$noConnector): string {
-        $config = require __DIR__ . '/../../../config/config.inc.php';
-        $connectorId = NpcVision::connectorFor($profileId, (int) ($config['default_profile_id'] ?? 1))['connector_id'];
+        $connectorId = NpcVision::connectorFor($profileId)['connector_id'];
         $connector = $connectorId === null ? null : IttConnector::findById($connectorId);
         if ($connector === null) {
             $noConnector = true;

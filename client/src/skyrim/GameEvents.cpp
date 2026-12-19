@@ -7,7 +7,6 @@
 #include "skyrim/GameEvents.h"
 #include "audio/AudioManager.h"
 
-#include "net/ServerSocket.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/Crosshair.h"
 
@@ -32,9 +31,12 @@
 #include "features/context/ActionEvents.h"
 #include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/DetailEvents.h"
+#include "features/context/FollowerParty.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/KillDetails.h"
 #include "features/context/Reanimations.h"
+#include "features/context/Resurrections.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/CombatActions.h"
 #include "features/dialogue/VampireFeed.h"
@@ -147,6 +149,26 @@ namespace chim {
         // The player's FormID, for the events that report only plain FormIDs.
         constexpr RE::FormID PLAYER_FORM_ID = 0x14;
 
+        // Runs argWork now when called on the game's main thread, otherwise queues it there.
+        void runOnGameThread(std::function<void()> argWork) {
+            if (ActorCondition::onMainThread()) {
+                argWork();
+            } else if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, std::move(argWork));
+            }
+        }
+
+        // Subscribes argCallback to an engine event source that is not a script event, such as SkillIncrease.
+        // A runtime without the source is skipped and logged under argName.
+        template <class EventType>
+        void listenToSource(RE::BSTEventSource<EventType>* argSource, std::string_view argName, typename CallbackEventSink<EventType>::Callback argCallback) {
+            if (!argSource) {
+                spdlog::warn("engine_event_unavailable source={}", argName);
+                return;
+            }
+            argSource->AddEventSink(new CallbackEventSink<EventType>(std::move(argCallback)));
+        }
+
         // Game thread. Clears an offset this plugin still owns, then ends the inspect or come-closer
         // walk for that actor. A slot owned by neither is left as it is.
         void releaseOwnedApproach(RE::Actor* argActor) {
@@ -246,6 +268,10 @@ namespace chim {
             }
             // Reanimations that began or ended are noticed here; it returns at once between its checks.
             Reanimations::get().poll();
+            // So are the dead NPCs that came back to life; it too returns at once between its checks.
+            Resurrections::get().poll();
+            // A recruit or a dismissal is told to the server here; it returns at once between its checks.
+            FollowerParty::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             // An item sent from the inventory to the player's hands is grabbed once the game runs again.
             InventoryGrab::get().onPlayerUpdate();
@@ -1076,6 +1102,7 @@ namespace chim {
                         ActionEvents::onLoadReady(*session);
                     }
                     Reanimations::get().onLoadReady();
+                    Resurrections::get().onLoadReady();
                     // Handlers that subscribed before this load was ready register again from this event.
                     InteractActions::get().onLoadReady();
                     // CHIM_API accepts calls for this load: plugins hear CHIM_Ready.
@@ -1565,12 +1592,8 @@ namespace chim {
                 if (!argEvent.opening && argEvent.menuName == RE::MainMenu::MENU_NAME) {
                     ViewSupport::onGameThread(&MasterMenuView::onTitleClosed);
                 }
-                if (argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
-                    UiHost::onLoadingMenu(argEvent.opening, argEvent.opening && !ServerSocket::get().clientId().empty(),
-                        argEvent.opening && PluginSync::get().isSyncing());
-                    if (argEvent.opening) {
-                        CarriageTravel::get().onLoadingMenuOpened();
-                    }
+                if (argEvent.menuName == RE::LoadingMenu::MENU_NAME && argEvent.opening) {
+                    CarriageTravel::get().onLoadingMenuOpened();
                 }
                 // The local map is drawn while the map menu is open; Background Life may save it for the town.
                 if (argEvent.menuName == RE::MapMenu::MENU_NAME) {
@@ -1642,7 +1665,13 @@ namespace chim {
         });
         // The newest hits tell what brought a dying actor down; reanimation magic raises it again.
         listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) { KillDetails::onHit(argEvent); });
-        listen<RE::TESMagicEffectApplyEvent>([](const RE::TESMagicEffectApplyEvent& argEvent) { Reanimations::get().onEffectApplied(argEvent); });
+        // A disease reaches the player as a spell whose effects then apply, so the player's spell list is looked at again.
+        listen<RE::TESMagicEffectApplyEvent>([](const RE::TESMagicEffectApplyEvent& argEvent) {
+            Reanimations::get().onEffectApplied(argEvent);
+            if (argEvent.target && argEvent.target->IsPlayerRef()) {
+                DetailEvents::onPlayerSpellsChanged();
+            }
+        });
         listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
             const auto state = argEvent.newState.get();
             if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
@@ -1673,6 +1702,8 @@ namespace chim {
         listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
             ActionEvents::onTrackedStat(argEvent.stat);
             const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
+            // Persuasion, intimidation, bribes and jail; the speaker is read while the dialogue menu still has it.
+            DetailEvents::onTrackedStat(stat);
             if (ActorCondition::onMainThread()) {
                 CrimeEvents::get().onTrackedStat(stat);
             } else if (const auto* tasks = SKSE::GetTaskInterface()) {
@@ -1756,6 +1787,8 @@ namespace chim {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
             CrimeEvents::get().onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
         });
+        // Keys turning in locks; DetailEvents keeps only the player's.
+        listen<RE::TESLockChangedEvent>([](const RE::TESLockChangedEvent& argEvent) { DetailEvents::onLockChanged(argEvent.lockedObject.get()); });
         listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) {
             CarriageTravel::get().onFastTravelEnd(argEvent.fastTravelEndHours);
             ActionEvents::onFastTravel(argEvent.fastTravelEndHours);
@@ -1878,10 +1911,14 @@ namespace chim {
             if (!argEvent.equipped || !actor || argEvent.baseObject == 0) {
                 return;
             }
+            const auto baseId = argEvent.baseObject;
+            // The player eating, drinking a potion or applying a poison.
+            if (actor->IsPlayerRef()) {
+                runOnGameThread([baseId]() { DetailEvents::onPlayerEquipped(baseId); });
+            }
             // Actor::GetHandle is the handle the offer stored. The refr handle is a different type.
             const auto actorId = actor->GetFormID();
             const auto handle = actor->GetHandle().native_handle();
-            const auto baseId = argEvent.baseObject;
             if (ActorCondition::onMainThread()) {
                 EquipGear::get().onEquipEvent(actorId, handle, baseId);
                 return;
@@ -1891,7 +1928,42 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=23");
+        spdlog::info("script_events_registered count=24");
+
+        // Engine event sources for the player's smaller deeds. Only plain values leave the callback, so a queued
+        // call never reads an event the game has already freed.
+        listenToSource<RE::LocationDiscovery::Event>(RE::LocationDiscovery::GetEventSource(), "location_discovery",
+            [](const RE::LocationDiscovery::Event& argEvent) {
+                const auto* name = argEvent.mapMarkerData ? argEvent.mapMarkerData->locationName.GetFullName() : nullptr;
+                runOnGameThread([place = Text::from(name)]() { DetailEvents::onLocationDiscovered(place); });
+            });
+        listenToSource<RE::SpellsLearned::Event>(RE::SpellsLearned::GetEventSource(), "spells_learned",
+            [](const RE::SpellsLearned::Event&) { runOnGameThread([]() { DetailEvents::onPlayerSpellsChanged(); }); });
+        listenToSource<RE::SoulsTrapped::Event>(RE::SoulsTrapped::GetEventSource(), "souls_trapped", [](const RE::SoulsTrapped::Event& argEvent) {
+            if (!argEvent.trapper || !argEvent.target || !argEvent.trapper->IsPlayerRef()) {
+                return;
+            }
+            runOnGameThread([victimId = argEvent.target->GetFormID()]() {
+                DetailEvents::onSoulTrapped(RE::TESForm::LookupByID<RE::Actor>(victimId));
+            });
+        });
+        listenToSource<RE::ItemCrafted::Event>(RE::ItemCrafted::GetEventSource(), "item_crafted", [](const RE::ItemCrafted::Event& argEvent) {
+            if (argEvent.item) {
+                runOnGameThread([itemId = argEvent.item->GetFormID()]() { DetailEvents::onItemCrafted(RE::TESForm::LookupByID(itemId)); });
+            }
+        });
+        listenToSource<RE::SkillIncrease::Event>(RE::SkillIncrease::GetEventSource(), "skill_increase", [](const RE::SkillIncrease::Event& argEvent) {
+            runOnGameThread([skill = argEvent.actorValue]() { DetailEvents::onSkillIncreased(skill); });
+        });
+        listenToSource<RE::TESHarvestedEvent::ItemHarvested>(RE::TESHarvestedEvent::GetEventSource(), "item_harvested",
+            [](const RE::TESHarvestedEvent::ItemHarvested& argEvent) {
+                if (!argEvent.produceItem || !argEvent.harvester || !argEvent.harvester->IsPlayerRef()) {
+                    return;
+                }
+                runOnGameThread([produceId = argEvent.produceItem->GetFormID()]() {
+                    DetailEvents::onHarvested(RE::TESForm::LookupByID<RE::TESBoundObject>(produceId));
+                });
+            });
 
         // A quest objective changed state. This is the engine's own objective source, not a script event; it is
         // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first

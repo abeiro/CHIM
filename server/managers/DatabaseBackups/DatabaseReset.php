@@ -11,7 +11,8 @@
  * go with them through their foreign keys. PlaythroughDeleteDAO::KEPT_TABLES (Character Creator recipes) are left
  * alone, as in a single save delete. Settings, profiles, connectors, keys, NPC registrations, Oghma articles,
  * the location catalog, prompts and plugins stay. The runtime queues and the LLM request log are cleared only when
- * asked.
+ * asked. Plugin schemas (plugin_<id>) are not scanned: as after a single save delete, the caller sends plugins
+ * playthrough.deleted for each playthrough reset() returns, and they remove their own rows.
  *
  * The caller makes the safety backup first (DatabaseBackupEditor); this class only deletes, in one transaction that
  * holds the timeline control row, the same lock playthrough copies and save restores take, with a lock timeout so it
@@ -57,9 +58,10 @@ final class DatabaseReset
     }
 
     /**
-     * Deletes the game data (and the logs when asked) in one transaction and returns the rows deleted per table.
+     * Deletes the game data (and the logs when asked) in one transaction and returns the rows deleted per table and
+     * the deleted playthroughs.
      *
-     * @return array{tables: array<string, int>, total: int}
+     * @return array{tables: array<string, int>, total: int, playthrough_ids: list<string>}
      * @throws \Throwable When any delete fails; the transaction is rolled back and nothing changes.
      */
     public function reset(bool $includeLogs): array
@@ -72,6 +74,8 @@ final class DatabaseReset
             if ($connection->fetchOne('SELECT control_revision FROM core_timeline_control WHERE control_id = 1 FOR UPDATE') === false) {
                 throw new \RuntimeException('The timeline control row is missing; run the database migrations first.');
             }
+            // Plugins are told about each one after the commit.
+            $playthroughs = array_map('strval', $connection->fetchFirstColumn('SELECT playthrough_id::text FROM public.core_playthrough'));
             $deleted = [];
             foreach ($tables as $table) {
                 if ($table === 'core_playthrough') {
@@ -90,7 +94,7 @@ final class DatabaseReset
             }
             arsort($deleted);
 
-            return ['tables' => $deleted, 'total' => array_sum($deleted)];
+            return ['tables' => $deleted, 'total' => array_sum($deleted), 'playthrough_ids' => $playthroughs];
         });
     }
 

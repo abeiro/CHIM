@@ -70,8 +70,18 @@
  * Continue Speaking sits in the title bar beside who answers and closes the chat once the plugin queued it.
  * Who answers tabs (page version 38): the Scene drawer's NPCs tab holds the group conversation and its Narrator tab
  * lists the narrators. Pressing one sends {"action": "narratorPick", "narrator", "token", "opening", "checkpoint"}:
- * the plugin addresses it, selecting it first when another is selected, and the chat stays open. The full narrator
- * editor sits under Manage narrators in that tab.
+ * the plugin addresses it, and the chat stays open. The full narrator editor sits under Manage narrators in that tab.
+ * Private talk (page version 46): pressing a narrator other than the selected one talks to it in private without
+ * selecting it, like a bound object. The target's narrator "object" then names that ordinary narrator and
+ * "addressed" carries its own history; "selected" stays the active narrator, which keeps its automatic lines.
+ * The Talking badge follows "object" when set, else "selected". Make active ({"action": "narratorSelect"}) is the
+ * only way the page changes the selected narrator.
+ * Narrator chorus (page version 47): the narrator data's "chorus" lists the chorus members (the selected narrator,
+ * shown as the lead voice, then the narrators invited on the Narrators page) and is empty unless the server takes
+ * the chorus. With two or more members the Narrator tab adds "Everyone in the chorus", which sends
+ * {"action": "narratorPick", "narrator": "group", ...}. While "group" is true the chorus is addressed: lines go with
+ * "target": "group", the server picks the member each line is for (the lead voice by default) and others may add a
+ * reaction. "chorusHistory" holds the chorus's shared lines, each with its speaker, for the transcript.
  * Direct (page version 17): {"action": "direct", "text", "token", "page", "request", "opening"} sends the line as a
  *   Director instruction to the NPCs, settled by chim4ChatSendResult like a typed line. No narrator change.
  * Director scene note (page version 20 on its own branch, merged in 21): a public note, written in its own box
@@ -279,7 +289,7 @@
     var directorChip = document.getElementById('chat-director-chip');
     // Halt asks for a second press within this time; the first press only arms it.
     var HALT_CONFIRM_MS = 4000;
-    var HALT_LABEL = 'Halt AI Actions';
+    var HALT_LABEL = 'Halt AI actions';
     var haltArmTimer = 0;
     // True while the NPCs are the target and the plugin named nobody who would answer.
     var nobodyListening = false;
@@ -310,7 +320,7 @@
     // True from an LLM Model choice until the plugin answers, so only that answer writes the status line.
     var modelAsked = false;
     // The speech modes and moods the plugin accepts, with their labels. The server compares them exactly.
-    var SPEECH_LABELS = {whisper: 'Whisper', close: 'Close', normal: 'Standard', shout: 'Shout'};
+    var SPEECH_LABELS = {whisper: 'Whisper', close: 'Close', normal: 'Normal', shout: 'Shout'};
     // The message box's placeholder while a speech mode other than Standard is set for the next line.
     var SPEECH_PLACEHOLDERS = {whisper: 'Whisper something to ', close: 'Say something close to ', shout: 'Shout something to '};
     var MOODS = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'surprised', 'disgusted', 'calm', 'amused', 'proud',
@@ -402,6 +412,7 @@
     var narratorWasActive = null;
     var narratorToggleMode = document.getElementById('narrator-toggle-mode');
     var narratorSlot = document.getElementById('narrator-panel-slot');
+    var narratorPanelTitle = document.getElementById('narrator-panel-title');
     var narratorForm = document.getElementById('narrator-form');
     var narratorSelect = document.getElementById('narrator-select');
     var narratorDefinition = document.getElementById('narrator-definition');
@@ -437,7 +448,7 @@
     var SOULGAZE_KINDS = ['capture', 'portrait', 'describe'];
     // The opening whose Soulgaze action was sent; every action closes the chat, so that opening sends no second one.
     var soulgazeSentOpening = '';
-    // What the plugin last said about the current location's stored visual description.
+    // What the plugin last said about the current location's stored snapshot.
     var visualContextState = 'unknown';
     var visualContextLocation = '';
     // Why no Soulgaze action is offered in this opening, or '' when one is.
@@ -508,11 +519,11 @@
         } else if (cheatMode && draftTarget === 'npc') {
             input.placeholder = 'Cheat Mode: say what ' + (targetLabel || 'the NPC') + ' feels, says or does. Enter sends.';
         } else if (draftTarget === 'npc' && !targetLabel) {
-            input.placeholder = 'Say something… Enter sends, Shift+Enter adds a line.';
+            input.placeholder = 'Say something…';
         } else if (draftTarget === 'assistant') {
             input.placeholder = 'Ask ' + (assistantState.name || 'the assistant') + ' about CHIM or DwemerDistro. Enter sends.';
         } else {
-            input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '. Enter sends, Shift+Enter adds a line.';
+            input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '…';
         }
     }
 
@@ -581,7 +592,7 @@
         if (mode === 'narrator') {
             if (draftTarget === 'npc' || draftTarget === 'assistant') {
                 if (narratorTarget.disabled || !narratorState || narratorState.active) {
-                    showStatus('No private narrator is ready. Choose one under Private narrator first.');
+                    showStatus('No narrator is selected. Pick one under Edit narrators.');
                 } else {
                     narratorCommand('narratorTarget', {target: 'narrator'});
                 }
@@ -632,7 +643,7 @@
             showStatus('Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
         }
         if (hypnosisArmed) {
-            showStatus('Hypnosis: type one instruction for ' + hypnosisState.listener + ' and press Enter. It rewrites their personality, speech style and goals.');
+            showStatus('Hypnosis: describe who ' + hypnosisState.listener + ' becomes.');
         }
         showMode();
     }
@@ -655,7 +666,7 @@
         }
         if (hypnosisConfirmText !== text) {
             hypnosisConfirmText = text;
-            showStatus('Press Enter again to rewrite ' + hypnosisState.listener + "'s personality, speech style and goals from this instruction.");
+            showStatus('Press Enter again to hypnotise ' + hypnosisState.listener + '.');
             return;
         }
         hypnosisConfirmText = '';
@@ -704,7 +715,7 @@
         smartWait = true;
         updatePlaceholder();
         showMode();
-        showStatus('Smart Wait: describe what happens while you wait. Enter opens the Wait menu; the mode then returns to Standard.');
+        showStatus('Smart Wait: describe what happens while you wait. Enter opens the Wait menu; the mode then returns to Talk.');
     }
 
     // Sends the Smart Wait scene like a line, so the box keeps the text until the plugin accepts it. The mode returns to
@@ -858,7 +869,7 @@
 
     function narratorCommand(action, data) {
         if (draftToken === '') {
-            showStatus('Load a game before using the private narrator.');
+            showStatus('Load a game before using the narrator.');
             return;
         }
         var checkpoint = narratorState && typeof narratorState.checkpoint === 'string' ? narratorState.checkpoint : '';
@@ -900,24 +911,36 @@
         return !!(entry && entry.object && typeof entry.object === 'object');
     }
 
-    // Shows the selected narrator's transcript, or an object's own transcript once the game has sent it. Only those
-    // two histories are ever sent, so another ordinary definition chosen in the list still shows the selected one's,
-    // and the label names whose transcript it is.
+    // Shows the selected narrator's transcript, or the own transcript of an object or a narrator talked to in private
+    // once the game has sent it. Only those histories are ever sent, so another ordinary definition chosen in the list
+    // still shows the selected one's, and the label names whose transcript it is.
     function showNarratorHistory(id, entry) {
         narratorHistory.textContent = '';
-        narratorHistoryLabel.textContent = 'Private transcript';
+        narratorHistoryLabel.textContent = 'History';
+        // While the chorus is addressed its shared lines show instead, each with its speaker.
+        if (narratorState && narratorState.active && narratorState.group && Array.isArray(narratorState.chorusHistory)) {
+            narratorHistoryLabel.textContent = 'Chorus history';
+            narratorState.chorusHistory.forEach(function (line) {
+                var rows = typeof line === 'string' ? line.split('\n') :
+                    (line && typeof line.speaker === 'string' && typeof line.body === 'string' ? [line.speaker + ': ' + line.body] : []);
+                rows.forEach(function (text) {
+                    var row = document.createElement('p');
+                    row.textContent = text.replace(/^Player to /, 'You to ');
+                    narratorHistory.appendChild(row);
+                });
+            });
+            return;
+        }
         var speaker = narratorState && narratorState.definitions[narratorState.selected];
         var lines = narratorState && Array.isArray(narratorState.history) ? narratorState.history : [];
-        if (isObjectEntry(entry)) {
-            var addressed = narratorState.addressed;
+        var addressed = narratorState && narratorState.addressed;
+        var talkedTo = !!(entry && addressed && addressed.id === id && id !== narratorState.selected);
+        if (isObjectEntry(entry) || talkedTo) {
             speaker = entry;
             lines = addressed && addressed.id === id && Array.isArray(addressed.history) ? addressed.history : [];
         }
         if (!speaker || !speaker.settings) {
             return;
-        }
-        if (typeof speaker.settings.name === 'string' && speaker.settings.name !== '') {
-            narratorHistoryLabel.textContent = 'Transcript of ' + speaker.settings.name;
         }
         lines.forEach(function (line) {
             if (line && typeof line.body === 'string') {
@@ -989,17 +1012,22 @@
     }
 
     // The Narrator tab: one button per narrator (bound objects stay under Manage narrators). Pressing one talks
-    // to it; pressing the one answering goes back to the NPCs. The chat stays open.
+    // to it without making it the active narrator; pressing the one answering goes back to the NPCs. The chat
+    // stays open.
     function showNarratorList() {
         narratorList.textContent = '';
-        var active = !!(narratorState && narratorState.active && !narratorState.object);
+        var group = !!(narratorState && narratorState.active && narratorState.group);
+        var answering = narratorState && narratorState.active && !group ? (narratorState.object || narratorState.selected) : null;
         var ids = narratorState ? Object.keys(narratorState.definitions).filter(function (id) {
             var entry = narratorState.definitions[id];
             return entry && entry.settings && typeof entry.settings.name === 'string' && !isObjectEntry(entry);
         }) : [];
-        ids.forEach(function (id) {
-            var entry = narratorState.definitions[id];
-            var talking = active && narratorState.selected === id;
+        // The whole chorus comes first, once two narrators are in it.
+        var chorus = narratorState && Array.isArray(narratorState.chorus) ? narratorState.chorus : [];
+        var entries = (chorus.length >= 2 ? ['group'] : []).concat(ids);
+        entries.forEach(function (id) {
+            var entry = id === 'group' ? {settings: {name: 'Everyone in the chorus'}} : narratorState.definitions[id];
+            var talking = id === 'group' ? group : answering === id;
             var item = document.createElement('li');
             var button = document.createElement('button');
             var name = document.createElement('span');
@@ -1007,7 +1035,7 @@
             button.type = 'button';
             button.className = 'chatbox-target-item chatbox-group-member';
             button.setAttribute('aria-pressed', talking ? 'true' : 'false');
-            button.title = talking ? 'Talk to the NPCs again' : 'Talk to ' + entry.settings.name;
+            button.title = talking ? 'Talk to the NPCs again' : (id === 'group' ? 'Talk to every narrator in the chorus' : 'Talk to ' + entry.settings.name);
             name.className = 'chatbox-target-name';
             name.textContent = entry.settings.name;
             badge.className = 'chatbox-target-distance';
@@ -1028,10 +1056,11 @@
         if (!narratorState) {
             narratorNote.textContent = 'Load a game to talk to a narrator.';
         } else if (ids.length === 0) {
-            narratorNote.textContent = 'No narrator yet. Create one under Manage narrators.';
+            narratorNote.textContent = 'No narrator yet. Create one under Edit narrators.';
         } else {
-            narratorNote.textContent = active ? 'The narrator answers privately; only you hear it.' : 'Choose who to talk to privately.';
+            narratorNote.textContent = '';
         }
+        narratorNote.hidden = narratorNote.textContent === '';
         // A switch to or from the narrator brings its tab along; otherwise the tab the player chose stays.
         var anyActive = !!(narratorState && narratorState.active);
         if (narratorWasActive !== anyActive) {
@@ -1053,7 +1082,7 @@
                     narratorDefinition.add(new Option(entry.settings.name + (isObjectEntry(entry) ? ' (object)' : ''), id));
                 }
             });
-            var addressedObject = narratorState.active && typeof narratorState.object === 'string' ? narratorState.object : '';
+            var addressedObject = narratorState.active && !narratorState.group && typeof narratorState.object === 'string' ? narratorState.object : '';
             shown = addressedObject || (typeof narratorState.selected === 'string' ? narratorState.selected : '');
         }
         narratorDefinition.value = shown;
@@ -1070,8 +1099,28 @@
         refreshFoldSummaries();
         narratorToggleMode.textContent = active ? 'Narrator' : 'NPCs';
         narratorToggleMode.classList.toggle('random', active);
-        narratorSlot.textContent = !narratorState ? 'Load a game to use the private narrator' :
-            (selectedName ? 'Selected: ' + selectedName : 'No narrator selected') + (active ? ', answering' : '');
+        // The badge stays hidden: the narrator list row already says who is talking.
+        narratorToggleMode.hidden = true;
+        // An addressed object or narrator answers in place of the selected one, which stays selected.
+        var addressedEntry = active && narratorState.object ? narratorState.definitions[narratorState.object] : null;
+        var addressedName = addressedEntry && addressedEntry.settings && typeof addressedEntry.settings.name === 'string' ?
+            addressedEntry.settings.name : '';
+        var answeringNote = active ? 'Answering now' : '';
+        if (addressedName) {
+            answeringNote = 'Talking to ' + addressedName;
+        }
+        if (active && narratorState.group) {
+            answeringNote = 'Talking to the chorus';
+        }
+        // The header names the selected narrator; the line under it says only who answers, or what is missing.
+        narratorPanelTitle.textContent = selectedName || 'Narrator';
+        if (!narratorState) {
+            narratorSlot.textContent = 'Load a game to use the narrator';
+        } else if (!selectedName) {
+            narratorSlot.textContent = 'No narrator selected' + (answeringNote ? '. ' + answeringNote : '');
+        } else {
+            narratorSlot.textContent = answeringNote;
+        }
         var automatic = narratorState && typeof narratorState.automaticProblem === 'string' ? narratorState.automaticProblem : '';
         narratorAutomatic.textContent = automatic;
         narratorAutomatic.hidden = automatic === '';
@@ -1124,7 +1173,7 @@
         var reason = data && typeof data.reason === 'string' && data.reason !== '' ? data.reason : SOULGAZE_UNAVAILABLE;
         showSoulgazeAction(soulgazeDescribeTile, describe, 'Describe Scene: closes the chat and describes what you are looking at' +
             (listener ? ', for ' + listener + ' to comment on.' : '.'), reason);
-        showSoulgazeAction(soulgazeCaptureTile, capture, 'Closes the chat and stores a visual description of the current location.',
+        showSoulgazeAction(soulgazeCaptureTile, capture, 'Closes the chat and stores a snapshot of the current location.',
             data && typeof data.captureReason === 'string' ? data.captureReason : '');
         showSoulgazeAction(soulgazePortraitTile, portrait, 'Closes the chat and refreshes the portrait of ' +
             (listener || 'the NPC you are looking at') + '.', data && typeof data.portraitReason === 'string' ? data.portraitReason : '');
@@ -1138,19 +1187,22 @@
     }
 
     // The trigger always reads "Soulgaze"; the dot, its tooltip and the announced text carry whether the current
-    // location has a stored visual description. While no action is offered the tooltip says why instead.
+    // location has a stored snapshot. While no action is offered the tooltip says why instead.
     function renderSoulgazeStatus() {
         var place = visualContextLocation || 'the current location';
-        var status = visualContextState === 'stored' ? 'Visual description stored for ' + place + '. Capture again to refresh it.' :
-            visualContextState === 'missing' ? 'No visual description stored for ' + place + '.' :
-            'The server has not said whether ' + place + ' has a stored visual description.';
+        var status = 'The server has not said whether ' + place + ' has a stored snapshot.';
+        if (visualContextState === 'stored') {
+            status = 'Snapshot stored for ' + place + '. Capture again to refresh it.';
+        } else if (visualContextState === 'missing') {
+            status = 'No snapshot stored for ' + place + '.';
+        }
         soulgazeDot.className = 'soulgaze-status-dot is-' + visualContextState;
         soulgazeStatusText.textContent = status;
         var contextLabel = document.getElementById('visual-context');
-        var descriptions = {stored: 'Stored', missing: 'None'};
-        contextLabel.textContent = 'Visual context · ' + (descriptions[visualContextState] || 'Unknown');
+        var descriptions = {stored: 'saved', missing: 'none'};
+        contextLabel.textContent = 'Scene snapshot: ' + (descriptions[visualContextState] || 'unknown');
         contextLabel.title = status;
-        soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh Visual Description' : 'Capture Visual Description';
+        soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh snapshot' : 'Capture snapshot';
         var text = soulgazeUnavailable || 'Soulgaze. ' + status;
         soulgazeButton.title = text;
         soulgazeNote.textContent = text;
@@ -1190,8 +1242,8 @@
         // 'mixed' is the honest ARIA value while the value in use is unknown.
         vanillaButton.setAttribute('aria-pressed', pending ? 'mixed' : String(vanillaEnabled));
         vanillaButton.disabled = pending;
-        vanillaButton.title = 'Vanilla Dialogue. ' + description;
-        vanillaButton.setAttribute('aria-label', 'Vanilla Dialogue. ' + description);
+        vanillaButton.title = 'Vanilla dialogue. ' + description;
+        vanillaButton.setAttribute('aria-label', 'Vanilla dialogue. ' + description);
     }
 
     // Asks the plugin for the other value and waits, disabled, for the value it then uses; nothing is assumed.
@@ -1204,7 +1256,7 @@
         var result = sendCommand({action: 'vanillaDialogue', enabled: wanted, opening: opening});
         if (result !== 'sent') {
             showVanillaDialogue(!wanted);
-            showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Vanilla Dialogue did not reach CHIM. Press it again to retry.');
+            showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Vanilla dialogue did not reach CHIM. Press it again to retry.');
         }
     }
 
@@ -1892,7 +1944,7 @@
                 button.classList.add('confirm-delete');
                 button.title = 'Press again to delete';
                 button.armTimer = setTimeout(function () { disarmLineDelete(button); }, DELETE_CONFIRM_MS);
-                showStatus('Press the line\'s delete again to delete it from this game\'s saved conversation.');
+                showStatus('Press delete again to remove this line.');
                 return;
             }
             disarmLineDelete(button);
@@ -2132,6 +2184,8 @@
         showAssistant(data.assistant);
         if (assistantState.active) {
             currentTarget = 'assistant';
+        } else if (data.narrator && data.narrator.active && data.narrator.group === true) {
+            currentTarget = 'group';
         } else if (data.narrator && data.narrator.active) {
             // An addressed object answers instead of the selected narrator, which stays selected.
             var activeId = typeof data.narrator.object === 'string' && data.narrator.object !== '' ? data.narrator.object : data.narrator.selected;
@@ -2354,6 +2408,10 @@
             (focus.isConnected && !focus.disabled ? focus : fallback && fallback.querySelector('button:not(:disabled):not([hidden]),input:enabled') || autoButton).focus();
         }
         document.getElementById('scene-empty').hidden = targets.length > 0;
+        // With nobody listed the group row and its help have nothing to describe.
+        var noScene = targets.length === 0 && members.length === 0;
+        document.querySelector('#chat-group .scene-footer').hidden = noScene;
+        document.querySelector('#chat-group .scene-help').hidden = noScene;
         if (groupBusy) { return; }
         var count = 'Group · ' + members.length + ' of ' + groupLimit;
         if (groupCount.textContent !== count) { groupCount.textContent = count; }
@@ -2528,7 +2586,7 @@
             input.value = '';
             editRevision++;
             setSceneNoteOpen(true, false);
-            showNoteStatus('Check the description, then press Save (Ctrl+Enter).', '');
+            showNoteStatus('Check the note, then press Save (Ctrl+Enter).', '');
             return true;
         }
         if (shortcut.kind === 'injectChat') {
@@ -2541,7 +2599,7 @@
                 return false;
             }
             if (narratorTarget.disabled || !narratorState || narratorState.active) {
-                showStatus('No private narrator is ready. Choose one under Private narrator first.');
+                showStatus('No narrator is selected. Pick one under Edit narrators.');
                 return true;
             }
             input.value = shortcut.text;
@@ -2771,7 +2829,7 @@
         sceneNoteInput.value = data.text || '';
         var off = data.director ? '' : ' Director Mode is off in Global Settings, so NPCs do not read it yet.';
         if (data.text) {
-            showNoteStatus((wasBusy ? 'Saved. ' : '') + 'Every NPC in this game reads this note until you clear it.' + off, wasBusy ? 'posted' : '');
+            showNoteStatus((wasBusy ? 'Saved. ' : '') + 'All NPCs see this until you clear it.' + off, wasBusy ? 'posted' : '');
         } else {
             showNoteStatus(wasBusy ? 'Scene note cleared.' : 'No scene note. Write one and press Save.', wasBusy ? 'posted' : '');
         }
@@ -2954,9 +3012,9 @@
     haltButton.addEventListener('click', function () {
         if (!haltButton.classList.contains('is-confirming')) {
             haltButton.classList.add('is-confirming');
-            haltButton.textContent = 'Press again to halt';
+            haltButton.textContent = 'Confirm';
             haltArmTimer = setTimeout(disarmHalt, HALT_CONFIRM_MS);
-            showStatus('Halt AI Actions stops replies and ends every order CHIM gave an NPC. Press it again to confirm.');
+            showStatus('Stop all AI replies and orders? Press again to confirm.');
             return;
         }
         disarmHalt();
@@ -2979,10 +3037,9 @@
         if (!deleteButton.classList.contains('is-confirming')) {
             disarmDeleteEvents();
             deleteButton.classList.add('is-confirming');
-            deleteButton.textContent = 'Press again to delete';
+            deleteButton.textContent = 'Confirm';
             deleteArmTimer = setTimeout(disarmDeleteEvents, DELETE_CONFIRM_MS);
-            showStatus('Deletes the last ' + deleteCount + ' saved conversation lines of this game. Lines from before the ' +
-                'save you loaded, or still used by a memory, are kept. Press Delete again to confirm.');
+            showStatus('Delete the last ' + deleteCount + ' lines? Some may be kept. Press again to confirm.');
             return;
         }
         disarmDeleteEvents();
@@ -3063,7 +3120,7 @@
             return;
         }
         deliveryAsked = false;
-        var speechText = speechMode === 'normal' ? 'Standard' : SPEECH_LABELS[speechMode] + ' (next line only)';
+        var speechText = speechMode === 'normal' ? 'Normal' : SPEECH_LABELS[speechMode] + ' (next line only)';
         showStatus('Speech mode: ' + speechText + '. Mood: ' + moodSelector.badge.textContent + '.');
     };
 
@@ -3092,7 +3149,7 @@
             showStatus(data.problem);
         } else if (modelAsked && modelMode !== '') {
             modelAsked = false;
-            showStatus('LLM Model: ' + modelSelector.badge.textContent + '. It applies to every conversation from the next line.');
+            showStatus('Model: ' + modelSelector.badge.textContent + '. Applies from the next line.');
         }
     };
 
@@ -3162,5 +3219,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 45;
+    window.chim4ChatVersion = 47;
 }());

@@ -16,7 +16,8 @@ A restore never drops or overwrites the live database:
   3. create a new database owned by the application role, create its allowlisted extensions as postgres, and load the
      dump into it as the application role itself, so the dump's SQL never runs with superuser rights;
   4. close connections to the live database for a moment and swap names: live -> <db>_rp_<job>, new -> live;
-  5. run pending migrations, start the configured units and wait for the health check;
+  5. run pending migrations, give the plugin schemas back to the plugin role, start the configured units and wait
+     for the health check;
   6. if 4-5 fail, swap back and drop the failed copy. The previous database is kept until discarded from the page.
 """
 
@@ -46,17 +47,24 @@ BACKUP = re.compile(r"\d{8}T\d{6}Z-(?:manual|scheduled|uploaded|pre-restore|pre-
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ALLOWED_EXTENSIONS = ("plpgsql", "vector")
 # Pre-update dumps (bin/chim-lifecycle) are whole-database dumps: they also hold the CREATE DATABASE entry and any
-# leftover test or retired schemas. Those entries are left out of the restore list; everything chim uses is public.
+# leftover test or retired schemas. Those entries are left out of the restore list. chim uses public and one schema
+# per server plugin, plugin_<id> (PluginSchemas::schemaOf()).
 LEFT_OUT = re.compile(r"\d+; \d+ \d+ (?:(?:DATABASE|DATABASE PROPERTIES|COMMENT - DATABASE) |.*\bchim_(?:test|retired)_[a-z0-9_]+\b)")
 LEFT_OUT_SCHEMA = re.compile(r"chim_(?:test|retired)_[a-z0-9_]+")
+PLUGIN_SCHEMA = re.compile(r"plugin_[a-z][a-z0-9_]*")
 REQUEST_MAX_BYTES = 4096
 MANIFEST_MAX_BYTES = 65536
+# The dump loads with --no-owner --no-privileges, so after the migrations the plugin schemas go back to the
+# chim_plugins role with its grants (PluginSchemas::setUpInstalled()). That step only warns: plugins still run,
+# unguarded, until Scan on Server Plugins sets it up again.
 MIGRATE = (
     r'require $argv[1]; try {'
     r' $applied = Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations();'
     r' printf("Applied %d chim migrations.\n", count($applied));'
     r' } catch (Throwable $error) {'
     r' fwrite(STDERR, "Chim migrations failed (" . $error::class . ").\n"); exit(1); }'
+    r' try { Chim\Managers\PluginManager\PluginSchemas::setUpInstalled(); echo "Set up the plugin schemas.\n"; }'
+    r' catch (Throwable $error) { fwrite(STDERR, "Plugin schemas not set up (" . $error::class . ").\n"); }'
 )
 READ_CONFIG = r'$c = require $argv[1]; echo json_encode(["host" => $c["host"], "port" => (int) $c["port"], ' \
               r'"database" => $c["database"], "username" => $c["username"], "password" => $c["password"], ' \
@@ -355,7 +363,8 @@ class Admin:
             match = re.match(r"\d+; \d+ \d+ (EXTENSION|SCHEMA) - (\S+)", line)
             if match:
                 (extensions if match.group(1) == "EXTENSION" else schemas).add(match.group(2))
-        schemas = {schema for schema in schemas if not LEFT_OUT_SCHEMA.fullmatch(schema)}
+        schemas = {schema for schema in schemas
+                   if not LEFT_OUT_SCHEMA.fullmatch(schema) and not PLUGIN_SCHEMA.fullmatch(schema)}
         if not extensions <= set(ALLOWED_EXTENSIONS) or not schemas <= {"public"}:
             raise JobError("The backup holds schemas or extensions chim does not use.")
         version = re.sub(r"\A.*Version", "", manifest["schema_version"])

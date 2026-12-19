@@ -1109,6 +1109,21 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::planWalkTo(RE::Actor* argNpc, RE::TESObjectREFR* argTarget, const std::string& argToken, std::function<void()> argReturned) {
+        // The helper walks the NPC there and returns; NpcPlanRpc measures arrival.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argTarget || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> returned{new CallReturned(std::move(argReturned))};
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PlanWalkTo", args, returned)) {
+            spdlog::warn("papyrus_call_failed script={} function=PlanWalkTo", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
     bool Papyrus::planNoteGive(RE::Actor* argRecipient, RE::TESObjectBOOK* argNote, const std::string& argTitle) {
         // The helper places and hands over the named copy; NpcPlanRpc then looks for it in the recipient's inventory.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();

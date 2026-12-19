@@ -5,8 +5,8 @@
  *
  * It follows the real context's rules for settings and sizes, so a test fails where chim
  * would. Services that need chim's database or a running game (database, game, tts) come from the test
- * through PluginTestCase::useService(), usually as PHPUnit stubs; core() and llm() need a real chim
- * and throw here. Log lines are kept for the test to read.
+ * through PluginTestCase::useService(), usually as PHPUnit stubs; core(), llm(), stt() and vision() need a real
+ * chim and throw here. Log lines are kept for the test to read.
  */
 declare(strict_types=1);
 
@@ -18,7 +18,9 @@ use Chim\Managers\PluginManager\Api\PluginDatabase;
 use Chim\Managers\PluginManager\Api\PluginStore;
 use Chim\Managers\PluginManager\Api\GameService;
 use Chim\Managers\PluginManager\Api\LlmService;
+use Chim\Managers\PluginManager\Api\SttService;
 use Chim\Managers\PluginManager\Api\TtsService;
+use Chim\Managers\PluginManager\Api\VisionService;
 use Chim\Managers\PluginManager\HostStore;
 use InvalidArgumentException;
 use LogicException;
@@ -185,6 +187,26 @@ final class MemoryPluginContext implements PluginContext
     public function tts(): TtsService
     {
         return $this->requireService('tts', TtsService::class);
+    }
+
+    /**
+     * Always throws: speech-to-text calls need a real chim.
+     *
+     * @throws LogicException
+     */
+    public function stt(): SttService
+    {
+        throw new LogicException('stt() needs a real chim; PluginTestCase has none. Test the code around it, or link the plugin in dev mode.');
+    }
+
+    /**
+     * Always throws: vision calls need a real chim.
+     *
+     * @throws LogicException
+     */
+    public function vision(): VisionService
+    {
+        throw new LogicException('vision() needs a real chim; PluginTestCase has none. Test the code around it, or link the plugin in dev mode.');
     }
 
     /**

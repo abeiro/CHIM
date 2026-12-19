@@ -18,8 +18,6 @@ declare(strict_types=1);
 namespace Chim\Managers\PluginManager;
 
 use Chim\Lib\Logger;
-use Chim\Managers\ActionsManager\ActionMetadata;
-use Chim\Managers\ActionsManager\ActionRegistry;
 use Chim\Managers\PluginManager\Api\ActionContract;
 use Chim\Managers\PluginManager\Api\DeferredEvent;
 use Chim\Managers\PluginManager\Api\PluginContext;
@@ -28,6 +26,7 @@ use Chim\Managers\PluginManager\Api\PluginRoute;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
+use Chim\Managers\PluginManager\Api\TurnKind;
 
 use Chim\Workers\WorkerInterface;
 use Closure;
@@ -38,8 +37,13 @@ use Throwable;
 final class PluginHost
 {
     private const DEFAULT_SLOW_HANDLER_MS = 50;
+    // A handler the game waits on (filter, event, action) that runs longer than this counts as a failure.
+    public const SYNC_BUDGET_MS = 500;
 
     private static ?self $shared = null;
+
+    // How many handlers the game waits on are running in this process; LLM and TTS calls refuse to run inside one.
+    private static int $synchronousDepth = 0;
 
     /** @var array<string, true> Plugins that already ran register() in this process. */
     private array $registered = [];
@@ -47,26 +51,32 @@ final class PluginHost
     /** @var array<string, true> Plugins that failed to load or were switched off; never called again here. */
     private array $stopped = [];
 
+    /** @var array<string, int> Plugin id => failures this process could not record in the database. */
+    private array $unrecordedFailures = [];
+
     /** @var array<string, list<array{id: string, priority: int, sequence: int, handler: callable}>> */
     private array $handlers = [];
 
     /** @var array<string, array<string, callable>> Plugin id => "METHOD pattern" => handler. */
     private array $routes = [];
 
-    /** @var array<string, PluginContext> Plugin id => the context it registered with, for its web pages (API 1.9). */
+    /** @var array<string, PluginContext> Plugin id => the context it registered with, for its web pages. */
     private array $contexts = [];
 
     /** @var array<string, array<string, WorkerInterface>> Plugin id => worker name => worker. */
     private array $workers = [];
 
-    /** @var array<string, array<string, object>> Plugin id => service name => the object it provides (API 1.8). */
+    /** @var array<string, array<string, object>> Plugin id => service name => the object it provides. */
     private array $services = [];
 
     /** @var array<string, string> Action name => the plugin that registered it on this host. */
     private array $actionNames = [];
 
-    /** @var array<string, array{id: string, handler: callable, priority: int, sequence: int}> */
+    /** @var array<string, array{id: string, handler: callable, priority: int, sequence: int, admits: Closure|null, release: Closure|null}> */
     private array $actionInvokers = [];
+
+    /** @var array<string, array<string, Closure(): void>> Hook => key => work run once before each pass of that filter. */
+    private array $filterPreparers = [];
 
     /** @var array<string, ActionContract> Wire name => the declaration stored at registration. */
     private array $actionContracts = [];
@@ -96,7 +106,16 @@ final class PluginHost
         private readonly int $slowHandlerMs = self::DEFAULT_SLOW_HANDLER_MS,
         private readonly ?PluginEventQueue $queue = null,
         private readonly ?Closure $contextFactory = null,
+        private readonly int $syncBudgetMs = self::SYNC_BUDGET_MS,
     ) {
+    }
+
+    /**
+     * Tells whether a handler the game waits on (a filter, an event or an action) is running in this process.
+     */
+    public static function inSynchronousHook(): bool
+    {
+        return self::$synchronousDepth > 0;
     }
 
     /**
@@ -148,10 +167,7 @@ final class PluginHost
      */
     public static function acceptedRegistryDeclaresActions(): bool
     {
-        if (self::$shared !== null) {
-            return self::$shared->declaresActions();
-        }
-        $registry = PluginManager::createDefault()->loadRegistry();
+        $registry = self::$shared !== null ? self::$shared->registry : PluginManager::createDefault()->loadRegistry();
         foreach ($registry->ids() as $id) {
             if (($registry->plugin($id)['provides']['actions'] ?? []) !== []) {
                 return true;
@@ -179,20 +195,6 @@ final class PluginHost
             return;
         }
         self::shared()->registerDeclaredActions();
-    }
-
-    /**
-     * Tells whether this host's registry has an enabled plugin that declares actions.
-     */
-    public function declaresActions(): bool
-    {
-        foreach ($this->registry->ids() as $id) {
-            if (($this->registry->plugin($id)['provides']['actions'] ?? []) !== []) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -229,8 +231,8 @@ final class PluginHost
     {
         $this->requireKind($hook, [Hooks::FILTER]);
         $handlers = $this->handlersFor($hook);
-        if ($hook === Hooks::DIALOGUE_CONTEXT_SECTIONS && ActionMetadata::hasRegisteredOptIn()) {
-            ActionMetadata::beginRead();
+        foreach ($this->filterPreparers[$hook] ?? [] as $prepare) {
+            $prepare();
         }
 
         foreach ($handlers as $entry) {
@@ -297,16 +299,21 @@ final class PluginHost
      *
      * Nothing is loaded here: the plugins run later, in the plugin-events
      * worker. A queue that cannot store the event only logs the error. $onlyId
-     * keeps the event for that one plugin, as an event about its own work.
+     * keeps the event for that one plugin, as an event about its own work;
+     * $exceptId leaves out the plugin whose own write caused it.
      *
      * @throws InvalidArgumentException When the hook is not a deferred event, or the payload is not its class.
      */
-    public function defer(string $hook, DeferredEvent $event, ?string $onlyId = null): void
+    public function defer(string $hook, DeferredEvent $event, ?string $onlyId = null, ?string $exceptId = null): void
     {
         $this->requireDeferred($hook, $event);
         $ids = $this->registry->idsFor($hook);
         if ($onlyId !== null) {
             $ids = in_array($onlyId, $ids, true) ? [$onlyId] : [];
+        }
+        if ($exceptId !== null && in_array($exceptId, $ids, true)) {
+            $ids = array_values(array_diff($ids, [$exceptId]));
+            Logger::log(Logger::INFO, 'Plugins', "Plugin '{$exceptId}' made this change itself, so '{$hook}' is not sent back to it.");
         }
         if ($ids === []) {
             return;
@@ -344,7 +351,9 @@ final class PluginHost
             $this->register($id);
         }
         if (isset($this->stopped[$id])) {
-            return DeliveryOutcome::Unavailable;
+            // The worker keeps the event while the plugin is still enabled in the database.
+            $this->lastFailure = "Plugin '{$id}' is stopped in this process.";
+            return DeliveryOutcome::Stopped;
         }
 
         $handlers = array_values(array_filter(
@@ -387,7 +396,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the workers of kind "persistent" (API 1.14) of the enabled plugins, by "<id>:<name>".
+     * Returns the workers of kind "persistent" of the enabled plugins, by "<id>:<name>".
      *
      * They are also in workerNames(), so worker() creates them; the supervisor keeps them running instead of planning
      * bounded runs.
@@ -424,7 +433,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the run interval of every enabled plugin worker that declares one, by "<id>:<name>" (API 1.8).
+     * Returns the run interval of every enabled plugin worker that declares one, by "<id>:<name>".
      *
      * @return array<string, int>
      */
@@ -449,7 +458,7 @@ final class PluginHost
     }
 
     /**
-     * Stores a service object; called by HostRegistrar while a plugin registers (API 1.8).
+     * Stores a service object; called by HostRegistrar while a plugin registers.
      */
     public function addService(string $id, string $name, object $service): void
     {
@@ -459,7 +468,7 @@ final class PluginHost
     /**
      * Returns the service another enabled plugin provides, loading it first, or null when it is off or has none.
      *
-     * $userId must list $providerId in "requires" or (API 1.14) "suggests". chim loads required plugins first,
+     * $userId must list $providerId in "requires" or "suggests". chim loads required plugins first,
      * so a required provider is enabled whenever the user is. A suggested one may be missing, switched off or outside
      * the suggested version range; the answer is then null.
      *
@@ -503,7 +512,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the enabled plugins that listed a core happening in "game_events" (API 2.1), in load order.
+     * Returns the enabled plugins that listed a core happening in "game_events", in load order.
      *
      * @return list<string>
      */
@@ -536,7 +545,7 @@ final class PluginHost
     }
 
     /**
-     * Returns the biography texts enabled plugins ship for a base NPC record (API 1.8.1), by prompt key.
+     * Returns the biography texts enabled plugins ship for a base NPC record, by prompt key.
      *
      * Read from the compiled registry; a plugin switched off after failures in this process gives none.
      *
@@ -575,7 +584,7 @@ final class PluginHost
      * counts as a failure of the plugin and answers 500.
      *
      * @param array<string, string> $query
-     * @param array{playthrough_id: string, session_id: string}|null $game The load of a call the game forwarded (API 1.12).
+     * @param array{playthrough_id: string, session_id: string}|null $game The load of a call the game forwarded.
      */
     public function handleRoute(string $id, string $method, string $path, string $body, array $query = [], ?array $game = null): ?ApiResponse
     {
@@ -616,7 +625,7 @@ final class PluginHost
     }
 
     /**
-     * Runs one "content.asks" question of an enabled plugin for the game (API 2.1), or returns null when the plugin is not
+     * Runs one "content.asks" question of an enabled plugin for the game, or returns null when the plugin is not
      * enabled. Asks need no PHP, so the plugin is not registered for them; the answer is PluginAsks::answer()'s.
      *
      * @param array<string, mixed> $args
@@ -629,7 +638,7 @@ final class PluginHost
     }
 
     /**
-     * Returns an enabled plugin's context for one of its PHP web pages (API 1.9), or null when it is not available.
+     * Returns an enabled plugin's context for one of its PHP web pages, or null when it is not available.
      *
      * The plugin registers first, as it does before a route, so its classes autoload and its services exist. An
      * plugin that failed to load or was switched off gets null.
@@ -658,20 +667,30 @@ final class PluginHost
     }
 
     /**
+     * Adds work that runs once before each pass of a filter, after its plugins registered; one entry per key.
+     *
+     * HostRegistrar uses it so every action offer of one dialogue.context.sections pass shares one metadata read.
+     *
+     * @param Closure(): void $prepare
+     */
+    public function prepareBeforeFilter(string $hook, string $key, Closure $prepare): void
+    {
+        $this->filterPreparers[$hook][$key] = $prepare;
+    }
+
+    /**
      * Reserves an action name for one plugin.
      *
-     * A built-in name, or a name another plugin on this host already reserved, is refused.
+     * A name another plugin on this host already reserved is refused; HostRegistrar refuses built-in names first.
      * The caller skips that one action and goes on registering the rest of the plugin.
      */
     public function claimActionName(string $pluginId, string $name): bool
     {
-        $builtin = ActionRegistry::find($name);
-        if ($builtin !== null || isset($this->actionNames[$name])) {
-            $owner = $builtin !== null ? 'a built-in action' : "plugin '{$this->actionNames[$name]}'";
+        if (isset($this->actionNames[$name])) {
             Logger::log(
                 Logger::INFO,
                 'Plugins',
-                "Plugin '{$pluginId}' cannot register action '{$name}': {$owner} already uses that name."
+                "Plugin '{$pluginId}' cannot register action '{$name}': plugin '{$this->actionNames[$name]}' already uses that name."
             );
 
             return false;
@@ -689,8 +708,11 @@ final class PluginHost
         if (($this->actionNames[$name] ?? null) !== $pluginId) {
             return;
         }
+        $release = $this->actionInvokers[$name]['release'] ?? null;
         unset($this->actionNames[$name], $this->actionInvokers[$name], $this->actionContracts[$name]);
-        ActionMetadata::releaseRegistered($pluginId, $name);
+        if ($release !== null) {
+            $release();
+        }
     }
 
     /**
@@ -723,10 +745,24 @@ final class PluginHost
 
     /**
      * Stores the callback separately from reply filters so those filters can suppress a choice before it runs.
+     *
+     * $admits decides whether a choice may run, given the owner and revision admitted at offer time (null, null when
+     * none was); without it only a choice with no admission runs. $release runs when the name is released.
+     *
+     * @param (Closure(?string, ?int): bool)|null $admits
+     * @param (Closure(): void)|null $release
      */
-    public function addActionInvoker(string $id, string $name, callable $handler, ?ActionContract $contract = null): void
-    {
-        $this->actionInvokers[$name] = ['id' => $id, 'handler' => $handler, 'priority' => 0, 'sequence' => 0];
+    public function addActionInvoker(
+        string $id,
+        string $name,
+        callable $handler,
+        ?ActionContract $contract = null,
+        ?Closure $admits = null,
+        ?Closure $release = null,
+    ): void {
+        $this->actionInvokers[$name] = [
+            'id' => $id, 'handler' => $handler, 'priority' => 0, 'sequence' => 0, 'admits' => $admits, 'release' => $release,
+        ];
         if ($contract !== null) {
             $this->actionContracts[$name] = $contract->withOwner($id);
         }
@@ -751,15 +787,13 @@ final class PluginHost
     ): DialogueReplyPayload {
         $name = $reply->data['action'] ?? null;
         $entry = is_string($name) ? ($this->actionInvokers[$name] ?? null) : null;
-        $admitted = ($trustedOwner !== null && $trustedOwner !== '') || $trustedRevision !== null;
+        $owner = $trustedOwner !== null && $trustedOwner !== '' ? $trustedOwner : null;
+        $admitted = $owner !== null || $trustedRevision !== null;
         if ($entry === null) {
             return $admitted ? $this->clearOfferedAction($reply) : $reply;
         }
-        if (ActionMetadata::hasRegisteredOptIn()) {
-            ActionMetadata::beginRead();
-        }
-        $contract = is_string($name) ? $this->registeredAction($name) : null;
-        if (!$this->admittedPolicyStillCurrent($entry, $contract, $trustedOwner, $trustedRevision)) {
+        $allowed = $entry['admits'] !== null ? ($entry['admits'])($owner, $trustedRevision) : !$admitted;
+        if (!$allowed) {
             return $this->clearOfferedAction($reply);
         }
         $where = "action {$name}";
@@ -779,9 +813,9 @@ final class PluginHost
     }
 
     /**
-     * Keeps the arguments and outcome data of the action handler that just ran, for its game script (API 1.6).
+     * Keeps the arguments and outcome data of the action handler that just ran, for its game script.
      *
-     * @param array<string, bool|int|string> $arguments
+     * @param array<string, mixed> $arguments
      */
     public function rememberActionArguments(string $name, array $arguments): void
     {
@@ -789,7 +823,7 @@ final class PluginHost
     }
 
     /**
-     * Sends an action the NPC chose in dialogue to its game script, when the manifest names one (API 1.6).
+     * Sends an action the NPC chose in dialogue to its game script, when the manifest names one.
      *
      * A failure only logs: the spoken line still goes out, and the action simply does not run in game.
      */
@@ -807,37 +841,6 @@ final class PluginHost
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'Plugins', "Plugin '{$id}' action '{$name}' did not reach the game: " . $exception->getMessage());
         }
-    }
-
-    /**
-     * Tells whether this offer may run.
-     *
-     * No admission leaves an action without metadata on the check it already had.
-     * An admission needs the whole binding: both witness fields, the invoker, and the opt-in
-     * contract of that same owner. Anything short of that is refused. The read is the one
-     * invokeOfferedAction started for this phase, so each opted-in action shares it.
-     *
-     * @param array{id: string, handler: callable, priority: int, sequence: int} $entry
-     */
-    private function admittedPolicyStillCurrent(
-        array $entry,
-        ?ActionContract $contract,
-        ?string $trustedOwner,
-        ?int $trustedRevision,
-    ): bool {
-        $owner = $trustedOwner !== null && $trustedOwner !== '' ? $trustedOwner : null;
-        $admitted = $owner !== null || $trustedRevision !== null;
-        if (!$admitted) {
-            return $contract === null || $contract->metadata === null;
-        }
-        if ($owner === null || $trustedRevision === null || $contract === null
-            || $contract->metadata === null || $contract->pluginId === ''
-            || $entry['id'] !== $contract->pluginId || $owner !== $contract->pluginId) {
-            return false;
-        }
-        $state = ActionMetadata::offerState($contract);
-
-        return $state !== null && $state['runnable'] === true && $state['revision'] === $trustedRevision;
     }
 
     /**
@@ -865,7 +868,7 @@ final class PluginHost
     }
 
     /**
-     * Lets one plugin register, if it has not yet, and returns the hooks it attached handlers to (API 1.10).
+     * Lets one plugin register, if it has not yet, and returns the hooks it attached handlers to.
      *
      * PluginHookCheck uses it to compare a plugin's code with the hooks its manifest declares.
      *
@@ -969,16 +972,51 @@ final class PluginHost
             return null;
         }
 
+        // A dialogue hook on a background turn (Background Life talk, a memory summary, a profile update) runs in a
+        // worker nobody waits on, like a deferred event.
+        $background = $value !== null && method_exists($value, 'turnKind') && in_array($value->turnKind(), TurnKind::BACKGROUND, true);
+        // Filters, events and actions run while the game waits; routes, deferred events and background turns do not.
+        $synchronous = !$background
+            && (in_array(Hooks::kindOf($hook), [Hooks::FILTER, Hooks::EVENT], true) || str_starts_with($hook, 'action '));
+        // Deferred events and background turns run in workers, so their SQL gets the longer timeout.
+        $timeout = $background || Hooks::kindOf($hook) === Hooks::DEFERRED_EVENT
+            ? PluginSchemas::BACKGROUND_TIMEOUT_MS
+            : PluginSchemas::SYNC_TIMEOUT_MS;
+        PluginSchemas::takeTimeouts($entry['id']);
         $started = hrtime(true);
+        if ($synchronous) {
+            self::$synchronousDepth++;
+        }
         try {
-            $result = ($entry['handler'])($value);
+            // In a hook the game waits on, SQL gets only what is left of the budget (PluginSchemas::timeoutMs()).
+            $deadline = $synchronous ? $started + $this->syncBudgetMs * 1_000_000 : null;
+            $result = PluginSchemas::withTimeout($timeout, static fn (): mixed => ($entry['handler'])($value), $deadline);
         } catch (Throwable $exception) {
+            PluginSchemas::takeTimeouts($entry['id']);
             $this->fail($entry['id'], $hook, $exception::class . ': ' . $exception->getMessage());
             return null;
+        } finally {
+            if ($synchronous) {
+                self::$synchronousDepth--;
+            }
+        }
+        $sqlTimedOut = PluginSchemas::takeTimeouts($entry['id']) > 0;
+        if ($sqlTimedOut) {
+            // The plugin caught the error itself; a statement stopped at its timeout still counts once.
+            $this->fail($entry['id'], $hook, $synchronous
+                ? "its SQL ran past the hook's {$this->syncBudgetMs} ms budget and was stopped."
+                : "its SQL ran past the {$timeout} ms statement timeout and was stopped.");
         }
 
         $milliseconds = (hrtime(true) - $started) / 1e6;
-        if ($milliseconds > $this->slowHandlerMs) {
+        if ($synchronous && $milliseconds > $this->syncBudgetMs && !$sqlTimedOut) {
+            // The result still counts; the time counts toward switching the plugin off, like an exception.
+            $this->fail($entry['id'], $hook, sprintf(
+                'took %.0f ms; a hook the game waits on must finish within %d ms. Move slow work to a deferred event or a worker.',
+                $milliseconds,
+                $this->syncBudgetMs
+            ));
+        } elseif ($milliseconds > $this->slowHandlerMs) {
             Logger::log(Logger::INFO, 'Plugins', sprintf(
                 "Plugin '%s' took %.1f ms on '%s' (limit %d ms).",
                 $entry['id'],
@@ -1003,8 +1041,12 @@ final class PluginHost
         try {
             $switchedOff = $this->failures->record($id, $error);
         } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'Plugins', 'Could not record the failure: ' . $exception->getMessage());
-            $switchedOff = false;
+            // The database count is lost, so this process counts it and stops the plugin itself at the same limit.
+            $unrecorded = $this->unrecordedFailures[$id] = ($this->unrecordedFailures[$id] ?? 0) + 1;
+            $switchedOff = $unrecorded >= PluginManager::MAX_FAILURES;
+            Logger::log(Logger::ERROR, 'Plugins', "Plugin '{$id}': could not record the failure ({$unrecorded} of "
+                . PluginManager::MAX_FAILURES . ' unrecorded in this process' . ($switchedOff ? ', so it is stopped in this process only' : '')
+                . '): ' . $exception->getMessage());
         }
         if ($switchedOff || $alreadyStopped) {
             $this->stopped[$id] = true;

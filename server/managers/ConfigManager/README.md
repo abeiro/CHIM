@@ -18,6 +18,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
 | `memory` | `memory.compact_scene_history`, `memory.compact_scene_history.limit`, `memory.gap_memories.limit`, `memory.summary.enabled`, `memory.middle_term.*`, `memory.recall.enabled`, `memory.recall.limit` |
 | `minime` | `minime.enabled`, `minime.url` |
+| `quickstart` | `quickstart.prompt_size` (global only): the prompt size Quickstart last applied, `recommended` (default), `reduced`, `simple` or `custom`. A label only; see [Quickstart](../../api/v1/editing/README.md#quickstart). |
 | `stt` | `stt.connector_id` |
 | `tts` | `tts.pronunciation.rules`, `tts.pronunciation.defaults` |
 | `decisions` | `decisions.enabled`, `decisions.confidence_floor`. The time limit is fixed at 1500 ms. |
@@ -47,16 +48,117 @@ The value that applies to an NPC is the first valid one of:
 
 1. the NPC's own value (`npc` scope);
 2. its profile's value (`profile` scope); an NPC without a profile uses
-   the default profile (`default_profile_id` in `config/config.inc.php`)
-   until the settings migration is applied, and none after it (see
-   [Settings migration](#settings-migration));
-3. the NPC defaults profile's value, for a setting with `profile` scope;
+   the legacy fallback profile (below) until the settings migration is
+   applied, and none after it (see [Settings migration](#settings-migration));
+3. the hidden Global profile's value (the NPC defaults row), for a setting
+   with `profile` scope;
 4. the stored global value;
 5. the default.
+
+### Follower profile
+
+The Global setting `profiles.follower_profile_id` (`ConfigManager::FOLLOWER_PROFILE_ID`,
+none by default) names one named profile. While an NPC is in the player's party, that
+profile takes the place of its own profile at level 2 above. The NPC's own value
+still wins, and NPC defaults and Global follow as usual. When the NPC leaves the party
+it reads its own profile again. Nothing is written: the switch happens when settings
+are read, so no NPC row, snapshot or history changes.
+
+- The party is the one the newest game event of the active playthrough carries
+  (types `ambient_dialogue`, `menu_dialogue`, `location`, `npc.action`, `player.action`
+  and `time.skip`, as the plugin API's `party()` reads it). The server stores no other
+  follower state. That event must have been recorded in the last hour (real time), so a
+  party seen before the game was closed stops counting after an hour.
+- The plugin decides who is in that party (`PlayerFollowers::isFollower()`): an NPC the
+  game flags as the player's teammate (vanilla followers, quest companions and follower
+  frameworks that set the flag), or one in `CurrentFollowerFaction` with a rank of 0 or
+  more. Summoned creatures, reanimated thralls and other commanded actors are left out.
+  A follower that is not loaded, such as one told to wait at home, is still listed: the
+  plugin remembers up to 16 followers until one is seen and is no longer a follower,
+  another save is loaded, or, when the game no longer holds it in memory, 3 game days
+  pass without seeing it.
+- When the followers change (a recruit or a dismissal), the plugin sends one
+  `player.action` with `action` `party_changed` within a few seconds, naming who joined
+  and who left. Like any event it carries the party, so the follower profile switches at
+  once and the hour above starts again. In the first seconds after a load the plugin
+  sends none, because the load's own events carry its party.
+- A `ConfigManager` instance reads the party once per NPC with the rest of that NPC's
+  levels (`ownerOf()`); the live readers (`valuesForCharacterNow()`,
+  `effectiveValuesForCharacter()`, `rechatActionsEnabled()` and the live Prompt sections
+  checks) read it again each call.
+- It applies to every setting the resolver reads for an NPC, including Private NPC
+  thoughts and Include Latest Diary Entry (the follower profile's own value counts as
+  the named profile's).
+- `explain()` reports `source` `follower_profile` with that profile's ID.
+- Writing it accepts only the ID of an existing named profile; the NPC defaults row and
+  unknown IDs are refused. A follower profile deleted later is simply not used.
+- SQL readers that resolve profiles themselves do not see it and keep using the NPC's
+  assigned profile: Recollections (middle-term memory) eligibility and capture
+  (`MemoryDAO`, `NpcDAO`), Dynamic profile fields and switches
+  (`NpcDynamicBiographyDAO`), and the profile's connector columns (Diary Connector in
+  `RequestedDiaryDAO` and `PlayerDiaryDAO`, TTS, ITT and the dialogue model), which are
+  profile columns rather than settings.
 
 An override that is not valid for the setting is skipped, so the next level
 decides. The resolver still accepts legacy boolean strings such as `"1"`, `"on"`,
 and `"off"`. New writes use JSON booleans.
+
+### Starter profiles
+
+**Starter profiles** on the Profiles page creates ready-made named profiles on
+request; nothing is created on install and no migration adds them. One starter
+ships: **Companion**. It stores only the settings whose value differs from the
+built-in default, so every other setting still follows NPC defaults and Global:
+
+| Key | Companion | Default |
+|---|---|---|
+| `context.max_events` | 120 | 80 |
+| `memory.gap_memories.limit` | 3 | 2 |
+| `dialogue.companion_comments.chance` | 20 | 10 |
+| `dialogue.interjections.chance` | 15 | 10 |
+| `quest.npc_comments.chance` | 25 | 10 |
+| `dialogue.event_comments.chance` | 60 | 50 |
+| `dialogue.auto_greeting.enabled` | true | false |
+| `dialogue.rechat.allow_actions` | true | false |
+| `bgl.relation` | companion | detached |
+| `dialogue.private_thoughts.enabled` | true | false |
+| `diary.auto.nearby` | false | true |
+
+Auto Diary (`diary.auto.enabled`) stays off because off is its default, so it is
+not stored; `diary.auto.nearby` off means that if the user turns Auto Diary on,
+only waits in the party write. Private thoughts add no model call. A starter sets
+no prompt, connector, slot, Diary Connector, dynamic profile or Background Life
+control. Its rule "Possible followers" (`Skyrim.esm|0005C84D`, priority 100)
+assigns it at registration, so the assigned-profile readers listed above see it
+too, and Create sets the follower profile to it only when that is empty. The
+hidden Global profile stays the fallback; no starter is a default. Each starter
+carries `metadata.starter = {key, version}`; the routes and statuses are in
+`api/v1/editing/README.md`, "Starter profiles". Quickstart's prompt-size check
+reports Companion's history overrides as a profile override, as for any profile.
+
+### Hidden Global profile and legacy fallback profile
+
+Migration `Version20270221090000` gives the hidden Global profile (the NPC
+defaults row below, labelled Global) the ID 1, `ConfigManager::GLOBAL_PROFILE_ID`:
+
+- ID 1 free (a fresh install): the row moves from its first ID (2) to 1.
+- ID 1 an ordinary profile no NPC or profile rule is assigned (an existing
+  install's "Default"): that row moves unchanged to the next free ID, every
+  stored reference follows it (the kept compatibility field on NPCs and in
+  save copies, save copies' `profile_id`, narrator settings and
+  `profiles.follower_profile_id`), then the hidden row takes ID 1.
+- ID 1 assigned to NPCs or rules: nothing moves and the migration warns. The
+  hidden row keeps its ID; runtime code finds it by its role either way.
+
+The profile the retired `default_profile_id` of `config/config.inc.php` named
+(1 when absent) is the legacy fallback profile. The migration renames it from
+"Default" to "Legacy fallback" (a renamed profile keeps its name) and stores
+its ID, after any move, in the reserved row `profiles.legacy_fallback`
+(`ConfigManager::LEGACY_FALLBACK_KEY`, not a setting; null when that profile
+did not exist). `ConfigManager::legacyFallbackProfileId()` reads it; runtime
+code never reads `default_profile_id`. Every NPC resolves the same values and
+connectors after the migration as before. Its `down()` moves the rows back
+while no NPC or rule is assigned to the moved profile.
 
 The NPC defaults profile is one protected `core_profiles` row with the
 immutable role `npc_defaults` (`ConfigManager::NPC_DEFAULTS_ROLE`, column
@@ -209,7 +311,7 @@ Saved `player.elevenlabs.*` values are retained for compatibility. No supported 
 
 Set **Reply language** and **Reply word target** in global, profile, or NPC
 settings. An NPC inherits from its assigned profile. An unassigned NPC uses
-the default profile until the settings migration is applied. Without a
+the legacy fallback profile until the settings migration is applied. Without a
 profile override, the global value applies.
 
 - `dialogue.reply_language` accepts `auto` (Automatic), `en` (English),
@@ -330,10 +432,10 @@ See [Companion reading](../BookManager/README.md#companion-reading).
 ### Context
 
 **History event limit** (`context.max_events`) accepts 1 to 200 and defaults
-to 30. **Approximate history token budget** (`context.max_tokens`) accepts 1
-to 100000 and defaults to 2000. Set either in the context group of global,
+to 80. **Approximate history token budget** (`context.max_tokens`) accepts 1
+to 100000 and defaults to 10000. It counts an event's text, not its stored payload. Set either in the context group of global,
 profile, or NPC settings. An NPC inherits from its assigned profile, or from
-the default profile if it has no assignment and the settings migration is not
+the legacy fallback profile if it has no assignment and the settings migration is not
 applied. If that profile has no override, the global value applies. Scene
 prompts use global values.
 
@@ -351,7 +453,7 @@ as plain text. Standard writes one message per history line, with the
 answering NPC's own replies as assistant messages holding the JSON answer it
 gave. See [PromptManager](../PromptManager/README.md#history).
 
-**Short-term memory in compact chat** (`memory.compact_scene_history`,
+**Short-Term Memory (Compact)** (`memory.compact_scene_history`,
 boolean, every scope, default `true`) adds recent scene summaries before the
 Compact history. **`memory.compact_scene_history.limit`** (integer 1 to 50,
 every scope, default `10`) caps how many; 10 was the fixed cap before the
@@ -655,6 +757,7 @@ These settings drive `MemoryManager` (see `managers/MemoryManager/README.md`).
 | `minime.enabled` | boolean | `true` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, memory search is full-text only, and actions are always offered. |
 | `minime.url` | URL | `http://127.0.0.1:8092` | Base address of MiniMe v2; http or https, trailing `/` removed. On by default because memory recall is best with its vectors (`tests/memory-eval.php`); without a MiniMe at the address each call fails at once and the line uses full-text search. |
 | `minime.action_trigger` | boolean | `true` | With MiniMe on, a `NO_TRIGGER` answer from `/action-trigger` leaves the line without actions. Off, the action answer is dropped and actions are always offered; MiniMe still drives memories and embeddings. |
+| `dialogue.actions.family_lines` | boolean | `false` | Two-step player lines only: the NPC prompt lists related actions as one line per family (schedule, task, reading, order, move, look, give, exchange, crime) instead of one line per action; a family with one offered action keeps its own line (`DialogueActions::familyRows()`). The decision options, action IDs, receipts, gates and cooldowns are unchanged. A user-edited summary of a folded action is not shown while it is on. Off until benchmarked. |
 | `memory.recall.enabled` | boolean | `true` | Recalls long-term memories into the prompt and keeps the one recalled after a reply. Off adds no recalled memories. |
 | `memory.recall.limit` | integer 1 to 20 | `3` | Most memories the search for the player's line adds to a prompt. |
 
@@ -706,6 +809,7 @@ their own decision connector use `TypedChoice::forDecisionConnector()`.
 | `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
 | `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. It covers choosing an action only: the group decisions (`group_plan`, `group_willingness`) still ask the decision model first. Without a usable chat fallback it has no effect. |
+| `llm.action_option_pruning` | boolean | `true` | On, the action resolver drops the people, item stacks and places the turn does not name, keeping named ones plus a short floor (`ActionOptionPruning`), so most turns need one decision call. Off offers every option as before. |
 
 The default whole-call limit is 1500 ms (`TypedChoice::TIMEOUT_MS`). A caller
 can supply a limit for its question. Older settings and presets skip the
@@ -980,7 +1084,7 @@ override for a key.
 
 Profile connectors are separate from behavior settings. The NPC's profile
 chooses the dialogue model of each mode, voice connector, and vision connector.
-If a field is unset, the application default profile can choose it; once the
+If a field is unset, the legacy fallback profile can choose it; once the
 settings migration is applied, the Global connector settings choose it
 instead (see [Settings migration](#settings-migration)). A fresh database also
 stores `dialogue.connector.global_only` as true. That row is not a setting.
@@ -1117,11 +1221,13 @@ post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/
 
 ## Auto Diary
 
-`diary.auto.enabled` (off by default) is a global, profile and NPC boolean
-(NPC, then profile, then NPC Defaults, then Global). While it resolves to true,
-the automatic diary writer treats the NPC as allowed for every playthrough,
-without a per-playthrough grant; an explicit NPC Off leaves only those grants.
-See [Automatic NPC diaries, "Auto Diary setting"](../Diary/WAIT.md#auto-diary-setting).
+`diary.auto.enabled` (Auto Diary, off by default), `diary.auto.wait` (Auto Diary
+Wait, on by default) and `diary.auto.nearby` (Nearby waits & sleeps, on by
+default) are global, profile and NPC booleans (NPC, then profile, then NPC
+Defaults, then Global). Auto Diary is the master switch for every playthrough;
+the other two choose when an NPC writes while it is on: after a wait in the
+party, and after a wait or sleep it is near.
+See [Automatic NPC diaries, "Auto Diary settings"](../Diary/WAIT.md#auto-diary-settings).
 
 ## Post-combat companion comments
 
@@ -1258,8 +1364,9 @@ voice IDs and authored guidance; keep it private and do not upload it.
 
 ### What changes
 
-- `ConfigManager::settingsFallbackProfileId()` is `default_profile_id` until
-  the migration row is stored, and null after. The PHP resolver (`explain()`
+- `ConfigManager::settingsFallbackProfileId()` is the legacy fallback profile
+  (`ConfigManager::legacyFallbackProfileId()`) until the migration row is
+  stored, and null after. The PHP resolver (`explain()`
   and everything built on it) and the SQL readers (the Recollections worker's
   candidates, capture and publication, and `nearbyItemsEnabled()` /
   `listenerFactionsEnabled()`) all use it.
@@ -1270,7 +1377,7 @@ voice IDs and authored guidance; keep it private and do not upload it.
   whether the row exists, never its value.
 - Stored Global values, profiles, assignments, voices, connector columns,
   unused profile fields and unknown or invalid values are not written.
-- Global gets the connector settings it lacked, from the default profile
+- Global gets the connector settings it lacked, from the legacy fallback profile
   row (below). The dialogue model, voice and vision readers
   (`NpcDialogueModel`, `NpcVoice`, `NpcVision`) use them once the migration
   row exists. While `dialogue.connector.global_only` is true they use the
@@ -1283,7 +1390,7 @@ For each valid default-profile value that differs from Global (`false`, `0`
 and blank included) and an unassigned NPC that inherits it:
 
 - a setting with NPC scope gets a character pin, an ordinary override in the
-  NPC's `settings`. Example: Global word target 50, default profile 120: an
+  NPC's `settings`. Example: Global word target 50, legacy fallback profile 120: an
   unassigned NPC gets `"dialogue.reply_word_target": 120`. An explicit NPC
   value stays, also when it equals the inherited one (`equal_pins`).
 - a profile-only setting such as `dialogue.roleplay_guidance` goes to the
@@ -1312,18 +1419,18 @@ copy blocks (`snapshot_sparse_ambiguous`), whatever the live assignment at
 the apply, when:
 
 - it has no `profile_id` and its metadata does not set every value the
-  default profile gives it;
-- it has `profile_id: null` and no metadata, and the default profile differs
+  legacy fallback profile gives it;
+- it has `profile_id: null` and no metadata, and the legacy fallback profile differs
   from Global;
 - it names a profile and has no metadata, and the NPC or another of its
   copies gets pins (a load could bring them back over that profile).
 
 A copy without either field restores the live row and is never blocked.
 
-Before the apply the default profile row is the Global connector choice:
-for each dialogue mode the profile's mode, the default profile's mode, the
-profile's Standard, then the default profile's Standard; voice the profile,
-then the default profile; vision the profile, then the default profile.
+Before the apply the legacy fallback profile row is the Global connector choice:
+for each dialogue mode the profile's mode, the legacy fallback profile's mode, the
+profile's Standard, then the legacy fallback profile's Standard; voice the profile,
+then the legacy fallback profile; vision the profile, then the legacy fallback profile.
 While `dialogue.connector.global_only` is true, dialogue, voice and vision
 already use the stored Global rows, so those columns are not the route and
 are not copied over a stored row.
@@ -1339,12 +1446,12 @@ row, and lists them in `proposed.global_connectors`:
 
 Stored `dialogue.connector.compatibility` and `tts.npc_compatibility` rows
 are left as they are and are not turned into connector IDs. After the apply
-the order is the same with Global in place of the default profile. An
+the order is the same with Global in place of the legacy fallback profile. An
 explicit connector ID, including 1 or 4, stays that ID. Sources change from
 `default_profile` to `global` for an NPC without a profile (or whose profile
-chooses none). An NPC assigned to the default profile reads that profile
+chooses none). An NPC assigned to the legacy fallback profile reads that profile
 like any other, so its dialogue source becomes `npc_profile`, as its voice
-and vision already were. The default profile row keeps its columns; a later
+and vision already were. The legacy fallback profile row keeps its columns; a later
 edit of the row reaches only NPCs assigned to it, and a later Global edit
 only those that inherit Global.
 
@@ -1357,7 +1464,7 @@ the voice preview reports `connector_missing`, action resolution resolves
 nothing, and Soulgaze answers unavailable.
 
 A Global connector setting stored before the apply is kept and never added
-or removed; one that would resolve otherwise than the default profile row
+or removed; one that would resolve otherwise than the legacy fallback profile row
 blocks the apply (`global_connector_conflict`). A stored dialogue, voice or
 vision row does not block while the fresh marker is true, because that route
 already uses the stored row.
@@ -1381,7 +1488,7 @@ no blocker:
 - `snapshot_unpreservable`: a copy restores a different value however it is
   translated.
 - `global_connector_conflict`: a stored Global connector setting differs from
-  the default profile row's choice (above).
+  the legacy fallback profile row's choice (above).
 
 `anomalies` reports missing profiles and connectors (LLM, TTS, vision and
 STT), ignored and invalid stored settings, and NPCs without a stored voice ID.
@@ -1410,10 +1517,11 @@ only while it holds the added value), then deletes the migration row and
 checks that the rows give the digest read before the apply. It is refused
 (`changed_since_apply`) when anything the preview reads changed after the
 apply, such as an NPC edit, a Global edit, a save or a load, because
-restoring would lose it. It is refused too (`default_profile_changed`) when the configured
-`default_profile_id` differs from the one recorded at the apply, since the
-restored rows would then resolve through another profile; set it back, then
-roll back. After a rollback the same reviewed preview can be applied again.
+restoring would lose it. It is refused too (`default_profile_changed`) when the legacy fallback
+profile differs from the one recorded at the apply, since the restored rows
+would then resolve through another profile. An apply made before migration
+`Version20270221090000` moved that profile is refused this way: undo that
+migration first, then roll back. After a rollback the same reviewed preview can be applied again.
 
 A worker's settings include the fallback profile, read under the migration
 key's shared lock and its row's share lock, after the settings' own, so a
@@ -1441,7 +1549,7 @@ behaviour.
   overrides; Reset removes a pin, and the NPC then inherits Global. Connector
   summaries show source `global` or `unset`. The Global connector settings
   are plain settings in the Settings page; its Response Connectors panel
-  still edits the default profile row, which after the apply reaches only
+  still edits the legacy fallback profile row, which after the apply reaches only
   NPCs assigned to that profile.
 - Profile deletion checks NPCs and profile rules, not save copies or narrator
   definitions.

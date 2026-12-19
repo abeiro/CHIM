@@ -1,26 +1,26 @@
 <?php
 
 /**
- * Serves the routes chim.dll uses to report what happened to plugin work in game (plugin API 1.6).
+ * Serves the routes chim.dll uses to report what happened to plugin work in game.
  *
  * - POST /plugins/action-result   the result of a plugin action that ran in game (CHIM_API.CompleteRequest,
  *                                    a cancelled confirmation, or the 15-second expiry). Runs the owner's
- *                                    plugin.action.completed filter, and its followUp() turn. Since API 1.8 a
- *                                    later result of the same request, within 600 seconds, is taken too.
+ *                                    plugin.action.completed filter, and its followUp() turn. A later
+ *                                    result of the same request, within 600 seconds, is taken too.
  * - POST /plugins/override        an override the game began or ended (CHIM_API.BeginOverride, EndOverride,
  *                                    SetMouthBusy), or "clear" after a cell change. Core's speaker choice reads them.
  * - POST /plugins/actor-state     a short public fact about an actor (CHIM_API.SetActorState), or its removal
  *                                    with empty text (ClearActorState). Nearby NPCs' prompts show it (ActorStates).
- *                                    Since API 1.12 the actor may be the player (rid "00000014" or "player").
+ *                                    The actor may be the player (rid "00000014" or "player").
  *                                    With "all": true and no actor, the key is removed from every actor of the
- *                                    playthrough (ClearActorStateForAll, game API level 2).
+ *                                    playthrough (ClearActorStateForAll).
  * - POST /plugins/turn-result     a plugin turn the game ended itself: a RequestTurn it refused before asking
  *                                    (skipped, with its event and NPC), a plugin.turn it dropped, or a line that never
  *                                    played (failed). Ends the turn once; the owner hears plugin.turn.completed.
  * - POST /plugins/route           a call of a plugin's own SKSE plugin to that plugin's route
- *                                    (ChimApiV1::callRoute, API 1.12), answered with the route's status and body.
- *                                    Since API 2.1 CHIM_API.CallRoute sends it from Papyrus too.
- * - POST /plugins/ask             one "content.asks" question of a plugin (CHIM_API.Ask, API 2.1): {plugin_id, ask,
+ *                                    (ChimApiV1::callRoute), answered with the route's status and body.
+ *                                    CHIM_API.CallRoute sends it from Papyrus too.
+ * - POST /plugins/ask             one "content.asks" question of a plugin (CHIM_API.Ask): {plugin_id, ask,
  *                                    args}, answered like a route call with PluginAsks::answer()'s status and body.
  *                                    It waits for the model, so the game sends it outside its ordered queue.
  *
@@ -44,7 +44,7 @@ use Chim\Managers\PluginManager\GameBridge;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-// The largest body a report accepts, and a forwarded route call (API 1.12). An ask's args are at most 2 KiB (API 2.1).
+// The largest body a report accepts, and a forwarded route call. An ask's args are at most 2 KiB.
 const PLUGIN_GAME_MAX_BYTES = 4096;
 const PLUGIN_ROUTE_MAX_BYTES = 65536;
 // The methods a forwarded route call may use, and the longest path after /api/v1/plugin/<id>/.

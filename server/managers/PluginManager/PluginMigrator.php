@@ -9,12 +9,11 @@
  * and a full uninstall runs those in reverse order. Each file runs in its
  * own transaction.
  *
- * Since plugin API 1.5 a file may hold any SQL: functions, triggers,
- * views and other schemas included. Only the file names are checked.
- * Plugins run with full trust anyway. Tables named with the plugin's
- * prefix (plugin_<id>_) are the ones "Delete data" finds and drops; anything
- * else a plugin creates is removed by its own .down.sql files or
- * uninstall() step.
+ * Every file runs as plugin SQL (PluginSchemas): in the plugin's own schema,
+ * plugin_<id in snake_case>, which comes first on the search path, so
+ * "CREATE TABLE log" makes plugin_<snake>.log. A file may hold any SQL the
+ * plugin role may run: functions, triggers and views included. Only the file
+ * names are checked. "Delete data" drops the whole schema.
  */
 declare(strict_types=1);
 
@@ -22,7 +21,6 @@ namespace Chim\Managers\PluginManager;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\PluginData;
-use Chim\Managers\PluginManager\Api\PluginApi;
 use DateTimeImmutable;
 use DateTimeZone;
 use RuntimeException;
@@ -82,11 +80,12 @@ final class PluginMigrator
      */
     public function migrate(string $pluginId, string $directory): array
     {
+        Database::boot();
+        PluginSchemas::prepare($pluginId);
         $files = self::files($directory);
         if ($files === []) {
             return [];
         }
-        Database::boot();
         $applied = array_flip(PluginData::appliedMigrations($pluginId));
         $ran = [];
         foreach ($files as $name => $paths) {
@@ -95,7 +94,16 @@ final class PluginMigrator
             }
             $sql = (string) file_get_contents($paths['up']);
             try {
-                PluginData::applyMigration($pluginId, $name, $sql, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+                PluginData::applyMigration(
+                    $pluginId,
+                    $name,
+                    $sql,
+                    new DateTimeImmutable('now', new DateTimeZone('UTC')),
+                    PluginSchemas::schemaOf($pluginId),
+                    PluginSchemas::role(),
+                    PluginSchemas::MIGRATION_TIMEOUT_MS,
+                    PluginSchemas::MIGRATION_LOCK_TIMEOUT_MS
+                );
             } catch (Throwable $exception) {
                 throw new RuntimeException("Migration {$name} of '{$pluginId}' failed: " . $exception->getMessage(), 0, $exception);
             }
@@ -109,7 +117,7 @@ final class PluginMigrator
      * Undoes every applied migration, newest first, with its .down.sql file when there is one; returns their names.
      *
      * With no folder (null), the records are removed without running undo
-     * files; dropPrefixedTables() then removes the plugin's tables.
+     * files; dropSchema() then removes the plugin's tables.
      *
      * @return list<string>
      * @throws RuntimeException When an undo file fails.
@@ -123,7 +131,7 @@ final class PluginMigrator
             $downPath = $files[$name]['down'] ?? null;
             $sql = $downPath === null ? null : (string) file_get_contents($downPath);
             try {
-                PluginData::revertMigration($pluginId, $name, $sql);
+                $this->revert($pluginId, $name, $sql);
             } catch (Throwable $exception) {
                 throw new RuntimeException("Undoing {$name} of '{$pluginId}' failed: " . $exception->getMessage(), 0, $exception);
             }
@@ -134,19 +142,36 @@ final class PluginMigrator
     }
 
     /**
-     * Drops every table whose name starts with the plugin's prefix, plugin_<id>_, and returns their names.
+     * Runs one undo file as plugin SQL, when there is one, and forgets its migration.
+     */
+    public function revert(string $pluginId, string $name, ?string $sql): void
+    {
+        Database::boot();
+        PluginData::revertMigration(
+            $pluginId,
+            $name,
+            $sql,
+            PluginSchemas::schemaOf($pluginId),
+            PluginSchemas::role(),
+            PluginSchemas::MIGRATION_TIMEOUT_MS,
+            PluginSchemas::MIGRATION_LOCK_TIMEOUT_MS
+        );
+    }
+
+    /**
+     * Drops the plugin's schema, plugin_<snake id>, with everything in it, and returns its tables' names.
      *
-     * This is what "Delete data" removes beyond the .down.sql files: tables,
-     * with the views and foreign keys that depend on them. Functions,
-     * triggers on other tables and other objects are the plugin's to remove.
+     * This is what "Delete data" removes beyond the .down.sql files, with the views and foreign keys elsewhere
+     * that depend on it.
      *
      * @return list<string>
      */
-    public function dropPrefixedTables(string $pluginId): array
+    public function dropSchema(string $pluginId): array
     {
         Database::boot();
-        $tables = PluginData::prefixedTables(PluginApi::tablePrefix($pluginId));
-        PluginData::dropTables($tables);
+        $schema = PluginSchemas::schemaOf($pluginId);
+        $tables = PluginData::schemaTables($schema);
+        PluginData::dropSchema($schema);
 
         return $tables;
     }

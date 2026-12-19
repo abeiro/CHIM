@@ -40,7 +40,7 @@
  * those followers hold them now: the newest one is a prompt section, never a history line or a memory.
  * Both are accepted only through QuestObjectiveIngress and are in no scene's
  * history. A stored quest.objective_displayed reaches the game.event.recorded
- * plugin hook (API 1.5); quest.journal never reaches a plugin hook.
+ * plugin hook; quest.journal never reaches a plugin hook.
  */
 declare(strict_types=1);
 

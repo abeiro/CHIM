@@ -10,6 +10,7 @@ namespace Chim\Managers\PluginManager;
 use Chim\Core\DbManager\Dao\PluginGameDAO;
 use Chim\Lib\Logger;
 use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionRegistry;
 use Chim\Managers\ActionsManager\TurnActionSet;
 use Chim\Managers\PluginManager\Api\ActionContract;
 use Chim\Managers\PluginManager\Api\ActionOutcome;
@@ -18,9 +19,11 @@ use Chim\Managers\PluginManager\Api\DeferredEvent;
 use Chim\Managers\PluginManager\Api\PluginContext;
 use Chim\Managers\PluginManager\Api\PluginRegistrar;
 use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Workers\WorkerInterface;
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -58,12 +61,41 @@ final class HostRegistrar implements PluginRegistrar
     }
 
     /**
-     * Attaches a filter after checking that the hook is a declared filter.
+     * Attaches a filter after checking that the hook is a declared filter; on a turn kind filter, only for its kinds.
+     *
+     * @param list<string> $turnKinds
+     * @throws InvalidArgumentException When the hook is not declared, or names kinds it cannot take.
      */
-    public function filter(string $hook, callable $handler, int $priority = 100): void
+    public function filter(string $hook, callable $handler, int $priority = 100, array $turnKinds = []): void
     {
         $this->check($hook, [Hooks::FILTER], 'filter()');
-        $this->host->addHandler($this->context->id(), $hook, $handler, $priority);
+        if (!in_array($hook, Hooks::TURN_KIND_FILTERS, true)) {
+            if ($turnKinds !== []) {
+                throw new InvalidArgumentException("filter() on '{$hook}' takes no turn kinds; only "
+                    . implode(', ', Hooks::TURN_KIND_FILTERS) . ' do.');
+            }
+            $this->host->addHandler($this->context->id(), $hook, $handler, $priority);
+            return;
+        }
+        $this->host->addHandler($this->context->id(), $hook, self::forTurnKinds($handler, $turnKinds, 'filter()'), $priority);
+    }
+
+    /**
+     * Wraps a turn kind filter so it runs only for $turnKinds (TurnKind::matches()); other turns pass it untouched.
+     *
+     * @param list<string> $turnKinds
+     * @throws InvalidArgumentException When a kind is not one of TurnKind::ALL.
+     */
+    private static function forTurnKinds(callable $handler, array $turnKinds, string $where): Closure
+    {
+        if (!array_is_list($turnKinds) || array_filter($turnKinds, 'is_string') !== $turnKinds
+            || array_diff($turnKinds, TurnKind::ALL) !== []) {
+            throw new InvalidArgumentException("{$where} turn kinds must be a list of: " . implode(', ', TurnKind::ALL) . '.');
+        }
+
+        return static fn (object $payload): mixed => TurnKind::matches($turnKinds, $payload->turnKind())
+            ? $handler($payload)
+            : $payload;
     }
 
     /**
@@ -86,12 +118,13 @@ final class HostRegistrar implements PluginRegistrar
     /**
      * Adds one prompt section through a filter on dialogue.context.sections.
      *
-     * The handler's lines replace the section on each turn; an empty list leaves it out. A handler that returns
-     * anything but a list of strings fails like any other filter, and the turn keeps its other sections.
+     * The handler's lines replace the section on each turn of its kinds; an empty list leaves it out. A handler that
+     * returns anything but a list of strings fails like any other filter, and the turn keeps its other sections.
      *
-     * @throws InvalidArgumentException When the hook is not declared, or the name or anchor is not one chim accepts.
+     * @param list<string> $turnKinds
+     * @throws InvalidArgumentException When the hook is not declared, or the name, anchor or kinds are not ones chim accepts.
      */
-    public function promptSection(string $name, callable $lines, string $after = 'character', int $priority = 100): void
+    public function promptSection(string $name, callable $lines, string $after = 'character', int $priority = 100, array $turnKinds = []): void
     {
         $this->check(Hooks::DIALOGUE_CONTEXT_SECTIONS, [Hooks::FILTER], 'promptSection()');
         if (preg_match(self::SECTION_PATTERN, $name) !== 1) {
@@ -104,11 +137,7 @@ final class HostRegistrar implements PluginRegistrar
         if (isset($this->sections[$name])) {
             throw new InvalidArgumentException("Prompt section '{$name}' is added twice.");
         }
-        $this->sections[$name] = true;
-
-        $this->host->addHandler(
-            $this->context->id(),
-            Hooks::DIALOGUE_CONTEXT_SECTIONS,
+        $handler = self::forTurnKinds(
             static function (ContextSectionsPayload $payload) use ($name, $lines, $after): ContextSectionsPayload {
                 $written = $lines($payload);
                 if (!is_array($written) || !array_is_list($written) || array_filter($written, 'is_string') !== $written) {
@@ -117,8 +146,12 @@ final class HostRegistrar implements PluginRegistrar
 
                 return $payload->withPluginSection($name, $written, $after);
             },
-            $priority
+            $turnKinds,
+            "Prompt section '{$name}'"
         );
+        $this->sections[$name] = true;
+
+        $this->host->addHandler($this->context->id(), Hooks::DIALOGUE_CONTEXT_SECTIONS, $handler, $priority);
     }
 
     /**
@@ -154,6 +187,11 @@ final class HostRegistrar implements PluginRegistrar
         }
         $id = $this->context->id();
         // One colliding name is skipped. The plugin's other actions and hooks still register.
+        if (ActionRegistry::find($name) !== null) {
+            Logger::log(Logger::INFO, 'Plugins', "Plugin '{$id}' cannot register action '{$name}': a built-in action already uses that name.");
+
+            return;
+        }
         if (!$this->host->claimActionName($id, $name)) {
             return;
         }
@@ -180,6 +218,8 @@ final class HostRegistrar implements PluginRegistrar
             }
             if ($owned->metadata !== null) {
                 ActionMetadata::publishAccepted($owned);
+                // Every offer of one context pass shares one fresh read of the stored overrides.
+                $this->host->prepareBeforeFilter(Hooks::DIALOGUE_CONTEXT_SECTIONS, 'action_metadata', ActionMetadata::beginRead(...));
             }
             $this->host->addHandler($id, Hooks::DIALOGUE_CONTEXT_SECTIONS, function (ContextSectionsPayload $payload) use ($provider, $owned, $declaration): ContextSectionsPayload {
                 // An NPC the manifest does not offer it to, or one still cooling down, gets no row this turn.
@@ -195,9 +235,17 @@ final class HostRegistrar implements PluginRegistrar
 
                 return self::offer($payload, $provider, $owned);
             }, $priority);
-            $this->host->addActionInvoker($id, $name, self::invoker($provider, $owned, $this->host), $owned);
+            $this->host->addActionInvoker(
+                $id,
+                $name,
+                self::invoker($provider, $owned, $this->host),
+                $owned,
+                self::admission($owned),
+                static fn () => ActionMetadata::releaseRegistered($id, $name)
+            );
         } catch (Throwable $exception) {
             $this->host->releaseAction($id, $name);
+            ActionMetadata::releaseRegistered($id, $name);
             throw $exception;
         }
     }
@@ -225,32 +273,63 @@ final class HostRegistrar implements PluginRegistrar
             : ($written === null ? null : $contract->offeredDescription($state['description']));
         $revision = $state['revision'] ?? null;
         $tracked = $state !== null && $description !== null && is_int($revision);
+        $typed = $contract->typedArgumentLines();
         TurnActionSet::recordPlugin(
             $contract->wireName,
             $description,
             $arguments,
             $tracked ? $contract->pluginId : null,
             $tracked ? $revision : null,
+            $typed,
         );
         if ($description !== null) {
-            $actions[] = ['name' => $contract->wireName, 'description' => $description, 'arguments' => $arguments];
+            $actions[] = ['name' => $contract->wireName, 'description' => $description, 'arguments' => $arguments]
+                + ($typed === [] ? [] : ['action_args' => $typed]);
         }
 
         return $payload->withSection('actions', $actions);
     }
 
     /**
+     * Returns the check the host runs before a choice: may it run, given the owner and revision admitted at offer time?
+     *
+     * No admission runs only an action without metadata. An admission needs both fields, this contract's owner, an
+     * opt-in, and a fresh read of the policy that is still runnable at that same revision.
+     */
+    private static function admission(ActionContract $contract): Closure
+    {
+        return static function (?string $trustedOwner, ?int $trustedRevision) use ($contract): bool {
+            if ($trustedOwner === null && $trustedRevision === null) {
+                return $contract->metadata === null;
+            }
+            if ($trustedOwner === null || $trustedRevision === null || $contract->metadata === null
+                || $contract->pluginId === '' || $trustedOwner !== $contract->pluginId) {
+                return false;
+            }
+            // The read this invoke phase shares; the policy must still be the revision the offer admitted.
+            ActionMetadata::beginRead();
+            $state = ActionMetadata::offerState($contract);
+
+            return $state !== null && $state['runnable'] === true && $state['revision'] === $trustedRevision;
+        };
+    }
+
+    /**
      * Returns the handler the host calls for a choice already on the offered list.
      *
-     * The arguments are checked first. Invalid arguments clear the action and do not run the handler.
+     * The arguments are checked first. Invalid arguments clear the action, log why, and do not run the handler.
      * Outcome data is not copied onto the reply.
      */
     private static function invoker(ActionProvider $provider, ActionContract $contract, PluginHost $host): callable
     {
         return static function (DialogueReplyPayload $reply) use ($provider, $contract, $host): DialogueReplyPayload {
             $state = ActionMetadata::offerState($contract);
-            $call = $state !== null && $state['runnable'] !== true ? null : $contract->bind($reply);
+            $problem = null;
+            $call = $state !== null && $state['runnable'] !== true ? null : $contract->bind($reply, $problem);
             if ($call === null) {
+                if ($problem !== null) {
+                    Logger::log(Logger::INFO, 'Plugins', "Plugin '{$contract->pluginId}' action '{$contract->wireName}' was refused: {$problem}");
+                }
                 $data = $reply->data;
                 $data['action'] = '';
 

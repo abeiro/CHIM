@@ -16,7 +16,7 @@
  * event or quest comment, a narrator line and a Director turn have empty $sections;
  * plugin sections added to them are written into their short prompt.
  *
- * API 1.8 adds three switches for this turn only: withoutActions() hides offered actions, withEmotions() adds
+ * Three switches apply for this turn only: withoutActions() hides offered actions, withEmotions() adds
  * emotion words the reply may use, and withEnforcedActions() asks the model to pick an action when one fits.
  * Core keeps its own action list after the filter, so editing sections['actions'] never hides a core action;
  * withoutActions() does. The three switches act on the player and Rechat turns, which carry an action list
@@ -27,6 +27,8 @@
  * them, and into the validated reply. They act on the player and Rechat turns and on the
  * companion, bored and event comments and plugin turns; the narrator, quest and Director turns ignore
  * them. The last call wins, and filters run in priority order.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -47,7 +49,7 @@ final class ContextSectionsPayload
     private const NAME_PATTERN = '/^[a-z][a-z0-9_]{0,63}$/';
     private const MAX_LINES = 50;
     private const MAX_LINE_LENGTH = 2000;
-    // API 1.8: an action wire name, and the caps on hidden actions and added emotion words.
+    // An action wire name, and the caps on hidden actions and added emotion words.
     private const ACTION_NAME_PATTERN = '/\A[A-Za-z][A-Za-z0-9_]{0,63}\z/';
     private const MAX_HIDDEN_ACTIONS = 128;
     private const EMOTION_PATTERN = '/\A[a-z][a-z_-]{0,31}\z/';
@@ -222,7 +224,7 @@ final class ContextSectionsPayload
     }
 
     /**
-     * Returns a copy that hides these actions, core or plugin, from this turn's offered list (API 1.8).
+     * Returns a copy that hides these actions, core or plugin, from this turn's offered list.
      *
      * Names are wire names such as "give_item_to" or a plugin's "Hug". Hiding adds to earlier calls; an unknown
      * name hides nothing. The model never sees a hidden action, and a reply that names one runs nothing.
@@ -259,7 +261,7 @@ final class ContextSectionsPayload
     }
 
     /**
-     * Returns a copy that lets the reply use these emotion words too, such as "flirty" (API 1.8).
+     * Returns a copy that lets the reply use these emotion words too, such as "flirty".
      *
      * The words are added to the NPC's own emotion list for this turn. Words are lowercase letters, "_" or "-",
      * 1 to 32 characters; at most 16 are added in one turn.
@@ -296,7 +298,7 @@ final class ContextSectionsPayload
     }
 
     /**
-     * Returns a copy that tells the model to name an offered action whenever one fits its reply (API 1.8); false undoes it.
+     * Returns a copy that tells the model to name an offered action whenever one fits its reply; false undoes it.
      */
     public function withEnforcedActions(bool $enforce = true): self
     {
@@ -312,7 +314,7 @@ final class ContextSectionsPayload
     }
 
     /**
-     * Returns a copy that fixes this turn's reply emotion, like old CHIM's forced mood (API 1.10).
+     * Returns a copy that fixes this turn's reply emotion, like old CHIM's forced mood.
      *
      * The model still writes an emotion; core replaces it, and the intensity too when one is given. As for
      * withEmotions(), the word is 1 to 32 lowercase letters, "_" or "-"; the NPC's emotion list does not limit it,

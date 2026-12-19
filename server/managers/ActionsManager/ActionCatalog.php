@@ -34,6 +34,20 @@ final class ActionCatalog
      */
     private const ACTION_HOOKS = [Hooks::DIALOGUE_CONTEXT_SECTIONS];
 
+    /** Plain names of the places an action is offered (ActionDefinition scopes). */
+    private const SCOPE_LABELS = ['npc' => 'NPC dialogue', 'director' => 'Director scenes', 'narrator' => 'Narrator replies'];
+
+    /** Plain names of the confirmations the game shows (ActionDefinition::CONFIRM_*). */
+    private const CONFIRMATION_LABELS = [
+        ActionDefinition::CONFIRM_NONE => 'None of its own',
+        ActionDefinition::CONFIRM_PRISMA_PURCHASE => 'In-game purchase prompt',
+        ActionDefinition::CONFIRM_PRISMA_PAYMENT => 'In-game payment prompt',
+        ActionDefinition::CONFIRM_PRISMA_ARREST => 'In-game arrest prompt',
+        ActionDefinition::CONFIRM_MESSAGE_BOX => 'In-game message box',
+        ActionDefinition::CONFIRM_PRISMA_ACTION => 'In-game Allow or Cancel prompt',
+        ActionDefinition::CONFIRM_PRISMA_NARRATOR => 'In-game narrator prompt',
+    ];
+
     /** Readable names of the plugin states, as stored in core_plugins.state. */
     private const STATE_LABELS = [
         'enabled' => 'Enabled',
@@ -118,11 +132,108 @@ final class ActionCatalog
         $builtins = ActionEligibility::annotateBuiltins($builtins);
         // Plugin content actions that hide a built-in while they are offered ("replaces" in content.actions).
         $replacedBy = ContentActions::replacedBy();
+        $config = new ConfigManager();
         foreach ($builtins as $index => $action) {
             $builtins[$index]['replaced_by'] = $replacedBy[$action['id']] ?? [];
+            $builtins[$index]['owner_label'] = self::plainOwner($action);
+            $builtins[$index]['needs'] = self::needs((string) $action['id'], $config);
         }
 
-        return ['builtins' => $builtins, 'plugins' => $plugins, 'content' => self::content(), 'claims' => $claims];
+        return [
+            'builtins' => $builtins,
+            'plugins' => $plugins,
+            'content' => self::content(),
+            'claims' => $claims,
+            'choosing' => self::choosing($config),
+        ];
+    }
+
+    /**
+     * Tells whether a dialogue action can be chosen at all, from the settings ActionResolver::forDecisions() reads.
+     *
+     * ready is false with reason no_connector when neither a decision connector nor an action chat fallback is
+     * usable, and false with reason switched_off when decisions.enabled is off. It is null when the settings cannot
+     * be read. Only stored settings and connector rows are read; no connector is called.
+     *
+     * @return array{ready: ?bool, reason: string}
+     */
+    public static function choosing(ConfigManager $config): array
+    {
+        try {
+            [$connectorId, $fallbackId] = ActionResolver::decisionConnectors($config);
+            if ($connectorId === null && $fallbackId === null) {
+                return ['ready' => false, 'reason' => 'no_connector'];
+            }
+
+            return $config->get(ConfigManager::DECISIONS_ENABLED) === true
+                ? ['ready' => true, 'reason' => '']
+                : ['ready' => false, 'reason' => 'switched_off'];
+        } catch (Throwable) {
+            return ['ready' => null, 'reason' => 'unreadable'];
+        }
+    }
+
+    /**
+     * Returns the settings outside this page that an action also needs before it is offered.
+     *
+     * Each check is the action's own gate. ready is false while a global setting is off and true once it is set. It
+     * is null when the setting is kept per NPC, or cannot be read, so it is not checked here. href is relative to the UI base.
+     *
+     * @return list<array{text: string, href: string, link: string, ready: ?bool}>
+     */
+    public static function needs(string $id, ConfigManager $config): array
+    {
+        $settings = static fn (string $tab, string $key): string => '/configuration?'
+            . http_build_query(['tab' => 'settings', 'settings_tab' => $tab]) . '#setting-global-' . preg_replace('/[^a-z0-9]+/i', '-', $key);
+        $read = static function (Closure $check): ?bool {
+            try {
+                return $check();
+            } catch (Throwable) {
+                return null;
+            }
+        };
+        // TravelToAction::available() and ReturnBackHomeAction::available() accept only the NPC's own value.
+        $perNpc = static fn (string $what): array => [
+            'text' => 'Background Life on for the NPC, and that NPC\'s own "' . $what . '" setting on. It is off for every NPC by default, and no page sets it yet.',
+            'href' => '/configuration?tab=npc#entity/npc',
+            'link' => 'CHIM NPCs',
+            'ready' => null,
+        ];
+
+        return match ($id) {
+            UseSoulGazeAction::ACTION => [[
+                'text' => 'Allow Soulgaze turned on, and a vision model for the NPC.',
+                'href' => $settings('world', ConfigManager::USE_SOULGAZE_AUTHORIZED),
+                'link' => 'Settings → World',
+                'ready' => $read(static fn (): bool => UseSoulGazeAction::authorized()),
+            ]],
+            PerformSongAction::ACTION => [[
+                'text' => 'A bard music service. Only bards, or NPCs allowed to perform, sing.',
+                'href' => $settings('global-connectors', ConfigManager::MUSIC_CONNECTOR_ID),
+                'link' => 'Settings → Models',
+                'ready' => $read(static fn (): bool => PerformSongAction::hasMusicConnector($config)),
+            ]],
+            TravelToAction::ACTION => [$perNpc('travel with the player in dialogue')],
+            ReturnBackHomeAction::ACTION => [$perNpc('return home in dialogue')],
+            default => [],
+        };
+    }
+
+    /**
+     * Names who supplies a built-in in plain words: Narrator, NPC Plans, Companion orders or Core.
+     *
+     * @param array<string, mixed> $action
+     */
+    private static function plainOwner(array $action): string
+    {
+        $id = (string) $action['id'];
+
+        return match (true) {
+            in_array($id, NarratorActions::ACTIONS, true) => 'Narrator',
+            array_key_exists($id, ScheduleAction::ACTIONS) => 'NPC Plans',
+            $action['family'] === 'companion_orders' => 'Companion orders',
+            default => 'Core',
+        };
     }
 
     /**
@@ -222,14 +333,15 @@ final class ActionCatalog
                 TravelToAction::ACTION => self::travelToAction($definition),
                 MoveToAction::ACTION => self::moveToAction($definition),
                 SetPaceAction::ACTION => self::setPaceAction($definition),
-                NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT => self::narratorAction($definition),
+                NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT, NarratorActions::TELEPORT_NPC,
+                NarratorActions::SPAWN_NPC => self::narratorAction($definition),
                 // A family added after F39 is described from its ActionDefinitions entry alone.
                 default => self::definedAction($definition, $declaration),
             };
         }
         // Wired by hand outside the registry, but listed so it can be switched off and edited like the others.
         foreach ([[TakeHeldItemAction::actions()[0], 'Take held item', TakeHeldItemAction::class, 'managers/ActionsManager/TakeHeldItemAction.php',
-            'Listed only on the exact direct line the game offered it on, while the player holds an item out.']] as [$row, $familyLabel, $owner, $file, $gate]) {
+            'Listed only on the exact direct line the game offered it on, while the player holds an item out. On a line that also offered action receipts the game reports the outcome, so the saved cooldown and Ask first apply.']] as [$row, $familyLabel, $owner, $file, $gate]) {
             $actions[] = self::entry($row, (string) $row['name'], $familyLabel, $owner, $file) + [
                 'inputs' => [],
                 'inputs_note' => 'Nothing beyond the action name.',
@@ -268,11 +380,13 @@ final class ActionCatalog
             'inputs_note' => $isRead ? '' : 'Nothing beyond the action name.',
             'two_step' => 'Written directly by the first call by its exact name, as in single-step mode.',
             'gates' => [
-                'Listed for a registered NPC when its prompt answers a dialogue line; not on observation turns or Rechat follow-ups, and not when MiniMe marks the line as needing no action. No game flag is needed to list it.',
+                $isRead
+                    ? 'Listed for a registered NPC when its prompt answers a dialogue line; not on observation turns or Rechat follow-ups, and not when MiniMe marks the line as needing no action. No game flag is needed to list it.'
+                    : 'Listed only while this NPC has a paused reading for the player, on a line the player says to it, even when MiniMe marks the line as needing no action.',
                 'Carried out only for a typed or spoken line from the player to a listener the game named, never for Rechat follow-ups or observations.',
                 $isRead
                     ? 'The game checks the reader and player inventories for the requested book.'
-                    : 'Whether a reading is paused or running is decided by the game, not by this catalog.',
+                    : 'The paused reading is reading state the server keeps for this NPC, not a game flag.',
                 'A book control the model did not write is never added, and the action and action_item stay as the model wrote them.',
             ],
             'limitation' => '',
@@ -519,9 +633,10 @@ final class ActionCatalog
                 'Offered in both resolution modes, on a direct typed or spoken player line outside Rechat that the game sent with "' . DialogueActions::CAPABILITY . '": 1 and "' . EndConversationAction::CAPABILITY . '": 1, to the registered NPC that answers it.',
                 'Not offered when MiniMe marks the line as needing no action, or on a Rechat, observation or book turn.',
                 'The ending is dropped if the action changes before the reply is sent.',
-                'The game ends that NPC\'s exchange after the closing spoken line and keeps that actor from being chosen again for a short time. Other NPCs are unchanged. Nothing is saved.',
+                'After the closing spoken line the game ends that NPC\'s part of the conversation: its remaining lines stop, it gets no Rechat turn, it stops facing the player and walks again, and its own AI package resumes, so it may walk away. No walk is ordered. It leaves a group conversation and the others go on; a one-to-one exchange ends. It is not chosen as a listener again for a short time. Nothing is saved.',
+                'A scene, combat or quest package keeps the NPC\'s AI as it is. The receipt then says ended_scene, ended_combat or ended_quest_package instead of conversation_ended.',
             ],
-            'limitation' => 'An older game sends no ' . EndConversationAction::CAPABILITY . ' flag, so this action is never listed. The donor Papyrus package reset is not sent. A cancelled or unspoken closing line does not start the unavailability.',
+            'limitation' => 'An older game sends no ' . EndConversationAction::CAPABILITY . ' flag, so this action is never listed. The donor Papyrus package reset and scene or quest restart are not done: companion orders, Background Life and scripted packages are never cleared. A cancelled or unspoken closing line ends nothing.',
             'tech' => [
                 ['Game flag', EndConversationAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1'],
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . EndConversationAction::RESULT_FIELD . ' = true'],
@@ -671,7 +786,8 @@ final class ActionCatalog
                 'Offered in both resolution modes, on a direct typed or spoken player line outside Rechat that the game sent with "' . DialogueActions::CAPABILITY . '": 1 and "' . ToastAction::CAPABILITY . '": 1, to the registered NPC that answers it.',
                 'The donor seed at HerikaServer 015c076e offers it to ordinary NPCs and followers, not the narrator, with a blank target and cooldown_seconds ' . ToastAction::DONOR_COOLDOWN_SECONDS . '. This server does not check that role. It does apply the in-game hold for this playthrough and character, from the published line, and uses the donor duration. The native peer sends the flag when the actor is standing and awake, and checks that again before the idle.',
                 'Direct Toast is withheld when MiniMe marks the line as needing no action or when a reply handler changes the action. Observation, book and ambient turns offer no Toast.',
-                'An admitted Rechat continuation can offer Toast with its own integer toast and action_receipts flags and the responder’s Rechat action permission. Its action receipt reports what the game observed. Direct and Director Toast keep their original result.',
+                'An admitted Rechat continuation can offer Toast with its own integer toast and action_receipts flags and the responder’s Rechat action permission. Its action receipt reports what the game observed.',
+                'A direct Toast on a line that offered "' . ActionReceipt::CAPABILITY . '": 1 is receipt-marked too, so Ask first can run and a cancelled question gives the hold back. A Director scene Toast is not marked.',
             ],
             'limitation' => 'Older clients omit the Toast flag and receive no offer. The game checks actor eligibility and owns the animation. The server starts the cooldown when it publishes the action.',
             'tech' => [
@@ -1295,12 +1411,28 @@ final class ActionCatalog
                 'The game adds that much gold to the player.',
                 'result.' . $id . ' = {amount}',
             ],
-            default => [
+            NarratorActions::TELEPORT_NPC => [
+                'One option per registered NPC (one actor link, not reported essential) that the player\'s line names by full or given name (at most '
+                    . NarratorNpcActions::MAX_NPC_OPTIONS . '). Two NPCs of one name are both left out. Nothing is offered once '
+                    . NarratorNpcActions::PER_PLAYTHROUGH_FIELD . ' moves were applied this playthrough, and an NPC moved within '
+                    . NarratorNpcActions::COOLDOWN_FIELD . ' is left out.',
+                'The game moves the NPC next to the player only when it is a loaded or resolvable CHIM NPC that is not essential, protected, dead, in combat, in a scene, asleep, commanded or in another worldspace, and the player is not in combat. The NPC is told it was moved.',
+                'result.' . $id . ' = {name, character_id, plugin, refid}',
+            ],
+            NarratorActions::SPAWN_NPC => [
+                'One option when the player\'s line asks for someone (a creation verb and a person word), while '
+                    . NarratorNpcActions::PER_PLAYTHROUGH_FIELD . ', ' . NarratorNpcActions::PER_HOUR_FIELD . ' and '
+                    . NarratorNpcActions::ACTIVE_FIELD . ' leave room. Once chosen, the Create Character generator drafts the character from the line in one call to the background large model connector; a failed call or a refused draft (protected, hostile, a fixed place, a used name) sends nothing.',
+                'On Allow the game posts ' . NarratorNpcActions::SPAWN_ROUTE_ACTION . ' to the checkpoint route; the server imports the profile, records which narrator made it from which idea, and places it at the player through the Create Character placement. Not in combat, a scene, dialogue or a place that forbids travel.',
+                'result.' . $id . ' = {name, occupation, race, sex, idea}',
+            ],
+            NarratorActions::TELEPORT => [
                 'One option per game location of the location catalog with an enabled outdoor map marker, not hidden from prompts, whose every name word the player\'s line mentions (at most '
                     . NarratorActions::MAX_PLACE_OPTIONS . '). Two places of one name are both left out.',
                 'The game moves the player only when that map marker is one the player has discovered and can travel to, and not in combat.',
                 'result.' . $id . ' = {name, location_plugin, location_id, marker_plugin, marker_id}',
             ],
+            default => ['', '', ''],
         };
 
         return self::entry(
@@ -1324,10 +1456,11 @@ final class ActionCatalog
             'limitation' => 'Typed replacement for the common Cheat Mode console uses. Anything outside these closed lists stays with Cheat Mode.',
             'tech' => [
                 ['Game flag', NarratorActions::CAPABILITY . ': ["' . implode('", "', NarratorActions::ACTIONS) . '"] (the allowed subset) on the narrator generate'],
-                ['Health capability', 'server.capabilities.' . NarratorActions::CAPABILITY . ' = true'],
+                ['Health capability', 'server.capabilities.' . (in_array($id, NarratorActions::NPC_ACTIONS, true)
+                    ? NarratorActions::NPC_CAPABILITY : NarratorActions::CAPABILITY) . ' = true'],
                 ['Message', NarratorActions::MESSAGE_TYPE . ' in scope ' . NarratorActions::SCOPE_PREFIX . '<playthrough>, marked ' . ActionReceipt::MESSAGE_FIELD . ': 1, chain_id = the generate operation_id'],
                 ['Result field', $what[2]],
-                ['Receipt', 'owner_rid ' . NarratorActions::PLAYER_RID . ', character_id null (Version20261208120000)'],
+                ['Receipt', 'owner_rid ' . NarratorActions::PLAYER_RID . ', character_id null (Version20261208120000, Version20270301100000)'],
             ],
         ];
     }
@@ -1629,7 +1762,7 @@ final class ActionCatalog
     /**
      * Returns what the action's ActionDefinitions entry says, as catalog text.
      *
-     * @return array{request_flag: ?string, scopes: list<string>, receipt: string, confirmation: string, cooldown: string}|null
+     * @return array{request_flag: ?string, scopes: list<string>, used_in: string, receipt: string, receipt_field: string, confirmation: string, confirmation_id: string, cooldown: string}|null
      */
     private static function definitionFacts(string $name): ?array
     {
@@ -1638,9 +1771,8 @@ final class ActionCatalog
             return null;
         }
         $receipt = match (true) {
-            $definition->receipt === null => 'Not marked for an outcome report',
-            $definition->receipt === ActionDefinition::RECEIPT_NEVER => 'Accepted on a marked Rechat message only',
-            default => 'Marked for an outcome report' . ($definition->receiptField === null ? '' : " (result.{$definition->receiptField})"),
+            $definition->receipt === null => 'The game does not report the outcome',
+            default => 'The game reports whether it happened',
         };
         $hold = $definition->cooldownFor($name);
         $cooldown = $hold === null ? '' : $hold['seconds'] . ' s (' . $hold['ledger'] . ')';
@@ -1648,8 +1780,11 @@ final class ActionCatalog
         return [
             'request_flag' => $definition->requestFlag,
             'scopes' => $definition->scopes,
+            'used_in' => implode(', ', array_map(static fn (string $scope): string => self::SCOPE_LABELS[$scope] ?? $scope, $definition->scopes)),
             'receipt' => $receipt,
-            'confirmation' => str_replace('_', ' ', $definition->confirmation),
+            'receipt_field' => $definition->receipt === null || $definition->receiptField === null ? '' : 'result.' . $definition->receiptField,
+            'confirmation' => self::CONFIRMATION_LABELS[$definition->confirmation] ?? str_replace('_', ' ', $definition->confirmation),
+            'confirmation_id' => $definition->confirmation,
             'cooldown' => $cooldown,
         ];
     }
@@ -1674,8 +1809,8 @@ final class ActionCatalog
         return [
             'id' => $id,
             'source' => 'builtin',
-            // The source has no display label; this is a plain reading of the ID.
-            'label' => ucfirst(str_replace('_', ' ', $id)),
+            // The label the action declares, or a plain reading of the ID when it declares none.
+            'label' => ActionMetadata::defaultLabel($id),
             'family' => $family,
             'family_label' => $familyLabel,
             'owner' => $owner,

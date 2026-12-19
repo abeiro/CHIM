@@ -12,6 +12,8 @@
  * saves, saveStore() for values that follow the active playthrough's saves and loads, npcData() for per-NPC values
  * that follow saves, and database() for big or relational data in the plugin's own tables (rewind those yourself
  * on save.loaded).
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -88,12 +90,12 @@ interface PluginContext
     public function database(): PluginDatabase;
 
     /**
-     * Returns the helpers that read and write chim's own data for the active playthrough (API 1.5).
+     * Returns the helpers that read and write chim's own data for the active playthrough.
      */
     public function core(): CoreService;
 
     /**
-     * Returns the service that calls the user's chat connectors (API 1.5).
+     * Returns the service that calls the user's chat connectors and asks their decision connectors.
      *
      */
     public function llm(): LlmService;
@@ -105,13 +107,23 @@ interface PluginContext
     public function game(): GameService;
 
     /**
-     * Returns the service that voices lines with the user's TTS connectors (API 1.8).
+     * Returns the service that voices lines with the user's TTS connectors.
      *
      */
     public function tts(): TtsService;
 
     /**
-     * Asks the worker supervisor to run one of this plugin's workers soon (API 1.8), for example after a route
+     * Returns the service that turns recordings into text with the user's speech-to-text connectors.
+     */
+    public function stt(): SttService;
+
+    /**
+     * Returns the service that describes images with the user's vision connectors.
+     */
+    public function vision(): VisionService;
+
+    /**
+     * Asks the worker supervisor to run one of this plugin's workers soon, for example after a route
      * stored new work. Returns false when the signal could not be written; the worker then runs on its usual plan.
      *
      * @throws \InvalidArgumentException When the worker has no entry in the manifest "workers" object.
@@ -119,9 +131,9 @@ interface PluginContext
     public function wakeWorker(string $name): bool;
 
     /**
-     * Returns the object another plugin offers under $name with PluginRegistrar::service() (API 1.8).
+     * Returns the object another plugin offers under $name with PluginRegistrar::service().
      *
-     * $pluginId must be listed in this plugin's "requires" or (API 1.14) "suggests". Null when that plugin is
+     * $pluginId must be listed in this plugin's "requires" or "suggests". Null when that plugin is
      * not enabled, offers no such service, or is a suggested one outside the suggested version range. Call it in
      * handlers, never in register().
      *

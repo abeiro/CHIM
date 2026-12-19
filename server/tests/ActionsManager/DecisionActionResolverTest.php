@@ -11,6 +11,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Managers\ActionsManager\AcceptGiftAction;
+use Chim\Managers\ActionsManager\ActionChoices;
 use Chim\Managers\ActionsManager\ActionGroups;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\ActionRegistry;
@@ -30,9 +31,12 @@ use Chim\Managers\ActionsManager\GiveGoldToAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\InspectAction;
 use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Managers\ActionsManager\MoveToAction;
 use Chim\Managers\ActionsManager\OpenInventoryAction;
 use Chim\Managers\ActionsManager\PayBountyAction;
 use Chim\Managers\ActionsManager\ReturnBackHomeAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ActionsManager\ToastAction;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Closure;
@@ -747,6 +751,105 @@ final class DecisionActionResolverTest extends TestCase
         $this->assertStringNotContainsString('Travel; mode', implode("\n", $seen));
         $this->assertStringNotContainsString('Start_Combat', implode("\n", $seen));
         $this->assertStringNotContainsString('Set_Pace', implode("\n", $seen));
+    }
+
+    /**
+     * A busy follower turn (over 32 options) is pruned to one decision call. Named people and items survive,
+     * a vague line keeps the nearest few and the player, and the same turn gives the same list.
+     */
+    public function testLargeExpansionsArePrunedToOneDecisionCall(): void
+    {
+        $people = [];
+        foreach (['Hulda' => 150, 'Belethor' => 420, 'Adrianne Avenicci' => 600, 'Nazeem' => 800, 'Ysolda' => 950] as $name => $distance) {
+            $people[] = ['rid' => sprintf('0001A6%02X', 0x95 + count($people)), 'name' => $name, 'distance' => $distance];
+        }
+        $stacks = [];
+        foreach (['Iron Dagger', 'Cabbage', 'Potion of Minor Healing', 'Sweetroll', 'Torch'] as $index => $name) {
+            $stacks[] = ['base_rid' => sprintf('00012E%02X', $index), 'name' => $name, 'count' => 1];
+        }
+        $gear = [];
+        foreach (['Iron Helmet', 'Iron Armor', 'Iron Boots', 'Leather Bracers', 'Hide Shield', 'Steel Sword', 'Hunting Bow', 'Fur Hood'] as $index => $name) {
+            $gear[] = ['name' => $name, 'count' => 1, 'equipped' => false, 'base_rid' => sprintf('00013A%02X', $index), 'base_plugin' => 'skyrim.esm'];
+        }
+        $inventory = ['owner_rid' => self::NPC, 'items' => $gear, 'gold' => 0, 'truncated' => false];
+        $rows = DialogueActions::resolvable([
+            ...CompanionOrders::actions(true, true), ...ComeCloserAction::actions(), ...FollowActorAction::actions(),
+            ...InspectAction::actions(), ...InspectSurroundingsAction::actions(), ...CheckInventoryAction::actions(),
+            ActionChoices::withChoices(MoveToAction::actions()[0], array_column($people, 'name'), 'people'),
+            ...GiveItemToAction::actions(), ...EquipGearAction::actions(), ...AcceptGiftAction::actions(),
+            ...OpenInventoryAction::actions(), ...ToastAction::actions(), ...SheatheWeaponAction::actions(),
+        ]);
+        $recipients = [['rid' => '00000014', 'name' => 'Varek', 'dead' => false]];
+        foreach ([0, 1, 4] as $index) {
+            $recipients[] = ['rid' => $people[$index]['rid'], 'name' => $people[$index]['name'], 'dead' => false];
+        }
+        $calls = [];
+        $run = function (string $line, string $reply, string $needle, bool $prune = true) use (&$calls, $people, $rows, $recipients, $stacks, $inventory): array {
+            $calls = [];
+            $choice = new TypedChoice(enabled: true, confidenceFloor: 0.5, decide: static function (
+                string $state, string $instructions, array $criteria, float $limitSeconds, int $maxBytes, ?Closure $cancelWhen
+            ) use (&$calls, $needle): array {
+                unset($state, $limitSeconds, $maxBytes, $cancelWhen);
+                $calls[] = $criteria;
+                // The family question picks give item to; the option question picks the needle.
+                $wanted = str_contains($instructions, 'kind of action') ? 'give item to' : $needle;
+                $chosen = 'none';
+                foreach ($criteria as $key => $text) {
+                    if ($chosen === 'none' && str_contains($text, $wanted)) {
+                        $chosen = $key;
+                    }
+                }
+                $weights = [];
+                foreach ($criteria as $key => $text) {
+                    $weights[$key] = $key === $chosen ? 1.0 : 0.0;
+                }
+
+                return $weights;
+            });
+            $input = $this->input($line);
+            $input['actors']['present'] = [['rid' => self::NPC, 'name' => 'Camilla Valerius'], ...$people];
+
+            return (new ActionResolver($choice, pruneOptions: $prune))->resolve(
+                $rows, $line, $input, ['message' => $reply], self::NPC, identifiedInventory: $inventory,
+                giveItemRecipients: $recipients, giveItemStacks: $stacks,
+                followActors: array_map(static fn (array $person): array => ['rid' => $person['rid'], 'name' => $person['name']], $people)
+            );
+        };
+
+        // Pruning off is today's path: over 32 options, so a family question comes first.
+        $named = 'action_target Ysolda; action_item Torch';
+        $before = $run('Give Ysolda the torches.', 'Here, Ysolda.', $named, false);
+        $this->assertCount(2, $calls);
+        $this->assertSame(GiveItemToAction::ACTION, $before['action']);
+
+        // The farthest recipient and the last stack are named ("torches" names Torch), so they survive in one call.
+        $given = $run('Give Ysolda the torches.', 'Here, Ysolda.', $named);
+        $this->assertCount(1, $calls);
+        $this->assertLessThanOrEqual(32, count($calls[0]) - 1);
+        $this->assertSame([$people[4]['rid'], '0x00012E04'], [$given['action_target'], $given['action_item']]);
+        $text = implode("\n", $calls[0]);
+        $this->assertStringNotContainsString('action_target Hulda; action_item Cabbage', $text);
+        $this->assertStringContainsString('action_target Varek; action_item Torch', $text);
+
+        // A possessive still names the person, and the exact name is kept though Nazeem is far away.
+        $followNazeem = 'already here.; action_target Nazeem';
+        $this->assertSame(['action' => FollowActorAction::ACTION, 'action_target' => $people[3]['rid']], $run("Follow Nazeem's lead.", 'As you wish.', $followNazeem));
+        $this->assertCount(1, $calls);
+        $this->assertStringNotContainsString('already here.; action_target Hulda', implode("\n", $calls[0]));
+
+        // A vague line keeps the nearest people, the player and the first items: still one call.
+        $vague = $run('Give me something.', 'Take this.', 'action_target Varek; action_item Iron Dagger');
+        $this->assertCount(1, $calls);
+        $this->assertSame(['00000014', '0x00012E00'], [$vague['action_target'], $vague['action_item']]);
+        $first = $calls[0];
+        $vagueText = implode("\n", $first);
+        $this->assertStringContainsString('already here.; action_target Hulda', $vagueText);
+        $this->assertStringNotContainsString('action_target Ysolda', $vagueText);
+        $this->assertStringNotContainsString('Torch', $vagueText);
+
+        // Same turn, same options in the same order.
+        $run('Give me something.', 'Take this.', 'action_target Varek; action_item Iron Dagger');
+        $this->assertSame($first, $calls[0]);
     }
 
     /**

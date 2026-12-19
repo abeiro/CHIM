@@ -16,6 +16,7 @@ use Chim\Core\Entities\Base\AbstractPlaythrough;
 use Chim\Core\Entities\Base\AbstractQueuedMessage;
 use Chim\Core\Entities\Base\AbstractTimelineControl;
 use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\ActionsManager\ActionEligibility;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CastKnownSpellAction;
 use Chim\Managers\ActionsManager\AddBountyAction;
@@ -29,6 +30,7 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\EndConversationAction;
 use Chim\Managers\ActionsManager\ComeCloserAction;
 use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\TakeHeldItemAction;
 use Chim\Managers\ActionsManager\ToastAction;
 use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use Chim\Managers\ActionsManager\InspectAction;
@@ -36,6 +38,7 @@ use Chim\Managers\ActionsManager\MakeFollowerAction;
 use Chim\Managers\ActionsManager\InspectSurroundingsAction;
 use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\Middleware;
@@ -382,11 +385,23 @@ final class ActionReceiptTest extends TestCase
             'action' => 'equip_gear',
             'fields' => EquipGearAction::result('00012eb6', 'skyrim.esm'),
         ]));
-        $this->assertFalse(ActionReceipt::covers([
+        $this->assertTrue(ActionReceipt::covers([
             'action' => 'toast',
             'fields' => [ToastAction::RESULT_FIELD => true],
         ]));
+        $this->assertFalse(ActionReceipt::covers([
+            'action' => 'toast',
+            'fields' => [ToastAction::RESULT_FIELD => 1],
+        ]));
         $this->assertContains(ToastAction::ACTION, ActionReceipt::actions());
+        $this->assertTrue(ActionReceipt::covers([
+            'action' => TakeHeldItemAction::ACTION,
+            'fields' => TakeHeldItemAction::result(['rid' => 'FF000ABC', 'name' => 'Apple']),
+        ]));
+        $this->assertFalse(ActionReceipt::covers([
+            'action' => TakeHeldItemAction::ACTION,
+            'fields' => [TakeHeldItemAction::RESULT_FIELD => ['item_rid' => 'ff000abc']],
+        ]));
         $this->assertTrue(ActionReceipt::covers([
             'action' => 'forgive_crime',
             'fields' => ['forgive_crime' => ['faction_rid' => '00086EEE', 'faction_plugin' => 'Skyrim.esm']],
@@ -462,6 +477,34 @@ final class ActionReceiptTest extends TestCase
         );
         $this->assertArrayNotHasKey(ActionReceipt::MESSAGE_FIELD, $payload);
         $this->assertSame(1, ActionReceipt::mark($payload)[ActionReceipt::MESSAGE_FIELD]);
+    }
+
+    /**
+     * A direct toast and a held-item take store their receipts. A direct toast naming a Rechat parent is refused, and an
+     * applied take starts the generic cooldown a saved policy sets.
+     */
+    public function testDirectToastAndTakeHeldItemReceiptsAreRecorded(): void
+    {
+        $toast = $this->message($this->payload(ToastAction::ACTION, ToastAction::result()), delivered: true);
+        $recorded = ActionReceipt::record($this->body($toast['id'], $toast['origin'], 'toast', 'unknown', 'idles_dispatched'), $this->now);
+        $this->assertSame(200, $recorded['status']);
+
+        $parented = $this->payload(ToastAction::ACTION, ToastAction::result());
+        $parented['result']['rechat_parent_request_id'] = 'parent';
+        $stray = $this->message($parented, delivered: true);
+        $this->assertSame(409, ActionReceipt::record($this->body($stray['id'], $stray['origin'], 'toast', 'unknown', 'idles_dispatched'), $this->now)['status']);
+
+        // Real time, because the cooldown counts back from now.
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $policy = ['cooldown_seconds' => 60];
+        $this->assertFalse(ActionEligibility::genericCooldownHolding(TakeHeldItemAction::ACTION, $policy, 42, self::PLAYTHROUGH));
+        $take = $this->message($this->payload(
+            TakeHeldItemAction::ACTION,
+            TakeHeldItemAction::result(['rid' => 'FF000ABC', 'name' => 'Apple'])
+        ), delivered: true);
+        $taken = ActionReceipt::record($this->body($take['id'], $take['origin'], TakeHeldItemAction::ACTION, 'applied', 'item_transferred'), $now);
+        $this->assertSame(200, $taken['status']);
+        $this->assertTrue(ActionEligibility::genericCooldownHolding(TakeHeldItemAction::ACTION, $policy, 42, self::PLAYTHROUGH));
     }
 
     /**

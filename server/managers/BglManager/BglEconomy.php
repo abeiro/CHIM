@@ -47,6 +47,7 @@ namespace Chim\Managers\BglManager;
 use Chim\Core\Entities\System\BglLedger;
 use Chim\Core\Entities\System\BglPosition;
 use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\BglMerchant;
 use Chim\Core\Entities\System\BglTask;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Npc;
@@ -108,9 +109,11 @@ final class BglEconomy
     /**
      * Returns an inventory the game answered in the shape the economy uses, or null when it is not usable.
      *
-     * Items keep name, rid, count, value, equipped and type; nameless items and empty stacks are left out.
+     * Items keep name, rid, plugin (the file that owns the object, lower-cased; empty when unknown), count, value,
+     * equipped and type; nameless items and empty stacks are left out.
      *
-     * @return array{gold: int, items: list<array{name: string, rid: string, count: int, value: int, equipped: bool, type: string}>, truncated: bool}|null
+     * @return array{gold: int, items: list<array{name: string, rid: string, plugin: string, count: int, value: int, equipped: bool, type: string}>,
+     *     truncated: bool}|null
      */
     public static function inventory(mixed $answer): ?array
     {
@@ -127,6 +130,7 @@ final class BglEconomy
             $items[] = [
                 'name' => $name,
                 'rid' => is_string($item['rid'] ?? null) ? $item['rid'] : '',
+                'plugin' => is_string($item['plugin'] ?? null) ? strtolower(trim($item['plugin'])) : '',
                 'count' => $count,
                 'value' => is_int($item['value'] ?? null) ? max(0, $item['value']) : 0,
                 'equipped' => ($item['equipped'] ?? false) === true,
@@ -160,15 +164,17 @@ final class BglEconomy
      * Goods whose name shares a word with the given texts (the NPC's open orders) come first, so an order to buy
      * iron ingots shows them even at a large merchant; the rest follow, the most valuable first.
      *
+     * A good without a known count (an older catalog row) is shown without one.
+     *
      * @param array{goods: array{items: list<array<string, mixed>>}} $merchant
      * @param list<string> $texts
      * @return list<string>
      */
-    public function goodsLines(array $merchant, array $texts): array
+    public function goodsLines(array $merchant, array $texts, int $limit = self::PROMPT_GOODS): array
     {
         $words = preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $texts)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $words = array_filter($words, static fn (string $word): bool => mb_strlen($word) >= 4);
-        $items = array_values(array_filter($merchant['goods']['items'], static fn (array $item): bool => $item['value'] > 0));
+        $items = array_values(array_filter($merchant['goods']['items'], static fn (array $item): bool => ($item['value'] ?? 0) > 0));
         // The more order words a name holds, the earlier it comes: "iron ingots" puts Iron Ingot before Steel Ingot.
         $wanted = static function (array $item) use ($words): int {
             $name = mb_strtolower($item['name']);
@@ -182,8 +188,9 @@ final class BglEconomy
         usort($items, static fn (array $a, array $b): int => [$wanted($a), $b['value'], $a['name']] <=> [$wanted($b), $a['value'], $b['name']]);
 
         return array_map(
-            fn (array $item): string => "- {$item['name']} x{$item['count']}, {$this->buyPrice($item['value'])} gold each",
-            array_slice($items, 0, self::PROMPT_GOODS)
+            fn (array $item): string => "- {$item['name']}" . (($item['count'] ?? null) === null ? '' : " x{$item['count']}")
+                . ", {$this->buyPrice($item['value'])} gold each",
+            array_slice($items, 0, $limit)
         );
     }
 
@@ -481,13 +488,15 @@ final class BglEconomy
     /**
      * Reads the goods of the merchants among the given NPCs; NPCs that are not merchants, or that the game cannot read, are left out.
      *
-     * Each merchant also carries its vendor terms (see vendorTerms()).
+     * Each merchant also carries its vendor terms (see vendorTerms()). An NPC the game answers not_a_merchant for is
+     * removed from the playthrough's merchant catalog: the game no longer treats it as one (a vendor faction left, or
+     * one that never opens). Merchants the game did not list or could not read stay.
      *
      * @param list<array{character_id: int, name: string}> $people
      * @return list<array{character_id: int, name: string, actor: array{plugin: string, refid: string}, goods: array<string, mixed>,
      *     hours: ?array{start: int, end: int}, buys_stolen: bool, buys_non_stolen: bool}>
      */
-    public function readMerchants(array $people): array
+    public function readMerchants(string $playthroughId, array $people): array
     {
         $merchants = [];
         foreach ($people as $person) {
@@ -502,6 +511,14 @@ final class BglEconomy
                 if (!$exception instanceof GameCallFailedException) {
                     // The game is away: no other merchant can be read now either.
                     break;
+                }
+                if ($exception->errorCode === 'not_a_merchant') {
+                    // The catalog is auxiliary: its failure never stops the reads of the other merchants.
+                    try {
+                        BglMerchant::forget($playthroughId, strtolower($actor['plugin']), strtoupper($actor['refid']));
+                    } catch (\Throwable $forgetFailure) {
+                        Logger::log(Logger::INFO, 'BglEconomy', "The merchant catalog was not updated: {$forgetFailure->getMessage()}");
+                    }
                 }
                 continue;
             }
@@ -724,13 +741,20 @@ final class BglEconomy
     /**
      * Says whether a shop with these vendor hours is open at the given game hour (0 to 23).
      *
-     * No hours, or the same start and end (0 and 0, 0 and 24), mean always open. An end before the start runs past midnight.
+     * No hours, or a whole day (0 to 24), mean always open. A literal same start and end (0 and 0) never opens, as the
+     * game treats it. An end before the start runs past midnight.
      *
      * @param array{start: int, end: int}|null $hours
      */
     public static function isOpen(?array $hours, int $hour): bool
     {
-        if ($hours === null || $hours['start'] % 24 === $hours['end'] % 24) {
+        if ($hours === null) {
+            return true;
+        }
+        if ($hours['start'] === $hours['end']) {
+            return false;
+        }
+        if ($hours['start'] % 24 === $hours['end'] % 24) {
             return true;
         }
 
@@ -742,7 +766,7 @@ final class BglEconomy
     /**
      * Returns what one unit of an item of this base value costs the NPC: base value times bgl.trade.buy_factor, rounded up, at least 1.
      */
-    private function buyPrice(int $value): int
+    public function buyPrice(int $value): int
     {
         return max(1, (int) ceil($value * (float) $this->config->get(ConfigManager::BGL_TRADE_BUY_FACTOR)));
     }

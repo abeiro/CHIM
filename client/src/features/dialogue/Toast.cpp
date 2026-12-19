@@ -232,7 +232,7 @@ namespace chim {
                 reason = "superseded";
             }
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason={}", pose.messageId, pose.actorId, reason);
-            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, reason);
+            finishReceipt(pose, ActionReceipts::Outcome::CANCELLED, reason);
         }
     }
 
@@ -317,7 +317,7 @@ namespace chim {
         }
         for (auto& pose : dropped) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=cancelled", pose.messageId, pose.actorId);
-            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, "cancelled");
+            finishReceipt(pose, ActionReceipts::Outcome::CANCELLED, "cancelled");
         }
         return removed;
     }
@@ -333,7 +333,7 @@ namespace chim {
         }
         for (auto& pose : dropped) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=cancelled", pose.messageId, pose.actorId);
-            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, "cancelled");
+            finishReceipt(pose, ActionReceipts::Outcome::CANCELLED, "cancelled");
         }
     }
 
@@ -440,16 +440,20 @@ namespace chim {
         schedule(std::move(*ready));
     }
 
-    void Toast::onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload) {
+    void Toast::onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+        std::optional<ActionReceipt> argReceipt) {
         // The action names the actor and the chain the direct line captured. It names no target.
-        // A parent-bearing payload belongs to onRechatAction. action_receipt on a direct message is not posted.
+        // A parent-bearing payload belongs to onRechatAction. A refusal here is reported at once.
         const auto result = argPayload.value("result", nlohmann::json::object());
+        const auto refuse = [&](ActionReceipts::Outcome argOutcome, const char* argReason) {
+            spdlog::info("toast_rejected message_id={} reason={}", argMessageId, argReason);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, argOutcome, argReason);
+            }
+        };
         if (result.contains("rechat_parent_request_id")) {
-            spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+            refuse(ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             return;
-        }
-        if (argPayload.contains("action_receipt")) {
-            spdlog::info("toast_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
         }
         const auto requestId = text(argPayload, "origin_request_id");
         const auto chainId = text(argPayload, "chain_id");
@@ -459,7 +463,7 @@ namespace chim {
         const auto connection = ServerHandshake::get().toastGeneration();
         const bool bound = !requestId.empty() && !chainId.empty() && actorId && characterId && *characterId > 0;
         if (!bound) {
-            spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+            refuse(ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             return;
         }
         std::optional<Pose> ready;
@@ -488,6 +492,7 @@ namespace chim {
                 ready->characterId = capturedOffer->characterId;
                 ready->connection = capturedOffer->connection;
                 ready->token = Uuid::random();
+                ready->receipt = std::move(argReceipt);
             }
         }
         if (replay) {
@@ -495,11 +500,11 @@ namespace chim {
             return;
         }
         if (superseded) {
-            spdlog::info("toast_rejected message_id={} reason=superseded", argMessageId);
+            refuse(ActionReceipts::Outcome::CANCELLED, "superseded");
             return;
         }
         if (mismatch || !ready) {
-            spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+            refuse(ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             return;
         }
         schedule(std::move(*ready));
@@ -548,23 +553,23 @@ namespace chim {
         }
         if (rechatStale) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=stale", messageId, actorId);
-            finishRechat(argPose, ActionReceipts::Outcome::CANCELLED, "stale");
+            finishReceipt(argPose, ActionReceipts::Outcome::CANCELLED, "stale");
             return;
         }
         if (superseded) {
             spdlog::info("toast_rejected message_id={} reason=superseded", messageId);
-            finishRechat(argPose, ActionReceipts::Outcome::REFUSED, "superseded");
+            finishReceipt(argPose, ActionReceipts::Outcome::REFUSED, "superseded");
             return;
         }
         if (busy) {
             spdlog::info("toast_rejected message_id={} reason=toast_already_running", messageId);
-            finishRechat(argPose, ActionReceipts::Outcome::REFUSED, "busy");
+            finishReceipt(argPose, ActionReceipts::Outcome::REFUSED, "busy");
             return;
         }
         if (replaced) {
             // The new pose is the one in the map. The earlier one never started on this load and actor.
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=replaced", replaced->messageId, replaced->actorId);
-            finishRechat(*replaced, ActionReceipts::Outcome::CANCELLED, "replaced");
+            finishReceipt(*replaced, ActionReceipts::Outcome::CANCELLED, "replaced");
         }
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
@@ -579,7 +584,7 @@ namespace chim {
             }
             spdlog::info("toast_rejected message_id={} reason=helper_unavailable", messageId);
             if (dropped) {
-                finishRechat(*dropped, ActionReceipts::Outcome::REFUSED, "helper_unavailable");
+                finishReceipt(*dropped, ActionReceipts::Outcome::REFUSED, "helper_unavailable");
             }
             return;
         }
@@ -631,7 +636,7 @@ namespace chim {
         if (superseded) {
             const char* reason = !mine.stopReason.empty() ? mine.stopReason.c_str() : (fenceLost ? "stale" : "superseded");
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason={}", mine.messageId, mine.actorId, reason);
-            finishRechat(mine, ActionReceipts::Outcome::CANCELLED, reason);
+            finishReceipt(mine, ActionReceipts::Outcome::CANCELLED, reason);
             return;
         }
         if (!LoadEpoch::matches(argPending.session)) {
@@ -646,7 +651,7 @@ namespace chim {
             }
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=load", argPending.messageId, argPending.actorId);
             if (dropped) {
-                finishRechat(*dropped, ActionReceipts::Outcome::CANCELLED, "load");
+                finishReceipt(*dropped, ActionReceipts::Outcome::CANCELLED, "load");
             }
             return;
         }
@@ -671,7 +676,7 @@ namespace chim {
             }
             spdlog::info("toast_rejected message_id={} npc={:08X} reason={}", argPending.messageId, argPending.actorId, reason);
             if (dropped) {
-                finishRechat(*dropped, ActionReceipts::Outcome::REFUSED, reason);
+                finishReceipt(*dropped, ActionReceipts::Outcome::REFUSED, reason);
             }
             return;
         }
@@ -693,7 +698,7 @@ namespace chim {
             }
             if (stale) {
                 spdlog::info("toast_cancelled message_id={} npc={:08X} reason=stale", stale->messageId, stale->actorId);
-                finishRechat(*stale, ActionReceipts::Outcome::CANCELLED, "stale");
+                finishReceipt(*stale, ActionReceipts::Outcome::CANCELLED, "stale");
                 return;
             }
         }
@@ -887,17 +892,17 @@ namespace chim {
         }
         if (!LoadEpoch::matches(pose->session)) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=load", pose->messageId, pose->actorId);
-            finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, "load");
+            finishReceipt(*pose, ActionReceipts::Outcome::CANCELLED, "load");
             return;
         }
         if (rechatCancelled) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=stale", pose->messageId, pose->actorId);
-            finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, "stale");
+            finishReceipt(*pose, ActionReceipts::Outcome::CANCELLED, "stale");
             return;
         }
         if (reason == "idle_missing") {
             spdlog::info("toast_rejected message_id={} npc={:08X} reason=idle_missing", pose->messageId, pose->actorId);
-            finishRechat(*pose, ActionReceipts::Outcome::REFUSED, "idle_missing");
+            finishReceipt(*pose, ActionReceipts::Outcome::REFUSED, "idle_missing");
             return;
         }
         if (reason == "cancelled") {
@@ -908,12 +913,12 @@ namespace chim {
                 why = "seated";
             }
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason={} idle={:08X}", pose->messageId, pose->actorId, why, pose->currentIdle);
-            finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, why);
+            finishReceipt(*pose, ActionReceipts::Outcome::CANCELLED, why);
             return;
         }
         spdlog::info("toast_requests_issued message_id={} npc={:08X} start={:08X} release={:08X} completion=false", pose->messageId, pose->actorId, START_IDLE,
             RELEASE_IDLE);
-        finishRechat(*pose, ActionReceipts::Outcome::UNKNOWN, "idles_dispatched");
+        finishReceipt(*pose, ActionReceipts::Outcome::UNKNOWN, "idles_dispatched");
     }
 
     void Toast::onActorLost(RE::FormID argActorId) {
@@ -934,7 +939,7 @@ namespace chim {
         }
         if (dropped) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=interrupted", dropped->messageId, dropped->actorId);
-            finishRechat(*dropped, ActionReceipts::Outcome::CANCELLED, "interrupted");
+            finishReceipt(*dropped, ActionReceipts::Outcome::CANCELLED, "interrupted");
         }
     }
 
@@ -956,7 +961,7 @@ namespace chim {
         }
         for (auto& pose : dropped) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=load", pose.messageId, pose.actorId);
-            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, "load");
+            finishReceipt(pose, ActionReceipts::Outcome::CANCELLED, "load");
         }
     }
 
@@ -967,9 +972,9 @@ namespace chim {
             && ServerHandshake::get().actionReceiptsGeneration() == argPose.connection;
     }
 
-    void Toast::finishRechat(Pose& argPose, ActionReceipts::Outcome argOutcome, const char* argReason) {
-        // One report for this pose. A direct or Director pose has no receipt, so this returns immediately.
-        if (!argPose.rechat || !argPose.receipt) {
+    void Toast::finishReceipt(Pose& argPose, ActionReceipts::Outcome argOutcome, const char* argReason) {
+        // One report for this pose. A Director scene pose, or a direct one the server did not mark, has none.
+        if (!argPose.receipt) {
             return;
         }
         auto receipt = std::move(*argPose.receipt);

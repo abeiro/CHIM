@@ -242,8 +242,9 @@ final class GlobalConnectorTest
      * Shows whether one saved LLM connector can take a chat test, and the revision of that saved state.
      *
      * No provider is contacted. The id must already be a positive integer up to 2147483647.
-     * A missing row is not found. Decision routers and drivers outside the chat catalog are
-     * not available; a row that fails the editor's configuration check is not available either.
+     * A missing row is not found. Drivers outside the chat catalog are not available; a row that
+     * fails the editor's configuration check (the decision check for a decision connector) is not
+     * available either.
      *
      * @return array<string, mixed>
      * @throws EditError For an id outside the saved range (400) or a missing connector (404).
@@ -263,9 +264,10 @@ final class GlobalConnectorTest
      * Runs one live chat test of a saved LLM connector, or refuses it without contacting a provider.
      *
      * The revision must be the one connectorAvailability() showed, so a test never runs against
-     * settings the caller did not see. A missing row, a stale revision, a decision router, a
-     * driver outside the chat catalog, and a row the configuration check rejects are all refused
-     * before a request. A test that does run is the same single bounded request as a route test.
+     * settings the caller did not see. A missing row, a stale revision, a driver outside the chat
+     * catalog, and a row the configuration check rejects are all refused before a request. A
+     * decision connector gets one decision question (runDecisionTest()) and no diagnostic. A chat
+     * test that does run is the same single bounded request as a route test.
      * Its outcome is unchanged. It also returns diagnostic.request and diagnostic.response:
      * the synthetic messages, model and safe options, and bounded completion text with safe
      * usage, timing and finish. Auth, URLs, headers, raw errors, raw provider JSON, reasoning
@@ -292,12 +294,58 @@ final class GlobalConnectorTest
         $entry = $described['entry'];
         $result = ['connector_id' => $connectorId, 'provider_tested' => false, 'http_status' => null, 'elapsed_ms' => 0];
         if (!$entry['live']['available'] || $described['connector'] === null) {
-            $unsupported = in_array($entry['live']['reason'], ['unsupported_driver', 'decision_router'], true);
+            $unsupported = $entry['live']['reason'] === 'unsupported_driver';
 
             return ['outcome' => $unsupported ? 'unsupported' : 'not_ready', 'message' => $entry['live']['message']] + $result;
         }
 
+        if ($described['decision']) {
+            return $this->runDecisionTest($described['connector']) + $result;
+        }
+
         return $this->runChatTest('connector.' . $connectorId, $described['connector'], true) + $result;
+    }
+
+    /**
+     * Asks a saved decision connector one fixed two-option question through the decision driver.
+     *
+     * Only an explicit Run test calls this. One bounded POST, no retry, not recorded in the request log, and
+     * nothing is logged while it runs. Only the fixed outcome and timing come back, never the provider text.
+     */
+    private function runDecisionTest(LlmConnector $connector): array
+    {
+        $started = hrtime(true);
+        $httpStatus = null;
+        try {
+            Logger::withoutLogging(fn (): array => LLMWrapper::forDecisionConnector($connector, $this->transport)->choose(
+                '{"test":"connection"}',
+                'This is a connection test. Choose option a.',
+                ['a' => 'The connection works.', 'b' => 'The connection does not work.'],
+                self::TOTAL_SECONDS,
+                self::MAX_RESPONSE_BYTES,
+                record: false,
+            ));
+            $result = ['outcome' => 'success', 'message' => 'The decision service answered the test question.', 'provider_tested' => true];
+        } catch (DriverConfigurationException) {
+            $result = ['outcome' => 'not_ready', 'message' => 'The connector could not be prepared. Check its decisions URL, model and API key.'];
+        } catch (DriverTimeoutException) {
+            $result = ['outcome' => 'timeout', 'message' => 'The decision service did not answer in time.', 'provider_tested' => true];
+        } catch (DriverRequestException $exception) {
+            $httpStatus = $exception->getHttpStatus();
+            $result = ['outcome' => $httpStatus !== null && $httpStatus >= 400 && $httpStatus < 500 ? 'rejected' : 'failure',
+                'message' => self::requestMessage($httpStatus), 'provider_tested' => true];
+        } catch (DriverException) {
+            $result = ['outcome' => 'failure', 'message' => 'The decision reply was not in the expected format.', 'provider_tested' => true];
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'GlobalConnectorTest', ['route' => 'decision.' . $connector->getId(), 'error' => $exception::class]);
+            $result = ['outcome' => 'failure', 'message' => 'The test could not be completed.'];
+        }
+        $result['http_status'] = $httpStatus;
+        $result['elapsed_ms'] = intdiv(hrtime(true) - $started, 1000000);
+        Logger::log(Logger::INFO, 'GlobalConnectorTest', ['route' => 'decision.' . $connector->getId(), 'connector_id' => $connector->getId(),
+            'outcome' => $result['outcome'], 'http_status' => $httpStatus, 'elapsed_ms' => $result['elapsed_ms']]);
+
+        return $result;
     }
 
     /**
@@ -318,7 +366,7 @@ final class GlobalConnectorTest
      * Logging is off while the row and the configuration check are read: those constructors report
      * saved endpoints. The entry carries the id, revision and live-test availability only.
      *
-     * @return array{entry: array<string, mixed>, connector: LlmConnector}|null Null when the row does not exist.
+     * @return array{entry: array<string, mixed>, connector: LlmConnector, decision: bool}|null Null when the row does not exist.
      */
     private function describeSavedConnector(int $connectorId): ?array
     {
@@ -327,26 +375,26 @@ final class GlobalConnectorTest
             if ($connector === null) {
                 return null;
             }
+            $parts = parse_url(trim((string) $connector->getUrl()));
+            $decisionOnly = LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : []);
+            // A decision connector is checked, and tested, as a decision connector rather than refused as a chat one.
             $inspection = (new ConnectorReadiness(Database::getEntityManager()->getConnection()))
-                ->inspect('llm', $connectorId, true);
+                ->inspect('llm', $connectorId, !$decisionOnly, $decisionOnly);
             if (($inspection['missing'] ?? false) === true) {
                 return null;
             }
             $driver = strtolower(trim((string) $connector->getDriver()));
             $knownDriver = in_array($driver, LLMWrapper::driverNames(), true);
-            $parts = parse_url(trim((string) $connector->getUrl()));
-            $decisionOnly = LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : []);
             $readiness = is_array($inspection['readiness'] ?? null) ? $inspection['readiness'] : [];
             $configured = ($readiness['status'] ?? '') === 'configured';
             $live = match (true) {
                 !$knownDriver => ['reason' => 'unsupported_driver',
                     'message' => 'This connector uses a driver that cannot run a chat test.'],
-                $decisionOnly => ['reason' => 'decision_router',
-                    'message' => 'The assigned connector is a decision router; a chat test is not run.'],
                 !$configured => ['reason' => 'incomplete', 'message' => self::readinessMessage($readiness)],
+                $decisionOnly => ['reason' => 'ready', 'message' => 'Sends one short decision question to the service.'],
                 default => ['reason' => 'ready', 'message' => 'Sends one short test request to the provider.'],
             };
-            $live = ['supported' => $knownDriver && !$decisionOnly, 'available' => $live['reason'] === 'ready'] + $live;
+            $live = ['supported' => $knownDriver, 'available' => $live['reason'] === 'ready'] + $live;
             $badge = is_array($inspection['badge'] ?? null) ? $inspection['badge'] : [];
             $entry = [
                 'connector_id' => $connectorId,
@@ -366,7 +414,7 @@ final class GlobalConnectorTest
                 'settings' => self::connectorSettings($connector),
             ], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
 
-            return ['entry' => $entry, 'connector' => $connector];
+            return ['entry' => $entry, 'connector' => $connector, 'decision' => $decisionOnly];
         });
     }
 

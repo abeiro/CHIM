@@ -30,16 +30,19 @@
  * moves the removed rows into a timeline branch (core_timeline_branch and
  * core_timeline_branch_row) instead of dropping them. The live tables end up
  * exactly as a plain cut leaves them; the player then keeps or deletes the
- * branch, and nothing waits for that answer. Editor deletes are kept as branches
+ * branch, and nothing waits for that answer. A later load of a save the
+ * branch holds puts it back (returnToBranch). Editor deletes are kept as branches
  * too (cause 'edit', EditArchiveDAO); the rollback list, limit and answers leave them out.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\ConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use InvalidArgumentException;
@@ -94,6 +97,22 @@ final class PlaythroughDAO
         'level' => 'character_level',
         'location' => 'last_location',
         'save_file' => 'last_save_file',
+    ];
+
+    // Playthrough tables a copy carries besides NPC runtime, history and save points: what happened and what NPCs
+    // know. Logs, queues, per-load leases, rebuildable caches and the copies themselves stay out.
+    private const COPY_TABLES = [
+        'core_context_event', 'core_memory', 'core_npc_diary', 'core_player_diary', 'core_player_diary_receipt',
+        'core_player_diary_setting', 'core_npc_private_thought', 'core_physical_observation', 'core_npc_dynamic_profile_history',
+        'core_relationship_checkpoint', 'core_relationship_session', 'core_relationship_change', 'core_relationship_config',
+        'core_npc_task_progress', 'core_npc_task_save_mark', 'core_npc_schedule_save_mark', 'core_npc_schedule_occurrence',
+        'core_ai_quest', 'core_ai_quest_definition', 'core_ai_quest_activation', 'core_game_milestone', 'core_vanilla_quest_decision',
+        'core_oghma_update', 'core_oghma_gameplay_state', 'core_oghma_gameplay_contact', 'core_oghma_rumor_scan',
+        'core_bgl_history', 'core_bgl_run', 'core_bgl_task', 'core_bgl_letter', 'core_bgl_letter_courier_receipt', 'core_bgl_ledger',
+        'core_bgl_conversation', 'core_bgl_encounter', 'core_bgl_encounter_receipt', 'core_bgl_encounter_transition', 'core_bgl_merchant',
+        'core_narrator_checkpoint', 'core_narrator_transcript', 'core_narrator_quest_comment', 'core_narrator_quest_occurrence',
+        'core_narrator_observed', 'core_location_visited', 'core_location_state', 'core_character_creation',
+        'core_plugin_save_store', 'core_plugin_actor_state', 'core_plugin_actor_fact',
     ];
 
     private static ?self $instance = null;
@@ -277,8 +296,12 @@ final class PlaythroughDAO
      * they are archived as a pending timeline branch instead of dropped
      * (0 turns that off); the result names it under "branch".
      *
+     * A load of a save that a kept or unanswered branch holds returns to that
+     * timeline first (returnToBranch): the result then names the branch put
+     * back under "returned", and "branch" is the timeline that load left.
+     *
      * @param (callable(): int)|null $cancelPending Cancels pending dialogue in the database and returns how many messages it cancelled.
-     * @return array{outcome: string, switched: bool, started: bool, deleted: int, reset: int, restored: int, known_point: bool, events_discarded: int, messages_cancelled: int, branch: ?array<string, mixed>}
+     * @return array{outcome: string, switched: bool, started: bool, deleted: int, reset: int, restored: int, known_point: bool, events_discarded: int, messages_cancelled: int, branch: ?array<string, mixed>, returned?: array<string, mixed>}
      */
     public static function restoreLoad(
         string $playthroughId,
@@ -293,7 +316,16 @@ final class PlaythroughDAO
 
         return $dao->connection()->transactional(static function () use ($dao, $playthroughId, $gamets, $cancelPending, $session, $archiveGap, $keptBranches, $player): array {
             $revision = $dao->lockControl(true);
+            $return = $dao->returnToBranch($playthroughId, $gamets, $session, $archiveGap, $keptBranches);
             $result = $dao->restoreRows($playthroughId, $gamets, $session, $archiveGap, $keptBranches);
+            if ($return !== null) {
+                // The first cut made the switch, and the timeline it left is the one the player is asked about.
+                $result['switched'] = $return['left']['switched'];
+                $result['started'] = $return['left']['started'];
+                $result['events_discarded'] += $return['left']['events_discarded'];
+                $result['branch'] = $return['left']['branch'] ?? $result['branch'];
+                $result['returned'] = $return['branch'];
+            }
             $dao->writePlayed($playthroughId, $player);
             $dao->writeCompanionCommentSession($playthroughId, $session);
             $result['messages_cancelled'] = $cancelPending === null ? 0 : $cancelPending();
@@ -303,7 +335,13 @@ final class PlaythroughDAO
         });
     }
 
-    /** Captures the selected NPC runtime, history and save points together under the timeline lock. */
+    /**
+     * Captures one playthrough as a copy: NPC runtime, history and save points, the COPY_TABLES rows and the player's own text.
+     *
+     * Everything is read in one statement under the shared timeline lock, so a
+     * save or load cannot land halfway. Rows keep their ids; memory embeddings
+     * and generated search columns are left out and rebuilt after a restore.
+     */
     public static function copyNpcRuntime(string $playthroughId): ?string
     {
         $dao = self::getInstance();
@@ -312,9 +350,16 @@ final class PlaythroughDAO
         return $dao->connection()->transactional(static function (Connection $connection) use ($dao, $playthroughId): ?string {
             $dao->lockControl(false);
             $runtime = $dao->npcRuntimeSql('n');
+            $tables = [];
+            foreach ($dao->copyTables($connection) as $table => $key) {
+                $order = implode(', ', array_map(static fn (string $column): string => 'x."' . $column . '"', $key));
+                $tables[] = "jsonb_build_object('{$table}', COALESCE((SELECT jsonb_agg(to_jsonb(x) - 'embedding_384' - 'embedding_768' - 'search_fts' "
+                    . "ORDER BY {$order}) FROM {$table} x WHERE x.playthrough_id = p.playthrough_id), '[]'::jsonb))";
+            }
+            $tableSql = $tables === [] ? "'{}'::jsonb" : implode(' || ', $tables);
             $copy = $connection->fetchOne(<<<SQL
                 SELECT jsonb_build_object(
-                    'version', 1, 'playthrough_id', p.playthrough_id,
+                    'version', 2, 'playthrough_id', p.playthrough_id,
                     'last_saved_gamets', p.last_saved_gamets, 'last_loaded_gamets', p.last_loaded_gamets,
                     'runtime', COALESCE(CASE WHEN p.active THEN (
                         SELECT jsonb_agg(jsonb_build_object('character_id', n.character_id, 'state', {$runtime}) ORDER BY n.character_id)
@@ -330,7 +375,10 @@ final class PlaythroughDAO
                     'save_points', COALESCE((
                         SELECT jsonb_agg(jsonb_build_object('gamets', s.gamets, 'created_at', s.created_at) ORDER BY s.gamets)
                         FROM core_save_point s WHERE s.playthrough_id = p.playthrough_id
-                    ), '[]'::jsonb)
+                    ), '[]'::jsonb),
+                    'player', jsonb_build_object('player_background', p.player_background, 'player_speech_style', p.player_speech_style,
+                        'player_bio_known_by_all', p.player_bio_known_by_all, 'player_appearance', p.player_appearance),
+                    'tables', {$tableSql}
                 )
                 FROM core_playthrough p WHERE p.playthrough_id = :playthrough
                 SQL, ['playthrough' => $playthroughId]);
@@ -339,68 +387,183 @@ final class PlaythroughDAO
         });
     }
 
-    /** Replaces an inactive playthrough's NPC runtime with a server-created copy of that same playthrough. */
+    /**
+     * Replaces an inactive playthrough with a server-created copy of that same playthrough.
+     *
+     * The copy is sent to the database once and read from a temporary table,
+     * so a large one is never decoded in PHP. A version 2 copy carries its own
+     * save points, marks and COPY_TABLES rows, so it replaces them all and can
+     * be restored whatever was saved since. A version 1 copy holds only NPC
+     * runtime, history and save points, and is restored only while the
+     * playthrough's save points still match it exactly. Returns false when the
+     * playthrough is active or a version 1 copy no longer matches. A row whose
+     * parent is gone (a deleted NPC, for example) throws the database's
+     * foreign key violation and nothing changes.
+     *
+     * @throws InvalidArgumentException When the copy is not one of this playthrough.
+     */
     public static function restoreNpcRuntime(string $playthroughId, string $copy): bool
     {
         $dao = self::getInstance();
         $dao->checkPlaythroughId($playthroughId);
-        $document = json_decode($copy, false, 512, JSON_THROW_ON_ERROR);
-        if (($document->version ?? null) !== 1 || ($document->playthrough_id ?? null) !== $playthroughId
-            || !is_array($document->runtime ?? null) || !is_array($document->history ?? null)
-            || !is_array($document->save_points ?? null)) {
-            throw new InvalidArgumentException('The NPC runtime copy does not match the selected playthrough.');
-        }
 
-        return $dao->connection()->transactional(static function (Connection $connection) use ($dao, $playthroughId, $copy, $document): bool {
+        return $dao->connection()->transactional(static function (Connection $connection) use ($dao, $playthroughId, $copy): bool {
             $dao->lockControl(true);
+            $connection->executeStatement('CREATE TEMPORARY TABLE IF NOT EXISTS chim_restore_copy (doc JSONB NOT NULL) ON COMMIT DROP');
+            $connection->executeStatement('DELETE FROM chim_restore_copy');
+            $connection->executeStatement('INSERT INTO chim_restore_copy (doc) VALUES (CAST(:copy AS jsonb))', ['copy' => $copy]);
+            $header = $connection->fetchAssociative(<<<'SQL'
+                SELECT doc ->> 'version' AS version, doc ->> 'playthrough_id' AS playthrough_id,
+                    COALESCE(jsonb_typeof(doc -> 'runtime') = 'array' AND jsonb_typeof(doc -> 'history') = 'array'
+                        AND jsonb_typeof(doc -> 'save_points') = 'array', FALSE) AS lists,
+                    COALESCE(jsonb_typeof(doc -> 'tables') = 'object' AND jsonb_typeof(doc -> 'player') = 'object', FALSE) AS story,
+                    jsonb_array_length(CASE WHEN jsonb_typeof(doc -> 'save_points') = 'array' THEN doc -> 'save_points' ELSE '[]'::jsonb END) AS points
+                FROM chim_restore_copy
+                SQL);
+            $version = $header['version'] ?? null;
+            if (($version !== '1' && $version !== '2') || $header['playthrough_id'] !== $playthroughId
+                || !self::storedBoolean($header['lists'], 'lists') || ($version === '2' && !self::storedBoolean($header['story'], 'story'))) {
+                throw new InvalidArgumentException('The playthrough copy does not match the selected playthrough.');
+            }
             if ($connection->fetchOne(
                 'SELECT 1 FROM core_playthrough WHERE playthrough_id = :playthrough AND NOT active FOR UPDATE',
                 ['playthrough' => $playthroughId]
             ) === false) {
                 return false;
             }
-            $parameters = ['playthrough' => $playthroughId, 'copy' => $copy];
-            // Save points also witness the task and schedule marks. A copy cannot revive a pruned or replaced point.
-            $points = $connection->fetchAssociative(<<<'SQL'
-                SELECT COUNT(*) AS matched,
-                    (SELECT COUNT(*) FROM core_save_point WHERE playthrough_id = :playthrough) AS stored
-                FROM jsonb_to_recordset(CAST(:copy AS jsonb) -> 'save_points') AS copy(gamets bigint, created_at timestamp)
-                JOIN core_save_point s ON s.playthrough_id = :playthrough AND s.gamets = copy.gamets AND s.created_at = copy.created_at
-                SQL, $parameters);
-            $count = count($document->save_points);
-            if ($count === 0 || (int) $points['matched'] !== $count || (int) $points['stored'] !== $count) {
-                return false;
+            $parameters = ['playthrough' => $playthroughId];
+            if ($version === '1') {
+                // Save points also witness the task and schedule marks. A version 1 copy cannot revive a pruned or replaced point.
+                $points = $connection->fetchAssociative(<<<'SQL'
+                    SELECT COUNT(*) AS matched,
+                        (SELECT COUNT(*) FROM core_save_point WHERE playthrough_id = :playthrough) AS stored
+                    FROM chim_restore_copy c CROSS JOIN LATERAL jsonb_to_recordset(c.doc -> 'save_points') AS copy(gamets bigint, created_at timestamp)
+                    JOIN core_save_point s ON s.playthrough_id = :playthrough AND s.gamets = copy.gamets AND s.created_at = copy.created_at
+                    SQL, $parameters);
+                $count = (int) $header['points'];
+                if ($count === 0 || (int) $points['matched'] !== $count || (int) $points['stored'] !== $count) {
+                    return false;
+                }
             }
 
             foreach (['core_npc_runtime', 'core_npc_runtime_history', 'core_save_point'] as $table) {
-                $connection->executeStatement("DELETE FROM {$table} WHERE playthrough_id = :playthrough", ['playthrough' => $playthroughId]);
+                $connection->executeStatement("DELETE FROM {$table} WHERE playthrough_id = :playthrough", $parameters);
             }
             $runtime = $dao->historyRuntimeSql('data.state');
             $connection->executeStatement(<<<SQL
                 INSERT INTO core_npc_runtime (playthrough_id, character_id, state_hash, state)
                 SELECT :playthrough, character_id, md5(({$runtime})::text), {$runtime}
-                FROM jsonb_to_recordset(CAST(:copy AS jsonb) -> 'runtime') AS data(character_id integer, state jsonb)
+                FROM chim_restore_copy c CROSS JOIN LATERAL jsonb_to_recordset(c.doc -> 'runtime') AS data(character_id integer, state jsonb)
                 SQL, $parameters);
             $connection->executeStatement(<<<SQL
                 INSERT INTO core_npc_runtime_history (playthrough_id, character_id, saved_gamets, state_hash, state)
                 SELECT :playthrough, character_id, saved_gamets, md5(({$runtime})::text), {$runtime}
-                FROM jsonb_to_recordset(CAST(:copy AS jsonb) -> 'history') AS data(character_id integer, saved_gamets bigint, state jsonb)
+                FROM chim_restore_copy c CROSS JOIN LATERAL jsonb_to_recordset(c.doc -> 'history') AS data(character_id integer, saved_gamets bigint, state jsonb)
                 SQL, $parameters);
             $connection->executeStatement(<<<'SQL'
                 INSERT INTO core_save_point (playthrough_id, gamets, created_at)
                 SELECT :playthrough, gamets, created_at
-                FROM jsonb_to_recordset(CAST(:copy AS jsonb) -> 'save_points') AS data(gamets bigint, created_at timestamp)
+                FROM chim_restore_copy c CROSS JOIN LATERAL jsonb_to_recordset(c.doc -> 'save_points') AS data(gamets bigint, created_at timestamp)
                 SQL, $parameters);
+            if ($version === '2') {
+                $dao->restoreCopyTables($connection, $playthroughId);
+            }
             $connection->executeStatement(<<<'SQL'
                 UPDATE core_playthrough SET
-                    last_saved_gamets = (CAST(:copy AS jsonb) ->> 'last_saved_gamets')::bigint,
-                    last_loaded_gamets = (CAST(:copy AS jsonb) ->> 'last_loaded_gamets')::bigint,
+                    last_saved_gamets = (c.doc ->> 'last_saved_gamets')::bigint,
+                    last_loaded_gamets = (c.doc ->> 'last_loaded_gamets')::bigint,
                     updated_at = NOW()
+                FROM chim_restore_copy c
                 WHERE playthrough_id = :playthrough
                 SQL, $parameters);
 
             return true;
         });
+    }
+
+    /**
+     * Returns the COPY_TABLES of this schema, parents first, each with the primary key its rows are ordered by.
+     *
+     * A listed table that does not exist (yet), or has no playthrough_id column in this schema, is skipped, so an older
+     * or newer schema still copies the rest.
+     *
+     * @return array<string, list<string>>
+     */
+    private function copyTables(Connection $connection): array
+    {
+        $keys = [];
+        foreach ($connection->fetchAllAssociative(<<<'SQL'
+            SELECT c.relname AS table_name, a.attname AS column_name
+            FROM pg_class c JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
+            CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+            WHERE c.relnamespace = current_schema()::regnamespace AND c.relname IN (:tables)
+                AND EXISTS (SELECT 1 FROM pg_attribute t WHERE t.attrelid = c.oid AND t.attname = 'playthrough_id' AND NOT t.attisdropped)
+            ORDER BY c.relname, k.position
+            SQL, ['tables' => self::COPY_TABLES], ['tables' => ArrayParameterType::STRING]) as $row) {
+            $keys[(string) $row['table_name']][] = (string) $row['column_name'];
+        }
+        $ordered = [];
+        foreach (EditArchiveDAO::parentsFirst($connection, array_values(array_intersect(self::COPY_TABLES, array_keys($keys)))) as $table) {
+            $ordered[$table] = $keys[$table];
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * Replaces the playthrough's COPY_TABLES rows and player text with those of the copy in chim_restore_copy.
+     *
+     * Children are deleted before parents and inserted after them. Rows that
+     * point at a row of their own table (memory reinforcement, Oghma replies,
+     * narrator checkpoint and transcript chains) go in by level, parents first;
+     * a row whose parent never comes is inserted last so the database refuses it.
+     */
+    private function restoreCopyTables(Connection $connection, string $playthroughId): void
+    {
+        $tables = $this->copyTables($connection);
+        foreach (array_reverse(array_keys($tables)) as $table) {
+            $connection->executeStatement("DELETE FROM {$table} WHERE playthrough_id = :playthrough", ['playthrough' => $playthroughId]);
+        }
+        foreach ($tables as $table => $key) {
+            $list = implode(', ', array_map(static fn (string $c): string => '"' . $c . '"', EditArchiveDAO::insertableColumns($connection, $table)));
+            $source = "SELECT r.* FROM chim_restore_copy c CROSS JOIN LATERAL jsonb_populate_recordset(NULL::{$table}, c.doc -> 'tables' -> '{$table}') r";
+            $links = $connection->fetchAllAssociative(<<<'SQL'
+                SELECT (SELECT string_agg(a.attname, ',' ORDER BY k.n) FROM unnest(c.conkey) WITH ORDINALITY k(attnum, n)
+                        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum) AS child,
+                    (SELECT string_agg(a.attname, ',' ORDER BY k.n) FROM unnest(c.confkey) WITH ORDINALITY k(attnum, n)
+                        JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum) AS parent
+                FROM pg_constraint c
+                WHERE c.contype = 'f' AND c.conrelid = c.confrelid AND c.conrelid = CAST(:table AS regclass)
+                SQL, ['table' => $table]);
+            if ($links === []) {
+                $connection->executeStatement("INSERT INTO {$table} ({$list}) OVERRIDING SYSTEM VALUE SELECT {$list} FROM ({$source}) r");
+                continue;
+            }
+            $keyMatch = implode(' AND ', array_map(static fn (string $c): string => "x.\"{$c}\" = r.\"{$c}\"", $key));
+            $ready = [];
+            foreach ($links as $link) {
+                $child = explode(',', (string) $link['child']);
+                $match = implode(' AND ', array_map(static fn (string $p, string $c): string => "y.\"{$p}\" = r.\"{$c}\"", explode(',', (string) $link['parent']), $child));
+                $ready[] = '(' . implode(' OR ', array_map(static fn (string $c): string => "r.\"{$c}\" IS NULL", $child))
+                    . " OR EXISTS (SELECT 1 FROM {$table} y WHERE {$match}))";
+            }
+            $pending = "FROM ({$source}) r WHERE NOT EXISTS (SELECT 1 FROM {$table} x WHERE {$keyMatch})";
+            do {
+                $inserted = $connection->executeStatement(
+                    "INSERT INTO {$table} ({$list}) OVERRIDING SYSTEM VALUE SELECT {$list} {$pending} AND " . implode(' AND ', $ready)
+                );
+            } while ($inserted > 0);
+            $connection->executeStatement("INSERT INTO {$table} ({$list}) OVERRIDING SYSTEM VALUE SELECT {$list} {$pending}");
+        }
+        $connection->executeStatement(<<<'SQL'
+            UPDATE core_playthrough p SET
+                player_background = r.player_background, player_speech_style = r.player_speech_style,
+                player_bio_known_by_all = r.player_bio_known_by_all, player_appearance = r.player_appearance,
+                background_revision = p.background_revision + 1, background_updated_at = NOW()
+            FROM chim_restore_copy c CROSS JOIN LATERAL jsonb_populate_record(NULL::core_playthrough, c.doc -> 'player') r
+            WHERE p.playthrough_id = :playthrough
+            SQL, ['playthrough' => $playthroughId]);
     }
 
     /**
@@ -987,6 +1150,69 @@ final class PlaythroughDAO
     }
 
     /**
+     * Puts a kept or unanswered rollback branch back when the player loads one of its saves; returns null for any other load.
+     *
+     * The archive holds the save points the rollback cut, with the exact game
+     * time the DLL sends back when such a save is loaded, so a load at one of
+     * them that no live save point matches belongs to that branch. The live
+     * timeline must still hold the branch's starting save point; a later cut
+     * before it removed that save point, and returning would leave a gap.
+     * The rows after the start (the timeline played since) are cut first, by
+     * the same rules as any load, so a long one is archived as a pending
+     * branch in turn. The archived rows then go back with their own ids and
+     * the branch becomes 'restored'; the caller's load to $gamets follows.
+     * When a row cannot go back, everything here is undone and the load runs
+     * as a plain one.
+     *
+     * @return array{branch: array<string, mixed>, left: array<string, mixed>}|null
+     */
+    private function returnToBranch(string $playthroughId, int $gamets, ?string $session, int $archiveGap, int $keptBranches): ?array
+    {
+        $connection = $this->connection();
+        $scope = ['playthrough' => $playthroughId, 'gamets' => $gamets];
+        if ($connection->fetchOne('SELECT 1 FROM core_save_point WHERE playthrough_id = :playthrough AND gamets = :gamets', $scope) !== false) {
+            return null;
+        }
+        $branch = $connection->fetchAssociative(<<<'SQL'
+            SELECT b.* FROM core_timeline_branch b
+            WHERE b.playthrough_id = :playthrough AND b.cause IN ('load', 'save') AND b.status IN ('pending', 'kept')
+                AND b.from_gamets < :gamets
+                AND EXISTS (SELECT 1 FROM core_timeline_branch_row r WHERE r.branch_id = b.branch_id
+                    AND r.table_name = 'core_save_point' AND r.row_data ->> 'gamets' = CAST(:gamets AS text))
+                AND EXISTS (SELECT 1 FROM core_save_point s WHERE s.playthrough_id = b.playthrough_id AND s.gamets = b.from_gamets)
+            ORDER BY b.created_at DESC, b.branch_id LIMIT 1 FOR UPDATE OF b
+            SQL, $scope);
+        if ($branch === false) {
+            return null;
+        }
+        $branchId = (string) $branch['branch_id'];
+        $connection->executeStatement('SAVEPOINT timeline_return');
+        try {
+            // Marked kept first, so the branch limit of the cut below never purges it.
+            $connection->executeStatement("UPDATE core_timeline_branch SET status = 'kept' WHERE branch_id = :branch", ['branch' => $branchId]);
+            $left = $this->restoreRows($playthroughId, (int) $branch['from_gamets'], $session, $archiveGap, $keptBranches);
+            EditArchiveDAO::putBack($connection, $branchId);
+            $returned = $connection->fetchAssociative(
+                "UPDATE core_timeline_branch SET status = 'restored', decided_at = NOW() WHERE branch_id = :branch RETURNING *",
+                ['branch' => $branchId]
+            );
+            $connection->executeStatement('RELEASE SAVEPOINT timeline_return');
+        } catch (EditArchiveConflict|ConstraintViolationException $exception) {
+            $connection->executeStatement('ROLLBACK TO SAVEPOINT timeline_return');
+            Logger::log(Logger::WARN, 'SaveState', sprintf(
+                'Timeline branch %s holds the loaded save at gamets %d but could not be put back (%s); the load runs as a plain one.',
+                $branchId,
+                $gamets,
+                $exception::class
+            ));
+
+            return null;
+        }
+
+        return ['branch' => self::branchView($returned), 'left' => $left];
+    }
+
+    /**
      * Starts archiving the rows a rollback to $gamets is about to cut, when they span at least $archiveGap; returns the branch id or null.
      *
      * The span runs from $gamets to the newest context event or memory after
@@ -1120,6 +1346,10 @@ final class PlaythroughDAO
             }
             if ($row['status'] === 'discarded') {
                 return ['outcome' => self::REJECTED, 'reason' => 'discarded', 'branch' => self::branchView($row)];
+            }
+            // A branch the player went back to is the live timeline again; it holds nothing to keep or delete.
+            if ($row['status'] === 'restored') {
+                return ['outcome' => self::REJECTED, 'reason' => 'restored', 'branch' => self::branchView($row)];
             }
             if ($target === 'discarded') {
                 $connection->executeStatement('DELETE FROM core_timeline_branch_row WHERE branch_id = :branch', ['branch' => $branchId]);

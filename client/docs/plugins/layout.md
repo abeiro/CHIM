@@ -6,6 +6,8 @@ judge: `pack` runs it.
 
 ## The mod
 
+A Skyrim mod looks like this ([skyrim.md](skyrim.md)). The `CHIM/Plugins/` folder is the same in every game.
+
 ```text
 Data/
   MyMod.esp                       game half (optional)
@@ -63,6 +65,9 @@ The game does not hash or upload:
 
 - The folder name must equal `id` in `plugin.json`. A folder that does not match is ignored and
   logged `plugin_ignored reason=name_mismatch`.
+- A folder name that is no valid id is ignored and logged `plugin_ignored reason=bad_id`. Keep it
+  to the `id` rules (at most 56 characters): the game lets names up to 64 through, and the server
+  then refuses them as `bad_manifest`.
 - The id never changes. A new id is a new plugin, with new data.
 
 ### File list and folder hash
@@ -98,7 +103,7 @@ view is where the user sees it. A patch for someone else's plugin should be its 
   "name": "My Mod",
   "version": "1.0.0",
   "description": "One sentence about what it does.",
-  "api": "^2.0",
+  "api": "^1.0",
   "entry": "MyMod\\MyModPlugin",
   "autoload": {"psr-4": {"MyMod\\": "src/"}},
   "hooks": ["dialogue.context.sections"],
@@ -117,15 +122,16 @@ General rules:
 | Field | Required | Rule |
 |---|---|---|
 | `$schema` | no | Ignored by chim. Lets editors find the schema ([author-kit.md](author-kit.md#schema-in-your-editor)). |
-| `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 64 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog` and `releases` are reserved. |
-| `name` | yes | 1 to 100 characters. Shown on Server Plugins and in HUD lines. |
+| `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 56 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog`, `releases` and `drafts` are reserved. |
+| `games` | no | [Below](#games). Default `["skyrim"]`. |
+| `name` | yes | 1 to 100 bytes of UTF-8 (a letter outside English takes 2 to 4). Shown on Server Plugins and in HUD lines. |
 | `version` | yes | SemVer, such as `1.2.0`. |
-| `description` | no | At most 500 characters. |
+| `description` | no | At most 500 bytes of UTF-8. |
 | `authors` | no | A list, by convention of `{"name", "email", "url"}`. |
-| `license` | no | At most 100 characters. |
+| `license` | no | At most 100 bytes of UTF-8. |
 | `homepage` | no | Your GitHub repository, exactly `https://github.com/<owner>/<repo>` ([publishing](author-kit.md#publish)). |
 | `image` | no | A `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` under `assets/`, at most 1 MiB, shown on Server Plugins. |
-| `api` | yes | A version range of plugin API versions, such as `^2.0`. |
+| `api` | yes | A version range of plugin API versions, such as `^1.0`. Keep the range the scaffold wrote. |
 | `php` | no | A version range of the server's PHP version. |
 | `entry` | with PHP | The fully qualified class that implements `PluginInterface`, inside an `autoload` namespace. Required when the plugin has `hooks`, `actions` or `workers`; a plugin that ships only content leaves it out ([actions.md](actions.md)). |
 | `autoload` | with `entry` | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chim\` is reserved. Folders must exist in the plugin. |
@@ -136,11 +142,12 @@ General rules:
 | `actions` | no | [Below](#actions). |
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
+| `npc_tab` | no | [Below](#npc_tab). |
 | `load_script` | no | [Below](#load_script). |
 | `game_events` | no | [Below](#game_events). |
 | `content` | no | [Below](#content). |
 
-Version ranges work like Composer: `^2.0`, `~2.1`, `>=2.0 <3`, `2.0.0`, `*`, and alternatives joined
+Version ranges work like Composer: `^1.0`, `~1.0`, `>=1.0 <2`, `1.0.0`, `*`, and alternatives joined
 with `||`.
 
 ### Names derived from the id
@@ -148,18 +155,32 @@ with `||`.
 | Name | Rule | `shrine-blessings` gives |
 |---|---|---|
 | Snake form | Hyphens become underscores | `shrine_blessings` |
-| Own tables | `plugin_<snake>_<name>` | `plugin_shrine_blessings_log` |
+| Own schema | `plugin_<snake>` | `plugin_shrine_blessings` (table `plugin_shrine_blessings.log`) |
 | Event type | `plugin.<id>.<name>` | `plugin.shrine-blessings.prayed` |
 | Route | `/api/v1/plugin/<id>/<path>` | `/api/v1/plugin/shrine-blessings/blessings` |
 | Page | `/ui/plugin/<id>/web/<path>` | `/ui/plugin/shrine-blessings/web/index.php` |
 | Mod event | `CHIM_Plugin_<snake>_<name>` | `CHIM_Plugin_shrine_blessings_blessed` |
 | Log channel | `Plugin:<id>` | `Plugin:shrine-blessings` |
 
+### games
+
+The games the plugin is made for, by key:
+
+```json
+"games": ["skyrim"]
+```
+
+- Known keys: `skyrim`, `fallout4`. At least one, each once. Default `["skyrim"]`, so a plugin without
+  the field is a Skyrim plugin.
+- chim serves one game. A plugin whose `games` lacks it is not installed or enabled: state
+  `incompatible`, reason `wrong_game` ([sync.md](sync.md#states-and-reasons)).
+- What other games would need: [other-games.md](other-games.md).
+
 ### hooks
 
 List every hook the entry class registers, and only those:
 
-- A hook the code uses but the manifest leaves out stops the plugin when it loads.
+- A hook the code uses but the manifest leaves out stops the plugin when it loads, and fails `pack`.
 - A hook listed but never used makes chim prepare its value for nothing. `pack` and `link` warn.
 - `promptSection()` and `action()` use `dialogue.context.sections`.
 
@@ -169,12 +190,12 @@ List every hook the entry class registers, and only those:
 |---|---|
 | `requires.<id>` | Another plugin that must be enabled at a version in the range. It loads first. Needed to use its services. |
 | `requires.game_files` | Game files that must be loaded, such as `"SomeMod.esp"`. Each ends in `.esp`, `.esm` or `.esl`; matched without case. At most 32. |
-| `requires.skse` | SKSE plugin names as SKSE reports them, not DLL file names. At most 16. |
-| `requires.game_api_level` | The lowest `CHIM_API.GetApiLevel()` the game must have, 0 to 1000. |
+| `requires.script_extender` | Script extender plugins that must be loaded, by the names the script extender reports, not DLL file names. In Skyrim these are SKSE plugins. At most 16. |
+| `requires.game_api_level` | The lowest `CHIM_API.GetApiLevel()` the game must have, 0 to 1000. Level 1 has everything documented now, so set it only for a function a later level adds. |
 | `suggests.<id>` | An optional plugin. Missing, off or out of range never blocks this one. When present, it loads first. An id may not be in both `requires` and `suggests`. |
 | `conflicts.<id>` | While that plugin is enabled at a version in the range, this one cannot be enabled. |
 
-The game checks `game_files`, `skse` and `game_api_level` when it scans. A miss is state
+The game checks `game_files`, `script_extender` and `game_api_level` when it scans. A miss is state
 `missing_game_file` or reason `needs_newer_game_api`, and the folder is not uploaded.
 
 ### settings
@@ -183,10 +204,11 @@ Each key is a setting name, lowercase snake_case, at most 64 characters.
 
 | Field | Rule |
 |---|---|
-| `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` or `secret` |
-| `default` | Required, of that type. A connector setting takes a connector id, `0` for none. An `enum` default is one of its `options`. |
-| `label`, `description` | Shown in the settings form. |
+| `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `decision_connector`, `tts_connector`, `stt_connector`, `vision_connector` or `secret` |
+| `default` | Required, of that type. A connector setting takes a connector id, `0` for the Global connector of its kind. An `enum` default is one of its `options`. |
+| `label`, `description` | Shown in the settings form, as for [content action settings](actions.md#settings). |
 | `options` | For `enum`: the allowed values. |
+| `min`, `max` | For `integer` and `number`: the lowest and highest value, numbers of that type. The default must be in range; the form and the server refuse a value outside it. |
 
 Users change settings on the plugin's page, in chim's settings form
 ([server-api.md](server-api.md#pages)). PHP reads them with `$context->setting($name)`. The game reads
@@ -216,12 +238,12 @@ Context event types the game may send as `plugin.<id>.<name>`.
 | Rule | Value |
 |---|---|
 | Name | Lowercase snake_case, at most 32 characters. At most 16 types. |
-| `description` | Required, at most 500 characters. |
+| `description` | Required, at most 500 bytes of UTF-8. |
 | `fields` | At most 16. Each `{type, required, description, options}`; types `string`, `integer`, `number`, `boolean`, `enum` (needs `options`, 1 to 32 values). `text` is always there and is not declared. |
-| `roles` | At most 8 lowercase words, such as `witness`. |
+| `roles` | At most 8 lowercase words, such as `witness`. Every role you declare is required: each event needs at least one character with each of them, or the server refuses it (`plugin_event_refused`). Declare only the roles every event fills. |
 | `visible_to_npcs` | Default `true`. |
 | `lifetime_hours` | Above 0, at most 744. |
-| `text_template` | Optional, API 2.1. Markdown of at most 500 characters. |
+| `text_template` | Optional. Markdown of at most 500 characters. |
 
 **`text_template`** lets the game send only the fields. When an event comes without `text`, chim writes
 it from the template and stores it as the event's `text`, so the prompt shows it like any other line.
@@ -248,7 +270,7 @@ every default. At most 64.
     "cooldown_seconds": 1800,
     "cooldown_scope": "actor",
     "available_to": ["npc", "follower"],
-    "confirmation": "prisma_action",
+    "confirmation": "ask",
     "game": {"script": "ShrineBlessingsChim"}
   }
 }
@@ -258,9 +280,12 @@ every default. At most 64.
 |---|---|---|
 | `cooldown_seconds` | 0 | 0 to 86,400 real seconds. The action is not offered during it. |
 | `cooldown_scope` | `actor` | `actor`: per acting NPC. `all`: one use hides it from everyone. |
-| `available_to` | `["npc", "follower"]` | Who may be offered it: `npc`, `follower`, `narrator`. |
-| `confirmation` | `none` | `prisma_action`: the player sees Allow and Cancel in game first. |
+| `available_to` | `["npc", "follower"]` | Who may be offered it: `npc`, `follower`, `narrator`. Only PHP actions take `narrator`; a content action always runs for the NPC whose line picked it. |
+| `confirmation` | `none` | `ask`: the player sees Allow and Cancel in game first. The same values as content actions ([actions.md](actions.md), [skyrim.md](skyrim.md#player-confirmation)). |
 | `game.script` | none | A Papyrus script with a global `OnChimAction` ([game-api.md](game-api.md#actions-run-in-game)). The action then runs in game after its server handler. |
+
+An action's arguments, `target`, `item` and typed ones the model fills in, are declared in PHP by its
+`ActionContract` ([server-api.md](server-api.md#actions)), not here.
 
 ### workers
 
@@ -285,6 +310,21 @@ The plugin's one page. Server Plugins opens it with **Open**.
 
 How to write the page: [server-api.md](server-api.md#pages).
 
+### npc_tab
+
+Your own tab in chim's NPC editor, after the core tabs and before Info. It shows a page from `web/` for
+the open NPC. Use it for per-NPC data your plugin keeps, such as its `npcData()`.
+
+| Field | Rule |
+|---|---|
+| `title` | Required, 1 to 30 characters. The tab's name. |
+| `url` | Required. A file or folder in `web/`, such as `web/npc.php`. |
+| `icon` | One emoji. Default 🧩. |
+
+The page always sits in chim's page shell, without menus or page head, and gets the NPC as
+`?character_id=<id>`. It saves through your own routes, never the editor's Save. How to write it:
+[server-api.md](server-api.md#npc-editor-tab).
+
 ### load_script
 
 A Papyrus script of your game half, 1 to 64 characters of `[A-Za-z0-9_]`, not starting with a digit:
@@ -294,13 +334,12 @@ A Papyrus script of your game half, 1 to 64 characters of `[A-Za-z0-9_]`, not st
 ```
 
 Once per game load or new game, while the plugin is enabled, the game calls the script's global
-`Function OnChimGameLoaded()` with no arguments ([game-api.md](game-api.md#load-hook-level-1)). It
-needs game API level 1, so set `"requires": {"game_api_level": 1}` too. Ship the script's `.pex` in
-your mod's `Scripts/` folder.
+`Function OnChimGameLoaded()` with no arguments ([game-api.md](game-api.md#load-hook)). Ship the
+script's `.pex` in your mod's `Scripts/` folder.
 
 ### game_events
 
-chim's own happenings your game half wants to hear about, as mod events (plugin API 2.1):
+chim's own happenings your game half wants to hear about, as mod events:
 
 ```json
 "game_events": ["memory", "diary", "relationship", "plan"]
@@ -315,8 +354,7 @@ chim's own happenings your game half wants to hear about, as mod events (plugin 
 
 While at least one enabled plugin lists a name, chim sends its event to the game once per happening,
 for every Papyrus script that registered for it. No PHP is needed, so a game-only plugin can use it.
-The arguments are in [game-api.md](game-api.md#mod-events); it needs game API level 3, so set
-`"requires": {"game_api_level": 3}` too. Server halves hear the same happenings through hooks
+The arguments are in [game-api.md](game-api.md#mod-events). Server halves hear the same happenings through hooks
 ([server-api.md](server-api.md#hooks)).
 
 ### content
@@ -325,10 +363,12 @@ Data files under `assets/` that chim uses while the plugin is enabled. No PHP ne
 
 ```json
 "content": {"lore": "assets/lore.json", "bios": "assets/bios.json", "world_rules": "assets/world_rules.json",
-            "prompt_fragments": "assets/prompt_fragments.json", "asks": "assets/asks.json"}
+            "prompt_fragments": "assets/prompt_fragments.json", "actions": "assets/actions.json",
+            "asks": "assets/asks.json", "narrators": "assets/narrators.json",
+            "scripts": "assets/scripts.json", "triggers": "assets/triggers.json"}
 ```
 
-Each is a `.json` file under `assets/`, at most 2 MiB.
+Each is a `.json` file under `assets/`, at most 2 MiB; an `asks` file at most 64 KiB and an `actions` file at most 256 KiB. They are listed below in that order.
 
 - **`lore`:** Oghma articles,
   `{"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}]}`, at most
@@ -336,14 +376,39 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
   another plugin already added to is skipped. Disabling the plugin removes them.
 - **`bios`:** NPC biographies,
   `{"npcs": [{"plugin": "Skyrim.esm", "formid": "0001A694", "core": "…", "occupation": "…"}]}`, at most
-  2,000. `plugin` is the game file and `formid` the local FormID of the base NPC record. Text fields
+  2,000. `plugin` is the game file and `formid` the [local form id](#form-ids) of the base NPC record. Text fields
   (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
   `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
   Nothing is written into the profile.
+- **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
+  `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
+  of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`
+  names your mod's records by game file and a [local form id](#form-ids) of exactly six hex digits; the `appends` add a
+  line to existing Oghma articles, so ship those articles in `lore`.
+  - Every `id` starts with your plugin id and a dot, such as `my-mod.quest-done`.
+  - `label` (optional, at most 80 characters) names the event on the World State panel. Without one,
+    the panel uses the `note`, then the `id`.
+  - A rule whose trigger a stock rule already uses does not apply.
+  - The rules show as **Plugin** on the World Oghma page, and your plugin gets its own World State
+    card. The user can turn a rule off or replace it with their own version. Disabling the plugin
+    removes its rules; appends already made stay.
+  - A broken rule refuses the whole manifest, with the reason listed.
+
+```json
+{"rules": [
+  {"id": "my-mod.temple-cleansed", "label": "Temple cleansed",
+   "trigger": {"kind": "quest_stage", "plugin": "MyMod.esp", "form_id": "000D62", "editor_id": "MyModTempleQuest", "stage": 200},
+   "appends": [{"topic": "my_mod_temple", "basic_text": "{{player}} cleansed the temple of its undead."}]}
+]}
+```
+
+- **`prompt_fragments`:** prompt text without PHP, `{"fragments": [{"id", "anchor", "file",
+  "when", "kinds"}]}`, at most 8. Each fragment is one Markdown file that prompts show as its own
+  section. See [Prompt fragments](#prompt-fragments) below.
 - **`actions`:** NPC actions run by your own Papyrus script, without PHP, `{"actions": [{"id",
-  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings`. See
-  [actions.md](actions.md).
-- **`asks`** (plugin API 2.1): questions your game script asks a model with `CHIM_API.Ask`
+  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings` and
+  typed `params` the model fills in. See [actions.md](actions.md).
+- **`asks`:** questions your game script asks a model with `CHIM_API.Ask`
   ([game-api.md](game-api.md#plugin-routes-and-asks)), `{"asks": [...]}`, at most 32. Each ask has:
   - `name`: 1 to 32 lowercase letters, digits or `_`, starting with a letter.
   - `kind`: `talk` (a chat model writes a short text) or `decide` (CHIM's decision model picks one option).
@@ -371,32 +436,7 @@ The priest {{priest}} judges whether the player deserves the shrine's blessing.
 Answer yes only if the player has done the shrine a service.
 ```
 
-- **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
-  `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
-  of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`
-  names your mod's records by game file and the six low hex digits of the FormID; the `appends` add a
-  line to existing Oghma articles, so ship those articles in `lore`.
-  - Every `id` starts with your plugin id and a dot, such as `my-mod.quest-done`.
-  - `label` (optional, at most 80 characters) names the event on the World State panel. Without one,
-    the panel uses the `note`, then the `id`.
-  - A rule whose trigger a stock rule already uses does not apply.
-  - The rules show as **Plugin** on the World Oghma page, and your plugin gets its own World State
-    card. The user can turn a rule off or replace it with their own version. Disabling the plugin
-    removes its rules; appends already made stay.
-  - A broken rule refuses the whole manifest, with the reason listed.
-- **`prompt_fragments`:** prompt text without PHP (API 2.1), `{"fragments": [{"id", "anchor", "file",
-  "when"}]}`, at most 8. Each fragment is one Markdown file that dialogue prompts show as its own
-  section. See [Prompt fragments](#prompt-fragments) below.
-
-```json
-{"rules": [
-  {"id": "my-mod.temple-cleansed", "label": "Temple cleansed",
-   "trigger": {"kind": "quest_stage", "plugin": "MyMod.esp", "form_id": "000D62", "editor_id": "MyModTempleQuest", "stage": 200},
-   "appends": [{"topic": "my_mod_temple", "basic_text": "{{player}} cleansed the temple of its undead."}]}
-]}
-```
-
-- **`narrators`:** private narrators the player can choose in CHIM chat (plugin API 2.1),
+- **`narrators`:** private narrators the player can choose in CHIM chat,
   `{"narrators": [{"id", "name", "personality", "background", "style", "voice", "profile"}]}`, at most 8.
   - `id` is 1 to 41 lowercase letters, digits or `_`, unique in the file. `name` is required. The
     other fields are optional texts with the Narrators page limits (name 120, personality 4,000,
@@ -418,26 +458,37 @@ Answer yes only if the player has done the shrine a service.
 ]}
 ```
 
-- **`scripts`:** saved NPC scripts (plugin API 2.1), `{"scripts": [{"name", "description", "params",
-  "program"}]}`, at most 50. Each has the format the CHIM 4 assistant's `npc_script save` takes: the
-  program is a list of script nodes and `{"param": "name"}` stands for an argument. See
-  `server/managers/NpcPlanManager/script-help.md` for the nodes. Its `powers` topic covers `decide`, `ask`,
-  `remember`, `event`, `narrate` and `state` (capability `script_powers`).
+- **`scripts`:** saved NPC scripts, `{"scripts": [{"name", "description", "params",
+  "program"}]}`, as many as you need. Each has the format the CHIM 4 assistant's `npc_script save` takes: the
+  program is a list of script nodes and `{"param": "name"}` stands for an argument. Shapes, values
+  (including role actors such as `{"role": "innkeeper"}`), nodes, triggers and limits are in
+  [automations.md](automations.md).
   - `name` is 1 to 40 letters, digits, spaces, `_`, `'` or `-`, without a dot, unique in the file.
     CHIM saves it as `<plugin id>.<name>`, so it never meets a name the player or the assistant chose.
   - Each parameter needs a `default`. The program is checked with the defaults when the manifest is
     read; NPC and place names are checked again, against the game, each time the script runs.
   - The assistant lists and runs them like its own (`npc_script list`, `npc_script run` with `use`),
     but cannot change or delete them. Disabling the plugin hides them until it is enabled again.
-- **`triggers`:** what starts your scripts (plugin API 2.1), `{"triggers": [{"script", "event",
-  "filter", "args", "cooldown_minutes", "once"}]}`, at most 20, in the format of `npc_trigger add`.
+
+```json
+{"scripts": [
+  {"name": "bless", "description": "A priest blesses the player.",
+   "params": [{"name": "who", "type": "actor", "default": "Danica Pure-Spring"}],
+   "program": [{"type": "say", "actor": {"param": "who"}, "text": "Kynareth guide you."}]}
+]}
+```
+
+- **`triggers`:** what starts your scripts, `{"triggers": [{"script", "event",
+  "filter", "args", "cooldown_minutes", "once"}]}`, as many as you need, in the format of `npc_trigger add`.
   - `script` names a script of your own `scripts` file by its name, without the plugin id.
-  - `event` is `enter` (`{"place"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
+  - `event` is `enter` (`{"place"}` or `{"place_type"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
     `combat_start`, `combat_end` or `sees` (`{"npc"}`). `args`, `cooldown_minutes` (game minutes, 0 to
     10080) and `once` are optional.
   - `event` can also be one of these (capability `trigger_events`):
     - `event`, `{"type", "where", "actor"}`: a context event of that type is recorded. `type` is a core
-      type such as `location`, or a plugin type `plugin.<id>.<name>` (yours or another plugin's).
+      type such as `location`, or a plugin type `plugin.<id>.<name>` (yours or another plugin's). The
+      core types and their fields are listed in [automations.md](automations.md#core-event-types).
+      There is no quest-completed event; the same section says how to send your own.
       `where` (optional) maps up to 5 declared payload fields to the value each must equal; text
       compares in any case. `actor` (optional) is an NPC that must be among the event's characters.
       A core type or field that does not exist refuses the manifest. Another plugin's type and fields
@@ -448,12 +499,11 @@ Answer yes only if the player has done the shrine a service.
       `script_finished`, `script` names another script of your own file; a trigger that watches its
       own script refuses the manifest.
   - An argument may put in a value of the event: `"{{npc}}"` passes it with its type, and text around a
-    placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in the assistant's
-    `npc_script help` topic `triggers`.
-  - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. It
-    counts toward the limits of every playthrough (20 active triggers, 6 of them combat or sees). A
-    trigger that does not fit, or names an NPC or place that playthrough does not know, is skipped and
-    logged, and tried again at the next load.
+    placeholder is kept, as in `"Welcome back, {{npc}}"`. The values are listed in
+    [automations.md](automations.md#triggers).
+  - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. There
+    is no limit on how many you ship. A trigger that names an NPC or place that playthrough does not
+    know is skipped and logged, and tried again at the next load.
   - The assistant's `npc_trigger list` shows each one with your plugin's id. Removing one switches it
     off in that playthrough for good; your script stays. Disabling the plugin hides your triggers;
     enabling it brings them back as they were. A trigger you change in the file counts as a new one.
@@ -461,18 +511,14 @@ Answer yes only if the player has done the shrine a service.
   - A broken script or trigger refuses the whole manifest, with the reason and its path listed.
 
 ```json
-{"scripts": [
-  {"name": "bless", "description": "A priest blesses the player.",
-   "params": [{"name": "who", "type": "actor", "default": "Danica Pure-Spring"}],
-   "program": [{"type": "say", "actor": {"param": "who"}, "text": "Kynareth guide you."}]}
-]}
-```
-
-```json
 {"triggers": [
   {"script": "bless", "event": "enter", "filter": {"place": "Temple of Kynareth"}, "cooldown_minutes": 1440}
 ]}
 ```
+
+Saved NPC scripts and their triggers together are called **automations** (the assistant's tools call
+them NPC scripts and triggers). Players see the ones your plugin ships on **Settings > Tools >
+Automations** (filter **From plugins**), where they can switch a trigger on or off and run a script.
 
 #### Prompt fragments
 
@@ -485,19 +531,38 @@ Answer yes only if the player has done the shrine a service.
 
 | Key | Rule |
 |---|---|
-| `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. |
+| `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. With your plugin id it makes `plugin_<snake id>__<id>`, which must stay within 80 characters, so a long plugin id needs a short fragment id. |
 | `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
 | `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
-| `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. |
+| `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. No rule tests the type of place (`Inn`, `City`): `location_type` is only `interior` or `exterior`, and `allow_locations` matches place names. To act when the player arrives at any place of a type, use an `enter` trigger with `place_type` ([automations.md](automations.md#triggers)). |
+| `kinds` | Optional. The [turn kinds](server-api.md#turn-kinds) the fragment goes into, such as `["player", "bored"]` or `["profile_update"]`. Without it: the full prompts of `player`, `rechat` and `plugin_turn`; a short plugin turn gets it only when `kinds` names `plugin_turn`. |
 
 - The text may use `{{npc}}` (the answering NPC), `{{player}}` and `{{location}}`. Any other
   placeholder refuses the manifest.
-- Fragments go into the prompts of the player's lines, Rechat turns and plugin turns, when their
-  `when` rules pass for the answering NPC on that line.
+- Fragments go into the prompts of the turn kinds in `kinds`, when their `when` rules pass for the
+  answering NPC on that line. Background prompts (`bgl_conversation`, `memory_summary`,
+  `profile_update`) get a fragment only when `kinds` names them. They know no place or NPC state,
+  so a `when` rule that needs one leaves the fragment out there.
 - At most 1,200 characters of one plugin's fragments go into one prompt. Fragments are taken in file
   order; one that would pass the limit is left out.
 - A fragment whose name another plugin section already uses on that line is left out.
 - Each fragment is listed under **Plugins** in the Prompts Manager, so the user can change its wording
   or reset it to yours. Disabling the plugin removes the fragments and their entries.
 - A broken fragment refuses the whole manifest, with the reason listed.
+
+#### Form ids
+
+A record of a game file is named by the file and its local form id: the record's hex form id without
+the load order digits, written as 8 digits, such as `Skyrim.esm:0001A66E`.
+
+- A normal plugin (`.esm`, `.esp`) keeps the low 6 digits: `0A01A66E` in load order slot `0A` is
+  `0001A66E`.
+- A light plugin (`.esl`, or an ESL-flagged `.esp`) keeps the low 3 digits: `FE012801` is `00000801`.
+- Leading zeros may be left out. Script values (`{"form": ...}`) and `bios` also take a `0x` prefix;
+  faction rules do not.
+- `world_rules` triggers are the exception: exactly 6 digits (`01A66E`, or `000801` for a light plugin),
+  as the stock rules write them.
+- A form made while the game runs has no file. A script writes it as its whole id, `"0xFF000ABC"`.
+- Events and Papyrus `GetFormID()` give the whole runtime form id as a number, load order digits
+  included. Script values take that number as it is, with no file; nothing else does.
 

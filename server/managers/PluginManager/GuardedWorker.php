@@ -62,16 +62,24 @@ final class GuardedWorker implements WorkerInterface
     }
 
     /**
-     * Runs the plugin worker; an exception becomes a failed report and a plugin failure.
+     * Runs the plugin worker with the longer SQL timeout; an exception, or SQL stopped at that timeout, is a failure.
      */
     public function run(WorkerLimits $limits): WorkerReport
     {
+        PluginSchemas::takeTimeouts($this->pluginId);
         try {
-            return $this->worker->run($limits);
+            $report = PluginSchemas::withTimeout(PluginSchemas::BACKGROUND_TIMEOUT_MS, fn (): WorkerReport => $this->worker->run($limits));
         } catch (Throwable $exception) {
+            PluginSchemas::takeTimeouts($this->pluginId);
             $message = $exception::class . ': ' . $exception->getMessage();
             $this->host->reportFailure($this->pluginId, "worker {$this->name}", $message);
             return WorkerReport::failed($this->name, $message);
         }
+        if (PluginSchemas::takeTimeouts($this->pluginId) > 0) {
+            $this->host->reportFailure($this->pluginId, "worker {$this->name}", 'its SQL ran past the '
+                . PluginSchemas::BACKGROUND_TIMEOUT_MS . ' ms statement timeout and was stopped.');
+        }
+
+        return $report;
     }
 }

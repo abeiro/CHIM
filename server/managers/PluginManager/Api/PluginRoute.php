@@ -3,8 +3,10 @@
 /**
  * An HTTP request to one of a plugin's routes, under /api/v1/plugin/<id>/.
  *
- * Since API 1.12 the plugin's own SKSE plugin can call its routes through CHIM's connection
+ * The plugin's own SKSE plugin can call its routes through CHIM's connection
  * (ChimApiV1::callRoute, POST /api/v1/plugins/route). Such a request carries $game: the load it came from.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -30,7 +32,7 @@ final class PluginRoute
     }
 
     /**
-     * Tells whether CHIM forwarded this call from the game for the plugin's own plugin (API 1.12).
+     * Tells whether CHIM forwarded this call from the game for the plugin's own plugin.
      */
     public function fromGame(): bool
     {

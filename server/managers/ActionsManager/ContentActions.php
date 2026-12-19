@@ -8,14 +8,16 @@
  * core_action_custom under the same owner and wire name, and survive plugin updates. When the NPC chooses one, the
  * server sends plugin.action to the game, which asks the player first when the action's confirmation is "ask", then
  * calls <script>.OnChimAction. The script answers with CHIM_API.CompleteRequest, and the result reaches the NPC's next
- * prompt through NpcActionOutcomes. The target and item the model chose, and the effective settings under
- * "settings", travel in args_json; the game passes the loaded actor near the player with the target's name as akTarget.
+ * prompt through NpcActionOutcomes. The target and item the model chose, the typed arguments it wrote in action_args
+ * (checked against the action's params), and the effective settings under "settings", travel in args_json; the game
+ * passes the loaded actor near the player with the target's name as akTarget.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
 use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\ActionArgument;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Managers\PluginManager\PluginManager;
 use Throwable;
@@ -123,8 +125,8 @@ final class ContentActions
     }
 
     /**
-     * Returns the plugin content actions that replace a built-in, as built-in => list of {owner, id, label}, for the
-     * Action Catalog. Their replace switch is not read: the catalog shows the declaration and the switch beside it.
+     * Returns the plugin content actions that can replace a built-in, as built-in => list of {owner, id, label}, for
+     * the Actions page. An action that is off, or whose replace_builtins switch is off, never replaces, so it is left out.
      *
      * @return array<string, list<array{owner: string, id: string, label: string}>>
      */
@@ -132,8 +134,16 @@ final class ContentActions
     {
         $byBuiltin = [];
         foreach (self::all() as $action) {
-            foreach ($action['replaces'] ?? [] as $builtin) {
-                $byBuiltin[$builtin][] = ['owner' => $action['owner'], 'id' => $action['id'], 'label' => $action['label']];
+            if (($action['replaces'] ?? []) === []) {
+                continue;
+            }
+            $effective = ActionMetadata::effective($action['owner'], $action['id']);
+            if ($effective === null || $effective['blocked'] || ($effective['values'][ActionMetadata::REPLACE_FIELD] ?? true) !== true) {
+                continue;
+            }
+            $label = is_string($effective['values']['label'] ?? null) ? $effective['values']['label'] : $action['label'];
+            foreach ($action['replaces'] as $builtin) {
+                $byBuiltin[$builtin][] = ['owner' => $action['owner'], 'id' => $action['id'], 'label' => $label];
             }
         }
 
@@ -154,7 +164,9 @@ final class ContentActions
      * With $rechat only the actions that opt in to Rechat follow-ups (on_rechat) are returned. Who is offered each
      * one, when and where is decided afterwards by ActionEligibility, with the other rows.
      *
-     * @return list<array{name: string, description: string, summary: string, arguments: array<string, string>}>
+     * action_args holds the typed arguments' lines, as name => line, when the action declares any.
+     *
+     * @return list<array{name: string, description: string, summary: string, arguments: array<string, string>, action_args?: array<string, string>}>
      */
     public static function offeredRows(bool $rechat = false): array
     {
@@ -167,23 +179,44 @@ final class ContentActions
             if ($effective === null || $effective['blocked']) {
                 continue;
             }
+            $typed = [];
+            foreach (self::typedArguments($action) as $argument) {
+                $typed[$argument->name] = $argument->promptText();
+            }
             $rows[] = [
                 'name' => $action['id'],
                 'description' => (string) $effective['values']['description'],
                 'summary' => (string) $effective['values']['summary'],
                 'arguments' => $action['params'],
-            ];
+            ] + ($typed === [] ? [] : ['action_args' => $typed]);
         }
 
         return $rows;
     }
 
     /**
+     * Returns the typed arguments one content action declares in its params, in file order.
+     *
+     * @param array<string, mixed> $action One all() entry.
+     * @return list<ActionArgument>
+     */
+    private static function typedArguments(array $action): array
+    {
+        $arguments = [];
+        foreach ($action['typed_params'] ?? [] as $name => $declaration) {
+            $arguments[] = ActionArgument::fromArray((string) $name, $declaration);
+        }
+
+        return $arguments;
+    }
+
+    /**
      * Sends the content action the NPC chose to its game script; returns the request id, or null when it did not go.
      *
-     * The arguments are the reply's target and item for the arguments the action declares, and the effective
-     * settings under "settings" when it declares any. A disabled action, arguments over the game's 4 KiB limit, a
-     * missing game or an unknown NPC only logs: the spoken line still goes out.
+     * The arguments are the reply's target and item for the arguments the action declares, its checked typed
+     * arguments from action_args, and the effective settings under "settings" when it declares any. A disabled
+     * action, a typed argument that does not fit, arguments over the game's 4 KiB limit, a missing game or an
+     * unknown NPC only logs: the spoken line still goes out.
      *
      * @param array<string, mixed> $reply The reconciled reply data.
      */
@@ -201,6 +234,14 @@ final class ContentActions
                 $arguments[$argument] = trim($value);
             }
         }
+        $problem = null;
+        $typed = ActionArgument::bindTyped(self::typedArguments($action), $reply[ActionArgument::REPLY_FIELD] ?? null, $problem);
+        if ($typed === null) {
+            Logger::log(Logger::INFO, 'ContentActions', "Content action '{$id}' was refused: {$problem}");
+
+            return null;
+        }
+        $arguments += $typed;
         if ($action['settings'] !== []) {
             $arguments['settings'] = (object) array_intersect_key($effective['values'], $action['settings']);
         }
@@ -212,7 +253,7 @@ final class ContentActions
         $declaration = [
             'cooldown_seconds' => 0,
             'available_to' => $action['available_to'],
-            'confirmation' => $effective['values']['confirmation'] === ActionMetadata::CONFIRM_ASK ? 'prisma_action' : 'none',
+            'confirmation' => $effective['values']['confirmation'] === ActionMetadata::CONFIRM_ASK ? 'ask' : 'none',
             'script' => $action['script'],
         ];
         try {

@@ -17,13 +17,21 @@ final class ActionsManager implements ActionsManagerInterface
     ];
 
     /**
-     * Book actions are checked against the current physical listener before execution.
+     * The controls that act on this NPC's paused reading. An ordinary line leaves them off; the dialogue route adds
+     * them back when CompanionReading::admit() finds that reading, the only state in which they can do anything.
+     */
+    public const PAUSED_READING_CONTROLS = ['resume_reading', 'stop_reading'];
+
+    /**
+     * Returns the book control an ordinary line offers: read_book. The paused-reading controls join only while
+     * that reading exists. Book actions are checked against the current physical listener before execution.
      *
      * @return array<int, array<string, mixed>>
      */
     public function actionsFor(int $characterId): array
     {
-        return self::definitions();
+        return array_values(array_filter(self::definitions(),
+            static fn (array $action): bool => !in_array($action['name'], self::PAUSED_READING_CONTROLS, true)));
     }
 
     /**

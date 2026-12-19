@@ -53,6 +53,13 @@ namespace chim {
         // Registers the methods with RpcDispatcher. Called once from the plugin entry point.
         static void install();
 
+        // The vendor faction an actor belongs to now that has a merchant container and opens at some hour, or
+        // null. A faction change of the save overrides the base record's rank; a negative rank means not a member.
+        // A vendor whose start and end hours are equal never opens: vanilla WhiterunBanneredMareFaction is 0-0 and
+        // points at Belethor's chest. Vendors that are always open use 0-24. The one definition of a merchant for
+        // bgl.merchant.list, bgl.merchant.get, bgl.transfer and the merchant fact of bgl.nearby.get.
+        static RE::TESFaction* vendorFactionOf(RE::Actor& argActor);
+
     private:
         // params {actor}: answers the vendor faction, its hours and flags, and the container's items and
         // gold. Errors: bad_params, actor_not_found, not_a_merchant.

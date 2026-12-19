@@ -4,7 +4,9 @@
  * Checks an NPC script the assistant wrote and turns it into the stored program.
  *
  * A script is a list of nodes. Leaves: the plan steps (travel, stay, wait, say, approach, give, follow_player) for a
- * named NPC, papyrus (any Papyrus function, global or on a form), console, set, log, and wait with seconds. Blocks:
+ * named NPC, sit (the NPC uses one piece of furniture and stays until stand or the script's end), stand, papyrus (any
+ * Papyrus function, global or on a form), console, set, log, and wait with seconds. approach also walks to a world
+ * object ({form} or {var}) instead of an actor. Blocks:
  * if/else, repeat (times or until), wait_until and parallel. Power leaves use CHIM's own services: decide (a decision
  * model picks one option), ask (a short model answer), remember (a memory for an NPC), event (a context event),
  * narrate (a narrator line) and state (an actor state fact). Conditions compare values (literals, variables or Papyrus
@@ -21,6 +23,7 @@ declare(strict_types=1);
 namespace Chim\Managers\NpcPlanManager;
 
 use Chim\Core\Entities\System\Npc;
+use Chim\Lib\GameProfile;
 use Chim\Managers\ContextManager\ContextEventInput;
 use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\ContextManager\NearbyActorCustomState;
@@ -48,9 +51,11 @@ final class NpcScriptValidator
     public const MIN_POLL_MS = 250;
     public const MAX_WATCH_SECONDS = 3600;
     public const MAX_TEXT = 2000;
-    public const PLAN_LEAVES = ['travel', 'stay', 'wait', 'say', 'approach', 'give', 'follow_player'];
+    public const PLAN_LEAVES = ['travel', 'stay', 'wait', 'say', 'approach', 'give', 'follow_player', 'sit'];
     public const POWER_LEAVES = ['decide', 'ask', 'remember', 'event', 'narrate', 'state'];
-    public const TYPES = [...self::PLAN_LEAVES, 'papyrus', 'console', 'set', 'log', 'if', 'repeat', 'wait_until', 'parallel', ...self::POWER_LEAVES];
+    public const TYPES = [...self::PLAN_LEAVES, 'stand', 'papyrus', 'console', 'set', 'log', 'if', 'repeat', 'wait_until', 'parallel', ...self::POWER_LEAVES];
+    // Nodes whose NPC may be one the script holds in a variable ({actor: {var}}).
+    private const VAR_ACTOR_NODES = ['approach', 'follow_player', 'sit', 'stand'];
     public const MIN_OPTIONS = 2;
     public const MAX_OPTIONS = 8;
     public const MAX_PROMPT = 1000;
@@ -61,14 +66,8 @@ final class NpcScriptValidator
     public const MAX_EVENT_ACTORS = 8;
     // Core event types a script may record, with the payload field and the character role each needs.
     public const SCRIPT_EVENTS = ['npc.action' => ['action', 'actor'], 'player.action' => ['action', null]];
-    // The player's reference, Skyrim.esm 0x14.
-    public const PLAYER = ['plugin' => 'Skyrim.esm', 'id' => '00000014'];
-    // Calls refused on the player (self), and global calls refused outright: they end the game or break the player.
-    private const PLAYER_DENIED = ['delete', 'disable', 'disablenowait', 'setrace', 'kill'];
-    private const GLOBAL_DENIED = ['debug.quitgame', 'game.quittomainmenu'];
-    // Console verbs refused outright, and verbs refused with the player selected.
-    private const CONSOLE_DENIED = ['qqq', 'quitgame', 'save', 'load'];
-    private const CONSOLE_PLAYER_DENIED = ['disable', 'markfordelete'];
+    // The player's reference, the calls refused on the player or outright, and the form examples come from the
+    // game's profile (GameProfile::current()).
     private const OPERATORS = ['==', '!=', '<', '<=', '>', '>='];
     private const ON_FAIL = ['abort', 'skip', 'retry'];
 
@@ -113,10 +112,11 @@ final class NpcScriptValidator
     public static function deniedCall(string $script, string $function, ?array $self): ?string
     {
         $name = strtolower($function);
-        if ($self === null && in_array(strtolower($script) . '.' . $name, self::GLOBAL_DENIED, true)) {
+        $denied = GameProfile::current()->deniedCalls();
+        if ($self === null && in_array(strtolower($script) . '.' . $name, $denied['global'], true)) {
             return "{$script}.{$function} would end the game.";
         }
-        if ($self !== null && in_array($name, self::PLAYER_DENIED, true) && self::isPlayer($self)) {
+        if ($self !== null && in_array($name, $denied['player'], true) && self::isPlayer($self)) {
             return "{$function} on the player would break the game for good.";
         }
 
@@ -130,20 +130,33 @@ final class NpcScriptValidator
         $dot = strrpos($first, '.');
         $prefix = $dot === false ? '' : substr($first, 0, $dot);
         $verb = $dot === false ? $first : substr($first, $dot + 1);
-        if (in_array($verb, self::CONSOLE_DENIED, true)) {
+        $denied = GameProfile::current()->deniedCalls();
+        if (in_array($verb, $denied['console'], true)) {
             return "The console command {$verb} is not allowed in a script (it quits, saves or loads the game).";
         }
-        if (in_array($verb, self::CONSOLE_PLAYER_DENIED, true) && ($prefix === 'player' || ($prefix === '' && $self !== null && self::isPlayer($self)))) {
+        if (in_array($verb, $denied['console_player'], true) && ($prefix === 'player' || ($prefix === '' && $self !== null && self::isPlayer($self)))) {
             return "{$verb} on the player would break the game for good.";
         }
 
         return null;
     }
 
+    /**
+     * The player's reference in its {plugin, id} form, from the game's profile.
+     *
+     * @return array{plugin: string, id: string}
+     */
+    public static function player(): array
+    {
+        return GameProfile::current()->playerForm();
+    }
+
     /** True for the player's reference in its {plugin, id} form. */
     public static function isPlayer(array $form): bool
     {
-        return strcasecmp((string) ($form['plugin'] ?? ''), self::PLAYER['plugin']) === 0 && strcasecmp((string) ($form['id'] ?? ''), self::PLAYER['id']) === 0;
+        $player = self::player();
+
+        return strcasecmp((string) ($form['plugin'] ?? ''), $player['plugin']) === 0 && strcasecmp((string) ($form['id'] ?? ''), $player['id']) === 0;
     }
 
     /**
@@ -211,6 +224,7 @@ final class NpcScriptValidator
             'event' => $this->event($node, $path),
             'narrate' => $this->narrate($node, $path),
             'state' => $this->state($node, $path),
+            'stand' => ['actor' => $this->stepActor($node, $path)],
             default => $this->planLeaf($node, $path),
         };
         $onFail = $node['on_fail'] ?? ($type === 'wait_until' ? 'skip' : 'abort');
@@ -233,24 +247,70 @@ final class NpcScriptValidator
      */
     private function planLeaf(array $node, string $path): array
     {
-        $fields = ['step' => null, 'actor' => null];
-        if (in_array($node['type'], ['approach', 'follow_player'], true) && is_array($node['actor'] ?? null) && array_key_exists('var', $node['actor'])) {
-            // An NPC the script placed, or any other actor a variable holds, read when the step starts.
-            $fields['actor'] = ['var' => $this->varName($node['actor']['var'], "{$path}.actor.var", false)];
-        } elseif ($node['type'] !== 'wait') {
-            $fields['actor'] = $this->npc($node['actor'] ?? null, "{$path}.actor");
-        }
-        $step = array_diff_key($node, ['actor' => true, 'target' => true]);
-        if (isset($node['target']) && !isset($node['actor_name'])) {
+        $fields = ['step' => null, 'actor' => $node['type'] === 'wait' ? null : $this->stepActor($node, $path)];
+        $step = array_diff_key($node, ['actor' => true, 'target' => true, 'furniture' => true]);
+        // A world object to walk to, or the furniture to sit on: {form} or {var}, read when the step starts. sit runs as
+        // an approach for the plan's own rules (on_fail, retries, timeout), then takes its own type back.
+        $object = match (true) {
+            $node['type'] === 'sit' => $this->objectRef($node['furniture'] ?? null, "{$path}.furniture"),
+            $node['type'] === 'approach' && is_array($node['target'] ?? null) => $this->objectRef($node['target'], "{$path}.target"),
+            default => null,
+        };
+        if ($object !== null) {
+            $step = ['type' => 'approach', 'actor_name' => 'object'] + $step;
+        } elseif (isset($node['target']) && !isset($node['actor_name'])) {
             $step['actor_name'] = $node['target'];
+        }
+        // An actor parameter given by character id (a trigger's {{actor.<role>}}): the game finds a target by its name.
+        if ($this->connection !== null && is_string($step['actor_name'] ?? null) && ctype_digit(trim($step['actor_name']))) {
+            try {
+                $step['actor_name'] = NpcPlans::npc(trim($step['actor_name']))[1];
+            } catch (InvalidArgumentException $error) {
+                throw new InvalidArgumentException("{$path}.target: {$error->getMessage()}");
+            }
         }
         try {
             $fields['step'] = (new NpcPlanValidator($this->connection))->normalize([$step], $this->playthroughId)[0];
         } catch (InvalidArgumentException $error) {
             throw new InvalidArgumentException(preg_replace('/^Step 1:/', "{$path}:", $error->getMessage()) ?? $error->getMessage());
         }
+        if ($object !== null) {
+            unset($fields['step']['actor_name']);
+            $fields['step'] = ['type' => $node['type'], 'target' => $object] + $fields['step'];
+        }
 
         return $fields;
+    }
+
+    /**
+     * The NPC who does a plan step, sit or stand: a named NPC (claimed), or for approach, follow_player, sit and stand
+     * any actor a variable holds, such as an NPC the script placed, read when the node runs.
+     *
+     * @param array<mixed> $node
+     * @return array<string, mixed>
+     */
+    private function stepActor(array $node, string $path): array
+    {
+        if (in_array($node['type'], self::VAR_ACTOR_NODES, true) && is_array($node['actor'] ?? null) && array_key_exists('var', $node['actor'])) {
+            return ['var' => $this->varName($node['actor']['var'], "{$path}.actor.var", false)];
+        }
+
+        return $this->npc($node['actor'] ?? null, "{$path}.actor");
+    }
+
+    /**
+     * A placed world object a step walks to or sits on: {form: "Plugin.esp:0xID"} or "0xFF..." for one made in game, or
+     * {var} holding a reference (one PlaceAtMe or another call returned).
+     *
+     * @return array<string, mixed>
+     */
+    private function objectRef(mixed $value, string $path): array
+    {
+        if (is_array($value) && (array_key_exists('form', $value) || array_key_exists('var', $value)) && count($value) === 1) {
+            return $this->value($value, $path);
+        }
+        throw new InvalidArgumentException("{$path} must be a placed object: {form: \"" . GameProfile::current()->formExample()
+            . '"} or {form: "0xFF000ABC"} for one made in game, or {var: name} holding a reference.');
     }
 
     /**
@@ -562,8 +622,12 @@ final class NpcScriptValidator
         if (is_array($name) && array_key_exists('actor', $name) && count($name) === 1) {
             $name = $name['actor'];
         }
+        $role = $this->role($name, $path);
+        if ($role !== null) {
+            return $role;
+        }
         if ($placed && is_string($name) && strcasecmp(trim($name), 'player') === 0) {
-            return ['character_id' => 0, 'name' => 'player', 'form' => self::PLAYER];
+            return ['character_id' => 0, 'name' => 'player', 'form' => self::player()];
         }
         if ($placed) {
             $claimed = $this->actors;
@@ -690,11 +754,11 @@ final class NpcScriptValidator
             return ['none' => true];
         }
         if (($value['ref'] ?? null) === 'player') {
-            return ['form' => self::PLAYER, 'label' => 'player'];
+            return ['form' => self::player(), 'label' => 'player'];
         }
         if (array_key_exists('actor', $value)) {
             if (is_string($value['actor']) && strcasecmp(trim($value['actor']), 'player') === 0) {
-                return ['form' => self::PLAYER, 'label' => 'player'];
+                return ['form' => self::player(), 'label' => 'player'];
             }
             $npc = $this->npc($value['actor'], "{$path}.actor");
 
@@ -708,20 +772,25 @@ final class NpcScriptValidator
     }
 
     /**
-     * "Plugin.esp:0x0001A66E" (a form of that plugin; its load order digits are ignored) or "0xFF000ABC" (a form made
-     * while the game runs).
+     * "Plugin.esp:0x0001A66E" (a form of that plugin; its load order digits are ignored), "0xFF000ABC" (a form made
+     * while the game runs), or a whole form id as a number (as an event's payload gives it), looked up as loaded.
      *
      * @return array{plugin: string, id: string}
      */
     private function form(mixed $text, string $path): array
     {
+        if (is_int($text) && ($id = RuntimeId::tryParse(sprintf('%08X', $text & 0xFFFFFFFF))) !== null) {
+            return ['plugin' => '', 'id' => $id->value];
+        }
         if (!is_string($text) || preg_match('/\A(?:(?<plugin>[^:\/\\\\]{1,120}\.(?:esp|esm|esl)):)?(?:0x)?(?<id>[0-9A-Fa-f]{1,8})\z/i', trim($text), $match) !== 1) {
-            throw new InvalidArgumentException("{$path} must look like \"Skyrim.esm:0x0001A66E\" (plugin and form id), or \"0xFF000ABC\" for a form made in game.");
+            throw new InvalidArgumentException("{$path} must look like \"" . GameProfile::current()->formExample()
+                . '" (plugin and form id), or "0xFF000ABC" for a form made in game.');
         }
         $id = RuntimeId::tryParse($match['id']);
         $plugin = $match['plugin'] ?? '';
         if ($plugin === '' && !$id->isRuntime()) {
-            throw new InvalidArgumentException("{$path}: name the plugin, as in \"Skyrim.esm:0x{$id->value}\"; only forms made in game (FF...) go without one.");
+            throw new InvalidArgumentException("{$path}: name the plugin, as in \"" . GameProfile::current()->formExample($id->value)
+                . '"; only forms made in game (FF...) go without one.');
         }
 
         return ['plugin' => $plugin, 'id' => $plugin === '' ? $id->value : $id->localFormId()];
@@ -734,6 +803,10 @@ final class NpcScriptValidator
      */
     private function npc(mixed $name, string $path): array
     {
+        $role = $this->role($name, $path);
+        if ($role !== null) {
+            return $role;
+        }
         if ($this->connection === null) {
             if (!is_int($name) && (!is_string($name) || trim($name) === '' || mb_strlen($name) > 120)) {
                 throw new InvalidArgumentException("{$path}: npc must name an NPC (or give its character id).");
@@ -756,6 +829,23 @@ final class NpcScriptValidator
         $this->actors[$characterId] = $canonical;
 
         return ['character_id' => $characterId, 'name' => $canonical, 'form' => ['plugin' => (string) $actors[0]['plugin'], 'id' => strtoupper((string) $actors[0]['refid'])]];
+    }
+
+    /**
+     * A role actor ({"role": "innkeeper"}) as a stand-in NPC, or null for any other value. Only a save or a trigger's
+     * check sees one: NpcScripts::run puts the real NPC in first (NpcRoles).
+     *
+     * @return array{character_id: int, name: string, form: array{plugin: string, id: string}}|null
+     */
+    private function role(mixed $name, string $path): ?array
+    {
+        try {
+            $role = NpcRoles::of($name);
+        } catch (InvalidArgumentException $error) {
+            throw new InvalidArgumentException("{$path}.{$error->getMessage()}");
+        }
+
+        return $role === null ? null : ['character_id' => 0, 'name' => NpcRoles::label($role), 'form' => ['plugin' => '', 'id' => '00000000']];
     }
 
     /** A variable name, in lower case; $assign counts it toward MAX_VARS. A variable read before it is set is none. */

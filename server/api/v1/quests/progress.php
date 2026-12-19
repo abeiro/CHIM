@@ -73,7 +73,7 @@ function handleQuestProgress(string $method): void
         sendJsonResponse(400, ['error' => 'bad_request']);
         return;
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'QuestEngine', 'quest_progress_failed (' . $exception::class . ')');
+        Logger::log(Logger::ERROR, 'QuestEngine', 'quest_progress_failed (' . Logger::failureSummary($exception) . ')');
         sendJsonResponse(503, ['error' => 'unavailable']);
         return;
     }

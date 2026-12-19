@@ -11,6 +11,10 @@ Wherever a value goes (arguments, `self`, `set`, conditions):
 
 - a number, text, `true` or `false`, or a list of values;
 - `{"actor": "Ysolda"}`: an NPC CHIM knows, by name (one placed NPC); `{"actor": "player"}` is the player;
+- `{"role": "innkeeper"}`: the nearest NPC with that role around the player when the script starts (`innkeeper`,
+  `merchant`, `guard`, `trainer` or `follower`), as a step's `actor`, a power's NPC, a value, or an `actor` parameter's
+  argument or default. `follower` is the player's current follower; with several, the one nearest the player. With no
+  one of that role near, the run is refused. Not as a step's `target`;
 - `{"ref": "player"}`: the player;
 - `{"form": "Skyrim.esm:0x0001A66E"}`: any form by plugin and form id (look ids up with `sql_read`: `core_npc_actor`
   has `plugin, refid, base_plugin, base_formid` of known NPCs, `core_item_description` has `plugin, baseid, name`);
@@ -30,7 +34,7 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   A wrong name, count or type is refused with the function's signature; use `papyrus_describe` to look one up.
 - `console {command, self?}`: one console line, as typed with `self` selected (`placeatme` only without `self`).
 - `set {var, value}` or `set {var, add}`: stores a value, or adds a number.
-- `log {text}`: a line in the script's status log.
+- `log {text}`: a line in the script's status log and the server log; `{{variable}}` placeholders are filled.
 - `wait {seconds}` (1-3600, real time) or `wait {minutes}` (game minutes).
 - NPC plan steps, each with `actor` (the NPC who does it): `travel {actor, place}`, `stay {actor, place, minutes}`,
   `say {actor, text, mode}` (mode `line` or `improvise`), `approach {actor, target}` (an actor near the NPC, or
@@ -39,6 +43,20 @@ A Papyrus call that returns a form gives `{"plugin", "id", "name"}`; keep it in 
   `approach` and `follow_player` also take `{"actor": {"var": "guard"}}` for an NPC the script placed. Give it a few
   seconds (`wait {seconds: 5}`) first, so CHIM has picked it up. For a named NPC, use its name, so the script
   claims it and its daily schedule waits.
+- `approach {actor, target: {"form": ...}}` or `target: {"var": ...}` walks the NPC to a placed object (a fire pit, a
+  marker a `papyrus` node placed) instead of an actor; done within about 4 metres.
+- `sit {actor, furniture}`: the NPC sits on that furniture (`{"form": ...}` or `{"var": ...}`, loaded, with a free
+  sitting marker: a chair, bench, stool or camp seat; not a bedroll). Done once it sits; it stays seated, also while it
+  speaks, until `stand {actor}` or the script's end (also when it fails or is stopped), then it gets up. Takes
+  `on_fail`, `retries`, `timeout_minutes` like a plan step, and `{"actor": {"var": ...}}`. A seat the NPC could not
+  reach or sit on fails the step (`not_seated`); a seat someone else sits on or has reserved is refused (`seat_taken`);
+  furniture without a sitting marker is refused (`not_a_seat`). No other seat is tried. A retried step logs each
+  failed attempt's reason.
+- A follower (`{"role": "follower"}`) can `sit` and `approach` an object (it walks there by a CHIM order and follows
+  again after; a "wait here" the player gave stays; a follower that does not get nearer fails the step with
+  `no_progress`), and
+  `approach` the player (its own follow package brings it; done once near). `approach` to another actor, `give` and
+  `follow_player` refuse a follower (`player_teammate`), which ends the script.
 - CHIM powers: `decide`, `ask`, `remember`, `event`, `narrate` and `state` (topic `powers`).
 
 ## Blocks
@@ -60,8 +78,11 @@ ignoring case; forms compare by plugin and id.
 
 ## Failures
 
-Every node takes `on_fail`: `abort` (default; the script ends failed and names the node, as in
-`program[2].then[0]: bad_args: ...`) or `skip` (go on). `npc_script status` shows each thread, where it is, what it
+Every node takes `on_fail`: `abort` (the script ends failed and names the node, as in
+`program[2].then[0]: bad_args: ...`), `skip` (go on) or `retry`. NPC steps (`travel`, `stay`, `wait`, `say`,
+`approach`, `give`, `follow_player`, `sit`) also take `retries` (0-3) and `timeout_minutes`; on any other node `retry`
+acts as `abort`. Defaults: `travel`, `stay`, `approach`, `give`, `follow_player` and `sit` retry twice; `wait`, `say`
+and `wait_until` skip; every other node aborts. The per-script limits are under [Limits](#limits). `npc_script status` shows each thread, where it is, what it
 waits on, the variables and the log.
 
 An `approach` or `give` fails at once with `target_other_cell` when the NPC and the target are on two sides of a
@@ -295,10 +316,11 @@ A saved script is a program with a name and parameters that runs again, with oth
   `{name, type, default, description?}`; `type` is `string`, `int`, `float`, `bool`, `actor` (an NPC's name), `form`
   (`"Plugin.esp:0xID"`) or `place` (a place name). Every parameter needs a `default`: saving checks the whole program
   with the defaults, and a run that leaves a parameter out uses it. Up to 10 parameters.
-- In the program, `{"param": "name"}` stands for the argument anywhere a value goes. An `actor` or `form` parameter is
-  the name or form text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` or
-  `{form: text}` everywhere else, so the same parameter works as a step's actor and as a Papyrus argument. Text is
-  replaced whole; there is no `{x}` inside a sentence.
+- In the program, `{"param": "name"}` stands for the argument anywhere a value goes. An `actor` parameter is the name
+  under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` everywhere else, so the same
+  parameter works as a step's actor and as a Papyrus argument. A `form` parameter is the form text under `form` and
+  `{form: text}` everywhere else (`"furniture": {"param": "seat"}`); its argument may also be a whole form id number (as an event gives it), which needs no plugin: the game looks it up as loaded.
+  Text is replaced whole; there is no `{x}` inside a sentence.
 - `npc_script run {use: name, args: {param: value}}` runs it (with `name`, `actors`, `cleanup`, `replace` as usual; the
   script is named after the saved one unless `name` is given). Each run checks the program again with its arguments.
 - `npc_script list`, `npc_script show {name}`, `npc_script delete {name}` (also removes the triggers that run it, in
@@ -318,12 +340,13 @@ Run it: `npc_script run {"use": "greeter", "args": {"who": "Ysolda", "text": "Fr
 # triggers
 
 A trigger runs a saved script, with its arguments, when something happens in this save.
-`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list`;
+`npc_trigger add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger list {offset?, plugin?}` (50 a page;
+`more` true means list again with the offset it names; `plugin` is a plugin id, or `none` for triggers no plugin owns);
 `npc_trigger edit {trigger_id, args?, once?, cooldown_minutes?, filter?}`; `npc_trigger remove {trigger_id}`.
 
 | event | filter | fires when |
 |---|---|---|
-| `enter` | `{place}` (a catalogue place) | the player arrives at the place |
+| `enter` | `{place}` (a catalogue place) or `{place_type}` (a type such as `Inn`, `City` or `Farm`) | the player arrives at the place, or at any place of that type |
 | `time` | `{hour: 0-23, minute?: 0-59}` | the game clock passes that time of day (once a day; waiting or sleeping past it counts) |
 | `combat_start` | `{}` | the player gets into a fight |
 | `combat_end` | `{}` | the player's fight ends |
@@ -336,9 +359,14 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 | `script_finished` | `{script?, status?}` | a run of that saved script ends; `status` `completed`, `failed`, `cancelled` or `rewound` |
 
 - An argument can take a value of the event: `"{{field}}"` puts it in with its type, text around it is kept
-  (`"Hello {{npc}}"`). Values: `enter` place; `dialogue` text; `event` type and the payload's fields; `memory` npc,
+  (`"Hello {{npc}}"`). Values: `enter` place (and place_type); `dialogue` text; `event` type, the payload's fields and
+  `actor.<role>` (below); `memory` npc,
   type, text, source; `diary` npc, source, text; `relationship` npc, target, direction, before, after, change, type;
   `script_finished` script, status, reason. An unknown field or `where` field is refused and the valid ones listed.
+- An `event` trigger gives the event's characters as `{{actor.<role>}}` by the role the event names (a plugin's
+  `"camper"` is `{{actor.camper}}`) and its witnesses as `{{actor.present}}`: the first NPC with that role, or
+  `"player"` when only the player has it. Alone in an `actor` argument it is that exact NPC by character id (two NPCs of
+  one name stay apart), though as a step's `target` the game finds it by name; in text it is the name.
 - A `script_finished` trigger cannot watch its own script; without `script` it ignores its own script's end. Two
   triggers that start each other still loop until a cooldown or the 5-script cap stops them, so give such a chain a
   cooldown.
@@ -356,10 +384,11 @@ A trigger runs a saved script, with its arguments, when something happens in thi
   replayed when it comes back. A script the game closed on ends `cancelled` (`game_closed`) at the next load.
 - `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
   already going when the trigger is added is not a start. After a load they arm again.
-- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. Up to 20 active triggers per save, of which at most 6 combat or sees triggers (each keeps a game watch busy). A time trigger counts only time that passes while the game runs, not a load.
+- `enter`, `dialogue`, `event` and the happenings only see what happens after the trigger was added. There is no limit on how many triggers or saved scripts you make. Many combat or sees triggers on different NPCs take turns watching, so a very short moment can be missed. A time trigger counts only time that passes while the game runs, not a load.
 
 ```json
 {"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}
+{"event": "enter", "filter": {"place_type": "Inn"}, "script": "greeter", "args": {"who": {"role": "innkeeper"}, "text": "Welcome in!"}, "cooldown_minutes": 720}
 {"event": "event", "filter": {"type": "plugin.shrines.prayed", "where": {"shrine": "Mara"}}, "script": "blessing", "cooldown_minutes": 60}
 {"event": "relationship", "filter": {"npc": "Lydia", "direction": "up"}, "script": "greeter", "args": {"who": "{{npc}}", "text": "I trust you more now."}}
 {"event": "script_finished", "filter": {"script": "patrol", "status": "completed"}, "script": "report back"}

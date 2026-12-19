@@ -136,6 +136,8 @@ final class ReplyChunker
      *                                      fits the maximum line length. False, the default, cuts as before.
      * @param (Closure(string): string)|null $cleanLine Cleans a complete line before it goes to playback.
      * @param (Closure(string): bool)|null $hasSpokenTail Tests whether buffered text already has words the cleaner cannot remove.
+     * @param (Closure(string, int): string)|null $rewriteLine Rewrites a complete, cleaned line, given its index, before
+     *     it goes to playback (the dialogue.reply.text hook). A rewritten line keeps no marked history.
      */
     public function __construct(
         private readonly Closure $pickListener,
@@ -143,7 +145,8 @@ final class ReplyChunker
         private readonly bool $protectLeadingNarration = false,
         private readonly ?Closure $cleanLine = null,
         private readonly bool $keepMarkedHistory = false,
-        private readonly ?Closure $hasSpokenTail = null
+        private readonly ?Closure $hasSpokenTail = null,
+        private readonly ?Closure $rewriteLine = null
     ) {
         $this->limits = $limits ?? new ReplyLineLimits();
     }
@@ -410,8 +413,9 @@ final class ReplyChunker
             if ($this->closedLines === 0) {
                 $this->firstLineAtSentenceEnd = $atSentenceEnd;
             }
-            $line = ['text' => $text, 'listener' => $this->lineListener];
-            if ($this->keepMarkedHistory && $text !== $this->line) {
+            $said = $this->rewriteLine === null ? $text : ($this->rewriteLine)($text, $this->closedLines);
+            $line = ['text' => $said, 'listener' => $this->lineListener];
+            if ($this->keepMarkedHistory && $text !== $this->line && $said === $text) {
                 $line['marked_history'] = $this->line;
             }
             if ($this->cleanLine === null) {

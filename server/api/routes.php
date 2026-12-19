@@ -220,6 +220,11 @@ if ($route === 'context/pickup-policy' && $method === 'GET') {
     return;
 }
 
+if ($route === 'context/detail-events' && $method === 'GET') {
+    require __DIR__ . '/v1/context/detail-events.php';
+    return;
+}
+
 if ($route === 'books/read' && $method === 'POST') {
     require __DIR__ . '/v1/books/read.php';
     return;
@@ -406,6 +411,7 @@ if (in_array(
         'dialogue/cancel',
         'context/event',
         'context/pickup-policy',
+        'context/detail-events',
         'books/read',
         'books/letter-page',
         'locations/batch',

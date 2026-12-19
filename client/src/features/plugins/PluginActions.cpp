@@ -50,10 +50,11 @@ namespace chim {
         const auto timeout = argParams.value("timeout_seconds", nlohmann::json(15));
         if (!action || !script || !valueField.is_number() || !std::isfinite(valueField.get<double>()) || !argsJson.is_string() ||
             argsJson.get_ref<const std::string&>().size() > MAX_ARGS_JSON_BYTES || !confirmation.is_string() ||
-            (confirmation != "none" && confirmation != CONFIRMATION_PROMPT) || !timeout.is_number_integer() ||
+            (confirmation != "none" && confirmation != CONFIRMATION_ASK) || !timeout.is_number_integer() ||
             timeout.get<int>() < MIN_TIMEOUT_SECONDS || timeout.get<int>() > MAX_TIMEOUT_SECONDS) {
             return RpcOutcome::failure("bad_params",
-                "action, script, a finite value, args_json (text up to 4 KiB), confirmation none or prisma_action and timeout_seconds are required.");
+                "action, script, a finite value, args_json (text up to 4 KiB), confirmation none or ask and "
+                "timeout_seconds are required.");
         }
         auto* actor = PluginRpc::actorOf(argParams.value("actor", nlohmann::json()));
         if (!actor) {
@@ -78,7 +79,7 @@ namespace chim {
         request.argsJson = argsJson.get<std::string>();
         request.session = argPush.session;
         request.timeout = std::chrono::seconds(timeout.get<int>());
-        request.confirming = confirmation == CONFIRMATION_PROMPT;
+        request.confirming = confirmation != "none";
         // A confirmation waits for the player first; the question ends itself after the same timeout.
         request.deadline = std::chrono::steady_clock::now() + request.timeout * (request.confirming ? 2 : 1);
         {
@@ -153,7 +154,7 @@ namespace chim {
             failure = "actor_gone";
         } else if (ChimCppApi::get().hasListener(request.plugin)) {
             // An SKSE plugin of this CHIM plugin listens: it gets the action instead of the script, and answers with
-            // ChimApiV2::completeRequest under the same deadline.
+            // ChimApiV1::completeRequest under the same deadline.
             const nlohmann::json call = {{"request_id", request.requestId}, {"actor_form_id", request.actorId}, {"target_form_id", targetId},
                 {"value", request.value}, {"args_json", request.argsJson}};
             ChimCppApi::get().deliver(request.plugin, ChimApi::PushKind::ACTION, request.action, call.dump());

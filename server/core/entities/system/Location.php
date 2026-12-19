@@ -198,7 +198,7 @@ class Location extends AbstractLocation
      *
      * Each part is {locationId, name} with the shown name, or null when the catalog does not know it. The town is the
      * location itself or its nearest parent marked LocTypeCity or LocTypeTown. Used by core()->world() and the
-     * "place" of a location event that game.event.recorded hands to plugins (API 1.14).
+     * "place" of a location event that game.event.recorded hands to plugins.
      *
      * @return array{parent: array{locationId: int, name: string}|null, town: array{locationId: int, name: string}|null,
      *     hold: array{locationId: int, name: string}|null}|null

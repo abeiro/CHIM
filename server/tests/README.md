@@ -68,7 +68,7 @@ dialogue model's SSE stream, decision model, the voice provider (PocketTTS), Min
 notify-server and the game's `/rpc` reads. The fake logs each call with its
 timing, and marks each announced line delivered, as the game does when it
 fetches it. Its scenarios: a three-line reply, the player's own voice (slow,
-and ready while the reply is prepared), a two-step action, a Cheat Mode direction, a reply cancelled while it streams, and a failing voice
+and ready while the reply is prepared), a two-step action, the four schedule replies (create, update, cancel, resume), a Cheat Mode direction, a reply cancelled while it streams, and a failing voice
 provider.
 
 It needs `CHIM_TEST_DATABASE_URL`, Linux, and a tree **without**

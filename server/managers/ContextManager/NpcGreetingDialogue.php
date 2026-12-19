@@ -45,6 +45,7 @@ use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
@@ -178,7 +179,7 @@ final class NpcGreetingDialogue
      */
     public function accept(array $input): array
     {
-        // Overrides and dialogue.unprompted.decide may skip or claim the greeting before anything is stored (API 1.6).
+        // Overrides and dialogue.unprompted.decide may skip or claim the greeting before anything is stored.
         $decision = UnpromptedSpeech::decide('greeting', $input['playthrough_id'], $input['gamets'], [], $input['speaker_character_id']);
         if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
             return ['outcome' => self::SKIPPED, 'reason' => (string) $decision['reason']];
@@ -307,6 +308,7 @@ final class NpcGreetingDialogue
             if ($text === null || !$current()) {
                 return;
             }
+            $text = self::turnHooks($input, $name)->replyText($request->requestId, $text, accept: UnpromptedLine::read(...));
             $audio = $this->voice($input, $request, $text, $ttsId);
             $speech = ['text' => $text, 'listener_rid' => RuntimeId::PLAYER, 'audio_file' => $audio['cache_key'] ?? ''];
             $envelope = Playthrough::withActivePlaythrough($input['playthrough_id'], function () use (
@@ -458,9 +460,8 @@ final class NpcGreetingDialogue
             : "The last time you talked with {$player} was about {$days} days ago.";
 
         return [
-            'instruction' => "You and {$player} have just met again" . ($place === null ? '' : " at {$place}") . ". {$apart} On your own initiative, greet "
-                . "{$player} in one brief sentence, at most " . self::MAX_WORDS . ' words, the way you would after that '
-                . 'time apart: from what you remember of them, how things stood between you, and where you are now. '
+            'instruction' => "You and {$player} have just met again" . ($place === null ? '' : " at {$place}") . ". {$apart} "
+                . PromptWording::owned('npc_greeting', ['{{player}}' => $player]) . ' Say at most ' . self::MAX_WORDS . ' words. '
                 . 'Write only the words you say aloud: no actions, gestures or stage directions, and no asterisks. '
                 . 'Do not address anyone else, do not repeat what you already said, and do not invent facts.',
             'situation' => '',

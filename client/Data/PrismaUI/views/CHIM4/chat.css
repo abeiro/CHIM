@@ -3129,3 +3129,88 @@ body {
 .chat-fold-body .focus-chatbox-soulgaze { flex-direction: column; }
 .chat-fold-body .chat-delete-options:not(.hidden) { grid-template-columns: 1fr; }
 .chat-fold-body .chat-delete-selector { width: auto; }
+
+/* The message box and its placeholder use the page font, not the browser's monospace textarea default that the
+   theme's control-face rule reverts to. A theme pack's control or body font still applies. */
+#focus-chatbox-shell .chat-input-wrap .focus-chatbox-input,
+#focus-chatbox-shell .chat-input-wrap .focus-chatbox-input::placeholder {
+    font-family: var(--chim-font-control, var(--chim-font-body, inherit));
+}
+
+/* The Advanced drawer's section labels share one style: fold headers, Delete events and Position. */
+#focus-chatbox-shell .chat-drawer .chat-delete-label,
+#focus-chatbox-shell .chat-drawer .focus-chatbox-position-label {
+    font-size: 0.8em;
+    text-transform: none;
+}
+
+/* Join or Leave Background Life, Wait here and Follow me: one button style; Background Life takes the first row
+   when its longer label leaves no room for all three. The fold's own gap spaces the row, so it adds no margin. */
+#focus-chatbox-shell .chat-drawer-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 0;
+}
+
+/* Position fits on one line, label on the left and buttons on the right, so Delete events stays in view. */
+#focus-chatbox-shell .chat-drawer-footer {
+    padding: 6px 12px 8px;
+}
+
+#focus-chatbox-shell .chat-drawer-footer .focus-chatbox-position-picker {
+    flex: 1 1 auto;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-left: 0;
+    text-align: left;
+}
+
+/* The Model value reads from the left, like the Delete events count. */
+#focus-chatbox-shell #chat-model-toggle #chat-model-current {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+}
+
+/* Undo hypnosis keeps to the right end of the status row, apart from whatever the status line says. */
+#focus-chatbox-shell .focus-chatbox-status-row .chat-status {
+    flex: 1 1 auto;
+}
+
+#focus-chatbox-shell .chat-hypnosis-undo {
+    margin-left: auto;
+}
+
+#focus-chatbox-shell .chat-drawer-actions .chatbox-bgl-add {
+    grid-column: 1 / -1;
+}
+
+#focus-chatbox-shell .chat-drawer-actions .chatbox-bgl-add.enrolled {
+    color: var(--chim-text-strong, #f6f2e9);
+}
+
+/* Armed Halt and Delete read Confirm and keep their width, so the row does not jump. */
+#focus-chatbox-shell .chat-halt {
+    min-width: 124px;
+}
+
+#focus-chatbox-shell .chat-delete-confirm {
+    min-width: 76px;
+}
+
+/* Edit narrators reads as a button rather than a selector. */
+#focus-chatbox-shell .chatbox-profile-menu-toggle.narrator-edit-btn {
+    width: auto;
+    justify-content: center;
+    gap: 8px;
+}
+
+/* The scene note box is taller, can be dragged taller, and scrolls past that. */
+.chatbox-target-tabpanel.scene-note .scene-note-input {
+    min-height: 120px;
+    max-height: 260px;
+    resize: vertical;
+    overflow-y: auto;
+}

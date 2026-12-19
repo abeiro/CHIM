@@ -14,15 +14,16 @@
 <body>
     <div id="chim-status-hud" role="status" aria-label="CHIM info" hidden>
         <div class="target-row" id="target-row">
-            <span class="target-name" id="target-name"></span>
+            <div class="target-head">
+                <span class="target-name" id="target-name"></span>
+                <span class="badge voice-badge" id="voice-badge" hidden></span>
+            </div>
             <span class="target-status" id="target-status"></span>
         </div>
 
         <!-- Every fact keeps its label, so a dash or a colour is never the only signal. -->
         <dl class="facts">
-            <div class="fact"><dt>Profile</dt><dd><span class="target-profile" id="target-profile"></span></dd></div>
-            <div class="fact"><dt>Voice</dt><dd><span class="badge voice-badge" id="voice-badge"></span></dd></div>
-            <div class="fact"><dt>LLM mode</dt><dd><span class="badge mode-badge" id="mode-badge"></span></dd></div>
+            <div class="fact"><dt>Mode</dt><dd><span class="badge mode-badge" id="mode-badge"></span></dd></div>
         </dl>
     </div>
     <script src="status_hud.js"></script>

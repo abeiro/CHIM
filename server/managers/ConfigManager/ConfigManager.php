@@ -13,7 +13,7 @@
  *
  * The value that applies to an NPC is the first one found among its own
  * value, its profile's (or, until the settings migration is applied, the
- * default profile's when it has none), the stored global value and the
+ * legacy fallback profile's when it has none), the stored global value and the
  * default, skipping the levels the setting does not have.
  * dialogue.private_thoughts.enabled is the exception: an exact JSON boolean
  * on the NPC, then on the named profile assigned to that NPC, then Global, then off.
@@ -24,6 +24,7 @@ declare(strict_types=1);
 namespace Chim\Managers\ConfigManager;
 
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\BglEnrollment;
 use Chim\Core\Entities\System\ConfigSetting;
@@ -71,10 +72,14 @@ final class ConfigManager
     // none, and how long the first attempt may take to send its first words while a fallback exists.
     public const DIALOGUE_FALLBACK_CONNECTOR_ID = 'llm.dialogue_fallback_connector_id';
     public const DIALOGUE_FIRST_TEXT_SECONDS = 'llm.dialogue_first_text_seconds';
+    // The prompt size Quickstart last applied; it only labels the preset, the settings it wrote decide the prompt.
+    public const QUICKSTART_PROMPT_SIZE = 'quickstart.prompt_size';
     // Chat connector two-step action resolution asks when the decision model choice cannot answer.
     public const ACTION_RESOLUTION_CHAT_CONNECTOR_ID = 'llm.action_fallback_connector_id';
     // When on, two-step action resolution asks only that chat connector and skips the decision choice.
     public const ACTION_RESOLUTION_CHAT_ALWAYS = 'llm.action_fallback_always';
+    // When on, the action resolver drops people, items and places the turn does not name (ActionOptionPruning).
+    public const ACTION_OPTION_PRUNING = 'llm.action_option_pruning';
     // Typed choices (DecisionManager): the switch, the whole-call time limit and the lowest accepted top probability.
     public const DECISIONS_ENABLED = 'decisions.enabled';
     public const DECISIONS_CONFIDENCE_FLOOR = 'decisions.confidence_floor';
@@ -152,6 +157,7 @@ final class ConfigManager
     // PrivateThoughts::SETTING. Exact JSON boolean only: the NPC, then its assigned named profile, then Global (see isExactLayeredFlag()).
     public const DIALOGUE_PRIVATE_THOUGHTS_ENABLED = 'dialogue.private_thoughts.enabled';
     public const DIALOGUE_COMPACT_PROMPT_INFO = 'dialogue.compact_prompt_info';
+    public const DIALOGUE_ACTIONS_FAMILY_LINES = 'dialogue.actions.family_lines';
     // The emotion words an NPC reply may use; an empty list leaves the choice to the model, as without the setting.
     public const DIALOGUE_EMOTIONS = 'dialogue.emotions';
     private const MAX_DIALOGUE_EMOTIONS = 32;
@@ -484,6 +490,13 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_SPEECH_TAGS = 'context.include.speech_tags';
     // Read by the game when it loads a save, through GET /api/v1/context/pickup-policy.
     public const CONTEXT_PICKUP_MIN_VALUE = 'context.pickup_min_value';
+    // Small gameplay events (puzzle pillars, shrines, crafting...), read by the game when it loads a save through
+    // GET /api/v1/context/detail-events. Each event's own switch is this prefix plus its key in DetailEventPolicy::EVENTS.
+    public const CONTEXT_DETAIL_EVENTS_ENABLED = 'context.detail_events.enabled';
+    public const CONTEXT_DETAIL_EVENTS_PREFIX = 'context.detail_events.';
+    public const CONTEXT_DETAIL_EVENTS_SKILL_STEP = 'context.detail_events.skill_step';
+    public const CONTEXT_DETAIL_EVENTS_CONSUME_REPEAT = 'context.detail_events.consume_repeat_seconds';
+    public const CONTEXT_DETAIL_EVENTS_HARVEST_REPEAT = 'context.detail_events.harvest_repeat_seconds';
     // Read by the context/event endpoint before a spell cast is stored; see SpellCastPolicy.
     public const CONTEXT_RECORD_NPC_SPELL_CASTS = 'context.record.npc_spell_casts';
     public const CONTEXT_RECORD_IGNORED_SPELLS = 'context.record.ignored_spells';
@@ -898,15 +911,36 @@ final class ConfigManager
     public const SOURCE_NPC_DEFAULTS = 'npc_defaults';
 
     /**
-     * The core_profiles.settings_role of the server-owned NPC defaults profile: one empty, undeletable row.
+     * The core_profiles.settings_role of the server-owned hidden Global profile (labelled Global): one undeletable row.
      *
      * Its profile-scoped settings sit between an NPC's profile level (its
-     * assigned profile; while unassigned the legacy default profile, or once
+     * assigned profile; while unassigned the legacy fallback profile, or once
      * migrated the kept compatibility values) and Global. It is never
      * assigned, listed, copied or given connectors; its settings are edited
      * one key at a time like any profile's.
      */
     public const NPC_DEFAULTS_ROLE = 'npc_defaults';
+
+    /**
+     * The ID of the hidden Global profile (role NPC_DEFAULTS_ROLE), given by migration Version20270221090000.
+     *
+     * Only an existing install whose profile 1 is assigned to NPCs or rules
+     * keeps it elsewhere (see LEGACY_FALLBACK_KEY), so runtime code still finds
+     * the row by its role.
+     */
+    public const GLOBAL_PROFILE_ID = 1;
+
+    /**
+     * Reserved core_config_setting row migration Version20270221090000 writes: {"profile_id": int|null, ...}.
+     *
+     * It is not a setting: normalizeKey() refuses it, so the editor and the
+     * config API can neither list nor change it. profile_id is the legacy
+     * fallback profile, the one the retired default_profile_id of
+     * config/config.inc.php named, at its ID after the migration; null when
+     * that profile did not exist. The other fields record what the migration
+     * moved, for its down().
+     */
+    public const LEGACY_FALLBACK_KEY = 'profiles.legacy_fallback';
 
     // The metadata object of profiles and NPCs that holds their overrides, by setting key.
     public const OVERRIDES_FIELD = 'settings';
@@ -916,8 +950,8 @@ final class ConfigManager
      *
      * It is not a setting: normalizeKey() refuses it, so the editor and the
      * config API can neither list nor change it. While it is absent an NPC
-     * without a profile inherits the default profile's settings; once it is
-     * there it inherits Global (settingsFallbackProfileId()).
+     * without a profile inherits the legacy fallback profile's settings; once
+     * it is there it inherits Global (settingsFallbackProfileId()).
      */
     public const SETTINGS_MIGRATION_KEY = 'settings.migration';
 
@@ -935,7 +969,7 @@ final class ConfigManager
     /**
      * NPC metadata field the settings migration writes for an unassigned NPC: {"profile_id": int, "settings": {...}}.
      *
-     * It keeps the default profile's values of profile-only settings (such as
+     * It keeps the legacy fallback profile's values of profile-only settings (such as
      * dialogue.roleplay_guidance), which no character override can hold. The
      * resolver reads it as the NPC's profile level, for profile-only settings
      * and only while the NPC has no profile and the migration is applied.
@@ -962,10 +996,24 @@ final class ConfigManager
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
     // Standing Auto Diary for every playthrough: the NPC, then its profile, then NPC Defaults, then Global, Off by default.
-    // On lets the NPC write the automatic diaries a per-playthrough grant would allow (after a wait in the party, and
-    // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
-    // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
+    // Auto Diary, the master switch: On lets the NPC write automatic diaries, in every playthrough, through its
+    // profile's Diary Connector; DIARY_AUTO_WAIT and DIARY_AUTO_NEARBY choose when. Off writes none. See managers/Diary/WAIT.md.
     public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
+    // While Auto Diary is On: a diary after a finished wait with the NPC in the player's party.
+    public const DIARY_AUTO_WAIT = 'diary.auto.wait';
+    // While Auto Diary is On: a diary after a finished wait or sleep the NPC is near but not in the party.
+    public const DIARY_AUTO_NEARBY = 'diary.auto.nearby';
+    // A named profile that applies to an NPC in place of its own profile while it is in the player's party (ownerOf()).
+    public const FOLLOWER_PROFILE_ID = 'profiles.follower_profile_id';
+    // explain()'s source for a value the follower profile gave.
+    public const SOURCE_FOLLOWER_PROFILE = 'follower_profile';
+    // How long, in real seconds, the party of the newest game event counts as the current party. The plugin sends a
+    // player.action party_changed when its followers change, which carries the party and starts this hour again.
+    private const FOLLOWER_PARTY_MAX_AGE_SECONDS = 3600;
+    // The event types that carry the party the game saw, as the plugin API's party() reads them. The plugin lists
+    // player teammates and CurrentFollowerFaction members, unloaded ones included, never summons or thralls.
+    private const FOLLOWER_PARTY_EVENT_TYPES = ['ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'time.skip'];
+    private const PLAYER_RID = '00000014';
     // The settings shown on the Common tab of both settings windows (web and in game), in order, comma separated.
     public const UI_FAVORITE_SETTINGS = 'ui.favorite_settings';
     private const MAX_FAVORITE_SETTINGS = 60;
@@ -983,6 +1031,10 @@ final class ConfigManager
      * @var array<string, array{type: string, default: mixed, scopes: list<string>, description: string, unit?: string, control?: string, range?: array{0: int|float, 1: int|float}, choices?: list<string>, choice_labels?: list<string>}>
      */
     private const SETTINGS = [
+        self::FOLLOWER_PROFILE_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Profile your followers use while they are in your party, in place of their own profile. An NPC's own settings still win. None turns it off.",
+        ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
@@ -1017,6 +1069,12 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Chat connector an NPC reply tries once when its chat model is down, returns an error, or is slower than the first-reply deadline. An NPC profile\'s own fallback connector comes first. Empty means only profile fallbacks.',
         ],
+        self::QUICKSTART_PROMPT_SIZE => [
+            'type' => 'choice', 'choices' => ['recommended', 'reduced', 'simple', 'custom'],
+            'choice_labels' => ['Recommended', 'Reduced', 'Simple', 'Custom'],
+            'default' => 'recommended', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The prompt size Quickstart last applied. Quickstart shows Custom when the prompt settings no longer match it. Changing this label changes no other setting.',
+        ],
         self::DIALOGUE_FIRST_TEXT_SECONDS => [
             'unit' => 'seconds',
             'type' => 'int', 'range' => [0, 120], 'default' => 15, 'scopes' => self::GLOBAL_ONLY,
@@ -1030,6 +1088,10 @@ final class ConfigManager
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Only for choosing an action: group order decisions still ask the Decision connector first. Needs a chat fallback connector; without one the decision model is used as usual.',
+        ],
+        self::ACTION_OPTION_PRUNING => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'On, the action choice keeps only the people, items and places the player line or the NPC reply names, plus the nearest few, so most turns need one decision call. Off offers every option as before.',
         ],
         self::SPEECH_TARGET_CONNECTOR_ID => [
             'unit' => 'connector',
@@ -1903,12 +1965,12 @@ final class ConfigManager
         ],
         self::CONTEXT_MAX_EVENTS => [
             'unit' => 'events',
-            'type' => 'int', 'range' => [1, 200], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'int', 'range' => [1, 200], 'default' => 80, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Maximum number of past events included in dialogue history.',
         ],
         self::CONTEXT_MAX_TOKENS => [
             'unit' => 'tokens',
-            'type' => 'int', 'range' => [1, 100000], 'default' => 2000, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'int', 'range' => [1, 100000], 'default' => 10000, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Limits how much past history is included. Pending lines count toward the budget and are always kept.',
         ],
         self::CONTEXT_HISTORY_MODE => [
@@ -2055,6 +2117,98 @@ final class ConfigManager
             'unit' => 'gold',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => 500, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Minimum total base gold value of a stack the player picks up from the world to be recorded; 0 disables the filter. Applies from the next game load.',
+        ],
+        // The game reads these once per load, so a change waits for the next load. Off, the game does not send the event.
+        self::CONTEXT_DETAIL_EVENTS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Records the small things the player does, such as turning puzzle pillars, praying at shrines and crafting. Off, none of them is sent, whatever the switches below say. Applies from the next game load.',
+        ],
+        'context.detail_events.pull_lever' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC pulls a lever or a pull chain.',
+        ],
+        'context.detail_events.rotate_pillar' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC turns a puzzle pillar.',
+        ],
+        'context.detail_events.use_claw_door' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player tries the dragon claw keyhole of a sealed Nordic door.',
+        ],
+        'context.detail_events.pray_shrine' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player prays at a shrine of the Divines.',
+        ],
+        'context.detail_events.standing_stone' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player takes the blessing of a standing stone.',
+        ],
+        'context.detail_events.press_button' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC presses a Dwemer or Imperial button.',
+        ],
+        'context.detail_events.unlock_with_key' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player opens a lock with a key. Picked locks are recorded either way.',
+        ],
+        'context.detail_events.location_discovered' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player discovers a new place on the map.',
+        ],
+        'context.detail_events.spell_learned' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player learns a spell or gains a power.',
+        ],
+        'context.detail_events.disease_contracted' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player catches a disease.',
+        ],
+        'context.detail_events.soul_trapped' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player traps a soul in a soul gem.',
+        ],
+        'context.detail_events.craft_items' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'What the player makes at a forge, workbench, alchemy lab, enchanter or cooking pot, told once when the player leaves it.',
+        ],
+        'context.detail_events.skill_increase' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'One of the player\'s skills reaches a milestone level.',
+        ],
+        'context.detail_events.consume_item' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player eats food, drinks a potion or coats a weapon with poison.',
+        ],
+        'context.detail_events.harvest' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player gathers ingredients from plants, mushrooms and hives.',
+        ],
+        'context.detail_events.speech' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player persuades, intimidates or bribes someone in conversation.',
+        ],
+        'context.detail_events.jail' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player is jailed or escapes from jail.',
+        ],
+        'context.detail_events.furniture' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The player or a nearby NPC sits down on, or gets up from, a chair, bench, bed or workstation. Crafting is recorded either way.',
+        ],
+        self::CONTEXT_DETAIL_EVENTS_SKILL_STEP => [
+            'unit' => 'levels',
+            'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'A skill increase is recorded only when the new level is a multiple of this number; 1 records every one. Applies from the next game load.',
+        ],
+        self::CONTEXT_DETAIL_EVENTS_CONSUME_REPEAT => [
+            'unit' => 'seconds',
+            'type' => 'int', 'range' => [0, 60], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Eating or drinking the same item again within this many real seconds is recorded once; 0 records every one. Applies from the next game load.',
+        ],
+        self::CONTEXT_DETAIL_EVENTS_HARVEST_REPEAT => [
+            'unit' => 'seconds',
+            'type' => 'int', 'range' => [0, 60], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Gathering the same ingredient again within this many real seconds is recorded once; 0 records every one. Applies from the next game load.',
         ],
         // Off, an NPC's spell casts are not stored; the player's casts are kept, as in the original CHIM.
         self::CONTEXT_RECORD_NPC_SPELL_CASTS => [
@@ -2463,6 +2617,11 @@ final class ConfigManager
             'type' => 'url', 'default' => 'http://127.0.0.1:8092', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Base address of MiniMe v2, such as http://127.0.0.1:8092.',
         ],
+        // Off until benchmarked: only the chat model's action list changes, never the decision options or the action IDs.
+        self::DIALOGUE_ACTIONS_FAMILY_LINES => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lists related actions as one line in the NPC prompt, such as one line for all companion orders. Off lists each action on its own line.',
+        ],
         self::MINIME_ACTION_TRIGGER => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => "With MiniMe on, lets MiniMe's action trigger remove the actions from a line it labels NO_TRIGGER. Off, actions are always offered and MiniMe is still used for memories.",
@@ -2664,7 +2823,15 @@ final class ConfigManager
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => "Auto Diary: after a finished wait (in your party) or a wait or sleep it is near, the NPC writes an automatic diary entry through its profile's Diary Connector, in every playthrough, without allowing it on each NPC page. The NPC's own value comes first, then its profile, then NPC Defaults, then Global. Off by default. An NPC set to Off writes only where you allowed it on its page.",
+            'description' => "Auto Diary: lets the NPC write automatic diary entries, in every playthrough. Turning it On allows CHIM to send the NPC's name and up to 30 of its lines to you to the Diary Connector of its profile (Settings, Profiles), or the global Diary model when the profile has none. Auto Diary Wait and Nearby waits & sleeps choose when. Off by default.",
+        ],
+        self::DIARY_AUTO_WAIT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Auto Diary Wait: while Auto Diary is On, the NPC writes a diary entry after a finished wait with it in your party. On by default.',
+        ],
+        self::DIARY_AUTO_NEARBY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Nearby waits & sleeps: while Auto Diary is On, the NPC writes a diary entry after a finished wait or sleep with it near you but not in your party. On by default.',
         ],
         self::DIARY_PROMPT => [
             'type' => 'multiline_text', 'default' => self::DIARY_PROMPT_DEFAULT, 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],
@@ -2708,7 +2875,7 @@ final class ConfigManager
     /**
      * The overrides of the NPCs already looked up by this instance: their own, their profile's and the profile ID.
      *
-     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int}>
+     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null, follower: bool}>
      */
     private array $owners = [];
 
@@ -3372,7 +3539,7 @@ final class ConfigManager
      */
     private function liveInheritanceRow(string $key, int $characterId): array|false
     {
-        return Database::getEntityManager()->getConnection()->fetchAssociative(
+        $row = Database::getEntityManager()->getConnection()->fetchAssociative(
             'SELECT n.profile_id AS npc_profile_id, n.metadata AS npc_metadata,
                     p.metadata AS profile_metadata, p.settings_role AS profile_role,
                     d.id AS defaults_profile_id, d.metadata AS defaults_metadata,
@@ -3383,9 +3550,11 @@ final class ConfigManager
              LEFT JOIN core_profiles d ON d.settings_role = :defaults_role
              LEFT JOIN core_config_setting c ON c.config_key = :config_key
              WHERE n.character_id = :character_id',
-            ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::defaultProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
+            ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::legacyFallbackProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
                 'config_key' => $key, 'character_id' => $characterId]
         );
+
+        return $row === false ? false : $this->withFollowerProfile($row, $characterId);
     }
 
     /** Returns an integer stored by either driver, or null when the column is empty. */
@@ -3477,7 +3646,7 @@ final class ConfigManager
         $joins = '';
         $params = [
             'migration_key' => self::SETTINGS_MIGRATION_KEY,
-            'default_profile' => self::defaultProfileId(),
+            'default_profile' => self::legacyFallbackProfileId(),
             'defaults_role' => self::NPC_DEFAULTS_ROLE,
             'character_id' => $characterId,
         ];
@@ -3501,6 +3670,7 @@ final class ConfigManager
         if ($row === false) {
             return $resolved;
         }
+        $row = $this->withFollowerProfile($row, $characterId);
         $levels = [
             self::SCOPE_NPC => self::overridesOf($this->jsonObject($row['npc_metadata'])),
             self::SCOPE_PROFILE => self::overridesOf($this->jsonObject($row['profile_metadata'])),
@@ -3632,7 +3802,9 @@ final class ConfigManager
                 }
                 $value = $this->overrideValue($key, $overrides);
                 if ($value !== null) {
-                    return ['key' => $key, 'value' => $value, 'source' => $scope, 'profile_id' => $profileId]
+                    $source = $scope === self::SCOPE_PROFILE && $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : $scope;
+
+                    return ['key' => $key, 'value' => $value, 'source' => $source, 'profile_id' => $profileId]
                         + ($ignored === [] ? [] : ['ignored' => $ignored]);
                 }
                 $ignored[] = $scope;
@@ -3958,6 +4130,10 @@ final class ConfigManager
         $value = $present ? $this->validateValue($key, $value) : null;
         if ($present) {
             $this->checkAscending($key, $value);
+        }
+        // Profile::findById() never returns the NPC defaults row, so only a named profile can be chosen.
+        if ($key === self::FOLLOWER_PROFILE_ID && is_int($value) && Profile::findById($value) === null) {
+            throw new InvalidArgumentException("Configuration '{$key}' must be the ID of an existing named profile.");
         }
         ConfigSetting::saveValue($key, $value, $expected, $present);
         if ($key === self::CONTEXT_SKYRIM_START_DATE) {
@@ -4473,7 +4649,8 @@ final class ConfigManager
         if ($npc === null) {
             return ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => null];
         }
-        $profileId = $npc->getProfileId();
+        $owner = $this->ownerOf($characterId);
+        $profileId = $owner['follower'] ? $owner['profile_id'] : $npc->getProfileId();
         $overrides = self::overridesOf($npc->getMetadata());
         $value = $this->overrideValue($key, $overrides);
         if ($value !== null) {
@@ -4482,6 +4659,9 @@ final class ConfigManager
         // Profile::findById excludes the protected NPC Defaults profile.
         $profile = $profileId === null ? null : Profile::findById($profileId);
         $effective = $this->exactLayeredProfile($key, $profileId, $profile?->getMetadata());
+        if ($owner['follower'] && $effective['source'] === self::SCOPE_PROFILE) {
+            $effective['source'] = self::SOURCE_FOLLOWER_PROFILE;
+        }
         if (array_key_exists($key, $overrides)) {
             $effective['ignored'] = [self::SCOPE_NPC, ...($effective['ignored'] ?? [])];
         }
@@ -4522,17 +4702,38 @@ final class ConfigManager
     }
 
     /**
-     * Returns the profile whose settings an NPC without one inherits: default_profile_id until the settings migration is applied, then none.
+     * Returns the profile whose settings an NPC without one inherits: the legacy fallback profile until the settings migration is applied, then none.
      *
      * Only whether the migration row exists is read, never the previous
      * values it keeps. Locked, it is locked as getLocked() locks a setting
      * (the key's advisory lock shared, then the row FOR SHARE), so an apply
      * or rollback waits for the caller's transaction. $configured replaces
-     * default_profile_id, as a worker's injected profile does.
+     * legacyFallbackProfileId(), as a worker's injected profile does. A
+     * profile that is not stored, or is the hidden Global row, is none too
+     * (a fresh install has none), so such NPCs inherit the hidden Global
+     * profile and Global.
      */
     public static function settingsFallbackProfileId(bool $locked = false, ?int $configured = null): ?int
     {
-        return ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked) ? null : ($configured ?? self::defaultProfileId());
+        if (ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked)) {
+            return null;
+        }
+        $profileId = $configured ?? self::legacyFallbackProfileId();
+
+        return $profileId !== null && Profile::exists($profileId) ? $profileId : null;
+    }
+
+    /**
+     * Returns the legacy fallback profile's ID that migration Version20270221090000 recorded, or null when there is none.
+     *
+     * It is read whether or not the settings migration is applied; settingsFallbackProfileId() decides whether it applies.
+     */
+    public static function legacyFallbackProfileId(): ?int
+    {
+        $record = ConfigSetting::readValues([self::LEGACY_FALLBACK_KEY])[self::LEGACY_FALLBACK_KEY] ?? null;
+        $profileId = is_array($record) ? ($record['profile_id'] ?? null) : null;
+
+        return is_int($profileId) && $profileId > 0 ? $profileId : null;
     }
 
     /**
@@ -4540,9 +4741,11 @@ final class ConfigManager
      *
      * Without a profile once the settings migration is applied, the profile
      * level holds only the profile-only values the migration kept in
-     * COMPAT_PROFILE_FIELD.
+     * COMPAT_PROFILE_FIELD. While the NPC is in the player's party and a
+     * follower profile is set, that profile takes the place of the profile
+     * level (follower is true); nothing is written.
      *
-     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null}
+     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null, follower: bool}
      */
     private function ownerOf(int $characterId): array
     {
@@ -4550,19 +4753,62 @@ final class ConfigManager
             // Read before the NPC: a row the migration already wrote resolves the same with the old fallback.
             $fallback = self::settingsFallbackProfileId();
             $npc = Npc::findByCharacterId($characterId);
+            $follower = $npc === null ? null : $this->followerProfileOf($characterId);
             $profileId = $npc?->getProfileId() ?? $fallback;
-            [$profile, $profileId] = $profileId === null
-                ? self::compatProfileOf($npc?->getMetadata())
-                : [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId];
+            [$profile, $profileId] = match (true) {
+                $follower !== null => [self::overridesOf($this->jsonObject($follower['metadata'])), $follower['id']],
+                $profileId === null => self::compatProfileOf($npc?->getMetadata()),
+                default => [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId],
+            };
             $this->owners[$characterId] = [
                 'npc' => self::overridesOf($npc?->getMetadata()),
                 'enrollment' => $npc?->getMetadata()[BglEnrollment::MARKER] ?? null,
                 'profile' => $profile,
                 'profile_id' => $profileId,
+                'follower' => $follower !== null,
             ];
         }
 
         return $this->owners[$characterId];
+    }
+
+    /**
+     * Returns the follower profile's ID and raw metadata while this NPC is in the player's party, else null.
+     *
+     * The party is the one the newest game event of the active playthrough
+     * carries, if that event is at most FOLLOWER_PARTY_MAX_AGE_SECONDS old.
+     * A missing profile, or the NPC defaults row, gives null.
+     *
+     * @return array{id: int, metadata: mixed}|null
+     */
+    private function followerProfileOf(int $characterId): ?array
+    {
+        $profileId = $this->get(self::FOLLOWER_PROFILE_ID);
+        $playthroughId = is_int($profileId) ? Playthrough::findActiveId() : null;
+        if ($playthroughId === null || !ContextEventDAO::latestPartyHas(
+            $playthroughId, $characterId, self::FOLLOWER_PARTY_EVENT_TYPES, self::FOLLOWER_PARTY_MAX_AGE_SECONDS, self::PLAYER_RID
+        )) {
+            return null;
+        }
+        $metadata = Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT metadata FROM core_profiles WHERE id = ? AND settings_role IS NULL', [$profileId]
+        );
+
+        return $metadata === false ? null : ['id' => $profileId, 'metadata' => $metadata];
+    }
+
+    /**
+     * Puts the follower profile in place of a live inheritance row's joined profile while the NPC is in the player's party.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function withFollowerProfile(array $row, int $characterId): array
+    {
+        $follower = $this->followerProfileOf($characterId);
+
+        return $follower === null ? $row
+            : ['npc_profile_id' => $follower['id'], 'profile_metadata' => $follower['metadata'], 'profile_role' => null] + $row;
     }
 
     /**
@@ -4591,7 +4837,7 @@ final class ConfigManager
      *
      * Only the exact key holding a JSON boolean on the named profile an NPC
      * is assigned to counts. No NPC override, NPC defaults profile, legacy
-     * default profile, settings_profile_compat entry, other spelling or word
+     * legacy fallback profile, settings_profile_compat entry, other spelling or word
      * value enables it, and profile presets neither capture nor apply it.
      */
     public static function isNamedProfileConsent(string $key): bool
@@ -4622,13 +4868,15 @@ final class ConfigManager
     private function namedProfileConsent(string $key, int $characterId, array $owner): array
     {
         $profileId = $owner['profile_id'];
-        // The NPC's own profile_id only; an unassigned NPC's legacy default profile or compatibility values never count.
-        $assigned = Npc::findByCharacterId($characterId)?->getProfileId();
+        // The NPC's own profile_id, or the follower profile while it follows; an unassigned NPC's legacy default
+        // profile or compatibility values never count.
+        $assigned = $owner['follower'] ? $profileId : Npc::findByCharacterId($characterId)?->getProfileId();
         // Profile::findById() never returns the NPC defaults profile.
         $profile = $assigned !== null && $assigned === $profileId ? Profile::findById($assigned) : null;
         $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata());
         if ($value !== null) {
-            return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
+            return ['key' => $key, 'value' => $value, 'source' => $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : self::SCOPE_PROFILE,
+                'profile_id' => $profileId];
         }
         $ignored = [];
         foreach ([self::SCOPE_NPC => $owner['npc'], self::SCOPE_PROFILE => $owner['profile'],
@@ -4900,7 +5148,10 @@ final class ConfigManager
     }
 
     /**
-     * Returns the profile of NPCs that have none, from config/config.inc.php.
+     * Returns the retired default_profile_id of config/config.inc.php (1 when absent); read only by database migrations.
+     *
+     * Runtime code reads the legacy fallback profile that migration
+     * Version20270221090000 recorded from it: legacyFallbackProfileId().
      */
     public static function defaultProfileId(): int
     {

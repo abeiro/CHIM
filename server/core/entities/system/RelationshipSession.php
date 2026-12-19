@@ -126,7 +126,7 @@ final class RelationshipSession extends AbstractRelationshipSession
         if ($session === null) {
             return null;
         }
-        // The checkpoint the game just applied, for relationship.settled once this transaction is committed (API 2.1).
+        // The checkpoint the game just applied, for relationship.settled once this transaction is committed.
         $settled = $session['applied_token'] !== $applied && is_string($session['applied_token'])
             ? ['token' => $session['applied_token'], 'parent' => is_string($applied) ? $applied : null]
             : null;

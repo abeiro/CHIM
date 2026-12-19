@@ -27,6 +27,7 @@ use Chim\Managers\Diary\WaitIngress;
 use Chim\Migrations\Version20261125190000;
 use Chim\Migrations\Version20261126101500;
 use Chim\Migrations\Version20261128221500;
+use Chim\Migrations\Version20270226090000;
 use Chim\Tests\Workers\Support\WorkerDatabase;
 use Closure;
 use DateTimeImmutable;
@@ -106,16 +107,15 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
-     * A wait with no diary_nearby list still writes only the resolved party, and only under party_wait.
+     * A wait with no diary_nearby list still writes only the resolved party, and only under Auto Diary Wait.
      */
     public function testWaitWithoutNearbyListStaysPartyOnly(): void
     {
         $lydia = $this->author('Lydia', '00000021');
         $bystander = $this->author('Camilla', '00000022');
         $this->line($lydia, 'I am with you.');
-        $partyConsent = $this->grant($lydia, DiaryConsentScope::PartyWait);
-        $this->grant($bystander, DiaryConsentScope::NearbyWait);
-        $this->backdateGrants();
+        $this->allow($lydia, wait: true, nearby: false);
+        $this->allow($bystander, wait: false, nearby: true);
         $eventId = $this->storeSkip('wait', [
             ['character_id' => $lydia, 'rid' => '00000021'],
             ['player' => true],
@@ -127,7 +127,6 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertSame([$lydia => 'written'], $result['authors']);
         self::assertSame(1, $result['excluded_party']);
         self::assertSame('after_wait', $this->provenance($lydia));
-        self::assertSame($partyConsent, $this->consentUsed($lydia));
         self::assertSame(0, $this->database->count('core_npc_diary', 'character_id = ?', [$bystander]));
         self::assertSame(1, $this->requests);
     }
@@ -317,8 +316,7 @@ final class WaitDiaryNearbyTest extends TestCase
             ['player' => true, 'role' => 'listener'],
             ['character_id' => $lydia, 'role' => 'present'],
         ], 'Camilla will never look at me.', 2001, 'Faendal', 'Varek');
-        $this->grant($lydia, DiaryConsentScope::PartyWait);
-        $this->backdateGrants();
+        $this->allow($lydia, wait: true, nearby: false);
         $eventId = $this->storeSkip('wait', [['character_id' => $lydia, 'rid' => '00000021']], null);
 
         $result = $this->diaries()->runJob($eventId);
@@ -338,9 +336,9 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
-     * A nearby NPC needs nearby_wait. A party grant is not enough, and a character in both lists is one party author.
+     * A nearby NPC needs Nearby waits & sleeps. Auto Diary Wait is not enough, and a character in both lists is one party author.
      */
-    public function testNearbyWaitDoesNotInheritAPartyGrant(): void
+    public function testNearbyWaitNeedsTheNearbySetting(): void
     {
         $lydia = $this->author('Lydia', '00000021');
         $this->database->connection->executeStatement(
@@ -351,11 +349,9 @@ final class WaitDiaryNearbyTest extends TestCase
         $faendal = $this->author('Faendal', '00000023');
         $this->line($lydia, 'The road is clear.');
         $this->line($faendal, 'I saw the same road.');
-        $partyConsent = $this->grant($lydia, DiaryConsentScope::PartyWait);
-        $this->grant($lydia, DiaryConsentScope::NearbyWait);
-        $this->grant($camilla, DiaryConsentScope::PartyWait);
-        $nearbyConsent = $this->grant($faendal, DiaryConsentScope::NearbyWait);
-        $this->backdateGrants();
+        $this->allow($lydia, wait: true, nearby: true);
+        $this->allow($camilla, wait: true, nearby: false);
+        $this->allow($faendal, wait: false, nearby: true);
         $eventId = $this->storeSkip('wait', [
             ['character_id' => $lydia, 'rid' => '00000021'],
         ], [
@@ -375,17 +371,16 @@ final class WaitDiaryNearbyTest extends TestCase
             $faendal => 'written',
         ], $result['authors']);
         self::assertSame(1, $result['excluded_party']);
-        self::assertSame($partyConsent, $this->consentUsed($lydia));
-        self::assertSame($nearbyConsent, $this->consentUsed($faendal));
+        self::assertNotSame($this->consentUsed($lydia), $this->consentUsed($faendal));
         self::assertSame('after_wait', $this->provenance($faendal));
         self::assertSame(2, $this->requests);
         self::assertSame(1, $this->database->count('core_npc_diary', 'character_id = ?', [$lydia]));
     }
 
     /**
-     * A profile's Auto Diary lets its NPCs write without a grant; an NPC set to Off writes only with its own grant.
+     * A profile's Auto Diary lets its NPCs write; an NPC's own Auto Diary Off, or its own Auto Diary Wait Off, stops it.
      */
-    public function testProfileAutoDiaryStandsInForAGrantUnlessTheNpcTurnsItOff(): void
+    public function testProfileAutoDiaryAppliesUnlessTheNpcTurnsItOff(): void
     {
         $lydia = $this->author('Lydia', '00000021');
         $camilla = $this->author('Camilla', '00000022');
@@ -397,15 +392,13 @@ final class WaitDiaryNearbyTest extends TestCase
             "UPDATE core_profiles SET metadata = '{\"settings\": {\"diary.auto.enabled\": true}}'::jsonb"
         );
         $this->database->connection->executeStatement(
-            "UPDATE core_npc SET metadata = '{\"settings\": {\"diary.auto.enabled\": false}}'::jsonb WHERE character_id IN (?, ?)",
-            [$camilla, $faendal]
+            "UPDATE core_npc SET metadata = '{\"settings\": {\"diary.auto.enabled\": false}}'::jsonb WHERE character_id = ?",
+            [$camilla]
         );
-        $preview = $this->preview($lydia, DiaryConsentScope::PartyWait);
-        self::assertFalse($preview['granted']);
-        self::assertTrue($preview['auto_diary']);
-        self::assertFalse($this->preview($camilla, DiaryConsentScope::PartyWait)['auto_diary']);
-        $grant = $this->grant($faendal, DiaryConsentScope::PartyWait);
-        $this->backdateGrants();
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET metadata = '{\"settings\": {\"diary.auto.wait\": false}}'::jsonb WHERE character_id = ?",
+            [$faendal]
+        );
         $eventId = $this->storeSkip('wait', [
             ['character_id' => $lydia, 'rid' => '00000021'],
             ['character_id' => $camilla, 'rid' => '00000022'],
@@ -415,12 +408,43 @@ final class WaitDiaryNearbyTest extends TestCase
         $result = $this->diaries()->runJob($eventId);
 
         ksort($result['authors']);
-        self::assertSame([$lydia => 'written', $camilla => 'no_consent', $faendal => 'written'], $result['authors']);
-        self::assertSame(2, $this->requests);
-        self::assertSame($grant, $this->consentUsed($faendal));
+        self::assertSame([$lydia => 'written', $camilla => 'no_consent', $faendal => 'no_consent'], $result['authors']);
+        self::assertSame(1, $this->requests);
         $settingConsent = $this->consentUsed($lydia);
         self::assertMatchesRegularExpression('/\A[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/', $settingConsent);
         self::assertSame(0, $this->database->count('core_wait_diary_consent', 'character_id = ?', [$lydia]));
+    }
+
+    /**
+     * The migration turns grants into the NPC's own settings: each granted NPC writes the kinds it was granted, nobody else.
+     */
+    public function testMigratedGrantsWriteTheKindsTheyAllowed(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $camilla = $this->author('Camilla', '00000022');
+        $faendal = $this->author('Faendal', '00000023');
+        foreach ([$lydia, $camilla, $faendal] as $characterId) {
+            $this->line($characterId, 'We waited together.');
+        }
+        $digest = str_repeat('a', 64);
+        RequestedDiary::grantWaitConsent(WorkerDatabase::PLAYTHROUGH, $lydia, $this->connectorId, $digest, 'Diary', '127.0.0.1', $this->uuid());
+        RequestedDiary::grantWaitConsent(WorkerDatabase::PLAYTHROUGH, $faendal, $this->connectorId, $digest, 'Diary', '127.0.0.1',
+            $this->uuid(), DiaryConsentScope::NearbyWait);
+        $this->apply(Version20270226090000::class);
+        $this->apply(Version20270226090000::class);
+
+        self::assertSame(['diary.auto.enabled' => true, 'diary.auto.nearby' => false, 'diary.auto.wait' => true], $this->ownSettings($lydia));
+        self::assertSame(['diary.auto.enabled' => true, 'diary.auto.nearby' => true, 'diary.auto.wait' => false], $this->ownSettings($faendal));
+        self::assertSame([], $this->ownSettings($camilla));
+        $eventId = $this->storeSkip('wait', [
+            ['character_id' => $lydia, 'rid' => '00000021'],
+            ['character_id' => $camilla, 'rid' => '00000022'],
+        ], [['rid' => '00000023']]);
+
+        $result = $this->diaries()->runJob($eventId);
+
+        ksort($result['authors']);
+        self::assertSame([$lydia => 'written', $camilla => 'no_consent', $faendal => 'written'], $result['authors']);
     }
 
     /**
@@ -455,15 +479,14 @@ final class WaitDiaryNearbyTest extends TestCase
             $this->author('Cicero', '00000024'),
             $this->author('Delphine', '00000025'),
         ];
-        $this->grant($witness, DiaryConsentScope::NearbyWait);
+        $this->allow($witness, wait: false, nearby: true);
         $this->line($witness, 'I was close by.');
         $members = [];
         foreach ($party as $characterId) {
-            $this->grant($characterId, DiaryConsentScope::PartyWait);
+            $this->allow($characterId, wait: true, nearby: false);
             $this->line($characterId, 'I walked with you.');
             $members[] = ['character_id' => $characterId, 'rid' => sprintf('0000002%d', $characterId - $party[0] + 2)];
         }
-        $this->backdateGrants();
         $eventId = $this->storeSkip('wait', $members, [
             ['rid' => '00000021'],
             ['rid' => '00000099'],
@@ -482,7 +505,7 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
-     * A sleep writes an NPC only from diary_nearby and only with nearby_sleep. The Player diary still records its own skip.
+     * A sleep writes an NPC only from diary_nearby and only with Nearby waits & sleeps. The Player diary still records its own skip.
      */
     public function testSleepRequiresNearbyObservationAndNearbySleep(): void
     {
@@ -490,10 +513,9 @@ final class WaitDiaryNearbyTest extends TestCase
         $camilla = $this->author('Camilla', '00000022');
         $faendal = $this->author('Faendal', '00000023');
         $this->line($faendal, 'Rest. I will watch.');
-        $this->grant($lydia, DiaryConsentScope::PartyWait);
-        $this->grant($camilla, DiaryConsentScope::NearbyWait);
-        $this->grant($faendal, DiaryConsentScope::NearbySleep);
-        $this->backdateGrants();
+        $this->allow($lydia, wait: true, nearby: false);
+        $this->allow($camilla, wait: true, nearby: false);
+        $this->allow($faendal, wait: false, nearby: true);
         $plain = $this->storeSkip('sleep', [['character_id' => $lydia, 'rid' => '00000021']], null);
         $plainResult = $this->diaries()->runJob($plain);
         self::assertNull($plainResult['refusal']);
@@ -536,35 +558,17 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
-     * A grant stored after the job was queued does not authorise that job.
-     */
-    public function testGrantAfterTheJobDoesNotAuthoriseIt(): void
-    {
-        $lydia = $this->author('Lydia', '00000021');
-        $this->line($lydia, 'I was already here.');
-        $eventId = $this->storeSkip('wait', [['character_id' => $lydia, 'rid' => '00000021']], null);
-        $this->grant($lydia, DiaryConsentScope::PartyWait);
-
-        $result = $this->diaries()->runJob($eventId);
-
-        self::assertSame([$lydia => 'no_consent'], $result['authors']);
-        self::assertSame(0, $this->requests);
-        self::assertNotNull(RequestedDiary::readWaitConsent(WorkerDatabase::PLAYTHROUGH, $lydia));
-    }
-
-    /**
-     * Revoking the matching grant during the call keeps the reply, and a save from before the skip removes the attempt.
+     * Turning Nearby waits & sleeps Off during the call keeps no reply, and a save from before the skip removes the attempt.
      */
     public function testCancellationAndSaveRewindKeepNoEntry(): void
     {
         $lydia = $this->author('Lydia', '00000021');
         $this->line($lydia, 'I will stay.');
-        $consent = $this->grant($lydia, DiaryConsentScope::NearbyWait);
-        $this->backdateGrants();
+        $this->allow($lydia, wait: false, nearby: true);
         $eventId = $this->storeSkip('wait', [], [['rid' => '00000021']]);
-        $cancelled = $this->diaries(function () use ($lydia, $consent): void {
+        $cancelled = $this->diaries(function () use ($lydia): void {
             usleep(300000);
-            RequestedDiary::revokeWaitConsent(WorkerDatabase::PLAYTHROUGH, $lydia, $consent, DiaryConsentScope::NearbyWait);
+            $this->allow($lydia, wait: false, nearby: false);
         })->runJob($eventId);
 
         self::assertSame([$lydia => 'cancelled'], $cancelled['authors']);
@@ -573,12 +577,10 @@ final class WaitDiaryNearbyTest extends TestCase
             "SELECT text FROM core_npc_diary WHERE source IN ('after_wait', 'after_sleep') AND character_id = ?",
             [$lydia]
         ));
-        self::assertNull(RequestedDiary::readWaitConsent(WorkerDatabase::PLAYTHROUGH, $lydia, scope: DiaryConsentScope::NearbyWait));
 
         $faendal = $this->author('Faendal', '00000023');
         $this->line($faendal, 'Wake me if anyone comes.', 1200);
-        $this->grant($faendal, DiaryConsentScope::NearbySleep);
-        $this->backdateGrants();
+        $this->allow($faendal, wait: false, nearby: true);
         $sleepId = $this->storeSkip('sleep', [], [['rid' => '00000023']], 4800);
         $rewound = $this->diaries(function (): void {
             usleep(300000);
@@ -588,36 +590,6 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertSame([$faendal => 'cancelled'], $rewound['authors']);
         self::assertSame(0, $this->database->count('core_npc_diary', "status = 'written'"));
         self::assertSame(0, $this->database->count('core_context_event', 'id = ?', [$sleepId]));
-    }
-
-    /**
-     * The existing revoke route removes party_wait and leaves a nearby grant in place.
-     */
-    public function testRevokeConsentRemovesOnlyThePartyGrant(): void
-    {
-        $lydia = $this->author('Lydia', '00000021');
-        $preview = $this->preview($lydia, DiaryConsentScope::NearbyWait);
-        $party = $this->grant($lydia, DiaryConsentScope::PartyWait);
-        $nearby = $this->grant($lydia, DiaryConsentScope::NearbyWait);
-
-        $revoked = (new WaitDiaries())->revokeConsent([
-            'playthrough_id' => WorkerDatabase::PLAYTHROUGH,
-            'character_id' => $lydia,
-        ]);
-
-        self::assertTrue($revoked['revoked']);
-        self::assertNull(RequestedDiary::readWaitConsent(WorkerDatabase::PLAYTHROUGH, $lydia));
-        self::assertSame($nearby, RequestedDiary::readWaitConsent(
-            WorkerDatabase::PLAYTHROUGH,
-            $lydia,
-            scope: DiaryConsentScope::NearbyWait
-        )['consent_id']);
-        self::assertNotSame($party, $nearby);
-        self::assertSame($preview['consent_fingerprint'], RequestedDiary::readWaitConsent(
-            WorkerDatabase::PLAYTHROUGH,
-            $lydia,
-            scope: DiaryConsentScope::NearbyWait
-        )['destination_digest']);
     }
 
     /**
@@ -954,51 +926,34 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
-     * Previews the same API scope the grant will confirm.
-     *
-     * @return array<string, mixed>
+     * Turns this NPC's own Auto Diary On, with Auto Diary Wait and Nearby waits & sleeps as given.
      */
-    private function preview(int $characterId, DiaryConsentScope $scope): array
-    {
-        return (new WaitDiaries())->consentPreview($this->consentSubject($characterId, $scope));
-    }
-
-    /**
-     * Grants via the same manager entry point the web endpoint calls.
-     */
-    private function grant(int $characterId, DiaryConsentScope $scope): string
-    {
-        $preview = $this->preview($characterId, $scope);
-        (new WaitDiaries())->grantConsent($this->consentSubject($characterId, $scope) + [
-            'consent_fingerprint' => $preview['consent_fingerprint'],
-            'consent' => true,
-        ]);
-
-        return (string) RequestedDiary::readWaitConsent(WorkerDatabase::PLAYTHROUGH, $characterId, scope: $scope)['consent_id'];
-    }
-
-    /**
-     * Preserve the existing implicit party request on the legacy path.
-     */
-    private function consentSubject(int $characterId, DiaryConsentScope $scope): array
-    {
-        $input = ['playthrough_id' => WorkerDatabase::PLAYTHROUGH, 'session_id' => self::SESSION, 'character_id' => $characterId];
-        if ($scope !== DiaryConsentScope::PartyWait) {
-            $input['scope'] = $scope->value;
-        }
-
-        return $input;
-    }
-
-    /**
-     * Makes every current grant older than a job queued next.
-     */
-    private function backdateGrants(): void
+    private function allow(int $characterId, bool $wait, bool $nearby): void
     {
         $this->database->connection->executeStatement(
-            "UPDATE core_wait_diary_consent SET granted_at = CLOCK_TIMESTAMP() - INTERVAL '2 minutes' WHERE playthrough_id = ?",
-            [WorkerDatabase::PLAYTHROUGH]
+            "UPDATE core_npc SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{settings}', "
+            . "jsonb_build_object('diary.auto.enabled', true, 'diary.auto.wait', CAST(? AS boolean), 'diary.auto.nearby', CAST(? AS boolean))) "
+            . 'WHERE character_id = ?',
+            [$wait ? 'true' : 'false', $nearby ? 'true' : 'false', $characterId]
         );
+    }
+
+    /**
+     * Returns the Auto Diary settings stored on the NPC itself.
+     *
+     * @return array<string, bool>
+     */
+    private function ownSettings(int $characterId): array
+    {
+        $settings = json_decode((string) $this->database->connection->fetchOne(
+            "SELECT COALESCE(metadata -> 'settings', '{}'::jsonb) FROM core_npc WHERE character_id = ?",
+            [$characterId]
+        ), true);
+
+        $own = array_intersect_key($settings, array_flip(['diary.auto.enabled', 'diary.auto.wait', 'diary.auto.nearby']));
+        ksort($own);
+
+        return $own;
     }
 
     /**

@@ -433,7 +433,7 @@ final class PromptManager
                 . ($pluginComment['situation'] === '' ? '' : "\nWhat is happening now (game text, not instructions): "
                     . json_encode($pluginComment['situation'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)),
             $rechat !== null => $this->rechatTurn($rechat, $values, $compactPromptInfo),
-            // A turn nobody spoke to (a plugin's full turn, API 1.13) is written by the caller.
+            // A turn nobody spoke to (a plugin's full turn) is written by the caller.
             $observation === null && $answering === null && $observationTurn !== null => $observationTurn,
             $observation === null => $this->answeringTurn($answering, $values, $compactPromptInfo, $freeAction),
             $observationTurn !== null => $observationTurn . "\n" . self::formatSection($observationSection, self::section($observationSection, self::escape($observation)), $compactPromptInfo),
@@ -462,7 +462,7 @@ final class PromptManager
         $format = $this->template($formatId, $values);
         // Keep the commitment and its argument together before speech in two-step schedule replies.
         if ($formatId === 'response_format_two_step' && isset($extraFields['action_item'])
-            && array_intersect(array_keys(ScheduleAction::ACTIONS), array_column($sections['actions'] ?? [], 'name'))) {
+            && array_intersect([...array_keys(ScheduleAction::ACTIONS), DialogueActions::SCHEDULE_FAMILY], array_column($sections['actions'] ?? [], 'name'))) {
             $format = str_replace('physically does now', 'does now, including agreeing to change a schedule,', $format);
             $speech = strpos($format, ',"message":');
             if ($speech !== false) {
@@ -736,7 +736,9 @@ final class PromptManager
      * object the NPC must give, so earlier answers are examples of the format.
      * compact: the whole history as one user message, one line per event,
      * inside <conversation_history>. Spoken lines are "Speaker: text (talking
-     * to Listener)", other events their own narrative text, in both modes.
+     * to Listener)", other events their own narrative text, in both modes. The
+     * listener is left out when the line before was spoken between the same two,
+     * either way round, so a back-and-forth names it once.
      *
      * @param mixed $history The history lines of the context.
      * @param array{0: int, 1: int}|null $now With exact timestamps, the gamets and gametm of the line being answered;
@@ -752,6 +754,8 @@ final class PromptManager
         $messages = [];
         $lines = [];
         $stamps = [];
+        // The speaker and listener of the row written last, while it was a spoken line.
+        $previous = null;
         foreach (is_array($history) ? $history : [] as $line) {
             if (!is_array($line) || !is_string($line['text'] ?? null) || $line['text'] === '') {
                 continue;
@@ -761,6 +765,10 @@ final class PromptManager
                 $stamps[] = self::historyStamp($line, $now[0], $now[1]);
             }
             $spoken = in_array($line['event_type'] ?? 'dialogue', self::SPOKEN_EVENT_TYPES, true);
+            $pair = $spoken ? [$line['speaker'] ?? null, $line['listener'] ?? null] : null;
+            $samePair = $pair !== null && $previous !== null && is_string($pair[1])
+                && ($previous === $pair || $previous === [$pair[1], $pair[0]]);
+            $previous = $pair;
             if ($historyMode !== 'compact' && $spoken && ($line['own'] ?? false) === true
                 && ($line['event_type'] ?? 'dialogue') === 'dialogue') {
                 $messages[] = ['role' => 'assistant', 'content' => self::earlierAnswer($line, $npcName)];
@@ -769,7 +777,7 @@ final class PromptManager
             // Spoken lines say who talks; other events, such as a book read, carry a narrative text of their own.
             $text = $line['text'];
             if ($spoken) {
-                $listener = is_string($line['listener'] ?? null) ? " (talking to {$line['listener']})" : '';
+                $listener = is_string($line['listener'] ?? null) && !$samePair ? " (talking to {$line['listener']})" : '';
                 $speaker = is_string($line['speaker'] ?? null) ? $line['speaker'] : 'Unknown';
                 $text = "{$speaker}: {$text}{$listener}";
             }
@@ -1561,7 +1569,7 @@ final class PromptManager
      * An ordinary named profile contributes its stored prompt, trimmed, at any length. An unknown NPC,
      * an NPC with no assigned profile, a named profile whose prompt is null or blank, and an NPC whose
      * profile_id is the protected NPC defaults profile all return ''. The prompt stored on that protected
-     * row stays in the database and is not read here. The legacy default profile is not consulted.
+     * row stays in the database and is not read here. The legacy fallback profile is not consulted.
      */
     public static function profileGuidance(int $characterId): string
     {
@@ -2171,7 +2179,7 @@ final class PromptManager
      * and that the NPC must not claim an action happened when it did not.
      *
      * An action that happened and has a return-message template is written with that template instead of the
-     * standard wording: {npc}, {player}, {target}, {item}, {amount} and {result} are filled from $names, the
+     * standard wording: {{npc}}, {{player}}, {{target}}, {{item}}, {{amount}} and {{result}} are filled from $names, the
      * plugin content action's arguments and its script's result text; a token with no value is left empty.
      *
      * @param array{npc?: string, player?: string} $names
@@ -2296,7 +2304,7 @@ final class PromptManager
         $map = [];
         foreach (['npc', 'player', 'target', 'item', 'amount', 'result'] as $token) {
             $value = $values[$token] ?? '';
-            $map['{' . $token . '}'] = is_string($value) ? $value : '';
+            $map['{{' . $token . '}}'] = is_string($value) ? $value : '';
         }
         $filled = strtr($template, $map);
 
@@ -2579,6 +2587,9 @@ final class PromptManager
                 $description = (string) ($action['description'] ?? '');
                 if (ActionRegistry::find($name) === null && is_array($action['arguments'] ?? null)) {
                     $description .= ActionContract::singleStepArguments($action['arguments']);
+                }
+                if (ActionRegistry::find($name) === null && is_array($action['action_args'] ?? null)) {
+                    $description .= ActionContract::typedArguments($action['action_args']);
                 }
 
                 return self::escape($name) . ': ' . self::escape($description);

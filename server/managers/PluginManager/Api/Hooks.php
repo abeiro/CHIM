@@ -1,13 +1,15 @@
 <?php
 
 /**
- * Names and kinds of every hook in plugin API 2.
+ * Names and kinds of every hook in the plugin API.
  *
  * A filter runs while the game waits and returns its value object, changed or
  * not. An event tells handlers that something happened while the game waits.
  * A deferred event is handled later by a background worker, so it never slows
- * the game down. CHIM_4 client/docs/plugins/server-api.md says where each hook fires and which
- * ones are already connected.
+ * the game down. CHIM_4 client/docs/plugins/server-api.md says when each hook fires and
+ * what its payload holds.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -19,6 +21,7 @@ use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
+use Chim\Managers\PluginManager\Api\Payload\NpcSavedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
@@ -51,15 +54,15 @@ final class Hooks
     // A playthrough copy was stored or restored, and a playthrough was deleted.
     public const PLAYTHROUGH_COPIED = 'playthrough.copied';
     public const PLAYTHROUGH_DELETED = 'playthrough.deleted';
-    // Since plugin API 2.0: a turn the game asked an NPC to take for this plugin (CHIM_API.RequestTurn); only the
+    // A turn the game asked an NPC to take for this plugin (CHIM_API.RequestTurn); only the
     // plugin that owns the event type runs it, and it answers with speak() or skip().
     public const PLUGIN_TURN_REQUESTED = 'plugin.turn.requested';
-    // Since plugin API 2.0: how one of the plugin's turns ended, once per turn id; only the owner hears it.
+    // How one of the plugin's turns ended, once per turn id; only the owner hears it.
     public const PLUGIN_TURN_COMPLETED = 'plugin.turn.completed';
     // A dialogue line was really heard: the player's own line, or an NPC line the game reported as played
     // (also when interrupted part way). game.event.recorded fires earlier, when the line is stored before playback.
     public const DIALOGUE_LINE_SPOKEN = 'dialogue.line.spoken';
-    // API 2.1: core's own happenings. Memories stored, a diary entry written, a relationship change the game applied
+    // Core's own happenings. Memories stored, a diary entry written, a relationship change the game applied
     // and an NPC plan that ended (deferred); the speech transcript, the validated reply's plugin fields and the reply
     // voice (filters).
     public const MEMORY_RECORDED = 'memory.recorded';
@@ -69,6 +72,10 @@ final class Hooks
     public const SPEECH_TRANSCRIPT = 'speech.transcript';
     public const DIALOGUE_REPLY_CHECKED = 'dialogue.reply.checked';
     public const TTS_VOICE = 'tts.voice';
+    // One line of an NPC's or the narrator's reply before it is shown, voiced and stored: word lists, censoring or a speech style.
+    public const DIALOGUE_REPLY_TEXT = 'dialogue.reply.text';
+    // An NPC record was saved (the NPC editor, the edit API, MCP or profiles()->update()) and some of its fields changed.
+    public const NPC_SAVED = 'npc.saved';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -98,7 +105,12 @@ final class Hooks
         self::SPEECH_TRANSCRIPT => self::FILTER,
         self::DIALOGUE_REPLY_CHECKED => self::FILTER,
         self::TTS_VOICE => self::FILTER,
+        self::DIALOGUE_REPLY_TEXT => self::FILTER,
+        self::NPC_SAVED => self::DEFERRED_EVENT,
     ];
+
+    // The filters whose payload carries a turn kind; filter() and promptSection() may name the kinds they run for.
+    public const TURN_KIND_FILTERS = [self::DIALOGUE_CONTEXT_SECTIONS, self::DIALOGUE_PROMPT_MESSAGES, self::DIALOGUE_REPLY_TEXT];
 
     // The payload class of every deferred event, rebuilt by the plugin-events worker from the stored row.
     public const DEFERRED_PAYLOADS = [
@@ -114,6 +126,7 @@ final class Hooks
         self::DIARY_PUBLISHED => DiaryPublishedEvent::class,
         self::RELATIONSHIP_SETTLED => RelationshipSettledEvent::class,
         self::NPC_PLAN_FINISHED => NpcPlanFinishedEvent::class,
+        self::NPC_SAVED => NpcSavedEvent::class,
     ];
 
     /**

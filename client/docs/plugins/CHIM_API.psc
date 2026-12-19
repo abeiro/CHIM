@@ -1,19 +1,20 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 2, level 4. chim.dll registers these natives.
+{Game API for CHIM 4 plugins, game API level 1. chim.dll registers these natives.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/plugins/game-api.md}
 
 ; ----- Host -----
 
-; Returns 2, or 0 when chim.dll is not loaded.
+; Returns 1, or 0 when chim.dll is not loaded. 1 is the interface number (as in the C++ ChimApiV1); it changes
+; only when the game API breaks.
 Int Function GetApiVersion() Global Native
 
-; Returns the additive level within version 2. Level 0 is the first release of version 2; level 1 added
-; FindNearbyActor, action targets, SetActorState ttlSeconds 0, the load hook and the argument readers; level 2
-; added ClearActorStateForAll; level 3 added the mod events CHIM_MemoryAdded, CHIM_DiaryWritten,
-; CHIM_RelationshipSettled and CHIM_PlanFinished for plugins that list them in plugin.json "game_events".
-; Level 4 added CallRoute and Ask.
+; Returns the game API level, 1 now. Level 1 is the first release and has every function in this file. Each
+; release that adds functions adds 1.
 Int Function GetApiLevel() Global Native
+
+; Mod event CHIM_Ready comes once per load or new game, when these natives accept calls: strArg = the game client
+; id, "chim4" for CHIM 4; numArg = 1, the interface number.
 
 ; ----- Events and turns -----
 
@@ -27,7 +28,8 @@ Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles,
 ; server in plugin.turn.requested: a short line, a full turn, or a skip. detailsJson is a JSON object of at
 ; most 2 KiB, or "". inCombat lets the turn be asked for and played while the player or the speaker fights.
 ; Returns True when queued. Every True return ends with mod event CHIM_PluginTurnResult (sender = speaker,
-; strArg = JSON with plugin_id, event, turn_id, status, reason; numArg 1 spoken, 0 skipped, -1 failed).
+; strArg = JSON with plugin_id, event, turn_id, speaker_character_id, status, reason, in_combat; numArg 1 spoken,
+; 0 skipped, -1 failed).
 Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, Bool inCombat) Global Native
 
 ; ----- Busy mouth and overrides -----
@@ -39,7 +41,8 @@ Function SetMouthBusy(Actor npc, Bool busy) Global Native
 Bool Function IsMouthBusy(Actor npc) Global Native
 
 ; Starts a scoped override: key "mute", "busy", "listen_distance" or "comment_cooldown". Ends on
-; EndOverride, a game load or a cell change. Returns True when applied.
+; EndOverride, a game load, or when the player enters another interior cell or worldspace. Refuses the
+; player. Returns True when applied.
 Bool Function BeginOverride(Actor npc, String key, String value, String scopeId) Global Native
 
 ; Ends every override started with scopeId. Returns True when one was active.
@@ -62,8 +65,8 @@ Bool Function Confirm(Actor npc, String text, String token) Global Native
 
 ; ----- Plugin status and settings -----
 
-; Returns 0 absent, 1 pending, 2 enabled, 3 disabled by the player, 4 incompatible, 5 failed,
-; 6 missing a required game file.
+; Returns 0 disabled (not by the player: new, absent, unlinked or folder missing) or unknown, 1 pending,
+; 2 enabled, 3 disabled by the player, 4 incompatible, 5 failed, 6 missing a required game file.
 Int Function GetPluginStatus(String id) Global Native
 
 ; Returns the version the game knows for id, or "".
@@ -78,7 +81,7 @@ String Function GetPluginSetting(String id, String key) Global Native
 ; ----- Live actor state -----
 
 ; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600), or with
-; ttlSeconds 0 until ClearActorState: the server keeps it for the whole playthrough, across loads (level 1).
+; ttlSeconds 0 until ClearActorState: the server keeps it for the whole playthrough, across loads.
 ; key is "<plugin id>.<name>". npc may be the player. Returns True when set.
 Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
 
@@ -86,7 +89,7 @@ Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) 
 ; queued, False for a bad npc or key.
 Bool Function ClearActorState(Actor npc, String key) Global Native
 
-; Removes key from every actor of the playthrough, kept and timed facts alike (level 2). Call it in a load
+; Removes key from every actor of the playthrough, kept and timed facts alike. Call it in a load
 ; script before publishing the loaded save's states again. Returns True when queued, False for a bad key.
 Bool Function ClearActorStateForAll(String key) Global Native
 
@@ -97,18 +100,25 @@ Bool Function ClearActorStateForAll(String key) Global Native
 Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
 
 ; Returns the top-level string value name of argsJson, such as "target" or "item", or "" when it is missing,
-; not a string, or argsJson is bad or longer than 4096 bytes (level 1).
+; not a string, or argsJson is bad or longer than 4096 bytes.
 String Function GetArgString(String argsJson, String name) Global Native
 
+; Each returns the top-level value name of argsJson, such as an action's typed argument, or default when it is
+; missing, of another type, or argsJson is bad or longer than 4096 bytes. Int takes a whole number, Float any
+; number, Bool only true or false.
+Int Function GetArgInt(String argsJson, String name, Int default) Global Native
+Float Function GetArgFloat(String argsJson, String name, Float default) Global Native
+Bool Function GetArgBool(String argsJson, String name, Bool default) Global Native
+
 ; Each returns setting name from the "settings" object of argsJson, or default when it is missing, of another type,
-; or argsJson is bad or longer than 4096 bytes (level 1). Int takes a whole number, Float any number, Bool only
+; or argsJson is bad or longer than 4096 bytes. Int takes a whole number, Float any number, Bool only
 ; true or false.
 String Function GetSettingString(String argsJson, String name, String default) Global Native
 Int Function GetSettingInt(String argsJson, String name, Int default) Global Native
 Float Function GetSettingFloat(String argsJson, String name, Float default) Global Native
 Bool Function GetSettingBool(String argsJson, String name, Bool default) Global Native
 
-; ----- Load hook (level 1) -----
+; ----- Load hook -----
 
 ; A plugin whose plugin.json names "load_script" gets that script's global function called once per game
 ; load while the plugin is enabled, also when its status arrives after the load:
@@ -166,7 +176,7 @@ Actor Function FindNearbyActor(String name, Float radius) Global Native
 ; Returns True while a CHIM window (chat, prompts, menus) has the keyboard, so hotkeys should not act.
 Bool Function IsInputCaptured() Global Native
 
-; ----- Plugin routes and asks (level 4) -----
+; ----- Plugin routes and asks -----
 
 ; Calls a route of pluginId's server half, for the load being played. method is GET, POST, PUT, PATCH or DELETE;
 ; path is what follows /api/v1/plugin/<id>/, at most 512 bytes, without "?", and is lowercased (Papyrus may change a

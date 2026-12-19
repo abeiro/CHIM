@@ -54,6 +54,9 @@ final class SettingsMigrationTest extends TestCase
         $config = new ConfigManager();
         $config->set(self::WORDS, 50);
         $config->set(self::GUIDANCE, 'Speak plainly.');
+        // The legacy fallback profile, as its migration records it.
+        $connection->insert('core_config_setting', ['config_key' => ConfigManager::LEGACY_FALLBACK_KEY,
+            'config_value' => json_encode(['profile_id' => 1]), 'updated_at' => '2026-11-14 00:00:00.000000']);
         $connection->insert('core_profiles', ['id' => 1, 'label' => 'Default', 'llm_primary_id' => 2, 'llm_secondary_id' => 3, 'tts_connector_id' => 7,
             'itt_connector_id' => 9, 'metadata' => json_encode(['settings' => [self::WORDS => 120, self::GUIDANCE => '', self::MIDDLE_TERM => ' on ',
                 ConfigManager::CONTEXT_INCLUDE_TIME_SKIP => false, ConfigManager::CONTEXT_INCLUDE_BOOK_READ => false,

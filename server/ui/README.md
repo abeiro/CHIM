@@ -288,7 +288,7 @@ with a link to it, or that the configured row is missing. The four chat slots
 stay on that profile until then, as before.
 
 A fresh install reports `llm_routing.dialogue_global_only: true` (stored as
-`dialogue.connector.global_only`). Settings then hides the default profile's
+`dialogue.connector.global_only`). Settings then hides the legacy fallback profile's
 chat slot rows and edits the four Global chat connector rows directly, without
 the migration wording. Absent or false keeps the layout above. The marker has
 no row of its own.
@@ -324,17 +324,17 @@ visible or hidden, for Global or a named profile: Prompts Manager is its only
 editor, and the card links straight to it
 (`tab=prompts&prompt=wait_npc_diary`) as the Global and named-profile wording.
 Presets and transfers keep the value server-side as before. The card only
-links to the other controls owned elsewhere: per-NPC, per-playthrough consent
-(Edit NPC → General → Auto Diary Wait), the Diary Connector and the
+links to the other controls owned elsewhere: the per-NPC Auto Diary settings
+(Edit NPC → General → Auto diary), the Diary Connector and the
 named-profile Include Latest Diary Entry (Profiles), and the Player diary
 (Player). No runtime behaviour, default or line cap changes.
 
 **Diary Connector.** In Profiles → Connector Selection, choose the language
 model connector and select **Save All**. NPC diaries use their assigned
-profile's connector, and player diaries use the server's default profile.
+profile's connector, and player diaries use the server's legacy fallback profile.
 Choosing **None** clears that profile's diary connector. Changing the
-connector clears the automatic NPC diary consent for NPCs assigned to the
-profile and can require fresh player diary consent.
+connector can require fresh player diary consent; automatic NPC diaries
+follow the new connector while Auto Diary stays On.
 
 **Private NPC Thoughts** (`dialogue.private_thoughts.enabled`, Off by default)
 is an ordinary Global row in Prompt & Rechat → Dialogue; on a named profile it
@@ -371,6 +371,16 @@ browser's unsaved-page warning. Existing profile links retain their selection
 and category. The protected record is not listed; `profile=<its id>` shows a
 pointer to Global Settings, where its kept exceptions are shown. The generic editors remain at
 `/ui/entity/profile` and `/ui/entity/config`.
+
+**Starter profiles** (beside Assignment rules, `assets/profile-starters.js`) opens a
+dialog that previews the shipped starter (today only Companion): its changes in
+plain words, its rule with the number of NPCs met it catches, and what happens
+to the follower profile. **Create** sends the preview's revision, so a change
+made meanwhile is refused and the preview read again. The result offers **Apply
+to existing NPCs…**, which opens the Assignment rules dialog on that list.
+**Remove starter profiles…** asks first, then lists what it deleted and kept.
+Closing after a change refreshes the profile list. Quickstart's saved summary
+links to `configuration?tab=profiles&starters=1`, which opens the dialog once.
 
 The NPC editor's Info tab shows the NPC's saved profile and voice connector.
 An NPC without an assigned profile uses Global settings after migration.
@@ -631,7 +641,7 @@ See [`api/v1/tts/README.md`](../api/v1/tts/README.md).
 Under Chat models, Configuration shows Active chat mode and the four default
 profile slots. The profile editor uses those same fields. Choose an active
 mode for new dialogue or set a connector for one slot. Inherit clears a slot
-and lets the resolver use the matching default profile or Standard fallback.
+and lets the resolver use the matching legacy fallback profile or Standard fallback.
 
 Background models shows the Default background model and the Default model
 for Decisions and Characters & World. Task connectors also has a Size group
@@ -680,6 +690,14 @@ texts) tabs, a sticky Save and a breadcrumb back. A dot marks only the tab with
 unsaved changes. An optional setting the narrator does not store yet is sent
 only once it differs from its default. A save keeps the revision check, and a
 create sends a `request_id` that an exact retry repeats.
+
+The Behaviour tab's "Narrator actions" card holds one switch,
+`narrator_actions_enabled` (on by default). Off keeps every narrator action from
+this narrator even when the Actions page has them on; on leaves the Actions page
+to decide. The card links to Configuration → Actions, which owns which actions
+exist, their caps and the global switch. It reads `GET /edit/action-metadata`
+once per page and says "Narrator actions are off globally on the Actions page"
+when every narrator-scoped action is off there; the switch stays editable.
 
 Delivery: when Skyrim has reported a checkpoint for the playthrough, the
 "Send to the last checkpoint Skyrim reported" checkbox is ticked when the
@@ -741,15 +759,16 @@ The Oghma page separates supplied articles from authored additions. Search or
 open a topic, then edit only your own basic/advanced text and tags. Supplied
 text stays read-only. See [evidence and remaining workflows](evidence/knowledge.md).
 
-### Profile Rules
+### Assignment rules
 
-Profiles > Rules opens the registration-rule dialog. Create or edit exact-match
-conditions, select a profile and set priority. Existing NPCs keep their profile.
-Previous, Next and Refresh List read 50 rules at a time in priority/ID order;
-paging preserves the open draft or deleted-rule recovery. Rules beyond the first
-500 are reachable without loading the whole rule store into the browser.
-Deletion can be restored within the open dialog under a new rule ID; leaving
-the rule discards that recovery. See [evidence and limits](evidence/profile-rules.md).
+Profiles > Assignment rules opens the dialog that chooses which profile a new
+NPC gets the first time it is met. Left, the follower profile and the ladder of
+rules down to "Otherwise Global"; right, the selected rule as one sentence
+(Basic) or its exact fields (Advanced), with a live preview of the NPCs it
+catches. "Apply to existing NPCs" lists exactly what would change and can be
+undone. Under 760 px the panes swap with "← All rules"; at 480 px and below the
+dialog fills the screen. See [the rules](../managers/NpcRegistration/profile-rules.md)
+and [evidence and limits](evidence/profile-rules.md).
 
 ### New profiles
 
@@ -901,6 +920,8 @@ shown in one list. The page edits the metadata and offer rules of every built-in
 and plugin content action (a plugin's `content.actions`); the donor editor's
 other write operations remain out of scope (see
 [the authoring boundary](evidence/action-editor-contract.md)).
+The Narrator group's switches and caps are global; one narrator can still have
+narrator actions off on its Narrators page (Behaviour tab).
 
 Each row has an on/off switch that saves at once
 (`PUT /edit/action-metadata/{owner}/{id}` with `expected_revision`), and each
@@ -914,6 +935,16 @@ faction lists and the context rules). One **Save** writes the metadata and then
 the offer policy at the revision the first write returned, because both share one
 row revision; **Reset to default** resets both. Read-only details (wire name,
 owner, inputs, confirmation family, plugin facts) sit under **Advanced**.
+Advanced shows plain names (ID, owner such as Core, Companion orders, NPC Plans
+or Narrator, where it is used, outcome, confirmation); the code's own names, the
+game flag and migration IDs sit in a collapsed **Technical** fold.
+A switched-on action that another setting still holds back (`ActionCatalog::needs()`:
+Soulgaze, a music service, the per-NPC Background Life travel and return-home
+settings) shows **Not offered yet** or **Needs an NPC setting** and an "Also needs"
+line with a link. When neither a decision connector nor an action fallback is
+usable, or decisions are switched off (`ActionCatalog::choosing()`), a notice at the
+top says no actions will be chosen. Settings and connector rows are read; no
+connector is called. The Narrator group links to the Narrators page.
 A content action has no Delete: disable or uninstall its plugin. **Test an NPC** opens
 the offer preview, which names the rule that hid an action on the recorded turn.
 Interact recipes sit in a collapsed panel at the bottom.

@@ -41,7 +41,8 @@ final class ActionMetadata
 
     /** Action categories, in the order the catalog shows them. Each action has one; the user may change it. */
     public const CATEGORIES = [
-        'movement', 'companion', 'combat', 'trade', 'items', 'social', 'services', 'crime', 'books_music', 'narrator', 'custom',
+        'movement', 'companion', 'combat', 'magic', 'trade', 'items', 'social', 'services', 'crime', 'plans', 'books_music',
+        'narrator', 'other', 'custom',
     ];
 
     /**
@@ -53,6 +54,7 @@ final class ActionMetadata
         RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION,
         CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER, VampireFeedAction::ACTION,
         NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT,
+        NarratorActions::TELEPORT_NPC, NarratorActions::SPAWN_NPC,
     ];
 
     /** Keys a client must not send as editable values. */
@@ -198,11 +200,15 @@ final class ActionMetadata
             CastKnownSpellAction::ACTION => self::castFields(),
             CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER => self::combatFields($id),
             VampireFeedAction::ACTION => self::vampireFeedFields(),
-            NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT => self::narratorFields($id),
+            NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT, NarratorActions::TELEPORT_NPC,
+            NarratorActions::SPAWN_NPC => self::narratorFields($id),
             default => self::builtinFields($id),
         };
         if ($fields === null) {
             return null;
+        }
+        if (isset($fields['label'])) {
+            $fields['label']['default'] = self::defaultLabel($id);
         }
         $fields += self::sharedFields($id, '', self::defaultCategory($id), self::confirmable($id) ? 'none' : null);
 
@@ -1024,29 +1030,18 @@ final class ActionMetadata
     }
 
     /**
-     * Returns the fields of one typed narrator action. All three ship disabled. Spawn item adds max_count (default
-     * NarratorActions::DEFAULT_MAX_COUNT, 1 to NarratorActions::MAX_COUNT) and give gold max_amount (default
-     * NarratorActions::DEFAULT_MAX_AMOUNT, 1 to NarratorActions::MAX_AMOUNT); teleport has no cap.
+     * Returns the fields of one typed narrator action. All five ship disabled. Each adds its integer caps from
+     * NarratorActions::CAP_FIELDS: spawn item max_count, give gold max_amount, teleport NPC max_per_playthrough and
+     * cooldown_minutes, spawn NPC max_per_playthrough, max_per_hour and max_active; teleport has no cap.
      *
      * @return array<string, array<string, mixed>>
      */
     private static function narratorFields(string $id): array
     {
         $fields = self::textFields($id, self::suppliedText(NarratorActions::actions(), $id, $id), false);
-        if ($id === NarratorActions::SPAWN_ITEM) {
-            $fields[NarratorActions::COUNT_FIELD] = [
-                'type' => 'integer',
-                'default' => NarratorActions::DEFAULT_MAX_COUNT,
-                'minimum' => 1,
-                'maximum' => NarratorActions::MAX_COUNT,
-            ];
-        } elseif ($id === NarratorActions::GIVE_GOLD) {
-            $fields[NarratorActions::AMOUNT_FIELD] = [
-                'type' => 'integer',
-                'default' => NarratorActions::DEFAULT_MAX_AMOUNT,
-                'minimum' => 1,
-                'maximum' => NarratorActions::MAX_AMOUNT,
-            ];
+        $fields['label']['default'] = str_replace(' npc', ' NPC', $fields['label']['default']);
+        foreach (NarratorActions::CAP_FIELDS[$id] ?? [] as $field => [$default, $minimum, $maximum]) {
+            $fields[$field] = ['type' => 'integer', 'default' => $default, 'minimum' => $minimum, 'maximum' => $maximum];
         }
 
         return $fields;
@@ -1129,15 +1124,30 @@ final class ActionMetadata
         return match (true) {
             in_array($id, ['travel_to', 'go_through', 'move_to', 'set_pace', 'follow_actor', 'return_back_home', 'come_closer'], true) => 'movement',
             in_array($id, ['follow_player', 'wait_here', 'end_order', 'take_seat', 'go_to_sleep', 'make_follower'], true) => 'companion',
-            in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon', 'cast_known_spell', 'vampire_feed'], true) => 'combat',
-            in_array($id, ['offer_sale', 'take_gold_from_player', 'open_inventory', 'accept_gift', 'give_gold_to', 'give_item_to'], true) => 'trade',
-            in_array($id, ['equip_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
+            in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon', 'vampire_feed'], true) => 'combat',
+            in_array($id, ['cast_known_spell', 'use_soulgaze'], true) => 'magic',
+            in_array($id, ['offer_sale', 'take_gold_from_player', 'give_gold_to', 'give_item_to'], true) => 'trade',
+            in_array($id, ['open_inventory', 'accept_gift', 'equip_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
+            in_array($id, ['toast', 'end_conversation'], true) => 'social',
             in_array($id, ['rent_room', 'hire_carriage', 'hire_ferry', 'training'], true) => 'services',
             in_array($id, ['forgive_crime', 'add_bounty', 'pay_bounty', 'arrest_player'], true) => 'crime',
+            in_array($id, [...array_keys(ScheduleAction::ACTIONS), NpcTaskAction::CREATE, NpcTaskAction::RESOLVE], true) => 'plans',
             in_array($id, ['perform_song', 'read_book', 'resume_reading', 'stop_reading'], true) => 'books_music',
             in_array($id, NarratorActions::ACTIONS, true) => 'narrator',
-            default => 'social',
+            // Inspect, inspect surroundings and any built-in added later without a category of its own.
+            default => 'other',
         };
+    }
+
+    /**
+     * Returns a built-in's shipped label: the label its ActionDefinitions family declares when the family is that one
+     * action, otherwise a plain reading of the ID. A family label such as "Companion orders" names several actions.
+     */
+    public static function defaultLabel(string $id): string
+    {
+        $definition = ActionDefinitions::forAction($id);
+
+        return $definition !== null && $definition->family === $id ? $definition->label : ucfirst(str_replace('_', ' ', $id));
     }
 
     /**

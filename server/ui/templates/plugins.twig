@@ -6,6 +6,7 @@
   Enable/Disable and Uninstall (the folder is kept), and the browser's Download opens each plugin's GitHub releases
   page instead of the donor's server-side installer. Each installed card also says what the plugin can do (from its
   manifest) and, when it has settings, opens them inline with the plugin settings form (assets/plugin-settings.js).
+  A warning above the cards shows when plugin SQL cannot run as the limited chim_plugins database role.
   The small advanced Scan link under the cards reads the plugins folder for bundled or hand-copied plugins. plugins.js fills both card grids from /api/v1/plugins and
   asks before every lifecycle change.
 #}
@@ -18,6 +19,8 @@
     {% set actions %}<div class="chim-page-head-actions" data-plugins-actions><button type="button" class="btn-base btn-secondary" data-plugins-refresh>Refresh</button></div>{% endset %}
     {{ ui.page_head('Server Plugins', 'Plugins install automatically when you launch Skyrim with the plugin\'s mod enabled', {actions_html: actions}) }}
     <p class="plugin-discovery-status plugins-notice" data-plugins-notice role="status" aria-live="polite" tabindex="-1"></p>
+    <div class="plugins-guard" data-plugins-guard role="note" hidden><strong>Plugin SQL is not guarded.</strong> <span data-plugins-guard-text></span></div>
+    <div class="plugins-guard" data-plugins-game role="note" hidden><strong>Wrong game setting.</strong> <span data-plugins-game-text></span></div>
 
     <section class="plugins-section" data-plugins-installed aria-labelledby="plugins-installed-title">
         <h2 id="plugins-installed-title">Installed</h2>

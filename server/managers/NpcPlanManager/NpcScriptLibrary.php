@@ -9,13 +9,16 @@
  * text where a name or form text is expected (the keys actor, target, actor_name, form and place) and as {actor: name}
  * or {form: text} anywhere else, so {param: "who"} works both as a step's actor and as a Papyrus argument.
  *
+ * An actor parameter also takes {"role": "innkeeper"} as its argument or default: the nearest NPC with that role
+ * around the player when the script starts (NpcRoles).
+ *
  * Saving checks the whole program with the defaults (NpcScriptValidator against the active playthrough's NPCs and
  * places); each run checks it again with its own arguments. Every refusal is an InvalidArgumentException written for
  * the assistant to read.
  *
  * A plugin ships saved scripts in its "content.scripts" file (PluginScripts): they are stored here named
  * "<plugin id>.<name>" with the plugin as owner (plugin_id), run like the assistant's own, and are hidden while the
- * plugin is disabled. The assistant cannot save, overwrite or delete them, and they do not count toward MAX_DEFS.
+ * plugin is disabled. The assistant cannot save, overwrite or delete them. There is no limit on how many scripts are saved.
  */
 declare(strict_types=1);
 
@@ -23,6 +26,7 @@ namespace Chim\Managers\NpcPlanManager;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Doctrine\DBAL\Connection;
@@ -31,9 +35,9 @@ use InvalidArgumentException;
 final class NpcScriptLibrary
 {
     public const MAX_PARAMS = 10;
-    public const MAX_DEFS = 200;
     public const TYPES = ['string', 'int', 'float', 'bool', 'actor', 'form', 'place'];
     // Keys whose value is a name or a form's text: an actor or form parameter goes in there as that text.
+    // Keys under which an actor parameter goes in as its name; a form parameter goes in as its text only under form.
     private const TEXT_KEYS = ['actor', 'target', 'actor_name', 'form', 'place'];
 
     /** Uses the application connection. */
@@ -72,9 +76,6 @@ final class NpcScriptLibrary
                 [$name, $description, $json($params), $json($program), $existing]
             );
         } else {
-            if ((int) $this->connection->fetchOne('SELECT count(*) FROM core_npc_script_def WHERE plugin_id IS NULL') >= self::MAX_DEFS) {
-                throw new InvalidArgumentException('Already ' . self::MAX_DEFS . ' saved scripts. Delete one first (npc_script list lists them).');
-            }
             $this->connection->executeStatement(
                 'INSERT INTO core_npc_script_def (def_id, name, description, params, program) VALUES (gen_random_uuid(), ?, ?, ?, ?)',
                 [$name, $description, $json($params), $json($program)]
@@ -207,8 +208,9 @@ final class NpcScriptLibrary
     }
 
     /**
-     * Puts arguments in for every {param: name} of a program: an actor or form one as its text under TEXT_KEYS,
-     * otherwise as {actor: name} or {form: text}; any other type as it is.
+     * Puts arguments in for every {param: name} of a program: an actor one as its name under TEXT_KEYS and a form one
+     * as its text under form, otherwise as {actor: name} or {form: text} (so a form goes in whole as a step's target);
+     * any other type as it is.
      *
      * @param list<array{name: string, type: string}> $params
      * @param array<string, mixed> $values Parameter name => argument.
@@ -225,7 +227,8 @@ final class NpcScriptLibrary
                 throw new InvalidArgumentException('{param: ' . json_encode($program['param']) . '} names no parameter; declare it in params.');
             }
             $value = $values[$wanted];
-            if (in_array($param['type'], ['actor', 'form'], true) && !in_array($key, self::TEXT_KEYS, true)) {
+            $asText = $param['type'] === 'form' ? $key === 'form' : in_array($key, self::TEXT_KEYS, true);
+            if (in_array($param['type'], ['actor', 'form'], true) && !$asText) {
                 return [$param['type'] => $value];
             }
 
@@ -305,9 +308,24 @@ final class NpcScriptLibrary
         return $values;
     }
 
-    /** A value of a parameter type; an int is taken as a float where a float is wanted. */
+    /**
+     * A value of a parameter type; an int is taken as a float where a float is wanted, an actor may be a role, and a form
+     * may be a whole form id as a number (as Papyrus GetFormID gives it in an event's payload), kept as that number.
+     */
     private static function typed(mixed $value, string $type, string $label): mixed
     {
+        if ($type === 'form' && is_int($value) && $value !== 0) {
+            return $value;
+        }
+        if ($type === 'actor' && is_array($value)) {
+            try {
+                if (NpcRoles::of($value) !== null) {
+                    return $value;
+                }
+            } catch (InvalidArgumentException $error) {
+                throw new InvalidArgumentException("{$label}.{$error->getMessage()}");
+            }
+        }
         $ok = match ($type) {
             'int' => is_int($value),
             'float' => is_int($value) || is_float($value),
@@ -318,7 +336,7 @@ final class NpcScriptLibrary
         if (!$ok) {
             throw new InvalidArgumentException("{$label} must be " . match ($type) {
                 'int' => 'a whole number', 'float' => 'a number', 'bool' => 'true or false', 'string' => 'text',
-                'actor' => 'an NPC\'s name', 'form' => 'a form such as "Skyrim.esm:0x0001A66E"', default => 'a place name',
+                'actor' => 'an NPC\'s name, or {"role": "' . implode('" | "', NpcRoles::ROLES) . '"}', 'form' => 'a form such as "' . GameProfile::current()->formExample() . '"', default => 'a place name',
             } . '.');
         }
 

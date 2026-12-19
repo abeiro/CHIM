@@ -734,6 +734,7 @@ namespace chim {
         }
 
         // Checks exact registration and engine reference on the input-poll thread only. An object NPC is never an actor.
+        // An NPC that ended the conversation takes no turn while its hold lasts.
         RE::NiPointer<RE::Actor> currentRechatActor(const RechatExchange& argExchange, const std::string& argRid) {
             const auto found = argExchange.audience.find(argRid);
             if (found == argExchange.audience.end() || found->second.object) {
@@ -746,7 +747,7 @@ namespace chim {
             auto actor = identity.handle.get();
             if (!actor || actor->GetFormID() != identity.formId || actor->IsDeleted() || actor->IsDisabled() ||
                 actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess ||
-                restingForRechat(actor.get()) || SpeakerEligibility::busyInGame(*actor)) {
+                restingForRechat(actor.get()) || SpeakerEligibility::busyInGame(*actor) || EndConversation::get().unavailable(actor.get())) {
                 return {};
             }
             return actor;
@@ -916,6 +917,32 @@ namespace chim {
             }
         }
 
+        // Under rechatMutex. Shows "X interrupts Y" on screen when one member's reply cuts off another's line.
+        void notifyInterruption(const RechatExchange& argExchange, const std::string& argSpeaker, const std::string& argInterrupted) {
+            const auto speaker = argExchange.audience.find(argSpeaker);
+            const auto interrupted = argExchange.audience.find(argInterrupted);
+            if (speaker == argExchange.audience.end() || interrupted == argExchange.audience.end()) {
+                return;
+            }
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                return;
+            }
+            GameTask::add(tasks, [session = argExchange.session, speakerId = speaker->second.formId,
+                                     interruptedId = interrupted->second.formId]() {
+                if (!LoadEpoch::matches(session)) {
+                    return;
+                }
+                const auto name = [](RE::FormID argId) -> std::string {
+                    auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(argId);
+                    const char* shown = reference ? reference->GetDisplayFullName() : nullptr;
+                    return shown && *shown ? shown : "Someone";
+                };
+                const auto notice = std::format("{} interrupts {}", name(speakerId), name(interruptedId));
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+            });
+        }
+
         // The speaker waits briefly for a real input-poll sample just before the line starts.
         // A grouped segment calls this again before each later part. That call only refreshes the
         // sample for the line already admitted; it does not send another start receipt.
@@ -992,6 +1019,7 @@ namespace chim {
             if (previous) {
                 if (argLine->emergency) {
                     previous->interrupted->store(true);
+                    notifyInterruption(*exchange, argLine->speaker, previous->speaker);
                 }
                 spdlog::info("multichat_handoff chain={} ordinal={} interrupt={} remaining_ms={}", argLine->chain,
                     argLine->ordinal, argLine->emergency, previous->remainingMs->load());
@@ -1733,6 +1761,19 @@ namespace chim {
         // A follow-up asked for after this would come from NPCs the player left behind, so none is asked for.
         spdlog::info("rechat_ended reason=place_changed chain={}", chain);
         resetRechat(true);
+    }
+
+    void DialogueResults::endRechatChain(const std::string& argChain) {
+        // The chain is read under the Rechat lock; the reset takes that lock itself, so it runs after this one.
+        {
+            std::lock_guard lock(rechatMutex);
+            const auto& exchange = exchanges.front();
+            if (argChain.empty() || !exchange || exchange->chain != argChain) {
+                return;
+            }
+        }
+        spdlog::info("rechat_ended reason=end_conversation chain={}", argChain);
+        resetRechat(true, true);
     }
 
     void DialogueResults::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {

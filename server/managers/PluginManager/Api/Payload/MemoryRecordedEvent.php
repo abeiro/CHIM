@@ -1,11 +1,13 @@
 <?php
 
 /**
- * Sent with memory.recorded (deferred, API 2.1): core stored new NPC memories.
+ * Sent with memory.recorded (deferred): core stored new NPC memories.
  *
  * One event per stored batch: a summarized context window, an NPC's individual memory, or entries copied from a
  * memory source. Each memory names the NPC that remembers it (owner_character_id, null when every listed NPC
  * shares it), the NPCs it is about, its type and its text, cut to MAX_TEXT_CHARACTERS.
+ *
+ * @api
  */
 declare(strict_types=1);
 

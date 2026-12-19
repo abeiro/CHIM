@@ -13,7 +13,7 @@
  * units (default 1) or S seconds (default 120) of work. Every run prints one
  * JSON line and exits with: 0 done, 3 more work pending, 4 nothing could be
  * done now (disabled, no connector, no playthrough, locked, or waiting to
- * retry), 1 the run failed. "--persistent" (plugin API 1.14) runs a persistent plugin worker with no unit or
+ * retry), 1 the run failed. "--persistent" runs a persistent plugin worker with no unit or
  * time limit until it returns or SIGTERM sets WorkerLimits::stopRequested(); the supervisor starts it that way.
  */
 declare(strict_types=1);

@@ -15,7 +15,7 @@
  * every known plugin, which GET /api/v1/health reports without opening
  * the database.
  *
- * Since API 1.8.2 it also names the folders linked in dev mode, each with a
+ * It also names the folders linked in dev mode, each with a
  * stamp of its manifest and migration files, so a request notices an edit
  * there with a few file checks and lets PluginManager rebuild.
  */
@@ -29,7 +29,7 @@ use RuntimeException;
 
 final class PluginRegistry
 {
-    // Plugin API 2 changed the compiled entries (one "page", no permissions or per-NPC settings), so an older file
+    // Format 3 changed the compiled entries (one "page", no permissions or per-NPC settings), so an older file
     // is read as empty until it is rebuilt.
     private const FORMAT = 3;
 
@@ -38,7 +38,7 @@ final class PluginRegistry
      *     autoload: array<string, string>, hooks: list<string>, provides: array<string, list<string>>,
      *     settings: array<string, mixed>, page?: ?array<string, string>}> $plugins
      *     Enabled plugins in load order: a plugin always comes after the ones it requires, and after the
-     *     enabled ones it suggests (API 1.14).
+     *     enabled ones it suggests.
      * @param array<string, array{version: string, state: string, source: string}> $known
      *     Every known plugin, enabled or not, as health reports it.
      * @param array<string, array{directory: string, stamp: string}> $devLinks
@@ -143,32 +143,34 @@ final class PluginRegistry
                 'setting_types' => array_map(static fn (array $declaration): string => (string) ($declaration['type'] ?? ''), $manifest->settings),
                 'event_types' => $manifest->eventTypes,
                 'page' => $manifest->page,
+                // The plugin's tab in the core NPC editor, a url below web/, or null.
+                'npc_tab' => $manifest->npcTab,
                 // The folder served at /ui/plugin/<id>/web/, relative to the plugin, or null.
                 'web' => $manifest->web,
-                // API 1.6: cooldown, audience, confirmation and game script of each action, defaults filled in.
+                // Cooldown, audience, confirmation and game script of each action, defaults filled in.
                 'actions' => $manifest->actions,
-                // API 1.8: interval workers, and the plugins whose services this one may use.
+                // Interval workers, and the plugins whose services this one may use.
                 'worker_intervals' => $manifest->workerIntervals,
                 'requires' => array_keys($manifest->requires),
-                // API 1.14: optional plugins whose services this one may use while they are enabled and in range.
+                // Optional plugins whose services this one may use while they are enabled and in range.
                 'suggests' => $manifest->suggests,
-                // API 1.14: workers the supervisor keeps running instead of planning bounded runs.
+                // Workers the supervisor keeps running instead of planning bounded runs.
                 'persistent_workers' => $manifest->persistentWorkers,
-                // API 2.1: core happenings announced to the game as mod events while this plugin is enabled.
+                // Core happenings announced to the game as mod events while this plugin is enabled.
                 'game_events' => $manifest->gameEvents,
-                // API 1.8.1: the NPC biographies of "content.bios" by NPC key, read once here so a request never opens the file.
+                // The NPC biographies of "content.bios" by NPC key, read once here so a request never opens the file.
                 'npc_bios' => self::npcBios($manifest),
                 // The World Oghma rules of "content.world_rules" and their panel labels, read once here as well.
                 'world_rules' => self::readWorldRules($manifest),
                 // The data-only actions of "content.actions", checked and read once here as well.
                 'content_actions' => self::readContentActions($manifest),
-                // API 2.1: the Markdown prompt sections of "content.prompt_fragments", their text read once here as well.
+                // The Markdown prompt sections of "content.prompt_fragments", their text read once here as well.
                 'prompt_fragments' => self::readPromptFragments($manifest),
-                // API 2.1: the private narrators of "content.narrators", read once here as well.
+                // The private narrators of "content.narrators", read once here as well.
                 'narrators' => self::readNarrators($manifest),
-                // API 2.1: the saved NPC scripts and triggers of "content.scripts" and "content.triggers", read once here as well.
+                // The saved NPC scripts and triggers of "content.scripts" and "content.triggers", read once here as well.
                 'npc_scripts' => self::readNpcScripts($manifest),
-                // API 2.1: the questions of "content.asks" with their prompt text, checked and read once here as well.
+                // The questions of "content.asks" with their prompt text, checked and read once here as well.
                 'asks' => self::readAsks($manifest),
             ];
         }
@@ -296,7 +298,7 @@ final class PluginRegistry
     /**
      * Returns the prompt fragments of every enabled plugin, by plugin id, in load order, with the plugin's name.
      *
-     * A registry compiled before API 2.1 has none.
+     * An older compiled registry has none.
      *
      * @return array<string, array{name: string, fragments: list<array<string, mixed>>}>
      */
@@ -474,7 +476,7 @@ final class PluginRegistry
     /**
      * Returns the ids of the enabled plugins that listed a core happening in "game_events", in load order.
      *
-     * A registry compiled before API 2.1 has none, so nothing is announced until it is rebuilt.
+     * An older compiled registry has none, so nothing is announced until it is rebuilt.
      *
      * @return list<string>
      */
@@ -519,7 +521,8 @@ final class PluginRegistry
      * or null, and its web folder, relative to that folder, or null.
      *
      * @return array<string, array{name: string, version: string, directory: string, settings: array<string, mixed>,
-     *     page: ?array{title: string, url: string, frame: string, icon: string}, web: ?string}>
+     *     page: ?array{title: string, url: string, frame: string, icon: string}, web: ?string,
+     *     npc_tab: ?array{title: string, url: string, icon: string}}>
      */
     public function pages(string $pluginsDirectory): array
     {
@@ -534,6 +537,7 @@ final class PluginRegistry
                 'settings' => $plugin['settings'] ?? [],
                 'page' => $plugin['page'] ?? null,
                 'web' => $plugin['web'] ?? null,
+                'npc_tab' => $plugin['npc_tab'] ?? null,
             ];
         }
 
@@ -544,7 +548,7 @@ final class PluginRegistry
      * Returns the biography texts the enabled plugins ship for one base NPC record, by prompt key.
      *
      * Plugins are read in load order and the first one with a text for a field gives it; $skip lists
-     * plugins this process stopped. A registry compiled before API 1.8.1 has no biographies.
+     * plugins this process stopped. An older compiled registry has no biographies.
      *
      * @param array<string, mixed> $skip Plugin id => anything.
      * @return array<string, string>

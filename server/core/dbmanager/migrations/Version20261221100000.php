@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Removes the extension comment push of extension API 1 (game()->comment(), ext.comment) and its queued events.
+ * Removes the old extension comment push (game()->comment(), ext.comment) and its queued events.
  *
- * Extension API 2 has one turn pipeline: game()->startTurn() with a length, and turns the game asks for itself.
+ * The extension API has one turn pipeline: game()->startTurn() with a length, and turns the game asks for itself.
  * Stored comment pushes are deleted, core_extension_request no longer takes the kind 'comment', and queued
  * extension.comment.completed events, which nothing can deliver any more, are deleted. Running it again, or on a
  * fresh install, changes nothing. down() lets the table take the kind again; the deleted rows stay gone.
@@ -22,7 +22,7 @@ final class Version20261221100000 extends AbstractMigration
      */
     public function getDescription(): string
     {
-        return "Drop core_extension_request kind 'comment' and queued extension.comment.completed events (extension API 2)";
+        return "Drop core_extension_request kind 'comment' and queued extension.comment.completed events";
     }
 
     /**

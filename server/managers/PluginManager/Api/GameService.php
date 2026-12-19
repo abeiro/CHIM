@@ -7,6 +7,8 @@
  * and is meant for the load the game is playing now. Nothing is kept across a
  * load or a disconnect, so a push never reaches the wrong save. Character ids
  * are chim ids; chim turns them into the game's actor references.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -19,9 +21,9 @@ interface GameService
     // The lengths of a turn: one short line, or a full dialogue turn with the NPC's actions and Rechat.
     public const SHORT = 'short';
     public const FULL = 'full';
-    // The sender of giveLetter() that is the game's courier rather than an NPC (API 1.12).
+    // The sender of giveLetter() that is the game's courier rather than an NPC.
     public const COURIER = 'courier';
-    // The player, as giveLetter()'s recipient (API 1.12).
+    // The player, as giveLetter()'s recipient.
     public const PLAYER = 'player';
 
     /**
@@ -56,7 +58,7 @@ interface GameService
     public function startTurn(int|string $speaker, string $instruction, array $options = []): string;
 
     /**
-     * Starts a Director scene among 1 to 6 NPCs (API 1.13) and returns its moment id; null when dropped.
+     * Starts a Director scene among 1 to 6 NPCs and returns its moment id; null when dropped.
      *
      * $instruction (1 to 1,000 characters) is the scene direction and $characterIds the cast in speaking order.
      * chim's Director plans the scene with each actor's offered actions and the game plays it when nobody else is
@@ -128,7 +130,7 @@ interface GameService
     public function say(int|string $speaker, string $text, array $options = []): bool;
 
     /**
-     * Stops speech in game now and drops the lines still waiting to be spoken (API 1.8). False when dropped.
+     * Stops speech in game now and drops the lines still waiting to be spoken. False when dropped.
      *
      * $target is a character id, self::NARRATOR, or "all" for every speaker. Sent as plugin.interrupt.
      *
@@ -137,7 +139,7 @@ interface GameService
     public function interrupt(int|string $target = 'all'): bool;
 
     /**
-     * Gives the player a readable letter in game (API 1.12), sent as plugin.letter. False when dropped.
+     * Gives the player a readable letter in game, sent as plugin.letter. False when dropped.
      *
      * $from is the NPC who wrote it, or self::COURIER for a letter with no NPC sender; $recipient is self::PLAYER.
      * $title is one line of 1 to 120 characters and $body 1 to 4,000 characters. The game shows a letter's text by its

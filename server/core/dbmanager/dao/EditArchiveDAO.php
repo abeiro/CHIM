@@ -40,14 +40,13 @@ final class EditArchiveDAO
     public const CHANNEL_WEB = 'web';
     public const CHANNEL_GAME = 'game';
     public const CHANNEL_MCP = 'mcp';
-    public const CHANNELS = [self::CHANNEL_WEB, self::CHANNEL_GAME, self::CHANNEL_MCP];
+    // A server plugin, through core()->events() or core()->memories().
+    public const CHANNEL_PLUGIN = 'plugin';
+    public const CHANNELS = [self::CHANNEL_WEB, self::CHANNEL_GAME, self::CHANNEL_MCP, self::CHANNEL_PLUGIN];
 
     // How long, and how many, deletes stay undoable per playthrough.
     public const RETENTION_DAYS = 30;
     public const RETENTION_COUNT = 200;
-
-    // Tables restored before the others, because other archived rows point at them.
-    private const RESTORE_FIRST = ['core_context_event' => 0, 'core_player_diary' => 1, 'core_npc_diary' => 1];
 
     // Longest client address kept in the audit.
     private const MAX_ADDRESS = 64;
@@ -175,47 +174,15 @@ final class EditArchiveDAO
             return ['outcome' => 'rewound', 'branch' => self::view($branch)];
         }
 
-        $rows = $connection->fetchAllAssociative(
-            'SELECT row_id, table_name, row_data FROM core_timeline_branch_row WHERE branch_id = :branch ORDER BY row_id',
-            ['branch' => $branchId]
-        );
-        usort($rows, static fn (array $a, array $b): int => [self::RESTORE_FIRST[$a['table_name']] ?? 2, (int) $a['row_id']]
-            <=> [self::RESTORE_FIRST[$b['table_name']] ?? 2, (int) $b['row_id']]);
-        $columns = [];
-        $restored = [];
         $connection->executeStatement('SAVEPOINT edit_restore');
         try {
-            foreach ($rows as $row) {
-                $table = (string) $row['table_name'];
-                if (preg_match('/\Acore_[a-z0-9_]+\z/', $table) !== 1) {
-                    throw new RuntimeException('Unexpected archived table.');
-                }
-                $columns[$table] ??= self::insertableColumns($connection, $table);
-                if ($columns[$table] === []) {
-                    throw new EditArchiveConflict('missing_table');
-                }
-                $list = implode(', ', array_map(static fn (string $c): string => '"' . $c . '"', $columns[$table]));
-                $inserted = $connection->executeStatement(
-                    "INSERT INTO {$table} ({$list}) OVERRIDING SYSTEM VALUE "
-                    . "SELECT {$list} FROM jsonb_populate_record(NULL::{$table}, CAST(:row AS jsonb)) ON CONFLICT DO NOTHING",
-                    ['row' => is_string($row['row_data']) ? $row['row_data'] : json_encode($row['row_data'], JSON_THROW_ON_ERROR)]
-                );
-                if ($inserted !== 1) {
-                    throw new EditArchiveConflict('duplicate');
-                }
-                $restored[$table] = ($restored[$table] ?? 0) + 1;
-            }
+            ['rows' => $rows, 'restored' => $restored] = self::putBack($connection, $branchId);
             $connection->executeStatement('RELEASE SAVEPOINT edit_restore');
-        } catch (EditArchiveConflict) {
-            $connection->executeStatement('ROLLBACK TO SAVEPOINT edit_restore');
-
-            return ['outcome' => 'conflict', 'branch' => self::view($branch)];
-        } catch (ConstraintViolationException) {
+        } catch (EditArchiveConflict|ConstraintViolationException) {
             $connection->executeStatement('ROLLBACK TO SAVEPOINT edit_restore');
 
             return ['outcome' => 'conflict', 'branch' => self::view($branch)];
         }
-        $connection->executeStatement('DELETE FROM core_timeline_branch_row WHERE branch_id = :branch', ['branch' => $branchId]);
         $updated = $connection->fetchAssociative(
             "UPDATE core_timeline_branch SET status = 'restored', decided_at = NOW() WHERE branch_id = :branch RETURNING *",
             ['branch' => $branchId]
@@ -230,6 +197,86 @@ final class EditArchiveDAO
         self::audit($connection, $playthroughId, $channel, $remoteAddress, 'event.restore', 'event', $eventIds, null, ['tables' => $restored], $branchId);
 
         return ['outcome' => 'accepted', 'branch' => self::view($updated), 'restored' => $restored];
+    }
+
+    /**
+     * Inserts every archived row of a branch again with its own ids, parents first, and removes them from the archive.
+     *
+     * Tables go in foreign key order, so a row is inserted after the archived
+     * rows it points at; rows of one table keep their archive order. Runs in
+     * the caller's transaction, which should hold a savepoint: a row whose key
+     * is taken throws EditArchiveConflict, and a row whose parent is gone
+     * throws a ConstraintViolationException, leaving partial inserts to undo.
+     *
+     * @return array{rows: list<array<string, mixed>>, restored: array<string, int>}
+     */
+    public static function putBack(Connection $connection, string $branchId): array
+    {
+        $rows = $connection->fetchAllAssociative(
+            'SELECT row_id, table_name, row_data FROM core_timeline_branch_row WHERE branch_id = :branch ORDER BY row_id',
+            ['branch' => $branchId]
+        );
+        $order = array_flip(self::parentsFirst(
+            $connection,
+            array_values(array_unique(array_map(static fn (array $row): string => (string) $row['table_name'], $rows)))
+        ));
+        usort($rows, static fn (array $a, array $b): int => [$order[$a['table_name']], (int) $a['row_id']]
+            <=> [$order[$b['table_name']], (int) $b['row_id']]);
+        $columns = [];
+        $restored = [];
+        foreach ($rows as $row) {
+            $table = (string) $row['table_name'];
+            if (preg_match('/\Acore_[a-z0-9_]+\z/', $table) !== 1) {
+                throw new RuntimeException('Unexpected archived table.');
+            }
+            $columns[$table] ??= self::insertableColumns($connection, $table);
+            if ($columns[$table] === []) {
+                throw new EditArchiveConflict('missing_table');
+            }
+            $list = implode(', ', array_map(static fn (string $c): string => '"' . $c . '"', $columns[$table]));
+            $inserted = $connection->executeStatement(
+                "INSERT INTO {$table} ({$list}) OVERRIDING SYSTEM VALUE "
+                . "SELECT {$list} FROM jsonb_populate_record(NULL::{$table}, CAST(:row AS jsonb)) ON CONFLICT DO NOTHING",
+                ['row' => is_string($row['row_data']) ? $row['row_data'] : json_encode($row['row_data'], JSON_THROW_ON_ERROR)]
+            );
+            if ($inserted !== 1) {
+                throw new EditArchiveConflict('duplicate');
+            }
+            $restored[$table] = ($restored[$table] ?? 0) + 1;
+        }
+        $connection->executeStatement('DELETE FROM core_timeline_branch_row WHERE branch_id = :branch', ['branch' => $branchId]);
+
+        return ['rows' => $rows, 'restored' => $restored];
+    }
+
+    /**
+     * Orders tables so each comes after every listed table it points at by a foreign key; a table's own rows are not considered.
+     *
+     * @param list<string> $tables
+     * @return list<string>
+     */
+    public static function parentsFirst(Connection $connection, array $tables): array
+    {
+        $depth = array_fill_keys($tables, 0);
+        $links = $tables === [] ? [] : $connection->fetchAllAssociative(
+            'SELECT child.relname AS child, parent.relname AS parent FROM pg_constraint c '
+            . 'JOIN pg_class child ON child.oid = c.conrelid JOIN pg_class parent ON parent.oid = c.confrelid '
+            . "WHERE c.contype = 'f' AND child.oid <> parent.oid AND child.relnamespace = current_schema()::regnamespace "
+            . 'AND child.relname IN (:tables) AND parent.relname IN (:tables)',
+            ['tables' => $tables],
+            ['tables' => ArrayParameterType::STRING]
+        );
+        // A table sits one level below the deepest table it points at; the bound stops a foreign key cycle.
+        for ($pass = 0; $pass < count($tables); $pass++) {
+            foreach ($links as $link) {
+                $depth[$link['child']] = max($depth[$link['child']], $depth[$link['parent']] + 1);
+            }
+        }
+        $ordered = $tables;
+        usort($ordered, static fn (string $a, string $b): int => [$depth[$a], array_search($a, $tables, true)]
+            <=> [$depth[$b], array_search($b, $tables, true)]);
+
+        return $ordered;
     }
 
     /**
@@ -349,7 +396,7 @@ final class EditArchiveDAO
      *
      * @return list<string>
      */
-    private static function insertableColumns(Connection $connection, string $table): array
+    public static function insertableColumns(Connection $connection, string $table): array
     {
         return array_map('strval', $connection->fetchFirstColumn(
             'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :table '

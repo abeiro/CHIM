@@ -66,7 +66,8 @@ lines are written:
 
 - `standard` (default): one message per line. Spoken lines are
   `Speaker: text (talking to Listener)` user messages and other events their
-  own narrative text. A `dialogue` line the answering NPC said itself is an
+  own narrative text. The listener is left out when the line before was
+  spoken between the same two, either way round. A `dialogue` line the answering NPC said itself is an
   `assistant` message holding the JSON answer it gave, in the order of the
   answer format: `character`, `listener`, `emotion` (stored `mood`, else
   `neutral`), `emotion_intensity` (else `medium`), `gesture`, `lang` (only
@@ -79,7 +80,7 @@ lines are written:
   `<conversation_history>` without Markdown); no assistant messages. Its time
   headers are one level deeper (`### <date>`, `#### <time>`).
 
-In Compact Chat, **Short-Term Memory in Compact Chat**
+In Compact Chat, **Short-Term Memory (Compact)**
 (`memory.compact_scene_history`, on by default) adds up to
 `memory.compact_scene_history.limit` (default 10, 1 to 50) stored scene
 episodes before the recent conversation. The answering NPC inherits the
@@ -142,16 +143,22 @@ from the game and the database is XML-escaped. Empty sections are omitted.
 ### Narrator wording
 
 The private narrator (`managers/Narrator/NarratorReply.php`) is not rendered by
-`render()`. Only the opening role sentence of each kind of turn is editable
-wording in the Prompts Manager (`PromptWording::owned()`): `narrator_checkpoints`
-(an ordinary narrator's turn), `narrator_object` (a talking object),
-`narrated_books`, `narrated_book_ending` and `narrated_book_summary`; the inline
-narration voices use `general_instructions_inline_narration_narrator` and
-`_npc`. Everything else in a narrator prompt is fixed in `NarratorReply`: the
-sentence that gives the narrator its own configured name (`narrator.name`), the
-request for each cue (reply, scene commentary, welcome, random, bored, quest
-comment, Smart Wait), their grounding rules, the untrusted-data rules and the
-JSON reply format. A narrator's own prompt texts (`prompt_head`, `goals`,
+`render()`. Its editable wording in the Prompts Manager (`PromptWording::owned()`)
+is the opening role sentence of each kind of turn (`narrator_checkpoints` for an
+ordinary narrator's turn, `narrator_object` for a talking object,
+`narrated_books`, `narrated_book_ending` and `narrated_book_summary`), the reply
+style rule (`narrator_reply_style`), the reply and scene commentary requests
+(`narrator_reply`, `narrator_commentary`) and the length and form of the
+welcome, random and bored cues (`narrator_welcome`, `narrator_random`,
+`narrator_bored`), the joining reaction (`narrator_joining`) and the length of
+a quest comment (`narrator_quest_comment`). A cue prompt set on the Narrators
+page goes before that wording. The Smart Wait request (`smart_wait`, default `SmartWaitScene::TURN`)
+is editable whole. The inline narration voices use
+`general_instructions_inline_narration_narrator` and `_npc`. The rest of a
+narrator prompt is fixed in `NarratorReply`: the sentence that gives the
+narrator its own configured name (`narrator.name`), the quest event sentence,
+every grounding and faithfulness rule, the untrusted-data
+rules and the JSON reply format. A narrator's own prompt texts (`prompt_head`, `goals`,
 `oghma_knowledge_tags` and the welcome, random, bored and quest comment
 prompts) are its settings, edited on the Narrators page, not templates here.
 
@@ -350,7 +357,7 @@ three settings empty, the default, the prompt is unchanged.
   and the Recollections worker are unchanged. An explicit
   `memory.middle_term.enabled` false for that NPC does the same. A missing
   setting leaves the summary in. Without that digest, Compact Chat
-  scene episodes before it may be shown when Short-Term Memory in Compact Chat
+  scene episodes before it may be shown when Short-Term Memory (Compact)
   is on for that NPC, still skipping any already in the history or in recall.
   `nearby_items.item_descriptions`
   leaves the crosshair and admitted loose-item labels in dialogue without
@@ -544,6 +551,11 @@ Prompts Manager reads its catalog from `PromptTemplateCatalog`. A custom
 prompt replaces its editable wording. Required formats and live context
 remain in their runtime sections. The wait-triggered diary uses its existing
 global or profile setting.
+
+A worker template file can hold the editable wording of one entry or more
+(`PromptWording::WORKER_FILES`); `PromptWording::templateParts()` cuts each
+entry's region out of the file, and the text before and after it stays fixed.
+The Background Life daily template has two regions, its thought and its diary.
 
 Legacy `first_meeting` and `new_acquaintance` additions stay after the
 shipped note under the fixed precedence label in ordinary dialogue.

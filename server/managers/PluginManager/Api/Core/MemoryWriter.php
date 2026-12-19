@@ -2,7 +2,13 @@
 
 /**
  * core()->memories(): adds long-term memories for an NPC, stored like the memories core copies from its own sources,
- * (API 1.14) lists the memories an NPC can recall, and (API 2.1) removes a memory the plugin added.
+ * lists the memories an NPC can recall, removes a memory the plugin added, and edits, forgets or restores any memory.
+ *
+ * edit(), forget() and restore() go through the Memories page's editor: each change is in the edit audit with the
+ * channel "plugin" and can be undone there. A forgotten memory is kept but no longer recalled. These changes stay when
+ * the plugin is uninstalled.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -11,6 +17,10 @@ namespace Chim\Managers\PluginManager\Api\Core;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Memory;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Lib\Logger;
+use Chim\Managers\MemoryManager\MemoryEditor;
+use LogicException;
 use InvalidArgumentException;
 
 final class MemoryWriter
@@ -18,11 +28,15 @@ final class MemoryWriter
     // core_memory.source_type of memories a plugin added; source_key starts with the plugin id.
     public const SOURCE_TYPE = 'plugin';
     private const MAX_TEXT_LENGTH = 2000;
-    // API 1.14: the options list() takes, and the largest page it reads.
+    // The options list() takes, and the largest page it reads.
     private const LIST_OPTIONS = ['limit', 'offset', 'fromGamets', 'toGamets', 'onlyMine', 'withEmbedding'];
     private const MAX_LIST = 200;
 
-    /** Keeps the core service for the active playthrough and the plugin the writes are made for. */
+    /**
+     * Keeps the core service for the active playthrough and the plugin the writes are made for.
+     *
+     * @internal Built by core(); plugins never create it.
+     */
     public function __construct(private readonly CoreService $core, private readonly string $pluginId)
     {
     }
@@ -32,7 +46,7 @@ final class MemoryWriter
      *
      * $gamets is the game time the memory is about; null uses the playthrough's newest game time. It is not stored
      * when no playthrough is active or no NPC has this id. Memory embedding and recall then work as for core's own,
-     * except that the memory is only recalled while this plugin is enabled (API 1.8.1). Disabling or removing it
+     * except that the memory is only recalled while this plugin is enabled. Disabling or removing it
      * keeps the memory, and enabling it again brings it back.
      *
      * @throws InvalidArgumentException When the text is empty or longer than 2000 characters, or $gamets is negative.
@@ -69,7 +83,7 @@ final class MemoryWriter
     }
 
     /**
-     * Removes one memory this plugin added with add(), and tells whether it was removed (API 2.1).
+     * Removes one memory this plugin added with add(), and tells whether it was removed.
      *
      * $memoryId is the "id" list() reports. A memory core wrote, one another plugin added, or an unknown id is left
      * alone and the answer is false. The stored row is deleted, so NPCs no longer recall it.
@@ -85,7 +99,7 @@ final class MemoryWriter
     }
 
     /**
-     * Lists the memories the NPC can recall now in the active playthrough, newest first (API 1.14).
+     * Lists the memories the NPC can recall now in the active playthrough, newest first.
      *
      * These are the memories dialogue recall chooses from: core's own, and those a plugin added while that
      * plugin is enabled. Nothing after the playthrough's newest game time is listed. $options:
@@ -154,5 +168,69 @@ final class MemoryWriter
 
             return $memory;
         }, $rows);
+    }
+
+    /**
+     * Changes fields of any memory of the active playthrough and returns the editor's answer.
+     *
+     * $changes may hold text (at most 8,000 characters), tags, emotion, importance and memory_type. A changed text or
+     * tags make the memory's embedding be computed again. outcome is "edited", or a refusal such as "not_found".
+     *
+     * @param array<string, mixed> $changes
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function edit(int $memoryId, array $changes): array
+    {
+        $playthroughId = $this->core->requirePlaythrough()['id'];
+        // The editor refuses a stale revision; a plugin call applies to the memory as it is now.
+        $revision = Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT revision FROM core_memory WHERE id = ? AND playthrough_id = ?', [$memoryId, $playthroughId]);
+        if ($revision === false) {
+            return ['outcome' => 'not_found'];
+        }
+
+        return $this->logged("Memory {$memoryId} edited", MemoryEditor::edit($playthroughId, $memoryId, (int) $revision, $changes, EditArchiveDAO::CHANNEL_PLUGIN, null));
+    }
+
+    /**
+     * Forgets up to 200 memories of the active playthrough: they are kept but no longer recalled.
+     *
+     * @param list<int> $memoryIds
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function forget(array $memoryIds): array
+    {
+        return $this->logged('Memories ' . implode(', ', $memoryIds) . ' forgotten',
+            MemoryEditor::forget($this->core->requirePlaythrough()['id'], $memoryIds, EditArchiveDAO::CHANNEL_PLUGIN, null));
+    }
+
+    /**
+     * Brings back up to 200 forgotten memories of the active playthrough.
+     *
+     * @param list<int> $memoryIds
+     * @return array<string, mixed>
+     * @throws LogicException When no playthrough is active.
+     */
+    public function restore(array $memoryIds): array
+    {
+        return $this->logged('Memories ' . implode(', ', $memoryIds) . ' restored',
+            MemoryEditor::restore($this->core->requirePlaythrough()['id'], $memoryIds, EditArchiveDAO::CHANNEL_PLUGIN, null));
+    }
+
+    /**
+     * Writes a memory change the editor accepted to the plugin's log and returns the answer as it is.
+     *
+     * @param array<string, mixed> $answer
+     * @return array<string, mixed>
+     */
+    private function logged(string $what, array $answer): array
+    {
+        if (isset($answer['audit_id'])) {
+            Logger::log(Logger::INFO, 'Plugin:' . $this->pluginId, "{$what}.");
+        }
+
+        return $answer;
     }
 }

@@ -27,6 +27,11 @@ namespace Chim\Managers\DatabaseBackups;
 use Chim\Core\DbManager\Database;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\SameOriginRequest;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
+use Chim\Managers\PluginManager\PluginHost;
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 
 final class DatabaseBackupEditor
@@ -541,6 +546,12 @@ final class DatabaseBackupEditor
         }
         $store->prune('pre-reset', max(1, (int) ($config['database_backup_keep_safety'] ?? 5)));
         $deleted = (new DatabaseReset(Database::getEntityManager()->getConnection()))->reset($includeLogs);
+        // As after a single save delete, plugins remove their own rows of each deleted playthrough.
+        $deletedAt = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format(DATE_ATOM);
+        foreach ($deleted['playthrough_ids'] as $playthroughId) {
+            PluginHost::shared()->defer(Hooks::PLAYTHROUGH_DELETED, new PlaythroughDeletedEvent($playthroughId, $deletedAt));
+        }
+        unset($deleted['playthrough_ids']);
 
         return ['status' => 200, 'body' => $deleted + [
             'safety_backup_id' => $safety['id'],

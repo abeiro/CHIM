@@ -173,6 +173,18 @@ namespace chim {
         }
     }
 
+    void ConversationManners::endConversationWith(RE::FormID argActor) {
+        if (argActor == 0) {
+            return;
+        }
+        if (addressed == argActor) {
+            releaseAttention("end_conversation");
+        }
+        if (held == argActor) {
+            releaseHold("end_conversation");
+        }
+    }
+
     void ConversationManners::releaseHold(const char* argReason) {
         // Only an offset this hold still owns is cleared; one an action took over is left to that action.
         const auto listenerId = held;

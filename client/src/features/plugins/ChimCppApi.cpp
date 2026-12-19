@@ -20,12 +20,23 @@
 #include <stop_token>
 #include <system_error>
 #include <thread>
+#include <utility>
 
 namespace chim {
     namespace {
         // A C string from another plugin as a string; nullptr is "".
         std::string textOf(const char* argText) {
             return argText ? std::string(argText) : std::string();
+        }
+
+        // The loaded actor with this runtime form id, or nullptr for 0, an unknown id or a form that is not an actor.
+        RE::Actor* actorById(std::uint32_t argFormId) {
+            return argFormId == 0 ? nullptr : RE::TESForm::LookupByID<RE::Actor>(argFormId);
+        }
+
+        // The loaded form with this runtime form id, or nullptr for 0 or an unknown id.
+        RE::TESForm* formById(std::uint32_t argFormId) {
+            return argFormId == 0 ? nullptr : RE::TESForm::LookupByID(argFormId);
         }
 
         // Writes argValue NUL-terminated into argBuffer, cut to fit, and returns its full length.
@@ -47,7 +58,7 @@ namespace chim {
 
     ChimCppApi::ChimCppApi() {
         // Fields are filled in the order of CHIM_API.h; size and level tell readers what this build has.
-        table.size = static_cast<std::uint32_t>(sizeof(ChimApi::ChimApiV2));
+        table.size = static_cast<std::uint32_t>(sizeof(ChimApi::ChimApiV1));
         table.level = static_cast<std::uint32_t>(PluginApi::API_LEVEL);
         table.sendContextEvent = &ChimCppApi::sendContextEvent;
         table.requestTurn = &ChimCppApi::requestTurn;
@@ -82,6 +93,24 @@ namespace chim {
         table.settingFloat = &ChimCppApi::settingFloat;
         table.settingBool = &ChimCppApi::settingBool;
         table.ask = &ChimCppApi::ask;
+        table.formIdOf = &ChimCppApi::formIdOf;
+        table.sendContextEventById = &ChimCppApi::sendContextEventById;
+        table.requestTurnById = &ChimCppApi::requestTurnById;
+        table.setMouthBusyById = &ChimCppApi::setMouthBusyById;
+        table.isMouthBusyById = &ChimCppApi::isMouthBusyById;
+        table.beginOverrideById = &ChimCppApi::beginOverrideById;
+        table.releaseActorById = &ChimCppApi::releaseActorById;
+        table.confirmById = &ChimCppApi::confirmById;
+        table.setActorStateById = &ChimCppApi::setActorStateById;
+        table.clearActorStateById = &ChimCppApi::clearActorStateById;
+        table.findNearbyActorId = &ChimCppApi::findNearbyActorId;
+        table.registerInteractActionById = &ChimCppApi::registerInteractActionById;
+        table.unregisterInteractActionById = &ChimCppApi::unregisterInteractActionById;
+        table.isInteractActionPendingById = &ChimCppApi::isInteractActionPendingById;
+        table.completeInteractActionById = &ChimCppApi::completeInteractActionById;
+        table.argInt = &ChimCppApi::argInt;
+        table.argFloat = &ChimCppApi::argFloat;
+        table.argBool = &ChimCppApi::argBool;
     }
 
     void ChimCppApi::announce() {
@@ -424,16 +453,21 @@ namespace chim {
         nlohmann::json request = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"plugin_id", id},
             {"ask", argAskName}, {"args", std::move(args)}};
         auto text = request.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        std::shared_ptr<std::stop_source> stop;
+        {
+            std::lock_guard lock(mutex);
+            stop = askStop;
+        }
         try {
-            std::thread([text = std::move(text), session = *session, id, done = std::move(argDone), argCaller]() {
+            std::thread([text = std::move(text), session = *session, stop, id, done = std::move(argDone), argCaller]() {
                 ApiResponse response;
                 try {
-                    response = ApiClient::get().postPluginAsk(text, std::stop_token());
+                    response = ApiClient::get().postPluginAsk(text, stop->get_token());
                 } catch (const std::exception& argError) {
                     spdlog::warn("chim_cpp_api_ask_failed plugin={} what={}", id, argError.what());
                 }
                 // An answer for a load that ended is dropped, as the ordered queue drops a withdrawn request.
-                if (!LoadEpoch::matches(session)) {
+                if (stop->stop_requested() || !LoadEpoch::matches(session)) {
                     response = ApiResponse{};
                     response.withdrawn = true;
                 }
@@ -446,6 +480,16 @@ namespace chim {
         }
         spdlog::info("chim_cpp_api_ask_called call={} plugin={} ask={} args_bytes={}", argCaller, id, argAskName, argArgsJson.size());
         return true;
+    }
+
+    void ChimCppApi::cancelAsks() {
+        std::shared_ptr<std::stop_source> stopped;
+        {
+            std::lock_guard lock(mutex);
+            stopped = std::exchange(askStop, std::make_shared<std::stop_source>());
+        }
+        // Outside the lock: a cancelled upload closes its connection, and its thread may answer right away.
+        stopped->request_stop();
     }
 
     RE::Actor* ChimCppApi::findNearbyActor(const char* argName, float argRadius) {
@@ -500,6 +544,18 @@ namespace chim {
         return PluginApi::getSettingBool(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
     }
 
+    std::int32_t ChimCppApi::argInt(const char* argArgsJson, const char* argName, std::int32_t argDefault) {
+        return PluginApi::getArgInt(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    float ChimCppApi::argFloat(const char* argArgsJson, const char* argName, float argDefault) {
+        return PluginApi::getArgFloat(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    bool ChimCppApi::argBool(const char* argArgsJson, const char* argName, bool argDefault) {
+        return PluginApi::getArgBool(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
     bool ChimCppApi::ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext) {
         RouteDone done;
         if (argCallback) {
@@ -508,5 +564,85 @@ namespace chim {
             };
         }
         return get().sendAsk(textOf(argPluginId), textOf(argAskName), textOf(argArgsJson), std::move(done), "ask");
+    }
+
+    std::uint32_t ChimCppApi::formIdOf(const char* argPlugin, std::uint32_t argLocalId) {
+        // The data handler answers 0 for a game file that is not loaded or an id it does not hold.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const auto plugin = textOf(argPlugin);
+        return data && !plugin.empty() ? data->LookupFormID(argLocalId, plugin) : 0;
+    }
+
+    bool ChimCppApi::sendContextEventById(const char* argEventType, const std::uint32_t* argActorFormIds, const char* const* argRoles,
+        std::uint32_t argCount, const char* argPayloadJson) {
+        // The ids become actors here; sendContextEvent checks the count, the roles and the actors themselves.
+        if (argCount > Papyrus::MAX_EVENT_ACTORS || (argCount > 0 && !argActorFormIds)) {
+            spdlog::warn("chim_cpp_api_refused call=sendContextEventById reason=actors count={}", argCount);
+            return false;
+        }
+        std::vector<RE::Actor*> actors;
+        actors.reserve(argCount);
+        for (std::uint32_t index = 0; index < argCount; ++index) {
+            actors.push_back(actorById(argActorFormIds[index]));
+        }
+        return sendContextEvent(argEventType, actors.data(), argRoles, argCount, argPayloadJson);
+    }
+
+    bool ChimCppApi::requestTurnById(std::uint32_t argSpeakerFormId, const char* argEventType, const char* argDetailsJson, bool argInCombat,
+        ChimApi::TurnResultCallback argCallback, void* argContext) {
+        return requestTurn(actorById(argSpeakerFormId), argEventType, argDetailsJson, argInCombat, argCallback, argContext);
+    }
+
+    bool ChimCppApi::setMouthBusyById(std::uint32_t argActorFormId, bool argBusy) {
+        return setMouthBusy(actorById(argActorFormId), argBusy);
+    }
+
+    bool ChimCppApi::isMouthBusyById(std::uint32_t argActorFormId) {
+        return isMouthBusy(actorById(argActorFormId));
+    }
+
+    bool ChimCppApi::beginOverrideById(std::uint32_t argActorFormId, const char* argKey, const char* argValue, const char* argScopeId) {
+        return beginOverride(actorById(argActorFormId), argKey, argValue, argScopeId);
+    }
+
+    bool ChimCppApi::releaseActorById(std::uint32_t argActorFormId, const char* argScopeId) {
+        return releaseActor(actorById(argActorFormId), argScopeId);
+    }
+
+    bool ChimCppApi::confirmById(std::uint32_t argActorFormId, const char* argText, const char* argToken, ChimApi::ConfirmCallback argCallback,
+        void* argContext) {
+        return confirm(actorById(argActorFormId), argText, argToken, argCallback, argContext);
+    }
+
+    bool ChimCppApi::setActorStateById(std::uint32_t argActorFormId, const char* argKey, const char* argText, std::uint32_t argTtlSeconds) {
+        return setActorState(actorById(argActorFormId), argKey, argText, argTtlSeconds);
+    }
+
+    bool ChimCppApi::clearActorStateById(std::uint32_t argActorFormId, const char* argKey) {
+        return clearActorState(actorById(argActorFormId), argKey);
+    }
+
+    std::uint32_t ChimCppApi::findNearbyActorId(const char* argName, float argRadius) {
+        const auto* actor = findNearbyActor(argName, argRadius);
+        return actor ? actor->GetFormID() : 0;
+    }
+
+    std::int32_t ChimCppApi::registerInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId, const char* argDescription,
+        std::int32_t argTargetFlags, std::int32_t argItemRequirement, float argMinValue, float argMaxValue, bool argWholeNumber) {
+        return registerInteractAction(formById(argHandlerFormId), argActionId, argDescription, argTargetFlags, argItemRequirement, argMinValue,
+            argMaxValue, argWholeNumber);
+    }
+
+    bool ChimCppApi::unregisterInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId) {
+        return unregisterInteractAction(formById(argHandlerFormId), argActionId);
+    }
+
+    bool ChimCppApi::isInteractActionPendingById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep) {
+        return isInteractActionPending(formById(argHandlerFormId), argRequestId, argStep);
+    }
+
+    bool ChimCppApi::completeInteractActionById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep,
+        const char* argStatus, const char* argDetail) {
+        return completeInteractAction(formById(argHandlerFormId), argRequestId, argStep, argStatus, argDetail);
     }
 }

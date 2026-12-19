@@ -5,8 +5,11 @@
  *
  * Routes ($pluginPath holds the segments after /plugins, already URL-decoded):
  * - GET   /plugins                     describes every installed plugin, plus "problems": what the game
- *                                         reported about plugin mod folders (API 1.9.2), each {id, version,
+ *                                         reported about plugin mod folders, each {id, version,
  *                                         reason, message, at}.
+ *                                         "database_guard" is {guarded, role, message}: whether plugin SQL runs
+ *                                         as the limited chim_plugins role (PluginSchemas::status()).
+ *                                         "game_problem" is null, or why the configured game is not served.
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
  * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
  *                                         default) or chim-plugin (topic=chim, the old CHIM plugin browser source),
@@ -14,17 +17,20 @@
  *                                         has "latest": its newest GitHub release tag, or null.
  * - GET   /plugins/releases            {"releases": {"owner/repo": tag or null}}: the newest GitHub release tag of
  *                                         each installed plugin whose manifest homepage is a GitHub repository.
- * - GET   /plugins/{id}                describes one plugin, with the chat and voice connectors its
- *                                         llm_connector and tts_connector settings may pick ("connectors").
- * - GET   /plugins/{id}/image          the picture its manifest "image" names (API 1.9.1), or 404.
+ * - GET   /plugins/{id}                describes one plugin, with the connectors its connector settings may pick
+ *                                         ("connectors": llm, decision, tts, stt and vision).
+ * - GET   /plugins/{id}/image          the picture its manifest "image" names, or 404.
+ * - GET   /plugins/{id}/logs?severity=&limit=  its newest server log lines, newest first, and its failure record
+ *                                         (pluginLogs()).
  * - PATCH /plugins/{id}/settings       changes settings from a JSON object of name => value.
 
  * - POST  /plugins/{id}/enable         switches it on.
  * - POST  /plugins/{id}/disable        switches it off.
  * - POST  /plugins/{id}/upgrade        runs a waiting upgrade; it stays disabled.
- * - POST  /plugins/{id}/uninstall      removes a disabled one; body {"delete_data": true} also deletes its data.
+ * - POST  /plugins/{id}/uninstall      removes a disabled one; body {"delete_data": true} also deletes its data,
+ *                                         and {"delete_data": true, "delete_backups": true} also its schema backups.
  *
- * Content-only plugin drafts the assistant builds (API 2.1, PluginDrafts):
+ * Content-only plugin drafts the assistant builds (PluginDrafts):
  * - GET    /plugins/drafts                lists the drafts.
  * - POST   /plugins/drafts                creates one from {"id", "name", "description"}.
  * - GET    /plugins/drafts/{id}           describes one, with "problems" (every manifest and content problem).
@@ -47,10 +53,15 @@ declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\Plugin;
+use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
+use Chim\Lib\ServerLogReader;
 use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginSchemas;
+use Chim\Managers\PluginManager\PluginState;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
@@ -75,7 +86,12 @@ try {
 
     if ($pluginId === null) {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
-            sendJsonResponse(200, ['plugins' => $manager->describeAll(), 'problems' => $manager->problems()->gameProblems()]);
+            sendJsonResponse(200, [
+                'plugins' => $manager->describeAll(),
+                'problems' => $manager->problems()->gameProblems(),
+                'database_guard' => PluginSchemas::status(),
+                'game_problem' => GameProfile::problem(),
+            ]);
         }
     } elseif ($pluginId === 'scan' && $pluginAction === null) {
         if (allowsPluginsMethod($pluginMethod, ['POST'])) {
@@ -106,6 +122,11 @@ try {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
             sendPluginImage($manager, $pluginId);
         }
+    } elseif ($pluginAction === 'logs' && count($pluginPath) === 2) {
+        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+            header('Cache-Control: no-store');
+            sendJsonResponse(200, pluginLogs($pluginId, $_GET));
+        }
     } elseif ($pluginAction === null && count($pluginPath) === 1) {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
             sendJsonResponse(200, ['plugin' => $manager->describe($pluginId), 'connectors' => pluginConnectorChoices()]);
@@ -120,12 +141,14 @@ try {
             return;
         }
         if ($pluginAction === 'uninstall') {
-            $deleteData = readPluginsBody(false)['delete_data'] ?? false;
-            if (!is_bool($deleteData)) {
-                throw new InvalidArgumentException('"delete_data" must be true or false.');
+            $body = readPluginsBody(false);
+            $deleteData = $body['delete_data'] ?? false;
+            $deleteBackups = $body['delete_backups'] ?? false;
+            if (!is_bool($deleteData) || !is_bool($deleteBackups)) {
+                throw new InvalidArgumentException('"delete_data" and "delete_backups" must be true or false.');
             }
-            $manager->uninstall($pluginId, $deleteData);
-            sendJsonResponse(200, ['uninstalled' => $pluginId, 'data_deleted' => $deleteData]);
+            $manager->uninstall($pluginId, $deleteData, $deleteBackups);
+            sendJsonResponse(200, ['uninstalled' => $pluginId, 'data_deleted' => $deleteData, 'backups_deleted' => $deleteBackups]);
         } else {
             $manager->{$pluginAction}($pluginId);
             sendJsonResponse(200, ['plugin' => $manager->describe($pluginId)]);
@@ -272,7 +295,87 @@ function handlePluginDrafts(PluginDrafts $drafts, string $method, array $path): 
 }
 
 /**
- * Sends the picture a plugin's manifest "image" names (API 1.9.1), whatever its state, or a 404.
+ * Returns the newest server log lines about one plugin, newest first, with its failure record.
+ *
+ * The lines come from the logs Server Logs reads (PHP application log and worker supervisor log) through
+ * ServerLogReader, so each log is read newest first, at most 512 KiB, and redacted the same way. Older lines are out
+ * of reach. A line belongs to the plugin when its classifier is Plugin:<id> (context->log()), when it names the id as
+ * 'id', "id", plugin=id or plugin id, or when it is an npc_trigger_* line of a trigger the plugin owns.
+ * severity is a comma list of error, warn, info, debug; limit is 1-500 lines (200 by default).
+ *
+ * @param array<mixed> $query
+ * @return array{plugin: array<string, mixed>, items: list<array<string, int|string>>, unreadable: list<string>}
+ */
+function pluginLogs(string $id, array $query): array
+{
+    $plugin = Plugin::find($id) ?? throw new InvalidArgumentException("Unknown plugin '{$id}'.");
+    foreach ($query as $key => $value) {
+        if (!in_array($key, ['severity', 'limit'], true) || !is_string($value)) {
+            throw new InvalidArgumentException('Only "severity" and "limit" may be given.');
+        }
+    }
+    $limit = $query['limit'] ?? '200';
+    if (preg_match('/^[1-9][0-9]{0,2}$/D', $limit) !== 1 || (int) $limit > ServerLogReader::MAX_LIMIT) {
+        throw new InvalidArgumentException('"limit" must be 1-' . ServerLogReader::MAX_LIMIT . '.');
+    }
+    // Each read keeps up to 500 candidate lines; the checks below drop the ones that only mention the id in passing.
+    $common = ['sources' => 'application,worker-supervisor', 'limit' => (string) ServerLogReader::MAX_LIMIT]
+        + (isset($query['severity']) ? ['severity' => $query['severity']] : []);
+    $reads = [ServerLogReader::multi($common + ['q' => $id])];
+    $triggers = Database::getEntityManager()->getConnection()->fetchFirstColumn(
+        'SELECT DISTINCT trigger_id::text FROM core_npc_script_trigger WHERE plugin_id = ? LIMIT 1000',
+        [$id]
+    );
+    if ($triggers !== []) {
+        $reads[] = ServerLogReader::multi($common + ['q' => 'npc_trigger_']);
+    }
+
+    // The Logger classifier Plugin:<id> as RuntimeLogRecord turns it into a component token.
+    $component = substr(strtolower(preg_replace('/[^A-Za-z0-9_-]/', '', 'Plugin:' . $id) ?? ''), 0, 32);
+    $quoted = preg_quote($id, '/');
+    $names = '/([\'"])' . $quoted . '\1|\bplugin[=: ]' . $quoted . '(?![a-z0-9_-])/i';
+    $owned = array_flip($triggers);
+    $items = [];
+    $unreadable = [];
+    foreach ($reads as $read) {
+        foreach ($read['sources'] as $source => $page) {
+            if (isset($page['error'])) {
+                $unreadable[$source] = $source;
+                continue;
+            }
+            foreach ($page['items'] as $row) {
+                $text = $row['message'] . ' ' . $row['reason'];
+                $mine = $row['component'] === $component || preg_match($names, $text) === 1
+                    || (preg_match('/\btrigger=([0-9a-f-]{36})\b/', $text, $trigger) === 1 && isset($owned[$trigger[1]]));
+                if ($mine) {
+                    // A line found by both reads is kept once.
+                    $items[$source . "\0" . json_encode($row)] = $row + ['log' => $source];
+                }
+            }
+        }
+    }
+    $items = array_values($items);
+    usort($items, static fn (array $a, array $b): int => strcmp($b['timestamp'], $a['timestamp']));
+    $lastErrorAt = $plugin->getLastErrorAt()?->format(DATE_ATOM);
+
+    return [
+        'plugin' => [
+            'id' => $id,
+            'state' => $plugin->getState(),
+            'failure_count' => $plugin->getFailureCount(),
+            'failures_since' => $plugin->getFailuresSince()?->format(DATE_ATOM),
+            'last_error' => $plugin->getLastError(),
+            'last_error_at' => $lastErrorAt,
+            // Switching off after errors records its reason as the last error, at that moment.
+            'switched_off_at' => $plugin->getState() === PluginState::AutoDisabled->value ? $lastErrorAt : null,
+        ],
+        'items' => array_slice($items, 0, (int) $limit),
+        'unreadable' => array_values($unreadable),
+    ];
+}
+
+/**
+ * Sends the picture a plugin's manifest "image" names, whatever its state, or a 404.
  *
  * The manifest reader already checked the path: an image file under assets/ inside the folder, at most 1 MiB. The
  * ETag is the file's SHA-256, so the browser fetches it again only after it changed.
@@ -545,9 +648,10 @@ function pluginsCatalogImages(array $repos): array
 }
 
 /**
- * Returns the connectors a plugin's connector settings may pick: chat connectors that can write dialogue, and voice connectors.
+ * Returns the connectors a plugin's connector settings may pick, by kind: chat connectors that can write dialogue,
+ * decision connectors, voice, speech-to-text and vision connectors.
  *
- * @return array{llm: list<array{id: int, label: string}>, tts: list<array{id: int, label: string}>}
+ * @return array<'llm'|'decision'|'tts'|'stt'|'vision', list<array{id: int, label: string}>>
  */
 function pluginConnectorChoices(): array
 {
@@ -557,8 +661,13 @@ function pluginConnectorChoices(): array
         $rows
     ));
 
+    $vision = Database::getEntityManager()->getConnection()->fetchAllAssociative('SELECT id, label FROM core_itt_connector ORDER BY label, id');
+
     return [
         'llm' => $pick(array_filter($choices['llm'] ?? [], static fn (array $row): bool => ($row['decision_only'] ?? false) !== true)),
+        'decision' => $pick(array_filter($choices['llm'] ?? [], static fn (array $row): bool => ($row['decision_only'] ?? false) === true)),
         'tts' => $pick($choices['player.tts_connector_id'] ?? []),
+        'stt' => $pick($choices['stt.connector_id'] ?? []),
+        'vision' => $pick($vision),
     ];
 }

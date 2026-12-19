@@ -127,7 +127,9 @@ Delivers deferred plugin events (`dialogue.reply.completed`,
 `core_plugin_events`, oldest first. Each row is one event for one
 plugin and one unit, locked with `WorkerUnit::tryLock()`. A delivered row
 is deleted; a failed one waits 1, 2, 4… minutes (at most one hour) and is
-given up after 5 failures, keeping its last error. See
+given up after 5 failures, keeping its last error. Queuing an event
+(`DatabaseEventQueue`) wakes the worker (`WorkerWake`), so it runs within
+seconds instead of waiting out its idle backoff. See
 CHIM_4 [`client/docs/plugins/`](../../client/docs/plugins/README.md).
 
 ## `item-pictures`
@@ -376,8 +378,8 @@ COALESCE(npc.metadata.settings."memory.middle_term.enabled",
          global memory.middle_term.enabled, true)
 ```
 
-The profile is the NPC's `profile_id`, or `default_profile_id` from
-`config/config.inc.php` until the settings migration is applied, then none
+The profile is the NPC's `profile_id`, or the legacy fallback profile
+(`ConfigManager::legacyFallbackProfileId()`) until the settings migration is applied, then none
 (`ConfigManager::settingsFallbackProfileId()`). Each level is read as
 ConfigManager reads it: key spellings that trim and lowercase to the key, and
 trimmed boolean words. An NPC remembers the shared memories that list it

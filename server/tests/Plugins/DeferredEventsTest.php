@@ -67,6 +67,15 @@ final class DeferredEventsTest extends TestCase
         self::assertSame([], FixtureLog::$registered);
     }
 
+    public function testDeferLeavesOutThePluginWhoseWriteCausedTheEvent(): void
+    {
+        $host = $this->host(['watcher']);
+
+        $host->defer(Hooks::PLAYTHROUGH_DELETED, new PlaythroughDeletedEvent(self::PLAYTHROUGH, 'now'), exceptId: 'watcher');
+
+        self::assertSame([], $this->queue->events);
+    }
+
     public function testDeferRefusesOtherHooksAndPayloads(): void
     {
         $host = $this->host(['watcher']);
@@ -183,7 +192,7 @@ final class DeferredEventsTest extends TestCase
             'id' => 'bad-names',
             'name' => 'Bad names',
             'version' => '1.0.0',
-            'api' => '^2.0',
+            'api' => '^1.0',
             'entry' => 'X\\Y',
             'autoload' => ['psr-4' => ['X\\' => 'src/']],
             'workers' => ['Tidy Up' => []],

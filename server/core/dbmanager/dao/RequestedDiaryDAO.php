@@ -102,7 +102,7 @@ final class RequestedDiaryDAO
      *
      * The playthrough must be the active one and still on the given load
      * (its load session). The connector is only the one set on the profile
-     * assigned to this NPC: no default profile, regular connector or other
+     * assigned to this NPC: no legacy fallback profile, regular connector or other
      * fallback is used. Its destination holds the stored values that decide
      * where the lines go, typed as LlmConnector's getters return them. Call
      * it inside the capture's reader or a publication.
@@ -526,6 +526,31 @@ final class RequestedDiaryDAO
     }
 
     /**
+     * Returns the newest written NPC diary entries of a playthrough up to a game time, of every source, newest first.
+     *
+     * For the plugin API's diaries()->recent(); null $characterId reads every NPC. Texts are cut to MAX_ENTRY_CHARS.
+     *
+     * @return list<array{id: int, character_id: int, gamets: int, source: string, text: string}>
+     */
+    public static function recentWritten(string $playthroughId, ?int $characterId, int $upToGamets, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT id, character_id, gamets, source, text FROM core_npc_diary WHERE playthrough_id = ? AND status = ? AND text IS NOT NULL '
+            . 'AND gamets <= ?' . ($characterId === null ? '' : ' AND character_id = ?')
+            . ' ORDER BY gamets DESC, gametm DESC, id DESC LIMIT ' . max(1, $limit),
+            array_values(array_filter([$playthroughId, self::WRITTEN, $upToGamets, $characterId], static fn (mixed $value): bool => $value !== null))
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'character_id' => (int) $row['character_id'],
+            'gamets' => (int) $row['gamets'],
+            'source' => (string) $row['source'],
+            'text' => mb_substr((string) $row['text'], 0, self::MAX_ENTRY_CHARS),
+        ], $rows);
+    }
+
+    /**
      * Lists the NPCs with diary entries in the loaded playthrough, the one who wrote most recently (by game time) first.
      *
      * Counts requested entries, automatic after_wait/after_sleep entries when asked for, and Background Life entries.
@@ -632,7 +657,7 @@ final class RequestedDiaryDAO
     /**
      * Returns one scope of an author's standing consent, or null when that scope was not given or was revoked.
      *
-     * The default scope is party_wait, which is the only grant the current wait writer reads.
+     * The default scope is party_wait. The wait writer no longer reads grants: the Auto Diary settings allow it (WaitDiaries).
      * A nearby_wait or nearby_sleep grant is never returned in its place, and the stored digest is not rewritten.
      * Connector, author and profile triggers still delete every scope of a changed grant; this read does not.
      *

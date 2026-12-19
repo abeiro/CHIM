@@ -13,8 +13,8 @@
  * Web -> native: {"action": "profileAssign", "profile"}, {"action": "profileSetting", "setting": "random" |
  *   "middleTerm", "enabled"}, {"action": "profileRefresh"} and {"action": "bgl", "enabled"}, each with "token"
  *   and "opening". The menu and the button change only when the plugin answers with what the server holds.
- * Random LLM is the switch of the profile the NPC uses (dialogue.connector.rotate), which applies while LLM Model
- * is Rotate; Middle Term Memory is the NPC's own switch. Automatic diaries need consent on the server's Diaries
+ * Random LLM is the switch of the profile the NPC uses (dialogue.connector.rotate), which applies while Model
+ * is Random (the rotate mode); Middle Term Memory is the NPC's own switch. Automatic diaries need consent on the server's Diaries
  * page, which the chat does not give.
  * The menu opens as a popup over the chat with a dimmed backdrop. ×, Esc and a backdrop click close it, Tab stays
  * inside it, and the Scene row's Profile button takes the keyboard back.
@@ -180,7 +180,7 @@
         } else if (slots.length === 0) {
             assignHint.textContent = 'No profile is in a slot. Give profiles slots on the server\'s Profiles page.';
         } else {
-            assignHint.textContent = 'Changing this reassigns only ' + (data.target || 'this NPC') + '.';
+            assignHint.textContent = 'Only affects ' + (data.target || 'this NPC') + '.';
         }
     }
 
@@ -191,7 +191,7 @@
         if (connectors.length === 0) {
             var empty = document.createElement('div');
             empty.className = 'profile-connector-empty';
-            empty.textContent = data ? 'No connectors are configured for this profile.' : 'Select a single NPC to see its connectors.';
+            empty.textContent = data ? 'No services are configured for this profile.' : 'Select a single NPC to see its services.';
             connectorList.appendChild(empty);
             return;
         }
@@ -220,9 +220,11 @@
         // Before the profile is read the popup names the Scene row it was opened from.
         var rowName = toggle && toggle.parentNode.querySelector('.scene-name');
         title.textContent = data && data.target ? data.target : (rowName && rowName.textContent) || 'no NPC';
+        // The profile select already names an assigned profile, so the subtitle only flags the server default.
+        slotLine.hidden = false;
         if (data && data.profile && data.profile.id) {
-            slotLine.textContent = 'Using ' + (data.profile.label || 'Profile ' + data.profile.id) +
-                (data.profile.assigned ? '' : ' (the server default profile)');
+            slotLine.textContent = (data.profile.label || 'Profile ' + data.profile.id) + ' (server default)';
+            slotLine.hidden = !!data.profile.assigned;
         } else if (profileState === 'loading') {
             slotLine.textContent = 'Reading the profile...';
         } else {
@@ -235,7 +237,7 @@
             select.disabled = true;
             assignHint.textContent = profileState === 'none' ? reason : 'Select a single NPC to assign a profile.';
         }
-        // Random LLM is the profile's switch; an NPC that overrides it keeps its own, set on the NPC page.
+        // Random model is the profile's switch; an NPC that overrides it keeps its own, set on the NPC page.
         var npcOwnsRandom = random.source === 'npc';
         showSwitch(randomToggle, random.on, editable && !npcOwnsRandom && !!(data.profile && data.profile.id));
         if (!data) {
@@ -243,16 +245,22 @@
         } else if (profileWriting) {
             randomHint.textContent = 'Saving the last change...';
         } else if (npcOwnsRandom) {
-            randomHint.textContent = 'This NPC has its own Random LLM setting; change it on the NPC page.';
+            randomHint.textContent = 'This NPC has its own Random model setting; change it on the NPC page.';
         } else if (!(data.profile && data.profile.id)) {
             randomHint.textContent = 'This NPC uses no profile, so there is nothing to switch.';
         } else if (!data.rotateMode) {
-            randomHint.textContent = 'For every NPC using this profile. It applies only while LLM Model is Rotate.';
+            randomHint.textContent = 'Only used when Model is Random. Everyone on this profile.';
         } else {
-            randomHint.textContent = 'For every NPC using this profile.';
+            randomHint.textContent = 'Picks a model at random for each reply. Everyone on this profile.';
         }
         showSwitch(middleToggle, middle.on, editable);
-        middleHint.textContent = !data ? 'Select a single NPC to change this.' : profileWriting ? 'Saving the last change...' : 'For this NPC only.';
+        if (!data) {
+            middleHint.textContent = 'Select a single NPC to change this.';
+        } else if (profileWriting) {
+            middleHint.textContent = 'Saving the last change...';
+        } else {
+            middleHint.textContent = 'Adds a summary of recent conversations. ' + (data.target ? data.target + ' only.' : 'This NPC only.');
+        }
         showConnectors(data);
         refreshButton.hidden = profileState !== 'error';
     }
@@ -298,12 +306,12 @@
         renderBgl();
     };
 
-    // Shows Add BGL or Remove BGL for the NPC target, or why neither can be pressed.
+    // Shows Join or Leave Background Life for the NPC target, or why neither can be pressed.
     function renderBgl() {
-        var label = bglEnrolled ? 'Remove BGL' : 'Add BGL';
+        var label = bglEnrolled ? 'Leave Background Life' : 'Join Background Life';
         var text = bglEnrolled ? 'Remove ' + bglName + ' from Background Life.' : 'Add ' + bglName + ' to Background Life.';
         if (bglState === 'busy') {
-            label = bglAsked === false ? 'Removing...' : 'Adding...';
+            label = bglAsked === false ? 'Leaving...' : 'Joining...';
             text = 'Waiting for the server.';
         } else if (bglState === 'unregistered') {
             text = 'The server has no CHIM record for ' + bglName + ' in this game yet. Talk to them once, then reopen the chat.';

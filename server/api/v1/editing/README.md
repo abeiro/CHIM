@@ -58,7 +58,15 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | GET | `/edit/{entity}/{key...}` | Reads one record. |
 | PATCH | `/edit/{entity}/{key...}` | Changes the given columns. Body: object of column => value. |
 | DELETE | `/edit/{entity}/{key...}` | Deletes the record. |
-| DELETE | `/edit/npc-profile-rule/{id}/reviewed` | Deletes only the rule matching all nine reviewed fields in `expected`. |
+| DELETE | `/edit/npc-profile-rule/{id}/reviewed` | Deletes only the rule matching all ten reviewed fields in `expected`. |
+| POST | `/edit/npc-profile-rule/preview` | Who a draft rule catches among the NPCs met, and what each enabled rule decides. Body `{}` or `{"draft": {...}}`. |
+| GET | `/edit/npc-profile-rule/choices` | Races, classes, plugins and factions (with counts) for the rule pickers, and the Basic shortcut factions found. |
+| POST | `/edit/npc-profile-rule/order` | Puts every rule in the given order, priorities 10 apart, in one transaction. Body `{"rules": [{"id", "priority"}]}`. |
+| POST | `/edit/npc-profile-rule/apply-preview` | Lists exactly which NPCs met earlier the rules would change now. Body `{"include_assigned": bool}`. |
+| POST | `/edit/npc-profile-rule/apply` | Changes those NPCs, or with `"undo": true` puts the old profiles back. Body `{"rows": [...]}`. |
+| POST | `/edit/profile-starters/preview` | What Starter profiles would create, each rule's count among the NPCs met, the follower profile and the `revision`. Body `{}`. |
+| POST | `/edit/profile-starters/create` | Creates the missing starters and rules and an empty follower profile at that revision. Body `{"expected_revision"}`. |
+| POST | `/edit/profile-starters/remove` | Deletes the starter rules and the starter profiles nothing uses at that revision. Body `{"expected_revision"}`. |
 | GET | `/edit/playthrough` | Lists playthroughs ("saves" in the UI). Each item adds `label` and `label_detail` from `SaveLabel`; `last_played_at` stays raw for the browser's relative time. |
 | POST | `/edit/save-name` | Sets the player's name for a save. Body: `playthrough_id` and `save_name` (trimmed, at most 80 characters, no control characters; `""` clears it). Active and inactive saves; writes only `save_name`. Local, same-origin (`save-name`). |
 | GET | `/edit/playthrough/{playthrough_id}/background` | Reads a playthrough's player background. |
@@ -115,15 +123,95 @@ legacy values refuse the read. Diagnostic reports, schema-version details and
 timezone-free client connection times are excluded. These are saved values,
 not current liveness, installed-build or client/plugin-version verification.
 
-The dedicated Rules dialog uses the reviewed-delete route with an object
+The Assignment rules dialog uses the reviewed-delete route with an object
 containing only `expected`: label, enabled, priority, profile_id, race, gender,
-actor_class, plugin and local_formid. All nine fields are required, with their
+actor_class, plugin, local_formid and faction. All ten fields are required, with their
 saved JSON types and nulls, and no normalization. One conditional SQL deletion
 compares them with the ID. Success returns `{"deleted":true}`; a changed or
 missing rule returns 409. Invalid fields/types/ID/path/query options return 400;
 other methods return 405. Responses are not cached. This is a current-value
 guard, not a revision history or guarded-save API. The generic delete route is
 unchanged; recreation still receives a new ID.
+
+### Assignment rule tools
+
+The four POST routes need same-origin JSON with `X-Chim-Request:
+npc-profile-rules` (otherwise 403 `invalid_origin`). None takes query options
+(400); other methods answer 405. Answers are not cached. Body limits: 16 KiB
+for preview and order, 1 KiB for apply-preview, 128 KiB for apply.
+
+- `POST /edit/npc-profile-rule/preview` matches every NPC met with the
+  conditions registration uses (`NpcProfileRuleDAO::matches()`), on the inputs
+  registration would have used (see `managers/NpcRegistration/profile-rules.md`).
+  It answers `known` (NPCs considered), `decides` (enabled rule ID: NPCs it
+  would give a profile now) and, for a draft, `draft.matches`, `draft.decides`,
+  up to eight `sample` names and `taken_by` (rules above that take some of them,
+  with counts). A draft has the rule fields and an optional saved `id` it
+  replaces. It is checked like a save, but label and profile may be blank.
+  Read-only. Refused (409) above 50,000 NPCs.
+- `GET /edit/npc-profile-rule/choices` lists at most 300 each of the races,
+  classes and plugins of the NPCs met (`{value, count}`), the factions seen
+  (`{key, name, members}`), and `shortcuts` (`followers`, `guards`,
+  `shopkeepers`: a faction key, or null when this install has not seen it).
+- `POST /edit/npc-profile-rule/order` takes `rules`: every rule, top first, each
+  with the priority the client last saw. A rule added, removed or reprioritized
+  since then refuses the whole reorder (409). Otherwise the priorities become
+  `n*10` down to `10` in one transaction, under the lock rule creation takes.
+- `POST /edit/npc-profile-rule/apply-preview` answers `items` (at most 500): the
+  NPCs whose rule-chosen profile differs from their stored one, with
+  `character_id`, `name`, `profile_id` (now), `new_profile_id`, `rule_id` and
+  `rule_label`. Only NPCs without a profile unless `include_assigned`. `total`
+  counts all of them, `assigned` those that have a profile, and
+  `locked`/`locked_total` the locked ones, which are never changed.
+- `POST /edit/npc-profile-rule/apply` takes `rows` (1 to 500) of `{character_id,
+  expected_profile_id, profile_id}`. In one transaction each NPC is locked and
+  changed through the NPC save path, or skipped with a reason: `missing`,
+  `locked`, `changed` (its profile is not the expected one) or, without undo,
+  `rules_changed` (the rules now choose another profile). With `"undo": true`
+  the rows put old profiles back (null allowed) with the same guards except the
+  rule check. It answers `changed` (with `old_profile_id`) and `skipped`. A lock
+  wait or deadlock rolls back the batch (409). More than 500 rows: 400, nothing
+  changed.
+
+### Starter profiles
+
+`ProfileStarters` (`core/dbmanager/Editor/ProfileStarters.php`) holds the shipped
+starters as data. The three POST routes need same-origin JSON with
+`X-Chim-Request: profile-starters` (otherwise 403 `invalid_origin`). Other
+methods answer 405, another path or any query option 404. Bodies are at most
+1 KiB, answers are not cached, and an unexpected failure answers 500 with a
+generic message while the log gets only `profile_starters_failed` and the
+exception class. Nothing calls a provider or the game.
+
+- `POST /edit/profile-starters/preview` with `{}` answers `revision`,
+  `profiles` (each `key`, shipped `name`, `id` or null, the `label` it has or
+  will get, `version`, `stored_version`, `status`, `summary` and `changes` in
+  plain words), `rules` (each `label`, `who`, `priority`, `faction`, `profile`
+  key, `status` `missing` or `present` and `matches`: NPCs met the rule catches,
+  from the Assignment rules preview), `known`, `counts_note` (set when the
+  preview refuses to count above 50,000 NPCs) and `follower` (`starter`,
+  `profile_id`, `label`, `status` `empty`, `starter` or `other`). Read-only.
+- Profile status: `missing` (will be created), `ready` (stored settings equal
+  the shipped ones), `update` (an older version whose settings equal what that
+  version shipped: Create moves it to the current settings) or `edited` (never
+  changed by Create).
+- `POST /edit/profile-starters/create` with `{"expected_revision"}` takes the
+  starter, rule and follower-setting locks, reads the state again and refuses
+  with 409 when the revision differs (a starter, a rule, a colliding profile
+  name or the stored follower profile changed). Otherwise, in one transaction,
+  it creates each `missing` starter with `metadata.settings` (validated like a
+  profile save) and `metadata.starter = {key, version}`, updates each `update`
+  starter, adds each `missing` rule under the rule limit, and sets
+  `profiles.follower_profile_id` to the Followers starter only when it is
+  empty. It answers `created`, `updated`, `rules_created`,
+  `follower_profile_id` (null when it was not set) and the new `preview`. A
+  second run with nothing missing changes nothing.
+- `POST /edit/profile-starters/remove` with `{"expected_revision"}` deletes the
+  starter rules, then each starter profile that no NPC, other rule or narrator
+  uses and that is not the legacy fallback profile, and clears the follower
+  profile when it pointed at a deleted starter. It answers `rules_removed`,
+  `removed`, `kept` (each with `reason` `npcs`, `rules`, `narrator` or
+  `fallback` and the `npcs` count), `follower_cleared` and the new `preview`.
 
 ### Listing options
 
@@ -514,6 +602,11 @@ revision before persisting a result. Keep the accepted draft or character
 ID against the quest role for retries. Quest-only knowledge, unique props,
 activation, actor binding and cleanup remain the quest engine's responsibility.
 No quest action or public route is added by this interface.
+
+The narrator action `narrator_spawn_npc` is the one other caller. It drafts with `forRole()` from the
+player's line, imports with the same `importCatalogNpc()` and places through the same `spawn()`. The
+game accepts that `character.spawn` without the open menu only with the one-use ticket the player's
+Allow of that narrator action granted. See the ActionsManager README, "Narrator actions".
 
 The web editor cannot create characters through the NPC collection or the old
 import and preview routes. Existing NPC edits are still available.
@@ -1272,8 +1365,22 @@ a global `cartesia` key under the same exact-origin rule. A decision connector t
 an `openrouter` key only when the URL its driver posts to (a legacy OpenRouter
 chat URL maps to `https://openrouter.ai/api/alpha/decisions`) is on
 `https://openrouter.ai`, and the key is bound and resolved for that URL; its
-policy driver is `decision_openrouter`, which `policy` does not list. Other decision
-connectors (another host or port, local), local
+policy driver is `decision_openrouter`, which `policy` does not list. A decision
+connector whose decisions URL is on `https://api.nano-gpt.com` (Quickstart
+uses `https://api.nano-gpt.com/api/v1/decisions`) takes the `openai` or
+`custom_openai` key a NanoGPT chat connector takes there, never a `ploofy` or
+`openrouter` key, under the same exact-origin rule; its policy driver is
+`decision_nanogpt`, which `policy` does not list either. Both are rows of
+`ApiKeyPolicy::DECISION_ORIGINS` (exact HTTPS origin => policy driver and
+providers), so a future known decisions host is one row. When Quickstart sets
+up Ploofy, a local model or one custom model and the user chooses "Use
+OpenRouter", it fills the decisions, vision and reply backup slots with
+OpenRouter connectors (`openrouterjson` and the `openrouter` vision driver) on
+the OpenRouter key alone, so the chosen provider's key never reaches OpenRouter
+and the OpenRouter key never reaches another host; otherwise those slots stay
+off. Other decision
+connectors (any other host, port or scheme, local) use only the key on their
+own API badge, never a global or another host's key; local
 TTS services and local Whisper have no provider family: they refuse linked
 badges and keep working with local ones. A global Ploofy key (`ploofy`)
 may serve only an LLM connector whose driver is `openaijson`, and only when
@@ -1312,7 +1419,11 @@ legacy value can survive other edits. Invalid overrides are skipped when
 determining the effective value.
 
 The three active profile connector fields remain ordinary profile columns.
-The application default profile comes from `config/config.inc.php`.
+The legacy fallback profile is the one migration `Version20270221090000`
+recorded (see `managers/ConfigManager/README.md`); `default_profile_id` in
+`config/config.inc.php` is no longer read. NPC and profile settings reads
+keep the key `default_profile_id`, which the game plugin reads: the legacy
+fallback profile's ID while it applies, else null.
 Connector deletion returns HTTP 409 with the references that prevent it.
 This includes profile fields, global connector settings, a book reading
 that has no pinned model (connector 1), and pending book speech. It applies to edits made through
@@ -1320,8 +1431,9 @@ the application.
 
 ### NPC defaults profile prompt
 
-The NPC defaults profile (its ID is `npc_defaults_profile_id` in the config
-collection and in `/profile/{id}/settings`) is protected: a generic
+The NPC defaults profile, the hidden Global profile (ID 1; its ID is
+`npc_defaults_profile_id` in the config collection and in
+`/profile/{id}/settings`), is protected: a generic
 `PATCH /profile/{id}` returns 409. Its one exception is its prompt column,
 which stays stored and is not read into dialogue prompts. Group guidance in
 those prompts comes from an assigned named profile's own prompt.
@@ -1354,10 +1466,10 @@ powerful and experimental. The conversation and background setting PATCHes
 require the previous presence and value in expected. Clear a background
 override by setting present to false.
 
-The four grouped conversation controls edit the default profile's
+The four grouped conversation controls edit the legacy fallback profile's
 llm_primary_id, llm_secondary_id, llm_tertiary_id and llm_quaternary_id.
 Send the previous value as expected_ followed by the column name, for example
-expected_llm_secondary_id. Changed default profile slots require the previous
+expected_llm_secondary_id. Changed legacy fallback profile slots require the previous
 value. An explicitly supplied previous value is checked on any profile. Use
 JSON null to clear a slot or represent its previous unset value. A stale value
 returns 409. Settings and readiness make no provider requests.
@@ -1377,9 +1489,75 @@ Clearing the backup, or keeping a stored one, is not checked again.
 The config collection returns `null` for `player_provider_settings`. Supported speech providers use connector settings.
 
 llm_routing.profile is null both after the settings migration and when the
-configured default profile row is missing. llm_routing.legacy_fallback_profile_id
+configured legacy fallback profile row is missing. llm_routing.legacy_fallback_profile_id
 is the configured fallback profile ID until the migration is applied, whether or
 not its row exists, and null afterwards.
+
+### Quickstart
+
+`POST /api/v1/edit/quickstart` (`quickstart.php`, marker `X-Chim-Request: quickstart`) backs Home's
+first-run setup. It can run again from Home's Quickstart button. Actions:
+
+- `status`, `speech`, `models`, `test`, `apply`, `skip` as before. Only `models` and `test` contact a
+  service, at a fixed address the browser cannot change.
+- `plan` (`provider`, `size`) reads, writes nothing. It returns the active prompt size (`current`:
+  `recommended`, `reduced`, `simple` or `custom`), `conflicts` (setting groups holding a Global value
+  the user set: not the default and not a value any preset writes), `pins` (kept NPC exceptions on
+  the hidden Global profile for a preset key, with their `revision`, so the page can offer Use Global
+  through `PATCH /edit/profile/{id}/settings/{key}`), `overrides` (how many named profiles and NPCs
+  override a preset key; Quickstart never changes them) and a `revision` of the managed Global rows.
+- `apply` also takes `size`, `revision`, `keep` (conflict groups to keep), `turbo`, and for the local
+  provider `context` (`under8k`, `8k`, `16k`, `32k`, `64k`) and `strict_json`. A changed `revision`
+  returns 409 before any write. Every Global write names the value it replaces, so a concurrent edit
+  is refused too.
+
+Prompt size presets are Global values. A value equal to the code default removes the Global row,
+so Recommended removes every preset row. Measured on a realistic scene: Recommended about 4,930
+tokens, Reduced about 3,200 (65%), Simple about 1,715 (35%).
+
+| Setting | Recommended | Reduced | Simple |
+| --- | --- | --- | --- |
+| `oghma.enabled` | true | true | false |
+| `oghma.max_articles` | 3 | 1 | not changed |
+| `context.max_events` | 80 | 50 | 25 |
+| `context.detail_events.*` (18 switches) | all on | all on except `consume_item`, `harvest`, `skill_increase`, `press_button`, `disease_contracted`, `furniture` | only `rotate_pillar`, `pray_shrine`, `standing_stone`, `location_discovered`, `spell_learned`, `speech` |
+| `context.max_tokens` | 10000 | 5000 | 2500 |
+| `memory.compact_scene_history` | true | true | false |
+| `memory.compact_scene_history.limit` | 10 | 4 | not changed |
+| `memory.gap_memories.limit` | 2 | 2 | 0 |
+| `memory.recall.limit` | 3 | 2 | 1 |
+| `context.prompt_excluded_sections` | the 3 defaults | the 3 defaults | the 3 defaults plus `character.skills`, `character.appearance`, `character.observed_appearance`, `character.in_sight`, `points_of_interest`, `nearby_creatures`, `ground_items`, `nearby_items.item_descriptions`, `nearby_actors.equipment`, `nearby_actors.basic_summary`, `nearby_actors.appearance`, `quest_journal` |
+| New Standard and Powerful connectors' `max_tokens` | 500 | 400 | 300 |
+
+`context.history_mode` and `memory.middle_term.enabled` are never changed. The applied size is
+recorded in `quickstart.prompt_size`, or `custom` when the user kept a value of their own.
+
+The local provider (LM Studio) needs a context window of at least 8K: 8K allows Simple only, 16K
+Simple or Reduced, 32K and more any size. `models` also reads LM Studio's `/api/v1/models` (then
+`/api/v0/models`) and returns each loaded model's context length and whether it reasons. `test`
+also sends the dialogue's `json_schema` response format and reports `strict_json`; a new local
+connector gets `json_schema` 1 only when that probe passed. Saving with the local provider also
+writes: `conversations.generations` 1, `bgl.llm_enabled` false, `bgl.auto_enroll.enabled` false,
+`relationship.evaluation.enabled` false, `oghma.gameplay.rumors.scanner.enabled` false,
+`memory.middle_term.min_memories` 20, `dialogue.event_comments.chance` 25,
+`dialogue.unprompted.max_per_10_minutes` 2, `dialogue.interjections.chance` 5 and
+`llm.dialogue_first_text_seconds` 45, under the same Keep rule. Choosing another provider later
+does not undo them.
+
+Turbo (OpenRouter and NanoGPT only) sets `turbo` on the Standard and Powerful connectors. Small and
+Large background, decision and vision connectors always get `turbo` 0. A connector is reused only
+when its URL, driver, model, API key and `turbo` all match; otherwise a new one is added, so
+toggling Turbo back and forth reuses the earlier rows instead of adding more. Existing connectors
+are never edited.
+
+Ploofy, the local provider and "Use one custom model" have no decisions, vision or reply backup of
+their own. `status` also returns `router`, the OpenRouter key those slots would use (`distro`,
+`saved`, `missing`, or null for OpenRouter itself). `apply` fills the empty slots with OpenRouter's
+decision model, vision model and small background model only when `routerUse` is true; the page
+ticks it by default when an OpenRouter key is found, except for the local provider, where the user
+must tick it. With no key found, `routerSecret` saves one on its own `Quickstart openrouter` badge;
+`routerSource` must match `router`, like `source`. These rows get `turbo` 0 and only the OpenRouter
+key. `apply` returns the filled slots in `openrouter` and the empty ones in `off`.
 
 ### Event presentation
 
@@ -2426,7 +2604,10 @@ Other journal events: `llm.failover` (warn, the backup connector was tried),
 `notify.stopped` and `notify.rpc_timeout` (closed by `notify.recovered`), `worker.failed`
 for workers run outside the supervisor (cron), and `db.unavailable` when an API request
 dies on a lost database connection. The `notify-server` and `worker-supervisor` runtime
-views read `notify-server.out` and `worker-supervisor.out`.
+views read `notify-server.out` and `worker-supervisor.out`. The runtime views read the
+folder of PHP's `error_log` when it is an absolute `php-errors.log` path, else
+`/opt/chim-runtime/log` (`RuntimeLogRecord::directory()`), so a second runtime on one
+machine reads its own logs. The plugin Logs view reads the same folder.
 
 Use `?source=server&id=<id>` to trace an entire correlation ID in one journal
 scan. Existing severity, component, search and Older cursor behavior applies.

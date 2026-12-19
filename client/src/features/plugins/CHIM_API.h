@@ -1,6 +1,5 @@
-// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 2, level 4.
-// chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API". Fields after callRoute came with
-// level 4; read them only when size covers them.
+// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API level 1.
+// chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API".
 #pragma once
 
 #include <cstddef>
@@ -15,15 +14,14 @@ namespace ChimApi {
     // SKSE plugin name that sends the interface message.
     inline constexpr const char* SENDER_CHIM = "CHIM";
 
-    // SKSE message type of the interface message: the characters 'CHI2'. A plugin built for an older table never
-    // receives this one.
-    inline constexpr std::uint32_t MESSAGE_INTERFACE = 0x43484932;
+    // SKSE message type of the interface message: the characters 'CHI1'.
+    inline constexpr std::uint32_t MESSAGE_INTERFACE = 0x43484931;
 
     // What one push to a listener carries.
     enum class PushKind : std::uint32_t {
         // game()->sendModEvent() of the listener's plugin. name is the part after CHIM_Plugin_<snake>_; json is
-        // {"str_arg": "<text>", "num_arg": <number>}. The Papyrus mod event is sent as well. From level 3 it is also
-        // one of chim's own happenings the plugin lists in plugin.json "game_events"; name is then the full event name,
+        // {"str_arg": "<text>", "num_arg": <number>}. The Papyrus mod event is sent as well. It can also
+        // be one of chim's own happenings the plugin lists in plugin.json "game_events"; name is then the full event name,
         // such as CHIM_MemoryAdded.
         MOD_EVENT = 1,
         // A plugin action run in game. name is the action's wire name; json is {"request_id", "actor_form_id",
@@ -46,12 +44,12 @@ namespace ChimApi {
     // bodyJson are its answer. Otherwise routeStatus is 0 and bodyJson is the server's error ({"error": "..."}): 404
     // plugin not enabled or no such route, 409 another load, 400 bad call, 500 server error; httpStatus 0 with bodyJson
     // "null" when no answer came (no connection, or a new load began). bodyJson is valid only during the call.
-    // ask (level 4) answers the same way: routeStatus and bodyJson are the ask's status and answer.
+    // ask answers the same way: routeStatus and bodyJson are the ask's status and answer.
     using RouteCallback = void (*)(int httpStatus, int routeStatus, const char* bodyJson, void* context);
 
     // Function table sent once at kPostPostLoad. The pointer stays valid until the process exits.
-    // Fields are only appended; check size before reading a field added after level 0.
-    struct ChimApiV2 {
+    // Fields are only appended; check size before reading a field added after level 1.
+    struct ChimApiV1 {
         // sizeof the struct chim.dll built.
         std::uint32_t size;
         // Same value as CHIM_API.GetApiLevel().
@@ -127,8 +125,6 @@ namespace ChimApi {
         bool (*callRoute)(const char* pluginId, const char* method, const char* path, const char* queryJson, const char* bodyJson,
                           RouteCallback callback, void* context);
 
-        // ----- Level 4. Check size before reading any field below. -----
-
         // Same as CHIM_API.FindNearbyActor. Game thread only; nullptr on any other thread.
         RE::Actor* (*findNearbyActor)(const char* name, float radius);
 
@@ -159,5 +155,49 @@ namespace ChimApi {
         // {"ask", "kind": "decide", "choice", "source", "reason", "probability"}; otherwise {"error": "..."}. Counts
         // against the same 16 waiting calls as callRoute. Any thread. False when refused, with no callback.
         bool (*ask)(const char* pluginId, const char* askName, const char* argsJson, RouteCallback callback, void* context);
+
+        // Form-id entries: the same calls as the RE::Actor* and RE::TESForm* entries above, for callers that do not use
+        // CommonLibSSE. A form id is the game's runtime id, load order included. An id that is 0 or not a loaded actor
+        // (or, for a handler, not a loaded form) counts as nullptr. Same threads as the entry each one names.
+
+        // The runtime form id of localId (the id within plugin, without the load order byte) in the game file plugin,
+        // such as "Skyrim.esm" and 0x14; 0 when that file is not loaded. Any thread after the game data loaded.
+        std::uint32_t (*formIdOf)(const char* plugin, std::uint32_t localId);
+
+        // sendContextEvent with actorFormIds in place of actors.
+        bool (*sendContextEventById)(const char* eventType, const std::uint32_t* actorFormIds, const char* const* roles,
+                                     std::uint32_t count, const char* payloadJson);
+
+        // requestTurn, setMouthBusy and isMouthBusy by the actor's form id.
+        bool (*requestTurnById)(std::uint32_t speakerFormId, const char* eventType, const char* detailsJson, bool inCombat,
+                                TurnResultCallback callback, void* context);
+        bool (*setMouthBusyById)(std::uint32_t actorFormId, bool busy);
+        bool (*isMouthBusyById)(std::uint32_t actorFormId);
+
+        // beginOverride, releaseActor and confirm by the actor's form id.
+        bool (*beginOverrideById)(std::uint32_t actorFormId, const char* key, const char* value, const char* scopeId);
+        bool (*releaseActorById)(std::uint32_t actorFormId, const char* scopeId);
+        bool (*confirmById)(std::uint32_t actorFormId, const char* text, const char* token, ConfirmCallback callback, void* context);
+
+        // setActorState and clearActorState by the actor's form id.
+        bool (*setActorStateById)(std::uint32_t actorFormId, const char* key, const char* text, std::uint32_t ttlSeconds);
+        bool (*clearActorStateById)(std::uint32_t actorFormId, const char* key);
+
+        // findNearbyActor, answering the actor's form id, 0 for none. Game thread only; 0 on any other thread.
+        std::uint32_t (*findNearbyActorId)(const char* name, float radius);
+
+        // The four Interact chooser entries by the handler form's id.
+        std::int32_t (*registerInteractActionById)(std::uint32_t handlerFormId, const char* actionId, const char* description,
+                                                   std::int32_t targetFlags, std::int32_t itemRequirement, float minValue, float maxValue,
+                                                   bool wholeNumber);
+        bool (*unregisterInteractActionById)(std::uint32_t handlerFormId, const char* actionId);
+        bool (*isInteractActionPendingById)(std::uint32_t handlerFormId, const char* requestId, std::int32_t step);
+        bool (*completeInteractActionById)(std::uint32_t handlerFormId, const char* requestId, std::int32_t step, const char* status,
+                                           const char* detail);
+
+        // Same as CHIM_API.GetArgInt, GetArgFloat and GetArgBool: an action's top-level typed arguments.
+        std::int32_t (*argInt)(const char* argsJson, const char* name, std::int32_t defaultValue);
+        float (*argFloat)(const char* argsJson, const char* name, float defaultValue);
+        bool (*argBool)(const char* argsJson, const char* name, bool defaultValue);
     };
 }

@@ -235,6 +235,22 @@
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
+    // Product names written as their makers write them.
+    var BRAND_NAMES = {elevenlabs: 'ElevenLabs', openai: 'OpenAI', openrouter: 'OpenRouter', xtts: 'XTTS', pockettts: 'PocketTTS'};
+
+    // A group or card id as a title: "background_life" -> "Background Life", "tts" -> "TTS".
+    function humanize(id) {
+        var words = String(id).replace(/[_.]+/g, ' ').trim().split(/\s+/);
+        var text = words.map(function (word, index) {
+            var lower = word.toLowerCase();
+            if (lower === 'npcs') { return 'NPCs'; }
+            if (BRAND_NAMES.hasOwnProperty(lower)) { return BRAND_NAMES[lower]; }
+            if (/^(tts|stt|fts|llm|npc|hud|ui|api|ai|mcm|id|url)$/.test(lower)) { return lower.toUpperCase(); }
+            return index === 0 ? lower.charAt(0).toUpperCase() + lower.slice(1) : lower;
+        }).join(' ');
+        return text.replace(/^Background life\b/, 'Background Life');
+    }
+
     // Sends one command of this opening to the plugin. Outside the game the function is missing.
     function sendCommand(command) {
         if (!active || retired || typeof window.chim4ConfigCommand !== 'function') { return false; }
@@ -558,8 +574,7 @@
         setting.options.forEach(function (option) { options.push({value: option.value, label: nameOf(option.value)}); });
         var isListed = options.some(function (option) { return option.value === setting.value; });
         if (!isListed) { options.push({value: setting.value, label: nameOf(setting.value)}); }
-        var spec = settingSpec(setting, (setting.present ? '' : 'Default in use. ') +
-            (isListed ? '' : 'The connector in use is not among the connectors the server lists.'));
+        var spec = settingSpec(setting, isListed ? '' : 'The connector in use is not among the connectors the server lists.');
         spec.control = 'select';
         spec.label = CONNECTOR_LABELS[setting.key] || spec.label;
         spec.options = options;
@@ -588,8 +603,19 @@
         caption.title = setting.key;
         enable.appendChild(caption);
         row.appendChild(enable);
-        var spec = settingSpec(setting, 'In use: ' + (setting.effective === null ? 'not set' : String(setting.effective)) +
-            (setting.source ? ' (' + setting.source + ')' : '') + '.');
+        // The value in use while the override is off, as "Global: 0.85".
+        var effective = String(setting.effective);
+        if (setting.effective === null) {
+            effective = 'Not set';
+        } else if (setting.effective === true) {
+            effective = 'On';
+        } else if (setting.effective === false) {
+            effective = 'Off';
+        }
+        var source = setting.source === 'profile' ? 'this profile' : String(setting.source || '');
+        var inherited = el('small', 'override-inherited', source ? source.charAt(0).toUpperCase() + source.slice(1) + ': ' + effective : effective);
+        inherited.hidden = current.present;
+        var spec = settingSpec(setting);
         spec.label = 'Value';
         spec.className = spec.control === 'bool' ? 'toggle-field' : 'field';
         var control = makeControl(spec, function (result) {
@@ -600,14 +626,25 @@
         control.set(current.present ? current.value : setting.effective);
         control.node.disabled = !canEdit || !current.present;
         var box = el('div', 'field');
-        box.appendChild(control.node);
+        if (spec.control === 'bool') {
+            // A checkbox alone beside the override switch reads as a second switch, so it is captioned.
+            var valueLabel = el('label', 'toggle-field override-value');
+            valueLabel.appendChild(control.node);
+            valueLabel.appendChild(el('span', '', 'Value'));
+            box.appendChild(valueLabel);
+        } else {
+            box.appendChild(control.node);
+        }
+        box.appendChild(inherited);
         if (spec.description) { row.dataset.help = spec.description; }
         if (spec.note) { box.appendChild(el('small', '', spec.note)); }
         row.appendChild(box);
         if (scope.indexOf('profile:') === 0 && typeof setting.revision === 'string') {
             // Copies the stored override (or its absence) of this profile to every other profile.
-            var copy = el('button', 'button secondary compact override-copy', 'Copy to all profiles');
+            // Compact; config_manager.css shows it on a row whose override is off only on hover or focus.
+            var copy = el('button', 'override-copy', 'Copy to all');
             copy.type = 'button';
+            copy.setAttribute('aria-label', 'Copy ' + labelOf(setting.key) + ' to all profiles');
             copy.setAttribute('data-copy', setting.key);
             copy.disabled = !canSave || !!saving || !!profileAct.pending || count(drafts, scope) > 0;
             copy.title = count(drafts, scope) > 0 ? 'Save or undo this profile\'s edits first.' : 'Copies the saved value, not an unsaved edit.';
@@ -617,6 +654,7 @@
         toggle.addEventListener('change', function () {
             row.classList.toggle('disabled', !toggle.checked);
             control.node.disabled = !toggle.checked;
+            inherited.hidden = toggle.checked;
             if (toggle.checked) {
                 var result = control.read();
                 edit(scope, field, stored, result.ok ? {ok: true, value: {present: true, value: result.value}} : result);
@@ -889,7 +927,8 @@
             line.parentNode.classList.toggle('error', mcm.status === 'error');
             line.textContent = mcm.status === 'loading' ? 'Loading the CHIM MCM settings...'
                 : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Refresh to try again.'
-                : 'Changes save automatically. Key changes apply immediately. Restart the game for other changes.';
+                : 'Saved automatically. Some changes need a game restart.';
+            line.parentNode.hidden = false;
             if (active) { window.chimAnnounce('settings', opening + ':mcm:' + mcm.status, line.textContent, mcm.status === 'error'); }
             byId('editor-reload').disabled = !!saving || view.status === 'loading';
             byId('save-notice').hidden = canSave;
@@ -900,7 +939,9 @@
         line.textContent = view.status === 'loading' ? 'Loading ' + names[view.what] + '...'
             : view.status === 'error' ? 'The CHIM server could not be read. Press Refresh to try again.'
             : saving ? 'Saving...'
-            : canSave ? 'Changes require Save.' : 'Read only.';
+            : canSave ? '' : 'Read only.';
+        // An empty status row would leave a blank strip between the tabs and the page.
+        line.parentNode.hidden = line.textContent === '';
         if (active) { window.chimAnnounce('settings', opening + ':' + line.textContent, line.textContent, view.status === 'error'); }
         byId('editor-reload').disabled = !!saving || view.status === 'loading';
         byId('save-notice').hidden = canSave;
@@ -937,8 +978,7 @@
         settings.forEach(function (setting) { if (groups.indexOf(setting.group) < 0) { groups.push(setting.group); } });
         if (groups.indexOf(globalGroup) < 0) { globalGroup = groups[0] || ''; }
         groups.forEach(function (group) {
-            // Short group names are abbreviations (stt, tts, llm) and are written in capitals.
-            var tab = el('button', 'sub-tab' + (group === globalGroup ? ' active' : ''), group.length <= 3 ? group.toUpperCase() : group);
+            var tab = el('button', 'sub-tab' + (group === globalGroup ? ' active' : ''), humanize(group));
             tab.type = 'button';
             tab.id = 'global-tab-' + group;
             tab.setAttribute('role', 'tab');
@@ -962,19 +1002,37 @@
             sections.appendChild(track('globals', FAVORITES_KEY, intro));
         }
         // Settings of a group are gathered in cards by the second part of their key; on Common, by group.
+        function cardOf(setting) {
+            var parts = setting.key.split('.');
+            return isCommon ? setting.group : parts.length > 2 ? parts[1].replace(/_/g, ' ') : 'general';
+        }
+        // Within a card an "enabled" switch comes first; cards keep the order of their first setting.
+        var cardOrder = [];
+        shownSettings.forEach(function (setting) { if (cardOrder.indexOf(cardOf(setting)) < 0) { cardOrder.push(cardOf(setting)); } });
+        function isSwitch(setting) { return setting.control === 'bool' && /(^|\.)enabled$/.test(setting.key); }
+        shownSettings = shownSettings.map(function (setting, index) { return {setting: setting, index: index}; }).sort(function (left, right) {
+            return (cardOrder.indexOf(cardOf(left.setting)) - cardOrder.indexOf(cardOf(right.setting)))
+                || ((isSwitch(left.setting) ? 0 : 1) - (isSwitch(right.setting) ? 0 : 1)) || (left.index - right.index);
+        }).map(function (entry) { return entry.setting; });
         var cards = {};
         shownSettings.forEach(function (setting) {
             var parts = setting.key.split('.');
-            var name = parts.length > 2 ? parts[1].replace(/_/g, ' ') : 'general';
-            if (isCommon) { name = setting.group; }
+            var name = cardOf(setting);
             if (!cards[name]) {
                 cards[name] = el('section', 'settings-section');
-                cards[name].appendChild(el('h2', '', name.length <= 3 ? name.toUpperCase() : name.charAt(0).toUpperCase() + name.slice(1)));
+                cards[name].appendChild(el('h2', '', humanize(name)));
                 sections.appendChild(cards[name]);
             }
-            var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, setting.present ? '' : 'Default in use.');
+            var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, '');
             if (parts.length > 2) { spec.label = SETTING_LABELS[setting.key] || labelOf(parts.slice(1).join('.')); }
             var row = fieldRow('globals', setting.key, spec, setting.value, editable('globals'));
+            // A small mark beside the label when the stored value differs from the default; nothing when default.
+            if (setting.present && setting.default !== null && setting.default !== undefined && !same(setting.value, setting.default)) {
+                var caption = row.querySelector('span');
+                var changed = el('span', 'changed-mark', 'Changed');
+                changed.title = 'Default: ' + (setting.default === true ? 'On' : setting.default === false ? 'Off' : String(setting.default));
+                if (caption) { caption.appendChild(changed); }
+            }
             if (!canStar) {
                 cards[name].appendChild(row);
                 return;
@@ -1034,7 +1092,7 @@
                     title.appendChild(badges);
                 }
                 card.appendChild(title);
-                card.appendChild(el('small', '', 'Profile ' + profile.id + (count(drafts, 'profile:' + profile.id) ? ' - unsaved edits' : '')));
+                if (count(drafts, 'profile:' + profile.id)) { card.appendChild(el('small', '', 'Unsaved edits')); }
                 card.addEventListener('click', function () {
                     if (saving) { return; }
                     selectedProfile = profile.id;
@@ -1188,7 +1246,7 @@
         var status = byId('profile-preset-status');
         status.textContent = profileAct.presetNote || (unsaved ? 'Save or undo this profile\'s edits before using presets.'
             : profile && !usable ? 'Presets cannot be used with this profile here: a stored setting is malformed. ' + WEB_NOTE
-            : 'Presets hold a profile\'s setting overrides. Export and Import need a file, which the game window cannot open.');
+            : '');
         status.className = 'profile-preset-status ' + profileAct.presetKind;
         var presetBox = byId('profile-preset-box');
         clear(presetBox);
@@ -1320,10 +1378,9 @@
         var slot = el('label', 'field');
         slot.appendChild(el('span', '', 'Slot'));
         var slotValue = el('input');
-        slotValue.readOnly = true;
+        slotValue.disabled = true;
         slotValue.value = profile.slot === null ? 'No slot' : String(profile.slot);
         slot.appendChild(slotValue);
-        slot.appendChild(el('small', '', 'Read only here.'));
         core.appendChild(slot);
         var fallback = el('label', 'toggle-field profile-default-card');
         var check = el('input');
@@ -1331,7 +1388,7 @@
         check.checked = profile.isDefault;
         check.disabled = true;
         fallback.appendChild(check);
-        fallback.appendChild(el('span', '', 'Default NPC Profile'));
+        fallback.appendChild(el('span', '', 'Default for new NPCs'));
         fallback.title = 'Set in the server\'s configuration file.';
         core.appendChild(fallback);
         var prompt = byId('profile-prompt');
@@ -1344,7 +1401,7 @@
         profile.connectors.forEach(function (connector) {
             var card = el('section', 'settings-section');
             card.appendChild(el('h2', '', connector.label));
-            var options = [{value: null, label: 'Use the default profile\'s'}].concat(connector.options.map(function (option) {
+            var options = [{value: null, label: 'Same as default'}].concat(connector.options.map(function (option) {
                 return {value: option.id, label: option.label + (option.model ? ' (' + option.model + ')' : '')};
             }));
             card.appendChild(fieldRow(scope, 'c:' + connector.column, {control: 'select', label: 'Connector', options: options}, connector.value, canEdit));
@@ -1373,7 +1430,8 @@
         }
         var loading = isLoading('npcs');
         var broken = isBroken('npcs');
-        byId('status-text').textContent = broken ? 'NPCs are unavailable.' : loading || !data ? 'Loading NPCs...' : 'All NPCs the CHIM server knows.';
+        byId('status-text').textContent = broken ? 'NPCs are unavailable.' : loading || !data ? 'Loading NPCs...' : '';
+        byId('status-text').parentNode.hidden = byId('status-text').textContent === '';
         byId('result-count').textContent = data && !loading && !broken ? data.total + (data.total === 1 ? ' NPC' : ' NPCs') : '';
         var pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
         var current = data ? Math.floor(data.offset / data.pageSize) + 1 : 1;
@@ -1444,7 +1502,7 @@
         var loading = byId('editor-loading');
         loading.hidden = !busy;
         loading.textContent = isBroken('npc') ? 'This NPC is unavailable. Press Refresh to try again.' : 'Loading NPC...';
-        byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC Profile';
+        byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC profile';
         byId('editor-subtitle').textContent = npc ? [npc.shown.race, profileLabel(npc.profileId)].filter(Boolean).join(' · ') : '';
         showPortrait(byId('editor-portrait'), npc);
         if (busy) {
@@ -1664,7 +1722,7 @@
         var list = byId('schedules-list');
         clear(list);
         var data = schedulesTab.status === 'ready' ? schedulesTab.data : null;
-        byId('schedules-count').textContent = data ? data.schedules.length + ' of at most ' + data.max + ' CHIM schedules' : 'Schedules';
+        byId('schedules-count').textContent = data ? data.schedules.length + ' of ' + data.max + ' schedules' : 'Schedules';
         byId('schedules-refresh').disabled = schedulesTab.status === 'loading';
         if (schedulesTab.status === 'loading' || schedulesTab.status === 'idle') {
             list.appendChild(el('p', 'loading-row', 'Loading schedules...'));
@@ -1699,11 +1757,14 @@
             head.appendChild(el('span', 'pill', 'CHIM'));
             row.appendChild(head);
             if (schedule.conflict) row.appendChild(el('p', 'history-event-text', schedule.conflict));
-            // Sets out "travel" minutes before arriving, and leaves once the stay is over.
+            // Sets out "travel" minutes before arriving, and leaves once the stay is over. A raw place id
+            // is left out when the schedule has a name; it stays in the tooltip.
             var setsOut = (schedule.arrive - schedule.travel + 1440) % 1440;
             var leaves = (schedule.arrive + schedule.duration) % 1440;
+            var place = schedule.name ? '' : ' at ' + destinationOf(schedule.destination);
+            row.title = destinationOf(schedule.destination);
             row.appendChild(el('p', 'history-event-text', 'Sets out at ' + clockOf(setsOut) + ' (' + lengthOf(schedule.travel) + ' of travel), arrives at '
-                + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination) + (schedule.kind === 'stay' ? ', stays until ' : ', visit window ends at ') + clockOf(leaves) + '.'));
+                + clockOf(schedule.arrive) + place + (schedule.kind === 'stay' ? ', stays until ' : ', visit window ends at ') + clockOf(leaves) + '.'));
             list.appendChild(row);
         });
     }
@@ -1794,7 +1855,10 @@
                 row.id = 'history-event-' + event.id;
                 var head = el('div', 'history-event-head');
                 head.appendChild(el('span', 'pill' + (event.type === 'editor.event' ? ' nearby' : ''), HISTORY_LABELS[event.type] || HISTORY_LABELS.other));
-                if (event.time) { head.appendChild(el('span', '', event.time.replace('T', ' ').slice(0, 16))); }
+                if (event.time) {
+                    // Cut after the hour and minute, wherever they sit: "4E 201-08-17 19:05:12" -> "4E 201-08-17 19:05".
+                    head.appendChild(el('span', '', event.time.replace('T', ' ').replace(/(\d{1,2}:\d{2})(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/, '$1')));
+                }
                 if (event.recipients) { head.appendChild(el('span', '', 'Shared with ' + event.recipients + (event.recipients === 1 ? ' NPC' : ' NPCs'))); }
                 row.appendChild(head);
                 row.appendChild(el('p', 'history-event-text', event.text === null ? '(No text)' : event.text));
@@ -2046,8 +2110,12 @@
         var pair = relation.pair;
         var from = relation.other && relation.reversed ? relation.other.name : name;
         var to = relation.other && relation.reversed ? name : relation.other ? relation.other.name : '';
-        byId('relation-direction-label').textContent = relation.other ? 'How ' + from + ' sees ' + to
-            : 'Choose another NPC to see how ' + name + ' sees them.';
+        byId('relation-direction-label').textContent = relation.other ? 'How ' + from + ' sees ' + to : '';
+        // Before a second NPC is chosen the intro says what to do and the direction row stays out of the way.
+        byId('relation-direction-label').parentNode.hidden = !relation.other;
+        document.querySelector('[data-panel="relationships"] .relation-intro').textContent = relation.other
+            ? 'How these two NPCs see each other in this playthrough.'
+            : 'Pick an NPC to see how they and ' + name + ' see each other.';
         byId('relation-switch').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
         byId('relation-reload').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
         var box = byId('relation-view');
@@ -2055,7 +2123,7 @@
         if (pair.status === 'loading') {
             box.appendChild(el('p', 'loading-row', 'Loading relationship...'));
         } else if (pair.status === 'error') {
-            box.appendChild(el('p', 'field-note error', 'The relationship could not be read. Press Read again to try again.'));
+            box.appendChild(el('p', 'field-note error', 'The relationship could not be read. Press Refresh to try again.'));
         } else if (pair.status === 'missing') {
             box.appendChild(el('p', 'field-note error', 'Missing: the CHIM server does not have this pair. The playthrough of this game or one of the two NPCs is not stored there.'));
         } else if (pair.status === 'malformed') {
@@ -2064,7 +2132,6 @@
             var data = pair.data;
             var flags = el('div', 'relation-flags');
             flags.appendChild(el('span', 'pill' + (data.stored ? ' good' : ''), data.stored ? 'Configured' : 'Not set'));
-            flags.appendChild(el('span', 'pill nearby', from + ' \u2192 ' + to));
             box.appendChild(flags);
             if (!data.stored) {
                 box.appendChild(el('p', 'field-note', 'Nothing is configured for this direction. The values below are the server\'s defaults.'));
@@ -2163,7 +2230,7 @@
             return;
         }
         relation.note = 'Not saved. ' + (answer.status === 'conflict'
-            ? 'It changed on the server meanwhile. Press Read again, check the values and save again.'
+            ? 'It changed on the server meanwhile. Press Refresh, check the values and save again.'
             : OUTCOME_TEXT[answer.status] || OUTCOME_TEXT.unknown);
         relation.noteKind = 'error';
         render();
@@ -2334,7 +2401,7 @@
         }
         byId('unsaved-discard').textContent = discard;
         // A save that ended while the question was open can leave nothing to lose.
-        byId('unsaved-summary').textContent = (list.length ? 'You have ' + edits + '. Closing discards ' + (list.length === 1 ? 'it' : 'them') + '.' : '')
+        byId('unsaved-summary').textContent = (list.length ? edits + ' will be lost.' : '')
             + (saving ? (list.length ? ' ' : '') + 'A save is still running; after closing you will not see whether it was stored.' : '')
             + (!list.length && !saving ? 'Nothing is left unsaved.' : '');
     }
@@ -2554,47 +2621,47 @@
     // the shown value, and the text shown for 0 when 0 has its own meaning.
     var MCM_PAGES = [
         {id: 'controls', label: 'Controls', columns: [
-            {title: 'Chat & Tools', rows: [
-                {kind: 'key', label: 'CHIM Menu', setting: 'Menu.ToggleKey', help: 'Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.'},
+            {title: 'Chat & tools', rows: [
+                {kind: 'key', label: 'CHIM menu', setting: 'Menu.ToggleKey', help: 'Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.'},
                 {kind: 'key', label: 'Chat', setting: 'Chat.ToggleKey', help: 'Opens the CHIM chat window.'},
-                {kind: 'key', label: 'Context Window', setting: 'Chat.ContextKey', help: 'Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.'},
-                {kind: 'key', label: 'Push-to-Talk', setting: 'Voice.PushToTalkKey', help: 'Hold while speaking to the NPC under the crosshair or the nearest one.'},
-                {kind: 'key', label: 'Open Mic', setting: 'Voice.OpenMicKey', help: 'Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server\'s open mic setting. Unbinding it turns open mic off fully only after the game restarts.'},
+                {kind: 'key', label: 'Context window', setting: 'Chat.ContextKey', help: 'Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.'},
+                {kind: 'key', label: 'Push-to-talk', setting: 'Voice.PushToTalkKey', help: 'Hold while speaking to the NPC under the crosshair or the nearest one.'},
+                {kind: 'key', label: 'Open mic', setting: 'Voice.OpenMicKey', help: 'Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server\'s open mic setting. Unbinding it turns open mic off fully only after the game restarts.'},
                 {kind: 'key', label: 'Soulgaze', setting: 'Soulgaze.Key', help: 'Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.'},
-                {kind: 'flag', label: 'Soulgaze Gestures', setting: 'Soulgaze.Gestures', help: 'Tap: store this place\'s look. Double-tap: the crosshair NPC\'s look and portrait. Hold: the NPC comments. Off: every press comments.'}
+                {kind: 'flag', label: 'Soulgaze gestures', setting: 'Soulgaze.Gestures', help: 'Tap: store this place\'s look. Double-tap: the crosshair NPC\'s look and portrait. Hold: the NPC comments. Off: every press comments.'}
             ]},
-            {title: 'NPC Controls', rows: [
+            {title: 'NPC controls', rows: [
                 {kind: 'key', label: 'Activate NPC', setting: 'Npcs.ActivateKey', help: 'Toggles AI for the actor under the crosshair.'},
-                {kind: 'key', label: 'Release CHIM Orders', setting: 'Npcs.ResetKey', help: 'Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.'},
+                {kind: 'key', label: 'Release CHIM orders', setting: 'Npcs.ResetKey', help: 'Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.'},
                 {kind: 'key', label: 'Interact', setting: 'Interact.Key', help: 'Opens Interact on what the crosshair points at, like the Interact power.'},
                 {kind: 'key', label: 'Configure CHIM NPC', setting: 'Npcs.EditKey', help: 'Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.'}
             ]}
         ]},
-        {id: 'voice', label: 'Voice & Audio', columns: [
+        {id: 'voice', label: 'Voice & audio', columns: [
             {title: 'Playback', rows: [
-                {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice line. chim.ini allows up to 500%.'},
-                {kind: 'number', label: 'Head Voice Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
-                {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
-                {kind: 'flag', label: 'Pause in Menus', setting: 'Audio.PauseWithMenus', help: 'Pauses speech while a menu pauses the game.'}
+                {kind: 'number', label: 'Main volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice line. chim.ini allows up to 500%.'},
+                {kind: 'number', label: 'Head voice volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
+                {kind: 'flag', label: 'Directional audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
+                {kind: 'flag', label: 'Pause in menus', setting: 'Audio.PauseWithMenus', help: 'Pauses speech while a menu pauses the game.'}
             ]},
-            {title: 'Voice & Face', rows: [
-                {kind: 'number', label: 'Max Recording Time', setting: 'Voice.MaxSeconds', min: 1, max: 15, step: 0.5, decimals: 1, unit: ' s', zero: '', help: 'A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.'},
-                {kind: 'number', label: 'Lip-Sync Intensity', setting: 'LipSync.Intensity', min: 0, max: 5, step: 0.1, decimals: 1, unit: '', zero: '', help: 'Strength of the mouth movement while a line plays. 0 to 5.'},
+            {title: 'Voice & face', rows: [
+                {kind: 'number', label: 'Max recording time', setting: 'Voice.MaxSeconds', min: 1, max: 15, step: 0.5, decimals: 1, unit: ' s', zero: '', help: 'A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.'},
+                {kind: 'number', label: 'Lip-sync intensity', setting: 'LipSync.Intensity', min: 0, max: 5, step: 0.1, decimals: 1, unit: '', zero: '', help: 'Strength of the mouth movement while a line plays. 0 to 5.'},
                 {kind: 'flag', label: 'Better Facial Animations', setting: 'LipSync.BetterFacialAnimations', help: 'Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.'},
-                {kind: 'flag', label: 'DCMF Emotions', setting: 'LipSync.DCMFEmotions', help: 'Sends the emotion of each NPC line to DCMF, which drives the face instead of CHIM. Needs DCMF and a DCMF config for CHIM_LineEmotion. Not in VR. The Status page shows whether DCMF is loaded.'}
+                {kind: 'flag', label: 'DCMF emotions', setting: 'LipSync.DCMFEmotions', help: 'Sends the emotion of each NPC line to DCMF, which drives the face instead of CHIM. Needs DCMF and a DCMF config for CHIM_LineEmotion. Not in VR. The Status page shows whether DCMF is loaded.'}
             ]}
         ]},
         {id: 'dialogue', label: 'Dialogue & HUD', columns: [
             {title: 'Scenes', rows: [
-                {kind: 'flag', label: 'Scene Safety', setting: 'Dialogue.SceneSafety', help: 'Leaves an NPC alone while it is in a game scene or in vanilla dialogue with you: CHIM lines and actions wait for it, and its own voice is never cut. Applies the next time the game starts.'}
+                {kind: 'flag', label: 'Scene safety', setting: 'Dialogue.SceneSafety', help: 'Leaves an NPC alone while it is in a game scene or in vanilla dialogue with you: CHIM lines and actions wait for it, and its own voice is never cut. Applies the next time the game starts.'}
             ]},
             {title: 'HUD', rows: [
-                {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
-                {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'},
-                {kind: 'number', label: 'Menu Scale', setting: 'Menu.UiScale', min: 100, max: 200, step: 10, decimals: 0, unit: '%', zero: '', live: true, help: 'Makes every CHIM window bigger, on top of the automatic size for your screen resolution. VR panels use PanelScale in chim.ini instead.'}
+                {kind: 'flag', label: 'Recent context at startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
+                {kind: 'flag', label: 'Info HUD at startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'},
+                {kind: 'number', label: 'Menu scale', setting: 'Menu.UiScale', min: 100, max: 200, step: 10, decimals: 0, unit: '%', zero: '', live: true, help: 'Makes every CHIM window bigger, on top of the automatic size for your screen resolution. VR panels use PanelScale in chim.ini instead.'}
             ]}
         ]},
-        {id: 'activation', label: 'NPC Activation', columns: [
+        {id: 'activation', label: 'NPC activation', columns: [
             {title: 'Actor categories', rows: [
                 {kind: 'number', label: 'Humanoids', setting: 'Npcs.Humanoids', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Followers and teammates', setting: 'Npcs.Followers', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
@@ -2613,25 +2680,25 @@
                 {kind: 'flag', label: 'Named/unique only', setting: 'Npcs.NamedOnly', optional: true, help: 'Only discover actors flagged as unique.'}
             ]}
         ]},
-        {id: 'world', label: 'NPCs & World', columns: [
+        {id: 'world', label: 'NPCs & world', columns: [
             {title: 'Ranges', rows: [
-                {kind: 'number', label: 'NPC Discovery Range', setting: 'Npcs.AddDistance', min: 0, max: 16384, step: 256, decimals: 0, unit: ' units', zero: 'No limit', help: 'NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.'},
-                {kind: 'number', label: 'Hearing Range', setting: 'Context.ListenDistance', min: 256, max: 16384, step: 128, decimals: 0, unit: ' units', zero: '', help: 'Ambient dialogue farther than this is not reported. About 70 units per metre.'},
-                {kind: 'number', label: 'Nearby Actor Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, decimals: 0, unit: ' units', zero: '', help: 'Actors within this distance are sent with each of your lines, so the line can name them.'},
+                {kind: 'number', label: 'NPC discovery range', setting: 'Npcs.AddDistance', min: 0, max: 16384, step: 256, decimals: 0, unit: ' units', zero: 'No limit', help: 'NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.'},
+                {kind: 'number', label: 'Hearing range', setting: 'Context.ListenDistance', min: 256, max: 16384, step: 128, decimals: 0, unit: ' units', zero: '', help: 'Ambient dialogue farther than this is not reported. About 70 units per metre.'},
+                {kind: 'number', label: 'Nearby actor range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, decimals: 0, unit: ' units', zero: '', help: 'Actors within this distance are sent with each of your lines, so the line can name them.'},
                 {kind: 'flag', label: 'Perception', setting: 'Perception.Enabled', optional: true, help: 'Lets NPCs use what they see when replying. NPC perception must also be on in the server settings.'}
             ]},
             {title: 'Seats', rows: [
-                {kind: 'number', label: 'Seat Search Range', setting: 'Seat.SearchRadius', min: 100, max: 8100, step: 100, decimals: 0, unit: ' units', zero: '', help: 'Seats farther than this from you are not considered for Take a seat.'},
-                {kind: 'number', label: 'Seat Duration', setting: 'Seat.DurationGameHours', min: 0.5, max: 72, step: 0.5, decimals: 1, unit: ' game hours', zero: '', help: 'How long a seated NPC stays seated, in in-game hours.'}
+                {kind: 'number', label: 'Seat search range', setting: 'Seat.SearchRadius', min: 100, max: 8100, step: 100, decimals: 0, unit: ' units', zero: '', help: 'Seats farther than this from you are not considered for Take a seat.'},
+                {kind: 'number', label: 'Seat duration', setting: 'Seat.DurationGameHours', min: 0.5, max: 72, step: 0.5, decimals: 1, unit: ' game hours', zero: '', help: 'How long a seated NPC stays seated, in in-game hours.'}
             ]}
         ]},
         {id: 'status', label: 'Status', columns: [
-            {title: 'Status When Read', rows: [{kind: 'status'}], extra: [
-                {title: 'Server Catalog', rows: [{kind: 'factions'}]}
+            {title: 'Plugin', rows: [{kind: 'status'}], extra: [
+                {title: 'Server catalog', rows: [{kind: 'factions'}]}
             ]},
-            {title: 'Server Address', rows: [
+            {title: 'Server address', rows: [
                 {kind: 'address', label: 'API', setting: 'Connection.ApiUrl', help: 'Address chim.dll sends requests to, as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.'},
-                {kind: 'address', label: 'Socket', setting: 'Connection.SocketUrl', help: 'Address the server pushes messages through, as ws:// or http://host[:port]/path. From API URL (empty, the default) uses the API address + /ws.'}
+                {kind: 'address', label: 'Socket', setting: 'Connection.SocketUrl', help: 'Address the server pushes messages through, as ws:// or http://host[:port]/path. Same as API (empty, the default) uses the API address + /ws.'}
             ]}
         ]}
     ];
@@ -2756,9 +2823,9 @@
             // "CHIM Menu" already names CHIM; the other labels get it in front.
             var ownerName = owner.label.indexOf('CHIM') === 0 ? owner.label : 'CHIM ' + owner.label;
             var rowName = row.label.indexOf('CHIM') === 0 ? row.label : 'CHIM ' + row.label;
-            askMcm('This key is already used by ' + ownerName + '. Use it for ' + rowName + ' and unbind ' + ownerName + '?', 'Yes', send);
+            askMcm('This key is already used by ' + ownerName + '. Use it for ' + rowName + ' and unbind ' + ownerName + '?', 'Confirm', send);
         } else if (control) {
-            askMcm('This key is already mapped to "' + control + '". Are you sure you want to continue?', 'Yes', send);
+            askMcm('This key is already mapped to "' + control + '". Are you sure you want to continue?', 'Confirm', send);
         } else {
             send();
         }
@@ -2786,26 +2853,23 @@
         return value.toFixed(row.decimals) + row.unit;
     }
 
-    // The help line under a row, ending as the MCM's help does.
+    // The help line under a row, ending as the MCM's help does. An empty row help adds no leading space.
     function mcmHelp(row) {
+        var ending = 'Saved and used from the next time the game starts. Default restores the built-in value.';
         if (row.mode) {
-            return row.help + ' Auto enables AI. Manual registers with AI off. Off skips registration. The key works in every mode. Restart to apply.';
+            ending = 'Auto enables AI. Manual registers with AI off. Off skips registration. The key works in every mode. Restart to apply.';
+        } else if (row.kind === 'key') {
+            ending = 'Applies at once. Default restores the built-in key; Unbind unbinds it.';
+        } else if (row.live) {
+            ending = 'Applies at once. Default restores the built-in value.';
+        } else if (row.kind === 'address') {
+            ending = 'Only plain http and ws links work (this chim.dll has no TLS). The connection keeps its current address until the game restarts. Default restores the built-in address.';
         }
-        if (row.kind === 'key') {
-            return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';
-        }
-        if (row.live) {
-            return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in value.';
-        }
-        if (row.kind === 'address') {
-            return row.help + ' Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini\'s ' + row.setting
-                + '; the connection keeps its current address until the game restarts. Default restores the built-in address.';
-        }
-        return row.help + ' Saved to chim.ini\'s ' + row.setting + ' and used from the next time the game starts. Default restores the built-in value.';
+        return row.help ? row.help + ' ' + ending : ending;
     }
 
     // How an address shows: the empty socket address is made from the API address.
-    function addressText(value) { return value === '' ? 'From API URL' : value; }
+    function addressText(value) { return value === '' ? 'Same as API' : value; }
 
     // A small button of a row.
     function mcmButton(text, className, onClick, disabled) {
@@ -2835,7 +2899,8 @@
             });
             keyButton.setAttribute('data-fid', 'mcm|' + row.setting);
             line.appendChild(keyButton);
-            line.appendChild(mcmButton('Unbind', '', function () { requestMcmKey(row, 0); }, !(stored.value > 0)));
+            var unbind = line.appendChild(mcmButton('Unbind', '', function () { requestMcmKey(row, 0); }, !(stored.value > 0)));
+            if (row.setting === 'Voice.OpenMicKey') { unbind.title = 'Restart Skyrim after unbinding Open mic.'; }
             line.appendChild(mcmButton('Default', '', function () { if (stored.default >= 0) { requestMcmKey(row, stored.default); } },
                 stored.default < 0 || stored.default === stored.value));
         } else if (row.kind === 'flag') {
@@ -2850,6 +2915,19 @@
             toggle.appendChild(el('span', '', stored.value ? 'On' : 'Off'));
             line.appendChild(toggle);
             line.appendChild(mcmButton('Default', '', function () { setMcm('setFlag', row, stored.default === true); }, stored.default === stored.value));
+        } else if (row.kind === 'number' && row.mode) {
+            // Auto, Manual or Off as a list; the saved value stays the number 0, 1 or 2.
+            stored = values.numbers[row.setting];
+            var modeList = el('select', 'mcm-mode');
+            ['Auto', 'Manual', 'Off'].forEach(function (label, index) { modeList.appendChild(el('option', '', label)).value = String(index); });
+            if (!(stored.value >= 0 && stored.value <= 2)) { modeList.appendChild(el('option', '', String(stored.value) + ' (stored)')).value = String(stored.value); }
+            modeList.value = String(stored.value);
+            modeList.setAttribute('data-fid', 'mcm|' + row.setting);
+            modeList.setAttribute('aria-label', row.label);
+            modeList.addEventListener('change', function () { setMcm('setNumber', row, Number(modeList.value)); });
+            line.appendChild(modeList);
+            defaultValue = stored.default;
+            line.appendChild(mcmButton('Default', '', function () { setMcm('setNumber', row, defaultValue); }, !(defaultValue >= 0) || defaultValue === stored.value));
         } else if (row.kind === 'number') {
             stored = values.numbers[row.setting];
             // The range takes in a chim.ini value outside it, so drawing the slider never changes the value.
@@ -2873,7 +2951,7 @@
             input.type = 'text';
             input.maxLength = 512;
             input.value = stored.value;
-            input.placeholder = row.setting === 'Connection.SocketUrl' ? 'From API URL' : 'http://127.0.0.1';
+            input.placeholder = row.setting === 'Connection.SocketUrl' ? 'Same as API' : 'http://127.0.0.1';
             input.setAttribute('data-fid', 'mcm|' + row.setting);
             var saveAddress = function () {
                 if (input.value.trim() === stored.value) { return; }
@@ -2888,15 +2966,12 @@
             line.appendChild(input);
             line.appendChild(mcmButton('Save', '', saveAddress));
             line.appendChild(mcmButton('Default', '', function () {
-                askMcm('Set ' + row.label + ' back to ' + addressText(stored.default) + '? It is used from the next time the game starts.', 'Yes',
+                askMcm('Set ' + row.label + ' back to ' + addressText(stored.default) + '? It is used from the next time the game starts.', 'Confirm',
                     function () { setMcm('setText', row, stored.default); });
             }, stored.default === stored.value));
         }
         box.appendChild(caption);
         box.appendChild(line);
-        if (row.setting === 'Voice.OpenMicKey') {
-            box.appendChild(el('small', '', 'Restart Skyrim after unbinding Open Mic.'));
-        }
         var rowNote = mcm.notes[row.setting];
         if (rowNote && rowNote.text) {
             box.appendChild(el('p', 'field-note' + (rowNote.kind ? ' ' + rowNote.kind : ''), rowNote.text));
@@ -2907,7 +2982,7 @@
     // The status rows: what the plugin reported with the last read of the tab.
     function mcmStatusRows(section) {
         var status = mcm.values.status;
-        [['chim.dll', status.version, 'Version and build of the running CHIM plugin.'],
+        [['CHIM plugin', status.version, 'Version and build of the running CHIM plugin.'],
             ['Server', status.connected ? 'Connected' : 'Not connected', 'Connected once the server link is open and the server has greeted the plugin.'],
             ['PrismaUI', status.prisma ? 'Loaded' : 'Not loaded', 'Whether PrismaUI.dll is loaded. PrismaUI draws the chat, Utilities and other CHIM windows.'],
             ['Better Facial Animations', status.betterFacialAnimations ? 'Loaded' : 'Not loaded', 'Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.'],
@@ -2926,14 +3001,14 @@
         var progress = mcm.values.faction;
         var running = Array.isArray(progress) && progress.length === 6 && progress[0] === 1;
         var box = el('div', 'field mcm-row');
-        box.appendChild(el('span', '', 'Send All Factions'));
+        box.appendChild(el('span', '', 'Send all factions'));
         var line = el('div', 'mcm-control');
         var label = mcm.faction.text || (running ? 'Running' : 'Send');
         line.appendChild(mcmButton(label, 'mcm-key', function () {
-            askMcm('Send every faction of your load order to the server? This takes up to a minute. Stay on this page until the final message.', 'Yes', startMcmFactions);
+            askMcm('Send every faction of your load order to the server? This takes up to a minute. Stay on this page until the final message.', 'Send', startMcmFactions);
         }, mcm.faction.waiting));
         box.appendChild(line);
-        box.appendChild(el('small', '', 'Sends every faction of your load order, all plugins, so the server\'s Factions page lists them before you meet their members. Runs once on its own for each new load order; use this after adding faction mods mid-game. Stay on this page until the final message.'));
+        box.appendChild(el('small', '', 'Sends all factions to the server. Runs automatically for new load orders; use after adding faction mods.'));
         if (mcm.faction.note) {
             box.appendChild(el('p', 'field-note' + (mcm.faction.noteKind ? ' ' + mcm.faction.noteKind : ''), mcm.faction.note));
         }
@@ -3085,7 +3160,7 @@
             });
             yes.id = 'mcm-confirm-yes';
             actions.appendChild(yes);
-            var no = mcmButton('No', '', function () { mcm.confirm = null; render(); });
+            var no = mcmButton('Cancel', '', function () { mcm.confirm = null; render(); });
             no.id = 'mcm-confirm-no';
             actions.appendChild(no);
             box.appendChild(actions);

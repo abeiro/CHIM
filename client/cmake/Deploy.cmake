@@ -13,6 +13,8 @@
 #   SKSE/Plugins/chim.dll  the plugin from this build
 #   Scripts/*.pex          Papyrus scripts compiled by this build, when the compiler was found
 #   Source/Scripts/*.psc   their sources, from papyrus/Source
+#   Source/CHIM/           the plugin kit for mod authors: CHIM_API.h and plugin.schema.json, from
+#                          docs/plugins
 #
 # CHIM_CompanionOrders.esp, the earlier home of the order records, is never packaged and never
 # removed: an install that has it must keep it, because existing saves name its records.
@@ -122,6 +124,9 @@ file(GLOB papyrusSources "${CHIM_SOURCE_DIR}/papyrus/Source/*.psc")
 if(papyrusSources)
 	file(COPY ${papyrusSources} DESTINATION "${CHIM_DEPLOY_DIR}/Source/Scripts")
 endif()
+# The C++ header and the plugin.json schema, so plugin authors need no repository access.
+file(COPY "${CHIM_SOURCE_DIR}/docs/plugins/CHIM_API.h" "${CHIM_SOURCE_DIR}/docs/plugins/plugin.schema.json"
+	DESTINATION "${CHIM_DEPLOY_DIR}/Source/CHIM")
 set(papyrusCompiled "")
 if(DEFINED CHIM_PAPYRUS_OUTPUT_DIR)
 	file(GLOB papyrusCompiled "${CHIM_PAPYRUS_OUTPUT_DIR}/*.pex")

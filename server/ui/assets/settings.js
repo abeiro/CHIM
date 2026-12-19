@@ -441,6 +441,7 @@ window.ChimSettings = (() => {
         'dialogue.reply_language_from_voice':['prompt-rechat','How NPCs reply'],
         'dialogue.roleplay_guidance':['context-knowledge','Reply instructions'],
         'dialogue.private_thoughts.enabled':['prompt-rechat','How NPCs reply'],
+        'profiles.follower_profile_id':['prompt-rechat','How NPCs reply'],
         'dialogue.compact_prompt_info':['context-knowledge','Reply instructions'],
         'dialogue.emotions':['context-knowledge','Reply instructions'],
         'dialogue.inline_narration.mode':['prompt-rechat','Inline narration'],
@@ -494,6 +495,7 @@ window.ChimSettings = (() => {
         'llm.dialogue_first_text_seconds':['global-connectors','Chat models'],
         'llm.action_fallback_connector_id':['global-connectors','Decisions'],
         'llm.action_fallback_always':['global-connectors','Decisions'],
+        'llm.action_option_pruning':['global-connectors','Decisions'],
         'speech.target_connector_id':['global-connectors','Decisions'],
         'decisions.enabled':['global-connectors','Decisions'],
         'decisions.confidence_floor':['global-connectors','Decisions'],
@@ -552,6 +554,7 @@ window.ChimSettings = (() => {
         'minime.enabled':['ai-memory','MiniMe'],
         'minime.url':['ai-memory','MiniMe'],
         'minime.action_trigger':['prompt-rechat','Actions'],
+        'dialogue.actions.family_lines':['prompt-rechat','Actions'],
         'biography.dynamic.enabled':['ai-memory','Dynamic profiles'],
         'biography.dynamic.npc_default':['ai-memory','Dynamic profiles'],
         'biography.dynamic.min_events':['ai-memory','Dynamic profiles'],
@@ -561,8 +564,10 @@ window.ChimSettings = (() => {
         'biography.dynamic.min_interval_hours':['ai-memory','Dynamic profiles'],
         'biography.autofill.enabled':['ai-memory','First biographies'],
         'biography.autofill.min_lines':['ai-memory','First biographies'],
-        // Auto Diary: Global, each profile (Profiles) and each NPC (Edit NPC), so all NPCs of a profile can write without per-NPC grants.
+        // Auto Diary and the two kinds it allows: Global, each profile (Profiles) and each NPC (Edit NPC > Auto diary).
         'diary.auto.enabled':['ai-memory','NPC diaries'],
+        'diary.auto.wait':['ai-memory','NPC diaries'],
+        'diary.auto.nearby':['ai-memory','NPC diaries'],
         'diary.cooldown_seconds':['ai-memory','NPC diaries'],
         'diary.history_events':['ai-memory','NPC diaries'],
         'diary.prompt':['ai-memory','NPC diaries'],
@@ -671,6 +676,28 @@ window.ChimSettings = (() => {
         'vision.items.enabled':['world','Item pictures'],
         'vision.items.calls_per_hour':['world','Item pictures'],
         'context.record.npc_spell_casts':['context-knowledge','Events NPCs learn about'],
+        'context.detail_events.enabled':['context-knowledge','Small gameplay events'],
+        'context.detail_events.pull_lever':['context-knowledge','Small gameplay events'],
+        'context.detail_events.rotate_pillar':['context-knowledge','Small gameplay events'],
+        'context.detail_events.use_claw_door':['context-knowledge','Small gameplay events'],
+        'context.detail_events.pray_shrine':['context-knowledge','Small gameplay events'],
+        'context.detail_events.standing_stone':['context-knowledge','Small gameplay events'],
+        'context.detail_events.press_button':['context-knowledge','Small gameplay events'],
+        'context.detail_events.unlock_with_key':['context-knowledge','Small gameplay events'],
+        'context.detail_events.location_discovered':['context-knowledge','Small gameplay events'],
+        'context.detail_events.spell_learned':['context-knowledge','Small gameplay events'],
+        'context.detail_events.disease_contracted':['context-knowledge','Small gameplay events'],
+        'context.detail_events.soul_trapped':['context-knowledge','Small gameplay events'],
+        'context.detail_events.craft_items':['context-knowledge','Small gameplay events'],
+        'context.detail_events.skill_increase':['context-knowledge','Small gameplay events'],
+        'context.detail_events.consume_item':['context-knowledge','Small gameplay events'],
+        'context.detail_events.harvest':['context-knowledge','Small gameplay events'],
+        'context.detail_events.speech':['context-knowledge','Small gameplay events'],
+        'context.detail_events.jail':['context-knowledge','Small gameplay events'],
+        'context.detail_events.furniture':['context-knowledge','Small gameplay events'],
+        'context.detail_events.skill_step':['context-knowledge','Small gameplay events'],
+        'context.detail_events.consume_repeat_seconds':['context-knowledge','Small gameplay events'],
+        'context.detail_events.harvest_repeat_seconds':['context-knowledge','Small gameplay events'],
         'context.record.ignored_spells':['context-knowledge','Events NPCs learn about'],
         'location.vicinity':['context-knowledge','Places'],
         'location.near_radius':['context-knowledge','Places'],
@@ -779,7 +806,7 @@ window.ChimSettings = (() => {
         ],
         'context-knowledge':[
             ['Prompt sections',['Prompt sections','Reply instructions']],
-            ['History',['Conversation history','Events NPCs learn about','Recorded events','Save loading']],
+            ['History',['Conversation history','Events NPCs learn about','Small gameplay events','Recorded events','Save loading']],
             ['Scene',['Items','Places','NPC perception']],
             ['Memory',['Memory','Memory in replies','MiniMe']],
             ['Lore in replies',['Lore in replies']],
@@ -807,11 +834,12 @@ window.ChimSettings = (() => {
         'Rumor scoring':'Advanced. A happening adds up these points; its score sets its size. The lowest scores must rise from notable to legendary, and Bounty must stay below Big bounty.',
         'Rumor sizes':'Days are game days. Reach is how far a rumor of that size travels.',
         'Events NPCs learn about':'Which game events NPCs see in their history.',
+        'Small gameplay events':'Little things you do that NPCs nearby may notice. The game reads these when it loads a save.',
         'Dynamic Oghma scores':'Advanced. A happening adds up these points; its score sets its severity. The lowest scores must rise from notable to legendary, and Bounty must stay below Big bounty.',
         'Rechat':'Enable Rechat in chim.ini. MCM → Dialogue shows the game mode and lets you set the game’s maximum. These settings apply to NPC follow-ups after a reply to your line.',
         'Relationships':'Relationship updates run only after the game has played and confirmed a direct exchange.',
         'Relationship evaluation':'Proposes directed relationship updates from fully delivered dialogue when the relationship worker is scheduled. Authored relationships are never changed by these settings.',
-        'Quest creation':'Allows draft generation in the AI Quest Manager when a connector is selected. Pausing keeps saved drafts and the connector selection.',
+        'Quest creation':'Allows draft generation in AI Quests when a connector is selected. Pausing keeps saved drafts and the connector selection.',
         'Prompt sections':'Choose what NPC dialogue prompts show, omit or group.',
         'Memory in replies':'Memories and scene summaries added to each reply.',
         'Lore in replies':'Lore articles and rumors added to each reply.',
@@ -863,6 +891,7 @@ window.ChimSettings = (() => {
         'llm.dialogue_first_text_seconds':'Seconds to wait for an NPC\'s first words before trying the backup chat model. Only used when a backup is set. 0 never switches early.',
         'llm.action_fallback_connector_id':'A normal chat model that picks NPC actions if the decision model is missing or fails. With neither set, NPCs take no actions.',
         'llm.action_fallback_always':'Testing: always use the actions backup instead of the decision model.',
+        'llm.action_option_pruning':'Offers the decision model only the people, items and places the line or reply names, plus the nearest few. Faster; off offers every option.',
         'speech.target_connector_id':'When you speak and several NPCs could be meant, this decides who you meant. Empty uses the decision model; off picks the nearest NPC you face.',
         'decisions.enabled':'Lets the decision model make quick choices. Off stops them all, NPC actions included; each uses its safe default.',
         'decisions.confidence_floor':'How sure the decision model must be before its choice is used; below this the safe default is used.',
@@ -917,6 +946,7 @@ window.ChimSettings = (() => {
         'minime.enabled':'Uses the local MiniMe service to find fitting memories and filter actions. Turn off if MiniMe is not running.',
         'minime.url':'Address of the MiniMe service. Change it only if MiniMe runs on another machine or port.',
         'minime.action_trigger':'MiniMe leaves actions out when a line clearly needs none. Off always offers actions.',
+        'dialogue.actions.family_lines':'Lists related actions as one line in the NPC prompt, such as one line for all companion orders. Off lists each action on its own line.',
         'biography.dynamic.enabled':'Lets NPC profiles change over time from what happens in game. Backstories and locked profiles never change.',
         'biography.dynamic.npc_default':'Gives dynamic profiles to NPCs set to Inherit. NPCs set to Yes or No keep their own choice.',
         'biography.dynamic.min_events':'New events an NPC needs before its profile updates on its own, when its recollections have not refreshed.',
@@ -1030,6 +1060,28 @@ window.ChimSettings = (() => {
         'context.include.speech_tags':'Voices that support it can add a sound, such as a laugh or sigh, to replies.',
         'context.pickup_min_value':'Pickups worth less, in gold, are not recorded. 0 records all. Applies from the next load.',
         'context.record.npc_spell_casts':'Records the spells NPCs cast. Off, new NPC casts are not stored at all; your own casts still are.',
+        'context.detail_events.enabled':'Master switch for the events below. Off, none of them is sent. Applies from the next load.',
+        'context.detail_events.pull_lever':'You or a nearby NPC pulls a lever or a chain.',
+        'context.detail_events.rotate_pillar':'You or a nearby NPC turns a puzzle pillar.',
+        'context.detail_events.use_claw_door':'You try the dragon claw keyhole of a sealed Nordic door.',
+        'context.detail_events.pray_shrine':'You pray at a shrine of the Divines.',
+        'context.detail_events.standing_stone':'You take the blessing of a standing stone.',
+        'context.detail_events.press_button':'You or a nearby NPC presses a Dwemer or Imperial button.',
+        'context.detail_events.unlock_with_key':'You open a lock with a key. Picked locks are recorded either way.',
+        'context.detail_events.location_discovered':'You discover a new place on the map.',
+        'context.detail_events.spell_learned':'You learn a spell or gain a power.',
+        'context.detail_events.disease_contracted':'You catch a disease.',
+        'context.detail_events.soul_trapped':'You trap a soul in a soul gem.',
+        'context.detail_events.craft_items':'What you make at a forge, workbench, alchemy lab, enchanter or cooking pot, told once you step away.',
+        'context.detail_events.skill_increase':'A skill reaches a milestone level.',
+        'context.detail_events.consume_item':'You eat food, drink a potion or coat a weapon with poison.',
+        'context.detail_events.harvest':'You gather from plants, mushrooms and hives.',
+        'context.detail_events.speech':'You talk someone round, scare them or pay them off.',
+        'context.detail_events.jail':'You are jailed or escape from jail.',
+        'context.detail_events.furniture':'You or a nearby NPC sit down on or get up from a chair, bench, bed or workstation.',
+        'context.detail_events.skill_step':'Records a skill only at multiples of this level. 1 records every increase.',
+        'context.detail_events.consume_repeat_seconds':'Eating or drinking the same item again this soon is not recorded again. 0 records every one.',
+        'context.detail_events.harvest_repeat_seconds':'Gathering the same ingredient again this soon is not recorded again. 0 records every one.',
         'context.record.ignored_spells':'Spells whose casts are never recorded, such as Candlelight.',
         'location.vicinity':'Tells NPCs the place you are at, or the nearest named one.',
         'location.near_radius':'How close counts as near a place. 4096 is one outdoor cell.',
@@ -1141,7 +1193,9 @@ window.ChimSettings = (() => {
         'bard.cooldown':'Shortest time, in seconds, before the same bard sings a new song.',
         'bard.daily_limit':'Most new songs made per day across all saves. 0 replays saved songs only. Failed attempts count.',
         'dialogue.compact_prompt_info':'Formats the information in NPC prompts with Markdown headings. Off uses tags instead.',
-        'diary.auto.enabled':'NPCs write a diary entry after you pass time: party members after a wait, nearby NPCs after a wait or sleep.',
+        'diary.auto.enabled':'Lets NPCs write automatic diary entries in every playthrough. On sends the name of the NPC and up to 30 of its lines to you to the Diary Connector of its profile (Settings > Profiles), or the global Diary model when the profile has none.',
+        'diary.auto.wait':'While Auto Diary is On: a diary entry after a finished wait with the NPC in your party.',
+        'diary.auto.nearby':'While Auto Diary is On: a diary entry after a finished wait or sleep with the NPC near you but not in your party.',
         'diary.prompt':'Instructions NPCs follow for an automatic diary entry. #HERIKA_NAME# is the NPC, #PLAYER_NAME# is you.',
         'oghma.updates.shadow':'Still records quest lore updates but keeps them out of NPC prompts.',
         'context.history_excluded_event_types':'Event types left out of NPC history; still recorded and remembered. Direct conversation can\'t be hidden.',
@@ -1380,6 +1434,7 @@ window.ChimSettings = (() => {
     };
     // The empty choice of a global connector route means "no global value": the route's own fallback applies.
     const emptyChoices = {
+        'profiles.follower_profile_id':'None',
         'vision.connector_id':'Off',
         'diary.connector_id':'Use large tasks model',
         'llm.background.default_connector_id':'Not selected',
@@ -1422,6 +1477,7 @@ window.ChimSettings = (() => {
         'context.include.nearby_items_descriptions_only':'🪨','context.include.inventory_items_descriptions_only':'🎒','context.include.transformation_state':'🐺',
         'context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
         'context.record.ignored_spells':'🪄','context.prompt_excluded_locations':'📍','context.prompt_excluded_items':'📦','context.history_excluded_event_types':'🔍',
+        'context.detail_events.enabled':'🧩','context.detail_events.furniture':'🪑','context.detail_events.pull_lever':'🕹️','context.detail_events.rotate_pillar':'🗿','context.detail_events.use_claw_door':'🐉','context.detail_events.pray_shrine':'🙏','context.detail_events.standing_stone':'🪨','context.detail_events.press_button':'🔘','context.detail_events.unlock_with_key':'🔑','context.detail_events.location_discovered':'🗺️','context.detail_events.spell_learned':'📘','context.detail_events.disease_contracted':'🤒','context.detail_events.soul_trapped':'💎','context.detail_events.craft_items':'⚒️','context.detail_events.skill_increase':'📈','context.detail_events.consume_item':'🍖','context.detail_events.harvest':'🌿','context.detail_events.speech':'🗣️','context.detail_events.jail':'⛓️','context.detail_events.skill_step':'🔢','context.detail_events.consume_repeat_seconds':'⏱️','context.detail_events.harvest_repeat_seconds':'⏱️',
         'memory.middle_term.llm_connector_id':'🧠','llm.decisions_connector_id':'⚖️','scene.classifier.connector_id':'🎭','llm.director_connector_id':'🎬',
         'bgl.llm_connector_id':'⏱️','oghma.routing_connector_id':'📖','llm.character_connector_id':'👥',
         // Not a donor setting: the Edit NPC toggle's icon.
@@ -1429,7 +1485,7 @@ window.ChimSettings = (() => {
         // Connector rows: the donor Profiles connector icons (core_profiles.php $connectorGroups).
         'dialogue.connector.rotate':'🔁','tts_connector_id':'🔊','tts.npc_connector_id':'🔊',
         'diary_connector_id':'📓',
-        'diary.auto.enabled':'📙',
+        'diary.auto.enabled':'📙','diary.auto.wait':'⏳','diary.auto.nearby':'🧭',
     };
     const iconFor = (key) => {
         if (donorIcons[key]) return donorIcons[key];
@@ -1511,7 +1567,9 @@ window.ChimSettings = (() => {
         'dialogue.unprompted.max_per_10_minutes': 'Unprompted line limit',
         'dialogue.combat_barks.cooldown_seconds': 'Combat callout wait',
         'dialogue.bored_event.chance': 'Idle chatter chance',
-        'diary.auto.enabled': 'Automatic diary entries',
+        'diary.auto.enabled': 'Auto Diary',
+        'diary.auto.wait': 'Auto Diary Wait',
+        'diary.auto.nearby': 'Nearby waits & sleeps',
         'diary.prompt': 'Diary prompt',
         'diary.cooldown_seconds': 'Time between diary entries',
         'dialogue.inline_narration.mode': 'NPC stage directions',
@@ -1616,8 +1674,8 @@ window.ChimSettings = (() => {
         'oghma.gameplay.followers.enabled': 'Record party changes',
         'oghma.routing_connector_id': 'Lore lookup model',
         'memory.summary.enabled': 'Memory summaries',
-        'memory.compact_scene_history': 'Scene summaries (compact story)',
-        'memory.compact_scene_history.limit': 'Scene summaries to include',
+        'memory.compact_scene_history': 'Short-Term Memory (Compact)',
+        'memory.compact_scene_history.limit': 'Short-Term Memory scenes',
         'memory.gap_memories.limit': 'Bridging memories (line by line)',
         'memory.middle_term.enabled': 'Recollections',
         'memory.middle_term.llm_connector_id': 'Recollections model',
@@ -1637,6 +1695,7 @@ window.ChimSettings = (() => {
         'llm.dialogue_fallback_connector_id': 'Backup chat model',
         'llm.dialogue_first_text_seconds': 'Switch to backup after',
         'llm.action_fallback_always': 'Always use actions backup (testing)',
+        'llm.action_option_pruning': 'Shorten action choices',
         'biography.generation.connector_id': 'Biography model',
         'quest.creation.enabled': 'AI writes new quests',
         'quest.creation.connector_id': 'Quest writing model',
@@ -1645,6 +1704,7 @@ window.ChimSettings = (() => {
         'minime.enabled': 'Use MiniMe',
         'minime.url': 'MiniMe address',
         'minime.action_trigger': 'Skip actions on plain lines',
+        'dialogue.actions.family_lines': 'One prompt line per action group',
         'player.tts': 'Player TTS',
         'player.respeech': 'Player Respeech',
         'player.auto_chat': 'Auto Chat',
@@ -1690,6 +1750,28 @@ window.ChimSettings = (() => {
         'context.include.editor_event': 'Notes from the editor',
         'context.pickup_min_value': 'Record pickups worth at least (gold)',
         'context.record.npc_spell_casts': 'NPC spell casts',
+        'context.detail_events.enabled': 'Record small gameplay events',
+        'context.detail_events.pull_lever': 'Levers and pull chains',
+        'context.detail_events.rotate_pillar': 'Puzzle pillars',
+        'context.detail_events.use_claw_door': 'Dragon claw doors',
+        'context.detail_events.pray_shrine': 'Praying at shrines',
+        'context.detail_events.standing_stone': 'Standing stones',
+        'context.detail_events.press_button': 'Buttons',
+        'context.detail_events.unlock_with_key': 'Unlocking with a key',
+        'context.detail_events.location_discovered': 'Discovered places',
+        'context.detail_events.spell_learned': 'Learned spells and powers',
+        'context.detail_events.disease_contracted': 'Diseases',
+        'context.detail_events.soul_trapped': 'Trapped souls',
+        'context.detail_events.craft_items': 'Crafting',
+        'context.detail_events.skill_increase': 'Skill milestones',
+        'context.detail_events.consume_item': 'Eating and drinking',
+        'context.detail_events.harvest': 'Gathering ingredients',
+        'context.detail_events.speech': 'Persuade, intimidate and bribe',
+        'context.detail_events.jail': 'Jail',
+        'context.detail_events.furniture': 'Furniture use',
+        'context.detail_events.skill_step': 'Skill milestone every (levels)',
+        'context.detail_events.consume_repeat_seconds': 'Same food or potion counts once within (seconds)',
+        'context.detail_events.harvest_repeat_seconds': 'Same ingredient counts once within (seconds)',
         'context.record.ignored_spells': 'Ignored spells',
         'location.vicinity': 'Name the current place',
         'location.near_radius': 'Near distance (game units)',
@@ -1756,6 +1838,7 @@ window.ChimSettings = (() => {
         'quest.vanilla.max_runs_per_hour': 'Quest lines run per hour',
         'npc.silent_voice': 'Voice silent game lines',
         'bard.singing_voice': 'Singing voice (ElevenLabs)',
+        'profiles.follower_profile_id': 'Follower profile',
         'bard.performer': 'Can sing',
         'bard.restrict': 'Only bards sing',
         'bard.autonomous': 'Autonomous bard songs',
@@ -1810,10 +1893,10 @@ window.ChimSettings = (() => {
     // Characters & World). No row, draft, kept-exception card or Save All touches them.
     // Also the settings edited elsewhere or not by players (the reviewed hidden list): the assistant bubble, NPC-only
     // rules, the open mic microphone and calibration the game sets, test-only modes and storage caps.
-    const unlistedSettings = new Set(['ui.favorite_settings','dialogue.connector.rotate','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','vision.background.interval_seconds']);
+    const unlistedSettings = new Set(['ui.favorite_settings','quickstart.prompt_size','dialogue.connector.rotate','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','vision.background.interval_seconds']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
     // Settings most players never change; Global shows them after the More settings button of their section.
-    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item']);
+    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','dialogue.actions.family_lines','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item','llm.action_option_pruning']);
     for (const key of [
         'conversations.group_size',
         'conversations.members',
@@ -1872,6 +1955,7 @@ window.ChimSettings = (() => {
         let allowDeparture = false;
         let discarded = false;
         let disposeRules = null;
+        let disposeStarters = null;
         let disposePresets = null;
         // Settings → Connectors (settings-connectors.js): releases its observers and picker.
         let disposeConnectors = null;
@@ -1921,7 +2005,7 @@ window.ChimSettings = (() => {
             return `<option value="${emptyValue}"${isEmpty ? ' selected' : ''}>${empty}</option>${missing ? `<option selected value="${escape(value)}">Missing connector</option>` : ''}` + choices.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(value) && !isEmpty ? ' selected' : ''}>${escape(connectorOption(item))}</option>`).join('');
         };
         const sourceLabel = source => ({
-            profile:'Profile override',npc_profile:'Assigned profile',default_profile:'Default profile',npc_defaults:'Kept NPC exception',
+            profile:'Profile override',follower_profile:'Follower profile',npc_profile:'Assigned profile',default_profile:'Legacy fallback profile',npc_defaults:'Kept NPC exception',
             global:'Global setting',default:'Built-in default',fallback:'Built-in fallback connector',
             // The legacy fallback connectors are never named: a route the server resolves through one says so plainly.
             category:'Task category',llm_global:'Saved fallback',unset:'Not selected',disabled:'Disabled',
@@ -2284,14 +2368,14 @@ window.ChimSettings = (() => {
             return entry.pair ? renderPair(entry,tab,global) : renderSetting(entry,choices,tab,global);
         };
         // Global NPC diaries card: what the Global cooldown row drives, and where the wording (Global and named-profile),
-        // per-NPC, per-playthrough and named-profile diary controls are owned. Links only: nothing here edits or moves them.
+        // per-NPC and named-profile diary controls are owned. Links only: nothing here edits or moves them.
         const diaryGroupNote = () => {
             const link = (query, text) => `<a data-settings-destination href="${escape(uiBase)}/configuration?${escape(query)}">${escape(text)}</a>`;
             return `<div class="settings-note settings-diary-help" data-diary-help>
-                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry with its profile's diary model. Automatic diary entries turns this on for every NPC; each profile and NPC can set its own. Time between diary entries sets how often. Elsewhere:</p>
+                <p>With Auto Diary On, an NPC may write one diary entry after an uninterrupted wait in your party (Auto Diary Wait) or a wait or sleep it is near (Nearby waits & sleeps), with its profile's diary model. Each profile and NPC can set its own. Time between diary entries sets how often. Elsewhere:</p>
                 <ul>
                     <li>Automatic NPC diary prompt, the Global wording and each named profile’s own, with a preview: ${link('tab=prompts&prompt=wait_npc_diary','Prompts Manager')}.</li>
-                    <li>Allow per NPC and playthrough: ${link('tab=npc','NPCs')} → Edit NPC → General → Auto Diary Wait.</li>
+                    <li>Auto Diary for one NPC: ${link('tab=npc','NPCs')} → Edit NPC → General → Auto diary.</li>
                     <li>Auto Diary for all NPCs of one profile: ${link('tab=profiles','Profiles')}.</li>
                     <li>Diary Connector, and Include Latest Diary Entry (named profiles only): ${link('tab=profiles','Profiles')}.</li>
                     <li>Player diary: ${link('tab=player','Player')}.</li>
@@ -3473,9 +3557,7 @@ window.ChimSettings = (() => {
             // Before the settings migration an NPC without a profile still reads the legacy fallback profile first.
             const legacyId = routing?.legacy_fallback_profile_id ?? null;
             const legacyNote = Number.isSafeInteger(legacyId) && legacyId > 0
-                ? `<p class="settings-note settings-compat-note" data-legacy-fallback>${routing?.profile
-                    ? `Until the settings migration is applied, NPCs without a profile use <a data-settings-destination href="${escape(uiBase)}/configuration?tab=profiles&amp;profile=${Number(legacyId)}">${cleanText(routing.profile.label) ? '“' + escape(cleanText(routing.profile.label)) + '”' : 'the default profile'}</a> first; Global applies to what it leaves unset.`
-                    : 'The profile configured as the fallback for NPCs without a profile no longer exists, so those NPCs use Global.'}</p>` : '';
+                ? `<p class="settings-note settings-compat-note" data-legacy-fallback>Until the settings migration is applied, NPCs without a profile use <a data-settings-destination href="${escape(uiBase)}/configuration?tab=profiles&amp;profile=${Number(legacyId)}">${cleanText(routing?.profile?.label) ? '“' + escape(cleanText(routing.profile.label)) + '”' : 'the legacy fallback profile'}</a> first; Global applies to what it leaves unset.</p>` : '';
             const keptNote = keptProblem === 'unread'
                 ? '<p role="alert" class="settings-compat-note" data-kept-unread>Kept NPC exceptions could not be read, so they are not shown. Reload Settings to check.</p>'
                 : keptProblem === 'invalid' ? '<p role="alert" class="settings-compat-note" data-kept-unread>The server reported an invalid protected settings record, so kept NPC exceptions are not shown.</p>' : '';
@@ -3831,7 +3913,10 @@ window.ChimSettings = (() => {
                     const empty = panel.querySelector('[data-overrides-empty]');
                     const shown = [...panel.querySelectorAll('form[data-key]')].some(form => !form.hidden);
                     empty.hidden = shown;
-                    empty.textContent = panel.querySelector('form[data-key]') ? rowWords.empty : 'No profile settings in this category.';
+                    if (panel.querySelector('form[data-key]')) empty.textContent = rowWords.empty;
+                    // Models are Global only, so a profile's Models category explains where they are set.
+                    else if (panel.dataset.category === 'global-connectors') empty.innerHTML = `Models are not set per profile. They are set in <a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=global-connectors">Global settings</a>.`;
+                    else empty.textContent = 'No profile settings in this category.';
                 }
             };
             inheritedToggle.addEventListener('click',() => { showInherited = !showInherited; syncInherited(); });
@@ -3897,24 +3982,28 @@ window.ChimSettings = (() => {
             drafts = [];
             summaryPath = selected ? `/profile/${selected}/settings` : null;
             const legacyId = data?.default_profile_id ?? null;
-            const pinnedName = legacyId ? 'Legacy fallback profile' : 'Default NPC';
+            // Only an install not yet migrated has a legacy fallback profile; elsewhere NPCs without a profile use Global.
             const coreDefaultNote = record?.id === legacyId
                 ? 'NPCs without a profile use this profile until the settings migration is applied.'
-                : 'NPCs without a profile use Global settings, and any kept NPC exception shown there.';
+                : 'NPCs without a profile use the legacy fallback profile until the settings migration is applied.';
             // The order an NPC assigned to this profile resolves a setting in.
             const overridesHint = 'Only the settings this profile changes are saved here; everything else follows <a data-settings-destination href="'
                 + escape(uiBase) + '/configuration?tab=settings">Global Settings</a>. An NPC’s own override on its NPC page still wins. Off, 0 and blank are saved differences too.';
             // Donor connector rows (core_profiles.php $connectorGroups): icon, title, description, select. Empty means inherit here.
             // Chat connectors are chosen per chat mode in Settings → Models (chat modes are Global), so a profile has no chat
             // slots; its Dialogue Fallback is not edited here and its saved value is left untouched.
+            // Installs that store dialogue.connector.global_only take the dialogue model, voice and vision from Global only.
+            const globalOnly = config?.llm_routing?.dialogue_global_only === true;
+            const globalModelsNote = `Dialogue model and voice are set in <a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=global-connectors">Global settings</a>.`;
             const connectorGroups = [
-                ['Other Connectors','Voice and image services used by this profile.',[
+                ...(globalOnly ? [] : [['Other Connectors','Voice and image services used by this profile.',[
                     ['tts_connector_id','TTS Connector','Voice synthesis connector used for spoken output.'],
-                    ['itt_connector_id','ITT Connector','Image-to-text connector used for vision.']]],
+                    ['itt_connector_id','ITT Connector','Image-to-text connector used for vision.']]]]),
                 // Diaries use only this profile's own choice: empty is None (no diary connector), never Global or a fallback.
                 // The choices are the LLM connectors the profile read lists for the Diary connector.
                 ['Diary','Diaries written through this profile.',[
-                    ['diary_connector_id','Diary Connector','Used for diaries of NPCs assigned this profile, and for Player diaries when this is the server’s default profile. None means no diary connector.',
+                    ['diary_connector_id','Diary Connector','Used for diaries of NPCs assigned this profile.'
+                        + (legacyId ? ' Also used for Player diaries while this is the legacy fallback profile.' : '') + ' None means no diary connector.',
                         {choices:'diary_connector_id',empty:'None',warning:'Changing this connector clears Auto Diary Wait consent for NPCs using this profile. You can grant it again on each NPC’s page. Player diaries may also need fresh consent.'}]]],
             ];
             const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = ''} = {}]) => {
@@ -3930,12 +4019,11 @@ window.ChimSettings = (() => {
                     <details class="llm-left profile-picker" open>
                         <summary>Profile: ${escape(record ? profileTitle(record) : 'Choose a profile')}</summary>
                         <div class="profile-picker-content">
-                        <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-secondary" data-profile-rules>Assignment rules</button></div>
+                        <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-secondary" data-profile-rules>Assignment rules</button><button type="button" class="btn-secondary" data-profile-starters>Starter profiles</button></div>
                         <form data-profile-search class="profile-search list-filters"><label for="profile-search-input">Find a profile</label><div class="profile-search-row"><input type="search" id="profile-search-input" name="q" value="${escape(search)}" placeholder="Name"><button type="submit" class="btn-secondary">Search</button></div></form>
                         <div class="connector-card profile-slots"><h2 class="connector-title" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Profile Slots</h2>${[1,2,3,4].map((slot) => `<div class="slot-row"><span class="slot-key">Slot ${slot}</span><span class="slot-val" data-profile-slot="${slot}">Loading…</span></div>`).join('')}</div>
                         <p data-profile-page role="status"></p><div class="conn-list" data-profile-list></div>
                         <nav class="profile-page-actions" aria-label="Profile pages"><button type="button" class="btn-secondary" data-profile-prev>Previous</button><button type="button" class="btn-secondary" data-profile-next>Next</button><button type="button" class="btn-secondary" data-profile-refresh>Refresh list</button></nav>
-                        <a class="profile-generic-link" href="${escape(uiBase)}/entity/profile">Open existing editor</a>
                         </div>
                     </details>
                     <div class="llm-right">
@@ -3945,7 +4033,7 @@ window.ChimSettings = (() => {
                                 <div class="profile-core-grid">
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-label">Name</label><input type="text" id="profile-core-label" name="label" placeholder="Name" value="${escape(record.label)}"><small class="hint">Name shown when assigning this profile.</small></div>
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-slot" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Slot</label><select id="profile-core-slot" name="slot"><option value="">—</option>${[1,2,3,4].map((slot) => `<option value="${slot}"${record.slot === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></div>
-                                <div class="profile-default-card is-readonly" role="group" aria-label="${pinnedName}"><span class="profile-toggle-heading"><span>👤 ${pinnedName}</span><span class="profile-toggle-control"><span class="toggle-text">${record.id === legacyId ? 'On' : 'Off'}</span></span></span><span class="profile-toggle-description">${escape(coreDefaultNote)}</span></div>
+                                ${legacyId ? `<div class="profile-default-card is-readonly" role="group" aria-label="Legacy fallback profile"><span class="profile-toggle-heading"><span>👤 Legacy fallback profile</span><span class="profile-toggle-control"><span class="toggle-text">${record.id === legacyId ? 'On' : 'Off'}</span></span></span><span class="profile-toggle-description">${escape(coreDefaultNote)}</span></div>` : ''}
                                 </div>
                                 <div class="setting-row profile-prompt-field"><label class="setting-label" for="profile-core-prompt">Profile Prompt</label>
                                     <label class="profile-prompt-unset"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No prompt saved</label>
@@ -3953,6 +4041,7 @@ window.ChimSettings = (() => {
                                     <small class="hint" id="profile-core-prompt-source" data-prompt-source></small><p class="setting-status" id="profile-core-status" data-status role="status"></p></div>
                             </form></section>
                         <section class="connector-card profile-connectors-card" aria-labelledby="group-profile-connectors"><h2 class="connector-title" id="group-profile-connectors">Connector Selection</h2><div class="connector-subtitle">ⓘ Choose connector assignments for each role. Saved with Save All.</div>
+                            ${globalOnly ? `<p class="settings-note" data-global-models-note>${globalModelsNote}</p>` : ''}
                             <div class="connector-selection-grid">${connectorGroups.map(([title,description,fields]) => `<section class="connector-group-card"><h3 class="connector-group-title">${title}</h3><div class="connector-group-subtitle">${description}</div><div class="connector-group-fields">${fields.map(connectorCard).join('')}</div></section>`).join('')}</div>
                             <h3 class="provider-subsection-title">Stored inactive connectors</h3><p class="settings-note">This selection is stored and inactive in native dialogue.</p>${[['llm_formatter_id','Formatter Connector']].map(([field,title]) => readonlyRow(title,record[field] == null ? 'Not selected' : escape((() => { const item = (data?.choices?.diary_connector_id || []).find((choice) => Number(choice.id) === Number(record[field])); return item ? connectorTitle(item) : 'Stored connector (not listed)'; })()),` data-inactive-profile-connector="${field}"`)).join('')}
                             <h3 class="provider-subsection-title">Effective connectors</h3>${Object.entries(data.connectors).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('')}</section>
@@ -3961,7 +4050,7 @@ window.ChimSettings = (() => {
                 </div>`;
             const picker = container.querySelector('.profile-picker');
             picker.open = !record || !window.matchMedia('(max-width: 760px)').matches;
-            // The page toolbar saves this profile's drafts; profile Import, Export and Clone stay with the sidebar actions.
+            // The page toolbar saves this profile's drafts.
             toolbar.innerHTML = '';
             if (record) {
                 toolbar = container.querySelector('[data-profile-toolbar]');
@@ -3979,16 +4068,16 @@ window.ChimSettings = (() => {
                     // The profile the Default NPC follows before the settings migration.
                     const flag = saved.id === legacyId ? '<span class="pf-flag">Legacy fallback</span>' : '';
                     // The donor's connector lines in its order (TTS, then ITT; chat modes are Global); an unset one inherits.
-                    const lines = Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
+                    const lines = globalOnly ? '' : Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
                         const set = saved[field] !== null && saved[field] !== undefined;
                         const value = set ? escape((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field])) ? connectorTitle((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field]))) : 'Missing connector') : 'Inherit';
                         return `<div class="pf-line${set ? '' : ' is-inherit'}"><span class="pf-icon" aria-hidden="true">${iconFor(field)}</span><span class="pf-key">${label}</span><span class="pf-val">${value}</span></div>`;
                     }).join('');
                     // The protected record is not a named profile, so it is not listed; its prompt and exceptions are in Settings.
                     if (saved.id === defaultsId) return '';
-                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div>${flag ? `<div class="pf-badges"><div class="pf-badges-row">${flag}</div></div>` : ''}</div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}<div class="pf-lines">${lines}</div></a>`;
+                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div>${flag ? `<div class="pf-badges"><div class="pf-badges-row">${flag}</div></div>` : ''}</div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
                 }).join('') || '<p>No profiles.</p>';
-                pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : 'No matching profiles.')
+                pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : (search ? 'No matching profiles.' : ''))
                     + (selected && !profiles.items.some(item=>item.id===selected) ? ' Editing ' + (record ? '“' + profileTitle(record) + '”' : 'a profile') + ' from another list page.' : '');
                 try {
                     const destination = new URL(window.location.href);
@@ -4076,6 +4165,8 @@ window.ChimSettings = (() => {
             });
             disposeRules?.();
             disposeRules = window.ChimProfileRules.bind(container.querySelector('[data-profile-rules]'),{apiBase,uiBase});
+            disposeStarters?.();
+            disposeStarters = window.ChimProfileStarters.bind(container.querySelector('[data-profile-starters]'),{apiBase,rulesButton:container.querySelector('[data-profile-rules]'),onChange:() => container.querySelector('[data-profile-refresh]')?.click()});
             const newButton = container.querySelector('[data-new-profile]');
             newButton.addEventListener('click',async () => {
                 if (uncertainCreation || newButton.dataset.created || !mayLeave()) return;
@@ -4119,7 +4210,7 @@ window.ChimSettings = (() => {
                 const dialog = document.createElement('dialog');
                 dialog.className = 'chim-settings transfer-dialog';
                 dialog.setAttribute('aria-labelledby', 'chim-delete-title');
-                dialog.innerHTML = '<form><h2 id="chim-delete-title">Delete profile</h2><p data-question></p><p>Deletion cannot be undone. Profiles assigned to NPCs or rules, and the default profile, cannot be deleted.</p><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-danger">Delete profile</button></div></form>';
+                dialog.innerHTML = '<form><h2 id="chim-delete-title">Delete profile</h2><p data-question></p><p>Deletion cannot be undone. A profile assigned to NPCs or rules cannot be deleted, nor the legacy fallback profile before the settings migration.</p><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-danger">Delete profile</button></div></form>';
                 const savedName = container.querySelector('.profile-editor-toolbar-name').textContent;
                 dialog.querySelector('[data-question]').textContent = `Permanently delete “${savedName}”?${drafts.some((draft) => draft.changed()) ? ' Unsaved edits to this profile will be discarded only if deletion succeeds.' : ''}`;
                 const controls = [...container.querySelectorAll('input,select,textarea,button')].map((control) => [control,control.disabled]);
@@ -4285,7 +4376,7 @@ window.ChimSettings = (() => {
             if (dirty() || page !== 'profiles' || !selected) return false;
             try { return Number(window.sessionStorage.getItem(appliedKey(selected)) || 0) > profileReadAt; } catch { return false; }
         };
-        return {navigate,discarded:() => discarded,stale,dispose:() => {jumpSpy?.disconnect();panelWatch?.disconnect();disposeRules?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
+        return {navigate,discarded:() => discarded,stale,dispose:() => {jumpSpy?.disconnect();panelWatch?.disconnect();disposeRules?.();disposeStarters?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
     }
     // The shell's search (settings-search.js) names each setting as this page does and links to its row.
     const catalog = {categories,groupTitles,relocated,editable,settingPairs,settingTab,settingGroup,settingLabel,descriptionOf,rowId};

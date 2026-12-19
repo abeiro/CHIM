@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
   "title": "CHIM 4 plugin manifest (plugin.json)",
-  "description": "The manifest of a CHIM 4 server plugin, plugin API 2. See docs/plugins/layout.md. chim's ManifestReader is the final judge: it also checks the files the manifest names, that id equals the folder name, that entry is inside an autoload namespace and is present when hooks, actions or workers are, and that a declared include_<event> setting is a boolean.",
+  "description": "The manifest of a CHIM 4 server plugin, plugin API 1. See docs/plugins/layout.md. chim's ManifestReader is the final judge: it also checks the files the manifest names, that id equals the folder name, that entry is inside an autoload namespace and is present when hooks, actions or workers are, and that a declared include_<event> setting is a boolean.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "api"],
@@ -13,7 +13,7 @@
       "description": "Lowercase words joined by hyphens. Equals the plugin's folder name. Never changes.",
       "allOf": [
         {"$ref": "#/$defs/id"},
-        {"not": {"enum": ["skse", "sync", "upload", "scan", "catalog", "releases"]}}
+        {"not": {"enum": ["skse", "sync", "upload", "scan", "catalog", "releases", "drafts"]}}
       ]
     },
     "name": {"$ref": "#/$defs/requiredText", "maxLength": 100},
@@ -41,12 +41,12 @@
       "not": {"pattern": "\\.\\."}
     },
     "api": {
-      "description": "The plugin API versions this plugin works with, such as ^2.0.",
+      "description": "The plugin API versions this plugin works with, such as ^1.0. Keep the range the scaffold wrote.",
       "allOf": [{"$ref": "#/$defs/requiredText"}, {"$ref": "#/$defs/range"}]
     },
     "php": {"description": "The server PHP versions this plugin works with.", "$ref": "#/$defs/range"},
     "requires": {
-      "description": "Other plugins by id and version range, plus game_files, skse and game_api_level, which the game checks.",
+      "description": "Other plugins by id and version range, plus game_files, script_extender and game_api_level, which the game checks.",
       "type": "object",
       "properties": {
         "game_files": {
@@ -55,8 +55,8 @@
           "maxItems": 32,
           "items": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "\\.([eE][sS][pP]|[eE][sS][mM]|[eE][sS][lL])$"}
         },
-        "skse": {
-          "description": "SKSE plugin names as SKSE reports them (not DLL file names).",
+        "script_extender": {
+          "description": "Script extender plugins that must be loaded, by the names the script extender reports (not DLL file names). For Skyrim these are SKSE plugins.",
           "type": "array",
           "maxItems": 16,
           "items": {"type": "string", "minLength": 1, "maxLength": 255}
@@ -70,8 +70,8 @@
       },
       "propertyNames": {
         "anyOf": [
-          {"enum": ["game_files", "skse", "game_api_level"]},
-          {"$ref": "#/$defs/id"}
+          {"enum": ["game_files", "script_extender", "game_api_level"]},
+          {"allOf": [{"$ref": "#/$defs/id"}, {"not": {"const": "skse"}}]}
         ]
       },
       "additionalProperties": {"$ref": "#/$defs/range"}
@@ -137,7 +137,9 @@
           "npc.plan.finished",
           "speech.transcript",
           "dialogue.reply.checked",
-          "tts.voice"
+          "tts.voice",
+          "dialogue.reply.text",
+          "npc.saved"
         ]
       }
     },
@@ -177,12 +179,20 @@
       }
     },
     "load_script": {
-      "description": "A Papyrus script of the plugin's game half. Once per game load, while the plugin is enabled, the game calls its global Function OnChimGameLoaded() with no arguments. Needs game API level 1.",
+      "description": "A Papyrus script of the plugin's game half. Once per game load, while the plugin is enabled, the game calls its global Function OnChimGameLoaded() with no arguments.",
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
     },
+    "games": {
+      "description": "The games this plugin is made for. Default [\"skyrim\"]. A chim that serves another game refuses the plugin (reason wrong_game).",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"enum": ["skyrim", "fallout4"]},
+      "default": ["skyrim"]
+    },
     "game_events": {
-      "description": "chim's own happenings sent to the game as mod events while the plugin is enabled (plugin API 2.1, game API level 3): memory (CHIM_MemoryAdded), diary (CHIM_DiaryWritten), relationship (CHIM_RelationshipSettled), plan (CHIM_PlanFinished).",
+      "description": "chim's own happenings sent to the game as mod events while the plugin is enabled: memory (CHIM_MemoryAdded), diary (CHIM_DiaryWritten), relationship (CHIM_RelationshipSettled), plan (CHIM_PlanFinished).",
       "type": "array",
       "uniqueItems": true,
       "items": {"enum": ["memory", "diary", "relationship", "plan"]}
@@ -212,8 +222,29 @@
         }
       }
     },
+    "npc_tab": {
+      "description": "The plugin's own tab in the core NPC editor: a page from its web/ folder, shown for the open NPC with ?character_id=<id>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "url"],
+      "properties": {
+        "title": {"$ref": "#/$defs/requiredText", "maxLength": 30},
+        "url": {
+          "description": "A file or folder in web/, such as web/npc.php.",
+          "type": "string",
+          "pattern": "^web(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*/*$"
+        },
+        "icon": {
+          "description": "One emoji. Default 🧩.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "not": {"pattern": "[A-Za-z0-9\\s]"}
+        }
+      }
+    },
     "content": {
-      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies, World Oghma rules, content actions, prompt fragments, private narrators, saved NPC scripts with the triggers that start them, and model asks (API 2.1).",
+      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies, World Oghma rules, content actions, prompt fragments, private narrators, saved NPC scripts with the triggers that start them, and model asks.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -230,10 +261,10 @@
     }
   },
   "$defs": {
-    "id": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+    "id": {"type": "string", "maxLength": 56, "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
     "requiredText": {"type": "string", "minLength": 1, "pattern": "\\S"},
     "range": {
-      "description": "A version range such as ^2.0, ~2.1, >=2.0 <3, 2.0.0 || ^3.0 or *.",
+      "description": "A version range such as ^1.0, ~1.0, >=1.0 <2, 1.0.0 || ^2.0 or *.",
       "type": "string",
       "maxLength": 200,
       "pattern": "^[\\s,]*(\\*|(\\^|~|>=|<=|>|<|=)?[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?(-[0-9A-Za-z.-]+)?)([\\s,]+(\\*|(\\^|~|>=|<=|>|<|=)?[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?(-[0-9A-Za-z.-]+)?))*[\\s,]*(\\|\\|[\\s,]*(\\*|(\\^|~|>=|<=|>|<|=)?[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?(-[0-9A-Za-z.-]+)?)([\\s,]+(\\*|(\\^|~|>=|<=|>|<|=)?[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?(-[0-9A-Za-z.-]+)?))*[\\s,]*)*$"
@@ -253,7 +284,7 @@
       "additionalProperties": false,
       "required": ["type", "default"],
       "properties": {
-        "type": {"enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "tts_connector", "secret"]},
+        "type": {"enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "decision_connector", "tts_connector", "stt_connector", "vision_connector", "secret"]},
         "default": {"description": "A value of the setting's type. A connector setting takes a connector id, 0 for none. A secret takes \"\"."},
         "label": {"description": "Shown in the settings form."},
         "description": {"description": "Shown in the settings form."},
@@ -261,15 +292,19 @@
           "description": "For enum: the allowed values. default must be one of them.",
           "type": "array",
           "minItems": 1
-        }
+        },
+        "min": {"description": "For integer and number: the lowest value. default must be in range.", "type": "number"},
+        "max": {"description": "For integer and number: the highest value, at least min.", "type": "number"}
       },
       "allOf": [
         {"if": {"properties": {"type": {"const": "enum"}}}, "then": {"required": ["options"]}},
+        {"if": {"properties": {"type": {"not": {"enum": ["integer", "number"]}}}}, "then": {"not": {"anyOf": [{"required": ["min"]}, {"required": ["max"]}]}}},
+        {"if": {"properties": {"type": {"const": "integer"}}}, "then": {"properties": {"min": {"type": "integer"}, "max": {"type": "integer"}}}},
         {"if": {"properties": {"type": {"const": "boolean"}}}, "then": {"properties": {"default": {"type": "boolean"}}}},
         {"if": {"properties": {"type": {"const": "integer"}}}, "then": {"properties": {"default": {"type": "integer"}}}},
         {"if": {"properties": {"type": {"const": "number"}}}, "then": {"properties": {"default": {"type": "number"}}}},
         {"if": {"properties": {"type": {"enum": ["string", "text"]}}}, "then": {"properties": {"default": {"type": "string"}}}},
-        {"if": {"properties": {"type": {"enum": ["llm_connector", "tts_connector"]}}}, "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}},
+        {"if": {"properties": {"type": {"enum": ["llm_connector", "decision_connector", "tts_connector", "stt_connector", "vision_connector"]}}}, "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}},
         {"if": {"properties": {"type": {"const": "secret"}}}, "then": {"properties": {"default": {"const": ""}}}}
       ]
     },
@@ -333,7 +368,7 @@
           "uniqueItems": true,
           "items": {"enum": ["npc", "follower", "narrator"]}
         },
-        "confirmation": {"description": "none (the default) or prisma_action: the player sees Allow and Cancel first.", "enum": ["none", "prisma_action"]},
+        "confirmation": {"description": "none (the default) or ask: the player sees Allow and Cancel first, as for content actions.", "enum": ["none", "ask"]},
         "game": {
           "description": "The Papyrus script whose global OnChimAction runs the action in game.",
           "type": "object",

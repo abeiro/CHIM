@@ -6,6 +6,8 @@
  * chim runs the file at /ui/plugin/<id>/web/<path> with this object as $web and its PluginContext as $context, the
  * same context the plugin's routes use. The file may echo HTML, call header() and http_response_code(), read
  * $_GET and $_POST, or return a PSR-7 response.
+ *
+ * @api
  */
 declare(strict_types=1);
 

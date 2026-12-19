@@ -341,6 +341,31 @@ final class ContextEventDAO
     }
 
     /**
+     * Tells whether an NPC is in the player's party as the newest game event recorded in the last $maxAgeSeconds saw it.
+     *
+     * The party is stored only on events, so it is as fresh as the newest one. The event types are the ones the plugin
+     * API's party() reads (only the game's own events carry the party it saw). An event older than $maxAgeSeconds of
+     * real time does not count, so a party seen before the game was closed stops applying after that long.
+     *
+     * @param list<string> $eventTypes
+     */
+    public static function latestPartyHas(string $playthroughId, int $characterId, array $eventTypes, int $maxAgeSeconds, string $playerRid): bool
+    {
+        return (bool) self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT EXISTS (SELECT 1 FROM (SELECT e.party FROM core_context_event e '
+            . 'WHERE e.playthrough_id = :playthrough AND e.event_type IN (:types) '
+            . 'AND (e.dialogue_status IS NULL OR e.dialogue_status = :spoken) '
+            . 'AND e.recorded_at >= now() - make_interval(secs => CAST(:age AS integer)) '
+            . 'ORDER BY e.gamets DESC, e.gametm DESC, e.id DESC LIMIT 1) latest '
+            . "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(latest.party) = 'array' THEN latest.party ELSE '[]'::jsonb END) m "
+            . "WHERE m ->> 'character_id' = CAST(:character AS text) AND m ->> 'rid' IS DISTINCT FROM :player)",
+            ['playthrough' => $playthroughId, 'types' => $eventTypes, 'spoken' => self::SPOKEN, 'age' => $maxAgeSeconds,
+                'character' => $characterId, 'player' => $playerRid],
+            ['types' => ArrayParameterType::STRING]
+        );
+    }
+
+    /**
      * Returns the newest events of a playthrough up to a game time that say a corpse was reanimated or that its
      * reanimation ended, newest first.
      *
@@ -372,17 +397,27 @@ final class ContextEventDAO
     }
 
     /**
-     * Tells whether a death of the character, as the victim of a kill or on its own, was reported after an event and
-     * up to a game time.
+     * Tells whether the character died after an event and was still dead at a game time: its newest death, as the
+     * victim of a kill or on its own, has no later return from the dead.
      */
     public static function diedAfter(string $playthroughId, int $characterId, int $afterId, int $afterGamets, int $gamets): bool
     {
-        return self::getInstance()->entityManager->getConnection()->fetchOne(
-            'SELECT 1 FROM core_context_event WHERE playthrough_id = :playthrough '
+        return self::lifeChangeAfter($playthroughId, $characterId, $afterId, $afterGamets, $gamets) === 'died';
+    }
+
+    /**
+     * Returns the newest change of the character's life after an event and up to a game time: 'died' for a death, as
+     * the victim of a kill or on its own, 'resurrected' for a return from the dead, or null when there was neither.
+     */
+    public static function lifeChangeAfter(string $playthroughId, int $characterId, int $afterId, int $afterGamets, int $gamets): ?string
+    {
+        $action = self::getInstance()->entityManager->getConnection()->fetchOne(
+            "SELECT payload->>'action' FROM core_context_event WHERE playthrough_id = :playthrough "
             . "AND event_type IN ('npc.action', 'player.action') AND gamets <= :gamets "
             . 'AND (gamets > :after_gamets OR (gamets = :after_gamets AND id > :after_id)) '
             . "AND (((payload->>'action') = 'killed' AND characters_present @> CAST(:victim AS jsonb)) "
-            . "OR ((payload->>'action') = 'died' AND characters_present @> CAST(:alone AS jsonb))) LIMIT 1",
+            . "OR ((payload->>'action') IN ('died', 'resurrected') AND characters_present @> CAST(:alone AS jsonb))) "
+            . 'ORDER BY gamets DESC, id DESC LIMIT 1',
             [
                 'playthrough' => $playthroughId,
                 'gamets' => $gamets,
@@ -391,7 +426,13 @@ final class ContextEventDAO
                 'victim' => json_encode([['character_id' => $characterId, 'role' => 'target']], JSON_THROW_ON_ERROR),
                 'alone' => json_encode([['character_id' => $characterId, 'role' => 'actor']], JSON_THROW_ON_ERROR),
             ]
-        ) !== false;
+        );
+
+        return match ($action) {
+            false, null => null,
+            'resurrected' => 'resurrected',
+            default => 'died',
+        };
     }
 
     /**

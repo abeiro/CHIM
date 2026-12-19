@@ -12,7 +12,10 @@
  * prompt lists take_held_item. It takes no argument: the item is the one the game captured. The published
  * dialogue.action carries result.take_held_item as exactly {item_rid}. The game checks the captured NPC and reference
  * again, walks a distant NPC to the player, plays the take animation and moves the item into the NPC's inventory.
- * The message is not receipt-marked. This server never moves an item. Accept Gift and GiveItemTo are not this action.
+ * On a line that also offered action receipts the message is receipt-marked: the game reports applied
+ * item_transferred once the item is in the NPC's inventory, or why it did not take it, so the saved cooldown, the
+ * Ask first confirmation and plugin hooks apply. This server never moves an item. Accept Gift and GiveItemTo are
+ * not this action.
  */
 declare(strict_types=1);
 
@@ -121,6 +124,19 @@ final class TakeHeldItemAction
     public static function result(array $held): array
     {
         return [self::RESULT_FIELD => ['item_rid' => $held['rid']]];
+    }
+
+    /**
+     * The ActionDefinitions receipt shape: this action, with exactly one {item_rid} result and nothing beside it.
+     *
+     * @param array<string, mixed> $fields
+     */
+    public static function coversReceipt(array $fields, string $action): bool
+    {
+        $taken = $fields[self::RESULT_FIELD] ?? null;
+
+        return $action === self::ACTION && count($fields) === 1 && is_array($taken) && array_keys($taken) === ['item_rid']
+            && is_string($taken['item_rid']) && preg_match('/\A[0-9A-F]{8}\z/', $taken['item_rid']) === 1;
     }
 
     /**

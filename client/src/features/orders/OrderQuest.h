@@ -227,6 +227,13 @@ namespace chim {
         // wait. argActor was just bound.
         bool wait(RE::Actor& argActor);
 
+        // Creates a marker BESIDE_DISTANCE from argObject on argActor's side (at argObject when argActor is nearer), fills
+        // alias 1 with it and sets the exact Sleep mode, whose package starts with Travel to alias 1 and so walks argActor
+        // there; the Wait package's HoldPosition never moves it (seen on the rig). Used by an NPC script's walk to an
+        // object, whose target can stand where nobody can (a spit over a fire); the walk ends the order on arrival, before
+        // the package's Sleep procedure. argActor was just bound. False without hasExactSleep().
+        bool walkBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject);
+
         // Fills alias 1 with argTarget, an actor CHIM did not create, and sets the mode to follow that
         // actor. argActor was just bound. The target is never disabled or deleted. False without
         // hasFollowActor(), or when the target is the player or argActor.
@@ -314,9 +321,9 @@ namespace chim {
         // True when alias 1 on argTarget has no package. Other quests' aliases on that actor may stay.
         bool holdsTargetAlias(RE::TESObjectREFR& argTarget) const;
 
-        // Creates a reference of argBase where argActor stands and records it as CHIM's own point, so
-        // release() deletes it even when a later check fails. nullptr when it was not created as asked.
-        RE::TESObjectREFR* placePoint(RE::Actor& argActor, RE::TESBoundObject* argBase, const char* argWhat);
+        // Creates a reference of argBase at argAnchor in argNear's cell, facing as argNear faces, and records it as
+        // CHIM's own point, so release() deletes it even when a later check fails. nullptr when it was not created as asked.
+        RE::TESObjectREFR* placePoint(RE::TESObjectREFR& argNear, const RE::NiPoint3& argAnchor, RE::TESBoundObject* argBase, const char* argWhat);
 
         // Fills alias 1 with argPoint, checks the fill and turns argMode on for argActor.
         bool fillPoint(RE::Actor& argActor, RE::TESObjectREFR& argPoint, Mode argMode, const char* argWhat);

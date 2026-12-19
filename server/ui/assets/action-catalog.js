@@ -67,9 +67,11 @@
     // The fields this page edits, in the server's order. Anything else in a projection is not shown.
     const FIELDS = [
         { name: 'enabled', label: 'Offer this action', type: 'boolean' },
-        { name: 'label', label: 'Label', type: 'string', note: 'Shown on this page only. The model and the game use the wire name.' },
+        // DialogueActions::askFirst sends the label as the Allow or Cancel prompt; NpcActionOutcomes names a plugin result by it.
+        { name: 'label', label: 'Label', type: 'string', note: 'The name on this page, and on the in-game Allow or Cancel prompt when Ask before doing this is on. The model uses the ID, not the label.' },
         { name: 'description', label: 'Description', type: 'string', rows: 3, note: 'What the model is told this action does and when to use it.' },
-        { name: 'summary', label: 'Summary', type: 'string', rows: 1, note: 'One line for this list.' },
+        // ActionMetadata::applyToRows puts the summary in the prompt row the model reads.
+        { name: 'summary', label: 'Summary', type: 'string', rows: 1, note: 'The one line the model sees in its list of actions. This page shows it too.' },
         { name: 'max_price', label: 'Price cap', type: 'integer', unit: 'gold', note: 'The highest price a sale may ask. 0 turns sales off.' },
         // take_gold_from_player's bound; its limits and default come from the projection.
         { name: 'max_amount', label: 'Maximum gold', type: 'integer', unit: 'gold' },
@@ -77,7 +79,7 @@
         { name: 'cost_gold', label: 'Room fee', type: 'integer', unit: 'gold' },
         // hire_carriage's and hire_ferry's driver roster: one exact name per line. The only field whose text keeps line breaks.
         { name: 'allowed_npc_names', label: 'Allowed drivers', type: 'string', rows: 6, multiline: true, note: 'One exact driver name per line.' },
-        { name: 'return_message', label: 'Result message', type: 'string', rows: 1, optional: true, note: 'Told to the NPC after the action happens. Tokens: {npc} {player} {target} {item} {amount} {result}. Empty uses the standard wording.' },
+        { name: 'return_message', label: 'Result message', type: 'string', rows: 1, optional: true, note: 'Told to the NPC on its next turn, once the game reports the action happened. Tokens: {{npc}} {{player}} {{target}} {{item}} {{amount}} {{result}}. Empty uses the standard wording.' },
         { name: 'confirmation', label: 'Ask before doing this', type: 'string', note: 'Ask shows Allow and Cancel in game first. Cancel stops it, and the NPC is told it did not happen.' },
         { name: 'category', label: 'Category', type: 'string' },
     ];
@@ -86,11 +88,16 @@
     // Labels of the option values the server sends for confirmation and category.
     const OPTION_LABELS = {
         none: 'Do it without asking', ask: 'Ask Allow or Cancel first',
-        movement: 'Movement', companion: 'Companion', combat: 'Combat', trade: 'Trade', items: 'Items', social: 'Social',
-        services: 'Services', crime: 'Crime', books_music: 'Books & Music', narrator: 'Narrator', custom: 'Custom',
+        movement: 'Movement', companion: 'Companion', combat: 'Combat', magic: 'Magic', trade: 'Trade', items: 'Items', social: 'Social',
+        services: 'Services', crime: 'Crime', plans: 'Plans & tasks', books_music: 'Books & Music', narrator: 'Narrator', other: 'Other', custom: 'Custom',
     };
-    const CATEGORY_ORDER = ['movement', 'companion', 'combat', 'trade', 'items', 'social', 'services', 'crime', 'books_music', 'narrator', 'custom', 'plugin'];
+    // ActionMetadata::CATEGORIES, then the plugin declarations' own group.
+    const CATEGORY_ORDER = ['movement', 'companion', 'combat', 'magic', 'trade', 'items', 'social', 'services', 'crime', 'plans', 'books_music', 'narrator', 'other', 'custom', 'plugin'];
     const groupLabel = (category) => (category === 'plugin' ? 'Plugin actions' : OPTION_LABELS[category] || category);
+    // A line under a group's header. Per-narrator on/off is kept on the Narrators page, not here.
+    const GROUP_NOTES = {
+        narrator: { text: 'Per-narrator on/off lives on the Narrators page.', link: 'Narrators', href: '/configuration?tab=narration' },
+    };
     const CORE = 'core';
     const ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
     // A plugin owner is its manifest id and its action ID is the wire name, kept case-sensitive
@@ -332,6 +339,8 @@
         const blocked = badge('blocked');
         blocked.hidden = !saleBlocked(saved);
         blocked.textContent = isSale(saved) ? 'Sale unavailable' : 'Not offered';
+        // A switched-on action that another setting still holds back (ActionCatalog::needs) says so; off says nothing more.
+        if (badge('needs')) badge('needs').hidden = row.dataset.enabled !== '1';
 
         const description = fieldNamed(saved, 'description');
         const summaryField = fieldNamed(saved, 'summary');
@@ -389,7 +398,14 @@
             head.append(wrap);
         }
         const body = make('div', { class: 'ac-group-rows' });
-        section.append(head, body);
+        section.append(head);
+        const groupNote = GROUP_NOTES[category];
+        if (groupNote) {
+            const line = make('p', { class: 'ac-group-note' }, groupNote.text + ' ');
+            line.append(make('a', { href: (root.dataset.uiBase || '') + groupNote.href }, groupNote.link));
+            section.append(line);
+        }
+        section.append(body);
         const group = { category, section, body, count, toggle };
         groups.set(category, group);
         const known = (name) => (CATEGORY_ORDER.includes(name) ? CATEGORY_ORDER.indexOf(name) : CATEGORY_ORDER.length);
@@ -461,7 +477,7 @@
         if (shown === 0) {
             emptyText.textContent = state.status === 'plugin' && query === ''
                 ? root.dataset.pluginEmpty || 'No plugin actions are listed.'
-                : filtered ? (query === '' ? 'No actions match these filters.' : 'No actions match "' + state.query.trim() + '". Search looks at the label, wire name and owner.')
+                : filtered ? (query === '' ? 'No actions match these filters.' : 'No actions match "' + state.query.trim() + '". Search looks at the label, ID and owner.')
                     + (!pluginsReadable ? ' Plugin actions could not be read, so they were not searched.' : '')
                     : 'No actions found.';
         }
@@ -1074,8 +1090,8 @@
     const POLICY_LISTS = [
         { name: 'allow_npcs', label: 'Only these NPCs', note: 'One name per line. Every other NPC loses this action.' },
         { name: 'deny_npcs', label: 'Never these NPCs', note: 'One name per line. Always wins.' },
-        { name: 'allow_factions', label: 'Only NPCs with these faction tags', note: 'One tag per line, matched against the NPC\'s Oghma knowledge tags.' },
-        { name: 'deny_factions', label: 'Never NPCs with these faction tags', note: 'One tag per line. Always wins.' },
+        { name: 'allow_knowledge_tags', label: 'Only NPCs with these knowledge tags', note: 'One tag per line, matched against the NPC\'s Oghma knowledge tags.' },
+        { name: 'deny_knowledge_tags', label: 'Never NPCs with these knowledge tags', note: 'One tag per line. Always wins.' },
     ];
     const POLICY_NAME_MAX = 64;
     const POLICY_NAMES_MAX = 32;
@@ -1088,7 +1104,7 @@
     const STATE_KEYS_MAX = 8;
     // Factions the answering NPC is in (ActionEligibility::FACTION_PATTERN, MAX_FACTIONS) and the player's state
     // (ActionEligibility::PLAYER_FLAGS or a plugin key set on the player).
-    const RULE_FACTIONS = [{ name: 'require_faction', label: 'Only when the NPC is in' }, { name: 'forbid_faction', label: 'Hide when the NPC is in' }];
+    const RULE_FACTIONS = [{ name: 'require_game_faction', label: 'Only when the NPC is in' }, { name: 'forbid_game_faction', label: 'Hide when the NPC is in' }];
     const FACTION_PATTERN = /^[^\/:*?"<>|\u0000-\u001f]{1,250}\.es[mpl]:[0-9A-Fa-f]{1,8}$/;
     const FACTIONS_MAX = 16;
     const RULE_PLAYER_STATES = [{ name: 'require_player_state', label: 'Only when the player has' }, { name: 'forbid_player_state', label: 'Hide when the player has' }];
@@ -1726,9 +1742,9 @@
             return;
         }
         if (event.target.closest('[data-ac-dialog-close]')) { event.target.closest('dialog').close(); return; }
-        // A click anywhere on a row, apart from its switch, opens it.
+        // A click anywhere on a row, apart from its switch and its settings links, opens it.
         const row = event.target.closest('[data-ac-row]');
-        if (row && !event.target.closest('.ac-switch')) openDetails(row.dataset.key, row.querySelector('[data-ac-open]'));
+        if (row && !event.target.closest('.ac-switch, a[href]')) openDetails(row.dataset.key, row.querySelector('[data-ac-open]'));
     });
     root.querySelectorAll('dialog[id="ac-test-dialog"]').forEach((other) => {
         other.addEventListener('click', (event) => { if (event.target === other) other.close(); });

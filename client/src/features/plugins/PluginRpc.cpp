@@ -115,6 +115,8 @@ namespace chim {
                 return RpcOutcome::failure("bad_params", "title (one line, 1-120 characters), body (1-4,000), recipient.player and delivery courier or hand are required.");
             }
             const auto& titleText = title.get_ref<const std::string&>();
+            // The letter's book form stays a constant of this game client (BglLetterNotes::NOTE_BOOK in Skyrim.esm), not a
+            // server value: each game's client knows its own note form, so the push stays game-neutral.
             auto*       note = RE::TESDataHandler::GetSingleton() ?
                 RE::TESDataHandler::GetSingleton()->LookupForm<RE::TESObjectBOOK>(BglLetterNotes::NOTE_BOOK, "Skyrim.esm") : nullptr;
             // The note shows the text stored under its title, so the text is stored before the note exists.
@@ -163,7 +165,7 @@ namespace chim {
                 return RpcOutcome::failure("bad_params", "event CHIM_Plugin_<snake id>_<name>, str_arg up to 4 KiB and a finite num_arg are required.");
             }
             PluginApi::sendModEvent(event.get<std::string>(), text.get<std::string>(), static_cast<float>(number.get<double>()));
-            // SKSE plugins of this CHIM plugin hear it through ChimApiV2 too, by the name without the prefix.
+            // SKSE plugins of this CHIM plugin hear it through ChimApiV1 too, by the name without the prefix.
             ChimCppApi::get().deliver(argPush.pluginId, ChimApi::PushKind::MOD_EVENT, event.get_ref<const std::string&>().substr(prefix.size()),
                 nlohmann::json{{"str_arg", text}, {"num_arg", number}}.dump());
             spdlog::info("plugin_mod_event plugin={} request_id={} event={} bytes={}", argPush.pluginId, argPush.requestId,
@@ -171,7 +173,7 @@ namespace chim {
             return accepted();
         }
 
-        // plugin.core_event {event, str_arg, num_arg, plugin_ids, sender}: one of chim's own happenings (game API level 3) for
+        // plugin.core_event {event, str_arg, num_arg, plugin_ids, sender}: one of chim's own happenings for
         // the plugins that list it in "game_events". The fixed mod event goes to Papyrus once, from the NPC when it is
         // loaded, and to the C++ listeners of each named plugin as a MOD_EVENT push with the full event name.
         RpcOutcome coreEvent(const nlohmann::json& argParams, const PluginRpc::Push& argPush) {

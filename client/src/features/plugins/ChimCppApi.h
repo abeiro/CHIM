@@ -1,6 +1,6 @@
 // The C++ interface other SKSE plugins use instead of CHIM_API Papyrus calls (docs/plugins/game-api.md, "C++ API").
 // At kPostPostLoad chim.dll sends one SKSE message from sender "CHIM": type ChimApi::MESSAGE_INTERFACE with a pointer to
-// the ChimApiV2 table of CHIM_API.h, a byte copy of docs/plugins/CHIM_API.h. Each table entry checks and copies its
+// the ChimApiV1 table of CHIM_API.h, a byte copy of docs/plugins/CHIM_API.h. Each table entry checks and copies its
 // arguments and calls the same code as the matching CHIM_API native. This class also keeps the push listeners that hear
 // a plugin's mod events and its actions run in game. CHIM_API.CallRoute and CHIM_API.Ask send through sendRoute and
 // sendAsk here too, so Papyrus and C++ share one implementation and one limit.
@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -31,7 +33,7 @@ namespace chim {
         static constexpr std::size_t MAX_ROUTE_BYTES = 64 * 1024;
         static constexpr std::size_t MAX_ROUTE_PATH_BYTES = 512;
         static constexpr auto ROUTE_PATH = "/api/v1/plugins/route";
-        // The longest args JSON of one ask (game API level 4); the server takes at most 2 KiB.
+        // The longest args JSON of one ask; the server takes at most 2 KiB.
         static constexpr std::size_t MAX_ASK_ARGS_BYTES = 2048;
 
         // Hears a route call's or ask's answer once, on the game thread: the HTTP status, the route's status and its
@@ -58,8 +60,13 @@ namespace chim {
         // Any thread: checks and sends one "content.asks" question of argPluginId with argArgsJson (a JSON object, or ""
         // for none) outside the ordered queue, on its own thread, since the server waits for a model. It counts against
         // the same MAX_ROUTE_CALLS. False when refused, without argDone; otherwise argDone (may be empty) hears the answer.
+        // The ask thread stops waiting as soon as the load ends (cancelAsks()), so none outlives the game it served.
         bool sendAsk(const std::string& argPluginId, const std::string& argAskName, const std::string& argArgsJson, RouteDone argDone,
             const char* argCaller);
+
+        // Any thread, when the load ends: cancels every ask still waiting for the server. Their callers hear a withdrawn
+        // answer, and the threads end within moments instead of waiting out the model timeout.
+        void cancelAsks();
 
     private:
         // One registered listener.
@@ -116,7 +123,31 @@ namespace chim {
         static std::int32_t settingInt(const char* argArgsJson, const char* argName, std::int32_t argDefault);
         static float settingFloat(const char* argArgsJson, const char* argName, float argDefault);
         static bool settingBool(const char* argArgsJson, const char* argName, bool argDefault);
+        static std::int32_t argInt(const char* argArgsJson, const char* argName, std::int32_t argDefault);
+        static float argFloat(const char* argArgsJson, const char* argName, float argDefault);
+        static bool argBool(const char* argArgsJson, const char* argName, bool argDefault);
         static bool ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext);
+        // The form-id entries: each looks the form up and calls its pointer entry above.
+        static std::uint32_t formIdOf(const char* argPlugin, std::uint32_t argLocalId);
+        static bool sendContextEventById(const char* argEventType, const std::uint32_t* argActorFormIds, const char* const* argRoles, std::uint32_t argCount,
+            const char* argPayloadJson);
+        static bool requestTurnById(std::uint32_t argSpeakerFormId, const char* argEventType, const char* argDetailsJson, bool argInCombat,
+            ChimApi::TurnResultCallback argCallback, void* argContext);
+        static bool setMouthBusyById(std::uint32_t argActorFormId, bool argBusy);
+        static bool isMouthBusyById(std::uint32_t argActorFormId);
+        static bool beginOverrideById(std::uint32_t argActorFormId, const char* argKey, const char* argValue, const char* argScopeId);
+        static bool releaseActorById(std::uint32_t argActorFormId, const char* argScopeId);
+        static bool confirmById(std::uint32_t argActorFormId, const char* argText, const char* argToken, ChimApi::ConfirmCallback argCallback,
+            void* argContext);
+        static bool setActorStateById(std::uint32_t argActorFormId, const char* argKey, const char* argText, std::uint32_t argTtlSeconds);
+        static bool clearActorStateById(std::uint32_t argActorFormId, const char* argKey);
+        static std::uint32_t findNearbyActorId(const char* argName, float argRadius);
+        static std::int32_t registerInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId, const char* argDescription,
+            std::int32_t argTargetFlags, std::int32_t argItemRequirement, float argMinValue, float argMaxValue, bool argWholeNumber);
+        static bool unregisterInteractActionById(std::uint32_t argHandlerFormId, const char* argActionId);
+        static bool isInteractActionPendingById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep);
+        static bool completeInteractActionById(std::uint32_t argHandlerFormId, const char* argRequestId, std::int32_t argStep, const char* argStatus,
+            const char* argDetail);
 
         // Takes one place among the route calls and asks waiting for the server; false when MAX_ROUTE_CALLS wait already.
         bool reserveRoute();
@@ -126,7 +157,7 @@ namespace chim {
         static void answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone,
             bool argAsk);
 
-        ChimApi::ChimApiV2         table{};
+        ChimApi::ChimApiV1         table{};
         bool                       announced = false;
         std::mutex                 mutex;
         // Under mutex: the listeners and the next handle to hand out.
@@ -136,5 +167,7 @@ namespace chim {
         std::atomic<std::size_t>   queuedCalls{0};
         // Route calls and asks sent and not answered yet.
         std::atomic<std::size_t>   routeCalls{0};
+        // Under mutex: the stop every ask of the current load shares; cancelAsks() fires it and starts a new one.
+        std::shared_ptr<std::stop_source> askStop = std::make_shared<std::stop_source>();
     };
 }

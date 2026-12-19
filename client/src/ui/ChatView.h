@@ -94,8 +94,13 @@ namespace chim {
         // "npc"}, a send with "target": "assistant", and chat log lines of kind "assistant". A version 35 page offers none.
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
-        // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        static constexpr auto PAGE_VERSION = "45";
+        // CHIM menu and the scene note to the Description tab. An older page lacks them. Version 46 talks to an
+        // unselected narrator in private on narratorPick: the narrator data's "object" may then name an ordinary
+        // narrator, and the Talking badge follows it; an older page would mark the selected one as talking. Version 47
+        // adds the narrator chorus: the narrator data's "chorus" (member ids, lead voice first; empty unless the server
+        // reports narrator_group), "chorusHistory" and "group" (the whole chorus is addressed), the "Everyone in the
+        // chorus" item sending narratorPick with "narrator": "group", and lines sent with "target": "group".
+        static constexpr auto PAGE_VERSION = "47";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -208,9 +213,9 @@ namespace chim {
         // addressed, and neither while the NPCs are.
         enum class TalkTarget { NPC, NARRATOR, ASSISTANT };
         // Addresses argTarget in argSession: the NPCs, the private narrator (argObject naming a bound object or
-        // empty) or the assistant. A push-to-talk take ends first, and the narrator or assistant lane being left is
-        // cancelled.
-        static void switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject);
+        // empty; argGroup the whole chorus) or the assistant. A push-to-talk take ends first, and the narrator or
+        // assistant lane being left is cancelled.
+        static void switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject, bool argGroup = false);
         // Wait Here and Halt AI Actions from the page (game thread), for the game of argOriginEpoch.
         static void onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch);
         // Continue Speaking from the page (game thread), for the game of argOriginEpoch: the NPC a typed line would

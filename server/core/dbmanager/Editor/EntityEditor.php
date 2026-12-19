@@ -84,6 +84,8 @@ use Chim\Managers\Relationships\RelationshipBuildPreview;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Drivers\DecisionModelCatalog;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Tts\TTSWrapper;
 use Chim\Drivers\Stt\STTWrapper;
 use Chim\Drivers\Itt\SceneDescription;
@@ -91,6 +93,8 @@ use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Managers\CharacterManager\NpcVision;
 use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\ContextManager\EventMonitor;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\WorldManager\WorldManager;
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -1431,12 +1435,32 @@ final class EntityEditor
      * Columns left out keep their value. Key and server-set columns may be sent
      * back unchanged, so a client can send a whole record it has read, but they
      * cannot be changed. An NPC also takes voice_filter_preset (see npcVoiceFilter()).
+     * A saved NPC tells the plugins that declared npc.saved which of the sent columns changed.
      *
      * @param list<string> $key
      * @param array<string, mixed> $values Column name => new value.
      * @return array<string, mixed>
      */
     public function update(string $name, array $key, array $values): array
+    {
+        if ($name !== self::NPC || !CoreEvents::listening(Hooks::NPC_SAVED)) {
+            return $this->changeColumns($name, $key, $values);
+        }
+        $before = $this->read($name, $key);
+        $after = $this->changeColumns($name, $key, $values);
+        CoreEvents::npcSaved($before, $after, array_keys($values));
+
+        return $after;
+    }
+
+    /**
+     * Does update()'s write.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    private function changeColumns(string $name, array $key, array $values): array
     {
         $metadata = $this->writableMetadataFor($name);
         if ($name === self::OGHMA_CUSTOM) {
@@ -1736,7 +1760,7 @@ final class EntityEditor
         }
     }
 
-    /** Return only the four wheel choices, without the full settings catalog or NPC profile. */
+    /** Return only the wheel's eight choices, without the full settings catalog or NPC profile. */
     public function npcWheelSettings(array $key): array
     {
         $npc = $this->read(self::NPC, $key);
@@ -1747,11 +1771,13 @@ final class EntityEditor
         $manager = new ConfigManager();
         $id = $npc['character_id'];
         $wheel = [];
-        // Diary and thoughts inherit defaults, which do not veto a character's own choice.
-        foreach ([ConfigManager::BGL_ENABLED, ConfigManager::DIARY_AUTO_ENABLED, ConfigManager::DIALOGUE_PRIVATE_THOUGHTS_ENABLED] as $setting) {
+        // Inherited defaults do not veto a character's own choice. A switch press stores the NPC's own on or off.
+        foreach ([ConfigManager::BGL_ENABLED, ConfigManager::DIARY_AUTO_ENABLED, ConfigManager::DIALOGUE_PRIVATE_THOUGHTS_ENABLED,
+            ConfigManager::MIDDLE_TERM_ENABLED, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, ConfigManager::AUTO_GREETING_ENABLED] as $setting) {
             $override = $manager->overrideStatus($setting, $npc['metadata']);
             $wheel[$setting] = [
                 'on' => $manager->isOn($setting, $id),
+                'inherited' => !$override['present'],
                 'expected' => $override['revision'],
                 'reason' => $override['valid'] ? '' : 'Check settings',
             ];
@@ -1760,9 +1786,17 @@ final class EntityEditor
             'on' => $npc['dynamic_profile'] === null
                 ? $manager->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT, $id)
                 : $npc['dynamic_profile'] === 1,
+            'inherited' => $npc['dynamic_profile'] === null,
             'expected' => $npc['dynamic_profile'],
             'reason' => !$manager->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED)
                 ? 'Off globally' : ($npc['lock_profile'] ? 'Profile locked' : ''),
+        ];
+        // The NPC's own boolean: never inherited, so the current value is its revision.
+        $wheel[self::INDIVIDUAL_MEMORY] = [
+            'on' => $npc[self::INDIVIDUAL_MEMORY],
+            'inherited' => false,
+            'expected' => $npc[self::INDIVIDUAL_MEMORY],
+            'reason' => '',
         ];
 
         return ['wheel' => $wheel];
@@ -1775,7 +1809,7 @@ final class EntityEditor
      * migration). Read for that profile, effective values have source
      * npc_defaults or Global, choices is empty and npc_defaults is true: its
      * connector summaries are read-only and show what an NPC whose profile
-     * chooses no connector uses (the legacy default profile, or Global once
+     * chooses no connector uses (the legacy fallback profile, or Global once
      * migrated), as Settings shows them.
      *
      * An NPC read also includes connectors.diary_connector_id. That summary is
@@ -1784,9 +1818,10 @@ final class EntityEditor
      * use. It does not inherit Global, a dialogue slot, NPC Defaults, or a
      * value kept only in metadata.
      *
-     * default_profile_id names the profile an NPC without one falls back to,
-     * or null when there is none: once migrated, or when the configured
-     * profile was never created (a fresh install has no profile 1).
+     * default_profile_id (a key the game plugin reads) names the legacy
+     * fallback profile an NPC without one falls back to, or null when there
+     * is none: once migrated, or on a fresh install. Without it NPCs inherit
+     * the hidden Global profile and Global.
      */
     public function readSettings(string $name, array $key): array
     {
@@ -1794,9 +1829,6 @@ final class EntityEditor
         $manager = new ConfigManager();
         // Null once migrated: no profile stands in for Global then. A missing configured profile stands in for nothing either.
         $defaultId = ConfigManager::settingsFallbackProfileId();
-        if ($defaultId !== null && Profile::findById($defaultId) === null) {
-            $defaultId = null;
-        }
         $npcDefaultsId = $manager->npcDefaultsProfileId();
         $isNpcDefaults = $name === self::PROFILE && $npcDefaultsId !== null && $record['id'] === $npcDefaultsId;
         $settings = [];
@@ -1854,7 +1886,7 @@ final class EntityEditor
             // Preview the selection an NPC assigned to this profile would use, including inheritance.
             $connectors['Dialogue model'] = $this->activeConversationConnector($record['id']);
             $connectors += $this->conversationConnectors($record['id']);
-            // The profile's own choice, else what an NPC without one inherits (default profile, or Global once migrated).
+            // The profile's own choice, else what an NPC without one inherits (legacy fallback profile, or Global once migrated).
             foreach (['NPC voice' => ['tts', NpcVoice::forProfile($record['id'])],
                 'Vision' => ['itt', NpcVision::connectorFor($record['id'])]] as $label => [$type, $choice]) {
                 if ($choice['source'] === NpcVoice::SOURCE_NPC_PROFILE) {
@@ -2141,8 +2173,8 @@ final class EntityEditor
         return [
             'background' => $routes,
             'profile' => $profile === null ? null : ['id' => $defaultId],
-            // The configured legacy fallback profile ID until the settings migration is applied, then null, whether
-            // or not that profile row exists: profile alone is null in both cases.
+            // The configured legacy fallback profile ID until the settings migration is applied, then null; null too
+            // when that profile row does not exist, as on a fresh install.
             'legacy_fallback_profile_id' => $defaultId,
             'conversation' => $this->conversationConnectors(null),
             'memory' => $memory,
@@ -2255,6 +2287,11 @@ final class EntityEditor
             'itt' => SceneDescription::driverNames(),
         };
         $result = ['badges' => $readiness->badges(), 'drivers' => $drivers];
+        if ($type === 'llm') {
+            // Model suggestions and context notes for decision connectors; any other model ID may still be typed.
+            $result['decision_models'] = DecisionModelCatalog::all();
+            $result['decision_alias'] = DecisionModelDriver::ROUTER_MODEL;
+        }
         if ($key !== null) {
             $record = $this->read($name, $key);
             $result['connector'] = $this->connectorSummary($type, ['connector_id' => $record['id'], 'source' => 'selected', 'profile_id' => null]);
@@ -2457,6 +2494,14 @@ final class EntityEditor
                 throw EditError::conflict('Dynamic profile changed or is unavailable.');
             }
             unset($values['expected_dynamic_profile']);
+        }
+        if ($name === self::NPC && array_key_exists('expected_individual_memory_enabled', $values)) {
+            // Read the locked row, as only the stored number 1 is on.
+            $document = $this->lockedExtendedDocument((int) $current['character_id']);
+            if ($values['expected_individual_memory_enabled'] !== (is_array($document) && ($document[self::INDIVIDUAL_MEMORY] ?? null) === 1)) {
+                throw EditError::conflict('Individual memory bank changed.');
+            }
+            unset($values['expected_individual_memory_enabled']);
         }
         if ($name === self::NPC && array_key_exists('expected_profile_hash', $values)) {
             $expected = $values['expected_profile_hash'];
@@ -2691,8 +2736,8 @@ final class EntityEditor
                 if ($row['settings_role'] !== null) {
                     throw EditError::conflict('The NPC defaults profile cannot be deleted.');
                 }
-                if ($id === ConfigManager::defaultProfileId()) {
-                    throw EditError::conflict('The default profile cannot be deleted.');
+                if ($id === ConfigManager::settingsFallbackProfileId()) {
+                    throw EditError::conflict('The legacy fallback profile cannot be deleted until the settings migration is applied.');
                 }
                 if ($connection->fetchOne('SELECT 1 FROM core_npc WHERE profile_id = ? LIMIT 1', [$id]) !== false
                     || $connection->fetchOne('SELECT id FROM core_npc_profile_rule WHERE profile_id = ? LIMIT 1', [$id]) !== false) {
@@ -2891,6 +2936,91 @@ final class EntityEditor
             });
         } catch (LockWaitTimeoutException|DeadlockException) {
             // The whole batch was rolled back: a known outcome, not an unknown one.
+            $this->entityManager->clear();
+            throw EditError::conflict('Other NPC changes were in progress, so nothing was changed. Try again in a moment.');
+        } catch (Throwable $exception) {
+            // Nothing a rolled-back batch changed in memory may be written by a later flush.
+            $this->entityManager->clear();
+            throw $exception;
+        }
+    }
+
+    /**
+     * Gives NPCs met earlier the profile the Assignment rules choose for them, or with undo puts back what an earlier
+     * apply replaced. Each row names the NPC, the profile it had when the page listed it and the profile to give.
+     * A row is skipped, not refused, when the NPC is gone or locked, its profile changed since the list, or (without
+     * undo) the rules now choose another profile. Every write goes through changeRecord(), as an NPC editor save does,
+     * in one transaction; a lock wait or deadlock rolls back the whole batch.
+     *
+     * @param array<string, mixed> $body {"rows": [{"character_id", "expected_profile_id", "profile_id"}], "undo"?: bool}
+     * @return array{changed: list<array<string, mixed>>, skipped: list<array<string, mixed>>}
+     */
+    public function applyProfileRules(array $body): array
+    {
+        $undo = $body['undo'] ?? false;
+        $rows = $body['rows'] ?? null;
+        if (array_diff(array_keys($body), ['rows', 'undo']) !== [] || !is_bool($undo) || !is_array($rows) || !array_is_list($rows) || $rows === []) {
+            throw EditError::invalid('Send rows, and undo: true to put back an earlier change.');
+        }
+        if (count($rows) > NpcProfileRuleLadder::APPLY_MAX) {
+            throw EditError::invalid('At most ' . NpcProfileRuleLadder::APPLY_MAX . ' NPCs can change at once. Nothing was changed.');
+        }
+        $isProfile = static fn (mixed $id): bool => $id === null || (is_int($id) && $id >= 1 && $id <= 2147483647);
+        $seen = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || count($row) !== 3 || !isset($row['character_id']) || !is_int($row['character_id']) || $row['character_id'] < 1
+                || !array_key_exists('expected_profile_id', $row) || !array_key_exists('profile_id', $row)
+                || !$isProfile($row['expected_profile_id']) || !$isProfile($row['profile_id']) || ($row['profile_id'] === null && !$undo)
+                || $row['profile_id'] === $row['expected_profile_id'] || isset($seen[$row['character_id']])) {
+                throw EditError::invalid('Each row needs a distinct character_id, its expected_profile_id and a different profile_id.');
+            }
+            $seen[$row['character_id']] = true;
+        }
+
+        $connection = $this->entityManager->getConnection();
+        if ($connection->isTransactionActive()) {
+            throw new LogicException('Applying profile rules needs its own transaction.');
+        }
+        try {
+            return $connection->transactional(function (Connection $connection) use ($rows, $undo): array {
+                if ($connection->getDatabasePlatform() instanceof \Doctrine\DBAL\Platforms\PostgreSQLPlatform) {
+                    $connection->executeStatement("SET LOCAL lock_timeout = '3s'");
+                }
+                $chosen = $undo ? [] : array_column(
+                    (new NpcProfileRuleLadder($connection))->winners(array_column($rows, 'character_id')),
+                    'new_profile_id',
+                    'character_id'
+                );
+                $mapping = $this->writableMetadataFor(self::NPC);
+                $changed = [];
+                $skipped = [];
+                foreach ($rows as $row) {
+                    $id = $row['character_id'];
+                    $record = $this->entityManager->find($mapping->getName(), $id);
+                    if ($record === null) {
+                        $skipped[] = ['character_id' => $id, 'reason' => 'missing'];
+                        continue;
+                    }
+                    $this->entityManager->refresh($record, LockMode::PESSIMISTIC_WRITE);
+                    $current = $this->toArray(self::NPC, $mapping, $record);
+                    $reason = match (true) {
+                        (int) ($current['lock_profile'] ?? 0) !== 0 => 'locked',
+                        $current['profile_id'] !== $row['expected_profile_id'] => 'changed',
+                        !$undo && ($chosen[$id] ?? null) !== $row['profile_id'] => 'rules_changed',
+                        default => null,
+                    };
+                    $name = mb_scrub((string) $current['canonical_name'], 'UTF-8');
+                    if ($reason !== null) {
+                        $skipped[] = ['character_id' => $id, 'name' => $name, 'reason' => $reason];
+                        continue;
+                    }
+                    $this->changeRecord(self::NPC, $mapping, $record, ['profile_id' => $row['profile_id']]);
+                    $changed[] = ['character_id' => $id, 'name' => $name, 'old_profile_id' => $row['expected_profile_id'], 'profile_id' => $row['profile_id']];
+                }
+
+                return ['changed' => $changed, 'skipped' => $skipped];
+            });
+        } catch (LockWaitTimeoutException|DeadlockException) {
             $this->entityManager->clear();
             throw EditError::conflict('Other NPC changes were in progress, so nothing was changed. Try again in a moment.');
         } catch (Throwable $exception) {

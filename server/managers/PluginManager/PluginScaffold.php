@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Writes the skeleton of a new two-half plugin for "php bin/plugins.php new" (plugin API 2).
+ * Writes the skeleton of a new two-half plugin for "php bin/plugins.php new".
  *
  * The skeleton is a mod folder: the server half under CHIM/Plugins/<id>/ (manifest with
  * homepage and image stubs, entry class, README and a cover placeholder), an optional Papyrus game half under
@@ -10,13 +10,15 @@
  * manifest entries and one working handler, so the result loads as it is, and nothing more: a section-only plugin
  * is a manifest and an entry class. The notes table (migrations/) and its save.loaded cleanup come only with the
  * parts that keep notes (event, page, worker). The page part is the plugin's one page, served from web/ inside
- * chim's page shell, with the settings form. Nothing is written into chim's own plugins/ folder or the
+ * chim's page shell, with the settings form. The npc_tab part is the plugin's tab in the NPC editor: web/npc.php loads
+ * and saves a per-NPC note through the plugin's own routes. Nothing is written into chim's own plugins/ folder or the
  * plugin store.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Lib\GameProfile;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\Hooks;
 use InvalidArgumentException;
@@ -25,11 +27,10 @@ use RuntimeException;
 final class PluginScaffold
 {
     // The parts "--with" accepts, in the order the manifest lists what they add.
-    public const PARTS = ['section', 'action', 'page', 'event', 'worker', 'papyrus'];
+    public const PARTS = ['section', 'action', 'page', 'npc_tab', 'event', 'worker', 'papyrus'];
 
-    private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
     public const SCHEMA_URL = 'https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
-    // Where the server half sits inside a Skyrim mod, as the game syncs it.
+    // Where the server half sits inside a game mod, as the game syncs it (the same folder for every game).
     private const PLUGINS_PATH = 'CHIM/Plugins';
 
     private readonly string $pascal;
@@ -46,7 +47,7 @@ final class PluginScaffold
      */
     public function __construct(private readonly string $id, array $parts)
     {
-        if (preg_match(self::ID_PATTERN, $id) !== 1 || strlen($id) > 64) {
+        if (preg_match(PluginApi::ID_PATTERN, $id) !== 1 || strlen($id) > PluginApi::MAX_ID_LENGTH) {
             throw new InvalidArgumentException("'{$id}' is not a plugin id: use lowercase words joined by hyphens, such as my-mod.");
         }
         $unknown = array_diff($parts, self::PARTS);
@@ -142,6 +143,9 @@ final class PluginScaffold
             $files["{$server}/web/index.php"] = $this->fill(self::WEB_INDEX);
             $files["{$server}/web/style.css"] = $this->fill(self::WEB_STYLE);
         }
+        if ($this->has('npc_tab')) {
+            $files["{$server}/web/npc.php"] = $this->fill(self::WEB_NPC_TAB);
+        }
         if ($this->has('papyrus')) {
             $files["Scripts/Source/{$this->pascal}Chim.psc"] = $this->fill(self::PAPYRUS_SCRIPT);
         }
@@ -171,6 +175,10 @@ final class PluginScaffold
                 'label' => 'Line added to NPC prompts',
             ];
         }
+        if ($this->has('papyrus')) {
+            // chim.dll calls the script's global OnChimGameLoaded() after every load; it registers the mod events.
+            $extra['load_script'] = "{$this->pascal}Chim";
+        }
         if ($this->has('action')) {
             $action = ['cooldown_seconds' => 60, 'available_to' => ['npc', 'follower'], 'confirmation' => 'none'];
             if ($this->has('papyrus')) {
@@ -182,6 +190,10 @@ final class PluginScaffold
         if ($this->has('page')) {
             // The one page Server Plugins opens: web/index.php inside chim's page shell.
             $extra['page'] = ['title' => $this->name, 'url' => 'web/index.php', 'icon' => '🧩'];
+        }
+        if ($this->has('npc_tab')) {
+            // The tab chim's NPC editor shows for the open NPC: web/npc.php?character_id=<id>.
+            $extra['npc_tab'] = ['title' => mb_substr($this->name, 0, 30), 'url' => 'web/npc.php', 'icon' => '🧩'];
         }
         if ($this->has('event')) {
             $hooks[] = Hooks::GAME_EVENT_RECORDED;
@@ -269,6 +281,13 @@ final class PluginScaffold
             $registrations[] = "        \$registrar->route('GET', 'notes', fn (PluginRoute \$route) => new ApiResponse(200, ['notes' => \$this->recentNotes(\$context, 20)]));";
             $methods[] = self::RECENT_METHOD;
         }
+        if ($this->has('npc_tab')) {
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\PluginRoute';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Payload\\ApiResponse';
+            $registrations[] = "        \$registrar->route('GET', 'npc/{characterId}', fn (PluginRoute \$route) => new ApiResponse(200, ['note' => (string) (\$context->npcData((int) \$route->parameters['characterId'])['note'] ?? '')]));";
+            $registrations[] = "        \$registrar->route('PUT', 'npc/{characterId}', fn (PluginRoute \$route) => \$this->saveNpcNote(\$context, \$route));";
+            $methods[] = self::NPC_NOTE_METHOD;
+        }
         if ($this->has('worker')) {
             $registrations[] = '        $registrar->worker(new {{PASCAL}}Worker($context));';
         }
@@ -312,13 +331,14 @@ final class PluginScaffold
     {
         $lines = [];
         if ($this->keepsNotes()) {
-            $lines[] = '- Keeps notes in its own table, `plugin_{{SNAKE}}_notes` (`migrations/0001_init.sql`), and removes the notes a loaded save made untrue.';
+            $lines[] = '- Keeps notes in its own table, `notes` in its schema `plugin_{{SNAKE}}` (`migrations/0001_init.sql`), and removes the notes a loaded save made untrue.';
         }
         $describe = [
             'section' => '- Adds a `{{SNAKE}}` section to every NPC prompt with `promptSection()`: the `prompt_line` setting'
                 . ($this->keepsNotes() ? ' and the newest notes.' : '.'),
             'action' => '- Offers NPCs the `{{ACTION}}` action' . ($this->has('papyrus') ? ', which runs in the game (`{{PASCAL}}Chim.OnChimAction`).' : '.'),
             'page' => '- Shows its page from `web/index.php` inside chim\'s page shell (Server Plugins → Open), with a Settings form, and answers `GET /api/v1/plugin/{{ID}}/notes`.',
+            'npc_tab' => '- Adds a `{{NAME}}` tab to chim\'s NPC editor (`web/npc.php`), which loads and saves a note per NPC through `GET` and `PUT /api/v1/plugin/{{ID}}/npc/<character id>`.',
             'event' => '- Records the `plugin.{{ID}}.noticed` context event as a note.',
             'worker' => '- Runs the `{{ID}}-tidy` worker every hour to delete notes older than `keep_days`.',
             'papyrus' => '- Game half: `Scripts/Source/{{PASCAL}}Chim.psc` sends `plugin.{{ID}}.noticed`.',
@@ -329,12 +349,13 @@ final class PluginScaffold
 
         return $this->fill("# {{NAME}}\n\nTODO: what {{NAME}} does for players.\n\n" . implode("\n", $lines) . "\n\n"
             . 'Needs CHIM 4 with chim plugin API ' . substr(self::apiRange(), 1) . " or newer.\n\n"
-            . "Build: `.\\build.ps1 -ModFolder <MO2 mods folder>\\{{NAME}} [-Compile -CompilerPath <Skyrim>\\Papyrus Compiler\\PapyrusCompiler.exe] [-Zip {{ID}}.zip]`.\n"
+            . "Build: `.\\build.ps1 -ModFolder <MO2 mods folder>\\{{NAME}} [-Compile -CompilerPath <" . GameProfile::current()->name()
+            . ">\\Papyrus Compiler\\PapyrusCompiler.exe] [-Zip {{ID}}.zip]`.\n"
             . "Before you publish, set `homepage` in `plugin.json` to your GitHub repository and replace `assets/cover.png`.\n");
     }
 
     /**
-     * Returns the skeleton's "api" range: the running API's major.minor, such as ^2.0.0.
+     * Returns the skeleton's "api" range: the running API's major.minor, such as ^1.0.0.
      */
     public static function apiRange(): string
     {
@@ -553,6 +574,28 @@ PHP;
 
 PHP;
 
+    private const NPC_NOTE_METHOD = <<<'PHP'
+
+    /**
+     * Saves the NPC tab's note into this plugin's data on the NPC, keeping the plugin's other keys there.
+     */
+    private function saveNpcNote(PluginContext $context, PluginRoute $route): ApiResponse {
+        $note = $route->json()['note'] ?? null;
+        if (!is_string($note) || mb_strlen($note) > 500) {
+            return new ApiResponse(400, ['error' => 'Send {"note": "..."} with at most 500 characters.']);
+        }
+        $characterId = (int) $route->parameters['characterId'];
+        $data = $context->npcData($characterId);
+        $data['note'] = trim($note);
+        if (!$context->setNpcData($characterId, $data)) {
+            return new ApiResponse(409, ['error' => 'The NPC is missing, or a save was loaded meanwhile. Reload the tab and try again.']);
+        }
+
+        return new ApiResponse(200, ['note' => $data['note']]);
+    }
+
+PHP;
+
     private const WORKER_CLASS = <<<'PHP'
 <?php
 
@@ -618,7 +661,8 @@ PHP;
 
     private const MIGRATION = <<<'SQL'
 -- {{NAME}} notes: one row per thing noticed in a playthrough. event_id is set when a context event wrote it.
-CREATE TABLE plugin_{{SNAKE}}_notes (
+-- Migrations run in the plugin's own schema, plugin_{{SNAKE}}, so plain names land there.
+CREATE TABLE notes (
     id BIGSERIAL PRIMARY KEY,
     event_id BIGINT UNIQUE,
     playthrough_id TEXT NOT NULL,
@@ -627,12 +671,12 @@ CREATE TABLE plugin_{{SNAKE}}_notes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX plugin_{{SNAKE}}_notes_recent ON plugin_{{SNAKE}}_notes (playthrough_id, gamets DESC);
+CREATE INDEX notes_recent ON notes (playthrough_id, gamets DESC);
 
 SQL;
 
     private const MIGRATION_DOWN = <<<'SQL'
-DROP TABLE IF EXISTS plugin_{{SNAKE}}_notes;
+DROP TABLE IF EXISTS notes;
 
 SQL;
 
@@ -640,7 +684,7 @@ SQL;
 <?php
 
 /**
- * {{NAME}}'s page at /ui/plugin/{{ID}}/web/, written by "php bin/plugins.php new" (plugin API 2).
+ * {{NAME}}'s page at /ui/plugin/{{ID}}/web/, written by "php bin/plugins.php new".
  *
  * chim runs this file with $web (PluginWebRequest) and $context (the plugin's context, as its routes get),
  * and puts what it prints inside its page shell, under the page head, because the manifest "page" has the frame
@@ -700,6 +744,63 @@ $h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UT
 
 PHP;
 
+    private const WEB_NPC_TAB = <<<'PHP'
+<?php
+
+/**
+ * {{NAME}}'s tab in chim's NPC editor, at /ui/plugin/{{ID}}/web/npc.php?character_id=<id>, written by
+ * "php bin/plugins.php new".
+ *
+ * chim shows it inside its page shell for the open NPC. The editor's own Save does not save it: the script below loads
+ * and saves the note through the plugin's routes (GET and PUT npc/<character id>). It calls them under $web->apiBase,
+ * a path on the address the browser already uses, so the tab works from any machine that reaches chim. TODO: replace
+ * the note with your own per-NPC data.
+ */
+declare(strict_types=1);
+
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginWebRequest;
+
+/** @var PluginWebRequest $web */
+/** @var PluginContext $context */
+
+$characterId = (int) ($_GET['character_id'] ?? 0);
+$h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+if ($characterId < 1) {
+    echo '<p class="muted">Open an NPC in the NPC editor to use this tab.</p>';
+    return;
+}
+?>
+<section class="{{ID}}-npc" data-api-base="<?= $h($web->apiBase) ?>" data-character-id="<?= $characterId ?>">
+    <label for="{{ID}}-note">Note</label>
+    <textarea id="{{ID}}-note" maxlength="500" rows="3"></textarea>
+    <button type="button" data-save>Save</button>
+    <span data-status role="status"></span>
+</section>
+<script>
+(() => {
+    const root = document.querySelector('.{{ID}}-npc');
+    const url = root.dataset.apiBase + 'npc/' + root.dataset.characterId;
+    const note = root.querySelector('textarea');
+    const status = root.querySelector('[data-status]');
+    fetch(url, {headers: {Accept: 'application/json'}})
+        .then((response) => response.json())
+        .then((data) => { note.value = data.note || ''; })
+        .catch(() => { status.textContent = 'Could not load the note.'; });
+    root.querySelector('[data-save]').addEventListener('click', async () => {
+        const response = await fetch(url, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify({note: note.value}),
+        });
+        const answer = await response.json().catch(() => ({}));
+        status.textContent = response.ok ? 'Saved.' : 'Not saved: ' + (answer.error || response.status);
+    });
+})();
+</script>
+
+PHP;
+
     private const WEB_STYLE = <<<'CSS'
 /* {{NAME}}'s page styles. The page sits inside chim's page shell, so it styles only its own section. */
 .{{ID}}-page .version { color: var(--chim-text-muted, #a7adb8); }
@@ -715,14 +816,17 @@ Scriptname {{PASCAL}}Chim extends Quest
 {Game half of {{NAME}}, written by "php bin/plugins.php new". Attach it to a start-game-enabled
 quest in your ESP. It tells CHIM what the player noticed and runs the {{ACTION}} action.}
 
-; Listens for CHIM on a new game.
-Event OnInit()
-    RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
-EndEvent
+; Called by chim.dll after every game load and new game while the plugin is enabled (plugin.json "load_script").
+; Mod event registrations do not survive a load, so this is the one place that registers them. Give the quest
+; the editor ID {{PASCAL}}Quest, or change the name here.
+Function OnChimGameLoaded() Global
+    {{PASCAL}}Chim handler = Quest.GetQuest("{{PASCAL}}Quest") as {{PASCAL}}Chim
+    If handler
+        handler.RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
+    EndIf
+EndFunction
 
-; After each sync, logs whether the server half runs, so a broken install is easy to spot. Mod event
-; registrations do not survive a load: call OnInit's registration again from a player alias's
-; OnPlayerLoadGame if you need it after loading.
+; After each later sync, logs when the server half stopped running, so a broken install is easy to spot.
 Event OnChimPluginsReady(String eventName, String strArg, Float numArg, Form sender)
     If !CHIM_API.IsPluginEnabled("{{ID}}", "0.1.0")
         Debug.Trace("[{{PASCAL}}] server plugin not enabled, status " + CHIM_API.GetPluginStatus("{{ID}}"))

@@ -41,10 +41,7 @@ namespace chim {
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, ROLLBACK_DELETE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES, CONNECTION, NEW_PLAYTHROUGH };
-
-        // Informational only. No answer changes the save or its history.
-        static bool openNewPlaythrough(const std::string& argMessage);
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, ROLLBACK_DELETE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES, CONNECTION };
 
         // A dismiss-only startup notice. False leaves the caller responsible for a HUD fallback.
         static bool openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)());

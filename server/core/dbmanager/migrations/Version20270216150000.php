@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Marks saved NPC scripts and triggers a plugin shipped ("content.scripts" and "content.triggers", plugin API 2.1).
+ * Marks saved NPC scripts and triggers a plugin shipped ("content.scripts" and "content.triggers").
  *
  * plugin_id names the plugin that added the row, or NULL for the assistant's own. plugin_hidden is true while the
  * plugin is disabled, so enabling it again brings the row back as it was. A trigger also keeps plugin_key, which names

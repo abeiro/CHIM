@@ -218,6 +218,7 @@ final class BglEconomyTest extends TestCase
 
         self::assertTrue(BglEconomy::isOpen(null, 3));
         self::assertTrue(BglEconomy::isOpen(['start' => 0, 'end' => 24], 3), '0 to 24 is always open');
+        self::assertFalse(BglEconomy::isOpen(['start' => 0, 'end' => 0], 3), '0 to 0 never opens');
         self::assertTrue(BglEconomy::isOpen(['start' => 20, 'end' => 4], 2), 'hours past midnight');
         self::assertFalse(BglEconomy::isOpen(['start' => 20, 'end' => 4], 12));
         self::assertFalse(BglEconomy::isOpen(['start' => 8, 'end' => 20], 20), 'the end hour is closed');

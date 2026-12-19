@@ -299,7 +299,7 @@ namespace chim {
             const auto actor = turn.follower.get();
             const auto* cell = player.GetParentCell();
             if (!cell || cell->GetFormID() != turn.playerCell || !canListen(actor.get()) ||
-                actor->IsDisabled() || actor->IsDeleted() || !actor->IsPlayerTeammate() ||
+                actor->IsDisabled() || actor->IsDeleted() || !PlayerFollowers::isFollower(*actor) ||
                 actor->GetParentCell() != cell || RE::TESForm::LookupByID<RE::Actor>(actor->GetFormID()) != actor.get() ||
                 !(distanceToPlayer(actor.get()) <= maxDistance)) {
                 return false;
@@ -1961,7 +1961,7 @@ namespace chim {
                     }
                     std::lock_guard lock(observationMutex);
                     const bool journal = journalUpdateReady.load() && QuestJournal::supported() && connection && cell &&
-                        argListener->IsPlayerTeammate() && argListener->GetParentCell() == cell;
+                        PlayerFollowers::isFollower(*argListener) && argListener->GetParentCell() == cell;
                     if ((journal || !factions.is_null() || !nearbyItems.is_null()) &&
                         observationGeneration.load() == observationTicket && LoadEpoch::matches(argSession) &&
                         ServerSocket::get().connectionEpoch() == connection && ServerSocket::get().clientId() == socketId) {
@@ -2303,6 +2303,10 @@ namespace chim {
         const auto vampireFeedGeneration = directPlayerLine && actionReceiptsGeneration ? ServerHandshake::get().vampireFeedGeneration() : std::nullopt;
         if (vampireFeedGeneration && vampireFeedGeneration == actionReceiptsGeneration) {
             VampireFeed::get().offer(*argListener, argSession, chainId, *vampireFeedGeneration, body);
+        }
+        // In a fight the server may then decide attack, surrender, potions, gear and spells before the reply.
+        if (directPlayerLine && actionReceiptsGeneration && ServerHandshake::get().combatDecideFirst()) {
+            body[CombatActions::DECIDE_FIRST] = 1;
         }
         if (followActorGeneration && body.contains(CompanionOrders::CAPABILITY)) {
             nlohmann::json targets = nlohmann::json::array();
@@ -3635,11 +3639,15 @@ namespace chim {
         spdlog::info("chat_opened_on listener={:08X} reason=crosshair joined_group=false", chatOpenTargetId);
     }
 
-    void DialogueRequests::releaseVoiceFocus(RE::FormID argActor) {
+    bool DialogueRequests::endConversationWith(RE::FormID argActor) {
         if (playerConversation.focusId == argActor) {
             playerConversation.voiceFocus = {};
             playerConversation.focusId = 0;
         }
+        // The hold already makes the actor fail canListen, so reading the group drops it here and says so in the chat.
+        auto*      player = RE::PlayerCharacter::GetSingleton();
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        return player && session && !currentGroup(*session, *player).empty();
     }
 
     RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup, bool argVoice, bool argAddress) {
@@ -3960,7 +3968,7 @@ namespace chim {
                     }
                 }
             }
-            if (actor->IsPlayerTeammate()) {
+            if (PlayerFollowers::isFollower(*actor)) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }
         }

@@ -59,7 +59,7 @@ namespace chim {
         std::int64_t characterId = 0;
     };
 
-    // How one turn the game asks for (CHIM_API.RequestTurn, ChimApiV2::requestTurn) is asked.
+    // How one turn the game asks for (CHIM_API.RequestTurn, ChimApiV1::requestTurn) is asked.
     struct PluginTurnOptions {
         // The turn may be asked for and played while the player or the speaker fights.
         bool inCombat = false;
@@ -86,8 +86,10 @@ namespace chim {
 
     class DialogueRequests {
     public:
-        // Game thread. A completed goodbye must also end the matching VR listener preference.
-        static void releaseVoiceFocus(RE::FormID argActor);
+        // Game thread. argActor ended the conversation and is already held out of listener selection: its VR listener
+        // preference ends, and it leaves the group conversation with a chat line. True while other members remain, so
+        // the group conversation goes on without it.
+        static bool endConversationWith(RE::FormID argActor);
         // Game thread: observe the current encounter on the qualified player update. With argTrackPostCombat
         // false the owned comment is still validated and retired, but no encounter is tracked or commented on.
         static void pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat = true);

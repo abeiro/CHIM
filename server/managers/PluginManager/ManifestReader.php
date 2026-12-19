@@ -7,7 +7,7 @@
  * can fix a manifest in one pass. Unknown fields are refused to catch typos;
  * a newer API that adds fields also raises the "api" range authors declare.
  *
- * Plugin API 2 has one declaration per job: the "actions", "workers" and "event_types" objects name what the
+ * The plugin API has one declaration per job: the "actions", "workers" and "event_types" objects name what the
  * plugin offers (there is no "provides" list), routes, services and prompt sections are declared by registering
  * them, and there is one optional "page" served from the plugin's web/ folder.
  */
@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Lib\GameProfile;
 use Chim\Managers\ActionsManager\ContentActionFile;
 use Chim\Managers\ContextManager\EventTypeDefinition;
 use Chim\Managers\PluginManager\Api\PluginApi;
@@ -27,16 +28,16 @@ final class ManifestReader
     public const FILE_NAME = 'plugin.json';
 
     private const MAX_BYTES = 65536;
-    private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
-    private const MAX_ID_LENGTH = 64;
+    private const ID_PATTERN = PluginApi::ID_PATTERN;
+    private const MAX_ID_LENGTH = PluginApi::MAX_ID_LENGTH;
     private const CLASS_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)+$/';
-    // "skse" is a key of "requires" ("game_files" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
+    // "skse" would read as the script extender list in "requires" ("game_files" and "script_extender" cannot match ID_PATTERN). "sync", "upload", "scan", "catalog",
     // "releases" and "drafts" are routes under /api/v1/plugins, which api/v1/plugins.php matches before a plugin id;
-    // "drafts" is also the plugin store folder that holds assistant drafts (API 2.1).
+    // "drafts" is also the plugin store folder that holds assistant drafts.
     private const RESERVED_IDS = ['skse', 'sync', 'upload', 'scan', 'catalog', 'releases', 'drafts'];
-    // Game files (.esm, .esp, .esl) and SKSE plugins in "requires", which only the game checks.
+    // Game files (.esm, .esp, .esl) and script extender plugins in "requires", which only the game checks.
     private const MAX_REQUIRED_GAME_FILES = 32;
-    private const MAX_REQUIRED_SKSE = 16;
+    private const MAX_REQUIRED_SCRIPT_EXTENDER = 16;
     private const SETTING_NAME_PATTERN = '/^[a-z][a-z0-9_]{0,63}$/';
     public const ROUTE_PATTERN = '#^(GET|POST|PUT|PATCH|DELETE) (?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\})(?:/(?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\}))*$#';
 
@@ -45,24 +46,21 @@ final class ManifestReader
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
-        'game_events',
+        'game_events', 'games', 'npc_tab',
     ];
-    // API 2.1: core happenings a plugin asks chim to announce to the game as mod events (CoreEvents::GAME_EVENTS).
-    public const GAME_EVENTS = ['memory', 'diary', 'relationship', 'plan'];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
-    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0,
-    // "prompt_fragments" since 2.1.0, "narrators" since 2.1.0, "scripts" and "triggers" since 2.1.0, "asks" since 2.1.0.
+    // Content files a plugin ships under assets/, by kind.
     private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions', 'prompt_fragments', 'narrators', 'scripts', 'triggers', 'asks'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
-    // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
+    // The optional picture the Server Plugins page shows, a small image file under assets/.
     private const IMAGE_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp|gif)\z#i';
     public const MAX_IMAGE_BYTES = 1048576;
     public const MAX_LORE_ARTICLES = 500;
-    // API 1.8: what one entry of the "workers" object may hold, and the interval range; "kind" since API 1.14.
+    // What one entry of the "workers" object may hold, and the interval range, and "kind".
     private const WORKER_FIELDS = ['interval_seconds', 'kind'];
-    // API 1.14: a "scheduled" worker does bounded runs when the supervisor plans them; a "persistent" one is kept running.
+    // A "scheduled" worker does bounded runs when the supervisor plans them; a "persistent" one is kept running.
     public const WORKER_KINDS = ['scheduled', 'persistent'];
     private const MIN_WORKER_INTERVAL = 5;
     private const MAX_WORKER_INTERVAL = 86400;
@@ -72,13 +70,18 @@ final class ManifestReader
     public const WORKER_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
     public const ACTION_PATTERN = '/^[A-Za-z][A-Za-z0-9_]{0,63}$/';
     private const SETTING_TYPES = [
-        'string', 'text', 'integer', 'number', 'boolean', 'enum', 'llm_connector', 'tts_connector', 'secret',
+        'string', 'text', 'integer', 'number', 'boolean', 'enum', 'llm_connector', 'decision_connector', 'tts_connector',
+        'stt_connector', 'vision_connector', 'secret',
     ];
-    private const SETTING_FIELDS = ['type', 'default', 'label', 'description', 'options'];
+    // "min" and "max" are for integer and number settings only.
+    private const SETTING_FIELDS = ['type', 'default', 'label', 'description', 'options', 'min', 'max'];
 
     // The plugin's web folder, served at /ui/plugin/<id>/web/<path> when it exists. The one "page" opens a file in it.
     public const WEB_FOLDER = 'web';
     private const PAGE_FIELDS = ['url', 'title', 'icon', 'frame'];
+    // The plugin's tab in the core NPC editor: a page in web/, shown inside the editor for the open NPC.
+    private const NPC_TAB_FIELDS = ['url', 'title', 'icon'];
+    private const MAX_NPC_TAB_TITLE = 30;
     // What chim draws around the page: "shell" puts it inside the page shell, "none" leaves the whole document to it.
     public const PAGE_FRAMES = ['shell', 'none'];
     // Plain relative path segments: no "..", hidden names, empty segments or backslashes.
@@ -95,12 +98,13 @@ final class ManifestReader
     private const MAX_EVENT_FIELDS = 16;
     private const MAX_EVENT_OPTIONS = 32;
     private const MAX_EVENT_ROLES = 8;
-    // API 1.6: what one entry of the "actions" object may hold, and the caps on actions.
+    // What one entry of the "actions" object may hold, and the caps on actions.
     private const ACTION_FIELDS = ['cooldown_seconds', 'cooldown_scope', 'available_to', 'confirmation', 'game'];
-    // API 1.8: whether an action's cooldown counts per acting NPC or across every NPC.
+    // Whether an action's cooldown counts per acting NPC or across every NPC.
     public const ACTION_COOLDOWN_SCOPES = ['actor', 'all'];
     public const ACTION_AUDIENCES = ['npc', 'follower', 'narrator'];
-    public const ACTION_CONFIRMATIONS = ['none', 'prisma_action'];
+    // "ask" shows the player Allow and Cancel first, as for content actions (ActionMetadata::CONFIRM_ASK).
+    public const ACTION_CONFIRMATIONS = ['none', 'ask'];
     public const MAX_ACTIONS = 64;
     private const MAX_ACTION_COOLDOWN = 86400;
     private const SCRIPT_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,63}$/';
@@ -169,7 +173,7 @@ final class ManifestReader
 
         $gameApiLevel = $this->gameApiLevel($data['requires'] ?? null, $problems);
         $requires = $this->rangeMap($data, 'requires', $id, $problems);
-        // API 1.14: optional plugins, used when present and in range; they never block an install or a switch-on.
+        // Optional plugins, used when present and in range; they never block an install or a switch-on.
         $suggests = $this->rangeMap($data, 'suggests', $id, $problems);
         foreach (array_keys(array_intersect_key($suggests, $requires)) as $both) {
             $problems[] = "\"{$both}\" is in both \"requires\" and \"suggests\"; keep it in one.";
@@ -180,6 +184,7 @@ final class ManifestReader
         $eventTypes = $this->eventTypes($data['event_types'] ?? [], $settings, $problems);
         $web = $this->web($directory);
         $page = $this->page($data['page'] ?? null, $directory, $web, $problems);
+        $npcTab = $this->npcTab($data['npc_tab'] ?? null, $directory, $web, $problems);
         $actions = $this->actions($data['actions'] ?? [], $problems);
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
         $content = $this->content($data['content'] ?? [], $directory, $id, $settings, $problems);
@@ -189,9 +194,10 @@ final class ManifestReader
             && (!is_string($data['load_script']) || preg_match(self::SCRIPT_PATTERN, $data['load_script']) !== 1)) {
             $problems[] = '"load_script" must be a Papyrus script name: a letter or _, then up to 63 letters, digits or _.';
         }
+        $games = $this->games($data, $problems);
         $gameEvents = $this->stringList($data, 'game_events', $problems);
-        foreach (array_diff($gameEvents, self::GAME_EVENTS) as $unknown) {
-            $problems[] = "\"game_events\" lists \"{$unknown}\"; use " . implode(', ', self::GAME_EVENTS) . '.';
+        foreach (array_diff($gameEvents, array_keys(CoreEvents::GAME_EVENTS)) as $unknown) {
+            $problems[] = "\"game_events\" lists \"{$unknown}\"; use " . implode(', ', array_keys(CoreEvents::GAME_EVENTS)) . '.';
         }
         if (!array_key_exists('entry', $data) && ($hooks !== [] || $actions !== [] || $workerNames !== [])) {
             $problems[] = '"entry" is required for a plugin with "hooks", "actions" or "workers".';
@@ -235,8 +241,38 @@ final class ManifestReader
             $suggests,
             $persistentWorkers,
             $gameApiLevel,
-            array_values(array_unique($gameEvents))
+            array_values(array_unique($gameEvents)),
+            $games,
+            $npcTab
         );
+    }
+
+    /**
+     * Checks "games": the games the plugin is made for, a non-empty list of unique known game keys.
+     *
+     * Returns ["skyrim"] when the manifest has none, so every plugin made before the field keeps working.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $problems
+     * @return list<string>
+     */
+    private function games(array $data, array &$problems): array
+    {
+        if (!array_key_exists('games', $data)) {
+            return [GameProfile::DEFAULT_GAME];
+        }
+        $games = $data['games'];
+        if (!is_array($games) || $games === [] || !array_is_list($games)
+            || array_filter($games, static fn (mixed $game): bool => !is_string($game)) !== []
+            || count(array_unique($games)) !== count($games)) {
+            $problems[] = '"games" must be a list of unique game keys: ' . implode(', ', GameProfile::KNOWN_GAMES) . '.';
+            return [GameProfile::DEFAULT_GAME];
+        }
+        foreach (array_diff($games, GameProfile::KNOWN_GAMES) as $unknown) {
+            $problems[] = "\"games\" lists \"{$unknown}\"; use " . implode(', ', GameProfile::KNOWN_GAMES) . '.';
+        }
+
+        return array_values($games);
     }
 
     /**
@@ -261,20 +297,20 @@ final class ManifestReader
     }
 
     /**
-     * Checks "content" (API 1.8): JSON files under assets/ with content chim shows while the plugin is enabled.
+     * Checks "content": JSON files under assets/ with content chim shows while the plugin is enabled.
      *
      * "lore" names {"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}, ...]},
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
-     * "bios" (API 1.8.1) names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
+     * "bios" names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
      * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
-     * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" (API 2.1) names
+     * checked here by PluginWorldRules::read() against the plugin's $id. "prompt_fragments" names
      * {"fragments": [...]}, at most 8 Markdown prompt sections, each checked here by PluginPromptFragments::read().
-     * "narrators" (API 2.1) names {"narrators": [...]}, at most 8 private narrators, each checked here by
+     * "narrators" names {"narrators": [...]}, at most 8 private narrators, each checked here by
      * PluginNarrators::read().
-     * "scripts" (API 2.1) names {"scripts": [...]}, at most 50 saved NPC scripts, and "triggers" (API 2.1) names
-     * {"triggers": [...]}, at most 20 triggers that start them; both are checked here by PluginScripts, the triggers
+     * "scripts" names {"scripts": [...]}, saved NPC scripts, and "triggers" names
+     * {"triggers": [...]}, the triggers that start them, as many as the plugin wants; both are checked here by PluginScripts, the triggers
      * against the plugin's own scripts.
-     * "asks" (API 2.1) names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
+     * "asks" names {"asks": [...]}, at most 32 questions the game may ask a model, each checked here by
      * PluginAsks::read() against the declared $settings.
      *
      * @param array<string, array<string, mixed>> $settings
@@ -540,11 +576,14 @@ final class ManifestReader
 
         $result = [];
         if ($field === 'requires') {
-            // Game files, SKSE plugins and the game API level are checked by the game during its scan; chim only
-            // checks their form (game_api_level in gameApiLevel()).
+            // Game files, script extender plugins and the game API level are checked by the game during its scan;
+            // chim only checks their form (game_api_level in gameApiLevel()).
             $this->gameRequirements($value['game_files'] ?? null, 'game_files', self::MAX_REQUIRED_GAME_FILES, $problems);
-            $this->gameRequirements($value['skse'] ?? null, 'skse', self::MAX_REQUIRED_SKSE, $problems);
-            unset($value['game_files'], $value['skse'], $value['game_api_level']);
+            $this->gameRequirements($value['script_extender'] ?? null, 'script_extender', self::MAX_REQUIRED_SCRIPT_EXTENDER, $problems);
+            if (array_key_exists('skse', $value)) {
+                $problems[] = '"requires.skse" is not a field; list SKSE plugins in "requires.script_extender".';
+            }
+            unset($value['game_files'], $value['script_extender'], $value['skse'], $value['game_api_level']);
         }
         foreach ($value as $id => $range) {
             $id = (string) $id;
@@ -562,7 +601,7 @@ final class ManifestReader
     }
 
     /**
-     * Checks "requires.game_files" or "requires.skse": a list of names the game must have loaded.
+     * Checks "requires.game_files" or "requires.script_extender": a list of names the game must have loaded.
      *
      * @param list<string> $problems
      */
@@ -580,7 +619,7 @@ final class ManifestReader
                 && ($key !== 'game_files' || preg_match('/\.(esp|esm|esl)$/i', $name) === 1);
             if (!$valid) {
                 $problems[] = "\"requires.{$key}\" lists " . json_encode($name) . ', which is not a '
-                    . ($key === 'game_files' ? 'game file name ending in .esp, .esm or .esl.' : 'SKSE plugin name.');
+                    . ($key === 'game_files' ? 'game file name ending in .esp, .esm or .esl.' : 'script extender plugin name.');
             }
         }
     }
@@ -615,7 +654,7 @@ final class ManifestReader
                     $problems[] = "{$where} has unknown field \"{$field}\".";
                 }
             }
-            // API 1.14: a secret, such as an API key, is typed in by the user; a value in the manifest would not be secret.
+            // A secret, such as an API key, is typed in by the user; a value in the manifest would not be secret.
             if ($setting['type'] === 'secret' && ($setting['default'] ?? '') !== '') {
                 $problems[] = "{$where} is a secret: its \"default\" must be \"\".";
                 continue;
@@ -623,6 +662,16 @@ final class ManifestReader
             if (!array_key_exists('default', $setting)) {
                 $problems[] = "{$where} needs a \"default\".";
                 continue;
+            }
+            if (array_key_exists('min', $setting) || array_key_exists('max', $setting)) {
+                $bound = $setting['type'] === 'integer' ? 'is_int' : 'is_numeric';
+                $numeric = in_array($setting['type'], ['integer', 'number'], true);
+                if (!$numeric || (array_key_exists('min', $setting) && (!$bound($setting['min']) || is_string($setting['min'])))
+                    || (array_key_exists('max', $setting) && (!$bound($setting['max']) || is_string($setting['max'])))
+                    || (isset($setting['min'], $setting['max']) && $setting['min'] > $setting['max'])) {
+                    $problems[] = "{$where}: \"min\" and \"max\" are for integer and number settings, as numbers of that type with min at most max.";
+                    continue;
+                }
             }
             if (!self::matchesType($setting['default'], $setting)) {
                 $problems[] = "{$where} has a default that is not a {$setting['type']}.";
@@ -635,7 +684,7 @@ final class ManifestReader
     }
 
     /**
-     * Checks "image" (API 1.9.1): a PNG, JPEG, WebP or GIF file under assets/, at most 1 MiB, that the Server Plugins
+     * Checks "image": a PNG, JPEG, WebP or GIF file under assets/, at most 1 MiB, that the Server Plugins
      * page shows as the plugin's picture.
      *
      * Returns the path relative to the plugin folder, or null when the manifest has no image.
@@ -721,6 +770,50 @@ final class ManifestReader
     }
 
     /**
+     * Checks "npc_tab": the plugin's tab in the core NPC editor, a page from its web/ folder.
+     *
+     * {"title", "url", "icon"}: the title (1 to 30 characters) and url (a file or folder in web/) are required; icon is
+     * one emoji. Returns the checked tab with its url as the path below web/, or null when there is none.
+     *
+     * @param list<string> $problems
+     * @return array{title: string, url: string, icon: string}|null
+     */
+    private function npcTab(mixed $tab, string $directory, ?string $web, array &$problems): ?array
+    {
+        if ($tab === null) {
+            return null;
+        }
+        if (!is_array($tab) || array_is_list($tab)) {
+            $problems[] = '"npc_tab" must be an object with a "title", a "url" and, optionally, an "icon".';
+            return null;
+        }
+        $before = count($problems);
+        foreach (array_keys($tab) as $field) {
+            if (!in_array($field, self::NPC_TAB_FIELDS, true)) {
+                $problems[] = "\"npc_tab\" has unknown field \"{$field}\".";
+            }
+        }
+        $title = $tab['title'] ?? null;
+        if (!is_string($title) || trim($title) === '' || mb_strlen($title) > self::MAX_NPC_TAB_TITLE) {
+            $problems[] = '"npc_tab" needs a "title" of 1 to ' . self::MAX_NPC_TAB_TITLE . ' characters.';
+        }
+        $webFolder = $web === null ? false : realpath($directory . DIRECTORY_SEPARATOR . $web);
+        $url = $this->pageUrl($tab['url'] ?? null, $web, $webFolder);
+        if ($url === null) {
+            $problems[] = '"npc_tab" needs a "url" inside the plugin\'s web/ folder, such as "web/npc.php".';
+        }
+        $icon = $tab['icon'] ?? self::DEFAULT_PAGE_ICON;
+        if (!is_string($icon) || $icon === '' || mb_strlen($icon) > 8 || preg_match('/[\p{L}\p{N}\s]/u', $icon) === 1) {
+            $problems[] = '"npc_tab" must give "icon" as one emoji.';
+        }
+        if (count($problems) !== $before) {
+            return null;
+        }
+
+        return ['title' => trim($title), 'url' => $url, 'icon' => $icon];
+    }
+
+    /**
      * Turns a page "url" such as "web/index.php" into its path below the web folder, or null when it is not inside it.
      *
      * "web" and "web/" name the folder itself (""), which serves its index file.
@@ -753,7 +846,7 @@ final class ManifestReader
      *
      * An action registered with action() must have an entry here; {} keeps every default. cooldown_seconds is 0 to
      * 86,400, cooldown_scope actor (the default) or all, available_to a non-empty list of npc, follower and narrator,
-     * confirmation none or prisma_action, and game.script a Papyrus script name.
+     * confirmation none or ask, and game.script a game script name.
      *
      * @param list<string> $problems
      * @return array<string, array{cooldown_seconds: int, cooldown_scope: string, available_to: list<string>, confirmation: string, script: ?string}>
@@ -952,7 +1045,7 @@ final class ManifestReader
                 $problems[] = "{$where} has a setting \"{$switch}\", its switch for prompts, that is not a boolean.";
             }
             $fields = $this->eventFields($declaration['fields'] ?? [], $where, $problems);
-            // API 2.1: the Markdown line the server writes when the game sends no "text".
+            // The Markdown line the server writes when the game sends no "text".
             $template = $declaration['text_template'] ?? null;
             if ($template !== null && is_array($roles)) {
                 EventTypeDefinition::checkTextTemplate($template, array_keys($fields), $roles, $where, $problems);
@@ -1036,12 +1129,18 @@ final class ManifestReader
     {
         return match ($setting['type']) {
             'string', 'text', 'secret' => is_string($value),
-            'integer' => is_int($value),
-            'number' => is_int($value) || is_float($value),
+            'integer' => is_int($value) && self::inRange($value, $setting),
+            'number' => (is_int($value) || is_float($value)) && self::inRange($value, $setting),
             'boolean' => is_bool($value),
-            'llm_connector', 'tts_connector' => is_int($value) && $value >= 0,
+            'llm_connector', 'decision_connector', 'tts_connector', 'stt_connector', 'vision_connector' => is_int($value) && $value >= 0,
             'enum' => is_array($setting['options'] ?? null) && in_array($value, $setting['options'], true),
             default => false,
         };
+    }
+
+    // True when a number is within the setting's optional "min" and "max".
+    private static function inRange(int|float $value, array $setting): bool
+    {
+        return (!isset($setting['min']) || $value >= $setting['min']) && (!isset($setting['max']) || $value <= $setting['max']);
     }
 }

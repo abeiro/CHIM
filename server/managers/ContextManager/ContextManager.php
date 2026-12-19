@@ -15,6 +15,7 @@ namespace Chim\Managers\ContextManager;
 
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Core\DbManager\Dao\MemoryDAO;
+use Chim\Core\DbManager\Dao\PluginDataDAO;
 use Chim\Core\Entities\System\BglTask;
 use Chim\Managers\BglManager\BglLetters;
 use Chim\Core\Entities\System\ContextEvent;
@@ -145,6 +146,9 @@ final class ContextManager
 
     /** @var array<int, string|null> Character names already looked up while building history. */
     private array $characterNames = [];
+
+    /** @var array<int, array{hidden: bool, notes: list<string>}> Enabled plugins' hides and notes of the events being written as history. */
+    private array $pluginMarks = [];
 
     // The event types of the enabled plugins, read the first time a history is selected.
     private ?EventTypeRegistry $eventTypes;
@@ -303,7 +307,7 @@ final class ContextManager
             $input->gametm,
             $fact->detailPayload()
         );
-        // A displayed quest objective reaches plugins (owner decision, API 1.5); the journal is a prompt section, never an event line.
+        // A displayed quest objective reaches plugins (owner decision); the journal is a prompt section, never an event line.
         if ($input->eventType === ContextEventType::QuestJournal) {
             return $event;
         }
@@ -311,7 +315,7 @@ final class ContextManager
         if (!$host->isUsed(Hooks::GAME_EVENT_RECORDED)) {
             return $event;
         }
-        // API 1.14: a location change also tells plugins the parent, town and hold chim's catalog knows.
+        // A location change also tells plugins the parent, town and hold chim's catalog knows.
         $place = $event->getEventType() === ContextEventType::Location->value && $event->getLocationId() !== null
             ? Location::placeOf($event->getLocationId())
             : null;
@@ -360,7 +364,7 @@ final class ContextManager
     }
 
     /**
-     * Hands a dialogue line the game confirmed as heard to the plugins that declared dialogue.line.spoken (API 1.14).
+     * Hands a dialogue line the game confirmed as heard to the plugins that declared dialogue.line.spoken.
      *
      * The payload is the stored line, as game.event.recorded gives it. A failure is logged and never undoes the line.
      */
@@ -486,10 +490,12 @@ final class ContextManager
             $events = array_values(array_filter($events, static fn (ContextEvent $event): bool => self::playerWasPresent($event)));
         }
 
-        return QuestProgressText::fold(self::joinReplySegments(array_map(
+        $this->loadPluginMarks($events);
+
+        return HistoryFold::fold(QuestProgressText::fold(self::joinReplySegments(array_map(
             fn (ContextEvent $event): array => $this->historyLine($event, $request->npcCharacterId),
             $events
-        )));
+        ))));
     }
 
     /** True when the event's characters present include the player ({"player": true}, any role). */
@@ -582,17 +588,24 @@ final class ContextManager
         }
         // Every event the NPC witnessed is history, newest first, until max_events or the token budget is
         // reached. Within each conversation candidates arrive newest first.
-        // The segments of one reply count as one event toward max_events, since the prompt joins them again.
+        // The segments of one reply count as one event toward max_events, since the prompt joins them again. So does
+        // a run of repeated actions HistoryFold writes as one line; each further event of the run adds only a few tokens.
         $counted = [];
+        $lastRun = null;
+        $lastKey = null;
         foreach ($candidates as $event) {
             if (isset($selected[spl_object_id($event)])) {
                 continue;
             }
-            $key = self::replyKey($event);
+            $run = HistoryFold::runKey($event);
+            $folded = $run !== null && $run === $lastRun;
+            $key = $folded ? $lastKey : self::replyKey($event);
+            $lastRun = $run;
+            $lastKey = $key;
             if (count($counted) >= $request->maxEvents && !isset($counted[$key])) {
                 break;
             }
-            $eventTokens = $event->estimatedTokens();
+            $eventTokens = $folded ? min($event->estimatedTokens(), HistoryFold::FOLDED_MEMBER_TOKENS) : $event->estimatedTokens();
             if ($tokens + $eventTokens > $request->maxTokens) {
                 break;
             }
@@ -663,12 +676,13 @@ final class ContextManager
         if ((new ConfigManager())->isOn(ConfigManager::CONTEXT_HIDE_AMBIENT_COMBAT)) {
             $shown = array_values(array_filter($shown, static fn (ContextEvent $event): bool => !self::isAmbientKill($event)));
         }
-        // One line per reply: the segments a reply was split into are joined again.
+        $this->loadPluginMarks([...$shown, ...$pending]);
+        // One line per reply: the segments a reply was split into are joined again, and repeats are folded (HistoryFold).
         $history = array_values(array_filter(
-            QuestProgressText::fold(self::joinReplySegments(array_map(
+            HistoryFold::fold(QuestProgressText::fold(self::joinReplySegments(array_map(
                 fn (ContextEvent $event): array => $this->historyLine($event, $npcId),
                 self::inGameTimeOrder([...$shown, ...$pending])
-            ))),
+            )))),
             static fn (array $line): bool => ($line['event_type'] ?? null) !== ContextEventType::Dialogue->value
                 || (is_string($line['text'] ?? null) && $line['text'] !== '')
         ));
@@ -1291,7 +1305,7 @@ final class ContextManager
     {
         $payload = $input->payload;
         if ($input->eventType === null) {
-            // A plugin event brings its own text, or its type's text_template (API 2.1) writes it from the payload.
+            // A plugin event brings its own text, or its type's text_template writes it from the payload.
             if (!array_key_exists(EventTypeDefinition::TEXT_FIELD, $payload) && $input->pluginType?->textTemplate !== null) {
                 $names = [EventTypeDefinition::TEMPLATE_PLAYER => PlayerName::forDisplay()];
                 foreach ($input->pluginType->roles as $role) {
@@ -1390,10 +1404,15 @@ final class ContextManager
                 }
             }
         }
-        $visible = ($payload['show_in_history'] ?? true) !== false;
+        $mark = $this->pluginMarks[(int) $event->getId()] ?? null;
+        // A plugin's hide blanks the line as show_in_history does; its notes follow the text in brackets.
+        $visible = ($payload['show_in_history'] ?? true) !== false && !($mark['hidden'] ?? false);
         $text = $visible && is_string($payload['text'] ?? null) ? $payload['text'] : '';
         if ($text === DialogueEventNormalizer::PENDING_PLACEHOLDER) {
             $text = '';
+        }
+        if ($text !== '' && ($mark['notes'] ?? []) !== []) {
+            $text .= ' [' . implode('] [', $mark['notes']) . ']';
         }
         $line = [
             'event_id' => $event->getId(),
@@ -1413,6 +1432,10 @@ final class ContextManager
         if ($text !== '' && $event->getEventType() === ContextEventType::QuestObjectiveDisplayed->value) {
             $line[QuestProgressText::LINE_KEY] = QuestProgressText::change($payload);
         }
+        if (in_array($event->getEventType(), [ContextEventType::PlayerAction->value, ContextEventType::NpcAction->value], true)
+            && ($fold = HistoryFold::lineData($event, $this->nameOf($event, 'actor', null), $text)) !== null) {
+            $line[HistoryFold::LINE_KEY] = $fold;
+        }
         foreach (self::REPLY_FIELDS as $field) {
             if (is_string($payload[$field] ?? null) && trim($payload[$field]) !== '') {
                 $line[$field] = trim($payload[$field]);
@@ -1420,6 +1443,23 @@ final class ContextManager
         }
 
         return $line;
+    }
+
+    /**
+     * Reads the hides and notes enabled plugins put on these events (core()->events()), for historyLine().
+     *
+     * @param list<ContextEvent> $events
+     */
+    private function loadPluginMarks(array $events): void
+    {
+        $ids = array_values(array_filter(array_map(static fn (ContextEvent $event): int => (int) $event->getId(), $events)));
+        try {
+            $this->pluginMarks = PluginDataDAO::enabledEventMarks($ids);
+        } catch (Throwable $exception) {
+            // A plugin's marks never cost a prompt its history.
+            SoftFailure::log('ContextManager', 'plugin event marks', $exception);
+            $this->pluginMarks = [];
+        }
     }
 
     /** Only witnessed live dialogue uses this key. Background Life has a separate numeric payload ID. */

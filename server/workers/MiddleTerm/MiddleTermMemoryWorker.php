@@ -24,6 +24,8 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
 use Chim\Workers\TextCompletion;
@@ -47,7 +49,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
     /**
      * Uses the given completion, or else memory.middle_term.llm_connector_id, or else the large background model when that row is empty. A stored 0 stays off.
      *
-     * @param int|null $defaultProfileId Profile of NPCs without one until the settings migration is applied; null reads default_profile_id from the configuration file.
+     * @param int|null $defaultProfileId Profile of NPCs without one until the settings migration is applied; null reads the recorded legacy fallback profile (ConfigManager::legacyFallbackProfileId()).
      */
     public function __construct(
         private readonly ConfigManager $config = new ConfigManager(),
@@ -253,7 +255,11 @@ final class MiddleTermMemoryWorker implements WorkerInterface
             $messages[] = ['role' => 'user', 'content' => "# Previous Context History Summary:\n" . end($summaries)];
         }
         $messages[] = ['role' => 'user', 'content' => "# Context History\n{$history}"];
-        $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), $values)];
+        $messages[] = ['role' => 'user', 'content' => strtr(PromptWording::worker('middle_term_request', $this->template('request')), $values)];
+        // Plugins that name the memory_summary turn kind add prompt text and filter the messages.
+        $messages = (new DialogueTurnHooks(
+            TurnKind::MEMORY_SUMMARY, $playthroughId, (int) $memories[count($memories) - 1]['gamets'], (int) $characterId, (string) $work['name']
+        ))->prompt("npc:{$characterId}", $messages);
 
         $answer = trim($completion->complete($messages, false, [
             'purpose' => 'worker.' . self::NAME,

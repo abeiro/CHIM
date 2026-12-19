@@ -5,6 +5,8 @@
  *
  * Each extra field is an optional text with a short instruction for the
  * model. Its value arrives in the reply data of dialogue.reply.completed.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -17,7 +19,7 @@ final class ResponseSchemaPayload
     // Fields of the core answer format, which plugins cannot redefine.
     public const CORE_FIELDS = [
         'character', 'listener', 'emotion', 'emotion_intensity', 'message', 'gesture',
-        'action', 'mode', 'action_target', 'action_item', 'lang',
+        'action', 'mode', 'action_target', 'action_item', 'action_args', 'lang',
     ];
 
     private const NAME_PATTERN = '/^[a-z][a-z0-9_]{0,63}$/';

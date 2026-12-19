@@ -1,11 +1,13 @@
 <?php
 
 /**
- * Reads and writes what plugins keep: their key/value stores, their NPC data, their own plugin_ tables and migrations.
+ * Reads and writes what plugins keep: their key/value stores, their NPC data, their own schemas and migrations.
  *
  * Every method takes the plugin id and touches only that plugin's
  * data. The SQL a plugin runs, migrations included, is passed through
- * unchanged.
+ * unchanged inside asPlugin(): the plugin's schema first on the search
+ * path, a statement timeout and, when the login can use it, the limited
+ * plugin role.
  *
  * The save-aware store (core_plugin_save_store) keeps one row per key and
  * game time of a playthrough; a null value marks a deleted key. Saves and
@@ -16,15 +18,89 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Managers\PluginManager\PluginState;
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
+use Throwable;
 
 final class PluginDataDAO
 {
     private const TIME_FORMAT = 'Y-m-d H:i:s.uP';
+
+    // Creates the role (%1$s) when missing and makes the login a member, each only when the login may. Then, when the
+    // login can switch to it, gives it USAGE and SELECT on the core schema, now and for tables the login makes later,
+    // and the write allowlist: core_npc.plugins_data and its own rows of core_oghma_custom.
+    private const SET_UP_ROLE_SQL = <<<'SQL'
+        DO $$
+        DECLARE
+            role_name text := %1$s;
+            core_schema text := current_schema();
+        BEGIN
+            IF to_regrole(quote_ident(role_name)) IS NULL THEN
+                BEGIN
+                    EXECUTE format('CREATE ROLE %%I NOLOGIN', role_name);
+                EXCEPTION WHEN insufficient_privilege OR duplicate_object THEN
+                    RAISE NOTICE 'Could not create role %%: %%', role_name, SQLERRM;
+                END;
+            END IF;
+            IF to_regrole(quote_ident(role_name)) IS NULL THEN
+                RETURN;
+            END IF;
+            BEGIN
+                EXECUTE format('GRANT %%I TO CURRENT_USER', role_name);
+            EXCEPTION WHEN insufficient_privilege OR invalid_grant_operation THEN
+                RAISE NOTICE 'Could not join role %%: %%', role_name, SQLERRM;
+            END;
+            IF NOT pg_has_role(current_user, role_name,
+                    CASE WHEN current_setting('server_version_num')::int >= 160000 THEN 'SET' ELSE 'MEMBER' END) THEN
+                RETURN;
+            END IF;
+            EXECUTE format('GRANT USAGE ON SCHEMA %%I TO %%I', core_schema, role_name);
+            EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %%I TO %%I', core_schema, role_name);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %%I GRANT SELECT ON TABLES TO %%I', core_schema, role_name);
+            -- The write allowlist (Version20270224090000), only once its trigger and row-level security guard it.
+            IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'core_npc_plugins_data_guard'
+                    AND tgrelid = to_regclass(format('%%I.core_npc', core_schema))) THEN
+                EXECUTE format('GRANT UPDATE (plugins_data) ON %%I.core_npc TO %%I', core_schema, role_name);
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_class WHERE oid = to_regclass(format('%%I.core_oghma_custom', core_schema)) AND relrowsecurity) THEN
+                EXECUTE format('GRANT INSERT (topic, kind, source, plugin_id, basic_text, basic_tags, advanced_text, advanced_tags, '
+                    || 'created_at, updated_at), UPDATE (basic_text, basic_tags, advanced_text, advanced_tags, updated_at), DELETE '
+                    || 'ON %%I.core_oghma_custom TO %%I', core_schema, role_name);
+            END IF;
+        END
+        $$
+        SQL;
+
+    // Gives a plugin schema (%1$s), and the tables, views and sequences the login owns in it, to the role (%2$s).
+    // Sequences that belong to a table move with it.
+    private const ADOPT_SCHEMA_SQL = <<<'SQL'
+        DO $$
+        DECLARE
+            schema_name text := %1$s;
+            role_name text := %2$s;
+            item record;
+        BEGIN
+            EXECUTE format('ALTER SCHEMA %%I OWNER TO %%I', schema_name, role_name);
+            FOR item IN SELECT c.relname, c.relkind FROM pg_class c
+                    WHERE c.relnamespace = to_regnamespace(quote_ident(schema_name)) AND c.relowner = to_regrole(quote_ident(current_user))
+                    AND c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S')
+                    AND NOT (c.relkind = 'S' AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                        AND d.objid = c.oid AND d.deptype IN ('a', 'i'))) LOOP
+                EXECUTE format('ALTER %%s %%I.%%I OWNER TO %%I', CASE item.relkind WHEN 'v' THEN 'VIEW'
+                    WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END,
+                    schema_name, item.relname, role_name);
+            END LOOP;
+        END
+        $$
+        SQL;
 
     private static ?self $instance = null;
 
@@ -134,35 +210,197 @@ final class PluginDataDAO
     }
 
     /**
-     * Returns the names of the tables in the current schema that start with a prefix, in order.
+     * Returns the names of the tables in a schema, in order.
      *
      * @return list<string>
      */
-    public static function prefixedTables(string $prefix): array
+    public static function schemaTables(string $schema): array
     {
-        $pattern = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $prefix) . '%';
+        if (!self::isPostgres()) {
+            return [];
+        }
 
         return array_map('strval', self::connection()->fetchFirstColumn(
-            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE :pattern ESCAPE '\\' ORDER BY tablename",
-            ['pattern' => $pattern]
+            'SELECT tablename FROM pg_tables WHERE schemaname = :schema ORDER BY tablename',
+            ['schema' => $schema]
         ));
     }
 
     /**
-     * Drops the named tables in one statement, with what depends on them (views, foreign keys), so nothing blocks it.
-     *
-     * @param list<string> $tables Names from prefixedTables().
+     * Drops a schema with everything in it, and what depends on it elsewhere (views, foreign keys).
      */
-    public static function dropTables(array $tables): void
+    public static function dropSchema(string $schema): void
     {
-        if ($tables === []) {
+        $connection = self::connection();
+        if (!self::isPostgres()) {
             return;
         }
+        $connection->executeStatement('DROP SCHEMA IF EXISTS ' . $connection->quoteSingleIdentifier($schema) . ' CASCADE');
+    }
+
+    /**
+     * Creates a schema when it is missing; a database without schemas (SQLite in tests) skips it.
+     */
+    public static function createSchema(string $schema): void
+    {
         $connection = self::connection();
-        $connection->executeStatement('DROP TABLE IF EXISTS ' . implode(', ', array_map(
-            static fn (string $table): string => $connection->quoteSingleIdentifier($table),
-            $tables
-        )) . ' CASCADE');
+        if (!self::isPostgres()) {
+            return;
+        }
+        $connection->executeStatement('CREATE SCHEMA IF NOT EXISTS ' . $connection->quoteSingleIdentifier($schema));
+    }
+
+    /**
+     * Gives a schema, and the tables, views and sequences the login owns in it, to a role, in a savepoint.
+     *
+     * @throws Throwable When the login may not; the savepoint is rolled back and an open transaction goes on.
+     */
+    public static function giveSchemaTo(string $schema, string $role): void
+    {
+        self::connection()->transactional(static function (Connection $connection) use ($schema, $role): void {
+            $connection->executeStatement(sprintf(self::ADOPT_SCHEMA_SQL, $connection->quote($schema), $connection->quote($role)));
+        });
+    }
+
+    /**
+     * Creates a role when missing, joins it and lets it read the core schema, each step only when the login may.
+     *
+     * A step the login may not do is skipped inside the SQL; usableRole() then tells whether the role can be used.
+     *
+     * @throws Throwable On an unexpected database error; the savepoint is rolled back and an open transaction goes on.
+     */
+    public static function setUpRole(string $role): void
+    {
+        if (!self::isPostgres()) {
+            return;
+        }
+        self::connection()->transactional(static function (Connection $connection) use ($role): void {
+            $connection->executeStatement(sprintf(self::SET_UP_ROLE_SQL, $connection->quote($role)));
+        });
+    }
+
+    /**
+     * Tells whether this login can switch to a role and the role can read the core schema.
+     */
+    public static function usableRole(string $role): bool
+    {
+        $connection = self::connection();
+        if (!self::isPostgres()) {
+            return false;
+        }
+        $mode = (int) $connection->fetchOne('SHOW server_version_num') >= 160000 ? 'SET' : 'MEMBER';
+
+        return (bool) $connection->fetchOne(
+            "SELECT to_regrole(quote_ident(:role)) IS NOT NULL AND pg_has_role(current_user, :role, '{$mode}') "
+            . "AND has_schema_privilege(:role, current_schema(), 'USAGE')",
+            ['role' => $role]
+        );
+    }
+
+    /**
+     * Runs plugin SQL with its schema first on the search path, a statement timeout and, when given, a role.
+     *
+     * chim.plugin_id holds the plugin's id meanwhile; the guards of the core tables plugin SQL may write
+     * (Version20270224090000) read it to let the plugin change only its own rows and key.
+     *
+     * Each call runs in its own transaction, or in a savepoint of an open one. SET LOCAL ends with a
+     * transaction, not a savepoint, so inside an open one the role, path, timeouts and plugin id are put back before
+     * the savepoint is released: core code that runs next never runs as the plugin role. A failure rolls back to the
+     * savepoint, which puts them back too. $lockTimeoutMs, when given, limits how long the SQL waits for a lock.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function asPlugin(string $pluginId, string $schema, ?string $role, int $timeoutMs, callable $work, ?int $lockTimeoutMs = null): mixed
+    {
+        $connection = self::connection();
+        if (!self::isPostgres()) {
+            return $work();
+        }
+        $nested = $connection->isTransactionActive();
+        $connection->beginTransaction();
+        try {
+            $previous = $nested ? $connection->fetchAssociative(
+                "SELECT current_setting('role') AS role, current_setting('search_path') AS path, "
+                . "current_setting('statement_timeout') AS timeout, current_setting('lock_timeout') AS lock, "
+                . "COALESCE(current_setting('chim.plugin_id', true), '') AS plugin"
+            ) : false;
+            $connection->executeStatement(
+                "SELECT set_config('search_path', quote_ident(:schema) || ', ' || current_setting('search_path'), true), "
+                . "set_config('statement_timeout', :timeout, true), set_config('chim.plugin_id', :plugin, true)",
+                ['schema' => $schema, 'timeout' => $timeoutMs . 'ms', 'plugin' => $pluginId]
+            );
+            if ($lockTimeoutMs !== null) {
+                $connection->executeStatement("SELECT set_config('lock_timeout', :lock, true)", ['lock' => $lockTimeoutMs . 'ms']);
+            }
+            if ($role !== null) {
+                $connection->executeStatement('SET LOCAL ROLE ' . $connection->quoteSingleIdentifier($role));
+            }
+            $result = $work();
+            if ($previous !== false) {
+                $connection->executeStatement(
+                    "SELECT set_config('role', :role, true), set_config('search_path', :path, true), "
+                    . "set_config('statement_timeout', :timeout, true), set_config('lock_timeout', :lock, true), "
+                    . "set_config('chim.plugin_id', :plugin, true)",
+                    $previous
+                );
+            }
+            $connection->commit();
+
+            return $result;
+        } catch (Throwable $exception) {
+            $connection->rollBack();
+            throw $exception;
+        }
+    }
+
+    /**
+     * Tells whether a database error is PostgreSQL stopping a statement at its statement_timeout.
+     */
+    public static function isStatementTimeout(Throwable $exception): bool
+    {
+        for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof DriverException && $cause->getSQLState() === '57014') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Returns what pg_dump needs to reach this database.
+     *
+     * @return array{host: string, port: int, user: string, password: string, dbname: string}
+     */
+    public static function connectionSettings(): array
+    {
+        $parameters = self::connection()->getParams();
+
+        return [
+            'host' => (string) ($parameters['host'] ?? '127.0.0.1'),
+            'port' => (int) ($parameters['port'] ?? 5432),
+            'user' => (string) ($parameters['user'] ?? ''),
+            'password' => (string) ($parameters['password'] ?? ''),
+            'dbname' => (string) ($parameters['dbname'] ?? ''),
+        ];
+    }
+
+    /**
+     * Writes the rows of every table in a schema as COPY blocks that psql loads back; the backup when pg_dump cannot run.
+     *
+     * @param resource $stream
+     */
+    public static function copySchemaData(string $schema, $stream): void
+    {
+        $connection = self::connection();
+        $native = $connection->getNativeConnection();
+        foreach (self::schemaTables($schema) as $table) {
+            $name = $connection->quoteSingleIdentifier($schema) . '.' . $connection->quoteSingleIdentifier($table);
+            $rows = $native instanceof \Pdo\Pgsql ? $native->copyToArray($name) : $native->pgsqlCopyToArray($name);
+            fwrite($stream, "COPY {$name} FROM stdin;\n" . implode('', $rows ?: []) . "\\.\n\n");
+        }
     }
 
     /**
@@ -252,6 +490,148 @@ final class PluginDataDAO
     }
 
     /**
+     * Sets the plugin's hide flag or note on a context event and tells whether the event exists.
+     *
+     * $hidden null keeps the flag; $note false keeps the note and null clears it. A mark left with neither is deleted.
+     */
+    public static function markEvent(string $pluginId, int $eventId, ?bool $hidden, string|false|null $note, DateTimeImmutable $now): bool
+    {
+        return self::connection()->transactional(static function (Connection $connection) use ($pluginId, $eventId, $hidden, $note, $now): bool {
+            if ($connection->fetchOne('SELECT 1 FROM core_context_event WHERE id = ?', [$eventId]) === false) {
+                return false;
+            }
+            $connection->executeStatement(
+                'INSERT INTO core_plugin_event_mark (plugin_id, event_id, hidden, note, updated_at) '
+                . 'VALUES (:plugin, :event, :hidden, :note, :now) ON CONFLICT (plugin_id, event_id) DO UPDATE SET '
+                . 'hidden = CASE WHEN :keepHidden THEN core_plugin_event_mark.hidden ELSE EXCLUDED.hidden END, '
+                . 'note = CASE WHEN :keepNote THEN core_plugin_event_mark.note ELSE EXCLUDED.note END, updated_at = EXCLUDED.updated_at',
+                [
+                    'plugin' => $pluginId, 'event' => $eventId, 'hidden' => $hidden ?? false, 'note' => is_string($note) ? $note : null,
+                    'now' => self::format($now), 'keepHidden' => $hidden === null, 'keepNote' => $note === false,
+                ],
+                ['hidden' => ParameterType::BOOLEAN, 'keepHidden' => ParameterType::BOOLEAN, 'keepNote' => ParameterType::BOOLEAN]
+            );
+            $connection->executeStatement(
+                'DELETE FROM core_plugin_event_mark WHERE plugin_id = ? AND event_id = ? AND NOT hidden AND note IS NULL',
+                [$pluginId, $eventId]
+            );
+
+            return true;
+        });
+    }
+
+    /**
+     * Returns the plugin's mark of a context event, or null when it has none.
+     *
+     * @return array{hidden: bool, note: string|null}|null
+     */
+    public static function eventMark(string $pluginId, int $eventId): ?array
+    {
+        $row = self::connection()->fetchAssociative(
+            'SELECT hidden, note FROM core_plugin_event_mark WHERE plugin_id = ? AND event_id = ?',
+            [$pluginId, $eventId]
+        );
+
+        return $row === false ? null : ['hidden' => (bool) $row['hidden'], 'note' => $row['note'] === null ? null : (string) $row['note']];
+    }
+
+    /**
+     * Returns the marks enabled plugins put on these events: which are hidden, and their notes in plugin id order.
+     *
+     * @param list<int> $eventIds
+     * @return array<int, array{hidden: bool, notes: list<string>}>
+     */
+    public static function enabledEventMarks(array $eventIds): array
+    {
+        if ($eventIds === []) {
+            return [];
+        }
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT m.event_id, m.hidden, m.note FROM core_plugin_event_mark m JOIN core_plugins p ON p.id = m.plugin_id '
+            . 'WHERE m.event_id IN (:events) AND p.state = :enabled ORDER BY m.event_id, m.plugin_id',
+            ['events' => $eventIds, 'enabled' => PluginState::Enabled->value],
+            ['events' => ArrayParameterType::INTEGER]
+        );
+        $marks = [];
+        foreach ($rows as $row) {
+            $mark = $marks[(int) $row['event_id']] ?? ['hidden' => false, 'notes' => []];
+            $mark['hidden'] = $mark['hidden'] || (bool) $row['hidden'];
+            if ($row['note'] !== null) {
+                $mark['notes'][] = (string) $row['note'];
+            }
+            $marks[(int) $row['event_id']] = $mark;
+        }
+
+        return $marks;
+    }
+
+    /**
+     * Records that the plugin changed a profile or setting: $first is kept from the first change, $latest replaces its keys.
+     *
+     * The caller's transaction, if any, holds the write.
+     *
+     * @param array<string, mixed> $first
+     * @param array<string, mixed> $latest
+     */
+    public static function recordChange(string $pluginId, string $kind, string $target, array $first, array $latest, DateTimeImmutable $now): void
+    {
+        self::connection()->executeStatement(
+            'INSERT INTO core_plugin_change (plugin_id, kind, target, value, created_at, updated_at) '
+            . 'VALUES (:plugin, :kind, :target, CAST(:value AS jsonb) || CAST(:latest AS jsonb), :now, :now) '
+            . 'ON CONFLICT (plugin_id, kind, target) DO UPDATE SET value = core_plugin_change.value || CAST(:latest AS jsonb), updated_at = :now',
+            [
+                'plugin' => $pluginId, 'kind' => $kind, 'target' => $target, 'now' => self::format($now),
+                'value' => json_encode((object) $first, JSON_THROW_ON_ERROR), 'latest' => json_encode((object) $latest, JSON_THROW_ON_ERROR),
+            ]
+        );
+    }
+
+    /**
+     * Returns the plugin's change records of one kind, oldest first.
+     *
+     * @return list<array{target: string, value: array<string, mixed>}>
+     */
+    public static function changes(string $pluginId, string $kind): array
+    {
+        return array_map(static fn (array $row): array => [
+            'target' => (string) $row['target'],
+            'value' => (array) json_decode((string) $row['value'], true, 512, JSON_THROW_ON_ERROR),
+        ], self::connection()->fetchAllAssociative(
+            'SELECT target, value FROM core_plugin_change WHERE plugin_id = ? AND kind = ? ORDER BY created_at, target',
+            [$pluginId, $kind]
+        ));
+    }
+
+    /**
+     * Returns the newest change record of another plugin to the same target, made at or after this plugin's own, or null.
+     *
+     * @return array{plugin_id: string, value: array<string, mixed>}|null
+     */
+    public static function laterChange(string $pluginId, string $kind, string $target): ?array
+    {
+        $row = self::connection()->fetchAssociative(
+            'SELECT other.plugin_id, other.value FROM core_plugin_change other '
+            . 'JOIN core_plugin_change own ON own.plugin_id = :plugin AND own.kind = other.kind AND own.target = other.target '
+            . 'WHERE other.kind = :kind AND other.target = :target AND other.plugin_id <> :plugin AND other.updated_at >= own.updated_at '
+            . 'ORDER BY other.updated_at DESC, other.plugin_id LIMIT 1',
+            ['plugin' => $pluginId, 'kind' => $kind, 'target' => $target]
+        );
+
+        return $row === false ? null : [
+            'plugin_id' => (string) $row['plugin_id'],
+            'value' => (array) json_decode((string) $row['value'], true, 512, JSON_THROW_ON_ERROR),
+        ];
+    }
+
+    /**
+     * Deletes one change record of the plugin.
+     */
+    public static function forgetChange(string $pluginId, string $kind, string $target): void
+    {
+        self::connection()->delete('core_plugin_change', ['plugin_id' => $pluginId, 'kind' => $kind, 'target' => $target]);
+    }
+
+    /**
      * Returns the plugin's entry of an NPC's plugins_data as JSON text, or null when it has none.
      */
     public static function npcData(int $characterId, string $pluginId): ?string
@@ -310,12 +690,20 @@ final class PluginDataDAO
     }
 
     /**
-     * Runs one migration file and records it, in one transaction.
+     * Runs one migration file as plugin SQL (asPlugin()) and records it as the login, in one transaction.
      */
-    public static function applyMigration(string $pluginId, string $name, string $sql, DateTimeImmutable $now): void
-    {
-        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $now): void {
-            $connection->executeStatement($sql);
+    public static function applyMigration(
+        string $pluginId,
+        string $name,
+        string $sql,
+        DateTimeImmutable $now,
+        string $schema,
+        ?string $role,
+        int $timeoutMs,
+        ?int $lockTimeoutMs = null,
+    ): void {
+        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $now, $schema, $role, $timeoutMs, $lockTimeoutMs): void {
+            self::asPlugin($pluginId, $schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql), $lockTimeoutMs);
             $connection->insert('core_plugin_migrations', [
                 'plugin_id' => $pluginId,
                 'name' => $name,
@@ -325,20 +713,28 @@ final class PluginDataDAO
     }
 
     /**
-     * Runs the undo file of a migration, when there is one, and forgets the migration, in one transaction.
+     * Runs the undo file of a migration as plugin SQL, when there is one, and forgets the migration, in one transaction.
      */
-    public static function revertMigration(string $pluginId, string $name, ?string $sql): void
-    {
-        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql): void {
+    public static function revertMigration(
+        string $pluginId,
+        string $name,
+        ?string $sql,
+        string $schema,
+        ?string $role,
+        int $timeoutMs,
+        ?int $lockTimeoutMs = null,
+    ): void {
+        self::connection()->transactional(static function (Connection $connection) use ($pluginId, $name, $sql, $schema, $role, $timeoutMs, $lockTimeoutMs): void {
             if ($sql !== null) {
-                $connection->executeStatement($sql);
+                self::asPlugin($pluginId, $schema, $role, $timeoutMs, static fn (): int|string => $connection->executeStatement($sql), $lockTimeoutMs);
             }
             $connection->delete('core_plugin_migrations', ['plugin_id' => $pluginId, 'name' => $name]);
         });
     }
 
     /**
-     * Deletes the plugin's stores, queued events, event tags, migration records and NPC data, saved NPC states included.
+     * Deletes the plugin's stores, queued events, event tags and marks, change records, migration records, Oghma rows
+     * and NPC data, saved NPC states included.
      *
      * The saved states change too, so loading an older save does not bring
      * the data back; their hash is recomputed the way save points compute it.
@@ -353,7 +749,10 @@ final class PluginDataDAO
             $connection->executeStatement('DELETE FROM core_plugin_save_store WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_events WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_event_tag WHERE plugin_id = :plugin', $parameters);
+            $connection->executeStatement('DELETE FROM core_plugin_event_mark WHERE plugin_id = :plugin', $parameters);
+            $connection->executeStatement('DELETE FROM core_plugin_change WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement('DELETE FROM core_plugin_migrations WHERE plugin_id = :plugin', $parameters);
+            $connection->executeStatement('DELETE FROM core_oghma_custom WHERE plugin_id = :plugin', $parameters);
             $connection->executeStatement(
                 "UPDATE core_npc SET plugins_data = plugins_data - CAST(:plugin AS text) "
                 . "WHERE jsonb_typeof(plugins_data) = 'object' AND jsonb_exists(plugins_data, :plugin)",
@@ -409,6 +808,68 @@ final class PluginDataDAO
     private static function format(DateTimeImmutable $time): string
     {
         return $time->setTimezone(new DateTimeZone('UTC'))->format(self::TIME_FORMAT);
+    }
+
+    /**
+     * Takes the session advisory lock of a text key, waiting for it; a database without such locks (SQLite in tests) skips it.
+     */
+    public static function holdAdvisoryLock(string $key): void
+    {
+        $connection = self::connection();
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $connection->fetchOne('SELECT pg_advisory_lock(hashtext(?))', [$key]);
+        }
+    }
+
+    /**
+     * Takes the session advisory lock of a text key only when it is free; true when taken. A database without
+     * such locks (SQLite in tests) always gives it.
+     */
+    public static function tryAdvisoryLock(string $key): bool
+    {
+        $connection = self::connection();
+        if (!($connection->getDatabasePlatform() instanceof PostgreSQLPlatform)) {
+            return true;
+        }
+
+        return (bool) $connection->fetchOne('SELECT pg_try_advisory_lock(hashtext(?))', [$key]);
+    }
+
+    /**
+     * Frees the session advisory lock holdAdvisoryLock() took.
+     */
+    public static function releaseAdvisoryLock(string $key): void
+    {
+        $connection = self::connection();
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $connection->fetchOne('SELECT pg_advisory_unlock(hashtext(?))', [$key]);
+        }
+    }
+
+    /**
+     * Tells whether another session holds the advisory lock of a text key; false on a database without such locks.
+     */
+    public static function advisoryLockHeldElsewhere(string $key): bool
+    {
+        $connection = self::connection();
+        if (!($connection->getDatabasePlatform() instanceof PostgreSQLPlatform)) {
+            return false;
+        }
+        // A shared lock conflicts only with the exclusive one holdAdvisoryLock() takes; it is freed again at once.
+        if (!(bool) $connection->fetchOne('SELECT pg_try_advisory_lock_shared(hashtext(?))', [$key])) {
+            return true;
+        }
+        $connection->fetchOne('SELECT pg_advisory_unlock_shared(hashtext(?))', [$key]);
+
+        return false;
+    }
+
+    /**
+     * Tells whether the connection is PostgreSQL; some tests run on SQLite, which has no schemas, roles or timeouts.
+     */
+    private static function isPostgres(): bool
+    {
+        return self::connection()->getDatabasePlatform() instanceof PostgreSQLPlatform;
     }
 
     /**

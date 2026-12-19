@@ -1,6 +1,7 @@
 // Context events. See ContextEvents.h.
 
 #include "features/context/ContextEvents.h"
+#include "features/context/FollowerParty.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/plugins/NpcOverrides.h"
@@ -623,20 +624,8 @@ namespace chim {
     }
 
     nlohmann::json ContextEvents::party() {
-        // Followers are player teammates; only actors loaded near the player are visible here, which
-        // is where a follower normally is.
-        auto  members = nlohmann::json::array();
-        auto* processLists = RE::ProcessLists::GetSingleton();
-        if (!processLists) {
-            return members;
-        }
-        for (auto& handle : processLists->highActorHandles) {
-            const auto actor = handle.get();
-            if (actor && !actor->IsPlayerRef() && actor->IsPlayerTeammate()) {
-                members.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}});
-            }
-        }
-        return members;
+        // PlayerFollowers::isFollower() decides who follows; FollowerParty also keeps followers that are not loaded.
+        return FollowerParty::get().members();
     }
 
     const std::vector<std::string>& ContextEvents::witnesses() {

@@ -176,7 +176,7 @@ final class CombatBarkDialogue
      */
     public function accept(array $input): array
     {
-        // Overrides and dialogue.unprompted.decide may skip or claim the bark before anything is stored (API 1.6).
+        // Overrides and dialogue.unprompted.decide may skip or claim the bark before anything is stored.
         $decision = UnpromptedSpeech::decide('combat_bark', $input['playthrough_id'], $input['gamets'], [], $input['speaker_character_id']);
         if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
             return ['outcome' => self::SKIPPED, 'reason' => (string) $decision['reason']];
@@ -262,6 +262,7 @@ final class CombatBarkDialogue
             if ($text === null || !$current()) {
                 return;
             }
+            $text = self::turnHooks($input, $name)->replyText($request->requestId, $text, accept: UnpromptedLine::read(...));
             $audio = $this->voice($input, $request, $text, $ttsId);
             $speech = ['text' => $text, 'listener_rid' => RuntimeId::PLAYER, 'audio_file' => $audio['cache_key'] ?? ''];
             $envelope = Playthrough::withActivePlaythrough($input['playthrough_id'], function () use (
@@ -503,7 +504,7 @@ final class CombatBarkDialogue
             ['role' => 'system', 'content' => 'Character profile: ' . json_encode($profile, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],
             ['role' => 'user', 'content' => '[Game event: You are fighting. Call out your brief line now.]'],
         ];
-        // The every-turn hooks see the bark as turnKind bark (API 1.6).
+        // The every-turn hooks see the bark as turnKind bark.
         $prompt = self::turnHooks($input, $name)->prompt($request->requestId, $prompt);
         $parser = new DialogueResponseParser(speechOnly: true);
         $llmRequest = new LLMRequest(

@@ -6,7 +6,7 @@
  * Some private routes (MCP, Prompts Manager, location editor, private NPC thoughts,
  * and the local game reads, including the one-NPC position refresh) are answered
  * before the plugin host is built. After request preflight: plugin routes under plugin/<id>/, then the
- * core route from routes.php. Since plugin API 2 no plugin sees or changes another route's body or answer.
+ * core route from routes.php. No plugin sees or changes another route's body or answer.
  */
 declare(strict_types=1);
 
@@ -75,6 +75,7 @@ use Chim\Managers\ActionsManager\GoThroughAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
 use Chim\Managers\ActionsManager\VampireFeedAction;
+use Chim\Managers\ActionsManager\CombatDecision;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\MoveToAction;
 use Chim\Managers\ActionsManager\PickUpItemAction;
@@ -228,8 +229,8 @@ if ($route === 'plugins/sync' || $route === 'plugins/sync/problem' || str_starts
     require __DIR__ . '/v1/plugins-sync.php';
     return;
 }
-// The game's reports of plugin actions, overrides and actor state (API 1.6), comment results and the routes an
-// plugin's own plugin calls through CHIM (API 1.12) run before any plugin filter too, so none can fake one.
+// The game's reports of plugin actions, overrides and actor state, comment results and the routes an
+// plugin's own plugin calls through CHIM run before any plugin filter too, so none can fake one.
 if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/actor-state', 'plugins/turn-result', 'plugins/route', 'plugins/ask'], true)) {
     require __DIR__ . '/v1/plugins-game.php';
     return;
@@ -391,6 +392,19 @@ if ($route === 'bgl/position-refresh') {
 // reference the browser tries to name.
 if ($route === 'npc-info') {
     require __DIR__ . '/v1/npc-info.php';
+    return;
+}
+
+// Visit, Teleport and Return for one NPC, done by the game. Like npc-info, no
+// plugin sees it and the browser names only the load, the character and the move.
+if ($route === 'npc-travel') {
+    require __DIR__ . '/v1/npc-travel.php';
+    return;
+}
+
+// One fixed line an NPC speaks in game, from the same Actions tab.
+if ($route === 'npc-say') {
+    require __DIR__ . '/v1/npc-say.php';
     return;
 }
 
@@ -712,6 +726,7 @@ $combatBinding = null;
 $combatOfferSnapshot = null;
 $vampireFeedBinding = null;
 $vampireFeedOfferSnapshot = null;
+$combatFirstBinding = null;
 $travelToBinding = null;
 $travelToSnapshot = [];
 $moveToBinding = null;
@@ -1223,7 +1238,9 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                     $combatBinding = null;
                 }
             }
-            foreach ([...CombatAction::ACTIONS, CombatAction::TARGETS] as $combatKey) {
+            // Deciding those actions before the reply is its own integer opt-in on the same line (CombatDecision).
+            $combatFirstBinding = ($original[CombatDecision::CAPABILITY] ?? null) === 1 ? CombatAction::origin($original) : null;
+            foreach ([...CombatAction::ACTIONS, CombatAction::TARGETS, CombatDecision::CAPABILITY] as $combatKey) {
                 unset($decoded->{$combatKey});
             }
         }

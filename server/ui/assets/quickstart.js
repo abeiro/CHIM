@@ -4,14 +4,18 @@
     const root = document.querySelector('.qs');
     const find = selector => root.querySelector(selector);
     const key = find('#qs-key'), model = find('#qs-model'), speech = find('[data-speech]');
+    const routerKey = find('#qs-router'), routerUse = find('[data-router-use]');
     const buttons = [...root.querySelectorAll('[data-provider]')];
-    let selected = buttons[0], source = null, busy = false, selection = 0, microphone, stopTimer;
+    const context = find('#qs-context'), turbo = find('[data-turbo]'), sizes = [...root.querySelectorAll('[name=qs-size]')];
+    let selected = buttons[0], source = null, routerSource = null, busy = false, selection = 0, microphone, stopTimer;
+    // plan is the server's read of the managed settings; strictJson holds only for the model last tested.
+    let plan = null, planned = 0, loaded = {}, strictJson = null, sizeTouched = false;
     const provider = () => selected.dataset.provider;
     const name = () => selected.querySelector('strong').textContent;
-    const micState = find('[data-mic-state]');
+    const size = () => sizes.find(input => input.checked).value;
+    const sizeNames = {recommended:'Recommended', reduced:'Reduced', simple:'Simple', custom:'Custom'};
     const stopMic = () => {
         if (microphone) {
-            micState.textContent = 'Mic untested';
             find('[data-mic-result]').textContent = '';
         }
         clearTimeout(stopTimer);
@@ -20,7 +24,7 @@
     };
     window.addEventListener('pagehide', () => {
         stopMic();
-        key.value = '';
+        key.value = routerKey.value = '';
     });
 
     // Only explicit model requests and the final save receive a key.
@@ -28,7 +32,17 @@
         const body = {action, provider:provider()};
         if (['models','test','apply'].includes(action)) {
             Object.assign(body, {model:find('[data-custom]').hidden ? '' : model.value.trim(), source, speech:speech.checked,
-                turbo:provider() === 'nanogpt' && find('[data-turbo]').checked});
+                turbo:!find('[data-turbo-box]').hidden && turbo.checked});
+        }
+        if (['plan','apply'].includes(action)) body.size = size();
+        if (action === 'apply') {
+            Object.assign(body, {revision:plan?.revision, strict_json:strictJson === model.value.trim(),
+                keep:[...root.querySelectorAll('[data-keep-group]:checked')].map(input => input.dataset.keepGroup)});
+            if (provider() === 'local') body.context = context.value;
+            // The OpenRouter key only fills slots the chosen provider leaves empty, so only the save sends it.
+            body.routerSource = routerSource;
+            body.routerUse = !find('[data-router]').hidden && routerUse.checked;
+            if (body.routerUse && routerSource === 'missing' && routerKey.value.trim()) body.routerSecret = routerKey.value.trim();
         }
         if (source === 'missing' && key.value.trim() && ['test','models','apply'].includes(action)) body.secret = key.value.trim();
         const response = await fetch(root.dataset.apiBase + '/quickstart', {
@@ -69,19 +83,150 @@
             list.hidden = custom || list.dataset.defaults !== provider();
         });
         find('[data-test-result]').textContent = '';
+        showRouter();
     }
     find('[data-single]').onchange = showModels;
+
+    // Ploofy, local and one-model setups have no decisions, vision or reply backup. OpenRouter can fill them on its own key.
+    function showRouter() {
+        const note = find('[data-router-note]');
+        find('[data-router]').hidden = !routerSource || provider() === 'nanogpt' && !find('[data-single]').checked;
+        find('[data-router-entry]').hidden = !routerUse.checked || routerSource !== 'missing';
+        note.classList.toggle('qs-connected', routerUse.checked && routerSource !== 'missing');
+        note.textContent = !routerUse.checked ? 'Without it these stay off.'
+            : routerSource === 'distro' ? 'Uses your DwemerDistro OpenRouter key, for these only.'
+            : routerSource === 'saved' ? 'Uses your saved OpenRouter key, for these only.'
+            : 'Saved for CHIM and used for these only.';
+    }
+
+    // The context window caps the prompt size on a local model. Under 8K nothing fits.
+    const allowedSizes = {under8k:[], '8k':['simple'], '16k':['simple','reduced'], '32k':sizes.map(input => input.value), '64k':sizes.map(input => input.value)};
+    function showSizes() {
+        const local = provider() === 'local';
+        const allowed = local ? allowedSizes[context.value] || sizes.map(input => input.value) : null;
+        for (const input of sizes) input.disabled = busy || (allowed !== null && !allowed.includes(input.value));
+        if (sizes.find(input => input.checked).disabled) sizes.find(input => input.value === 'simple').checked = true;
+        find('[data-size-name=simple]').textContent = local ? 'Simple (best for local models)' : 'Simple';
+        find('[data-size-warn]').hidden = !local || size() === 'simple';
+        find('[data-simple-list]').hidden = size() !== 'simple';
+        const note = find('[data-context-note]');
+        note.classList.toggle('qs-warn', context.value === 'under8k');
+        if (context.value === 'under8k') note.textContent = 'Reload the model with at least 8K context in LM Studio.';
+        else if (context.value === '8k') note.textContent = 'At 8K only Simple fits.';
+    }
+    sizes.forEach(input => input.onchange = () => { sizeTouched = true; showSizes(); refreshPlan(); });
+    context.onchange = showSizes;
+
+    // Prefill the context window from LM Studio's loaded copy of the chosen model.
+    function detectContext() {
+        const info = loaded[model.value.trim()];
+        find('[data-thinking]').hidden = !info?.reasoning;
+        if (!info) return;
+        const k = info.context / 1024;
+        context.value = k < 8 ? 'under8k' : k < 16 ? '8k' : k < 32 ? '16k' : k < 64 ? '32k' : '64k';
+        find('[data-context-note]').textContent = 'Detected ' + Math.round(k) + 'K from LM Studio.';
+        showSizes();
+    }
+
+    // Values shown in plain words: on or off, a count of hidden scene parts, or the number itself.
+    const shown = value => value === true ? 'On' : value === false ? 'Off' : Array.isArray(value) ? value.length + ' parts hidden' : String(value);
+    const keyNames = {
+        'oghma.enabled':'Lore', 'oghma.max_articles':'Lore articles', 'context.max_events':'Recent events', 'context.max_tokens':'History tokens',
+        'memory.compact_scene_history':'Short-Term Memory (Compact)', 'memory.compact_scene_history.limit':'Compact summaries',
+        'memory.gap_memories.limit':'Gap memories', 'memory.recall.limit':'Recalled memories', 'context.prompt_excluded_sections':'Scene details',
+        'bgl.llm_enabled':'Background Life AI', 'bgl.auto_enroll.enabled':'Background Life enrolment', 'relationship.evaluation.enabled':'Relationship updates',
+        'oghma.gameplay.rumors.scanner.enabled':'Rumor scanner', 'memory.middle_term.min_memories':'Memories before a Recollection',
+        'dialogue.event_comments.chance':'Event comments', 'dialogue.unprompted.max_per_10_minutes':'Unprompted lines per 10 minutes',
+        'dialogue.interjections.chance':'Overheard remarks %', 'conversations.generations':'Replies at once', 'llm.dialogue_first_text_seconds':'Seconds to first words'
+    };
+
+    // Shows the active preset, any Global values the user set themselves, and overrides Quickstart leaves alone.
+    async function refreshPlan() {
+        const id = ++planned;
+        try {
+            const data = await send('plan');
+            if (id !== planned) return;
+            plan = data;
+        } catch (error) {
+            if (id !== planned) return;
+            plan = null;
+            find('[data-error]').textContent = error.message;
+            return;
+        }
+        find('[data-size-current]').textContent = '· Current: ' + sizeNames[plan.current];
+        if (!sizeTouched && provider() !== 'local' && sizeNames[plan.current] && plan.current !== 'custom' && plan.current !== size()) {
+            sizes.find(input => input.value === plan.current).checked = true;
+            showSizes();
+            return refreshPlan();
+        }
+        const conflicts = find('[data-conflicts]');
+        conflicts.replaceChildren(...plan.conflicts.map(group => {
+            const box = document.createElement('fieldset');
+            box.className = 'qs-choice';
+            const legend = document.createElement('legend');
+            legend.textContent = group.label;
+            const detail = document.createElement('p');
+            detail.textContent = group.changes.map(change => (keyNames[change.key] || change.key) + ': yours ' + shown(change.yours) + ', preset ' + shown(change.preset)).join(' · ');
+            const options = ['Keep my value', 'Use preset'].map((text, index) => {
+                const label = document.createElement('label'), input = document.createElement('input');
+                Object.assign(input, {type:'radio', name:'qs-keep-' + group.group, checked:index === 0});
+                if (index === 0) input.dataset.keepGroup = group.group;
+                label.append(input, ' ' + text);
+                return label;
+            });
+            box.append(legend, detail, ...options);
+            return box;
+        }));
+        if (plan.conflicts.length) {
+            const intro = document.createElement('p');
+            intro.textContent = 'You changed these settings yourself. Choose what Save does with each.';
+            conflicts.prepend(intro);
+        }
+        find('[data-pins]').replaceChildren(...plan.pins.map(pin => {
+            const item = document.createElement('li'), button = document.createElement('button');
+            item.textContent = 'A kept NPC exception sets ' + (keyNames[pin.key] || pin.key) + ' to ' + shown(pin.value) + ' for NPCs without their own value, so they will not see the preset. ';
+            Object.assign(button, {type:'button', textContent:'Use Global'});
+            button.onclick = () => useGlobal(pin, button);
+            item.append(button);
+            return item;
+        }));
+        const {profiles, npcs} = plan.overrides;
+        find('[data-overrides]').textContent = profiles || npcs
+            ? [profiles && profiles + (profiles === 1 ? ' profile' : ' profiles'), npcs && npcs + (npcs === 1 ? ' NPC' : ' NPCs')].filter(Boolean).join(' and ')
+                + ' set their own value for some of these settings. Quickstart leaves them unchanged.'
+            : '';
+        find('[data-review]').hidden = !plan.conflicts.length && !plan.pins.length && !profiles && !npcs;
+    }
+
+    // Removes one kept NPC exception through the profile settings route, then reads the plan again.
+    async function useGlobal(pin, button) {
+        button.disabled = true;
+        try {
+            const response = await fetch(root.dataset.apiBase + '/profile/' + plan.profile_id + '/settings/' + encodeURIComponent(pin.key), {
+                method:'PATCH', headers:{'Content-Type':'application/json','X-Chim-Request':'quickstart'},
+                body:JSON.stringify({present:false, expected:pin.revision})
+            });
+            if (!response.ok) throw new Error((await response.json()).error);
+            await refreshPlan();
+        } catch (error) {
+            button.disabled = false;
+            find('[data-error]').textContent = error.message || 'Could not remove the exception. Reload Quickstart.';
+        }
+    }
 
     // Switching providers clears private input and invalidates any earlier key lookup.
     function choose(button) {
         const id = ++selection;
         selected = button;
         buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-        key.value = model.value = '';
-        find('[data-turbo]').checked = false;
+        key.value = routerKey.value = model.value = '';
+        turbo.checked = routerUse.checked = false;
+        loaded = {};
+        strictJson = null;
+        context.value = '';
         find('#qs-models').replaceChildren();
         find('[data-error]').textContent = find('[data-test-result]').textContent = '';
-        source = null;
+        source = routerSource = null;
         const router = provider() === 'openrouter', local = provider() === 'local';
         find('[data-heading]').textContent = 'Connect ' + name();
         find('[data-cloud]').hidden = local;
@@ -90,17 +235,38 @@
         find('[data-single]').checked = false;
         find('[data-details]').open = false;
         showModels();
-        find('[data-nano]').hidden = provider() !== 'nanogpt';
-        find('[data-race]').hidden = !router;
-        find('[data-cost]').textContent = local ? 'One short local request.' : 'One short request. Charges may apply.';
+        // Turbo pins providers, which only OpenRouter and NanoGPT can do.
+        find('[data-turbo-box]').hidden = !router && provider() !== 'nanogpt';
+        find('[data-turbo-warn]').hidden = true;
+        find('[data-turbo-nano]').hidden = provider() !== 'nanogpt';
+        find('[data-context]').hidden = find('[data-bundle]').hidden = !local;
+        find('[data-thinking]').hidden = true;
+        find('[data-context-note]').textContent = 'Load models to detect it, or choose the context length your model is loaded with in LM Studio.';
+        find('[data-context-note]').classList.remove('qs-warn');
+        if (local) {
+            sizes.find(input => input.value === 'simple').checked = true;
+            sizeTouched = false;
+        }
+        showSizes();
+        refreshPlan();
         find('[data-entry]').hidden = true;
-        if (local) { source = 'local'; updateChecks(); return; }
-        key.placeholder = 'Paste your ' + name() + ' key';
+        showRouter();
         const note = find('[data-key-note]');
-        note.textContent = 'Checking DwemerDistro…';
-        note.classList.remove('qs-connected');
+        if (local) {
+            source = 'local';
+            updateChecks();
+        } else {
+            key.placeholder = 'Paste your ' + name() + ' key';
+            note.textContent = 'Checking DwemerDistro…';
+            note.classList.remove('qs-connected');
+        }
         send('status').then(data => {
             if (selection !== id) return;
+            // A found OpenRouter key fills the empty slots by default. A local model uses it only when the user ticks the box.
+            routerSource = data.router;
+            routerUse.checked = !local && !!routerSource && routerSource !== 'missing';
+            showRouter();
+            if (local) return;
             source = data.source;
             updateChecks();
             find('[data-entry]').hidden = source !== 'missing';
@@ -109,17 +275,25 @@
                 : source === 'saved' ? 'Using your saved CHIM key'
                 : 'No matching key in DwemerDistro. Add one there and reload, or save a key here for CHIM only.';
         }).catch(error => {
-            if (selection !== id) return;
+            // A local model needs no key, so a failed OpenRouter check only leaves its slots off.
+            if (selection !== id || local) return;
             updateChecks('AI check failed');
             note.textContent = error.message || 'Could not check DwemerDistro. Reload to retry.';
         });
     }
     buttons.forEach(button => button.onclick = () => { if (selected !== button) choose(button); });
-    find('[data-turbo]').onchange = event => find('[data-race]').hidden = !event.target.checked;
+    turbo.onchange = () => find('[data-turbo-warn]').hidden = !turbo.checked;
+    routerUse.onchange = () => {
+        find('[data-error]').textContent = '';
+        showRouter();
+        if (routerUse.checked && routerSource === 'missing') routerKey.focus();
+    };
+    routerKey.oninput = () => find('[data-error]').textContent = '';
     for (const input of [key, model]) input.oninput = () => {
         find('[data-test-result]').textContent = find('[data-error]').textContent = '';
         updateChecks('');
         if (input === key) find('#qs-models').replaceChildren();
+        else detectContext();
     };
 
     // Keep a test or save bound to the provider shown when it began.
@@ -134,10 +308,19 @@
             if (action !== 'models' && !find('[data-custom]').hidden && !model.value.trim()) {
                 model.focus(); find('[data-test-result]').textContent = 'Enter a model ID.'; return;
             }
+            if (action === 'apply' && provider() === 'local' && ['', 'under8k'].includes(context.value)) {
+                context.focus();
+                status.textContent = context.value ? 'Reload the model with at least 8K context in LM Studio.' : 'Choose the context window your model is loaded with.';
+                return;
+            }
+            if (action === 'apply' && !find('[data-router]').hidden && routerUse.checked && routerSource === 'missing' && !routerKey.value.trim()) {
+                routerKey.focus(); status.textContent = 'Enter an OpenRouter key or clear "Use OpenRouter".'; return;
+            }
+            if (action === 'apply' && !plan) { status.textContent = 'Wait for the settings check or reload Quickstart.'; return; }
         }
         stopMic();
         busy = true;
-        const controls = root.querySelectorAll('button, input');
+        const controls = root.querySelectorAll('button, input, select');
         controls.forEach(control => control.disabled = true);
         status.textContent = {test:'Waiting for a reply…', models:'Loading models…', apply:'Saving settings…', skip:'Opening Home…'}[action];
         try {
@@ -148,14 +331,38 @@
             } else if (action === 'models') {
                 find('#qs-models').replaceChildren(...data.models.map(id => new Option(id,id)));
                 if (data.models.length === 1) model.value = data.models[0];
+                loaded = data.loaded || {};
+                if (provider() === 'local' && !loaded[model.value.trim()] && !context.value) {
+                    find('[data-context-note]').textContent = 'Could not detect the context window. Choose the one your model is loaded with in LM Studio.';
+                }
+                detectContext();
                 updateChecks('');
                 status.textContent = data.models.length ? 'Models loaded. Choose one in the field above.' : 'No models listed. Enter an ID manually.';
             } else if (action === 'test') {
                 updateChecks('Dialogue tested');
                 status.textContent = 'The model returned a valid dialogue sample.';
+                if ('strict_json' in data) {
+                    strictJson = data.strict_json ? model.value.trim() : null;
+                    status.textContent += data.strict_json ? ' Strict JSON: supported.' : ' Strict JSON: not supported.';
+                }
             } else {
-                key.value = '';
-                find('[data-summary]').textContent = 'Standard mode now uses ' + data.model + '.';
+                key.value = routerKey.value = '';
+                const slots = list => list.map(slot => ({decisions:'decisions', vision:'vision', backup:'the reply backup'})[slot])
+                    .join(', ').replace(/, (?=[^,]*$)/, ' and ');
+                const models = data.models, lines = [
+                    'Provider: ' + name(),
+                    'Models: Standard ' + models.standard + (models.powerful !== models.standard ? ', Powerful ' + models.powerful : '')
+                        + ', small background ' + models.small + ', large background ' + models.large,
+                    'Prompt size: ' + sizeNames[data.size] + (data.prompt_size === 'custom' ? ' (your kept values make it Custom)' : ''),
+                    'Turbo: ' + (data.turbo ? 'on for Standard and Powerful' : 'off'),
+                    data.openrouter.length ? 'OpenRouter handles ' + slots(data.openrouter)
+                        : data.decisions ? 'Decisions use the decision model' : null,
+                    data.off.length ? 'Off: ' + slots(data.off) + (provider() === 'openrouter' ? ''
+                        : '. Tick "Use OpenRouter" and save Quickstart again to turn ' + (data.off.length > 1 ? 'them' : 'it') + ' on') : null,
+                ].filter(Boolean);
+                if (data.paused.length) lines.push('Paused for local speed: ' + data.paused.join(', '));
+                if (data.kept.length) lines.push('Kept your values: ' + data.kept.join(', '));
+                find('[data-summary]').replaceChildren(...lines.map(line => Object.assign(document.createElement('li'), {textContent:line})));
                 find('[data-setup]').hidden = find('[data-skip]').hidden = true;
                 find('[data-done]').hidden = false;
                 find('[data-done] h2').focus();
@@ -163,9 +370,12 @@
         } catch (error) {
             if (action === 'test') updateChecks('Dialogue test failed');
             status.textContent = error.message || 'Check your connection and saved settings.';
+            // A refused save may mean settings changed elsewhere; show the current choices again.
+            if (action === 'apply') refreshPlan();
         } finally {
             busy = false;
             controls.forEach(control => control.disabled = false);
+            showSizes();
         }
     }
     find('[data-models]').onclick = () => run('models');
@@ -190,8 +400,6 @@
             }
             stopMic();
             microphone = stream;
-            micState.classList.remove('qs-online');
-            micState.textContent = 'Checking mic…';
             result.textContent = 'Speak now. Checking input for 3 seconds…';
             const context = new AudioContext(), analyser = context.createAnalyser();
             context.createMediaStreamSource(stream).connect(analyser);
@@ -204,14 +412,10 @@
             }, 60);
             stopTimer = setTimeout(() => {
                 stopMic();
-                micState.textContent = heard ? 'Mic signal detected' : 'No mic signal';
-                micState.classList.toggle('qs-online', heard);
                 result.textContent = heard ? 'Microphone signal detected. No audio was sent.' : 'No microphone signal detected.';
             }, 3000);
         } catch {
             stopMic();
-            micState.textContent = 'Check microphone';
-            micState.classList.remove('qs-online');
             result.textContent = 'Check microphone permission and your input device.';
         }
     };
@@ -222,7 +426,8 @@
             badge.textContent = data[service] ? 'Online' : 'Unavailable';
             badge.classList.toggle('qs-online', data[service]);
         }
-        if (data.tts && data.stt) find('[data-service-note]').textContent = 'Bind Push to Talk in Skyrim to use your microphone. You can also type in chat.';
+        // Both services are up, so the "start both services" hint has nothing left to say.
+        if (data.tts && data.stt) find('[data-service-note]').hidden = true;
     }).catch(() => {
         find('[data-tts]').textContent = find('[data-stt]').textContent = 'Unknown';
         find('[data-service-note]').textContent = 'Could not check speech services. Check DwemerDistro.';

@@ -127,6 +127,12 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   is stored, logged or passed to request and prompt hooks (`api/index.php`,
   `api/v1/dialogue/request.php`). An older server does not know the field and
   stores it with the rest of the request, so it must never receive it.
+- `server.capabilities.combat_decide_first`: `true` on a server that reads
+  `combat_decide_first: 1` on a direct line and, in a fight, decides attack,
+  surrender, consume, equip_gear and cast_known_spell before the reply
+  (`CombatDecision`). Attack and surrender decided this way carry
+  `combat_direct: 1` and run without the game's confirmation. An older server
+  never sends `combat_direct`, so the game keeps asking.
 - `server.capabilities.combat_bark`: `true` on a server whose dialogue route
   answers a `dialogue.combat_bark` request on its own, keeping only the bark's
   fields and none of the request filters, observations or quest binding of an
@@ -254,6 +260,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `narrator.action` for the game to confirm (see
   [ActionsManager, "Narrator actions"](../../managers/ActionsManager/README.md#narrator-actions)).
   The game sends the list only after this value is `true`.
+- `server.capabilities.narrator_npc_actions`: `true` on a server that also reads
+  `narrator_teleport_npc` and `narrator_spawn_npc` in that list and answers the checkpoint action
+  `spawn_npc`. The game lists them only after this value is `true`.
 - `server.capabilities.director_scene_notes`: `true` on a server that accepts
   `dialogue.director.note` on `POST /api/v1/dialogue/director-note` and keeps
   its text from request hooks (see
@@ -329,7 +338,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   receipt-capable request without one leaves the direction as text. A blank
   configured voice uses that selected narrator connector's default voice. Only
   a direct request with parts that names no checkpoint and asks for no receipts
-  keeps the earlier preview: the direction uses the default profile's TTS
+  keeps the earlier preview: the direction uses the legacy fallback profile's TTS
   connector and its default voice. An unavailable selection, profile connector, or audio file
   leaves the direction as text.
   NPC mode speaks the direction in the NPC's voice. Text only shows it.

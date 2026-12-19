@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The scoped NPC overrides on in the current load (API 1.6): mute, busy, listen_distance and comment_cooldown.
+ * The scoped NPC overrides on in the current load: mute, busy, listen_distance and comment_cooldown.
  *
  * An override is begun by a plugin (game()->beginOverride, sent to the
  * game as plugin.override) or by the game (CHIM_API.BeginOverride and

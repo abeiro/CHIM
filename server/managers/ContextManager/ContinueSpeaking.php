@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ContextManager;
 
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Lib\PlayerName;
 use InvalidArgumentException;
 
@@ -81,7 +82,7 @@ final class ContinueSpeaking
      */
     public static function turn(array $input): string
     {
-        return self::sceneNoteId($input) !== null ? self::REACT_TURN : self::TURN;
+        return PromptWording::owned(self::sceneNoteId($input) !== null ? 'inject_react' : 'continue_speaking');
     }
 
     /**

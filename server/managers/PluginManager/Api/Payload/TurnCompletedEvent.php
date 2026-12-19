@@ -10,6 +10,8 @@
  * none was written, or the game reports it never played) or expired (the game never asked for it in time, or the
  * load changed). A turn cancelled by a newer player line or a cell change ends as failed with the reason cancelled
  * or no_reply, so no stale line ever follows it.
+ *
+ * @api
  */
 declare(strict_types=1);
 

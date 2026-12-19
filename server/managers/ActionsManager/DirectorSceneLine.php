@@ -220,7 +220,8 @@ final class DirectorSceneLine
                     continue;
                 }
                 $payload = ActionReceipt::mark($payload);
-            } elseif (ActionReceipt::covers(['action' => $name, 'fields' => $fields])) {
+            } elseif ($name !== ToastAction::ACTION && ActionReceipt::covers(['action' => $name, 'fields' => $fields])) {
+                // A scene toast plays through Toast::runScene in the game, which posts no receipt, so it stays unmarked.
                 $payload = ActionReceipt::mark($payload);
             }
             $actions[] = ['action' => $name, 'payload' => $payload];

@@ -62,6 +62,7 @@ use Chim\Core\DbManager\Dao\DialogueWordsReadDAO;
 use Chim\Core\DbManager\Dao\MemoryDAO;
 use Chim\Core\DbManager\Dao\MemoryRecordDAO;
 use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\DbManager\Dao\NarratorNpcActionDAO;
 use Chim\Core\DbManager\Dao\NpcActorDAO;
 use Chim\Core\DbManager\Dao\NpcFavoriteDAO;
 use Chim\Core\DbManager\Dao\NpcBiographyImportDAO;
@@ -168,6 +169,7 @@ final class Database
         MemoryRecordDAO::class,
         NpcTaskDAO::class,
         FactionDAO::class,
+        NarratorNpcActionDAO::class,
         NpcActorDAO::class,
         NpcFavoriteDAO::class,
         NpcBiographyImportDAO::class,

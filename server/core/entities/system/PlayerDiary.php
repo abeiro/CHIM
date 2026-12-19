@@ -66,11 +66,11 @@ class PlayerDiary extends AbstractPlayerDiary
     }
 
     /**
-     * Returns the Diary Connector of the given profile and its destination, or refuses with no_diary_connector.
+     * Returns the Diary Connector of the given profile (else the Global diary model) and its destination, or refuses with no_diary_connector.
      *
-     * @return array{profile_id: int, connector_id: int, destination: array<string, mixed>}
+     * @return array{profile_id: int|null, connector_id: int, destination: array<string, mixed>}
      */
-    public static function readDestination(int $profileId): array
+    public static function readDestination(?int $profileId): array
     {
         return PlayerDiaryDAO::readDestination($profileId);
     }

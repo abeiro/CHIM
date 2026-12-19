@@ -9,11 +9,14 @@ use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Managers\NpcPlanManager\NpcScriptStarters;
 use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
+use Chim\Managers\PluginManager\Api\Core\Automations;
 use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginScripts;
 use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\PluginSync;
+use Chim\Managers\PluginManager\PluginSyncException;
 use Chim\Managers\PluginManager\ManifestReader;
 use Chim\Tests\Plugins\Support\FixtureLog;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
@@ -85,7 +88,7 @@ final class PluginSyncTest extends TestCase
         $row = Plugin::find('ledger');
         self::assertSame(PluginState::Disabled->value, $row?->getState());
         self::assertSame('absent', $row?->getStateReason());
-        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger_entries'));
+        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger.entries'));
         self::assertSame('enabled', $this->sync->sync($this->request([$mod]))['status']->ledger['state']);
     }
 
@@ -120,7 +123,7 @@ final class PluginSyncTest extends TestCase
         self::assertSame(['state' => 'incompatible', 'reason' => 'cannot_downgrade'], array_intersect_key($status, ['state' => 0, 'reason' => 0]));
         self::assertSame(['0001_create_entries', '0002_add_seen'], PluginData::appliedMigrations('ledger'));
         self::assertSame('1.1.0', Plugin::find('ledger')?->getVersion());
-        // API 1.9.2: the newer copy keeps running, and the refused folder is not asked for again.
+        // The newer copy keeps running, and the refused folder is not asked for again.
         self::assertSame(PluginState::Enabled->value, Plugin::find('ledger')?->getState());
         $again = $this->sync->sync($this->request([$this->modCopy('1.0.0')]));
         self::assertSame([], $again['need']);
@@ -144,6 +147,26 @@ final class PluginSyncTest extends TestCase
 
         $this->deliver($this->modCopy('1.0.0'));
         self::assertSame([], $this->manager->problems()->gameProblems());
+    }
+
+    public function testAPluginForAnotherGameAndASyncFromAnotherGameAreRefused(): void
+    {
+        $mod = $this->modCopy('1.2.0');
+        $manifest = json_decode((string) file_get_contents($mod . '/plugin.json'), true);
+        $manifest['games'] = ['fallout4'];
+        file_put_contents($mod . '/plugin.json', json_encode($manifest));
+
+        $status = $this->deliver($mod);
+
+        self::assertSame(['state' => 'incompatible', 'reason' => 'wrong_game'], array_intersect_key($status, ['state' => 0, 'reason' => 0]));
+        $request = $this->request([]) + ['game' => 'fallout4', 'host' => 'synth'];
+        try {
+            $this->sync->sync($request);
+            self::fail('A sync from a game this chim does not serve should be refused.');
+        } catch (PluginSyncException $exception) {
+            self::assertSame([409, 'wrong_game'], [$exception->status, $exception->error]);
+        }
+        self::assertSame([], $this->sync->sync($this->request([]) + ['game' => 'skyrim', 'host' => 'chim4'])['need']);
     }
 
     public function testAnAssistantDraftChecksRunsInPlaceOutlivesASyncAndExports(): void
@@ -289,6 +312,44 @@ final class PluginSyncTest extends TestCase
         $db->executeStatement("UPDATE core_npc_script_trigger SET plugin_id = 'ledger' WHERE trigger_id = ?", [$added['trigger_id']]);
         $this->expectExceptionMessage('only be switched on or off');
         $triggers->edit($added['trigger_id'], null, false, null);
+    }
+
+    public function testAutomationsHaveNoCountLimitAndATypeOfPlaceAndARoleNeedNoNames(): void
+    {
+        $db = Database::getEntityManager()->getConnection();
+        $playthrough = '5c0a2e8e-0000-4000-8000-000000000003';
+        $db->executeStatement('INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (?, true, NOW(), NOW())', [$playthrough]);
+        $triggers = new NpcScriptTriggers($db);
+        // The innkeeper template: any inn, and the innkeeper near the player when it fires.
+        $added = (new NpcScriptStarters($db, $triggers))->add('inn-welcome', []);
+        $row = array_column($triggers->overview($playthrough), null, 'trigger_id')[$added['trigger_id']];
+        self::assertSame([['place_type' => 'Inn'], ['who' => ['role' => 'innkeeper']]], [$row['filter'], $row['args']]);
+        try {
+            $triggers->add('enter', ['place_type' => 'Moon base'], "Innkeeper's welcome", null, false, 0);
+            self::fail('A type no place carries is refused.');
+        } catch (\InvalidArgumentException $error) {
+            self::assertStringContainsString('Locations page knows', $error->getMessage());
+        }
+        // Past the old limit of 20 triggers and past one list page, the player and a plugin can still add more.
+        $def = (string) $db->fetchOne('SELECT def_id FROM core_npc_script_def WHERE name = ?', ["Innkeeper's welcome"]);
+        for ($count = 1; $count <= NpcScriptTriggers::LIST_PAGE; $count++) {
+            $db->executeStatement("INSERT INTO core_npc_script_trigger (trigger_id, playthrough_id, def_id, event, filter) VALUES (gen_random_uuid(), ?, ?, 'time', ?)",
+                [$playthrough, $def, json_encode(['hour' => $count % 24, 'minute' => 0])]);
+        }
+        $automations = new Automations('ledger');
+        self::assertSame('ledger.nap', $automations->saveScript('nap', 'A short wait.', [], [['type' => 'wait', 'seconds' => 1]]));
+        $own = $automations->addTrigger('time', ['hour' => 6], 'nap');
+        self::assertSame([[$own['trigger_id'], true]], array_map(static fn (array $item): array => [$item['trigger_id'], $item['runtime']], $automations->triggers()));
+        $page = $triggers->list();
+        self::assertSame([NpcScriptTriggers::LIST_PAGE, NpcScriptTriggers::LIST_PAGE + 2, true], [count($page['triggers']), $page['total'], $page['more']]);
+        $more = $triggers->add('time', ['hour' => 7], "Innkeeper's welcome", null, false, 0);
+        self::assertSame('active', array_column($triggers->overview($playthrough), 'status', 'trigger_id')[$more['trigger_id']]);
+        // A sync keeps what the plugin made at run time, though it ships neither.
+        PluginScripts::sync(['ledger' => ['scripts' => [], 'triggers' => []]]);
+        self::assertSame(1, (int) $db->fetchOne("SELECT count(*) FROM core_npc_script_trigger WHERE plugin_id = 'ledger'"));
+        self::assertTrue($automations->removeTrigger($own['trigger_id']));
+        self::assertTrue($automations->deleteScript('nap'));
+        self::assertFalse($automations->deleteScript('nap'));
     }
 
     /**

@@ -879,15 +879,27 @@ every 6 real hours, the worker asks the game for its merchants with
 300): reference, name, vendor faction, editor location (matched to the
 location catalog by plugin and FormID), hours and what goods it buys. Dead
 and disabled merchants are left out. Every `bgl.merchant.get` read also
-stores what that merchant held (up to 40 goods names, its gold) and, for a
-merchant the game had not listed, the NPC's place. An older game without
-`bgl.merchant.list` leaves the catalog to these reads.
+stores what that merchant held (up to 40 goods, each with its name, count and
+value, plus `plugin` and `baseid` when the game names the owning plugin; its
+gold) and, for a merchant the game had not listed, the NPC's place. Rows
+stored before counts were kept hold names only, and readers take both. An
+older game without `bgl.merchant.list` leaves the catalog to these reads.
+A read the game answers `not_a_merchant` deletes that row with its goods; a
+merchant merely missing from a later list (its cell unloaded) stays.
+
+**Price cache.** `core_bgl_item_price` keeps, per playthrough, the value the
+game last read for each item by lower-cased plugin and local base id (name,
+value, game time). Every merchant read and every NPC inventory read of a
+trading NPC write to it (at most 200 items per read; items created while the
+game runs have no stable key and are left out). It prices the goods of the
+older name-only rows, by name.
 
 The NPC's plans rank the catalog: its open orders, the thought planted from
 the UI (inception) and its last 3 thoughts. A merchant they name comes first,
 then those whose goods or vendor share words with them. A trading NPC in
 drive mode sees up to 8 merchants in other places (`Merchants <name> knows
-of in other places`): name, place, up to 5 goods and hours, ranked that way
+of in other places`): name, place, up to 5 goods with the price of one
+(base value times `bgl.trade.buy_factor`) when known, and hours, ranked that way
 and then by map distance. Their places join the travel destinations after
 the places the orders name, and `find` accepts a catalog merchant by name: a
 merchant without a recorded position is found at its shop (a trip there, or
@@ -1154,7 +1166,7 @@ memory.
 | Table | What it holds |
 | --- | --- |
 | `core_bgl_nav_graph` | One graph per signature: the load order (`plugins`), each frame as uploaded (`frames`: runtime id and interior flag, resolved to plugin and FormID when the graph is loaded, so a load order that arrives after the graph still counts), the nodes and edges as JSON text, and `last_seen_at`. The graph a game reported last is the one routes use. At most 3 are kept (`BglNavDAO::KEEP_GRAPHS`). |
-| `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none, but not when the search gave up at its step limit; found again when a place's map position moved. |
+| `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none, but not when the search gave up at its step limit; found again when a place's map position moved or the worldspace maps changed (`ends` carries a digest of them, so a route searched while a location export moved a worldspace is never reused). |
 
 Neither table belongs to a playthrough: a graph describes the game files.
 Migration `Version20270128090000` adds both.
@@ -1236,7 +1248,8 @@ template `workers/BglLife/templates/conversation.txt` (prompt wording
 `background_life_conversation`): both profiles (the CHIM profile texts and the
 last two thoughts; for a person without a profile, what the game said: sex,
 race, class, guard, merchant), the scene (date, time, place, what the NPC is
-doing, the deal) and `dialogue.reply_language`. The answer is
+doing, the deal and, for a catalog merchant among the two, up to 15 goods it
+held when last read with count and price) and `dialogue.reply_language`. The answer is
 `{"lines": [{"speaker", "text"}], "summary"}`: 2 to 8 lines said by the two
 people (other speakers and empty lines are dropped; a name may be given by its
 first word), each at most 400 characters. An optional

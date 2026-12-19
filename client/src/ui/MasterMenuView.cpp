@@ -36,6 +36,7 @@
 #include "features/vision/AutoPortraits.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
+#include "skyrim/PlayerFollowers.h"
 
 #ifndef UNICODE
 #define UNICODE
@@ -542,7 +543,7 @@ namespace chim {
                 {"location", location ? Text::limit(Text::from(location->GetFullName()), 96) : std::string()},
                 {"settingsId", managed && agent->characterId > 0 && actor->HasKeywordString("ActorTypeNPC") &&
                     !actor->IsDead() ? std::to_string(agent->characterId) : ""},
-                {"managed", managed}, {"active", managed && agent->active}, {"follower", actor->IsPlayerTeammate()},
+                {"managed", managed}, {"active", managed && agent->active}, {"follower", PlayerFollowers::isFollower(*actor)},
                 {"dead", actor->IsDead()}, {"portrait", UiHost::portraitFor(image, actor->GetHandle().native_handle())},
                 {"portraitUrl", BrowserView::portraitUrl({{"portrait_image_id", image}}, raceName)},
                 {"canRefresh", managed && AutoPortraits::available()}};
@@ -655,7 +656,7 @@ namespace chim {
                 // Older servers may return the whole catalog. Never forward that to the wheel.
                 const auto& body = argResponse.body;
                 const bool valid = argResponse.status == 200 && body.contains("wheel") &&
-                    (body["wheel"].is_null() || (body["wheel"].is_object() && body["wheel"].size() == 4 && body["wheel"].dump().size() <= 1024));
+                    (body["wheel"].is_null() || (body["wheel"].is_object() && body["wheel"].size() == 8 && body["wheel"].dump().size() <= 2048));
                 if (!valid) {
                     spdlog::warn("npc_wheel_settings_failed status={}", argResponse.status);
                 }
@@ -674,7 +675,7 @@ namespace chim {
                 }
                 return;
             }
-            // Only these four fields can be written. Never accept a path or arbitrary record from the page.
+            // Only these eight fields can be written. Never accept a path or arbitrary record from the page.
             if (!command.contains("on") || !command.contains("expected")) {
                 reply(nullptr);
                 return;
@@ -689,7 +690,10 @@ namespace chim {
             nlohmann::json body;
             if (key == "dynamic_profile" && (expected.is_null() || expected == 0 || expected == 1)) {
                 body = {{"dynamic_profile", value.get<bool>() ? 1 : 0}, {"expected_dynamic_profile", expected}};
-            } else if ((key == "bgl.enabled" || key == "diary.auto.enabled" || key == "dialogue.private_thoughts.enabled") &&
+            } else if (key == "individual_memory_enabled" && expected.is_boolean()) {
+                body = {{"individual_memory_enabled", value}, {"expected_individual_memory_enabled", expected}};
+            } else if ((key == "bgl.enabled" || key == "diary.auto.enabled" || key == "dialogue.private_thoughts.enabled" ||
+                key == "memory.middle_term.enabled" || key == "memory.compact_scene_history" || key == "dialogue.auto_greeting.enabled") &&
                 expected.is_string() && expected.get_ref<const std::string&>().size() == 64) {
                 target += "/settings/" + key;
                 body = {{"present", true}, {"value", value}, {"expected", expected}};

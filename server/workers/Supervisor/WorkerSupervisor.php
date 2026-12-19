@@ -10,7 +10,7 @@
  * settings and a fresh database connection. Only one supervisor runs per
  * installation: a second one finds the lock file held and exits.
  *
- * Persistent plugin workers (API 1.14) are not planned: PersistentWorkers keeps each one running in its own
+ * Persistent plugin workers are not planned: PersistentWorkers keeps each one running in its own
  * process, checked between runs, and the supervisor stops them when it stops.
  */
 declare(strict_types=1);
@@ -169,8 +169,15 @@ final class WorkerSupervisor
         fclose($pipes[1]);
         $exitCode = proc_close($process);
         rewind($errorFile);
-        $errors = self::lastLines((string) stream_get_contents($errorFile));
+        $errorOutput = (string) stream_get_contents($errorFile);
         fclose($errorFile);
+        // Logger writes through error_log, which is error output in a child without an error_log setting of its own
+        // (a child does not inherit the supervisor's -d settings). Those lines go on to the supervisor's own error log,
+        // so a worker's log lines (npc_script_log and the rest) reach the server log instead of being dropped here.
+        foreach (preg_split('/\R/', $errorOutput, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $line) {
+            error_log($line);
+        }
+        $errors = self::lastLines($errorOutput);
 
         $report = self::lastJsonLine($output);
         if ($report === null) {
@@ -224,7 +231,7 @@ final class WorkerSupervisor
             'updated_at' => self::isoTime($now),
             'updated_at_unix' => (int) $now,
             'workers' => $runs,
-            // API 1.14: the persistent plugin workers it keeps running.
+            // The persistent plugin workers it keeps running.
             'persistent' => $this->persistent->status(),
         ];
 

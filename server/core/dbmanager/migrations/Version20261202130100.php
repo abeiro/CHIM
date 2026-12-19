@@ -107,12 +107,17 @@ final class Version20261202130100 extends AbstractMigration
 
     /**
      * The widened check: the base fields as before, plus each optional setting with its type and limit.
+     *
+     * A later migration that adds an optional switch passes it in $extraFlags (Version20270301090000).
+     *
+     * @param list<string> $extraFlags
      */
-    private static function settingsCheck(): string
+    public static function settingsCheck(array $extraFlags = []): string
     {
-        $allowed = [...self::BASE, ...self::FLAGS, ...array_keys(self::NUMBERS), 'book_mode', ...array_keys(self::TEXTS)];
+        $flags = [...self::FLAGS, ...$extraFlags];
+        $allowed = [...self::BASE, ...$flags, ...array_keys(self::NUMBERS), 'book_mode', ...array_keys(self::TEXTS)];
         $parts = [self::baseCheck("(settings - ARRAY['" . implode("', '", $allowed) . "']) = '{}'::jsonb")];
-        foreach (self::FLAGS as $key) {
+        foreach ($flags as $key) {
             $parts[] = "(NOT jsonb_exists(settings, '{$key}') OR jsonb_typeof(settings->'{$key}') = 'boolean')";
         }
         foreach (self::NUMBERS as $key => [$min, $max]) {

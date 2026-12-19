@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Serves one plugin's web folder at /ui/plugin/<id>/web/ (API 1.9): static files with their own type, and PHP files
+ * Serves one plugin's web folder at /ui/plugin/<id>/web/: static files with their own type, and PHP files
  * run as the plugin's own pages.
  *
  * Every request path is checked before a file is touched: plain segments only (no "..", hidden names, empty

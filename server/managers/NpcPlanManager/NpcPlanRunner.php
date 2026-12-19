@@ -498,7 +498,7 @@ final class NpcPlanRunner
             try {
                 $sent = $this->speech->say($characterId, $step['text']);
             } catch (Throwable $error) {
-                Logger::log(Logger::WARNING, 'NpcPlan', 'npc_plan_say_failed (' . $error::class . ')');
+                Logger::log(Logger::WARN, 'NpcPlan', 'npc_plan_say_failed (' . $error::class . ')');
                 $sent = false;
             }
             if (!$sent) {
@@ -514,8 +514,9 @@ final class NpcPlanRunner
     }
 
     /**
-     * follow_player, approach and give: the game runs them under the step's token and reports done or failed. $actor,
-     * when given, is the NPC in place of the character's one placed actor.
+     * follow_player, approach, give and a script's sit: the game runs them under the step's token and reports done or
+     * failed. $actor, when given, is the NPC in place of the character's one placed actor. A step with target_ref (a
+     * script's approach to an object, or sit) names its object by form instead of an actor by name.
      *
      * @param array<string, mixed>|null $release
      * @param array<string, mixed> $step
@@ -531,7 +532,9 @@ final class NpcPlanRunner
                 return ['failed', 'ambiguous_actor'];
             }
             $fields = ['actor' => $actor, 'kind' => $step['type']];
-            if ($step['type'] !== 'follow_player') {
+            if (isset($step['target_ref'])) {
+                $fields['target_ref'] = $step['target_ref'];
+            } elseif ($step['type'] !== 'follow_player') {
                 $fields['target_name'] = $step['actor_name'];
             }
             if ($step['type'] === 'give') {

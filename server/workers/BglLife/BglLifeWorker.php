@@ -92,6 +92,8 @@ use Chim\Managers\BglManager\BglEncounterAdmission;
 use Chim\Managers\BglManager\BglEncounterBroker;
 use Chim\Managers\BglManager\BglEncounterResolution;
 use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\BglManager\BglMerchants;
 use Chim\Managers\GameRpc\GameRpcClient;
@@ -273,7 +275,7 @@ final class BglLifeWorker implements WorkerInterface
                 $unit['real'] = $unit['economy'] && $economyMode === 'real';
                 $unit['inventory'] = $unit['economy'] ? $this->readInventory($characterId, $unit['name']) : null;
                 $unit['drive'] = $autoActions && $unit['mode'] === 'standard' && $this->drive()->isDriven($characterId);
-                $unit['merchants'] = $unit['economy'] ? $this->merchantsNearby($playthroughId, $characterId, $unit['relation']) : [];
+                $unit['merchants'] = $unit['economy'] ? $this->merchantsNearby($playthroughId, $characterId, $unit['relation'], $unit['inventory']) : [];
                 $unit['product'] = $unit['economy'] ? $this->product($characterId) : null;
                 $capture = $this->capture($playthroughId, $unit);
                 if ($capture['playthrough_id'] !== $playthroughId) {
@@ -1270,8 +1272,9 @@ final class BglLifeWorker implements WorkerInterface
         // the talk with the merchant comes first and a talk with someone near once the NPC settles somewhere.
         $this->converse($capture, $unit, $input, $completion, $settled, $chained ? BglConversation::TRADE : null);
         if ($chained) {
-            $this->chain($capture, $unit, $input, $completion, $published['result'], $settled);
-            $this->converse($capture, $unit, $input, $completion, [], BglConversation::STAY);
+            $stepSettled = $this->chain($capture, $unit, $input, $completion, $published['result'], $settled);
+            // The stay talk takes no deal of its own; the run's settled deals only correct a merchant's goods counts.
+            $this->converse($capture, $unit, $input, $completion, array_merge($settled, $stepSettled), BglConversation::STAY);
         }
 
         return true;
@@ -1326,9 +1329,11 @@ final class BglLifeWorker implements WorkerInterface
      * @param array<string, mixed> $input
      * @param array<string, mixed> $stored What store() logged for the run.
      * @param list<array<string, mixed>> $settled The run's real deals as the game left them.
+     * @return list<array<string, mixed>> The chained steps' real deals as the game left them.
      */
-    private function chain(array $capture, array $unit, array $input, TextCompletion $completion, array $stored, array $settled): void
+    private function chain(array $capture, array $unit, array $input, TextCompletion $completion, array $stored, array $settled): array
     {
+        $chained = [];
         $playthroughId = (string) $capture['playthrough_id'];
         $characterId = $unit['character_id'];
         $run = ['playthrough_id' => $playthroughId, 'character_id' => $characterId, 'gamets' => $input['gamets']];
@@ -1338,7 +1343,7 @@ final class BglLifeWorker implements WorkerInterface
         $merchants = $stored['merchants'];
         for ($step = 1; $step <= self::CHAIN_STEPS; $step++) {
             if ($unit['actors'] === [] || $this->paused() || $this->budgetLeft() <= 0 || !$this->autoActionsNow($characterId)) {
-                return;
+                return $chained;
             }
             $final = $step === self::CHAIN_STEPS;
             $state = $this->drive()->state($playthroughId, $characterId);
@@ -1378,7 +1383,7 @@ final class BglLifeWorker implements WorkerInterface
             $published = Playthrough::withCurrentWorkerCapture($capture,
                 fn (): array => $this->act($run, (int) $stored['run_id'], $action, $stepInput, []));
             if ($published['outcome'] !== Playthrough::ACCEPTED) {
-                return;
+                return $chained;
             }
             $acted = $published['result'];
             Logger::log(Logger::INFO, 'BglLifeWorker', "{$input['name']}: chained step {$step}: {$action['name']}"
@@ -1389,24 +1394,27 @@ final class BglLifeWorker implements WorkerInterface
                     if ($moved['action'] === BglDrive::TRAVEL && $moved['status'] === BglHistory::EXECUTED) {
                         ($this->wake ?? new WorkerWake())->signal(BglTrackWorker::NAME);
                     }
-                    return;
+                    return $chained;
                 }
                 // A refused travel or find leaves the NPC where it was: it decides again, told why, unless this was the
                 // last step. A refused stay (already staying, or no place to stay at) leaves it as it is.
                 if ($final || $action['name'] === BglDrive::STAY) {
-                    return;
+                    return $chained;
                 }
                 $outcome = BglDrive::describe($acted['move'], $input['name']);
                 continue;
             }
             $stepSettled = $this->settleDeals($acted['deals'], $unit, $stepInput);
+            $chained = array_merge($chained, $stepSettled);
             if (count($stepSettled) < count($acted['deals'])) {
-                return;
+                return $chained;
             }
             $outcome = self::dealsOutcome($acted['rows'], $stepSettled, $input['name'], $names);
             $inventory = $acted['inventory'];
             $merchants = $acted['merchants'];
         }
+
+        return $chained;
     }
 
     /**
@@ -1438,7 +1446,8 @@ final class BglLifeWorker implements WorkerInterface
      * @param array<string, mixed> $capture
      * @param array<string, mixed> $unit
      * @param array<string, mixed> $input
-     * @param list<array<string, mixed>> $deals The deals the game was asked to carry out this run, as it left them.
+     * @param list<array<string, mixed>> $deals The deals the game was asked to carry out this run, as it left them. A STAY
+     *        talk uses them only to correct a merchant's goods counts.
      */
     private function converse(array $capture, array $unit, array $input, TextCompletion $completion, array $deals, ?string $only = null): void
     {
@@ -1471,8 +1480,8 @@ final class BglLifeWorker implements WorkerInterface
                 $kind = BglConversation::TRADE;
                 $second = $talk->person($merchant['character_id'], $merchant['name'], ['merchant' => true], $merchant['actor']['plugin'] ?? null,
                     $merchant['actor']['refid'] ?? null, $playthroughId);
-                $scene['deal'] = implode(' ', array_map(static fn (array $one): string => BglEconomy::describe($one, $first['name'], $second['name']),
-                    array_values(array_filter($executed, static fn (array $one): bool => (int) $one['merchant_character_id'] === $merchant['character_id']))));
+                $dealt = array_values(array_filter($executed, static fn (array $one): bool => (int) $one['merchant_character_id'] === $merchant['character_id']));
+                $scene['deal'] = implode(' ', array_map(static fn (array $one): string => BglEconomy::describe($one, $first['name'], $second['name']), $dealt));
             } else {
                 $state = $this->drive()->state($playthroughId, $characterId);
                 $activity = ($state['action'] ?? null) === BglDrive::STAY ? BglNeeds::activityOf($state) : null;
@@ -1488,20 +1497,61 @@ final class BglLifeWorker implements WorkerInterface
             if ($second === null) {
                 return;
             }
-            // Overrides and dialogue.unprompted.decide may skip or claim the conversation (API 1.6).
+            // What a merchant among the two held when last read, so they can talk about its goods and prices.
+            // A merchant's goods were read before this run's deals: in any talk a purchase takes from its count and a
+            // sale adds to it, and the dealt goods come first within the cap, which applies only after that ranking.
+            $scene['stock'] = [];
+            foreach ([$first, $second] as $person) {
+                $stock = BglMerchants::stock($playthroughId, $person, BglMerchants::STORED_GOODS);
+                $texts = [];
+                $dealt = !is_int($person['character_id'] ?? null) ? []
+                    : array_values(array_filter($executed, static fn (array $one): bool => (int) $one['merchant_character_id'] === $person['character_id']));
+                if ($dealt !== []) {
+                    foreach ($dealt as $one) {
+                        $sign = match ($one['action']) {
+                            'buy' => -1,
+                            'sell' => 1,
+                            default => 0,
+                        };
+                        foreach ($stock as $at => $good) {
+                            if ($good['count'] !== null && mb_strtolower($good['name']) === mb_strtolower((string) $one['item_name'])) {
+                                $stock[$at]['count'] = $good['count'] + $sign * (int) $one['count'];
+                            }
+                        }
+                    }
+                    $stock = array_values(array_filter($stock, static fn (array $good): bool => $good['count'] === null || $good['count'] > 0));
+                    $texts = array_map('strval', array_column($dealt, 'item_name'));
+                }
+                $lines = $this->economy()->goodsLines(['goods' => ['items' => $stock]], $texts, BglConversation::STOCK_GOODS);
+                if ($lines !== []) {
+                    $scene['stock'][] = ['name' => $person['name'], 'lines' => $lines];
+                }
+            }
+            // Overrides and dialogue.unprompted.decide may skip or claim the conversation.
             $partnerId = is_int($second['character_id'] ?? null) ? $second['character_id'] : null;
             $decision = UnpromptedSpeech::decide('bgl', $playthroughId, $input['gamets'], array_values(array_filter([$characterId, $partnerId], 'is_int')), $characterId);
             if ($decision['outcome'] !== UnpromptedSpeech::SPEAK || ($partnerId !== null && !in_array($partnerId, $decision['candidates'], true))) {
                 return;
             }
             $language = ConfigManager::DIALOGUE_LANGUAGES[$input['language']] ?? null;
+            // Plugins that name the bgl_conversation turn kind add prompt text and rewrite the stored lines.
+            $turnHooks = new DialogueTurnHooks(TurnKind::BGL_CONVERSATION, $playthroughId, (int) $input['gamets'], $characterId, $first['name']);
+            $requestId = "npc:{$characterId}";
             $answer = $completion->complete(
-                BglConversation::prompt($first, $second, $scene, $this->template('conversation'), PlayerName::forDisplay(),
-                    $language === null || $input['language'] === 'auto' ? '' : $language),
+                $turnHooks->prompt($requestId, BglConversation::prompt($first, $second, $scene, $this->template('conversation'),
+                    PlayerName::forDisplay(), $language === null || $input['language'] === 'auto' ? '' : $language)),
                 true,
-                ['purpose' => BglConversation::PURPOSE, 'request_id' => "npc:{$characterId}"]
+                ['purpose' => BglConversation::PURPOSE, 'request_id' => $requestId]
             );
             $result = BglConversation::parse($answer, $first['name'], $second['name']);
+            foreach ($result['lines'] as $index => $line) {
+                $speakerId = $line['speaker'] === $first['name'] ? $characterId : ($second['character_id'] ?? null);
+                $result['lines'][$index]['text'] = mb_substr(
+                    $turnHooks->replyText($requestId, $line['text'], $index, is_int($speakerId) ? $speakerId : null),
+                    0,
+                    BglConversation::MAX_LINE_LENGTH
+                );
+            }
             $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): int => BglConversation::store(
                 $playthroughId, $characterId, $first, $second, $scene, $result, $kind, $kind === BglConversation::TRADE ? (int) $deal['id'] : null
             ));
@@ -1950,12 +2000,12 @@ final class BglLifeWorker implements WorkerInterface
             '{{place}}' => $input['place'] === null ? 'somewhere in Skyrim' : "at {$input['place']}",
             '{{routine}}' => is_string($input['procedure']) && $input['procedure'] !== '' ? " Current routine: {$input['procedure']}." : '',
         ];
-        $replyRule = ($input['may_reply'] ?? false) === true ? trim(strtr($this->template('reply'), $values + [
+        $replyRule = ($input['may_reply'] ?? false) === true ? trim(strtr(PromptWording::worker('background_life_letter_reply', $this->template('reply')), $values + [
             '{{need}}' => ($input['letter_required'] ?? false) === true ? 'required' : 'expected',
         ])) : null;
         if ($mode !== 'daily') {
             $values += ($input['diary_due'] ?? true) ? [
-                '{{diary_line}}' => "2. diary (last in the answer): {$name}'s diary entry for the day, the only one today: what {$name} did, met, earned and felt since the last entry, in three to six sentences. Do not repeat the thought.",
+                '{{diary_line}}' => '2. diary (last in the answer): ' . PromptWording::owned('background_life_diary', ['{{npc}}' => $name]),
                 '{{shape}}' => '{"thought": "...", "diary": "..."}',
             ] : [
                 '{{diary_line}}' => "{$name} writes one diary entry a day, and today's is written: no diary in this run.",
@@ -2012,7 +2062,12 @@ final class BglLifeWorker implements WorkerInterface
         }
         // A chained step (see chain()) only decides: it is told what just happened instead of the thought and diary.
         $chain = $input['chain'] ?? null;
-        $request = $chain === null ? trim(strtr($this->template($mode), $values))
+        $modeTemplate = match ($mode) {
+            'daily' => PromptWording::worker('background_life_daily_diary', PromptWording::worker('background_life_daily_thought', $this->template('daily'))),
+            'standard' => PromptWording::worker('background_life_thought', $this->template('standard')),
+            default => $this->template($mode),
+        };
+        $request = $chain === null ? trim(strtr($modeTemplate, $values))
             : trim(strtr($this->template('chain'), $values + ['{{outcome}}' => $chain['outcome']]));
         // A standard run has no letter in its template: the reply, or else an offered letter, is asked for after it.
         $standardLetter = $replyRule ?? ($input['may_write'] && ($letterOffered || $letterRequired) ? $letterRule : null);
@@ -2238,6 +2293,24 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
+     * Returns the note after a merchant's name in "Merchants here": nothing while open (no hours mean always open),
+     * " (never open)" for equal start and end hours (a vendor the game never opens), else when it opens.
+     *
+     * @param array{start: int, end: int}|null $hours
+     */
+    private static function merchantOpening(?array $hours, int $hour): string
+    {
+        if ($hours === null || BglEconomy::isOpen($hours, $hour)) {
+            return '';
+        }
+        if ($hours['start'] === $hours['end']) {
+            return ' (never open)';
+        }
+
+        return " (closed now, opens at {$hours['start']}:00)";
+    }
+
+    /**
      * Writes what the NPC has for the economy: its job, gold, what it can sell and its last deals.
      *
      * @param array<string, mixed> $input
@@ -2260,8 +2333,7 @@ final class BglLifeWorker implements WorkerInterface
             $orders = array_column($input['orders'], 'text');
             $hour = BglNeeds::hour((int) $input['gamets']);
             $lines[] = "Merchants here:\n" . implode("\n", array_map(fn (array $merchant): string => "## {$merchant['name']}"
-                . (BglEconomy::isOpen($merchant['hours'] ?? null, $hour) ? '' : ' (closed now'
-                    . (($merchant['hours'] ?? null) === null ? '' : ", opens at {$merchant['hours']['start']}:00") . ')')
+                . self::merchantOpening($merchant['hours'] ?? null, $hour)
                 . ", has {$merchant['goods']['gold']} gold to buy with"
                 . "; sells\n"
                 . (($goods = $this->economy()->goodsLines($merchant, $orders)) === [] ? 'Nothing now.' : implode("\n", $goods)), $input['merchants']));
@@ -2272,7 +2344,8 @@ final class BglLifeWorker implements WorkerInterface
         }
         if (($input['merchants_elsewhere'] ?? []) !== []) {
             $lines[] = "Merchants {$name} knows of in other places (travel there to trade with them):\n"
-                . implode("\n", array_map([BglMerchants::class, 'line'], $input['merchants_elsewhere']));
+                . implode("\n", array_map(fn (array $merchant): string => BglMerchants::line($merchant, $this->economy()->buyPrice(...)),
+                    $input['merchants_elsewhere']));
         }
         if ($input['deals'] !== []) {
             $names = array_column($input['merchants'], 'name', 'character_id');
@@ -2363,14 +2436,22 @@ final class BglLifeWorker implements WorkerInterface
      * the merchant catalog at its place.
      *
      * Only those few are asked for, at most MAX_MERCHANTS, so a run costs a bounded number of game calls. Called before
-     * anything is locked, like the inventory read.
+     * anything is locked, like the inventory read. The values of the NPC's own inventory go to the price cache too.
      *
+     * @param array{items: list<array<string, mixed>>}|null $inventory The NPC's inventory as the game read it this run.
      * @return list<array{character_id: int, name: string, actor: array{plugin: string, refid: string}, goods: array<string, mixed>}>
      */
-    private function merchantsNearby(string $playthroughId, int $characterId, string $relation): array
+    private function merchantsNearby(string $playthroughId, int $characterId, string $relation, ?array $inventory = null): array
     {
         $position = BglPosition::findLatest($playthroughId, [$characterId])[$characterId] ?? null;
         $locationId = isset($position['location_id']) ? (int) $position['location_id'] : null;
+        if ($inventory !== null) {
+            try {
+                BglMerchants::rememberPrices($playthroughId, $inventory['items'], (int) ($position['gamets'] ?? 0));
+            } catch (Throwable $exception) {
+                Logger::log(Logger::INFO, 'BglLifeWorker', "The price cache was not updated: {$exception->getMessage()}");
+            }
+        }
         if (!$this->merchantsListed) {
             // Once per pass, and at most every few real hours: the game lists the merchants of its world.
             $this->merchantsListed = true;
@@ -2395,7 +2476,7 @@ final class BglLifeWorker implements WorkerInterface
         if ($wanted === []) {
             return [];
         }
-        $read = $this->economy()->readMerchants($wanted);
+        $read = $this->economy()->readMerchants($playthroughId, $wanted);
         try {
             BglMerchants::remember($playthroughId, $read, $locationId, (int) ($position['gamets'] ?? 0));
         } catch (Throwable $exception) {

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Content-only plugin drafts the assistant builds through /api/v1/plugins/drafts (API 2.1).
+ * Content-only plugin drafts the assistant builds through /api/v1/plugins/drafts.
  *
  * A draft is a plugin folder in the plugin store's "drafts" folder (<store>/drafts/<id>/). Only plugin.json and
  * JSON or Markdown files under assets/ can be written, so a draft never holds PHP: it ships "content" (lore, bios,
@@ -18,6 +18,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\Plugin;
 use Chim\Managers\NpcPlanManager\NpcScriptLibrary;
+use Chim\Managers\PluginManager\Api\PluginApi;
 use InvalidArgumentException;
 use JsonException;
 use RecursiveDirectoryIterator;
@@ -31,7 +32,6 @@ final class PluginDrafts
     public const FOLDER = 'drafts';
     // The files a draft may hold: the manifest, and JSON or Markdown files under assets/.
     private const PATH_PATTERN = '#\A(?:plugin\.json|assets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:json|md))\z#';
-    private const ID_PATTERN = '/\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/';
     private const MAX_FILES = 64;
     // Manifest fields that need PHP, which a draft cannot ship.
     private const CODE_FIELDS = ['entry', 'autoload', 'hooks', 'actions', 'workers'];
@@ -52,7 +52,7 @@ final class PluginDrafts
         $drafts = [];
         foreach (glob($this->root() . '/*', GLOB_ONLYDIR) ?: [] as $folder) {
             $id = basename($folder);
-            if (preg_match(self::ID_PATTERN, $id) === 1) {
+            if (preg_match(PluginApi::ID_PATTERN, $id) === 1) {
                 $drafts[] = $this->describe($id);
             }
         }
@@ -88,7 +88,7 @@ final class PluginDrafts
      */
     public function create(string $id, string $name, string $description): array
     {
-        if (preg_match(self::ID_PATTERN, $id) !== 1 || strlen($id) > 64 || $id === self::FOLDER) {
+        if (preg_match(PluginApi::ID_PATTERN, $id) !== 1 || strlen($id) > PluginApi::MAX_ID_LENGTH || $id === self::FOLDER) {
             throw new InvalidArgumentException('"id" must be lowercase words joined by hyphens, such as "guard-remarks".');
         }
         $name = trim($name);
@@ -450,7 +450,7 @@ final class PluginDrafts
     private function folder(string $id): string
     {
         $folder = $this->root() . '/' . $id;
-        if (preg_match(self::ID_PATTERN, $id) !== 1 || !is_dir($folder)) {
+        if (preg_match(PluginApi::ID_PATTERN, $id) !== 1 || !is_dir($folder)) {
             throw new InvalidArgumentException("Unknown plugin draft '{$id}'.");
         }
 

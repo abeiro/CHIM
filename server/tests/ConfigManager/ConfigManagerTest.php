@@ -15,6 +15,7 @@ use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
 use Chim\Managers\ListenerManager\ReplyChunker;
 use Chim\Managers\ListenerManager\ReplyLineLimits;
 use Chim\Managers\QuestEngine\QuestCommentSpeaker;
+use Chim\Tests\Workers\Support\WorkerDatabase;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
@@ -331,8 +332,8 @@ final class ConfigManagerTest extends TestCase
     {
         $manager = new ConfigManager();
 
-        self::assertSame(30, ConfigManager::getContextMaxEvents());
-        self::assertSame(2000, ConfigManager::getContextMaxTokens());
+        self::assertSame(80, ConfigManager::getContextMaxEvents());
+        self::assertSame(10000, ConfigManager::getContextMaxTokens());
         self::assertSame(50, $manager->set(ConfigManager::CONTEXT_MAX_EVENTS, 50));
         self::assertSame(50, ConfigManager::getContextMaxEvents());
         foreach ([0, -1, 201, '30', true] as $value) {
@@ -388,6 +389,19 @@ final class ConfigManagerTest extends TestCase
         self::assertNull(ConfigManager::getMiniMeUrl());
         self::assertNull(MiniMeClient::fromConfig());
         self::assertNull(MiniMeClient::fromConfig(10000), 'A background timeout does not call MiniMe while it is off.');
+    }
+
+    /**
+     * Family action lines are a global switch, off until benchmarked.
+     */
+    public function testFamilyActionLinesAreAGlobalSwitchOffByDefault(): void
+    {
+        $manager = new ConfigManager();
+        self::assertFalse($manager->get(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES));
+        $definition = array_column($manager->definitions(), null, 'key')[ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES];
+        self::assertSame([ConfigManager::SCOPE_GLOBAL], $definition['scopes']);
+        $manager->set(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES, true);
+        self::assertTrue($manager->isOn(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES));
     }
 
     /**
@@ -918,5 +932,76 @@ final class ConfigManagerTest extends TestCase
         self::assertFalse($manager->isOn(ConfigManager::CONTEXT_INCLUDE_SPEECH_TAGS));
         $manager->set(ConfigManager::CONTEXT_INCLUDE_SPEECH_TAGS, true);
         self::assertTrue($manager->isOn(ConfigManager::CONTEXT_INCLUDE_SPEECH_TAGS));
+    }
+
+    /**
+     * The follower profile replaces the assigned profile only while the newest recent game event has the NPC in the
+     * party; the NPC's own override still wins, leaving the party restores the assigned profile, and nothing is written.
+     */
+    public function testFollowerProfileAppliesOnlyWhileTheNpcIsInTheParty(): void
+    {
+        $db = WorkerDatabase::create();
+        try {
+            $connection = $db->connection;
+            $key = ConfigManager::CONTEXT_MAX_EVENTS;
+            $connection->insert('core_profiles', ['id' => 21, 'label' => 'Housecarls', 'metadata' => json_encode(['settings' => [$key => 11]])]);
+            $connection->insert('core_profiles', ['id' => 22, 'label' => 'Followers', 'metadata' => json_encode(['settings' => [
+                $key => 22, ConfigManager::RECHAT_ALLOW_ACTIONS => true,
+            ]])]);
+            $lydia = $db->addNpc('Lydia', 21);
+            $faendal = $db->addNpc('Faendal', 21);
+            $connection->executeStatement('UPDATE core_npc SET metadata = :metadata WHERE character_id = :id',
+                ['metadata' => json_encode(['settings' => [$key => 5]]), 'id' => $faendal]);
+            $gamets = 100;
+            $party = static function (array $members, string $type = 'location', array $payload = []) use ($connection, &$gamets): void {
+                $connection->insert('core_context_event', [
+                    'playthrough_id' => WorkerDatabase::PLAYTHROUGH, 'event_type' => $type, 'gamets' => $gamets++, 'gametm' => 0,
+                    'recorded_at' => gmdate('Y-m-d H:i:s+00'), 'updated_at' => gmdate('Y-m-d H:i:s+00'),
+                    'characters_present' => '[]', 'payload' => json_encode((object) $payload), 'context_metadata' => '{}',
+                    'party' => json_encode(array_map(static fn (int $id): array => ['character_id' => $id, 'rid' => sprintf('%08X', $id)], $members)),
+                ]);
+            };
+            $resolved = static fn (int $id): array => array_intersect_key((new ConfigManager())->explain($key, $id), ['value' => 0, 'source' => 0]);
+            $party([$lydia, $faendal]);
+
+            // Not set: the assigned profile, and Faendal's own value.
+            self::assertSame(['value' => 11, 'source' => 'profile'], $resolved($lydia));
+            self::assertSame(['value' => 5, 'source' => 'npc'], $resolved($faendal));
+            $manager = new ConfigManager();
+            foreach ([999, $manager->npcDefaultsProfileId()] as $invalid) {
+                if ($invalid === null) {
+                    continue;
+                }
+                try {
+                    $manager->set(ConfigManager::FOLLOWER_PROFILE_ID, $invalid);
+                    self::fail('Only an existing named profile can be the follower profile.');
+                } catch (InvalidArgumentException) {
+                    self::assertNull($manager->get(ConfigManager::FOLLOWER_PROFILE_ID));
+                }
+            }
+
+            // Set and in the party: the follower profile, for explain() and the live readers; an NPC's own value still wins.
+            $manager->set(ConfigManager::FOLLOWER_PROFILE_ID, 22);
+            $before = $connection->fetchAllAssociative('SELECT character_id, profile_id, metadata::text FROM core_npc ORDER BY character_id');
+            self::assertSame(['value' => 22, 'source' => 'follower_profile'], $resolved($lydia));
+            self::assertSame(['value' => 5, 'source' => 'npc'], $resolved($faendal));
+            self::assertSame([$key => 22], (new ConfigManager())->valuesForCharacterNow($lydia, $key));
+            self::assertTrue((new ConfigManager())->rechatActionsEnabled($lydia));
+
+            // Lydia leaves the party, told by the plugin's party_changed event: her assigned profile again.
+            $party([$faendal], 'player.action', ['action' => 'party_changed', 'description' => "Lydia left the player's party."]);
+            self::assertSame(['value' => 11, 'source' => 'profile'], $resolved($lydia));
+            self::assertSame([$key => 11], (new ConfigManager())->valuesForCharacterNow($lydia, $key));
+            self::assertFalse((new ConfigManager())->rechatActionsEnabled($lydia));
+
+            // A party seen more than an hour ago no longer counts.
+            $party([$lydia]);
+            self::assertSame(['value' => 22, 'source' => 'follower_profile'], $resolved($lydia));
+            $connection->executeStatement("UPDATE core_context_event SET recorded_at = now() - interval '2 hours'");
+            self::assertSame(['value' => 11, 'source' => 'profile'], $resolved($lydia));
+            self::assertSame($before, $connection->fetchAllAssociative('SELECT character_id, profile_id, metadata::text FROM core_npc ORDER BY character_id'));
+        } finally {
+            $db->drop();
+        }
     }
 }

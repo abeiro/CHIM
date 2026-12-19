@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Renames the extension tables, columns and stored values to "plugin" (plugin API 2).
+ * Renames the extension tables, columns and stored values to "plugin".
  *
  * In one transaction:
  * - the nine core_extension* tables become core_plugin*, with their indexes, checks, keys and sequence;
@@ -34,7 +34,7 @@ final class Version20261222090000 extends AbstractMigration
      */
     public function getDescription(): string
     {
-        return 'Rename extension tables, columns and stored values to plugin (plugin API 2)';
+        return 'Rename extension tables, columns and stored values to plugin';
     }
 
     /**

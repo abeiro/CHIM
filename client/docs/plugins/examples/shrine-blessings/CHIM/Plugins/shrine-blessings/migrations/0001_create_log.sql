@@ -1,5 +1,6 @@
+-- Runs in the plugin's own schema, plugin_shrine_blessings, so plain names land there.
 -- One row per blessing: a prayer the game reported (event_id set) or a blessing an NPC granted.
-CREATE TABLE plugin_shrine_blessings_log (
+CREATE TABLE log (
     id BIGSERIAL PRIMARY KEY,
     event_id BIGINT UNIQUE,
     playthrough_id TEXT NOT NULL,
@@ -8,4 +9,4 @@ CREATE TABLE plugin_shrine_blessings_log (
     granted_by TEXT
 );
 
-CREATE INDEX plugin_shrine_blessings_log_recent ON plugin_shrine_blessings_log (playthrough_id, gamets DESC);
+CREATE INDEX log_recent ON log (playthrough_id, gamets DESC);

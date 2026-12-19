@@ -2,7 +2,7 @@
   "id": "notes",
   "name": "Test notes",
   "version": "1.0.0",
-  "api": "^2.0",
+  "api": "^1.0",
   "entry": "ExtFixtures\\Notes\\NotesPlugin",
   "autoload": {
     "psr-4": {

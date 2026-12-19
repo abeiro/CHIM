@@ -16,7 +16,8 @@
  * on resolver lines: the reply names an intent and ActionResolver picks one closed option built from the
  * frozen offer. The published dialogue.action carries result.<action> as exactly {target_rid}. Brawl and
  * surrender always name the player (00000014). The game asks the player to confirm every one of them
- * before anything happens, and reports a receipt. Cancelling the confirmation hard-cancels the action and
+ * before anything happens, and reports a receipt, except an attack or surrender decided in a fight before
+ * the reply (CombatDecision), which runs at once. Cancelling the confirmation hard-cancels the action and
  * creates no reply. This server never starts a fight or changes an actor value itself.
  */
 declare(strict_types=1);
@@ -151,7 +152,7 @@ final class CombatAction
      */
     public static function present(object $decoded): bool
     {
-        foreach ([...self::ACTIONS, self::TARGETS] as $key) {
+        foreach ([...self::ACTIONS, self::TARGETS, CombatDecision::CAPABILITY] as $key) {
             if (property_exists($decoded, $key)) {
                 return true;
             }
@@ -202,7 +203,7 @@ final class CombatAction
      */
     public static function strip(array $input): array
     {
-        foreach ([...self::ACTIONS, self::TARGETS] as $key) {
+        foreach ([...self::ACTIONS, self::TARGETS, CombatDecision::CAPABILITY] as $key) {
             unset($input[$key]);
         }
 

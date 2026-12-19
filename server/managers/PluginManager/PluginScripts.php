@@ -2,7 +2,7 @@
 
 /**
  * Saved NPC scripts and the triggers that start them, shipped in a plugin's "content.scripts" and "content.triggers"
- * files (plugin API 2.1).
+ * files.
  *
  * "content.scripts" is {"scripts": [{"name", "description", "params", "program"}, ...]} in the format of the
  * assistant's npc_script save (NpcScriptLibrary). Each script is stored in the library as "<plugin id>.<name>", owned
@@ -17,10 +17,14 @@
  * sync() runs whenever the registry is rebuilt (an enable, a disable, an install) and when a save loads. It makes the
  * library match the enabled plugins, hides the scripts and triggers of a disabled plugin (they come back as they were
  * when it is enabled again), deletes those a plugin no longer ships, and adds each missing trigger to the playthrough
- * with the full checks of npc_trigger add. A trigger that cannot be added (a cap, an NPC or place this playthrough does
+ * with the full checks of npc_trigger add. A trigger that cannot be added (an NPC or place this playthrough does
  * not know) is skipped and logged and tried again at the next sync; it never fails the load. A trigger the player
  * switched off stays off until the plugin ships it changed. Uninstalling with delete-data deletes every script of the
  * plugin and, with them, its triggers in every playthrough (forget()).
+ *
+ * Scripts and triggers a plugin made at run time (core()->automations(): plugin_runtime scripts, triggers whose
+ * plugin_key starts with RUNTIME_KEY) are not shipped, so sync() keeps them; they are hidden and shown with the plugin
+ * like the shipped ones, and forget() deletes them too.
  */
 declare(strict_types=1);
 
@@ -40,10 +44,10 @@ use Throwable;
 
 final class PluginScripts
 {
-    public const MAX_SCRIPTS = 50;
-    public const MAX_TRIGGERS = NpcScriptTriggers::MAX_ACTIVE;
     private const SCRIPT_KEYS = ['name', 'description', 'params', 'program'];
     private const TRIGGER_KEYS = ['script', 'event', 'filter', 'args', 'cooldown_minutes', 'once'];
+    // The plugin_key start of a trigger a plugin added at run time (core()->automations()).
+    public const RUNTIME_KEY = 'rt:';
     // Scripts nest blocks and conditions; this is deep enough for every program the validator accepts.
     private const JSON_DEPTH = 64;
 
@@ -57,8 +61,8 @@ final class PluginScripts
     {
         $data = json_decode((string) @file_get_contents($file), true, self::JSON_DEPTH);
         $entries = is_array($data) ? ($data['scripts'] ?? null) : null;
-        if (!is_array($entries) || !array_is_list($entries) || count($entries) > self::MAX_SCRIPTS) {
-            $problems[] = "{$where} must hold {\"scripts\": [...]} with at most " . self::MAX_SCRIPTS . ' scripts.';
+        if (!is_array($entries) || !array_is_list($entries)) {
+            $problems[] = "{$where} must hold {\"scripts\": [...]}.";
             return [];
         }
         $before = count($problems);
@@ -107,8 +111,8 @@ final class PluginScripts
     {
         $data = json_decode((string) @file_get_contents($file), true, self::JSON_DEPTH);
         $entries = is_array($data) ? ($data['triggers'] ?? null) : null;
-        if (!is_array($entries) || !array_is_list($entries) || count($entries) > self::MAX_TRIGGERS) {
-            $problems[] = "{$where} must hold {\"triggers\": [...]} with at most " . self::MAX_TRIGGERS . ' triggers.';
+        if (!is_array($entries) || !array_is_list($entries)) {
+            $problems[] = "{$where} must hold {\"triggers\": [...]}.";
             return [];
         }
         $byName = array_column($scripts, null, 'name');
@@ -246,7 +250,8 @@ final class PluginScripts
             }
         }
         $released = [];
-        $rows = $db->fetchAllAssociative('SELECT def_id, name, plugin_id, plugin_hidden, description, params, program FROM core_npc_script_def WHERE plugin_id IS NOT NULL');
+        $rows = $db->fetchAllAssociative('SELECT def_id, name, plugin_id, plugin_hidden, plugin_runtime, description, params, program FROM core_npc_script_def '
+            . 'WHERE plugin_id IS NOT NULL');
         $present = [];
         foreach ($rows as $row) {
             $key = mb_strtolower((string) $row['name']);
@@ -255,6 +260,13 @@ final class PluginScripts
                 // A disabled or removed plugin: hidden until it is enabled again.
                 if (!$row['plugin_hidden']) {
                     $db->executeStatement('UPDATE core_npc_script_def SET plugin_hidden = true, updated_at = now() WHERE def_id = ?', [$row['def_id']]);
+                }
+                continue;
+            }
+            if ($row['plugin_runtime']) {
+                // Made at run time: kept while the plugin is enabled, shown again when it comes back.
+                if ($row['plugin_hidden']) {
+                    $db->executeStatement('UPDATE core_npc_script_def SET plugin_hidden = false, updated_at = now() WHERE def_id = ?', [$row['def_id']]);
                 }
                 continue;
             }
@@ -293,8 +305,8 @@ final class PluginScripts
         foreach ($shipped as $pluginId => $content) {
             $keys = '{' . implode(',', array_column($content['triggers'], 'key')) . '}';
             array_push($released, ...$db->fetchAllAssociative(
-                'DELETE FROM core_npc_script_trigger WHERE plugin_id = ? AND plugin_key <> ALL(?::text[]) RETURNING playthrough_id, state',
-                [(string) $pluginId, $keys]
+                'DELETE FROM core_npc_script_trigger WHERE plugin_id = ? AND plugin_key <> ALL(?::text[]) AND plugin_key NOT LIKE ? RETURNING playthrough_id, state',
+                [(string) $pluginId, $keys, self::RUNTIME_KEY . '%']
             ));
         }
         array_push($released, ...$db->fetchAllAssociative(

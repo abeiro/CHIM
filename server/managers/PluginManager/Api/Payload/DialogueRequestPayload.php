@@ -5,8 +5,10 @@
  *
  * The result is checked again with the same rules, so a handler cannot make
  * the request invalid. See api/v1/dialogue/PLAN.md for the fields. skip()
- * drops the line: it is neither stored nor answered (plugin API 1.7).
- * withListener() sends the line to another NPC who is present (API 1.8).
+ * drops the line: it is neither stored nor answered.
+ * withListener() sends the line to another NPC who is present.
+ *
+ * @api
  */
 declare(strict_types=1);
 
@@ -73,7 +75,7 @@ final class DialogueRequestPayload
     }
 
     /**
-     * Returns a copy where the player's line goes to another NPC who is present (API 1.8): that NPC answers it.
+     * Returns a copy where the player's line goes to another NPC who is present: that NPC answers it.
      *
      * $rid is a rid of presentActors(). The routing names that NPC with reason "plugin". Data the game read for
      * the first NPC, such as its inventory, is dropped by core's checks after the filter, and actions the game

@@ -25,7 +25,7 @@ final class NarratorAuthoredDAO
     public const EXTRA_FIELDS = [
         'welcome_enabled', 'welcome_cooldown', 'book_mode', 'book_lines_per_batch', 'books_only_narrator',
         'random_enabled', 'random_chance', 'random_cooldown', 'bored_enabled', 'bored_chance',
-        'quest_comment_enabled', 'quest_comment_chance', 'quest_comment_cooldown',
+        'quest_comment_enabled', 'quest_comment_chance', 'quest_comment_cooldown', 'narrator_actions_enabled',
         'prompt_head', 'goals', 'oghma_knowledge_tags', 'welcome_prompt', 'random_prompt', 'bored_prompt', 'quest_comment_prompt',
     ];
 
@@ -255,12 +255,15 @@ final class NarratorAuthoredDAO
         );
     }
 
-    /** Forgets a next-sync draft's child that another load prepared and never applied, so this sync prepares it again. */
+    /**
+     * Forgets a draft's child that another load or parent prepared and never applied, so this sync prepares it again.
+     * A next-sync draft and a draft sent to a checkpoint the sync continues from are both reset this way.
+     */
     public function resetPrepared(string $narrator): void
     {
         $this->db->executeStatement(
             'UPDATE core_narrator_draft SET prepared_token = NULL, prepared_session = NULL '
-            . 'WHERE playthrough_id = ? AND narrator_id = ? AND next_sync AND NOT applied',
+            . 'WHERE playthrough_id = ? AND narrator_id = ? AND NOT applied',
             [$this->playthrough, $narrator]
         );
     }

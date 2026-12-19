@@ -83,7 +83,7 @@ are what it knows about itself; its article is what others know about it.
 
 Set Oghma behavior globally, on a profile, or on an NPC in the settings editor.
 NPC overrides take precedence over the assigned profile. Unassigned NPCs use
-the default profile. With no override at either level, the global value or
+the legacy fallback profile. With no override at either level, the global value or
 built-in default applies.
 
 - **Oghma knowledge** (`oghma.enabled`) is on by default. Turning it off skips
@@ -822,7 +822,9 @@ playthrough. A line still pending holds the cursor for ten minutes. A row
 points at the event that caused it (`source_event_id`, cascade) or its
 milestone, and carries its game time, so a load's rewind removes it with
 everything after; the contact days go with their events. Event IDs only grow,
-so the cursor stays valid after a rewind.
+so the cursor stays valid after a rewind. While Gameplay Dynamic Oghma is off,
+each run only moves the cursors and the remembered party past new play, so
+nothing from that time is learned once it is back on.
 
 **Rumors in prompts.** `RumorManager::rumorsFor()` fills the prompt's
 `rumors` section with up to `rumors.in_prompt` of the newest live, active

@@ -607,7 +607,7 @@ final class MemoryContextWorker implements WorkerInterface
         }
         $history = implode("\n", $lines);
         $messages[] = ['role' => 'user', 'content' => "#CHAT HISTORY#\n{$history}\n#END OF CHAT HISTORY#"];
-        $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), [
+        $messages[] = ['role' => 'user', 'content' => strtr(PromptWording::worker('context_episodes_request', $this->template('request')), [
             '{{significance}}' => self::SIGNIFICANCE_GUIDE,
             '{{emotions}}' => implode(', ', Memory::EMOTIONS),
             '{{types}}' => implode(', ', Memory::TYPES),

@@ -11,7 +11,7 @@
     // Entries on one book page, as the server reads them.
     var PAGE_SIZE = 10;
     var PROVENANCE = {
-        requested: 'Written when asked',
+        requested: 'On request',
         after_wait: 'After waiting',
         after_sleep: 'After sleeping',
         background_life: 'Background Life'
@@ -59,6 +59,9 @@
         document.getElementById('loading-indicator').hidden = state !== 'loading';
         document.getElementById('empty-message').hidden = state !== 'empty';
         document.getElementById('error-message').hidden = state !== 'error';
+        // Retry is the one way to try again on the error; with nobody to list the author column steps aside.
+        document.getElementById('diaries-refresh').hidden = state === 'error';
+        document.querySelector('.diaries-authors').hidden = authors.length === 0;
     }
 
     function authorNamed(id) {

@@ -949,6 +949,19 @@ function PlanApproach(Actor npc, Actor target, String token) global
 	endIf
 endFunction
 
+function PlanWalkTo(Actor npc, ObjectReference target, String token) global
+	; Called by chim.dll for an NPC script's approach to a world object (not an actor): walks npc to target with
+	; PathToReference (0.5 walks). chim.dll stands a seated npc up first and measures arrival on each status call. The
+	; path cannot be stopped once started: a released step leaves it to run until npc arrives or it fails.
+	if (!npc || !target || !token || npc.IsDead() || npc.IsInCombat() || npc.GetSitState() != 0)
+		return
+	endIf
+	Debug.Trace("[CHIM] PlanWalkTo " + token + ": walking, distance " + npc.GetDistance(target))
+	if (!npc.PathToReference(target, 0.5))
+		Debug.Trace("[CHIM] PlanWalkTo " + token + ": path failed, distance " + npc.GetDistance(target))
+	endIf
+endFunction
+
 function PlanNoteGive(Actor recipient, Book noteBase, String title) global
 	; Called by chim.dll when an NPC plan step hands a written note to recipient. Places one copy of
 	; noteBase named with the note's title and moves it into recipient's inventory, so the name stays on

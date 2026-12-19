@@ -1,140 +1,113 @@
 # Plugin API changelog
 
 The plugin API version is chim's `PluginApi::VERSION`, which `plugin.json` `"api"` ranges match.
-From 2.0.0 the version changes once per planned release, never per change.
+The version changes once per planned release, never per change. The game API level is
+`CHIM_API.GetApiLevel()` and changes the same way.
 
-## 2.1.0
+## 1.0.0
 
-More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
+The first release: plugin API 1.0.0 with game API level 1. A plugin is one Skyrim mod with a server half
+(a folder with `plugin.json`, plus PHP and/or content files under `assets/`) and an optional game half.
+The core is shaped for other games later ([other-games.md](other-games.md)).
 
-### Added
+### Manifest
 
-- `event_types.<name>.text_template`: Markdown the server writes as the event's `text` when the game
-  sends none. It may use the declared fields, the declared roles and `{{player}}`; any other
-  placeholder refuses the manifest. `text` stays required for a type without a template.
-- `content.prompt_fragments`: up to 8 Markdown files shown as prompt sections after a core section,
-  each with optional `when` rules (the content action rules, without the cooldown). At most 1,200
-  characters of one plugin's fragments go into one prompt. Each fragment is listed under Plugins in
-  the Prompts Manager, where the user can change or reset its wording.
-- Capabilities `event_text_templates` and `prompt_fragments`.
-- Plugin drafts the CHIM 4 assistant builds: `/api/v1/plugins/drafts` routes to create a content-only
-  draft, write `plugin.json` and `assets/*.json|*.md`, check it, enable or disable it in place (source
-  `studio`, shown as **Assistant draft**), export it as a mod-manager zip and delete it
-  ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)). Capability `plugin_drafts`.
-- `drafts` is a reserved plugin id.
-- `content.narrators`: ship up to 8 private narrators, `{"narrators": [{"id", "name", "personality",
-  "background", "style", "voice", "profile"}]}`. Each is added to a playthrough at its next load, and the
-  player can select, edit or retire it. Disabling the plugin retires them until it is enabled again;
-  uninstall with delete-data retires them for good. See [layout.md](layout.md).
-- Content actions: optional `on_rechat: true` also offers the action on Rechat follow-ups, with the same
-  switch, rules and cooldown, run through `OnChimAction` as on a player's line. Default `false`, so
-  existing actions are unchanged. See [actions.md](actions.md).
-- `core()->memories()->remove($memoryId)` deletes a memory your plugin added and returns false for any
-  other memory.
-- Capabilities `content_narrators`, `rechat_content_actions` and `memory_remove`.
-- Hooks for chim's own happenings: deferred `memory.recorded`, `diary.published`,
-  `relationship.settled` and `npc.plan.finished`; filters `speech.transcript` (fix or drop a
-  transcript), `dialogue.reply.checked` (read the validated reply, change only your own extra answer
-  fields) and `tts.voice` (pick the reply voice). Capabilities `core_happenings` and `game_events`.
-- Manifest field `game_events`: the game sends `CHIM_MemoryAdded`, `CHIM_DiaryWritten`,
-  `CHIM_RelationshipSettled` and `CHIM_PlanFinished` while an enabled plugin lists them (game API
-  level 3). C++ listeners of those plugins get them as `MOD_EVENT` pushes.
-- `content.scripts` and `content.triggers`: ship up to 50 saved NPC scripts, `{"scripts": [{"name",
-  "description", "params", "program"}]}`, and up to 20 triggers that start them, `{"triggers":
-  [{"script", "event", "filter", "args", "cooldown_minutes", "once"}]}`, in the assistant's
-  `npc_script_save` and `npc_trigger_add` formats. Scripts are saved as `<plugin id>.<name>`. Triggers
-  are added to each playthrough when the plugin is enabled or a save loads, and count toward the trigger
-  caps. The player can see and remove them; disabling the plugin hides them until it is enabled again.
-  See [layout.md](layout.md). Capability `content_scripts`.
-- More trigger events, for `content.triggers` and the assistant's `npc_trigger_add` alike: `event`
-  (`{"type", "where", "actor"}`) fires on any context event type, core or `plugin.<id>.<name>`, with
-  payload field filters; `memory`, `diary`, `relationship` and `script_finished` fire on chim's own
-  happenings, so one script can start another when it ends. An argument can take a value of the
-  event with a `"{{field}}"` placeholder. Capability `trigger_events`.
-- `content.asks`: questions a plugin ships without PHP, each a Markdown prompt with `{{name}}`
-  placeholders. A `talk` ask is answered by a chat connector (an `llm_connector` setting, or the
-  Global dialogue connector); a `decide` ask by CHIM's decision model, with a fallback. 12 asks a
-  minute per plugin. Capability `content_asks`.
-- Papyrus `CHIM_API.CallRoute` (answer: mod event `CHIM_RouteAnswered`) and `CHIM_API.Ask` (answer:
-  `CHIM_AskAnswered`), game API level 4. They share the C++ `callRoute` code and its 16-call limit.
-- C++ `ChimApiV2` fields (level 4): `findNearbyActor`, `clearActorStateForAll`, the Interact action
-  functions, the argument and setting readers, and `ask`.
-- Game route `POST /api/v1/plugins/ask`.
-- NPC script nodes for plugin-level powers, in shipped and assistant scripts alike: `decide` (a decision
-  model picks an option into a variable), `ask` (a short model answer), `remember` (a memory for an NPC),
-  `event` (records `npc.action`, `player.action` or a plugin event type), `narrate` (a narrator line) and
-  `state` (an actor state fact). Per script: 4 model calls, 8 memories, 8 events. Capability `script_powers`.
-- Draft routes `POST /api/v1/plugins/drafts/<id>/from-library` (copies the assistant's saved NPC
-  scripts and triggers into the draft's `content.scripts` and `content.triggers`, with the scripts
-  they need) and `/to-library` (saves a draft's scripts as the assistant's own), so "make my tavern
-  brawl a plugin" is one assistant step
+- `plugin.json` in `Data/CHIM/Plugins/<id>/`, checked against [plugin.schema.json](plugin.schema.json).
+  Unknown fields are refused. Reserved ids: `skse`, `sync`, `upload`, `scan`, `catalog`, `releases`
+  and `drafts`.
+- `requires`, `suggests` and `conflicts` by plugin id and version range, plus `requires.game_files`,
+  `requires.script_extender` and `requires.game_api_level`, which the game checks.
+- `games`: the games a plugin is made for, default `["skyrim"]`. A plugin for another game is refused
+  with reason `wrong_game`.
+- Action `confirmation`: `none` or `ask`, the same for PHP actions and content actions.
+- Settings: `label` and `description` for plugin and content action settings alike; `integer` and
+  `number` plugin settings take `min` and `max`.
+- `settings` (including `secret` and the connector types `llm_connector`, `decision_connector`,
+  `tts_connector`, `stt_connector` and `vision_connector`), `event_types` with an optional
+  `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
+- `npc_tab`: a plugin's own tab in the core NPC editor, a `web/` page shown for the open NPC.
+
+### Content without PHP
+
+- `content.lore`, `content.bios` and `content.world_rules`: Oghma articles, NPC biographies and World
+  Oghma rules.
+- `content.prompt_fragments`: up to 8 Markdown prompt sections with optional `when` rules and `kinds`
+  (the turn kinds they go into), each listed under Plugins in the Prompts Manager.
+- `content.actions`: NPC actions run by your own Papyrus script, with rules, settings, `replaces` and
+  `on_rechat` ([actions.md](actions.md)). The faction rules are `require_game_faction` /
+  `forbid_game_faction` (game factions) and `allow_knowledge_tags` / `deny_knowledge_tags` (Oghma
+  knowledge tags). A `return_message` uses `{{npc}}`, `{{player}}`, `{{target}}`, `{{item}}` and
+  `{{result}}`, like every other text template.
+- Typed action arguments: besides `target` and `item`, content action `params` and PHP `ActionArgument`s
+  declare up to 8 `integer`, `number`, `boolean`, `string` or `enum` arguments the model fills in the
+  reply field `action_args`. Core checks them and refuses the action when one does not fit; the script
+  reads them with `GetArgInt`, `GetArgFloat`, `GetArgBool` and `GetArgString`.
+- `content.asks`: questions a game script asks a model with `CHIM_API.Ask`, answered by a chat
+  connector (`talk`) or CHIM's decision model (`decide`).
+- `content.narrators`: up to 8 private narrators the player can choose in CHIM chat.
+- `content.scripts` and `content.triggers`: automations, that is saved NPC scripts and the triggers that
+  start them, in the assistant's formats ([automations.md](automations.md)). Players see them on
+  Settings > Tools > Automations. A trigger of `enter` may wait for a type of place (`place_type`), and
+  an actor may be a role near the player (`{"role": "innkeeper"}`), the player's follower included
+  (`{"role": "follower"}`). An `event` trigger passes the event's characters into arguments as
+  `{{actor.<role>}}` (witnesses `{{actor.present}}`), by character id. Scripts can walk an NPC to a
+  placed object (`approach` with a `{"form"}` target) and seat it on one piece of furniture until
+  `stand` or the script's end (`sit`). There is no limit on how many scripts and triggers a plugin
+  ships or makes.
+
+### Server half (PHP)
+
+- One way per job ([server-api.md](server-api.md#one-way-per-job)): `promptSection()`, actions,
+  routes, workers, a page, settings, stores, deferred events and filters.
+- Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
+  `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), and filters `speech.transcript`,
+  `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC and narrator reply line once:
+  subtitle, voice, history and memories all use the new text).
+- Turn kinds ([server-api.md](server-api.md#turn-kinds)) on every AI turn, including the background
+  kinds `bgl_conversation`, `memory_summary` and `profile_update`. `promptSection()`, prompt
+  fragments and `filter()` on `dialogue.context.sections`, `dialogue.prompt.messages` and
+  `dialogue.reply.text` name the kinds they run for; background kinds only when named.
+- Services: `core()` readers and writers (NPCs with appearance, speech style, factions and last known
+  inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
+  with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
+  (`core()->oghma()`), your own automations (`core()->automations()`), every Global setting and NPC or profile setting
+  overrides (`core()->config()`), NPC fields (`core()->npcEditor()`), NPC tasks, authored quests, event deletes, memory
+  edits, NPC profiles, prompt additions and action settings; changes are tagged, logged and changed values put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
+  `llm()` (`chat()` and `decide()`), `tts()` (including `synthesizeWith()`), `stt()`, `vision()`, `saveStore()`,
+  `npcData()` and `globalStore()`.
+- Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
+- Plugin `llm()`, `tts()`, `stt()` and `vision()` calls are logged with chim's own model calls.
+- A filter, event or action over 500 ms counts as a failure, and the `llm()`, `tts()`, `stt()` and
+  `vision()` calls refuse to run inside one. Dialogue hooks on background turn kinds run like
+  worker code instead. `npc.saved` is not sent back to the plugin whose `profiles()->update()` caused it.
+- Own tables live in the plugin's own schema, `plugin_<snake>`; plugin ids are at most 56 characters.
+  Plugin SQL runs as the role `chim_plugins` when the server can set it up (read-only on chim's own
+  tables, except its own key of `core_npc.plugins_data` and its own rows of `core_oghma_custom`), with
+  statement timeouts that count as failures (in a hook the game waits on, what is left of its 500 ms).
+  Migrations back up the schema first, and chim's database backups and restores include plugin schemas.
+  Plugin SQL cannot change the Oghma rows of its own `content.lore`.
+- `install()` and `upgrade()` run in the install transaction, so `llm()`, `tts()`, `stt()`, `vision()` and
+  `game()` throw there. Failures while an enabled plugin migrates are not counted.
+- Worker types under the API namespace: `Api\WorkerInterface`, `Api\WorkerLimits` and `Api\WorkerReport`.
+- A [compatibility policy](server-api.md#compatibility-policy) says what stays stable in 1.x.
 
-### Fixed
+### Game half
 
-- A plugin's `content.triggers` on its own event type are added in the same request that enables or
-  installs it, instead of being skipped until the next save load.
-- A plugin event the server refuses after `CHIM_API.SendContextEvent` returned `True` is logged as a
-  warning `plugin_event_refused plugin=<id>` with the reason. `True` means sent, not stored.
-- A memory an NPC script's `remember` node stores now fires `memory.recorded` (source `script`) and
-  `memory` triggers. A `memory` trigger does not hear memories its own script stored.
+- Papyrus `CHIM_API` ([game-api.md](game-api.md)): context events, turns the game asks for, actions run
+  in game, player confirmation, actor state, the Interact chooser, the load hook, argument and setting
+  readers, `CallRoute` and `Ask`, and mod events, including the `game_events` happenings. Register for
+  most mod events in the load hook, `OnChimGameLoaded`, which runs after every load and new game;
+  `CHIM_Ready`, `CHIM_PluginRemoved` and a sync's `CHIM_PluginsReady` come before it.
+- C++ `ChimApiV1` table (message `CHI1`) with the same functions, by `RE::` pointer or by form id.
+  `GetApiVersion()` returns 1.
+- `CHIM_Ready` carries the game client id `chim4` in `strArg`.
 
-## 2.0.0
+### Tooling
 
-The first release of plugin API 2, with game API 2 level 0. It replaces plugin API 1.x ("extensions",
-1.0 to 1.15) with one way per job. A plugin made for 1.x must be ported; chim refuses it with reason
-`built_for_older_plugin_api`.
-
-### Renamed
-
-| 1.x | 2.0 |
-|---|---|
-| "Extension" | "Plugin", everywhere: classes, routes, hooks, tables, CLI, Papyrus and docs |
-| `extension.json`, `Data/SKSE/Plugins/CHIM/Extensions/<id>/` | `plugin.json`, `Data/CHIM/Plugins/<id>/` |
-| `Chim\Managers\ExtensionManager\Api\Extension*` | `Chim\Managers\PluginManager\Api\Plugin*` |
-| Server namespace `Chevo\…`, URL `/chevo/` | `Chim\…`, `/chim/` (the `Chim\` prefix stays reserved for the server) |
-| `bin/extensions.php`, `ExtensionTestCase` | `bin/plugins.php`, `PluginTestCase` |
-| Own tables `ext_<snake>_*` | `plugin_<snake>_*` (chim renames installed tables) |
-| Event types `ext.<id>.<name>` | `plugin.<id>.<name>` |
-| Routes `/api/v1/ext/<id>/…`, pages `/ui/ext/<id>/…` | `/api/v1/plugin/<id>/…`, `/ui/plugin/<id>/…` |
-| `requires.plugins` | `requires.game_files` |
-| `context()->store()` | `context()->globalStore()` |
-| Hook `extension.action.completed` | `plugin.action.completed` |
-| Papyrus `GetExtensionStatus`, `GetExtensionVersion`, `IsExtensionEnabled`, `GetExtensionSetting` | `GetPluginStatus`, `GetPluginVersion`, `IsPluginEnabled`, `GetPluginSetting` |
-| Papyrus `RegisterAction`, `UnregisterAction`, `IsActionPending`, `CompleteAction`, event `OnCHIMInteractAction` | `RegisterInteractAction`, `UnregisterInteractAction`, `IsInteractActionPending`, `CompleteInteractAction`, `OnChimInteractAction` |
-| Mod events `CHIM_ExtensionsReady`, `CHIM_ExtensionRemoved`, `CHIM_Ext_<snake>_<name>` | `CHIM_PluginsReady`, `CHIM_PluginRemoved`, `CHIM_Plugin_<snake>_<name>` |
-| C++ `ChimApiV1` (message `CHIA`) | `ChimApiV2` (message `CHI2`) |
-| `CHIM_Functions.getPluginVersion()` | `getChimVersion()` |
-
-### Replaced
-
-| 1.x | 2.0 |
-|---|---|
-| `game()->comment()`, `UnpromptedDecisionPayload::claim()` | `game()->startTurn(…, ['length' => 'short'])` |
-| `startTurn($npc, $text, 'player line')` | `startTurn($npc, $text, ['as_player' => 'player line'])` |
-| Papyrus `RequestComment`, `RequestCommentInCombat`; C++ `requestComment(Ex)`; hook `dialogue.extension_comment` | `CHIM_API.RequestTurn` / C++ `requestTurn`, answered in `plugin.turn.requested` |
-| `extension.comment.completed`, `CHIM_ExtensionCommentResult` | `plugin.turn.completed`, `CHIM_PluginTurnResult` |
-| `contextSection(ContextSectionProvider)`, `provides.context_sections` | `promptSection()` |
-| `withForcedListener('Name')` | `withForcedListener($characterId)` |
-| `ActionProvider::chosen()`, `VersionedActionProvider` | One `ActionProvider` with `declaration()` and `execute()` |
-| `pages[]`, Twig `ui/` pages, `registrar->page()`, frame `nav`, `web` field | One `page` served from `web/`, frame `shell` or `none` |
-| `provides`, `permissions` | Gone; names come from `actions`, `workers` and `event_types` |
-| Required `include_<event>` setting | Added by chim |
-
-### Removed
-
-- Hooks `api.request`, `api.response`, `dialogue.reply.parsed`, `dialogue.listener.resolved`,
-  `app.boot`, `npc.registered`, `relationship.changed` and `relationship.evaluation.context`. No hook
-  turns line streaming off any more. 19 hooks remain.
-- `per_npc` settings, `setting($name, $characterId)` and the `npc-settings` route.
-- `provides.entities` and `database()->entityManager()`.
-- `RegisterDialogueAction` and `OnCHIMDialogueAction`; the `CHIMInteractExtensions` script; the
-  `CHIM_Functions` aliases `sendContextEvent`, `requestExtensionComment`, `setMouthBusy`, `isMouthBusy`.
-
-### Added
-
-- `requires.game_api_level`, checked by the game.
-- `saveStore()` reads return the default before a save is loaded.
-- `plugin.turn.completed` for every turn, and `turnId` on `dialogue.reply.completed`.
-- The game reports turns it ended itself, so `plugin.turn.completed` arrives at once.
-- Game state files moved out of MO2's overwrite folder into the SKSE log folder.
+- `php bin/plugins.php new`, `link`, `unlink` and `pack`; `build.ps1`; `PluginTestCase`
+  ([author-kit.md](author-kit.md)). `pack` fails on a hook the code registers but `hooks` leaves out.
+  `new --with npc_tab` writes an NPC editor tab that saves per-NPC data through the plugin's own routes.
+- Sync: the game hashes and uploads each plugin folder on connect, and CHIM installs, updates and
+  removes plugins by itself ([sync.md](sync.md)). The sync names the game (`game`) and the game
+  client (`host`).

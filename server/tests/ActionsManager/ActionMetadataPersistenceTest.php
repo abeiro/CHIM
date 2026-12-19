@@ -15,9 +15,13 @@ use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
+use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Migrations\Version20270105090000;
+use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
@@ -63,7 +67,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->connection->executeStatement(
             "INSERT INTO core_action_custom (owner, action_id, revision, overrides, policy) VALUES "
             . "('core', 'wait_here', 1, '{}', '{\"deny_npcs\":[\"Lydia\"]}'), "
-            . "('core', 'follow_actor', 1, '{}', '{\"deny_factions\":[\"companions\"]}')"
+            . "('core', 'follow_actor', 1, '{}', '{\"deny_knowledge_tags\":[\"companions\"]}')"
         );
         $resolve = static fn (array $offer, array $present): array => GroupOrders::roster(
             ['members' => $offer], ['actors' => ['present' => $present], 'gamets' => 1000],
@@ -406,6 +410,34 @@ final class ActionMetadataPersistenceTest extends TestCase
     }
 
     /**
+     * The Actions page names the setting an on action still waits for, and says when no action can be chosen.
+     */
+    public function testCatalogNamesOtherGatesAndAMissingChooser(): void
+    {
+        $byId = static fn (array $catalog): array => array_column($catalog['builtins'], null, 'id');
+        $catalog = (new ActionCatalog())->read();
+        $this->assertSame(['ready' => false, 'reason' => 'no_connector'], $catalog['choosing']);
+        $actions = $byId($catalog);
+        $this->assertFalse($actions['use_soulgaze']['needs'][0]['ready']);
+        $this->assertStringContainsString('#setting-global-actions-use-soulgaze-authorized', $actions['use_soulgaze']['needs'][0]['href']);
+        $this->assertFalse($actions['perform_song']['needs'][0]['ready']);
+        $this->assertNull($actions['travel_to']['needs'][0]['ready']);
+        $this->assertNull($actions['return_back_home']['needs'][0]['ready']);
+        $this->assertSame([], $actions['follow_player']['needs']);
+        $this->assertSame('Companion orders', $actions['follow_player']['owner_label']);
+        $this->assertSame('Narrator', $actions['narrator_spawn_item']['owner_label']);
+        $this->assertSame('NPC Plans', $actions['create_schedule']['owner_label']);
+        $this->assertSame('Core', $actions['inspect']['owner_label']);
+
+        $config = new ConfigManager();
+        $config->set(ConfigManager::USE_SOULGAZE_AUTHORIZED, true);
+        $config->set(ConfigManager::DECISIONS_ENABLED, false);
+        $this->assertTrue($byId((new ActionCatalog())->read())['use_soulgaze']['needs'][0]['ready']);
+        // With no connector at all, the missing connector is the reason, not the switch.
+        $this->assertSame('no_connector', ActionCatalog::choosing($config)['reason']);
+    }
+
+    /**
      * A batch of two declared actions that conflicts on the second writes neither change.
      */
     public function testBatchConflictAcrossTwoActionsWritesNothing(): void
@@ -461,6 +493,69 @@ final class ActionMetadataPersistenceTest extends TestCase
      * A missing wait_here row stays enabled. A stored false is the keyed read and the later dispatch read.
      * The sale row is left alone.
      */
+    /**
+     * The Actions page decides first, then the speaking narrator's own switch can only take narrator actions away:
+     * a narrator without it follows the page, one with it off is never offered them, and the global switch off wins.
+     */
+    public function testNarratorSwitchFollowsTheActionsPage(): void
+    {
+        $offers = 0;
+        $resolver = new ActionResolver(new TypedChoice(enabled: true, confidenceFloor: 0.5,
+            decide: static function (string $state, string $instructions, array $criteria) use (&$offers): array {
+                $offers++;
+                $weights = [];
+                foreach (array_keys($criteria) as $key) {
+                    $weights[$key] = $key === 'none' ? 0.0 : 1.0;
+                }
+
+                return $weights;
+            }));
+        $messages = new MessageHandler(new FakeMessageNotifier());
+        $input = ['action' => 'generate', 'playthrough_id' => '11111111-1111-4111-8111-111111111111',
+            'session_id' => '22222222-2222-4222-8222-222222222222', 'operation_id' => '33333333-3333-4333-8333-333333333333',
+            NarratorActions::CAPABILITY => [NarratorActions::GIVE_GOLD]];
+        $answer = static fn (string $narrator): array => ['narrator_id' => $narrator, 'selected' => $narrator, 'reply' => 'Take it.',
+            'history' => [['role' => 'player', 'body' => 'Give me 250 gold.'], ['role' => 'narrator', 'body' => 'Take it.']],
+            'narrators' => (object) [
+                'a' => ['settings' => ['name' => 'Ava']],
+                'b' => ['settings' => ['name' => 'Bryn', NarratorActions::NARRATOR_SWITCH => false]],
+                'c' => ['settings' => ['name' => 'Cal', NarratorActions::NARRATOR_SWITCH => true]],
+            ]];
+        $published = fn (): int => (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM core_message_queue WHERE message_type = ?', [NarratorActions::MESSAGE_TYPE]
+        );
+        $setEnabled = static function (bool $enabled, int $revision): int {
+            $saved = ActionMetadataEditor::answer(
+                ['kind' => 'action', 'owner' => 'core', 'id' => NarratorActions::GIVE_GOLD],
+                [['owner' => 'core', 'id' => NarratorActions::GIVE_GOLD, 'expected_revision' => $revision,
+                    'reset_action' => false, 'set' => ['enabled' => $enabled], 'reset' => []]]
+            );
+
+            return $saved['body']['action']['revision'];
+        };
+
+        // Off on the Actions page (the shipped default): no narrator is offered it, whatever its own switch says.
+        NarratorActions::afterReply($input, $answer('c'), $messages, $resolver);
+        self::assertSame([0, 0], [$offers, $published()]);
+
+        $revision = $setEnabled(true, 0);
+        NarratorActions::afterReply($input, $answer('a'), $messages, $resolver);
+        self::assertSame([1, 1], [$offers, $published()]);
+        NarratorActions::afterReply($input, $answer('b'), $messages, $resolver);
+        self::assertSame([1, 1], [$offers, $published()]);
+        NarratorActions::afterReply($input, $answer('c'), $messages, $resolver);
+        self::assertSame([2, 2], [$offers, $published()]);
+
+        // The execute check refuses the same way, and never covers an action outside the narrator scope.
+        self::assertFalse(NarratorActions::narratorAllows($answer('b'), 'b', NarratorActions::GIVE_GOLD));
+        self::assertTrue(NarratorActions::narratorAllows($answer('a'), 'a', NarratorActions::GIVE_GOLD));
+        self::assertTrue(NarratorActions::narratorAllows($answer('b'), 'b', 'wait_here'));
+
+        $setEnabled(false, $revision);
+        NarratorActions::afterReply($input, $answer('a'), $messages, $resolver);
+        self::assertSame([2, 2], [$offers, $published()]);
+    }
+
     public function testWaitHereKeyedReadFollowsTheStoredEnabledFlag(): void
     {
         $open = CompanionOrders::readPolicy();

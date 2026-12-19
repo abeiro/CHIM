@@ -17,10 +17,13 @@ use Chim\Managers\PluginManager\Api\PluginDatabase;
 use Chim\Managers\PluginManager\Api\PluginStore;
 use Chim\Managers\PluginManager\Api\GameService;
 use Chim\Managers\PluginManager\Api\LlmService;
+use Chim\Managers\PluginManager\Api\SttService;
 use Chim\Managers\PluginManager\Api\TtsService;
+use Chim\Managers\PluginManager\Api\VisionService;
 use Chim\Workers\Supervisor\WorkerWake;
 use Closure;
 use InvalidArgumentException;
+use LogicException;
 
 final class HostContext implements PluginContext
 {
@@ -39,6 +42,10 @@ final class HostContext implements PluginContext
     private ?GameService $game = null;
 
     private ?TtsService $tts = null;
+
+    private ?SttService $stt = null;
+
+    private ?VisionService $vision = null;
 
     /** @var array<int, int> Timeline revision of the last NPC read, by character. */
     private array $npcDataRevisions = [];
@@ -192,35 +199,69 @@ final class HostContext implements PluginContext
      */
     public function llm(): LlmService
     {
-        return $this->llm ??= new LlmService($this->id, function (string $name): int {
-            $value = $this->setting($name);
-            if (($this->settingTypes[$name] ?? 'llm_connector') !== 'llm_connector' || !is_int($value) || $value < 0) {
-                throw new InvalidArgumentException("Setting '{$name}' of plugin '{$this->id}' is not an llm_connector setting.");
-            }
+        self::refuseInInstallStep('llm()');
 
-            return $value;
-        });
+        return $this->llm ??= new LlmService($this->id, $this->connectorSetting(...));
     }
 
     /**
-     * Returns the service that sends this plugin's pushes to the running game (API 1.6).
+     * Returns the service that sends this plugin's pushes to the running game.
      */
     public function game(): GameService
     {
+        self::refuseInInstallStep('game()');
+
         return $this->game ??= new HostGameService($this->id, $this->actions);
     }
 
     /**
-     * Returns the TTS service (API 1.8).
+     * Returns the TTS service.
      *
      */
     public function tts(): TtsService
     {
-        return $this->tts ??= new HostTtsService($this->id, fn (): GameService => $this->game());
+        self::refuseInInstallStep('tts()');
+
+        return $this->tts ??= new HostTtsService($this->id, fn (): GameService => $this->game(), $this->connectorSetting(...));
     }
 
     /**
-     * Asks the worker supervisor to run one of this plugin's workers soon (API 1.8); false when the signal was not written.
+     * Returns the speech-to-text service.
+     */
+    public function stt(): SttService
+    {
+        self::refuseInInstallStep('stt()');
+
+        return $this->stt ??= new SttService($this->id, $this->connectorSetting(...));
+    }
+
+    /**
+     * Returns the vision service.
+     */
+    public function vision(): VisionService
+    {
+        self::refuseInInstallStep('vision()');
+
+        return $this->vision ??= new VisionService($this->id, $this->connectorSetting(...));
+    }
+
+    /**
+     * Returns the connector id a connector setting holds, 0 for the Global connector, after checking its declared type.
+     *
+     * @throws InvalidArgumentException When the setting is undeclared, of another type or holds no connector id.
+     */
+    private function connectorSetting(string $name, string $type): int
+    {
+        $value = $this->setting($name);
+        if (($this->settingTypes[$name] ?? $type) !== $type || !is_int($value) || $value < 0) {
+            throw new InvalidArgumentException("Setting '{$name}' of plugin '{$this->id}' is not a {$type} setting.");
+        }
+
+        return $value;
+    }
+
+    /**
+     * Asks the worker supervisor to run one of this plugin's workers soon; false when the signal was not written.
      *
      * @throws InvalidArgumentException When the worker has no entry in the manifest "workers" object.
      */
@@ -234,12 +275,24 @@ final class HostContext implements PluginContext
     }
 
     /**
-     * Returns a service another plugin offers (API 1.8), or null when that plugin is off or offers no such service.
+     * Returns a service another plugin offers, or null when that plugin is off or offers no such service.
      *
      * @throws InvalidArgumentException When this plugin lists $pluginId in neither "requires" nor "suggests".
      */
     public function service(string $pluginId, string $name): ?object
     {
         return $this->services === null ? null : ($this->services)($pluginId, $name);
+    }
+
+    /**
+     * Refuses a model, voice or game call in install() or upgrade(): they run inside the install transaction, which is
+     * for database work only.
+     */
+    private static function refuseInInstallStep(string $service): void
+    {
+        if (PluginManager::inInstallStep()) {
+            throw new LogicException("{$service} cannot run in install() or upgrade(): they run inside the install transaction,"
+                . ' which is for database work only. Call it from a deferred event, a worker or a route.');
+        }
     }
 }

@@ -751,10 +751,91 @@ body:not(.utilities-place) #tools-list .running .setting-btn, body:not(.utilitie
 body:not(.utilities-place) #tools-list .running .tool-progress { display: block; grid-area: 2 / 1 / 3 / 4; }
 body:not(.utilities-place) #tools-list .running .tool-readback-head { display: flex; grid-area: 1 / 3; }
 body:not(.utilities-place) #tools-list .layout-reset-btn { width: 100%; }
-body:not(.utilities-place) #tools-list .quest-stop-row { margin-top: 12px; }
+/* Every card's action button has one size, Start, Stop and Stop all alike, and every card one top spacing. */
+body:not(.utilities-place) #tools-list .layout-card:not(#place-card) .setting-btn,
+body:not(.utilities-place) #tools-list .layout-card:not(#place-card) .layout-reset-btn {
+    min-height: 44px;
+    padding: 10px 18px;
+    font-size: 1em;
+    font-weight: 500;
+}
 @media (max-width: 630px) {
     body:not(.utilities-place) #tools-list .layout-card:not(#place-card) { grid-template-columns: 1fr auto; gap: 6px; }
     body:not(.utilities-place) #tools-list .tool-status { grid-area: 2 / 1 / 3 / 4; }
     body:not(.utilities-place) #tools-list .running .tool-progress { grid-area: 3 / 1 / 4 / 4; }
 }
 body.utilities-place #place-card-title { display: none; }
+
+/* Custom location: Name, Size, Type and Description share one label style, each above its field. */
+#place-card .tool-row {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+#place-card .tool-row-label {
+    color: var(--chim-text, #ddd);
+    font-size: 0.85em;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+}
+
+#place-card .tool-chips legend {
+    float: none;
+    margin: 0 0 8px;
+    padding: 0;
+}
+
+#place-card .tool-actions {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+/*
+ * Standing in a saved location: Save changes leads under it with Remove, and saving a new location
+ * moves below as a quieter button with its all-saves check box, so only one save looks primary.
+ */
+#place-card.has-place .tool-check,
+#place-card.has-place #place-create {
+    order: 1;
+}
+
+#place-card.has-place .tool-check {
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--chim-frame-dim, rgba(242, 124, 17, 0.2));
+}
+
+#utilities-modal #place-card.has-place #place-create {
+    align-self: flex-start;
+    width: auto;
+    padding: 8px 14px;
+    border-color: var(--chim-frame, rgba(242, 124, 17, 0.2));
+    background: var(--chim-button-fill, rgba(40, 40, 44, 0.8));
+    color: var(--chim-text-strong, #e8e8e8);
+    font-size: 0.85em;
+}
+
+#utilities-modal #place-card.has-place #place-rename:enabled {
+    border-color: var(--chim-accent, rgb(242, 124, 17));
+    background: var(--chim-primary-fill, rgba(242, 124, 17, 0.2));
+    color: var(--chim-heading, #f4b36f);
+}
+
+/* The footer is collapsed until the first help text, so an empty strip never shows at the bottom. */
+#utilities-modal .menu-footer.is-empty:not(:focus) {
+    height: 0;
+    min-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-top-width: 0;
+}
+
+/* The count of custom locations sits under the button that adds one, wherever that button moves. */
+#place-card.has-place #place-usage {
+    order: 1;
+}
+
+/* An empty status line takes no height, so no blank band sits under Save changes. */
+#place-card #place-status:empty {
+    min-height: 0;
+}

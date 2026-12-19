@@ -57,6 +57,9 @@ use Chim\Managers\ContextManager\CommentHistory;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\PromptManager\PromptTemplateCatalog;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
@@ -317,16 +320,22 @@ final class DynamicBiographyWorker implements WorkerInterface
         // Log rows newer than this one are the calls of this update; their IDs are kept so the editor can show each prompt.
         $logsBefore = NpcDynamicBiography::latestPromptLogId();
         $called = [];
+        // Plugins that name the profile_update turn kind add prompt text and filter each call's messages; the
+        // request id names the field ("npc:<id>:<field>").
+        $turnHooks = new DialogueTurnHooks(
+            TurnKind::PROFILE_UPDATE, (string) $capture['playthrough_id'], (int) $input['moment']['gamets'], (int) $characterId, (string) $work['name']
+        );
 
         foreach ($this->fieldsToUpdate($input, $current) as $field) {
             if (!$this->settings()['enabled']) {
                 return null;
             }
             $limit = NpcDynamicBiography::maxLengthOf($field);
-            $template = $this->template("field-{$field}");
+            $template = $this->fieldTemplate($field);
             if ($field !== 'goals') {
                 $written = trim((string) $current[$field]) !== '';
-                $template .= "\n" . $this->template('field-rules') . "\n" . $this->template($written ? 'field-unchanged' : 'field-empty');
+                $template .= "\n" . PromptWording::worker('biography_field_rules', $this->template('field-rules'))
+                    . "\n" . $this->template($written ? 'field-unchanged' : 'field-empty');
             }
             $fieldValues = $values + [
                 '{{max_characters}}' => (string) $limit,
@@ -340,6 +349,7 @@ final class DynamicBiographyWorker implements WorkerInterface
                 ['role' => 'user', 'content' => strtr($template, $fieldValues)],
             ];
             $meta = ['purpose' => 'worker.' . self::NAME, 'request_id' => "npc:{$characterId}:{$field}"];
+            $messages = $turnHooks->prompt($meta['request_id'], $messages);
             $fieldCompletion = $this->completionFor($field, $completion);
             $answer = $fieldCompletion->complete($messages, $field === 'goals', $meta);
             $next = $field === 'goals'
@@ -359,14 +369,16 @@ final class DynamicBiographyWorker implements WorkerInterface
         if (!$this->settings()['enabled']) {
             return null;
         }
-        $request = strtr($this->template('request'), $values + [
+        $request = strtr(PromptWording::worker('biography_recent_developments', $this->template('request')), $values + [
             '{{max_characters}}' => (string) NpcDynamicBiography::MAX_TEXT_LENGTH,
             '{{unchanged}}' => self::UNCHANGED,
         ]);
-        $answer = $completion->complete([...$this->contextMessages($work, $current, $input), ['role' => 'user', 'content' => $request]], false, [
-            'purpose' => 'worker.' . self::NAME,
-            'request_id' => "npc:{$characterId}:" . self::RECENT_DEVELOPMENTS,
-        ]);
+        $requestId = "npc:{$characterId}:" . self::RECENT_DEVELOPMENTS;
+        $answer = $completion->complete(
+            $turnHooks->prompt($requestId, [...$this->contextMessages($work, $current, $input), ['role' => 'user', 'content' => $request]]),
+            false,
+            ['purpose' => 'worker.' . self::NAME, 'request_id' => $requestId]
+        );
         $text = self::limit(trim(str_replace("\0", '', $answer)));
         if (strtoupper(rtrim($text, '.')) === self::UNCHANGED) {
             // Nothing new to tell: the previous note stays (none stays none), rather than an invented one.
@@ -987,6 +999,17 @@ final class DynamicBiographyWorker implements WorkerInterface
      *
      * @throws RuntimeException When the template file is missing.
      */
+    /**
+     * Returns one field's template with its Prompts Manager wording; a field without an editable entry keeps its file.
+     */
+    private function fieldTemplate(string $field): string
+    {
+        $id = "biography_field_{$field}";
+
+        return PromptTemplateCatalog::isEditable($id) ? PromptWording::worker($id, $this->template("field-{$field}"))
+            : $this->template("field-{$field}");
+    }
+
     private function template(string $name): string
     {
         $text = @file_get_contents("{$this->templateDirectory}/{$name}.txt");

@@ -141,7 +141,7 @@ final class ServerBuild
     // This server answers dialogue/observe with input_mode "continue": the addressed NPC carries on talking
     // without a new player line (the chat's Continue Speaking). Health reports it as continue_speaking.
     public const CONTINUE_SPEAKING = true;
-    // dialogue.plugin_turn_request (plugin API 2): a turn the game asks an NPC to take for a plugin
+    // dialogue.plugin_turn_request: a turn the game asks an NPC to take for a plugin
     // (CHIM_API.RequestTurn), with the turn id the game made; it replaces dialogue.plugin_comment.
     public const PLUGIN_TURN_REQUESTS = true;
 
@@ -195,7 +195,7 @@ final class ServerBuild
     // This server installs plugins from the game mod: POST plugins/sync, the uploads and the install (sync protocol 1).
     public const PLUGIN_SYNC = true;
 
-    // Plugin API 1.6: the plugin.* pushes on /rpc, dialogue.plugin_turn, the narrator "plugin" trigger,
+    // The plugin.* pushes on /rpc, dialogue.plugin_turn, the narrator "plugin" trigger,
     // POST plugins/action-result and plugins/override, and plugins.status pushes on the game socket.
     public const PLUGIN_GAME = true;
 
@@ -239,7 +239,7 @@ final class ServerBuild
     /**
      * Returns the fields GET /api/v1/health adds next to "status".
      *
-     * @return array{server: array{version: string, product_version: string, protocol: int, min_client_protocol: int, capabilities: array{actor_power_observation: bool, combat_bark: bool, director_scene_notes: bool, director_scene: bool, director_scene_sleep: bool, nearby_equipped_items: bool, npc_perception: bool, scene_observation: bool, nearby_actor_factions: bool, dialogue_target_equipment: bool, inline_narration_parts: bool, inline_narration_part_receipts: bool, narrator_sync_authored: bool, action_receipts: bool, inspect_surroundings: bool, check_inventory: bool, check_inventory_detail: bool, end_conversation: bool, sheathe_weapon: bool, come_closer: bool, equip_gear: bool, toast: bool, forgive_crime: bool, open_inventory: bool, accept_gift: bool, add_bounty: bool, pay_bounty: bool, training: bool, arrest_player: bool, consume: bool, give_gold_to: bool, give_item_to: bool, use_soulgaze: bool, follow_actor: bool, cast_spell: bool, take_gold_from_player: bool, rent_room: bool, hire_carriage: bool, hire_ferry: bool, make_follower: bool, return_back_home: bool, seat_outcomes: bool, group_orders: bool, sleep_orders: bool, interact_compositions: bool, interact_plan: bool, time_skip_nearby: bool, npc_auto_greeting: bool, continue_speaking: bool, continue_scene_note: bool, chat_delivery_extras: bool, auto_chat: bool, player_compliance: bool, npc_hypnosis: bool, smart_wait: bool, narrator_skip_status: bool, narrator_cancel: bool, narrator_retire: bool, narrator_triggers: bool, narrator_books: bool, narrator_prompt_texts: bool, event_comments: bool, event_comment_candidates: bool, event_comment_types: list<string>, plugin_turn_requests: bool, take_held_item: bool, open_mic: bool, plugin_sync: bool, plugin_game: bool, narrator_actions: bool}}}
+     * @return array{server: array{version: string, product_version: string, protocol: int, min_client_protocol: int, capabilities: array{actor_power_observation: bool, combat_bark: bool, director_scene_notes: bool, director_scene: bool, director_scene_sleep: bool, nearby_equipped_items: bool, npc_perception: bool, scene_observation: bool, nearby_actor_factions: bool, dialogue_target_equipment: bool, inline_narration_parts: bool, inline_narration_part_receipts: bool, narrator_sync_authored: bool, action_receipts: bool, inspect_surroundings: bool, check_inventory: bool, check_inventory_detail: bool, end_conversation: bool, sheathe_weapon: bool, come_closer: bool, equip_gear: bool, toast: bool, forgive_crime: bool, open_inventory: bool, accept_gift: bool, add_bounty: bool, pay_bounty: bool, training: bool, arrest_player: bool, consume: bool, give_gold_to: bool, give_item_to: bool, use_soulgaze: bool, follow_actor: bool, cast_spell: bool, take_gold_from_player: bool, rent_room: bool, hire_carriage: bool, hire_ferry: bool, make_follower: bool, return_back_home: bool, seat_outcomes: bool, group_orders: bool, sleep_orders: bool, interact_compositions: bool, interact_plan: bool, time_skip_nearby: bool, npc_auto_greeting: bool, continue_speaking: bool, continue_scene_note: bool, chat_delivery_extras: bool, auto_chat: bool, player_compliance: bool, npc_hypnosis: bool, smart_wait: bool, narrator_skip_status: bool, narrator_cancel: bool, narrator_retire: bool, narrator_triggers: bool, narrator_books: bool, narrator_prompt_texts: bool, narrator_group: bool, narrator_automatic_speaker: bool, event_comments: bool, event_comment_candidates: bool, event_comment_types: list<string>, plugin_turn_requests: bool, take_held_item: bool, open_mic: bool, plugin_sync: bool, plugin_game: bool, narrator_actions: bool, narrator_npc_actions: bool}}}
      */
     public static function healthFields(): array
     {
@@ -252,6 +252,8 @@ final class ServerBuild
                 'capabilities' => [
                     'actor_power_observation' => self::ACTOR_POWER_OBSERVATION,
                     'combat_bark' => self::COMBAT_BARK,
+                    // Combat actions decided before the reply, from the player's line (CombatDecision).
+                    'combat_decide_first' => true,
                     'director_scene_notes' => self::DIRECTOR_SCENE_NOTES,
                     'director_scene' => self::DIRECTOR_SCENE,
                     'multichat' => true,
@@ -316,6 +318,10 @@ final class ServerBuild
                     'narrator_triggers' => true,
                     'narrator_books' => true,
                     'narrator_prompt_texts' => true,
+                    // A line to the whole narrator chorus: the route action and group turns (NarratorCheckpoints).
+                    'narrator_group' => true,
+                    // speaker_choice on automatic narrator comments and books: a chorus member may make them (NarratorCheckpoints).
+                    'narrator_automatic_speaker' => true,
                     'event_comments' => self::EVENT_COMMENTS,
                     'plugin_turn_requests' => self::PLUGIN_TURN_REQUESTS,
                     'event_comment_candidates' => self::EVENT_COMMENT_CANDIDATES,

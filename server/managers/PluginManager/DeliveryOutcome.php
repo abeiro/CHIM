@@ -13,6 +13,9 @@ enum DeliveryOutcome: string
     case Delivered = 'delivered';
     // A handler failed; the event is tried again later.
     case Failed = 'failed';
-    // The plugin is no longer enabled, no longer declares the hook, or was switched off: the event is dropped.
+    // The plugin is no longer enabled or no longer declares the hook: the event is dropped.
     case Unavailable = 'unavailable';
+    // The plugin is stopped in this process: its register() failed, or a switch-off may not be saved yet. The worker
+    // keeps the event while the plugin is still enabled in the database, and drops it otherwise.
+    case Stopped = 'stopped';
 }

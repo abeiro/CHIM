@@ -158,21 +158,21 @@ final class PostgresTestSchema
         'Version20261211120000' => ['core_plugin_actor_state'],
         // Widens the checkpoint change source check to plugin; no new table.
         'Version20261211130000' => [],
-        // Widens the plugin push kind check to say and interrupt (API 1.8); no new table.
+        // Widens the plugin push kind check to say and interrupt; no new table.
         'Version20261213090000' => [],
-        // Adds core_memory.plugin_id (API 1.8.1), already mapped; no new table.
+        // Adds core_memory.plugin_id, already mapped; no new table.
         'Version20261214090000' => [],
-        // Widens the plugin push kind check to letter (API 1.12); no new table.
+        // Widens the plugin push kind check to letter; no new table.
         'Version20261216090000' => [],
-        // Widens the push kind check to director and the director moment source to plugin (API 1.13); no new table.
+        // Widens the push kind check to director and the director moment source to plugin; no new table.
         'Version20261217090000' => [],
-        // Adds core_npc_actor.is_essential (API 1.15), already mapped; no new table.
+        // Adds core_npc_actor.is_essential, already mapped; no new table.
         'Version20261218090000' => [],
-        // Plugin API 2: drops core_plugins.npc_settings and the queued events of removed hooks; no new table.
+        // Drops core_plugins.npc_settings and the queued events of removed hooks; no new table.
         'Version20261221090000' => [],
-        // Plugin API 2: narrows the plugin push kind check, without 'comment'; no new table.
+        // Narrows the plugin push kind check, without 'comment'; no new table.
         'Version20261221100000' => [],
-        // Plugin API 2: renames the extension tables, columns and values to plugin; no new table.
+        // Renames the extension tables, columns and values to plugin; no new table.
         'Version20261222090000' => [],
         'Version20261224090000' => ['core_scene_note'],
         // Chat modes with their checks and guard trigger, seeded Standard and Powerful.
@@ -218,7 +218,7 @@ final class PostgresTestSchema
         'Version20270203090000' => ['core_npc_script_def', 'core_npc_script_trigger'],
         // Adds the plugin owner and plugin-hidden marker to offline narrator rows; no new table.
         'Version20270210120000' => [],
-        // Widens the plugin push kind check to core_event (plugin API 2.1); no new table.
+        // Widens the plugin push kind check to core_event; no new table.
         'Version20270216090000' => [],
         // Adds the plugin owner to saved NPC scripts and their triggers; no new table.
         'Version20270216150000' => [],
@@ -234,6 +234,22 @@ final class PostgresTestSchema
         'Version20270218090000' => [],
         // Who added each NPC script trigger, a column of core_npc_script_trigger; no new table.
         'Version20270219120000' => [],
+        // The Background Life price cache of items, written with raw SQL; its expression index has no mapping.
+        'Version20270222173500' => ['core_bgl_item_price'],
+        // Plugin event marks and change records, written with raw SQL; their checks and cascade have no mapping.
+        'Version20270223120000' => ['core_plugin_event_mark', 'core_plugin_change'],
+        // The plugin write allowlist: Oghma row-level security and the plugins_data trigger; no mapping covers them.
+        'Version20270224090000' => [],
+        // Keeps plugin SQL off the Oghma rows of its content.lore; a policy only.
+        'Version20270225090000' => [],
+        // Renames action rule fields and return-message tokens in saved rows.
+        'Version20270227090000' => [],
+        // Marks the NPC scripts a plugin saved at run time.
+        'Version20270227100000' => [],
+        // Lets a narrator's settings hold narrator_actions_enabled; a check only.
+        'Version20270301090000' => [],
+        // Admits the narrator NPC action receipts and adds their ledger, whose checks no mapping covers.
+        'Version20270301100000' => ['core_narrator_npc_action'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
@@ -498,10 +514,13 @@ final class PostgresTestSchema
     }
 
     /**
-     * Drops the temporary schema and everything in it.
+     * Drops the temporary schema and everything in it, and the plugin schemas (plugin_<id>) a test made beside it.
      */
     public function drop(): void
     {
+        foreach ($this->connection->fetchFirstColumn("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'plugin\\_%'") as $plugin) {
+            $this->connection->executeStatement('DROP SCHEMA ' . $this->connection->quoteSingleIdentifier((string) $plugin) . ' CASCADE');
+        }
         $this->connection->executeStatement("DROP SCHEMA {$this->schema} CASCADE");
         $this->connection->close();
     }

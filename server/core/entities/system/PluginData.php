@@ -4,7 +4,7 @@
  * Gives application code access to what plugins keep, without touching the DAO.
  *
  * Covers the key/value store, the plugins_data entry of NPCs, the
- * migrations run on plugin_ tables, and SQL on those tables. Values cross this
+ * plugin schemas with their migrations, and SQL in them. Values cross this
  * class as JSON text; PluginManager's host services decode them.
  */
 declare(strict_types=1);
@@ -77,19 +77,34 @@ final class PluginData
     }
 
     /**
-     * Runs one migration file and records it.
+     * Runs one migration file as plugin SQL in the plugin's schema and records it.
      */
-    public static function applyMigration(string $pluginId, string $name, string $sql, DateTimeImmutable $now): void
-    {
-        PluginDataDAO::applyMigration($pluginId, $name, $sql, $now);
+    public static function applyMigration(
+        string $pluginId,
+        string $name,
+        string $sql,
+        DateTimeImmutable $now,
+        string $schema,
+        ?string $role,
+        int $timeoutMs,
+        ?int $lockTimeoutMs = null,
+    ): void {
+        PluginDataDAO::applyMigration($pluginId, $name, $sql, $now, $schema, $role, $timeoutMs, $lockTimeoutMs);
     }
 
     /**
-     * Runs a migration's undo file, if any, and forgets the migration.
+     * Runs a migration's undo file, if any, as plugin SQL and forgets the migration.
      */
-    public static function revertMigration(string $pluginId, string $name, ?string $sql): void
-    {
-        PluginDataDAO::revertMigration($pluginId, $name, $sql);
+    public static function revertMigration(
+        string $pluginId,
+        string $name,
+        ?string $sql,
+        string $schema,
+        ?string $role,
+        int $timeoutMs,
+        ?int $lockTimeoutMs = null,
+    ): void {
+        PluginDataDAO::revertMigration($pluginId, $name, $sql, $schema, $role, $timeoutMs, $lockTimeoutMs);
     }
 
     /**
@@ -119,31 +134,133 @@ final class PluginData
     }
 
     /**
-     * Returns the tables whose names start with a prefix, such as a plugin's plugin_<id>_.
+     * Returns the tables in a schema, such as a plugin's plugin_<snake id>.
      *
      * @return list<string>
      */
-    public static function prefixedTables(string $prefix): array
+    public static function schemaTables(string $schema): array
     {
-        return PluginDataDAO::prefixedTables($prefix);
+        return PluginDataDAO::schemaTables($schema);
     }
 
     /**
-     * Drops the named tables.
-     *
-     * @param list<string> $tables
+     * Drops a schema with everything in it.
      */
-    public static function dropTables(array $tables): void
+    public static function dropSchema(string $schema): void
     {
-        PluginDataDAO::dropTables($tables);
+        PluginDataDAO::dropSchema($schema);
     }
 
     /**
-     * Deletes everything chim keeps for a plugin outside its own tables.
+     * Creates a schema when it is missing.
+     */
+    public static function createSchema(string $schema): void
+    {
+        PluginDataDAO::createSchema($schema);
+    }
+
+    /**
+     * Gives a schema and what the login owns in it to a role; throws when the login may not.
+     */
+    public static function giveSchemaTo(string $schema, string $role): void
+    {
+        PluginDataDAO::giveSchemaTo($schema, $role);
+    }
+
+    /**
+     * Creates and joins a role that reads the core schema, as far as the login may.
+     */
+    public static function setUpRole(string $role): void
+    {
+        PluginDataDAO::setUpRole($role);
+    }
+
+    /**
+     * Tells whether this login can switch to a role that reads the core schema.
+     */
+    public static function usableRole(string $role): bool
+    {
+        return PluginDataDAO::usableRole($role);
+    }
+
+    /**
+     * Runs plugin SQL in its schema, with a statement timeout and, when given, a role; core code after it runs as the login.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function asPlugin(string $pluginId, string $schema, ?string $role, int $timeoutMs, callable $work, ?int $lockTimeoutMs = null): mixed
+    {
+        return PluginDataDAO::asPlugin($pluginId, $schema, $role, $timeoutMs, $work, $lockTimeoutMs);
+    }
+
+    /**
+     * Tells whether a database error is a statement stopped at its statement_timeout.
+     */
+    public static function isStatementTimeout(\Throwable $exception): bool
+    {
+        return PluginDataDAO::isStatementTimeout($exception);
+    }
+
+    /**
+     * Returns what pg_dump needs to reach this database.
+     *
+     * @return array{host: string, port: int, user: string, password: string, dbname: string}
+     */
+    public static function connectionSettings(): array
+    {
+        return PluginDataDAO::connectionSettings();
+    }
+
+    /**
+     * Writes the rows of every table in a schema as COPY blocks.
+     *
+     * @param resource $stream
+     */
+    public static function copySchemaData(string $schema, $stream): void
+    {
+        PluginDataDAO::copySchemaData($schema, $stream);
+    }
+
+    /**
+     * Deletes everything chim keeps for a plugin outside its own schema.
      */
     public static function purge(string $pluginId): void
     {
         PluginDataDAO::purge($pluginId);
+    }
+
+    /**
+     * Takes the session advisory lock of a text key, waiting for it (PostgreSQL only).
+     */
+    public static function holdAdvisoryLock(string $key): void
+    {
+        PluginDataDAO::holdAdvisoryLock($key);
+    }
+
+    /**
+     * Takes the session advisory lock of a text key only when it is free; true when taken (PostgreSQL only).
+     */
+    public static function tryAdvisoryLock(string $key): bool
+    {
+        return PluginDataDAO::tryAdvisoryLock($key);
+    }
+
+    /**
+     * Frees the session advisory lock holdAdvisoryLock() took.
+     */
+    public static function releaseAdvisoryLock(string $key): void
+    {
+        PluginDataDAO::releaseAdvisoryLock($key);
+    }
+
+    /**
+     * Tells whether another session holds the advisory lock of a text key (PostgreSQL only).
+     */
+    public static function advisoryLockHeldElsewhere(string $key): bool
+    {
+        return PluginDataDAO::advisoryLockHeldElsewhere($key);
     }
 
     /**

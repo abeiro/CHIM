@@ -1,17 +1,19 @@
 <?php
 
 /**
- * Hands deferred plugin events (dialogue.reply.completed, npc.registered...) to the plugins that wait for them.
+ * Hands deferred plugin events (dialogue.reply.completed, memory.recorded...) to the plugins that wait for them.
  *
  * Each row of core_plugin_events is one event for one plugin, and one
  * unit of work. A delivered row is deleted. A failed delivery is retried
  * later, waiting longer each time, and given up after MAX_ATTEMPTS failures
  * ("php bin/plugins.php retry-events" makes those deliverable again).
  * Rows of a plugin that is no longer enabled, or no longer declares the
- * hook, are dropped. Delivery is at least once: a handler may see the same
+ * hook, are dropped. That includes a plugin switched off automatically
+ * (auto_disabled): enabling it again starts with an empty queue, so it never
+ * gets a burst of old events, and the queue never holds rows nobody reads. Delivery is at least once: a handler may see the same
  * event again after a failure, so it must tolerate repeats.
  *
- * It also sends the delayed game pushes of plugin API 1.6 (notify and
+ * It also sends the delayed game pushes of plugins (notify and
  * sendModEvent with delay_seconds) once they are due, and drops those whose
  * load ended meanwhile (GameBridge::deliverDue).
  */
@@ -19,12 +21,14 @@ declare(strict_types=1);
 
 namespace Chim\Workers\PluginEvents;
 
+use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginEvent;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Managers\PluginManager\Api\DeferredEvent;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\DeliveryOutcome;
 use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Lib\Logger;
 use Chim\Workers\WorkerInterface;
@@ -136,6 +140,16 @@ final class PluginEventsWorker implements WorkerInterface
             // A payload that cannot be rebuilt will never be delivered.
             $outcome = DeliveryOutcome::Failed;
             $error = $exception->getMessage();
+        }
+
+        if ($outcome === DeliveryOutcome::Stopped) {
+            // Stopped here only (a failed register(), or a switch-off not saved yet): keep the event while it is enabled.
+            if (Plugin::find($row->getPluginId())?->getState() === PluginState::Enabled->value) {
+                Logger::log(Logger::WARN, 'Plugins', "Plugin '{$row->getPluginId()}' is stopped in this worker but still enabled; '{$row->getHook()}' #{$id} is kept for a retry.");
+                $outcome = DeliveryOutcome::Failed;
+            } else {
+                $outcome = DeliveryOutcome::Unavailable;
+            }
         }
 
         if ($outcome === DeliveryOutcome::Failed) {
