@@ -6,7 +6,7 @@
 ;   mods; a key another CHIM control has is moved after asking, since no two CHIM keys share a code.
 ;   The unmap button unbinds a key.
 ; - On/off settings and numbers (sliders): saved to chim.ini through setConfigFlag and setConfigNumber, and
-;   used from the next time the game starts. The server addresses are not offered here; they are set in
+;   used from the next time the game starts except for live settings like automatic portraits. The server addresses are not offered here; they are set in
 ;   CHIM Settings or chim.ini.
 ;   chim.dll checks every value against the setting's range, step or allowed form before saving it.
 ; Status rows are not settings and stay read-only.
@@ -484,6 +484,7 @@ function ShowControls()
 	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
 	AddKey("Soulgaze", "Soulgaze.Key", "Sends the game window or single-eye VR mirror to the vision server. Unbind to disable, including chat and gestures.")
 	AddFlag("Soulgaze Gestures", "Soulgaze.Gestures", "Tap: store this place's look. Double-tap: the crosshair NPC's look and portrait. Hold: the NPC comments. Off: every press comments.")
+	AddFlag("Automatic NPC Portraits", "Vision.AutoPortraits", "Captures and uploads missing NPC portraits at least 15 seconds apart. Turn off to reduce pauses in crowds. Manual refresh still works. Flatscreen only.")
 
 	SetCursorPosition(1)
 	AddHeaderOption("NPC Controls")
@@ -881,7 +882,7 @@ endFunction
 
 ; Help ending for a setting saved for the next start.
 string function NextStartHelp(string a_setting)
-	if a_setting == "Menu.UiScale"
+	if a_setting == "Menu.UiScale" || a_setting == "Vision.AutoPortraits"
 		return " Applies at once and is saved to chim.ini's " + a_setting + ". Default restores the built-in value."
 	endif
 	return " Saved to chim.ini's " + a_setting + " and used from the next time the game starts. Default restores the built-in value."

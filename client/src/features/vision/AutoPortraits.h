@@ -8,7 +8,9 @@
 #include <chrono>
 #include <cstddef>
 #include <deque>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -25,14 +27,18 @@ namespace chim {
         static constexpr float MAX_DISTANCE = 4096.0f;
         // How often the player update looks for the next headshot, and the pause after each one.
         static constexpr std::chrono::milliseconds CHECK_INTERVAL{1000};
-        static constexpr std::chrono::milliseconds PAUSE_AFTER{2000};
+        static constexpr std::chrono::seconds AUTOMATIC_PAUSE{15};
+        static constexpr std::size_t BATCH_SIZE = 8;
         // A refresh the player asked for that could not start in this time (the NPC left) is dropped.
         static constexpr std::chrono::seconds REFRESH_TIMEOUT{30};
 
         static AutoPortraits& get();
 
-        // True when headshots can be taken here: the setting is on, Phantasm is installed and this is not VR.
+        // True when the renderer supports headshots here, including manual refresh.
         static bool available();
+
+        // Apply a saved MCM change without mutating the shared startup configuration.
+        void setAutomatic(bool argEnabled);
 
         // Any thread (npc.add results arrive on the socket thread): argImageId is the portrait the server holds for
         // argRid in argSessionId, or empty, which puts the NPC on the list of headshots to take.
@@ -58,7 +64,15 @@ namespace chim {
         // their failed attempts) and the refreshes the player asked for.
         std::string sessionId;
         std::unordered_map<std::string, std::string> images;
-        std::unordered_map<std::string, int> waiting;
+        // Resume by key so a registration or removal cannot invalidate the next batch.
+        struct PendingPortrait {
+            int attempts = 0;
+            std::chrono::steady_clock::time_point readyAt = std::chrono::steady_clock::now() + AUTOMATIC_PAUSE;
+        };
+        std::map<std::string, PendingPortrait> waiting;
+        std::string lastChecked;
+        std::optional<bool> automatic;
+        std::chrono::steady_clock::time_point nextAutomatic;
         std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> refreshes;
         // Game thread only.
         bool running = false;
