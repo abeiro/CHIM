@@ -28,6 +28,9 @@
         title: $('pm-title'), state: $('pm-state'), context: $('pm-context'), use: $('pm-use'), owner: $('pm-owner'), inlineRelations: $('pm-inline-relations'),
         ownerAction: $('pm-owner-action'), ownerActionText: $('pm-owner-action-text'), ownerLink: $('pm-owner-link'),
         live: $('pm-live'), liveText: $('pm-live-text'),
+        tokens: $('pm-tokens'), tokenStatus: $('pm-token-status'), tokenValue: $('pm-token-value'),
+        tokenSave: $('pm-token-save'), tokenDiscard: $('pm-token-discard'), tokenReset: $('pm-token-reset'),
+        tokenRefresh: $('pm-token-refresh'), tokenMessage: $('pm-token-message'),
         wording: $('pm-wording'), source: $('pm-source'), sourceMissing: $('pm-source-missing'), sourceChanged: $('pm-source-changed'),
         protectedNote: $('pm-protected'), protectedText: $('pm-protected-text'),
         fixedEditor: $('pm-fixed-editor'), fixedStatus: $('pm-fixed-status'), fixedDraft: $('pm-fixed-draft'), fixedError: $('pm-fixed-error'),
@@ -85,6 +88,7 @@
     // Saved fixed instructions per template ID, and unsaved fixed drafts as {text, etag}.
     const fixedStates = new Map();
     const fixedDrafts = new Map();
+    const tokenDrafts = new Map();
     // Setting-owned prompts: the Global saved state per key for the list, the scopes this page can write, the chosen
     // scope, and unsaved drafts per `${id}@${scope}` as {inherit, text, basis}: the saved state they were written on.
     const settingStates = new Map();
@@ -337,7 +341,7 @@
         status.className = 'pm-item-status';
         const main = statusBadge(entry);
         if (main) status.append(main);
-        if (drafts.has(entry.id) || fixedDrafts.has(entry.id) || hasSettingDraft(entry.id)) status.append(badge('Unsaved', 'draft'));
+        if (drafts.has(entry.id) || fixedDrafts.has(entry.id) || tokenDrafts.has(entry.id) || hasSettingDraft(entry.id)) status.append(badge('Unsaved', 'draft'));
         button.append(name, meta, status);
         li.append(button);
         return li;
@@ -833,6 +837,91 @@
         refreshEditor();
     }
 
+    const savedTokenValue = (limit) => limit.addition ?? (limit.llama_default ? '' : String(limit.default));
+    const validTokenValue = (value) => /^[1-9][0-9]{0,4}$/.test(value) && Number(value) <= 32000;
+
+    /* Render the token control independently of the wording and fixed-instructions editors. */
+    function renderTokens({ restore = false } = {}) {
+        const limit = view?.tokenLimit;
+        el.tokens.hidden = !limit;
+        if (!limit) return;
+        const saved = savedTokenValue(limit);
+        const draft = tokenDrafts.get(view.id);
+        if (restore) el.tokenValue.value = draft?.text ?? saved;
+        const dirty = el.tokenValue.value !== saved;
+        const inactive = ['stale', 'invalid'].includes(limit.state);
+        const invalid = (dirty || inactive) && !validTokenValue(el.tokenValue.value);
+        const locked = !limit.writable || !limit.etag || view.tokenBusy || view.tokenNeedsRefresh;
+        const defaults = limit.llama_default
+            ? `Defaults are ${limit.default} for chat completions and ${limit.llama_default} for llama.cpp.`
+            : `Default is ${limit.default}.`;
+        el.tokenStatus.textContent = `${limit.group}. ${defaults}`
+            + (limit.state === 'active' ? ` Using ${saved}.` : inactive ? ' Saved limit inactive. Using defaults.' : '');
+        el.tokenValue.placeholder = limit.llama_default ? 'Driver default' : '';
+        el.tokenValue.readOnly = Boolean(locked);
+        el.tokenValue.setAttribute('aria-invalid', String(invalid));
+        el.tokenSave.hidden = !limit.writable;
+        el.tokenSave.disabled = Boolean(locked || invalid || (!dirty && !inactive));
+        el.tokenDiscard.hidden = !dirty;
+        el.tokenDiscard.disabled = Boolean(view.tokenBusy);
+        el.tokenReset.hidden = !limit.writable || limit.addition == null;
+        el.tokenReset.disabled = Boolean(locked || dirty);
+        el.tokenRefresh.hidden = !view.tokenNeedsRefresh;
+        el.tokenRefresh.disabled = Boolean(view.tokenBusy);
+        el.tokenMessage.textContent = invalid ? 'Enter a whole number from 1 to 32000.'
+            : view.tokenMessage || (draft && draft.etag !== limit.etag
+                ? 'The saved limit changed. Review the current limit before saving your draft.' : '');
+    }
+
+    /* Re-read the saved limit after a conflict or a write without a confirmed response. */
+    async function refreshTokens(current, message) {
+        const result = await call(`/${encodeURIComponent(current.id)}`);
+        if (view !== current) return;
+        current.tokenBusy = false;
+        current.tokenNeedsRefresh = !result.ok || !result.data?.template;
+        current.tokenMessage = current.tokenNeedsRefresh ? 'The saved limit could not be checked. Try again.' : message;
+        if (!current.tokenNeedsRefresh) current.tokenLimit = result.data.token_limit;
+        const draft = tokenDrafts.get(current.id);
+        if (draft && current.tokenLimit && draft.text === savedTokenValue(current.tokenLimit) && !current.tokenNeedsRefresh) {
+            tokenDrafts.delete(current.id);
+        }
+        renderTokens({ restore: true });
+        render();
+    }
+
+    /* Save or reset with the revision shown to the user. A conflict never repeats the write. */
+    async function writeTokens(reset = false) {
+        if (!view?.tokenLimit || (reset ? el.tokenReset.disabled : el.tokenSave.disabled)) return;
+        const current = view;
+        const limit = current.tokenLimit;
+        current.tokenBusy = true;
+        current.tokenMessage = reset ? 'Resetting…' : 'Saving…';
+        renderTokens();
+        const result = await call(`/${encodeURIComponent(current.id)}/tokens`, reset
+            ? { method: 'DELETE', etag: limit.etag }
+            : { method: 'PUT', etag: limit.etag, body: { addition: el.tokenValue.value } });
+        if (view !== current) return;
+        if (result.ok && result.data?.token_limit) {
+            tokenDrafts.delete(current.id);
+            current.tokenLimit = result.data.token_limit;
+            current.tokenMessage = reset ? 'Default output token limit restored.' : 'Output token limit saved.';
+        } else if (result.status === 412 || result.uncertain || result.ok) {
+            await refreshTokens(current, result.status === 412
+                ? 'The saved limit changed. Review the current limit before trying again.'
+                : 'The saved limit was checked again. Review the current limit before trying again.');
+            if (view === current && !el.tokens.hidden) {
+                (current.tokenNeedsRefresh ? el.tokenRefresh : el.tokenValue).focus();
+            }
+            return;
+        } else {
+            current.tokenMessage = str(result.data?.error) || `Could not change the output token limit (HTTP ${result.status}).`;
+        }
+        current.tokenBusy = false;
+        renderTokens({ restore: true });
+        render();
+        el.tokenValue.focus();
+    }
+
     /* Fetches one template's snapshot; failure keeps inspection and offers a retry. */
     async function loadDetail(mode) {
         const token = ++loadToken;
@@ -851,6 +940,10 @@
             if (mode === 'uncertain') el.uncertain.hidden = false;
             if (view.override) refreshEditor();
             return;
+        }
+        if (view.tokenLimit === undefined) {
+            view.tokenLimit = result.data.token_limit;
+            renderTokens({ restore: true });
         }
         applySnapshot(result.data, mode);
     }
@@ -1635,7 +1728,7 @@
         if (view.uncertain) unconfirmed.set(view.id, { revision: view.revisionBefore ?? view.override?.revision, intended: view.intended });
         loadToken++;
         window.clearTimeout(errorTimer);
-        const kept = drafts.has(view.id) || fixedDrafts.has(view.id) || hasSettingDraft(view.id) ? view.entry.label : null;
+        const kept = drafts.has(view.id) || fixedDrafts.has(view.id) || tokenDrafts.has(view.id) || hasSettingDraft(view.id) ? view.entry.label : null;
         view = null;
         if (kept) announce(`Unsaved draft for ${kept} kept. Select it again to continue.`);
     }
@@ -1664,7 +1757,7 @@
             if (focus) el.title.focus();
             return;
         }
-        if (view?.busy || view?.fixedBusy || view?.setting?.busy) {
+        if (view?.busy || view?.fixedBusy || view?.tokenBusy || view?.setting?.busy) {
             announce('Wait until the change is saved or refused before opening another prompt.');
             return;
         }
@@ -1678,6 +1771,7 @@
         el.placeholder.hidden = true;
         el.body.hidden = false;
         showEntry(entry);
+        renderTokens();
         el.sourceChanged.hidden = true;
 
         const editor = role(entry) === 'editor';
@@ -1713,6 +1807,7 @@
                 showNote('Custom prompts cannot be changed on this page. The default wording is used.', false);
             }
         }
+        if (!editor && api) refreshTokens(view, '');
 
         render();
         setPane('detail');
@@ -1943,8 +2038,37 @@
         writeFixed('reset');
     });
 
+    el.tokenValue.addEventListener('input', () => {
+        const limit = view.tokenLimit;
+        const text = el.tokenValue.value;
+        if (text === savedTokenValue(limit)) tokenDrafts.delete(view.id);
+        else tokenDrafts.set(view.id, { text, etag: tokenDrafts.get(view.id)?.etag ?? limit.etag });
+        view.tokenMessage = '';
+        renderTokens();
+        render();
+    });
+    el.tokenValue.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        writeTokens();
+    });
+    el.tokenSave.addEventListener('click', () => writeTokens());
+    el.tokenReset.addEventListener('click', () => writeTokens(true));
+    el.tokenDiscard.addEventListener('click', () => {
+        tokenDrafts.delete(view.id);
+        view.tokenMessage = '';
+        renderTokens({ restore: true });
+        render();
+        el.tokenValue.focus();
+    });
+    el.tokenRefresh.addEventListener('click', () => {
+        view.tokenBusy = true;
+        renderTokens();
+        refreshTokens(view, '');
+    });
+
     window.addEventListener('beforeunload', (event) => {
-        if (drafts.size > 0 || fixedDrafts.size > 0 || settingDrafts.size > 0 || view?.busy || view?.fixedBusy || view?.setting?.busy) { event.preventDefault(); event.returnValue = ''; }
+        if (drafts.size > 0 || fixedDrafts.size > 0 || tokenDrafts.size > 0 || settingDrafts.size > 0 || view?.busy || view?.fixedBusy || view?.tokenBusy || view?.setting?.busy) { event.preventDefault(); event.returnValue = ''; }
     });
 
     /* ---- Start ---- */

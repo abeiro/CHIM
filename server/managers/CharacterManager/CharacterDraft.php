@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -425,7 +426,7 @@ final class CharacterDraft
             if ($connector === null) {
                 throw EditError::unavailable('Configure a biography or character model, or continue manually.');
             }
-            $model = new LlmTextCompletion($connector, ['max_tokens' => 2200], 85, 90);
+            $model = new LlmTextCompletion($connector, ['max_tokens' => PromptTokenLimits::get('character_draft')], 85, 90);
         }
         try {
             $raw = $model->complete($messages, true, ['purpose' => 'npc.character_draft', 'request_id' => $ticket]);

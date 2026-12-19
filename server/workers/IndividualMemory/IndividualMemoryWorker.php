@@ -34,6 +34,7 @@ use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
@@ -53,8 +54,6 @@ final class IndividualMemoryWorker implements WorkerInterface
     // Donor default: three eligible source windows, and at most three batches per NPC per compaction.
     public const THRESHOLD = 3;
     public const MAX_BATCHES = 3;
-    // Room for one detailed memory, and for a reasoning model's thinking, whatever the connector's own limit.
-    private const MAX_ANSWER_TOKENS = 1500;
 
     /**
      * Uses the given completion, or else the stored context-summary connector.
@@ -514,7 +513,7 @@ final class IndividualMemoryWorker implements WorkerInterface
             return null;
         }
 
-        return new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
+        return new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('individual_memory')]);
     }
 
     /**

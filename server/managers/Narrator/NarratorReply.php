@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\Narrator;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
@@ -60,7 +61,7 @@ final class NarratorReply
             readTimeout: 15.0,
             totalTimeout: $totalTimeout,
             maxResponseBytes: 8192,
-            options: ['max_tokens' => 384],
+            options: ['max_tokens' => PromptTokenLimits::get('narrator_reply')],
             meta: ['purpose' => 'narrator_reply', 'omit_payload_logs' => true],
         );
         $response = $model->run($request, static fn () => null);

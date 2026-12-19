@@ -35,6 +35,7 @@ declare(strict_types=1);
 
 namespace Chim\Workers\MemoryContext;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Dao\MemoryDAO;
 use Chim\Core\Entities\System\ConfigSetting;
@@ -88,8 +89,6 @@ final class MemoryContextWorker implements WorkerInterface
     // Largest estimated size of a window sent to the LLM.
     private const MAX_WINDOW_TOKENS = 12000;
     private const MAX_EPISODES = 12;
-    // Room for up to 12 detailed episodes, and for a reasoning model's thinking, whatever the connector's own limit.
-    private const MAX_ANSWER_TOKENS = 4000;
     // One call per distinct witnessed history. At most three batches for inseparable live conversations.
     private const MAX_GROUPS = 6;
     private const MAX_LIVE_GROUPS = self::MAX_GROUPS * 3;
@@ -1136,7 +1135,7 @@ final class MemoryContextWorker implements WorkerInterface
         }
         $connectorId = ConfigManager::memorySummaryConnectorId();
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('context_episodes')]);
     }
 
     /**

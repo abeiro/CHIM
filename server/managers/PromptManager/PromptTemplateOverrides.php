@@ -350,6 +350,9 @@ final class PromptTemplateOverrides
             || !hash_equals((string) $this->catalog->sourceDigest($id), (string) $row['shipped_digest'])) {
             return 'stale';
         }
+        if (PromptTokenLimits::definition($id) !== null) {
+            return $row['wording_mode'] === 'replace' && PromptTokenLimits::valid($row['addition']) ? 'active' : 'invalid';
+        }
         [$text] = self::validate($row['addition'], $this->catalog->detail($id)['placeholders'] ?? []);
 
         return $text === $row['addition'] ? 'active' : 'invalid';

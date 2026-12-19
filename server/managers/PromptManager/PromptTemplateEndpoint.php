@@ -7,6 +7,7 @@
  * GET    prompt-templates/{id}            one template's shipped text and, for protected requests, its addition
  * PUT    prompt-templates/{id}/override   {"addition": "..."} with If-Match; saves and answers the new snapshot
  * DELETE prompt-templates/{id}/override   with If-Match; resets to the shipped text, keeping the old addition
+ * PUT or DELETE prompt-templates/{id}/tokens  Save a decimal output budget or restore the default with If-Match.
  * PUT    prompt-templates/{id}/fixed      {"addition": "..."} with If-Match; replaces the template's fixed instructions
  * DELETE prompt-templates/{id}/fixed      with If-Match; goes back to the shipped fixed instructions
  *
@@ -98,13 +99,16 @@ final class PromptTemplateEndpoint
     public function handle(array $server, string $method, string $route): array
     {
         try {
-            if (preg_match('#^prompt-templates(?:/([a-z][a-z0-9_]{0,79})(/override|/fixed)?)?$#D', $route, $match) !== 1) {
+            if (preg_match('#^prompt-templates(?:/([a-z][a-z0-9_]{0,79})(/override|/fixed|/tokens)?)?$#D', $route, $match) !== 1) {
                 return self::refusal('not_found');
             }
             $id = $match[1] ?? '';
             $isOverride = ($match[2] ?? '') !== '';
-            // Fixed instructions are stored as their own entry beside the wording.
-            $slot = ($match[2] ?? '') === '/fixed' ? $id . PromptWording::FIXED_SUFFIX : $id;
+            $slot = match ($match[2] ?? '') {
+                '/tokens' => PromptTokenLimits::slot($id),
+                '/fixed' => $id . PromptWording::FIXED_SUFFIX,
+                default => $id,
+            };
             if ($id === '') {
                 return $method === 'GET' ? $this->listing($server) : self::refusal('method_not_allowed', 'GET');
             }
@@ -114,7 +118,7 @@ final class PromptTemplateEndpoint
             if (!$isOverride) {
                 return $method === 'GET' ? $this->detail($server, $id) : self::refusal('method_not_allowed', 'GET');
             }
-            if (!PromptTemplateCatalog::isEditable($slot) || $this->catalog->detail($slot) === null) {
+            if ($slot === null || !PromptTemplateCatalog::isEditable($slot) || $this->catalog->detail($slot) === null) {
                 return self::refusal('read_only', 'GET');
             }
             if ($method !== 'PUT' && $method !== 'DELETE') {
@@ -164,7 +168,8 @@ final class PromptTemplateEndpoint
     private function detail(array $server, string $id): array
     {
         $protected = LocalAccess::allows($server);
-        $store = PromptTemplateCatalog::isEditable($id) ? $this->storeStatus() : 'not_applicable';
+        $store = (PromptTemplateCatalog::isEditable($id) || PromptTokenLimits::slot($id) !== null)
+            ? $this->storeStatus() : 'not_applicable';
 
         return $this->snapshot($id, $protected, $store);
     }
@@ -217,6 +222,9 @@ final class PromptTemplateEndpoint
             if ($addition === null) {
                 return self::refusal('invalid_input');
             }
+            if (PromptTokenLimits::definition($slot) !== null && !PromptTokenLimits::valid($addition)) {
+                return self::answer(422, ['error' => 'Enter a whole number from 1 to 32,000.', 'code' => 'invalid_tokens']);
+            }
             [$text, $error] = PromptTemplateOverrides::validate($addition, $this->catalog->detail($slot)['placeholders'] ?? []);
             if ($text === null) {
                 return self::answer(422, ['error' => PromptTemplateOverrides::INVALID[$error], 'code' => $error]);
@@ -243,9 +251,12 @@ final class PromptTemplateEndpoint
         $fixedId = $id . PromptWording::FIXED_SUFFIX;
         $fixed = ($template['fixed_text'] ?? '') !== '' && PromptTemplateCatalog::isEditable($fixedId)
             ? $this->override($fixedId, $protected, $store, true) : null;
+        $slot = PromptTokenLimits::slot($id);
+        $limit = $slot === null ? null : PromptTokenLimits::definition($slot)
+            + $this->override($slot, $protected, $store, true);
         $headers = is_string($override['etag'] ?? null) ? ['ETag' => $override['etag']] : [];
 
-        return self::answer(200, ['template' => $template, 'override' => $override, 'fixed' => $fixed,
+        return self::answer(200, ['template' => $template, 'override' => $override, 'fixed' => $fixed, 'token_limit' => $limit,
             'access' => ['protected' => $protected, 'store' => $store]], $headers);
     }
 

@@ -657,6 +657,11 @@ final class PromptTemplateCatalog
      */
     public function detail(string $id): ?array
     {
+        if (($limit = PromptTokenLimits::definition($id)) !== null) {
+            $source = (string) $limit['default'];
+
+            return ['id' => $id, 'source' => $source, 'placeholders' => [], 'digest' => hash('sha256', $source)];
+        }
         // A plugin fragment may itself end in __fixed; only templates have a fixed-instructions entry.
         if (str_ends_with($id, PromptWording::FIXED_SUFFIX) && PluginPromptFragments::find($id) === null) {
             return $this->fixedDetail(substr($id, 0, -strlen(PromptWording::FIXED_SUFFIX)));
@@ -677,6 +682,9 @@ final class PromptTemplateCatalog
     /** Identifies entries that save wording in the common store. */
     public static function isEditable(string $id): bool
     {
+        if (PromptTokenLimits::definition($id) !== null) {
+            return true;
+        }
         // A plugin fragment may itself end in __fixed; only templates have a fixed-instructions entry.
         if (str_ends_with($id, PromptWording::FIXED_SUFFIX) && PluginPromptFragments::find($id) === null) {
             // Fixed instructions come only from template files; fixedDetail() says whether this one has any.
