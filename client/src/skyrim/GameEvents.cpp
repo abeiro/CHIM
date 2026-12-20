@@ -1543,6 +1543,12 @@ namespace chim {
         if (playerUpdateHooked() || input) {
             UiHost::enableOpeningPump();
         }
+        // Input batches continue while the map pauses player updates.
+        if (input && !REL::Module::IsVR()) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const&) {
+                BglLocalMap::onInputBatch();
+            }));
+        }
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
