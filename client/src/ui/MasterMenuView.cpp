@@ -1074,7 +1074,9 @@ namespace chim {
             // The list position the page chose; anything but a whole number in the list is refused by createObjectNpc.
             const auto item = command.find("item");
             const auto index = item != command.end() && item->is_number_unsigned() ? item->get<std::size_t>() : objectNpcChoices.size();
-            createObjectNpc(readText("name"), readText("bio"), index);
+            const auto isPrivate = command.find("private");
+            createObjectNpc(readText("name"), readText("bio"), readText("voice"), isPrivate != command.end() && isPrivate->is_boolean() &&
+                isPrivate->get<bool>(), index);
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
@@ -1147,7 +1149,8 @@ namespace chim {
         argOpen();
     }
 
-    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex) {
+    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio, const std::string& argVoice, bool argPrivate,
+        std::size_t argIndex) {
         // The item chosen from the list noted at opening is checked again now; a talking object keeps its private
         // definition. A listed item need not be the one under the crosshair.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -1168,7 +1171,7 @@ namespace chim {
                 }
             }
         }
-        const auto problem = ObjectNpcs::create(*session, target.binding, argName, argBio);
+        const auto problem = ObjectNpcs::create(*session, target.binding, argName, argBio, argPrivate, argVoice);
         if (!problem.empty()) {
             RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + problem).c_str(), nullptr, false);
             return;

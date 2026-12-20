@@ -1117,6 +1117,26 @@ try {
     }
 
     Database::boot();
+    // Only the player hears a private object NPC: the other present actors stay out of the line's history, followers
+    // do not see it through the party and it opens no Rechat, so no other NPC learns of it. The plugin sends it so
+    // too; this keeps the rule on the server. Nor does the line join a shared conversation.
+    if ($speakerRid === RuntimeId::PLAYER && $listenerRid !== null) {
+        $privateListener = characterId(
+            RuntimeReferenceResolver::createDefault()->resolve(ActorReferenceResolver::REFERENCE_TYPE, $listenerRid, $input['chain_id'] ?? null)
+        );
+        if ($privateListener !== null && Npc::isPrivateObject($privateListener)) {
+            foreach (is_array($input['actors']['present'] ?? null) ? array_keys($input['actors']['present']) : [] as $index) {
+                if (is_array($input['actors']['present'][$index])) {
+                    $input['actors']['present'][$index]['hears'] = false;
+                }
+            }
+            if (isset($input['actors']['companions'])) {
+                $input['actors']['companions'] = [];
+            }
+            unset($input['rechat_mode'], $input['rechat_roster'], $input['rechat_audience'], $input['rechat_max_turns'],
+                $input['rechat_streaming'], $input['conversation_id'], $input['multichat'], $input['generations']);
+        }
+    }
     // Voice uses the original transcript for dialogue and text memory search. Skip both MiniMe calls.
     if ($observation === null && ($input['dialogue']['input_mode'] ?? null) !== 'voice'
         && is_string($input['dialogue']['text'] ?? null)) {

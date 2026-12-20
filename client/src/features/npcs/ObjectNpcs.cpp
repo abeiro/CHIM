@@ -11,6 +11,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/voices/VoiceSampleList.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/PluginForms.h"
@@ -56,9 +57,18 @@ namespace chim {
             const auto distance = player->GetPosition().GetDistance(argReference.GetPosition());
             return std::isfinite(distance) ? distance : 0.0f;
         }
+
+        // A generic vanilla voice type the picker offers: a male or female voice of the bundled list, never a unique one.
+        bool isGenericVoice(std::string_view argVoice) {
+            if ((!argVoice.starts_with("male") && !argVoice.starts_with("female")) || argVoice.find("unique") != std::string_view::npos) {
+                return false;
+            }
+            return std::ranges::any_of(VoiceSampleList::SAMPLES, [argVoice](const auto& argSample) { return argSample.first == argVoice; });
+        }
     }
 
-    std::string ObjectNpcs::create(const LoadSession& argSession, const Json& argBinding, std::string argName, std::string argBio) {
+    std::string ObjectNpcs::create(const LoadSession& argSession, const Json& argBinding, std::string argName, std::string argBio,
+        bool argPrivate, const std::string& argVoice) {
         // 1. The texts the player typed; the name is locked from now on, so it must be usable as written.
         const auto name = cleanText(std::move(argName), MAX_NAME_BYTES, false);
         if (!name) {
@@ -70,6 +80,9 @@ namespace chim {
             return "The bio is too long or holds characters CHIM cannot keep.";
         }
         const std::string bio = cleanedBio.value_or(std::string());
+        if (!argVoice.empty() && !isGenericVoice(argVoice)) {
+            return "Choose a voice from the list.";
+        }
         if (!LoadEpoch::matches(argSession)) {
             return DialogueRequests::NOT_READY_NOTICE;
         }
@@ -80,6 +93,8 @@ namespace chim {
             return "The object is no longer available. Reopen chat while aiming at it.";
         }
         Entry entry{argBinding, *name, bio};
+        entry.isPrivate = argPrivate;
+        entry.voice = argVoice;
         {
             std::lock_guard lock(mutex);
             dropRefused();
@@ -98,7 +113,8 @@ namespace chim {
             std::lock_guard lock(mutex);
             entries.push_back(std::move(entry));
         }
-        spdlog::info("object_npc_created reference={:08X} base={:08X} held={}", found->reference, found->base, held);
+        spdlog::info("object_npc_created reference={:08X} base={:08X} held={} private={} voice={}", found->reference, found->base, held,
+            argPrivate, argVoice.empty() ? "random" : argVoice);
         return {};
     }
 
@@ -219,6 +235,9 @@ namespace chim {
         }
         agent.kind = NpcRegistration::OBJECT_KIND;
         agent.bio = argEntry.bio;
+        agent.isPrivate = argEntry.isPrivate;
+        // A picked voice is stored once on the server before any random one; later registrations keep the stored voice.
+        agent.voiceId = argEntry.voice;
         agent.activation = NpcRegistration::MANUAL_ACTIVATION;
         agent.gamets = SaveState::currentGamets();
         argEntry.rid = agent.rid;
@@ -269,7 +288,8 @@ namespace chim {
         if (!reference) {
             return std::nullopt;
         }
-        return ObjectNpcPresence{found->reference, found->base, argEntry.rid, argEntry.name, held, held ? 0.0f : distanceToPlayer(*reference)};
+        return ObjectNpcPresence{found->reference, found->base, argEntry.rid, argEntry.name, held, held ? 0.0f : distanceToPlayer(*reference),
+            argEntry.isPrivate};
     }
 
     std::optional<ObjectNpcPresence> ObjectNpcs::addressed(const NarratorObjectSelection* argSelection, bool argAllowHeld) {
@@ -375,7 +395,8 @@ namespace chim {
     }
 
     void ObjectNpcs::write(SKSE::SerializationInterface& argInterface) {
-        // One JSON text: [{binding, name, bio, character_id}]. Nothing is written while the save has no object NPC.
+        // One JSON text: [{binding, name, bio, character_id, previous_name, private, voice}]. Nothing is written while the
+        // save has no object NPC.
         Json saved = Json::array();
         {
             std::lock_guard lock(mutex);
@@ -386,7 +407,7 @@ namespace chim {
                     entry.characterId = agent->characterId;
                 }
                 saved.push_back({{"binding", entry.binding}, {"name", entry.name}, {"bio", entry.bio}, {"character_id", entry.characterId},
-                    {"previous_name", entry.previousName}});
+                    {"previous_name", entry.previousName}, {"private", entry.isPrivate}, {"voice", entry.voice}});
             }
         }
         if (saved.empty()) {
@@ -429,6 +450,11 @@ namespace chim {
             entries.push_back(Entry{row["binding"], row["name"].get<std::string>(), row["bio"].get<std::string>(), row["character_id"].get<std::int64_t>()});
             if (row.contains("previous_name") && row["previous_name"].is_string()) {
                 entries.back().previousName = row["previous_name"].get<std::string>();
+            }
+            // A save made before private and voice existed has neither: the object is public with the voice it has.
+            entries.back().isPrivate = row.value("private", Json()).is_boolean() && row["private"].get<bool>();
+            if (row.contains("voice") && row["voice"].is_string() && isGenericVoice(row["voice"].get<std::string>())) {
+                entries.back().voice = row["voice"].get<std::string>();
             }
         }
         spdlog::info("object_npcs_loaded count={}", entries.size());

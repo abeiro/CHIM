@@ -726,6 +726,14 @@ body {
     gap: 8px;
 }
 
+.object-npc-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #c9c5ba;
+    font-size: 0.9em;
+}
+
 /* The CHIM menu's Custom Location opens this window on the Custom location card alone; Utilities shows the rest. */
 body.utilities-place .layout-card:not(#place-card),
 body:not(.utilities-place) #place-card {

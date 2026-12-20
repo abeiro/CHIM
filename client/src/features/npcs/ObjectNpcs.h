@@ -29,6 +29,8 @@ namespace chim {
         // The player holds it: it hears from and speaks through the player.
         bool        held = false;
         float       distance = 0.0f;
+        // Only the player hears it: it is never listed as present to another NPC and opens no Rechat.
+        bool        isPrivate = false;
     };
 
     // Game thread for every method that reads game objects; onObjectChanged and onLineEnded take only plain IDs and
@@ -47,10 +49,12 @@ namespace chim {
         static constexpr auto REPLY_WATCH = std::chrono::seconds(120);
 
         // Turns the object of argBinding (NarratorObject::capture) into an NPC named argName with argBio, and sends
-        // npc.add. Returns the reason shown to the player when it is refused, or an empty string once it is queued.
-        // A talking object and an object that is already an NPC are refused. One the server then refuses is dropped
-        // from the save, so the player can try again after the next load.
-        static std::string create(const LoadSession& argSession, const nlohmann::json& argBinding, std::string argName, std::string argBio);
+        // npc.add. argPrivate keeps it heard by the player only; argVoice is a generic vanilla voice type (such as
+        // "maleeventoned"), or empty for a random one the server picks. Returns the reason shown to the player when it
+        // is refused, or an empty string once it is queued. An object that is already an NPC is refused. One the
+        // server then refuses is dropped from the save, so the player can try again after the next load.
+        static std::string create(const LoadSession& argSession, const nlohmann::json& argBinding, std::string argName, std::string argBio,
+            bool argPrivate, const std::string& argVoice);
 
         // True when argBinding already belongs to an object NPC of this save, so a talking object refuses it.
         static bool isBound(const nlohmann::json& argBinding);
@@ -92,7 +96,7 @@ namespace chim {
         // Any thread: a line of object NPC argSpeakerId ended, so its reply no longer needs watching.
         static void onLineEnded(RE::FormID argSpeakerId);
 
-        // Co-save: writes {binding, name, bio, character_id} of every object NPC of this save.
+        // Co-save: writes {binding, name, bio, character_id, private, voice} of every object NPC of this save.
         static void write(SKSE::SerializationInterface& argInterface);
 
         // Co-save: reads the object NPCs of the save being loaded.
@@ -110,6 +114,9 @@ namespace chim {
             std::int64_t   characterId = 0;
             std::string    rid;
             std::string    previousName;
+            bool           isPrivate = false;
+            // The voice type the player picked; empty when the server chose one at random.
+            std::string    voice;
         };
 
         // The reply being watched, by plain IDs and the load it belongs to.

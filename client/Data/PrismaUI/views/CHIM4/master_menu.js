@@ -32,8 +32,10 @@
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   {"action": "objectNpcCreate", "opening", "item", "name", "bio"}  Make this an NPC's button: the item at list
- *                                       position item (a whole number) becomes an NPC; the menu closes once it is queued
+ *   {"action": "objectNpcCreate", "opening", "item", "name", "bio", "voice", "private"}  Make this an NPC's button:
+ *                                       the item at list position item (a whole number) becomes an NPC; voice is a
+ *                                       vanilla voice type, or empty for a random one; private (a boolean) keeps it
+ *                                       heard by the player only. The menu closes once it is queued
  *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
  *     "objectNpc": {"items", "reason", "open"}, "npc", "phantasm"}: the names of the items Make this an NPC offers (the aimed one
  *     first, then nearby ones), or why there is none, and whether the menu opens on that section (the power).
@@ -53,7 +55,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 22;
+    window.chim4MasterMenuVersion = 23;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -79,6 +81,8 @@
     var objectMissing = document.getElementById('object-npc-missing');
     var objectName = document.getElementById('object-npc-name');
     var objectBio = document.getElementById('object-npc-bio');
+    var objectVoice = document.getElementById('object-npc-voice');
+    var objectPrivate = document.getElementById('object-npc-private');
     var objectCreate = document.getElementById('object-npc-create');
     var objectState = {items: [], reason: ''};
     // Most items the list shows, as the plugin sends at most this many.
@@ -608,6 +612,8 @@
             handedOver = false;
             objectName.value = '';
             objectBio.value = '';
+            objectVoice.value = '';
+            objectPrivate.checked = false;
             chatButton.focus();
             showObjectNpc(data.objectNpc.open);
             showWheel(data.objectNpc.open ? null : npc);
@@ -642,7 +648,7 @@
             return;
         }
         window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening, item: index,
-            name: objectName.value.trim(), bio: objectBio.value.trim()}));
+            name: objectName.value.trim(), bio: objectBio.value.trim(), voice: objectVoice.value, private: objectPrivate.checked}));
     });
 
     chatButton.addEventListener('click', function () {

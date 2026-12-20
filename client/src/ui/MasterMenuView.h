@@ -30,7 +30,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "22";
+        static constexpr auto PAGE_VERSION = "23";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
@@ -118,8 +118,10 @@ namespace chim {
         static inline std::string serverBuild;
 
         // Make this an NPC (game thread): item argIndex of the list noted when the menu opened becomes an NPC named
-        // argName with argBio. A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
-        static void createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex);
+        // argName with argBio, argVoice (empty for random) and argPrivate. A refusal is told in a notification and keeps
+        // the menu open; once queued, the menu closes.
+        static void createObjectNpc(const std::string& argName, const std::string& argBio, const std::string& argVoice, bool argPrivate,
+            std::size_t argIndex);
 
         // How often, and for how long, a handoff waits for the released pause to lift.
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};

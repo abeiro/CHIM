@@ -746,6 +746,9 @@ namespace chim {
             if (!argAgent.bio.empty()) {
                 npc[BIO_FIELD] = argAgent.bio;
             }
+            if (argAgent.isPrivate) {
+                npc[PRIVATE_FIELD] = true;
+            }
         }
         if (!argAgent.voiceId.empty()) {
             npc[VOICE_FIELD] = argAgent.voiceId;
