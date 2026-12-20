@@ -58,15 +58,47 @@ final class VanillaQuestDecisionDAO
     }
 
     /**
-     * Counts the playthrough's decisions that told the game to run a line in the last $seconds seconds.
+     * Counts the playthrough's live decisions the game reported as run in the last $seconds seconds.
+     *
+     * A run the player cancelled, the game refused or a newer decision replaced was never reported, so it
+     * does not count.
      */
     public static function runsSince(string $playthroughId, int $seconds): int
     {
         return (int) self::connection()->fetchOne(
-            "SELECT COUNT(*) FROM core_vanilla_quest_decision WHERE playthrough_id = :playthrough AND outcome = 'run' "
-            . 'AND decided_at > CURRENT_TIMESTAMP - make_interval(secs => :seconds)',
+            'SELECT COUNT(*) FROM core_vanilla_quest_decision WHERE playthrough_id = :playthrough AND ran_at IS NOT NULL '
+            . 'AND ran_at > CURRENT_TIMESTAMP - make_interval(secs => :seconds)',
             ['playthrough' => $playthroughId, 'seconds' => max(0, $seconds)]
         );
+    }
+
+    /**
+     * Marks one live "run" decision as run by the game, once; answers whether this call marked it.
+     *
+     * The timeline is checked in the same transaction, and the action ID must be the one the decision sent,
+     * so only the game that got the order can report it. A repeated report changes nothing.
+     *
+     * @return array{outcome: string, marked?: bool, reason?: string}
+     */
+    public static function markRan(string $playthroughId, string $sessionId, int $messageId, string $actionId): array
+    {
+        $outcome = PlaythroughDAO::withActivePlaythrough($playthroughId, static function () use ($playthroughId, $sessionId, $messageId, $actionId): array {
+            if (!PlaythroughDAO::companionCommentSessionMatches($playthroughId, $sessionId)) {
+                return ['outcome' => self::REJECTED, 'reason' => 'inactive_session'];
+            }
+            $marked = self::connection()->fetchOne(
+                'UPDATE core_vanilla_quest_decision SET ran_at = CURRENT_TIMESTAMP WHERE playthrough_id = :playthrough '
+                . "AND message_id = :message AND outcome = 'run' AND mode = 'live' AND ran_at IS NULL "
+                . "AND result->>'action_id' = :action RETURNING decision_id",
+                ['playthrough' => $playthroughId, 'message' => $messageId, 'action' => $actionId]
+            );
+
+            return ['outcome' => self::ACCEPTED, 'marked' => $marked !== false];
+        });
+
+        return $outcome['outcome'] === PlaythroughDAO::ACCEPTED
+            ? $outcome['result']
+            : ['outcome' => self::REJECTED, 'reason' => (string) ($outcome['reason'] ?? 'inactive_playthrough')];
     }
 
     /**
@@ -107,6 +139,16 @@ final class VanillaQuestDecisionDAO
                 return ['outcome' => self::REJECTED, 'reason' => 'inactive_session'];
             }
             $connection = self::connection();
+            // Split speech has several message IDs for one player request. Only one may offer a live action.
+            if ($decision['outcome'] === 'run' && $connection->fetchOne(
+                "SELECT 1 FROM core_vanilla_quest_decision WHERE playthrough_id = :playthrough AND session_id = :session "
+                . "AND request_id = :request AND outcome = 'run' LIMIT 1",
+                ['playthrough' => $playthroughId, 'session' => $sessionId, 'request' => $decision['request_id']]
+            ) !== false) {
+                $decision['outcome'] = 'none';
+                $decision['reason'] = 'already_offered';
+                $decision['result'] = [];
+            }
             $inserted = $connection->fetchOne(
                 'INSERT INTO core_vanilla_quest_decision (playthrough_id, session_id, message_id, request_id, mode, outcome, reason, '
                 . 'options_count, chosen_info, chosen_quest, probability, result) VALUES (:playthrough, :session, :message, :request, '
@@ -135,7 +177,7 @@ final class VanillaQuestDecisionDAO
             }
 
             return ['outcome' => self::ACCEPTED, 'decision' => $stored, 'inserted' => $inserted !== false];
-        });
+        }, serializeDialogue: true);
 
         return $outcome['outcome'] === PlaythroughDAO::ACCEPTED
             ? $outcome['result']

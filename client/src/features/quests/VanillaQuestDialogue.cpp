@@ -98,6 +98,8 @@ namespace chim {
         // The fragment state as the server's contract names it.
         const char* fragmentName(QuestDialogue::FragmentState argState) {
             switch (argState) {
+                case QuestDialogue::FragmentState::LINK:
+                    return "link";
                 case QuestDialogue::FragmentState::RESOLVED:
                     return "resolved";
                 case QuestDialogue::FragmentState::MISSING_FUNCTION:
@@ -312,7 +314,7 @@ namespace chim {
     void VanillaQuestDialogue::sendDecision(std::int64_t argMessageId, RE::FormID argSpeakerId, std::uint64_t argOriginEpoch,
         const std::string& argSessionId, std::uint64_t argGeneration) {
         // Lists the speaker's offered quest lines and posts them on a worker of their own. Nothing is
-        // sent when no line has a fragment, since nothing could then change a quest.
+        // sent when no line has a script or opens another choice.
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
         if (!session || session->sessionId != argSessionId || generation.load() != argGeneration) {
             return;
@@ -327,7 +329,7 @@ namespace chim {
         const auto  options = QuestDialogue::get().list(speaker, dropped);
         const auto  listUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - listed).count();
         const bool  actionable = std::ranges::any_of(options, [](const QuestDialogue::Option& argOption) {
-            return argOption.fragment == QuestDialogue::FragmentState::RESOLVED;
+            return argOption.fragment == QuestDialogue::FragmentState::RESOLVED || argOption.fragment == QuestDialogue::FragmentState::LINK;
         });
         if (!actionable) {
             spdlog::debug("vanilla_quest_not_sent message_id={} speaker={:08X} options={} dropped={} list_us={} reason=no_fragment", argMessageId,
@@ -356,7 +358,8 @@ namespace chim {
                 continue;
             }
             list.push_back(std::move(*entry));
-            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), option.quest->GetCurrentStageID(), normalizedWords(option.prompt), option.prompt});
+            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), option.quest->GetCurrentStageID(), normalizedWords(option.prompt),
+                option.prompt, option.fragment == QuestDialogue::FragmentState::LINK, displayName(option.quest->GetFullName())});
         }
         if (list.empty()) {
             return;
@@ -548,10 +551,13 @@ namespace chim {
             refuse("not_offered");
             return;
         }
-        // Two offered lines with the same words cannot be told apart; neither runs.
-        if (std::ranges::count(argSent.options, sentOption->normalizedPrompt, &SentOption::normalizedPrompt) > 1) {
-            refuse("duplicate_prompt");
-            return;
+        // Identical words require an explicit confirmation with a distinct quest title.
+        for (const auto& other : argSent.options) {
+            if (other.infoId != sentOption->infoId && other.normalizedPrompt == sentOption->normalizedPrompt &&
+                (!argRun.ask || sentOption->questName.empty() || normalizedWords(other.questName) == normalizedWords(sentOption->questName))) {
+                refuse("duplicate_prompt");
+                return;
+            }
         }
         auto* quest = info->parentTopic ? info->parentTopic->ownerQuest : nullptr;
         auto* namedQuest = PluginForms::lookup<RE::TESQuest>(*data, argRun.quest.localId, argRun.quest.plugin);
@@ -580,6 +586,13 @@ namespace chim {
             refuse("speaker_away");
             return;
         }
+        // Another reply can change the linked choices without moving the quest stage.
+        std::size_t dropped = 0;
+        const auto offered = QuestDialogue::get().list(speaker, dropped);
+        if (std::ranges::find(offered, info, &QuestDialogue::Option::info) == offered.end()) {
+            refuse("no_longer_offered");
+            return;
+        }
         if (!QuestDialogue::conditionsPass(info, speaker, quest)) {
             refuse("conditions_failed");
             return;
@@ -605,6 +618,13 @@ namespace chim {
             appliedActions.push_back(actionId);
             if (appliedActions.size() > MAX_APPLIED_ACTIONS) {
                 appliedActions.pop_front();
+            }
+            // A question without a script only changes this speaker's next choices. It has no
+            // quest effect to wait for and must not consume the player's hourly run allowance.
+            if (sentOption->linkOnly) {
+                QuestDialogue::get().noteLineEnded(argSent.speakerId, info);
+                spdlog::info("vanilla_quest_link_followed message_id={} speaker={:08X} info={:08X}", argSent.messageId, argSent.speakerId, info->GetFormID());
+                return;
             }
             // The owner quest and every quest the server says the fragment sets can confirm the run.
             Pending waiting{{{quest->GetFormID(), quest->GetCurrentStageID()}}, actionId};
@@ -644,18 +664,68 @@ namespace chim {
             actionId, info->GetFormID(), quest->GetFormEditorID(), stageBefore, Config::get().quests.vanillaDialogueRunMethod, static_cast<int>(outcome));
         if (outcome != QuestDialogue::RunOutcome::QUEUED && outcome != QuestDialogue::RunOutcome::NO_FRAGMENT) {
             dropPending(actionId, "not_run");
+            return;
         }
+        reportRan(argSent, actionId);
+    }
+
+    void VanillaQuestDialogue::reportRan(const Sent& argSent, const std::string& argActionId) {
+        // Only a dispatched run is reported, so the server's hourly run cap never counts a cancelled,
+        // refused or replaced one. A failed report is logged; the run itself already happened.
+        const auto session = LoadEpoch::sessionOf(argSent.originEpoch);
+        if (!session || session->sessionId != argSent.sessionId) {
+            spdlog::info("vanilla_quest_run_not_reported message_id={} reason=game_replaced", argSent.messageId);
+            return;
+        }
+        const auto body = nlohmann::json{{"type", "vanilla_quest.ran"}, {"version", 1}, {"playthrough_id", session->playthroughId},
+            {"session_id", argSent.sessionId}, {"message_id", argSent.messageId}, {"action_id", argActionId}}.dump();
+        std::thread([body, messageId = argSent.messageId]() {
+            ApiResponse response;
+            try {
+                std::stop_source never;
+                response = ApiClient::get().postVanillaRan(body, never.get_token());
+            } catch (const std::exception& error) {
+                spdlog::warn("vanilla_quest_run_report_failed message_id={} reason=exception what={}", messageId, error.what());
+                return;
+            }
+            const auto marked = response.body.is_object() ? response.body.find("marked") : response.body.end();
+            if (response.status != 200 || marked == response.body.end() || !marked->is_boolean()) {
+                spdlog::warn("vanilla_quest_run_report_failed message_id={} http_status={} error={}", messageId, response.status, response.error);
+                return;
+            }
+            spdlog::info("vanilla_quest_run_reported message_id={} marked={}", messageId, marked->get<bool>());
+        }).detach();
     }
 
     void VanillaQuestDialogue::askPlayer(const Sent& argSent, const RunOrder& argRun, RE::Actor& argSpeaker) {
-        // One question at a time: a newer run replaces an older one that is still waiting.
-        dropConfirming("replaced");
-        const auto sentOption = std::ranges::find_if(argSent.options, [&argRun](const SentOption& argOption) {
-            auto* data = RE::TESDataHandler::GetSingleton();
-            auto* info = data ? PluginForms::lookup<RE::TESTopicInfo>(*data, argRun.info.localId, argRun.info.plugin) : nullptr;
+        // One question at a time. A reply that plays as several lines gets a decision per line: when a
+        // later line picks the same game line of the same NPC, the open question stays. A run of another
+        // line replaces the question in place so the dialog keeps focus.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* info = data ? PluginForms::lookup<RE::TESTopicInfo>(*data, argRun.info.localId, argRun.info.plugin) : nullptr;
+        std::optional<Confirming> replaced;
+        {
+            std::lock_guard lock(stateMutex);
+            if (confirming && info && confirming->sent.speakerId == argSent.speakerId && confirming->sent.generation == argSent.generation) {
+                auto* openInfo = PluginForms::lookup<RE::TESTopicInfo>(*data, confirming->run.info.localId, confirming->run.info.plugin);
+                if (openInfo == info) {
+                    spdlog::info("vanilla_quest_run_skipped message_id={} reason=already_asked asked_message_id={}", argSent.messageId,
+                        confirming->sent.messageId);
+                    return;
+                }
+            }
+            replaced = std::exchange(confirming, std::nullopt);
+        }
+        if (replaced) {
+            spdlog::info("vanilla_quest_run_cancelled message_id={} action_id={} reason=replaced", replaced->sent.messageId, replaced->run.actionId);
+        }
+        const auto sentOption = std::ranges::find_if(argSent.options, [info](const SentOption& argOption) {
             return info && info->GetFormID() == argOption.infoId;
         });
-        const auto prompt = sentOption == argSent.options.end() ? std::string() : sentOption->prompt;
+        auto prompt = sentOption == argSent.options.end() ? std::string() : sentOption->prompt;
+        if (sentOption != argSent.options.end() && std::ranges::count(argSent.options, sentOption->normalizedPrompt, &SentOption::normalizedPrompt) > 1) {
+            prompt = std::format("[{}] {}", sentOption->questName, prompt);
+        }
         const auto name = Text::from(argSpeaker.GetDisplayFullName());
         const auto message = Text::limit(prompt.empty()
             ? std::format("Let {} go ahead with what you agreed? This runs the game's own dialogue line.", name)
@@ -666,7 +736,7 @@ namespace chim {
             std::lock_guard lock(stateMutex);
             confirming = Confirming{token, argSent, argRun};
         }
-        if (!ConfirmationView::openAction(token, argSent.originEpoch, message, &VanillaQuestDialogue::onConfirmAnswer)) {
+        if (!ConfirmationView::openAction(token, argSent.originEpoch, message, &VanillaQuestDialogue::onConfirmAnswer, replaced ? replaced->token : 0)) {
             {
                 std::lock_guard lock(stateMutex);
                 if (confirming && confirming->token == token) {
@@ -768,10 +838,23 @@ namespace chim {
     }
 
     void VanillaQuestDialogue::onQuestStage(RE::FormID argQuestId, std::uint16_t argStage) {
-        // The stage event of the quest a run is waiting for confirms it.
+        // The stage event of the quest a run is waiting for confirms it. A fragment can also move a quest
+        // nothing names (MG01's "Where can I learn more about magic?" starts MG01Pointer through a script
+        // call), so a stage event of any quest while the run waits confirms it too; the log names the quest.
         std::lock_guard lock(stateMutex);
-        if (pending && std::ranges::any_of(pending->stagesBefore, [argQuestId](const auto& argEntry) { return argEntry.first == argQuestId; })) {
-            spdlog::info("vanilla_quest_applied action_id={} quest={:08X} stage={} confirmed_by=stage_event", pending->actionId, argQuestId, argStage);
+        if (pending) {
+            const bool named = std::ranges::any_of(pending->stagesBefore, [argQuestId](const auto& argEntry) { return argEntry.first == argQuestId; });
+            spdlog::info("vanilla_quest_applied action_id={} quest={:08X} stage={} confirmed_by=stage_event named={}", pending->actionId, argQuestId,
+                argStage, named);
+            pending.reset();
+        }
+    }
+
+    void VanillaQuestDialogue::onQuestStarted(RE::FormID argQuestId) {
+        // A quest the fragment started confirms the run as a stage event does.
+        std::lock_guard lock(stateMutex);
+        if (pending) {
+            spdlog::info("vanilla_quest_applied action_id={} quest={:08X} confirmed_by=quest_start", pending->actionId, argQuestId);
             pending.reset();
         }
     }

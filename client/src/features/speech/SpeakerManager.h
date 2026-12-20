@@ -381,6 +381,14 @@ namespace chim {
         std::string previousRequest;
         RE::FormID previousSpeaker = 0;
 
+        // Worker-owned, bounded like the queue. A late subtitle must not restart an expired scene wait.
+        struct ExpiredReply {
+            std::uint64_t epoch;
+            RE::FormID    speaker;
+            std::string   request;
+        };
+        std::deque<ExpiredReply> expiredSceneReplies;
+
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();
 
