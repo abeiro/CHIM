@@ -1122,7 +1122,7 @@ namespace chim {
                 // queued: the load order first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
-                    CrimeEvents::get().checkStolenItems();
+                    CrimeEvents::get().onLoad();
                     // Read once: SaveState changes the ready session only on this thread, so it holds
                     // for the whole handler.
                     const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -1642,6 +1642,13 @@ namespace chim {
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
                 ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);
+                if (argEvent.menuName == RE::ContainerMenu::MENU_NAME) {
+                    GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready(), opening = argEvent.opening]() {
+                        if (LoadEpoch::isReady(epoch)) {
+                            CrimeEvents::get().onContainerMenu(opening);
+                        }
+                    });
+                }
                 // The name is copied here. OpenInventory reads the target only on the game thread.
                 OpenInventory::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 // Training reads its trainer only on the game thread, and only after its own claim.

@@ -26,9 +26,11 @@ so a line can name them.
 **Witnessed crimes (2026-12-02, `features/context/CrimeEvents`):** the game's tracked statistics `Murders`,
 `Assaults`, `Items Stolen` and `Pockets Picked` each become one `player.action` with payload
 `{"action": "crime", "kind": "murder"|"assault"|"theft"|"pickpocket", "bounty_delta", "crime_faction"}` (plus
-`crime_faction_rid`, `victim_witnessed` and `description`). For theft, CHIM reads `Items Stolen` on load and
-checks it again after player inventory gains or a matching tracked notification. Only a rise counts.
-Both signals share the same read and one pending recheck. Witnesses are read when the increase is confirmed:
+`crime_faction_rid`, `victim_witnessed` and `description`). CHIM seeds the assault, murder and theft counts on load and
+rechecks after player hits, kills and inventory gains respectively. Tracked notifications share the same
+reads. Only increases count. A successful pickpocket supersedes theft for that activation. A nonviolent
+bounty increase across the victim's pickpocket menu without a success marks a caught attempt (`attempt: true`).
+Witnesses are read when the crime is confirmed:
 managed-kind NPCs alive, loaded and within `ListenDistance` whose `RequestDetectionLevel` of the player is
 above zero, listed with role `witness`. A crime nobody detected is not sent. The event waits 1.5 seconds so
 the reported bounty is in: the victim is the actor the player last killed (murder) or hit (assault), the
