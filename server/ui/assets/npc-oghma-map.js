@@ -557,9 +557,10 @@
             // While a strand is open or a search is on it names that level instead and goes back.
             const query = search.value.trim();
             const backLabel = focusCat !== null ? categoryName(focusCat) : openKey ? groupOf(openKey)?.label ?? '' : query ? 'Search' : '';
+            const frame = {x: cx - centreR, y: cy - centreR, width: 2 * centreR, height: 2 * centreR, rx: centreR * 2 / 7};
             const centre = svg('g', {class: 'oghma-map-centre', 'data-id': 'centre', role: backLabel ? 'button' : 'img', 'aria-label': backLabel ? `${backLabel}: back` : data.name},
                 svg('circle', {cx, cy, r: centreR + 6, class: 'oghma-map-mark'}),
-                svg('circle', {cx, cy, r: centreR, class: 'oghma-map-centre-dot'}));
+                svg(backLabel ? 'circle' : 'rect', {...(backLabel ? {cx, cy, r: centreR} : frame), class: 'oghma-map-centre-dot'}));
             if (backLabel) {
                 const size = narrow ? 11 : 12.5;
                 centre.append(svg('circle', {cx, cy, r: centreR, class: 'oghma-map-centre-rim'}),
@@ -567,7 +568,7 @@
                     svg('text', {x: cx, y: cy + 12, 'text-anchor': 'middle', 'font-size': narrow ? 10 : 11, class: 'oghma-map-back', text: '‹ back'}));
             } else {
                 centre.append(portrait && !faceFailed ? face(cx, cy, centreR) : monogram(cx, cy, centreR),
-                    svg('circle', {cx, cy, r: centreR, class: 'oghma-map-centre-rim'}));
+                    svg('rect', {...frame, class: 'oghma-map-centre-rim'}));
                 const rr = centreR + 20, s0 = Math.PI * .97, s1 = Math.PI * .03;
                 centre.append(svg('path', {id: 'oghma-map-name', d: `M${cx + rr * Math.cos(s0)} ${cy + rr * Math.sin(s0)}A${rr} ${rr} 0 0 0 ${cx + rr * Math.cos(s1)} ${cy + rr * Math.sin(s1)}`, fill: 'none', stroke: 'none'}),
                     svg('text', {class: 'oghma-map-centre-curve', 'font-size': Math.min(13.5, Math.max(11, centreR * .3))},
@@ -599,14 +600,14 @@
             else more.textContent = narrow ? 'Tap a group to open its strand' : 'Click a group to open its strand · arrow keys move, Enter opens';
         };
 
-        // The NPC's portrait cut round for the centre. If it does not load, the initials take its place from then on.
+        // The NPC's portrait with rounded corners for the centre. If it does not load, the initials take its place from then on.
         let faceFailed = false;
         const face = (cx, cy, r) => {
             // The picture is drawn three orbs wide from its top, so a head and shoulders portrait shows the face.
             const image = svg('image', {href: portrait, x: cx - r * 1.5, y: cy - r * 1.02, width: r * 3, height: r * 3,
                 preserveAspectRatio: 'xMidYMin slice', 'clip-path': 'url(#oghma-map-face)', class: 'oghma-map-face'});
             image.addEventListener('error', () => { faceFailed = true; image.replaceWith(monogram(cx, cy, r)); }, {once: true});
-            const cut = svg('clipPath', {id: 'oghma-map-face'}, svg('circle', {cx, cy, r: r - 2}));
+            const cut = svg('clipPath', {id: 'oghma-map-face'}, svg('rect', {x: cx - r, y: cy - r, width: 2 * r, height: 2 * r, rx: r * 2 / 7}));
             const group = svg('g', {}, cut, image);
             return group;
         };

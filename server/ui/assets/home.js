@@ -198,7 +198,7 @@
                         const open = root.dataset.uiBase + '/configuration?' + new URLSearchParams({tab:'player',playthrough:item.playthrough_id});
                         const classes = [item.active ? 'home-saves-active' : '', item.playthrough_id === origin ? 'home-saves-origin' : ''].filter(Boolean).join(' ');
                         const detail = window.SaveLabel.detail(item);
-                        return `<tr${classes ? ` class="${classes}"` : ''} data-save-row="${escape(item.playthrough_id)}"><td data-label="Save"><img loading="lazy" alt="" width="42" height="56" style="float:left;object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(item.playthrough_id)}?thumbnail=1"><strong>${escape(window.SaveLabel.name(item))}</strong>${detail ? `<br><small>${escape(detail)}</small>` : ''}</td>`
+                        return `<tr${classes ? ` class="${classes}"` : ''} data-save-row="${escape(item.playthrough_id)}"><td data-label="Save"><img loading="lazy" alt="" class="home-player-photo" data-fallback="${escape(root.dataset.uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" width="42" height="56" style="float:left;object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(item.playthrough_id)}?thumbnail=1"><strong>${escape(window.SaveLabel.name(item))}</strong>${detail ? `<br><small>${escape(detail)}</small>` : ''}</td>`
                             + `<td data-label="Status">${item.active ? '<strong>Playing now</strong>' : ''}</td>`
                             + `<td data-label="Created (UTC)">${escape(utc(item.created_at))}</td><td data-label="Updated (UTC)">${escape(utc(item.updated_at))}</td>`
                             + `<td data-label="Action"><a href="${escape(open)}" data-save="${escape(item.playthrough_id)}" aria-label="Open save ${escape(window.SaveLabel.name(item))} in Player">Open in Player</a></td></tr>`;
@@ -326,7 +326,7 @@
         // The quests the loaded save tracks: a live journal read, shown only while a playthrough is active.
         const quests = root.querySelector('[data-home-quests]');
         if (quests) window.ChimActiveQuests?.mount(quests, {apiRoot: root.dataset.apiRoot, uiBase: root.dataset.uiBase, compact: true, limit: 3});
-        status.innerHTML = `<img alt="" width="42" height="56" style="object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(scope)}?thumbnail=1"><span class="save-scope-chip" title="Save ID ${escape(scope)}">${escape(window.SaveLabel.chip(current))}</span>`;
+        status.innerHTML = `<img alt="" class="home-player-photo" data-fallback="${escape(root.dataset.uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" width="42" height="56" style="object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(scope)}?thumbnail=1"><span class="save-scope-chip" title="Save ID ${escape(scope)}">${escape(window.SaveLabel.chip(current))}</span>`;
         const detail = window.SaveLabel.detail(current);
         if (detail) status.insertAdjacentHTML('beforeend', ` <small>${escape(detail)}</small>`);
         character.textContent = 'Player name not recorded'; character.dataset.source = 'none';

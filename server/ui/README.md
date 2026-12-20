@@ -1,5 +1,17 @@
 # Configuration UI
 
+## Portrait standard
+
+Use rounded rectangles for character portraits, including initials and fallback art.
+The reference NPC and narrator card uses a 168 × 176 px portrait with 24 px corners.
+On narrow cards, keep the aspect ratio and limit the portrait to 45% of the content width
+so names and fields can wrap. Editor headers use 68 × 72 px with 10 px corners.
+
+Keep compact lists and game controls at their existing scale. For smaller portraits, use
+a corner radius of about one seventh of the shorter side, capped at 24 px. Clip the image
+and its background to the same frame. Keep faces in proportion and preserve the shape of
+surrounding controls such as the NPC wheel. This rule applies to portraits, not scene art.
+
 ## CHIM shell and NPC list
 
 `/ui/` and `/ui/configuration?tab=npc` open the CHIM-branded configuration

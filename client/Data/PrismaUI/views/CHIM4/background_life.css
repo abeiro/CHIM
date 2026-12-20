@@ -638,7 +638,7 @@ button:disabled {
     }
 }
 
-.bgl-name .list-portrait { width: 34px; height: 38px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 9px; }
+.bgl-name .list-portrait { width: 34px; height: 38px; object-fit: cover; border-radius: 5px; vertical-align: middle; margin-right: 9px; }
 .bgl-name strong { display: inline; vertical-align: middle; }
 .bgl-roster .btn-action { padding: 5px 8px; min-height: 28px; }
 .bgl-state-badge { padding: 3px 7px; font-weight: 600; }

@@ -52,9 +52,9 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
 .narrators-page .narrators-card .npc-fields { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; }
 .narrators-page .narrators-card .npc-line { margin: 0; overflow-wrap: anywhere; }
 .narrators-excerpt { display: -webkit-box; overflow: hidden; color: #b9b9b9 !important; font-style: italic; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
-/* The narrator's portrait: the NPC card oval and ring, with the name's first letter in the title font. */
-.narrators-portrait { display: grid; flex: none; place-items: center; width: clamp(84px, 8.5vw, 110px); aspect-ratio: 4 / 5; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #3b2e4f 0, #15131c 72%); box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .55), 0 6px 16px rgba(0, 0, 0, .45); color: #e8d3a8; font-family: MagicCards, serif; font-size: 2.6rem; line-height: 1; text-shadow: 0 0 12px rgba(255, 170, 60, .45); user-select: none; }
-.narrators-portrait.is-small { width: 44px; font-size: 1.4rem; }
+/* The narrator's portrait: the NPC card shape and ring, with the name's first letter in the title font. */
+.narrators-portrait { display: grid; flex: none; place-items: center; width: min(168px, 45%); aspect-ratio: 21 / 22; align-self: center; border-radius: 14.2857% / 13.6364%; background: radial-gradient(circle at 50% 38%, #3b2e4f 0, #15131c 72%); box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .55), 0 6px 16px rgba(0, 0, 0, .45); color: #e8d3a8; font-family: MagicCards, serif; font-size: 2.6rem; line-height: 1; text-shadow: 0 0 12px rgba(255, 170, 60, .45); user-select: none; }
+.narrators-portrait.is-small { width: 68px; height: 72px; border-radius: 10px; font-size: 1.4rem; }
 .narrators-pick { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; margin: 0; border: 1px solid #4a4a4a; border-radius: 6px; background: #2a2a2a; cursor: pointer; }
 .narrators-pick input { width: 16px; height: 16px; margin: 0; accent-color: #f27c11; cursor: pointer; }
 .narrators-pick:has(input:focus-visible) { outline: 2px solid #ff9738; outline-offset: 2px; }
@@ -157,7 +157,7 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
     .narrators-head-tools select { flex: 1 1 10em; }
     .narrators-head-tools .narrators-new { flex: 1 1 100%; }
     .narrators-page .narrators-card { min-height: 0; }
-    .narrators-portrait { width: 72px; font-size: 2rem; }
+    .narrators-portrait { width: min(168px, 42%); font-size: 2rem; }
     .narrators-bulk .narrators-bulk-clear { margin-left: 0; }
     .narrators-dialog-body { padding: 0 10px 12px; }
     .narrators-dialog .narrators-editor-head { margin: 0 -10px 10px; padding-inline: 10px; }

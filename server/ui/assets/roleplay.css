@@ -177,7 +177,7 @@ body.herika-pilot .roleplay-page .activity-table small { font-size: 0.85em; }
 body.herika-pilot .roleplay-page .event-record { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 body.herika-pilot .roleplay-page .event-person { display: flex; align-items: center; min-width: 168px; gap: 6px; }
 body.herika-pilot .roleplay-page .event-person + .event-person { margin-top: 2px; }
-body.herika-pilot .roleplay-page .event-person img { flex: none; border-radius: 50%; object-fit: cover; }
+body.herika-pilot .roleplay-page .event-person img { flex: none; border-radius: 3px; object-fit: cover; }
 body.herika-pilot .roleplay-page .event-person img.saved-headshot { filter: url(#portrait-matte); }
 body.herika-pilot .roleplay-page .activity-fresh td { background: #1f3324; }
 body.herika-pilot .roleplay-page .activity-new { color: #7fd19b; }

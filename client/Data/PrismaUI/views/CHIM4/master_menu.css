@@ -256,7 +256,7 @@
     position: relative;
     width: min(10.5vh, 14vw);
     height: min(10.5vh, 14vw);
-    border-radius: 50%;
+    border-radius: min(24px, 14.286%);
     overflow: hidden;
     border: 1px solid var(--chim-frame, #acb0b6);
     background: var(--chim-surface-raised, rgba(30, 32, 35, 0.88));
