@@ -835,12 +835,16 @@ namespace chim {
         }
         const auto  linkedEntry = linkedBySpeaker.find(argSpeaker->GetFormID());
         const auto* linked = linkedEntry == linkedBySpeaker.end() ? nullptr : &linkedEntry->second;
-        bool        anyBlocking = false;
+        std::unordered_set<RE::BGSDialogueBranch*> blocking;
+        std::unordered_set<RE::BGSDialogueBranch*> continuing;
+        std::unordered_set<RE::TESTopic*> replies;
+        std::vector<std::pair<RE::TESTopic*, Reach>> candidates;
         for (auto& [quest, topics] : topicsByQuest) {
             // The quest's own dialogue conditions gate all of its lines, so they are checked once here.
             if (!quest->IsRunning() || !evaluate(quest->objConditions, argSpeaker, quest)) {
                 continue;
             }
+            candidates.clear();
             for (auto* topic : topics) {
                 if (topic->data.type.get() != RE::DIALOGUE_TYPE::kPlayerDialogue || !topic->topicInfos) {
                     continue;
@@ -854,9 +858,13 @@ namespace chim {
                 } else if (branch != branchStartFlags.end() && (branch->second & BRANCH_TOP_LEVEL) != 0) {
                     reach = Reach::TOP_LEVEL;
                 }
-                if (reach == Reach::OTHER) {
-                    continue;
+                if (reach != Reach::OTHER) {
+                    candidates.emplace_back(topic, reach);
                 }
+            }
+            // Copy each entry before appending any children. A topic is visited at most once.
+            for (std::size_t i = 0; i < candidates.size(); ++i) {
+                const auto [topic, reach] = candidates[i];
                 RE::TESTopicInfo* chosen = nullptr;
                 for (std::uint32_t index = 0; index < topic->numTopicInfos; ++index) {
                     auto* info = topic->topicInfos[index];
@@ -884,6 +892,29 @@ namespace chim {
                 option.topic = topic;
                 option.info = chosen;
                 option.prompt = promptFor(quest, topic, fragment);
+                auto* branch = topic->ownerBranch;
+                if (branch && reach == Reach::BLOCKING) {
+                    blocking.insert(branch);
+                }
+                // A silent greeting can link straight to the player's real choices. Never bypass a
+                // script, a flagged line, an explicit prompt or a link into a different branch.
+                option.fragment = fragmentState(fragment);
+                if (branch && option.fragment == FragmentState::NONE && !fragment.linkedTopics.empty() &&
+                    !fragment.promptId && fragment.promptText.empty() &&
+                    chosen->data.flags.underlying() == 0 &&
+                    (option.prompt == "..." || option.prompt == "\xE2\x80\xA6" ||
+                        (option.prompt.empty() && Text::from(topic->GetFullName()).empty()))) {
+                    for (const auto id : fragment.linkedTopics) {
+                        auto* child = RE::TESForm::LookupByID<RE::TESTopic>(id);
+                        if (!child || child->ownerQuest != quest || child->ownerBranch != branch || !child->topicInfos ||
+                            child->data.type.get() != RE::DIALOGUE_TYPE::kPlayerDialogue || branchStartFlags.contains(child) ||
+                            std::ranges::any_of(candidates, [child](const auto& argEntry) { return argEntry.first == child; })) {
+                            continue;
+                        }
+                        candidates.emplace_back(child, reach);
+                    }
+                    continue;
+                }
                 if (option.prompt.empty()) {
                     ++argDropped;
                     continue;
@@ -898,7 +929,6 @@ namespace chim {
                 } else if (prompt.find("(bribe)") != std::string::npos) {
                     option.speechCheck = "bribe";
                 }
-                option.fragment = fragmentState(fragment);
                 if (option.fragment == FragmentState::NONE && !fragment.linkedTopics.empty() && option.speechCheck == "none") {
                     option.fragment = FragmentState::LINK;
                 }
@@ -908,13 +938,20 @@ namespace chim {
                 // Blocking first, then reachable lines with a fragment, then any typed quest.
                 option.rank = (reach == Reach::BLOCKING ? 1000 : 500) + (option.fragment == FragmentState::RESOLVED ? 100 : 0) +
                     (quest->GetType() != RE::QUEST_DATA::Type::kNone ? 50 : 0);
-                anyBlocking = anyBlocking || reach == Reach::BLOCKING;
+                if (branch && reach == Reach::LINKED) {
+                    continuing.insert(branch);
+                    replies.insert(topic);
+                }
                 options.push_back(std::move(option));
             }
         }
-        if (anyBlocking) {
-            std::erase_if(options, [](const Option& argOption) { return argOption.rank < 1000; });
-        }
+        // Once inside a blocking conversation, keep its current replies instead of reopening
+        // the greeting. Unrelated topics stay hidden until the blocking conversation ends.
+        std::erase_if(options, [&](const Option& argOption) {
+            auto* branch = argOption.topic->ownerBranch;
+            return (!blocking.empty() && !blocking.contains(branch)) ||
+                (blocking.contains(branch) && continuing.contains(branch) && !replies.contains(argOption.topic));
+        });
         std::stable_sort(options.begin(), options.end(), [](const Option& argLeft, const Option& argRight) { return argLeft.rank > argRight.rank; });
         if (options.size() > MAX_OPTIONS) {
             argDropped += options.size() - MAX_OPTIONS;
