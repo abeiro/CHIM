@@ -149,6 +149,8 @@ final class PlayerDiaries
                 }
 
                 try {
+                    // Reserve before the automatic receipt. A busy model must leave the wait job open.
+                    $slot = \Chim\Drivers\Llm\ModelSlot::reserve($read['plan']['connector']);
                     $written = $this->writeClaimed($capture, $read['plan']);
                 } catch (DomainException $exception) {
                     $code = $exception->getMessage();
@@ -161,6 +163,8 @@ final class PlayerDiaries
 
                 return $result($written['created'] ? 'written' : 'duplicate', $written['created'] ? null : 'existing', $written['entry']['id']);
             });
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred $busy) {
+            throw $busy;
         } catch (DomainException $exception) {
             // Only the lock refuses here: another Player diary request of this playthrough is running.
             return $result('skipped', $exception->getMessage() === 'busy' ? 'busy' : 'unavailable');

@@ -21,6 +21,7 @@ use Chim\Drivers\Llm\Exception\ResponseParseException;
 use Chim\Drivers\Llm\Http\HttpRequest;
 use Chim\Drivers\Llm\Http\HttpTransportInterface;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Core\Entities\System\LlmRequestLog;
 use Chim\Lib\Logger;
 use Closure;
@@ -139,10 +140,11 @@ final class DecisionModelDriver
         ?Closure $cancelWhen = null,
         ?Closure $afterSend = null,
         bool $record = true,
+        string $purpose = 'decision',
     ): array {
         $question = ['instructions' => $instructions, 'criteria' => $criteria];
 
-        return $this->chooseMany($stateJson, [self::QUESTION_ID => $question], $limitSeconds, $maxResponseBytes, $cancelWhen, $afterSend, $record)[self::QUESTION_ID];
+        return $this->chooseMany($stateJson, [self::QUESTION_ID => $question], $limitSeconds, $maxResponseBytes, $cancelWhen, $afterSend, $record, $purpose)[self::QUESTION_ID];
     }
 
     /**
@@ -160,6 +162,7 @@ final class DecisionModelDriver
         ?Closure $cancelWhen = null,
         ?Closure $afterSend = null,
         bool $record = true,
+        string $purpose = 'decision',
     ): array {
         if ($questions === []) {
             throw new DriverRequestException('A decision needs at least one question.');
@@ -170,6 +173,7 @@ final class DecisionModelDriver
             $choices[$id] = ['type' => 'choice', 'instructions' => $question['instructions'], 'criteria' => (object) $question['criteria']];
             $keys[$id] = array_map(strval(...), array_keys($question['criteria']));
         }
+        $slot = ModelSlot::enter($this->settings, $purpose, $limitSeconds, $cancelWhen, $this->endpoint, $this->model);
         $body = $this->requestBody($stateJson, $choices);
         $single = count($questions) === 1 ? ($questions[self::QUESTION_ID] ?? null) : null;
         $instructions = $single['instructions'] ?? 'Independent choices';
@@ -192,11 +196,13 @@ final class DecisionModelDriver
 
         $reply = null;
         try {
-            $reply = $this->send($request, $limitSeconds, $cancelWhen, $afterSend);
+            $reply = $this->send($request, $limitSeconds, $cancelWhen, $afterSend, $slot);
             $answer = self::parseAnswers($reply, $keys);
         } catch (\Throwable $exception) {
             $this->logFinished($logId, $startedAt, $reply, $exception);
             throw $exception;
+        } finally {
+            $slot?->release();
         }
         $this->logFinished($logId, $startedAt, $reply, null);
 
@@ -249,7 +255,7 @@ final class DecisionModelDriver
             $decoded = $reply === null ? null : json_decode($reply, true);
             LlmRequestLog::finish(
                 $logId,
-                $error === null ? 'completed' : 'failed',
+                $error === null ? 'completed' : ($error instanceof \Chim\Drivers\Llm\Exception\ModelDeferred ? 'cancelled' : 'failed'),
                 (int) round((hrtime(true) - $startedAt) / 1e6),
                 null,
                 $reply,
@@ -388,7 +394,7 @@ final class DecisionModelDriver
      *
      * The connection is always released. Error messages name the status, never the body.
      */
-    private function send(HttpRequest $request, float $limitSeconds, ?Closure $cancelWhen, ?Closure $afterSend): string
+    private function send(HttpRequest $request, float $limitSeconds, ?Closure $cancelWhen, ?Closure $afterSend, ?ModelSlot $slot): string
     {
         $startedAt = hrtime(true);
         try {
@@ -406,6 +412,7 @@ final class DecisionModelDriver
                 if ($cancelWhen !== null && $cancelWhen() === true) {
                     throw new DriverRequestException("The decision request to {$this->settings->describe()} was cancelled.");
                 }
+                $slot?->yieldIfNeeded();
                 $body .= $connection->read(self::POLL_SECONDS);
                 if (strlen($body) > $request->maxResponseBytes) {
                     throw new DriverRequestException("The reply exceeded the size limit of {$request->maxResponseBytes} bytes.");

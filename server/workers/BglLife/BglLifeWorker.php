@@ -299,6 +299,8 @@ final class BglLifeWorker implements WorkerInterface
                     break;
                 }
                 $outcome ? $report->unitsDone++ : $report->unitsSkipped++;
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                return $report->deferred();
             } catch (Throwable $exception) {
                 $recorded = $capture === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(
                     $capture,
@@ -766,6 +768,9 @@ final class BglLifeWorker implements WorkerInterface
                 ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],
             ], true, ['purpose' => self::PURPOSE, 'request_id' => "loot:{$key}"]);
             $proposal = json_decode($response, true);
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            // The unclaimed loot offer remains available for another pass.
+            return;
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'BglLifeWorker', 'Loot proposal was unavailable: ' . $exception->getMessage());
             return;
@@ -1207,6 +1212,8 @@ final class BglLifeWorker implements WorkerInterface
                         $fresh['roster'][$unit['character_id']]['rid'], $fresh['roster'][$targetId]['rid'],
                     );
                 }
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred $busy) {
+                throw $busy;
             } catch (Throwable $exception) {
                 Logger::log(Logger::ERROR, 'BglLifeWorker', 'Encounter proposal could not be resolved: ' . $exception->getMessage());
             }

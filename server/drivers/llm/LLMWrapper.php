@@ -45,6 +45,9 @@ final class LLMWrapper
     /** @var WeakMap<StreamHandle, int> Log entry of every request that is still running. */
     private WeakMap $logEntries;
 
+    /** @var WeakMap<StreamHandle, ModelSlot> Released on close, abandonment or a completed stream. */
+    private WeakMap $slots;
+
     /** @var WeakMap<StreamHandle, string> Request id copied for a later diagnostic line. */
     private WeakMap $diagnosticRequestIds;
 
@@ -57,6 +60,7 @@ final class LLMWrapper
         private readonly LlmRequestRecorder $recorder
     ) {
         $this->logEntries = new WeakMap();
+        $this->slots = new WeakMap();
         $this->diagnosticRequestIds = new WeakMap();
     }
 
@@ -233,8 +237,17 @@ final class LLMWrapper
      */
     public function open(LLMRequest $request): StreamHandle
     {
+        $seconds = $request->totalTimeout;
+        $slot = ModelSlot::enter($this->settings,
+            $request->meta['schedule_as'] ?? $request->meta['purpose'] ?? '', $seconds, $request->cancelWhen);
+        if ($slot !== null) {
+            $request = $request->withTimeLimit($seconds)->withMeta(['single_model' => true]);
+        }
         try {
             $stream = $this->driver->open($request);
+            if ($slot !== null) {
+                $this->slots[$stream] = $slot;
+            }
         } catch (DriverException $exception) {
             $logId = $this->recorder->started($request, $this->settings, null);
             if ($logId !== null) {
@@ -261,6 +274,7 @@ final class LLMWrapper
      */
     public function process(StreamHandle $stream): StreamResult
     {
+        ($this->slots[$stream] ?? null)?->yieldIfNeeded();
         try {
             $result = $this->driver->process($stream);
         } catch (DriverException $exception) {
@@ -334,6 +348,8 @@ final class LLMWrapper
      */
     private function finishLog(StreamHandle $stream, ?Throwable $error): void
     {
+        ($this->slots[$stream] ?? null)?->release();
+        unset($this->slots[$stream]);
         if (!isset($this->logEntries[$stream]) && !isset($this->diagnosticRequestIds[$stream])) {
             return;
         }
@@ -401,7 +417,12 @@ final class LLMWrapper
      */
     public function run(LLMRequest $request, callable $onUpdate, ?callable $onStep = null): ?LLMResponse
     {
-        $stream = $this->open($request);
+        try {
+            $stream = $this->open($request);
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            // Direct dialogue, greetings and barks use null for a cancelled stream.
+            return null;
+        }
 
         try {
             while (!$stream->isComplete()) {

@@ -485,6 +485,7 @@ window.ChimSettings = (() => {
         'quest.npc_comments.chance':['prompt-rechat','Unprompted speech'],
         'quest.npc_comments.cooldown_minutes':['prompt-rechat','Unprompted speech'],
         'actions.use_soulgaze.authorized':['world','Soulgaze gallery'],
+        'llm.single_model_mode':['global-connectors','Chat models'],
         'llm.conversation_mode':['global-connectors','Chat models'],
         'dialogue.connector.rotate':['global-connectors','Chat models'],
         'llm.background.default_connector_id':['global-connectors','Task connectors'],
@@ -1502,6 +1503,7 @@ window.ChimSettings = (() => {
     // The donor title row: icon, then the row's own label element (kept bare so the finder reads only its text).
     const providerTitle = (key, labelHtml) => `<div class="provider-head provider-title"><span class="provider-icon" aria-hidden="true">${iconFor(key)}</span>${labelHtml}</div>`;
     const labels = {
+        'llm.single_model_mode': 'Single Model Mode',
         'llm.conversation_mode': 'Chat mode',
         'speech.open_mic.enabled': 'Open mic',
         'speech.open_mic.npc_voice_policy': 'While NPCs speak',

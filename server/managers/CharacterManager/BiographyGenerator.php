@@ -112,6 +112,7 @@ final class BiographyGenerator
             }
             $answer = $completion->complete($this->messages($subject, $definitions, $instructions), true, [
                 'purpose' => self::PURPOSE,
+                'schedule_as' => $publish === null ? self::PURPOSE : 'worker.biography',
                 'request_id' => "npc:{$characterId}",
             ]);
             $fields = self::parse($answer, $definitions);

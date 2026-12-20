@@ -31,13 +31,13 @@ final class RelationshipWorkState
     }
 
     /** Captures one exact batch, control revision, connector and author baseline. */
-    public static function claim(): ?array
+    public static function claim(?\Closure $beforeCharge = null): ?array
     {
         if (self::pendingUnits() === 0) {
             return null;
         }
         $control = Playthrough::captureWorkerControl();
-        $claimed = Playthrough::withCurrentWorkerCapture($control, function () use ($control): ?array {
+        $claimed = Playthrough::withCurrentWorkerCapture($control, function () use ($control, $beforeCharge): ?array {
             $playthrough = $control['playthrough_id'];
             $dao = self::dao();
             if (!is_string($playthrough) || !$dao->lockActive($playthrough)) {
@@ -81,6 +81,9 @@ final class RelationshipWorkState
                 if ($automaticLock['locked']) {
                     $skipped[] = $exchange;
                     continue;
+                }
+                if ($beforeCharge !== null && !$beforeCharge($connector)) {
+                    return null;
                 }
                 $batch = $dao->charge($grant, $exchange);
                 if ($batch === null) {

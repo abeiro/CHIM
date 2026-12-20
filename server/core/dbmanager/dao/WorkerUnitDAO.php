@@ -114,6 +114,24 @@ final class WorkerUnitDAO
         return $this->entityManager->getConnection();
     }
 
+    /** A shared marker per waiting priority. The generation itself uses the exclusive unit zero. */
+    public static function markWaiting(string $model, int $priority, bool $waiting): void
+    {
+        $function = $waiting ? 'pg_try_advisory_lock_shared' : 'pg_advisory_unlock_shared';
+        self::getInstance()->connection()->fetchOne("SELECT {$function}(hashtext(?), ?)", [$model, $priority]);
+    }
+
+    /** Look only at this database's two-key advisory locks. Disconnected waiters disappear automatically. */
+    public static function higherPriorityWaiting(string $model, int $priority): bool
+    {
+        return $priority > 1 && (bool) self::getInstance()->connection()->fetchOne(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                AND classid = hashtext(?)::oid AND objsubid = 2 AND objid > 0 AND objid < CAST(? AS oid))",
+            [$model, $priority]
+        );
+    }
+
     /**
      * Returns the configured DAO.
      */

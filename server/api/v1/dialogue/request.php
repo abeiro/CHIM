@@ -41,6 +41,7 @@ use Chim\Drivers\Llm\LLMFailover;
 use Chim\Drivers\Llm\Http\CurlTransport;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
 use Chim\Drivers\Llm\Response\DialogueResponseParser;
@@ -5152,11 +5153,17 @@ function processDialogue(
         $nearbyFactUsed = '';
         // A scene tone cue only for a player's ordinary line or a Rechat follow-up of a conversation, to the admitted,
         // resolved NPC. Observations, books, book summaries, action readings and companion comments never get one.
+        $singleModel = $config->get(ConfigManager::SINGLE_MODEL_MODE) === true;
         $sceneLane = null;
         if (is_string($input['conversation_id'] ?? null) && $observation === null && $bookContext === null
             && $bookSummary === null && $actionObservation === null && $listener !== null && $listener->isResolved() && $npcId !== null
             && ($rechat !== null || ($playerText !== null && $speaker->rid === RuntimeId::PLAYER && $listener->rid === listenerRid($input)))) {
             $sceneLane = SceneClassifier::laneFor(new ConfigManager());
+            // A mood hint on the reply model would occupy the only slot before dialogue can start.
+            if ($singleModel && $sceneLane !== null && !($rechat !== null && isset($input['multichat']))
+                && ModelSlot::sameModel($llmConnectorId, $sceneLane['connector_id'])) {
+                $sceneLane = null;
+            }
         }
         // A tone hint gets only the time spent building the prompt. Multichat needs a timing answer too.
         $startSceneCue = static function (array $prompt, array $lines) use (
@@ -5306,6 +5313,11 @@ function processDialogue(
                 && $relationship === null && !$offersOrders && !$offersTrade && !$offersTakeGold && !$offersRentRoom && !$paidRides[HireCarriageAction::class]['offered'] && !$paidRides[HireFerryAction::class]['offered'] && !$twoStep && !$offersInspect
                 && !$offersSong && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersRemove && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
                 && !($inventoryDescriptionsOnly && $identifiedInventory !== null);
+            if ($singleModel && $oghmaRouting && ModelSlot::sameModel(
+                $llmConnectorId, $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID)
+            )) {
+                $oghmaRouting = false;
+            }
             // Equipped items never change that choice: a line Oghma may send to its routing connector goes without them.
             if ($oghmaRouting && $equipmentLines !== [] && oghmaMayRoute($config, $npcId, $playerText)) {
                 $equipmentLines = [];
@@ -6854,6 +6866,7 @@ function processDialogue(
             ))
             ->withMeta([
                 'purpose' => 'dialogue',
+                'schedule_as' => $rechat !== null ? 'dialogue.rechat' : 'dialogue',
                 'request_id' => $request->requestId,
                 'omit_payload_logs' => $privatePrompt || $thoughtOwner !== null,
             ]);

@@ -207,6 +207,8 @@ final class DynamicBiographyWorker implements WorkerInterface
                 } else {
                     $report->unitsSkipped++;
                 }
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                return $report->deferred();
             } catch (Throwable $exception) {
                 $recorded = $capture === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(
                     $capture,
@@ -470,10 +472,12 @@ final class DynamicBiographyWorker implements WorkerInterface
                 'relationships' => $input['relationships'],
                 'player_attitude' => $input['player'],
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $answers = DecisionBatch::chooseMany($connectorId, $state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096);
+            $answers = DecisionBatch::chooseMany($connectorId, $state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096, purpose: 'worker.biography');
 
             // A tie keeps the writer's opportunity to decide.
             return array_values(array_filter($fields, static fn (string $field): bool => $answers[$field]['update'] >= 0.5));
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred $busy) {
+            throw $busy;
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'DynamicBiographyWorker', 'Reviewing all fields after decision failure: ' . $exception::class);
 

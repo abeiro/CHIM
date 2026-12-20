@@ -232,6 +232,8 @@ final class MemoryContextWorker implements WorkerInterface
                         $report->unitsSkipped++;
                         break;
                     }
+                } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                    return $report->deferred();
                 } catch (Throwable $exception) {
                     $unitKey ??= 'capture';
                     $recorded = $capture === null || $capture['input'] === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(

@@ -193,7 +193,12 @@ window.ChimSettingsConnectors = (() => {
             + '<li><b>Large tasks model</b>: background writing: memories, biographies, diaries, Background Life and quests.</li>'
             + '<li><b>Decision model</b>: a small, fast model for instant choices: NPC actions, who answers, scene mood. Small background handles choices if the dedicated model is missing or fails.</li>'
             + '<li><b>Backups</b>: used only when the main model fails or is missing.</li></ul></section>';
-        const llm = guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
+        const single = take('llm.single_model_mode');
+        const scheduling = single ? section('cx-h-scheduling', 'Model scheduling', single
+            + '<p class="cx-note">Give combat and player dialogue priority when tasks share a model. Your connector choices stay the same.</p>'
+            + '<details class="cx-more"><summary>How this affects CHIM</summary>'
+            + '<p class="cx-note">Recommended for local models. Each model handles one request at a time. Different models can run together. Background work waits, and CHIM may skip mood hints or ambient remarks. Turbo pauses while this is on.</p></details>') : '';
+        const llm = scheduling + guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
             + section('cx-h-background','Background',small + large + decisions + fallbacks,legacyAnchor('Task-connectors'));
 
         // Other connectors: speech input, NPC voice and NPC vision in one section; the old section anchors stay.

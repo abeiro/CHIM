@@ -53,7 +53,7 @@ final class TypedChoice
      * @param bool $enabled Off, every choice is the caller's fallback (decisions.enabled).
      * @param int $timeoutMs Whole-call limit in milliseconds when the caller supplies no limit.
      * @param float $confidenceFloor Lowest top probability accepted (decisions.confidence_floor).
-     * @param (Closure(string, string, array<string, string>, float, int, ?Closure): array<string, float>)|null $decide
+     * @param (Closure(string, string, array<string, string>, float, int, ?Closure, ?Closure, bool, string): array<string, float>)|null $decide
      *        The decision lane instead of $complete: takes the state JSON, instructions, criteria by key, time limit in
      *        seconds, response cap and cancel check, and returns the checked probability of every key.
      */
@@ -64,6 +64,8 @@ final class TypedChoice
         private readonly float $confidenceFloor = 0.5,
         private readonly ?Closure $decide = null,
         private readonly ?self $backup = null,
+        private readonly ?Closure $afterSend = null,
+        private readonly bool $record = true,
     ) {
         if ($complete !== null && $decide !== null) {
             throw new InvalidArgumentException('A choice service asks either a chat connector or a decision connector, not both.');
@@ -158,14 +160,15 @@ final class TypedChoice
                 return $backup;
             }
         }
-        $decide = static fn (string $state, string $instructions, array $criteria, float $limitSeconds, int $maxBytes, ?Closure $cancelWhen): array
-            => LLMWrapper::forDecisionConnectorId($connectorId, $transport)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen, $afterSend, $record);
+        $decide = static fn (...$args): array => LLMWrapper::forDecisionConnectorId($connectorId, $transport)->choose(...$args);
 
         return new self(
             enabled: !$honorDecisionsSwitch || $config->get(ConfigManager::DECISIONS_ENABLED) === true,
             confidenceFloor: (float) $config->get(ConfigManager::DECISIONS_CONFIDENCE_FLOOR),
             decide: $decide,
             backup: $backup,
+            afterSend: $afterSend,
+            record: $record,
         );
     }
 
@@ -277,6 +280,8 @@ final class TypedChoice
             $weights = $this->decide !== null
                 ? $this->decisionWeights($question, $parser->keys(), $limitSeconds)
                 : $this->chatWeights($question, $parser, $limitSeconds);
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            return [null, ChoiceResult::REASON_CANCELLED];
         } catch (DriverTimeoutException) {
             return [null, ChoiceResult::REASON_TIMEOUT];
         } catch (ResponseParseException) {
@@ -349,6 +354,9 @@ final class TypedChoice
             $limitSeconds,
             self::MAX_RESPONSE_BYTES,
             $question->cancelWhen,
+            $this->afterSend,
+            $this->record,
+            'decision.' . $question->purpose,
         );
         $weights = [];
         foreach ($question->ids() as $index => $id) {

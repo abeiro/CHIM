@@ -47,6 +47,7 @@ use Throwable;
 final class ConfigManager
 {
     public const LLM_DEFAULT = 'llm.background.default_connector_id';
+    public const SINGLE_MODEL_MODE = 'llm.single_model_mode';
     public const CONVERSATION_MODE = 'llm.conversation_mode';
     // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
@@ -1033,6 +1034,10 @@ final class ConfigManager
         self::FOLLOWER_PROFILE_ID => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Profile your followers use while they are in your party, in place of their own profile. An NPC's own settings still win. None turns it off.",
+        ],
+        self::SINGLE_MODEL_MODE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Give conversations and gameplay priority when several tasks share one model. Other models can still work in parallel.',
         ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,

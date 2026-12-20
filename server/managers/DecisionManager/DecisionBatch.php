@@ -44,11 +44,13 @@ final class DecisionBatch {
                     throw new DriverTimeoutException('Decision batch expired.');
                 }
                 $answers = $driver->chooseMany($json, $questions, $chat === null ? $remaining : TypedChoice::primarySeconds($remaining),
-                    $maxBytes, $cancel, record: $record);
+                    $maxBytes, $cancel, record: $record, purpose: 'decision.' . $purpose);
                 if (hrtime(true) >= $deadline) {
                     throw new DriverTimeoutException('Decision batch expired.');
                 }
                 return $answers;
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred $busy) {
+                throw $busy;
             } catch (Throwable $error) {
                 if (hrtime(true) >= $deadline || $chat === null || ($cancel !== null && $cancel())) {
                     throw $error;
@@ -89,7 +91,7 @@ final class DecisionBatch {
                 ['role' => 'user', 'content' => $json],
             ],
             stream: false, jsonMode: true,
-            jsonSchema: ['name' => $purpose, 'strict' => true, 'schema' => $schema],
+            jsonSchema: ['name' => str_replace('.', '_', $purpose), 'strict' => true, 'schema' => $schema],
             connectTimeout: $seconds, readTimeout: $seconds, totalTimeout: $seconds,
             maxResponseBytes: $maxBytes, cancelWhen: $stop,
             meta: ['purpose' => 'decision.' . $purpose, 'omit_payload_logs' => true],

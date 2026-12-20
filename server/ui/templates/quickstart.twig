@@ -43,6 +43,11 @@
                     <datalist id="qs-models"></datalist>
                     <p>This model handles Standard, Powerful, Director and background tasks. Small background handles decisions by default. You can add a dedicated decision model, vision and a reply backup below.</p>
                 </div>
+                <div class="qs-scheduling">
+                    <label><input type="checkbox" data-scheduling aria-describedby="qs-scheduling-note"> Single Model Mode</label>
+                    <p id="qs-scheduling-note">Give conversations and gameplay priority when tasks share a model. Other models can still run in parallel.</p>
+                    <p class="qs-scheduling-hint" data-schedule-hint hidden>Recommended when one model handles all text tasks.</p>
+                </div>
                 <div data-context hidden>
                     <label for="qs-context">Context window</label>
                     <select id="qs-context" aria-describedby="qs-context-note">
@@ -80,12 +85,12 @@
                     </details>
                 </fieldset>
                 <div data-bundle hidden>
-                    <p>Paused for local speed: Background Life, relationship updates, rumors.</p>
+                    <p data-local-idle>Background Life, relationship updates and rumors can run when the model is free. Features you turned off stay off.</p>
+                    <p data-local-pause hidden>Local setup pauses Background Life, relationship updates and rumors.</p>
                     <details>
                         <summary>Everything that changes</summary>
                         <ul>
-                            <li>Background Life: no AI-planned days and no automatic enrolment</li>
-                            <li>Relationship updates and the rumor scanner are paused</li>
+                            <li>Automatic Background Life enrolment is paused</li>
                             <li>Recollections wait for 20 memories instead of 10</li>
                             <li>Fewer unprompted remarks: event comments 25, at most 2 unprompted lines per 10 minutes, overheard remarks 5%</li>
                             <li>One reply at a time, waiting up to 45 seconds for the first words</li>

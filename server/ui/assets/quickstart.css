@@ -79,6 +79,7 @@ body.herika-pilot .tab-content.active:has(.qs) .embed-wrap { border: 0; backgrou
 .qs-size input:disabled + span { opacity: .45; }
 /* Turbo: the checkbox, then its warning and the turn-off hint in one subtle note. */
 .qs-turbo, .qs-router { margin-top: 8px; }
+.qs:has([data-scheduling]:checked) .qs-turbo { display: none; }
 .qs-turbo > label, .qs-router > label { margin: 0; }
 .qs-router label small { font: 13px Arial,sans-serif; color: #c5b69d; }
 .qs-router p { margin: 4px 0 0; }
@@ -133,3 +134,8 @@ body.herika-pilot .tab-content.active:has(.qs) .embed-wrap { border: 0; backgrou
 @media (max-width: 560px) {
     .qs fieldset.qs-size { grid-template-columns: 1fr; }
 }
+
+.qs .qs-scheduling { padding: 12px 16px; border: 1px solid #76613f; border-radius: 8px; background: #c69c5010; }
+.qs .qs-scheduling > label { margin-top: 0; }
+.qs .qs-scheduling > p { margin: 4px 0 0 25px; }
+.qs .qs-scheduling .qs-scheduling-hint { color: var(--gold); }

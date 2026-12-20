@@ -2574,6 +2574,17 @@ final class EntityEditorTest extends TestCase
             self::assertSame(0, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE api_badge_id = ? AND url NOT LIKE 'https://openrouter.ai/%'", [$entered]));
             self::assertNull($db->fetchOne('SELECT api_badge_id FROM core_llm_connector WHERE id = (SELECT connector_id FROM core_chat_mode WHERE mode_key = ?)', ['standard']));
             self::assertSame('saved', $run(['action' => 'status', 'provider' => 'local'])['router']);
+
+            // Single Model Mode leaves an unset feature at its default and respects an explicit Off.
+            (new ConfigManager())->set(ConfigManager::BGL_LLM_ENABLED, null, present: false);
+            $single = ['single_model' => true, 'routerSource' => 'saved'] + $local;
+            $plan = $run(['action' => 'plan'] + $single);
+            $result = $run(['action' => 'apply', 'revision' => $plan['revision']] + $single);
+            self::assertTrue($result['single_model']);
+            self::assertTrue($stored(ConfigManager::SINGLE_MODEL_MODE));
+            self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_LLM_ENABLED));
+            self::assertFalse($stored(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
+            $this->assertEditError(409, fn () => $run(['action' => 'apply', 'revision' => $plan['revision']] + $single));
         } finally {
             $base->setValue(null, $original);
             foreach ($servers as $server) {

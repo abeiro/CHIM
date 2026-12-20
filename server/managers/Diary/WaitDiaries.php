@@ -136,6 +136,8 @@ final class WaitDiaries
         if (is_string($session) && is_string($requestId)) {
             try {
                 $player = (new PlayerDiaries())->afterTimeSkip($eventId, $event['playthrough_id'], $session, $requestId);
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred $busy) {
+                throw $busy;
             } catch (Throwable $exception) {
                 // Keep NPC waits moving if the Player writer needs the shared job to be retried.
                 $playerFailure = $exception;
@@ -411,6 +413,8 @@ final class WaitDiaries
      */
     private function writeAfterWait(array $wait, array $plan): string
     {
+        // A claimed diary is never retried. Check capacity before making the claim.
+        $slot = \Chim\Drivers\Llm\ModelSlot::reserve($plan['connector']);
         $characterId = $plan['subject']['character_id'];
         $claim = Playthrough::withActivePlaythrough($wait['playthrough_id'], static function () use ($wait, $plan, $characterId): array {
             try {
