@@ -1379,8 +1379,8 @@ up Ploofy, a local model or one custom model and the user chooses "Use
 OpenRouter", it fills the decisions, vision and reply backup slots with
 OpenRouter connectors (`openrouterjson` and the `openrouter` vision driver) on
 the OpenRouter key alone, so the chosen provider's key never reaches OpenRouter
-and the OpenRouter key never reaches another host; otherwise those slots stay
-off. Other decision
+and the OpenRouter key never reaches another host. Otherwise Small handles decisions
+and the other slots stay off. Other decision
 connectors (any other host, port or scheme, local) use only the key on their
 own API badge, never a global or another host's key; local
 TTS services and local Whisper have no provider family: they refuse linked
@@ -1552,14 +1552,16 @@ when its URL, driver, model, API key and `turbo` all match; otherwise a new one 
 toggling Turbo back and forth reuses the earlier rows instead of adding more. Existing connectors
 are never edited.
 
-Ploofy, the local provider and "Use one custom model" have no decisions, vision or reply backup of
+Ploofy, the local provider and "Use one custom model" have no dedicated decisions endpoint, vision or reply backup of
 their own. `status` also returns `router`, the OpenRouter key those slots would use (`distro`,
 `saved`, `missing`, or null for OpenRouter itself). `apply` fills the empty slots with OpenRouter's
 decision model, vision model and small background model only when `routerUse` is true; the page
 ticks it by default when an OpenRouter key is found, except for the local provider, where the user
 must tick it. With no key found, `routerSecret` saves one on its own `Quickstart openrouter` badge;
 `routerSource` must match `router`, like `source`. These rows get `turbo` 0 and only the OpenRouter
-key. `apply` returns the filled slots in `openrouter` and the empty ones in `off`.
+key. All presets enable Decisions. Without a dedicated connector, Small background
+handles choices. `apply` returns `decisions`, `dedicated_decisions`, the filled slots
+in `openrouter` and the unavailable vision or reply backup slots in `off`.
 
 ### Event presentation
 

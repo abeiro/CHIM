@@ -565,9 +565,9 @@ follow-up turn) is not the player's words and resolves no action this way
 
 When a two-step reply names no action but orders were offered, `ActionResolver::agreedOrder()` asks one
 short question: which order (sit, follow, wait or sleep) the player's line asks for and the reply agrees
-to in words, such as "I'll sit". It uses the same connectors as the two-step resolver, so
-`llm.action_fallback_always` sends it to the chat connector, which gets its own prompt and must quote the
-player's request. A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
+to in words, such as "I'll sit". This uses the dedicated model or Small background.
+The explicit two-step Actions backup only applies to named actions here.
+A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
 answer sends nothing. The reply's last line waits for it.
 
 1. **The dialogue call** shows one line per action (`summary`, or the first sentence of
@@ -620,13 +620,11 @@ answer sends nothing. The reply's last line waits for it.
    (`dialogue.action_family`) picks the kind of action, and its `none` is the final answer. One
    action that still has too many options keeps those sharing a name word with the player's line,
    the NPC's reply or the named item, best match first; with no such word, actor options are kept
-   nearest first and item options are not guessed. A list that still does not fit goes to the chat
-   fallback when one is set, and is otherwise no action. Each step of the call has its own 8-second limit. The whole call
-   stops at 8 seconds and is not retried. When no decision connector is set, or the decision call
-   fails, times out or gives an unusable answer, the same options go once to the chat connector
-   in `llm.action_fallback_connector_id` (see below). Without that setting, a disabled switch, a
-   tie, a stale turn or a failed call resolves to no action. The NPC's chat model is not a
-   fallback.
+   nearest first and item options are not guessed. A list that still does not fit uses the full action prompt on the
+   explicit Actions backup or Small background. Without either, no action is taken. Family selection, the final choice and any backup
+   share one 8-second deadline. When the dedicated model is missing or fails, Small background
+   answers the same closed question. A configured Actions backup overrides Small
+   for this step. A tie, cancellation or unclear answer sends no action.
 3. `ActionResolver::fieldsFor()` checks that option against the line (an inspect target must be
    a listed actor; a sale needs an item and a price) and maps it to the reply fields of single
    mode (`trade_item`, `trade_gold`, `action_target`, `action_item`). The `dialogue.reply.parsed`
@@ -655,7 +653,7 @@ answer sends nothing. The reply's last line waits for it.
 `companion_order` and `trade_offer` have the shapes described above. A failed or cancelled second
 call (a newer line supersedes the request) means no action; the NPC has already spoken.
 
-The choice uses the global Decisions connector (`llm.decisions_connector_id`) through the decision model.
+The choice uses the global Decisions connector or Small background.
 `llm.action_fallback_connector_id` (Settings, Connectors, Decisions, "Two-step actions chat
 fallback") names an optional chat connector. `ActionResolver` does not send it the decision question.
 It gets a chat prompt instead: the full definitions of the offered actions (with their offered
@@ -668,10 +666,10 @@ decision options could have offered (the same rule as above), or the answer is n
 the decision choice reports no connector, a failed call, a timeout or an invalid answer. It is not
 asked when decision answers, says `none`, falls under the confidence floor or the turn was cancelled.
 `decisions.enabled` and the confidence floor apply to it too. A decision connector is refused there,
-and every fallback request is saved in `core_llm_request_log`.
+and explicit backup requests are saved in `core_llm_request_log`. Automatic Small requests omit payload logs.
 `llm.action_fallback_always` ("Use always fallback chat connector", off by default) sends every
-choice to that chat connector and never asks the decision model, so the two can be compared from the request log.
-It applies only while a usable chat fallback is set; without one, the decision model is asked as usual.
+choice to the effective backup when available, skipping the dedicated decision model.
+An empty Actions backup inherits Small background. Without either, the decision model is asked as usual.
 A direct single-step line uses that same choice. Its dialogue reply does not keep a model-written
 action, target, item or price; book controls still write their own names. It is logged as
 `decision.dialogue.action`. A Director order is the same choice, logged as `decision.director.order`,
@@ -1483,7 +1481,7 @@ While the player or the answering NPC is fighting (`scene_observation` speaker o
 (`CombatDecision`) decides `attack`, `surrender`, `consume`, `equip_gear` and
 `cast_known_spell` before the reply, so the action starts at once:
 
-1. `ActionResolver::combatChoice()` asks only the decision model (`forDecisionModel()`, so
+1. `ActionResolver::combatChoice()` asks the global decision model or Small background (`forDecisionModel()`, so
    `decisions.enabled` applies), purpose `dialogue.combat`, logged as
    `decision.dialogue.combat`. The limit is 2.5 seconds and the floor 0.55.
 2. The state holds the fight as labels: the player's line, the NPC's health and magicka words

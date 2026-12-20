@@ -492,10 +492,9 @@ final class GlobalConnectorTest
                         'readiness' => ['status' => 'unset', 'message' => 'No explicit Characters & World assignment.', 'provider_tested' => false]];
                 }
             }
-            if ($id === 'background.decisions' && $summary['source'] !== 'category') {
-                // An empty Decisions setting is off. It does not use a chat model.
-                $summary = ['connector_id' => null, 'source' => 'unset', 'label' => null, 'model' => null, 'missing' => false,
-                    'readiness' => ['status' => 'unset', 'message' => 'Off.', 'provider_tested' => false]];
+            if ($id === 'background.decisions') {
+                $enabled = (new ConfigManager())->isOn(ConfigManager::DECISIONS_ENABLED);
+                $resolvedFrom = $summary['source'] === 'small_background' ? 'small_background' : null;
             }
             $inspected[$id] = $this->describeRoute($id, $route, $summary, $enabled, $resolvedFrom);
         }

@@ -1061,7 +1061,7 @@ final class ConfigManager
         self::LLM_DECISIONS => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Decision connector for typed choices. Empty is off. A saved chat connector is left as stored and is not asked.',
+            'description' => 'Optional dedicated model for quick choices. Small background handles missing or failed decisions.',
         ],
         self::DIALOGUE_FALLBACK_CONNECTOR_ID => [
             'unit' => 'connector',
@@ -1082,11 +1082,11 @@ final class ConfigManager
         self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chat connector two-step action resolution asks when the Decision connector is not set, fails, times out or gives an unusable answer. Empty means no fallback. A decision connector is not asked here.',
+            'description' => 'Chat connector two-step action resolution asks when the Decision connector is not set, fails, times out or gives an unusable answer. Empty uses Small background.',
         ],
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Needs a chat fallback connector; without one the decision model is used as usual.',
+            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Uses the Actions backup or Small background when available.',
         ],
         self::ACTION_OPTION_PRUNING => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -1099,7 +1099,7 @@ final class ConfigManager
         ],
         self::DECISIONS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names.',
+            'description' => 'Enables choices through the decision model or Small background. Off disables both, including action selection.',
         ],
         // The whole-call limit is TypedChoice::TIMEOUT_MS. A stored decisions.timeout_ms row is ignored.
         self::DECISIONS_CONFIDENCE_FLOOR => [
@@ -4029,18 +4029,47 @@ final class ConfigManager
         return in_array($key, self::DECISION_CONNECTOR_KEYS, true);
     }
 
-    /** Resolve an inherited decision assignment without replacing an explicit Off or invalid override. */
-    public function decisionConnectorId(string $key): ?int
+    /** Resolve the active model while keeping a role explicitly switched off. */
+    public function decisionConnectorId(string $key = self::LLM_DECISIONS): ?int
     {
         if (!self::isDecisionConnectorKey($key)) {
             throw new InvalidArgumentException('Expected a decision connector setting.');
         }
-        $values = $this->getMany(self::DECISIONS_ENABLED, self::LLM_DECISIONS, $key);
-        if ($values[self::DECISIONS_ENABLED] !== true) {
+        $keys = [self::DECISIONS_ENABLED, self::LLM_DECISIONS, self::LLM_BACKGROUND_SMALL];
+        if ($key !== self::LLM_DECISIONS) {
+            $keys[] = $key;
+        }
+        $values = $this->getMany(...$keys);
+
+        return self::decisionFromSettings($values, $key);
+    }
+
+    /** Quest captures must resolve the model from the same snapshot as their switches. */
+    public static function decisionFromSettings(array $values, string $key): ?int {
+        if (($values[self::DECISIONS_ENABLED] ?? true) !== true || ($values[$key] ?? null) === 0) {
             return null;
         }
+        $id = self::usableDecisionConnectorId($values[$key] ?? $values[self::LLM_DECISIONS] ?? null);
+        if ($id === null && $key === self::SCENE_CLASSIFIER_CONNECTOR_ID) {
+            // Older scene settings can hold a chat ID. Keep inheriting the global decision model.
+            $id = self::usableDecisionConnectorId($values[self::LLM_DECISIONS] ?? null);
+        }
 
-        return self::usableDecisionConnectorId($values[$key] ?? $values[self::LLM_DECISIONS]);
+        return $id ?? self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL] ?? null);
+    }
+
+    /** Read the active backup in one snapshot. Only actions may override Small. */
+    public function decisionChatId(bool $honorDecisionsSwitch = true, bool $actions = false): ?int {
+        $keys = [self::DECISIONS_ENABLED, self::LLM_BACKGROUND_SMALL];
+        if ($actions) {
+            $keys[] = self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID;
+        }
+        $values = $this->getMany(...$keys);
+        if ($honorDecisionsSwitch && $values[self::DECISIONS_ENABLED] !== true) {
+            return null;
+        }
+        return self::usableChatFallbackConnectorId($values[self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID] ?? null)
+            ?? self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL]);
     }
 
     /**

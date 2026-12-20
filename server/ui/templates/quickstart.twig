@@ -41,7 +41,7 @@
                     <label for="qs-model">Model ID</label>
                     <div class="qs-line"><input id="qs-model" list="qs-models" placeholder="Choose or type a model ID" autocomplete="off" spellcheck="false"><button type="button" data-models>Load models</button></div>
                     <datalist id="qs-models"></datalist>
-                    <p>This model handles Standard, Powerful, Director and background tasks. Decisions, default vision and the reply backup stay off unless OpenRouter fills them.</p>
+                    <p>This model handles Standard, Powerful, Director and background tasks. Small background handles decisions by default. You can add a dedicated decision model, vision and a reply backup below.</p>
                 </div>
                 <div data-context hidden>
                     <label for="qs-context">Context window</label>
@@ -113,7 +113,7 @@
                     <summary>View recommended models</summary>
                 {% for provider, models in {
                     openrouter: ['DeepSeek V4.1 Flash', 'MiniMax M3', 'DeepSeek V4.1 Flash', 'Gemma 4 31B', 'MiMo 2.6 Pro', 'Decision model', 'Gemma 4 31B'],
-                    ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Decision model via OpenRouter, or off', 'Gemma 4 31B via OpenRouter, or off'],
+                    ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Small background or the optional decision model', 'Gemma 4 31B via OpenRouter, or off'],
                     nanogpt: ['DeepSeek V4.1 Flash', 'MiniMax M3', 'DeepSeek V4.1 Flash', 'Gemma 4 31B', 'MiMo 2.6 Pro', 'Decision model', 'Gemma 4 31B']
                 } %}
                     <dl data-defaults="{{ provider }}" {% if provider != 'openrouter' %}hidden{% endif %}>

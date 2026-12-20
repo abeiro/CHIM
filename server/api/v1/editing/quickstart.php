@@ -374,7 +374,8 @@ final class Quickstart
             } else {
                 $settings->set(ConfigManager::VISION_CONNECTOR_ID, null, null, false);
             }
-            $settings->set(ConfigManager::DECISIONS_ENABLED, $decisionsUrl !== null || $borrow);
+            // Every preset assigns Small, including local and single-model setups.
+            $settings->set(ConfigManager::DECISIONS_ENABLED, true);
             if (($body['speech'] ?? false) === true) {
                 $tts = $db->fetchOne("SELECT id FROM core_tts_connector WHERE driver = 'pockettts' AND url = 'http://127.0.0.1:8086'
                     AND metadata->>'model' = 'pocket-tts' AND metadata->>'api_format' = 'audio_cpp' ORDER BY id LIMIT 1");
@@ -389,8 +390,8 @@ final class Quickstart
             ConfigSetting::saveValue('internal.quickstart.pending', null, null, false);
             $models = $db->fetchAllKeyValue('SELECT id, model FROM core_llm_connector WHERE id IN (?, ?, ?, ?)',
                 [$standard, $powerful, $routes['small'], $routes['large']]);
-            return ['ok' => true, 'model' => $model, 'decisions' => $decisionsUrl !== null || $borrow, 'turbo' => $turbo === 1,
-                'openrouter' => $borrow ? $gaps : [], 'off' => $borrow ? [] : $gaps,
+            return ['ok' => true, 'model' => $model, 'decisions' => true, 'dedicated_decisions' => $decisionsUrl !== null || $borrow, 'turbo' => $turbo === 1,
+                'openrouter' => $borrow ? $gaps : [], 'off' => $borrow ? [] : array_values(array_diff($gaps, ['decisions'])),
                 'models' => ['standard' => $models[$standard], 'powerful' => $models[$powerful],
                     'small' => $models[$routes['small']], 'large' => $models[$routes['large']]]] + $applied;
         });

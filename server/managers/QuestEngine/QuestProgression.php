@@ -4,9 +4,8 @@
  * Lets one confirmed dialogue line move at most one active AI quest one step forward.
  *
  * Off unless the Quest Engine, its dialogue intent switch and AI progression
- * are all on and a decision connector is resolved: a nonzero quest.engine.connector_id
- * when that row names one, or llm.decisions_connector_id when the quest row is
- * absent. An explicit 0 is off. A saved chat ID is not asked and is not rewritten.
+ * are all on and the quest, global decision or Small background model is available.
+ * An explicit 0 on the quest setting is off.
  * With player-only advancement on (the default) only player lines count.
  *
  * prepare() captures the timeline (control revision, active playthrough and
@@ -75,7 +74,7 @@ final class QuestProgression
     private const MAX_DESCRIPTION_CHARS = 300;
     private const UUID = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
     private const STEP_ID = '/\A[a-z0-9][a-z0-9_-]{0,63}\z/';
-    private const SETTING_KEYS = ['engine', 'dialogue_intent', 'ai_progression', 'player_only', 'connector_id'];
+    private const SETTING_KEYS = ['engine', 'dialogue_intent', 'ai_progression', 'player_only', 'connector_id', 'small_id'];
 
     /** @var array<int, true> Events this instance already evaluated; a model answer is used once per event. */
     private array $evaluated = [];
@@ -123,11 +122,10 @@ final class QuestProgression
      * Decisions has a connector. A stored chat ID is not a connector and is not rewritten. $config keeps
      * the call shape used by prepare(); the table read is what separates a missing row from a stored 0.
      *
-     * @return array{engine: bool, dialogue_intent: bool, ai_progression: bool, player_only: bool, connector_id: int}
+     * @return array{engine: bool, dialogue_intent: bool, ai_progression: bool, player_only: bool, connector_id: int, small_id: ?int}
      */
     public static function settingsFrom(ConfigManager $config): array
     {
-        unset($config);
         $stored = ConfigSetting::readValues([
             ConfigManager::QUEST_ENGINE_ENABLED,
             ConfigManager::QUEST_DIALOGUE_INTENT_ENABLED,
@@ -135,14 +133,11 @@ final class QuestProgression
             ConfigManager::QUEST_PLAYER_ONLY_ADVANCEMENT,
             ConfigManager::QUEST_ENGINE_CONNECTOR_ID,
             ConfigManager::LLM_DECISIONS,
+            ConfigManager::LLM_BACKGROUND_SMALL,
             ConfigManager::DECISIONS_ENABLED,
         ]);
         $value = static fn (string $key): mixed => array_key_exists($key, $stored) ? $stored[$key] : null;
-        // Absent inherits Decisions. A saved zero or unusable override keeps progression local.
-        $connector = ($stored[ConfigManager::DECISIONS_ENABLED] ?? true) === true
-            ? (ConfigManager::usableDecisionConnectorId($stored[ConfigManager::QUEST_ENGINE_CONNECTOR_ID]
-                ?? $value(ConfigManager::LLM_DECISIONS)) ?? 0)
-            : 0;
+        $connector = ConfigManager::decisionFromSettings($stored, ConfigManager::QUEST_ENGINE_CONNECTOR_ID) ?? 0;
 
         return [
             'engine' => $value(ConfigManager::QUEST_ENGINE_ENABLED) === true,
@@ -151,6 +146,7 @@ final class QuestProgression
             // Anything but an explicit off keeps the safer player-only rule.
             'player_only' => $value(ConfigManager::QUEST_PLAYER_ONLY_ADVANCEMENT) !== false,
             'connector_id' => $connector,
+            'small_id' => ConfigManager::usableChatFallbackConnectorId($stored[ConfigManager::LLM_BACKGROUND_SMALL] ?? null),
         ];
     }
 
@@ -364,8 +360,7 @@ final class QuestProgression
     /**
      * Checks the capture and the settings again; null when both still hold, otherwise why the evaluation ends.
      *
-     * The connector must be the captured one: the model asked is always the
-     * Quest Engine connector stored when the line was captured and still now.
+     * Both the primary and Small must still match the route captured with this line.
      *
      * @param array{timeline: array<string, mixed>, settings: array<string, mixed>} $captured
      */
@@ -381,7 +376,9 @@ final class QuestProgression
             return self::STALE_LOAD;
         }
 
-        return self::settingsAllow($settings, $evidence->fromPlayer) && $settings['connector_id'] === $captured['settings']['connector_id']
+        return self::settingsAllow($settings, $evidence->fromPlayer)
+            && $settings['connector_id'] === $captured['settings']['connector_id']
+            && $settings['small_id'] === $captured['settings']['small_id']
             ? null : self::SETTINGS_CHANGED;
     }
 
@@ -392,6 +389,7 @@ final class QuestProgression
     {
         if (!is_array($settings) || count($settings) !== count(self::SETTING_KEYS)
             || array_diff(self::SETTING_KEYS, array_keys($settings)) !== [] || !is_int($settings['connector_id'])
+            || ($settings['small_id'] !== null && !is_int($settings['small_id']))
         ) {
             return false;
         }

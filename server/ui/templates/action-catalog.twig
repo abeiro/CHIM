@@ -37,7 +37,7 @@
     {% if choosing.ready is same as(false) %}
     {% set decisions_href = ui_base_path ~ '/configuration?tab=settings&settings_tab=global-connectors#setting-global-' ~ (choosing.reason == 'switched_off' ? 'decisions-enabled' : 'llm-decisions-connector-id') %}
     <div class="ac-notice ac-notice-error" role="alert" data-ac-choosing="{{ choosing.reason|e('html_attr') }}">
-        <p>{% if choosing.reason == 'switched_off' %}<strong>No actions will be chosen:</strong> Use decision model is off.{% else %}<strong>No actions will be chosen:</strong> set a Decisions connector or an action fallback.{% endif %} <a href="{{ decisions_href|e('html_attr') }}">Settings → Models, Decisions</a></p>
+        <p>{% if choosing.reason == 'switched_off' %}<strong>No actions will be chosen:</strong> Decisions are off.{% else %}<strong>No actions will be chosen:</strong> choose a decision model, Small background or an action backup.{% endif %} <a href="{{ decisions_href|e('html_attr') }}">Settings → Models, Decisions</a></p>
     </div>
     {% endif %}
 

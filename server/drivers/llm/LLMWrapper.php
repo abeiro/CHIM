@@ -24,6 +24,7 @@ use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\Logger;
+use Closure;
 use Throwable;
 use WeakMap;
 
@@ -64,7 +65,7 @@ final class LLMWrapper
      *
      * @throws DriverConfigurationException When the connector does not exist or is incomplete.
      */
-    public static function fromConnectorId(int $connectorId, ?LlmRequestRecorder $recorder = null): self
+    public static function fromConnectorId(int $connectorId, ?LlmRequestRecorder $recorder = null, ?HttpTransportInterface $transport = null): self
     {
         $connector = LlmConnector::findById($connectorId);
         if ($connector === null) {
@@ -73,7 +74,7 @@ final class LLMWrapper
 
         Logger::log(Logger::DEBUG, "LLMWrapper", "Loading connector #{$connectorId}");
 
-        return self::fromConnector($connector, null, $recorder);
+        return self::fromConnector($connector, $transport, $recorder);
     }
 
     /** Validates the dialogue endpoint and driver without starting a provider request. */
@@ -126,14 +127,14 @@ final class LLMWrapper
      *
      * @throws DriverConfigurationException When the connector does not exist or is not a usable decision connector.
      */
-    public static function forDecisionConnectorId(int $connectorId): DecisionModelDriver
+    public static function forDecisionConnectorId(int $connectorId, ?HttpTransportInterface $transport = null): DecisionModelDriver
     {
         $connector = $connectorId <= 0 ? null : LlmConnector::findById($connectorId);
         if ($connector === null) {
             self::rejectConfiguration("LLM connector #{$connectorId} does not exist.");
         }
 
-        return self::forDecisionConnector($connector);
+        return self::forDecisionConnector($connector, $transport);
     }
 
     /**
@@ -308,11 +309,15 @@ final class LLMWrapper
      *
      * @throws DriverException When the request fails or the reply is invalid.
      */
-    public function fastRequest(LLMRequest $request): LLMResponse
+    public function fastRequest(LLMRequest $request, ?Closure $afterSend = null): LLMResponse
     {
         $stream = $this->open($request->withStreaming(false));
 
         try {
+            // Let a waiting dialogue turn prepare speech or context while the reply is in flight.
+            if ($afterSend !== null && !$stream->getConnection()->isFinished()) {
+                $afterSend();
+            }
             while (!$stream->isComplete()) {
                 $this->process($stream);
             }

@@ -49,7 +49,7 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Core\Entities\System\WorkerUnit;
-use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Managers\DecisionManager\DecisionBatch;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -434,7 +434,7 @@ final class DynamicBiographyWorker implements WorkerInterface
             if ($this->config->get(ConfigManager::DECISIONS_ENABLED) !== true) {
                 return $fields;
             }
-            $connectorId = ConfigManager::usableDecisionConnectorId($this->config->get(ConfigManager::LLM_DECISIONS));
+            $connectorId = $this->config->decisionConnectorId();
             if ($connectorId === null || !$this->settings()['enabled']) {
                 return $fields;
             }
@@ -470,7 +470,7 @@ final class DynamicBiographyWorker implements WorkerInterface
                 'relationships' => $input['relationships'],
                 'player_attitude' => $input['player'],
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $answers = LLMWrapper::forDecisionConnectorId($connectorId)->chooseMany($state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096);
+            $answers = DecisionBatch::chooseMany($connectorId, $state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096);
 
             // A tie keeps the writer's opportunity to decide.
             return array_values(array_filter($fields, static fn (string $field): bool => $answers[$field]['update'] >= 0.5));

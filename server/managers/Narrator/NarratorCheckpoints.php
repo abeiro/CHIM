@@ -1454,9 +1454,7 @@ final class NarratorCheckpoints
     private static function decisionConnector(): ?int
     {
         $config = new ConfigManager();
-        $connector = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
-
-        return $connector !== null && $config->get(ConfigManager::DECISIONS_ENABLED) === true ? $connector : null;
+        return $config->decisionConnectorId();
     }
 
     /**

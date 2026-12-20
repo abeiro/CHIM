@@ -2114,18 +2114,15 @@ final class EntityEditor
         $routes = [];
         foreach (ConfigManager::LLM_ROUTING_KEYS as $key) {
             if ($key === ConfigManager::LLM_DECISIONS) {
-                // Empty is off. Never show the default background model in its place.
-                $present = array_key_exists($key, $stored);
-                $id = $stored[$key] ?? null;
-                $valid = is_int($id) && $id > 0 && $id <= 2147483647;
+                $dedicated = ConfigManager::usableDecisionConnectorId($stored[$key] ?? null);
+                $id = $dedicated ?? ConfigManager::usableChatFallbackConnectorId($stored[ConfigManager::LLM_BACKGROUND_SMALL] ?? null);
                 $routes[$key] = $this->connectorSummary('llm', [
-                    'connector_id' => $valid ? $id : null,
-                    'source' => $present ? 'category' : 'unset',
+                    'connector_id' => $id,
+                    'source' => $id === null ? 'unset' : ($dedicated !== null ? 'category' : 'small_background'),
                     'profile_id' => null,
-                    'invalid' => $present && !$valid,
-                ], decision: true);
-                if (!$present) {
-                    $routes[$key]['readiness'] = ['status' => 'unset', 'message' => 'NPC actions are paused. Choose a decision connector.', 'provider_tested' => false];
+                ], dialogue: $id !== null && $dedicated === null, decision: $dedicated !== null);
+                if ($id === null) {
+                    $routes[$key]['readiness'] = ['status' => 'unset', 'message' => 'Choose a decision model or Small background.', 'provider_tested' => false];
                 }
                 continue;
             }
@@ -2338,7 +2335,7 @@ final class EntityEditor
             $summary['readiness'] = ['status' => 'disabled', 'message' => 'Off.', 'provider_tested' => false];
         } elseif ($id === null) {
             $summary['source'] = 'unset';
-            $summary['readiness'] = ['status' => 'unset', 'message' => 'Uses the Decisions connector.', 'provider_tested' => false];
+            $summary['readiness'] = ['status' => 'unset', 'message' => 'Uses the decision model or Small background.', 'provider_tested' => false];
         }
 
         return $summary;

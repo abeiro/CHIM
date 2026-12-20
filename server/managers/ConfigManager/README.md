@@ -795,15 +795,17 @@ name, kept apart from `minime-384`.
 ### Typed choices
 
 These settings drive `TypedChoice` (see `managers/DecisionManager/README.md`).
-Both are global. The connector is `llm.decisions_connector_id`. Empty is off.
-A saved chat connector is not asked and is not rewritten. Callers that name
-their own decision connector use `TypedChoice::forDecisionConnector()`.
+Both are global. The dedicated `llm.decisions_connector_id` is optional.
+When missing or unavailable, Small background (`llm.background.small_connector_id`)
+answers through chat. A saved chat ID in a decision slot is never used as
+a dedicated model. Explicit role Off and the global switch disable both routes.
+See [model selection](../DecisionManager/README.md#model-selection).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. |
+| `decisions.enabled` | boolean | `true` | Enables dedicated and Small background choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
-| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. Without a usable chat fallback it has no effect. |
+| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. An empty backup uses Small background. Without either the switch has no effect. |
 | `llm.action_option_pruning` | boolean | `true` | On, the action resolver drops the people, item stacks and places the turn does not name, keeping named ones plus a short floor (`ActionOptionPruning`), so most turns need one decision call. Off offers every option as before. |
 
 The default whole-call limit is 1500 ms (`TypedChoice::TIMEOUT_MS`). A caller
@@ -814,7 +816,7 @@ request log.
 
 Voice targeting uses a unique local name match first. For unresolved lines,
 `POST /api/v1/speech/target` uses `speech.target_connector_id` or inherits
-`llm.decisions_connector_id` if unset. A zero, a saved chat ID or disabling
+`llm.decisions_connector_id` if unset. Small can cover either route. A zero or disabling
 `decisions.enabled` keeps targeting local.
 `speech.target_enabled` is not a setting. A stored row of that exact key is
 ignored. The built-in time limit and the confidence floor above still apply
@@ -829,7 +831,7 @@ connector is an LLM connector reference (checked on save, mapped on settings
 import, left out of global presets). A cue is added only when
 `decisions.enabled` and `scene.classifier.enabled` are both on and a decision
 connector is usable: `scene.classifier.connector_id` when that row is one,
-otherwise `llm.decisions_connector_id`. A saved chat ID is left as stored and
+otherwise `llm.decisions_connector_id` or Small background. A saved chat ID is left as stored and
 is not asked. Stored `scene.classifier.legacy_enabled` and
 `scene.classifier.legacy_connector_id` rows are ignored and are not settings.
 
@@ -896,10 +898,9 @@ does not start an encounter.
 The Quest Engine settings below are global. The Quest Engine works only on CHIM quests the player activated.
 AI quest progression needs three switches on, `quest.engine.enabled`,
 `quest.dialogue_intent.enabled` and `quest.ai_progression.enabled`, and a
-usable decision connector. No stored `quest.engine.connector_id` inherits
-`llm.decisions_connector_id`. An explicit `0` is off. A saved chat ID is not
-a connector and is not rewritten. Turning off `decisions.enabled` also stops decision quest
-decisions without changing the quest settings.
+usable decision model. An unset `quest.engine.connector_id` inherits
+`llm.decisions_connector_id` or Small background. An explicit `0` is off. A saved chat ID is not
+a connector and is not rewritten. Turning off `decisions.enabled` also stops quest progression through dialogue without changing the quest settings.
 
 The Settings page shows the engine switch and connector in Connectors, "Quest
 Engine"; quest dialogue intent in Connectors, "Decisions"; AI quest progression

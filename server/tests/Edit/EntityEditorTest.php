@@ -2529,8 +2529,8 @@ final class EntityEditorTest extends TestCase
                     'keep' => [], 'revision' => $plan['revision']]);
             };
             $off = $fallback(['provider' => 'ploofy']);
-            self::assertSame([[], ['decisions', 'vision', 'backup'], false], [$off['openrouter'], $off['off'], $off['decisions']]);
-            self::assertSame(['absent', 'absent', 'absent', false], array_map($stored, [ConfigManager::LLM_DECISIONS,
+            self::assertSame([[], ['vision', 'backup'], true], [$off['openrouter'], $off['off'], $off['decisions']]);
+            self::assertSame(['absent', 'absent', 'absent', true], array_map($stored, [ConfigManager::LLM_DECISIONS,
                 ConfigManager::VISION_CONNECTOR_ID, ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, ConfigManager::DECISIONS_ENABLED]));
             $this->assertEditError(409, fn () => $fallback(['provider' => 'ploofy', 'routerSource' => 'missing', 'routerUse' => true]));
             $this->assertEditError(409, fn () => $fallback(['provider' => 'ploofy', 'routerUse' => true, 'routerSecret' => 'other-key']));
@@ -2562,8 +2562,10 @@ final class EntityEditorTest extends TestCase
             self::assertSame('missing', $run(['action' => 'status', 'provider' => 'local'])['router']);
             $local = ['provider' => 'local', 'model' => 'local-chat-4k', 'source' => 'local', 'routerSource' => 'missing', 'context' => '8k', 'size' => 'simple'];
             $result = $fallback($local);
-            self::assertSame([[], ['decisions', 'vision', 'backup']], [$result['openrouter'], $result['off']]);
+            self::assertSame([[], ['vision', 'backup']], [$result['openrouter'], $result['off']]);
             self::assertSame('absent', $stored(ConfigManager::LLM_DECISIONS));
+            self::assertFalse($result['dedicated_decisions']);
+            self::assertSame($stored(ConfigManager::LLM_BACKGROUND_SMALL), (new ConfigManager())->decisionConnectorId());
             $this->assertEditError(400, fn () => $fallback($local + ['routerUse' => true]));
             $result = $fallback($local + ['routerUse' => true, 'routerSecret' => 'router-key-2']);
             self::assertSame(['decisions', 'vision', 'backup'], $result['openrouter']);

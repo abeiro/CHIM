@@ -887,16 +887,16 @@ window.ChimSettings = (() => {
         'dialogue.connector.rotate':'In Rotate mode, this NPC gets a chat mode ticked In rotation at random. Off keeps it on Standard.',
         'llm.background.small_connector_id':'Fast model for small jobs such as rewording your lines and Auto Chat.',
         'llm.background.large_connector_id':'Stronger model for heavy jobs: memory summaries, biographies, Background Life, rumors and quest drafts.',
-        'llm.decisions_connector_id':'A small, fast model for quick choices: NPC actions, who answers, scene mood, quest progress. Empty turns off the choices that have no model of their own; NPC actions then need the actions backup.',
+        'llm.decisions_connector_id':'A small, fast model for quick choices: NPC actions, who answers, scene mood, quest progress. Small background handles choices if this model is missing or fails.',
         'llm.dialogue_fallback_connector_id':'Tried once when an NPC\'s chat model fails or is too slow. An NPC\'s own backup comes first.',
         'llm.dialogue_first_text_seconds':'Seconds to wait for an NPC\'s first words before trying the backup chat model. Only used when a backup is set. 0 never switches early.',
-        'llm.action_fallback_connector_id':'A normal chat model that picks NPC actions if the decision model is missing or fails. With neither set, NPCs take no actions.',
+        'llm.action_fallback_connector_id':'A normal chat model that picks NPC actions if the decision model is missing or fails. Leave empty to use Small background.',
         'llm.action_fallback_always':'Testing: always use the actions backup instead of the decision model.',
         'llm.action_option_pruning':'Offers the decision model only the people, items and places the line or reply names, plus the nearest few. Faster; off offers every option.',
         'speech.target_connector_id':'When you speak and several NPCs could be meant, this decides who you meant. Empty uses the decision model; off picks the nearest NPC you face.',
-        'decisions.enabled':'Lets the decision model make quick choices. Off stops them all, NPC actions included; each uses its safe default.',
+        'decisions.enabled':'Enables quick choices through the dedicated model or Small background. Turning this off also stops NPC action selection.',
         'decisions.confidence_floor':'How sure the decision model must be before its choice is used; below this the safe default is used.',
-        'scene.classifier.enabled':'Adds a one-word mood (tense, light and so on) to NPC replies. Needs the decision model. Can add a short delay to replies.',
+        'scene.classifier.enabled':'Ordinary replies use a mood hint only if it is ready in time. Group conversations can wait for a timing choice.',
         'scene.classifier.connector_id':'Decision model that reads the scene mood. Empty uses the decision model.',
         'llm.director_connector_id':'Chat model that turns your Director instructions into NPC scenes. Must be chosen for Director to work.',
         'llm.player_respeech_connector_id':'Model that rewrites your typed or spoken lines in your character\'s voice. Empty uses the small tasks model.',
@@ -1440,13 +1440,13 @@ window.ChimSettings = (() => {
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
-        'llm.decisions_connector_id':'Off',
+        'llm.decisions_connector_id':'Use Small background',
         'llm.character_connector_id':'Use default background model',
         'llm.director_connector_id':'Choose a model',
         'llm.player_respeech_connector_id':'Not selected',
         'llm.player_auto_chat_connector_id':'Not selected',
         'speech.target_connector_id':'Use decision model',
-        'llm.action_fallback_connector_id':'Not selected: no chat fallback',
+        'llm.action_fallback_connector_id':'Use Small background',
         'llm.dialogue_fallback_connector_id':'Not selected: profile fallbacks only',
         'oghma.routing_connector_id':'Use decision model',
         'scene.classifier.connector_id':'Use decision model',
@@ -1729,7 +1729,7 @@ window.ChimSettings = (() => {
         'tts.pronunciation.defaults': 'Skyrim pronunciations',
         'tts.npc_connector_id': 'NPC voice',
         'speech.target_connector_id': 'Voice targeting model',
-        'decisions.enabled': 'Use decision model',
+        'decisions.enabled': 'Enable decisions',
         'decisions.confidence_floor': 'Decision confidence',
         'scene.classifier.enabled': 'Scene mood',
         'scene.classifier.connector_id': 'Scene mood model',
@@ -2009,7 +2009,7 @@ window.ChimSettings = (() => {
             profile:'Profile override',follower_profile:'Follower profile',npc_profile:'Assigned profile',default_profile:'Legacy fallback profile',npc_defaults:'Kept NPC exception',
             global:'Global setting',default:'Built-in default',fallback:'Built-in fallback connector',
             // The legacy fallback connectors are never named: a route the server resolves through one says so plainly.
-            category:'Task category',llm_global:'Saved fallback',unset:'Not selected',disabled:'Disabled',
+            small_background:'Small background',category:'Task category',llm_global:'Saved fallback',unset:'Not selected',disabled:'Disabled',
             characters:'Saved fallback',
         }[source] || source);
         const statusText = (item) => {
@@ -2359,8 +2359,7 @@ window.ChimSettings = (() => {
             const choices = rowChoices.get(control.id) || [];
             const text = control.value;
             const stray = text !== '' && text !== '0' && !choices.some((item) => String(Number(item.id)) === text);
-            note.textContent = stray ? 'Choose a decision connector.'
-                : form.dataset.key === DECISIONS_KEY && !choices.length ? 'No decision connector yet. Add one under LLM connectors.' : '';
+            note.textContent = stray ? 'Choose a decision connector or clear this selection.' : '';
             note.hidden = !note.textContent;
             if (stray) control.setAttribute('aria-invalid','true'); else control.removeAttribute('aria-invalid');
         };

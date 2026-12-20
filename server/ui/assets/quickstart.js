@@ -87,13 +87,13 @@
     }
     find('[data-single]').onchange = showModels;
 
-    // Ploofy, local and one-model setups have no decisions, vision or reply backup. OpenRouter can fill them on its own key.
+    // Presets without a dedicated decision model use Small by default.
     function showRouter() {
         const note = find('[data-router-note]');
         find('[data-router]').hidden = !routerSource || provider() === 'nanogpt' && !find('[data-single]').checked;
         find('[data-router-entry]').hidden = !routerUse.checked || routerSource !== 'missing';
         note.classList.toggle('qs-connected', routerUse.checked && routerSource !== 'missing');
-        note.textContent = !routerUse.checked ? 'Without it these stay off.'
+        note.textContent = !routerUse.checked ? 'Small background handles decisions. Vision and the reply backup stay off.'
             : routerSource === 'distro' ? 'Uses your DwemerDistro OpenRouter key, for these only.'
             : routerSource === 'saved' ? 'Uses your saved OpenRouter key, for these only.'
             : 'Saved for CHIM and used for these only.';
@@ -356,7 +356,7 @@
                     'Prompt size: ' + sizeNames[data.size] + (data.prompt_size === 'custom' ? ' (your kept values make it Custom)' : ''),
                     'Turbo: ' + (data.turbo ? 'on for Standard and Powerful' : 'off'),
                     data.openrouter.length ? 'OpenRouter handles ' + slots(data.openrouter)
-                        : data.decisions ? 'Decisions use the decision model' : null,
+                        : data.dedicated_decisions ? 'Decisions use the dedicated model' : 'Decisions use Small background',
                     data.off.length ? 'Off: ' + slots(data.off) + (provider() === 'openrouter' ? ''
                         : '. Tick "Use OpenRouter" and save Quickstart again to turn ' + (data.off.length > 1 ? 'them' : 'it') + ' on') : null,
                 ].filter(Boolean);
