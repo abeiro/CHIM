@@ -446,6 +446,10 @@ final class WaitDiaries
         $total = 0;
         $told = false;
         foreach (array_reverse($lines) as $line) {
+            // The setting counts events; place and time lines the history adds beyond that count do not raise it.
+            if (count($kept) >= max(1, $maxEvents)) {
+                break;
+            }
             $type = (string) ($line['event_type'] ?? '');
             $text = is_string($line['text'] ?? null) ? trim($line['text']) : '';
             if (!is_int($line['event_id'] ?? null) || $text === '' || CommentHistory::isNoise($type, $text)) {
