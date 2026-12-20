@@ -20,6 +20,9 @@
 
 namespace chim {
     namespace {
+        // A delayed VM reply cannot establish who was detecting the player at pickup.
+        constexpr auto THEFT_READ_TIMEOUT = std::chrono::milliseconds(1500);
+
         // Above this many remembered repeats, entries older than the repeat window are dropped.
         constexpr std::size_t MAX_REMEMBERED_REPEATS = 64;
 
@@ -77,28 +80,112 @@ namespace chim {
         lastActivated = {argActivated->GetHandle(), owner ? owner->GetFormID() : 0, std::chrono::steady_clock::now(), LoadEpoch::ready()};
     }
 
-    void CrimeEvents::onTrackedStat(std::string_view argStat) {
-        // The engine's statistic names, the same in every game language. Witnesses are read now, the
-        // moment the game counted the crime; everything else waits for SETTLE_DELAY.
-        CrimeKind kind;
-        if (argStat == "Murders") {
-            kind = CrimeKind::MURDER;
-        } else if (argStat == "Assaults") {
-            kind = CrimeKind::ASSAULT;
-        } else if (argStat == "Items Stolen") {
-            kind = CrimeKind::THEFT;
-        } else if (argStat == "Pockets Picked") {
-            kind = CrimeKind::PICKPOCKET;
-        } else {
+    // The VM returns a number on its own thread. Only the game thread touches crime state.
+    class CrimeEvents::StolenItemsResult final : public RE::BSScript::IStackCallbackFunctor {
+    public:
+        // Bind this read to the save that requested it.
+        StolenItemsResult(std::uint64_t argEpoch, std::chrono::steady_clock::time_point argStart) : epoch(argEpoch), start(argStart) {}
+
+        void operator()(RE::BSScript::Variable argValue) override {
+            // Never compare counters across loads or treat a failed read as zero.
+            const auto count = argValue.IsInt() ? argValue.GetSInt() : -1;
+            if (!GameTask::add(SKSE::GetTaskInterface(), [loaded = epoch, requested = start, count]() {
+                if (!LoadEpoch::isReady(loaded)) {
+                    return;
+                }
+                auto& crimes = CrimeEvents::get();
+                if (crimes.theftReadStarted != requested) {
+                    return;
+                }
+                crimes.theftReadStarted = {};
+                if (count < 0) {
+                    crimes.stolenItems = -1;
+                    spdlog::warn("crime_stat_failed reason=invalid_result");
+                } else {
+                    const auto previous = crimes.stolenItems;
+                    crimes.stolenItems = count;
+                    if (std::chrono::steady_clock::now() - requested > THEFT_READ_TIMEOUT) {
+                        spdlog::warn("crime_stat_failed reason=late_result");
+                    } else if (previous >= 0 && count > previous) {
+                        crimes.recordCrime(CrimeKind::THEFT);
+                    }
+                }
+                if (crimes.recheckTheft) {
+                    crimes.checkStolenItems();
+                }
+            })) {
+                spdlog::warn("crime_stat_failed reason=task_rejected");
+            }
+        }
+
+        // A global function has no bound object.
+        void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+    private:
+        std::uint64_t epoch;
+        std::chrono::steady_clock::time_point start;
+    };
+
+    void CrimeEvents::checkStolenItems() {
+        // Inventory gains and tracked notifications can describe the same theft. Compare one
+        // cumulative counter so a second notification or a legal pickup cannot create a crime.
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch) {
             return;
         }
+        if (theftEpoch != epoch) {
+            theftEpoch = epoch;
+            stolenItems = -1;
+            theftReadStarted = {};
+            lastSent.clear();
+        }
+        // A lost callback must not disable theft capture for the rest of the save.
+        const auto now = std::chrono::steady_clock::now();
+        if (theftReadStarted != std::chrono::steady_clock::time_point{} && now - theftReadStarted <= THEFT_READ_TIMEOUT) {
+            recheckTheft = true;
+            return;
+        }
+        if (theftReadStarted != std::chrono::steady_clock::time_point{}) {
+            stolenItems = -1;
+            spdlog::warn("crime_stat_failed reason=timeout");
+        }
+        theftReadStarted = now;
+        recheckTheft = false;
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> result{new StolenItemsResult(epoch, now)};
+        if (!vm || !vm->DispatchStaticCall("Game", "QueryStat",
+            RE::MakeFunctionArguments(RE::BSFixedString("Items Stolen")), result)) {
+            theftReadStarted = {};
+            stolenItems = -1;
+            spdlog::warn("crime_stat_failed reason=dispatch");
+        }
+    }
+
+    void CrimeEvents::onTrackedStat(std::string_view argStat) {
+        // Interned statistic names can retain the casing of the first caller.
+        const auto stat = Text::folded(argStat);
+        if (stat == "murders") {
+            recordCrime(CrimeKind::MURDER);
+        } else if (stat == "assaults") {
+            recordCrime(CrimeKind::ASSAULT);
+        } else if (stat == "items stolen") {
+            checkStolenItems();
+        } else if (stat == "pockets picked") {
+            recordCrime(CrimeKind::PICKPOCKET);
+        }
+    }
+
+    void CrimeEvents::recordCrime(CrimeKind kind) {
+        // Read each witness before the settle delay, including when the player is sneaking.
         const auto epoch = LoadEpoch::ready();
         if (epoch == 0) {
             return;
         }
         // Taking several items counts each one; a theft or pickpocket already waiting covers them.
         const bool perItem = kind == CrimeKind::THEFT || kind == CrimeKind::PICKPOCKET;
-        if (perItem && std::ranges::any_of(pending, [kind](const PendingCrime& argCrime) { return argCrime.kind == kind; })) {
+        if (perItem && std::ranges::any_of(pending, [kind, epoch](const PendingCrime& argCrime) {
+            return argCrime.epoch == epoch && argCrime.kind == kind;
+        })) {
             return;
         }
         if (pending.size() >= MAX_PENDING) {

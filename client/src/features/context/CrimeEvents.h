@@ -49,14 +49,27 @@ namespace chim {
         // with the owner of the object, as the possible victim of a theft or a pickpocket.
         void onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
 
+        // Seed on load and recheck after inventory gains, even if no tracked event arrives.
+        void checkStolenItems();
+
         // The game's tracked statistic argStat went up (TESTrackedStatsEvent). The four crime
-        // statistics capture their witnesses now and are sent SETTLE_DELAY later; others are ignored.
+        // statistics capture witnesses on confirmation and are sent SETTLE_DELAY later.
         void onTrackedStat(std::string_view argStat);
 
     private:
         CrimeEvents() = default;
 
+        // Only one counter read and one follow-up can be outstanding per load.
+        class StolenItemsResult;
+        std::uint64_t theftEpoch = 0;
+        std::int32_t stolenItems = -1;
+        std::chrono::steady_clock::time_point theftReadStarted{};
+        bool recheckTheft = false;
+
         enum class CrimeKind { MURDER, ASSAULT, THEFT, PICKPOCKET };
+
+        // Capture detection before waiting for the bounty to settle.
+        void recordCrime(CrimeKind kind);
 
         // Something the player did to a possible victim, with when and in which load it happened.
         // ownerId is the owner (an NPC base or a faction) of an activated object, 0 for none.

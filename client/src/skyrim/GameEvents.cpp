@@ -1122,6 +1122,7 @@ namespace chim {
                 // queued: the load order first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
+                    CrimeEvents::get().checkStolenItems();
                     // Read once: SaveState changes the ready session only on this thread, so it holds
                     // for the whole handler.
                     const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -1756,7 +1757,7 @@ namespace chim {
             }
         });
         // Level-ups, learned shouts and Words of Power, and the crime counts arrive as the game's
-        // tracked statistics, once each. Crimes read who detects the player, so they need the game thread.
+        // tracked statistics. Crimes read who detects the player, so they need the game thread.
         listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
             ActionEvents::onTrackedStat(argEvent.stat);
             const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
@@ -1925,6 +1926,14 @@ namespace chim {
         // without a reference was created or added by a script, and is only logged.
         listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) {
             ItemEvents::get().onContainerChanged(argEvent);
+            // Check after the transfer completes so the game has updated its theft counter.
+            if (argEvent.newContainer == PLAYER_FORM_ID && argEvent.itemCount > 0) {
+                GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready()] {
+                    if (LoadEpoch::isReady(epoch)) {
+                        CrimeEvents::get().checkStolenItems();
+                    }
+                });
+            }
             // Any move of the addressed object's base ends its turn; the binding itself stays.
             NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
             ObjectNpcs::onObjectChanged(0, argEvent.baseObj);
