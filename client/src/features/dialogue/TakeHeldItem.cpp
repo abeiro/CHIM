@@ -507,6 +507,8 @@ namespace chim {
                 player->DestroyMouseSprings();
             }
         }
+        // This world reference is a handoff, already recorded by reportGiven on success.
+        ActionEvents::claimPickup(argPending.actorId, argPending.baseId, argPending.itemHandle, argPending.session.localEpoch);
         npc->PickUpObject(item, count, false, true);
         auto* npcAfter = RE::TESForm::LookupByID<RE::Actor>(argPending.actorId);
         const auto after = npcAfter == npc ? carried(*npc, base) : std::nullopt;
