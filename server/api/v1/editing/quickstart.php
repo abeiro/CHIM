@@ -169,8 +169,12 @@ final class Quickstart
             }
             return $status;
         }
+        if (array_key_exists('single_model', $body) && !is_bool($body['single_model'])) {
+            throw EditError::invalid('Choose whether to use Single Model Mode.');
+        }
         if ($action === 'plan') {
-            return self::plan(new ConfigManager(), self::size($body), $local);
+            $settings = new ConfigManager();
+            return self::plan($settings, self::size($body), $local, $body['single_model'] ?? $settings->get(ConfigManager::SINGLE_MODEL_MODE));
         }
         $label = 'Quickstart ' . $provider;
         [$source, $badge] = $local ? ['local', null] : self::keySource($db, $driver, $url, $label, true);
@@ -298,7 +302,10 @@ final class Quickstart
             }
             $settings = new ConfigManager();
             // Refuses before any other write when a setting changed since the page read it.
-            $applied = self::applySettings($settings, $size, $local, $keep, $body['revision'] ?? null);
+            $applied = self::applySettings($settings, $size, $local, $keep, $body['revision'] ?? null, $body['single_model'] ?? null);
+            if ($applied['single_model']) {
+                $turbo = 0;
+            }
             $tokens = self::MAX_TOKENS[$size];
             $standard = self::connector($db, $editor, $url, $driver, $model, $badge, $turbo, $tokens, $strict);
             $editor->update('chat-mode', [(string) $modes['standard']], ['connector_id' => $standard]);
@@ -449,16 +456,23 @@ final class Quickstart
     }
 
     /** Returns the Global value each managed key gets. Recommended is every preset key at its default. */
-    private static function targets(array $defaults, string $size, bool $local): array
+    private static function targets(array $defaults, string $size, bool $local, bool $single = false): array
     {
         $values = $size === 'recommended' ? array_intersect_key($defaults, self::PROMPT_PRESETS['reduced']) : self::PROMPT_PRESETS[$size];
-        return $values + ($local ? self::LOCAL_BUNDLE : []);
+        $bundle = $local ? self::LOCAL_BUNDLE : [];
+        if ($single) {
+            // Keep existing switches, including automatic enrolment. The model queue handles contention.
+            unset($bundle[ConfigManager::BGL_LLM_ENABLED], $bundle[ConfigManager::BGL_AUTO_ENROLL_ENABLED],
+                $bundle[ConfigManager::RELATIONSHIP_EVALUATION_ENABLED],
+                $bundle[ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED]);
+        }
+        return $values + $bundle;
     }
 
     /** Reads every managed Global row, present or not, so each write can be checked against what was read. */
     private static function stored(): array
     {
-        $keys = [...array_merge(...array_column(self::GROUPS, 1)), ConfigManager::QUICKSTART_PROMPT_SIZE];
+        $keys = [...array_merge(...array_column(self::GROUPS, 1)), ConfigManager::QUICKSTART_PROMPT_SIZE, ConfigManager::SINGLE_MODEL_MODE];
         $rows = ConfigSetting::readValues($keys);
         $stored = [];
         foreach ($keys as $key) {
@@ -484,12 +498,12 @@ final class Quickstart
      * kept NPC exceptions on the hidden Global profile that hide a preset value, and how many named profiles and NPCs
      * override a preset key. Nothing is written.
      */
-    private static function plan(ConfigManager $settings, string $size, bool $local): array
+    private static function plan(ConfigManager $settings, string $size, bool $local, bool $single): array
     {
         $definitions = array_column($settings->definitions(), null, 'key');
         $defaults = array_column($definitions, 'default', 'key');
         $stored = self::stored();
-        $targets = self::targets($defaults, $size, $local);
+        $targets = self::targets($defaults, $size, $local, $single);
         $effective = static fn (string $key): mixed => $stored[$key]['present'] ? $stored[$key]['value'] : $defaults[$key];
         $conflicts = [];
         foreach (self::GROUPS as $group => [$label, $keys]) {
@@ -541,15 +555,20 @@ final class Quickstart
      * Each write names the value it replaces, so a concurrent edit is refused. A value equal to the default removes
      * the Global row. A group holding the user's own values is kept when the user chose Keep.
      */
-    private static function applySettings(ConfigManager $settings, string $size, bool $local, array $keep, mixed $revision): array
+    private static function applySettings(ConfigManager $settings, string $size, bool $local, array $keep, mixed $revision, ?bool $single): array
     {
-        $plan = self::plan($settings, $size, $local);
+        $single ??= $settings->get(ConfigManager::SINGLE_MODEL_MODE) === true;
+        $plan = self::plan($settings, $size, $local, $single);
         if ($revision !== $plan['revision']) {
             throw EditError::conflict('Settings changed since Quickstart opened. Check the choices and save again.');
         }
         $defaults = array_column($settings->definitions(), 'default', 'key');
-        $targets = self::targets($defaults, $size, $local);
+        $targets = self::targets($defaults, $size, $local, $single);
         $stored = self::stored();
+        $row = $stored[ConfigManager::SINGLE_MODEL_MODE];
+        if (($row['value'] ?? false) !== $single) {
+            $settings->set(ConfigManager::SINGLE_MODEL_MODE, $single, $row);
+        }
         $owned = array_column($plan['conflicts'], 'group');
         $kept = $paused = [];
         $custom = false;
@@ -587,7 +606,7 @@ final class Quickstart
         } elseif (($row['value'] ?? null) !== $record) {
             $settings->set(ConfigManager::QUICKSTART_PROMPT_SIZE, $record, $row);
         }
-        return ['size' => $size, 'prompt_size' => $record, 'kept' => $kept, 'paused' => $paused];
+        return ['size' => $size, 'single_model' => $single, 'prompt_size' => $record, 'kept' => $kept, 'paused' => $paused];
     }
 
     /**

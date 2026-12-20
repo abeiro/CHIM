@@ -46,6 +46,7 @@ use Throwable;
 final class ConfigManager
 {
     public const LLM_DEFAULT = 'llm.background.default_connector_id';
+    public const SINGLE_MODEL_MODE = 'llm.single_model_mode';
     public const CONVERSATION_MODE = 'llm.conversation_mode';
     // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
@@ -981,6 +982,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Profile your followers use while they are in your party, in place of their own profile. An NPC's own settings still win. None turns it off.",
         ],
+        self::SINGLE_MODEL_MODE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Combat and dialogue come first on shared models. Turbo pauses.',
+        ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
@@ -1066,7 +1071,7 @@ final class ConfigManager
         self::LLM_DIRECTOR => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Model that interprets Director instructions. Requires an explicit selection.',
+            'description' => 'Model that interprets Director instructions. Single Model Mode uses Standard when unset.',
         ],
         self::INTERACT_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -3782,8 +3787,8 @@ final class ConfigManager
      * an older fallback. With no task row, a positive workload connector is
      * used; an invalid or empty workload is not configured and is skipped.
      * Otherwise each fallback is considered the same way, and the first stored
-     * one wins, including an invalid one. With nothing stored the caller keeps
-     * today's fallback, which is no connector.
+     * one wins, including an invalid one. In Single Model Mode an unassigned
+     * workload can use the global Standard chat connector.
      *
      * @param list<string> $fallbacks
      * @param array<string, mixed>|null $stored Raw rows. Null reads the task, workload and fallbacks. A missing key is unset.
@@ -3795,7 +3800,7 @@ final class ConfigManager
             [$taskKey, $workloadKey, ...$fallbacks],
             static fn (?string $key): bool => is_string($key) && $key !== ''
         )));
-        $stored ??= ConfigSetting::readValues($keys);
+        $stored ??= ConfigSetting::readValues([...$keys, self::SINGLE_MODEL_MODE]);
         $explicit = $taskKey === null ? null : self::explicitConnector($stored, $taskKey);
         if ($explicit !== null) {
             return $explicit;
@@ -3813,7 +3818,25 @@ final class ConfigManager
             }
         }
 
-        return ['connector_id' => null, 'key' => null, 'invalid' => false, 'off' => false];
+        // Inherit only after task, workload and legacy choices. Never write the inherited ID.
+        $standard = $workloadKey !== null && !array_key_exists($workloadKey, $stored)
+            ? self::singleModelDefault($stored[self::SINGLE_MODEL_MODE] ?? false) : null;
+        return ['connector_id' => $standard, 'key' => null, 'invalid' => false, 'off' => false];
+    }
+
+    /** The global Standard chat route is a last resort for unassigned text tasks only. */
+    public static function singleModelDefault(mixed $enabled = null): ?int
+    {
+        if (($enabled ?? (new self())->get(self::SINGLE_MODEL_MODE)) !== true) {
+            return null;
+        }
+        return self::usableChatFallbackConnectorId(NpcDialogueModel::modes()[NpcDialogueModel::STANDARD]['connector_id'] ?? null);
+    }
+
+    /** Keep stored values separate so turning off the mode restores the original routes. */
+    public function directorConnectorId(): ?int
+    {
+        return $this->get(self::LLM_DIRECTOR) ?? self::singleModelDefault();
     }
 
     /**
@@ -3925,7 +3948,7 @@ final class ConfigManager
         if (!self::isDecisionConnectorKey($key)) {
             throw new InvalidArgumentException('Expected a decision connector setting.');
         }
-        $keys = [self::DECISIONS_ENABLED, self::LLM_DECISIONS, self::LLM_BACKGROUND_SMALL];
+        $keys = [self::DECISIONS_ENABLED, self::LLM_DECISIONS, self::LLM_BACKGROUND_SMALL, self::SINGLE_MODEL_MODE];
         if ($key !== self::LLM_DECISIONS) {
             $keys[] = $key;
         }
@@ -3945,12 +3968,20 @@ final class ConfigManager
             $id = self::usableDecisionConnectorId($values[self::LLM_DECISIONS] ?? null);
         }
 
-        return $id ?? self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL] ?? null);
+        return $id ?? self::smallModelId($values);
+    }
+
+    /** Share the same effective Small route across decisions and their backup checks. */
+    public static function smallModelId(array $values): ?int
+    {
+        return isset($values[self::LLM_BACKGROUND_SMALL])
+            ? self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL])
+            : self::singleModelDefault($values[self::SINGLE_MODEL_MODE] ?? false);
     }
 
     /** Read the active backup in one snapshot. Only actions may override Small. */
     public function decisionChatId(bool $honorDecisionsSwitch = true, bool $actions = false): ?int {
-        $keys = [self::DECISIONS_ENABLED, self::LLM_BACKGROUND_SMALL];
+        $keys = [self::DECISIONS_ENABLED, self::LLM_BACKGROUND_SMALL, self::SINGLE_MODEL_MODE];
         if ($actions) {
             $keys[] = self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID;
         }
@@ -3959,7 +3990,7 @@ final class ConfigManager
             return null;
         }
         return self::usableChatFallbackConnectorId($values[self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID] ?? null)
-            ?? self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL]);
+            ?? self::smallModelId($values);
     }
 
     /**

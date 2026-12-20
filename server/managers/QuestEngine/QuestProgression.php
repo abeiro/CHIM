@@ -134,6 +134,7 @@ final class QuestProgression
             ConfigManager::QUEST_ENGINE_CONNECTOR_ID,
             ConfigManager::LLM_DECISIONS,
             ConfigManager::LLM_BACKGROUND_SMALL,
+            ConfigManager::SINGLE_MODEL_MODE,
             ConfigManager::DECISIONS_ENABLED,
         ]);
         $value = static fn (string $key): mixed => array_key_exists($key, $stored) ? $stored[$key] : null;
@@ -146,7 +147,7 @@ final class QuestProgression
             // Anything but an explicit off keeps the safer player-only rule.
             'player_only' => $value(ConfigManager::QUEST_PLAYER_ONLY_ADVANCEMENT) !== false,
             'connector_id' => $connector,
-            'small_id' => ConfigManager::usableChatFallbackConnectorId($stored[ConfigManager::LLM_BACKGROUND_SMALL] ?? null),
+            'small_id' => ConfigManager::smallModelId($stored),
         ];
     }
 
@@ -221,14 +222,25 @@ final class QuestProgression
             return self::NO_CANDIDATE;
         }
 
-        $stop = $this->check($captured, $evidence);
-        if ($stop !== null) {
-            return $stop;
-        }
-        $chosen = $this->choose($evidence, $candidates, $captured['settings']['connector_id'], $deadline);
-        if ($chosen === null) {
+        // A busy model is not a vote for "none". Keep the same evidence and deadline across waits.
+        do {
+            $stop = $this->check($captured, $evidence);
+            if ($stop !== null) {
+                return $stop;
+            }
+            $result = $this->choose($evidence, $candidates, $captured['settings']['connector_id'], $deadline);
+            if ($result?->reason !== ChoiceResult::REASON_BUSY) {
+                break;
+            }
+            if ($deadline - hrtime(true) <= 100_000_000) {
+                return self::ABSTAINED;
+            }
+            usleep(100_000);
+        } while (hrtime(true) < $deadline);
+        if (!$result?->isFromModel() || $result->chosen === ChoiceQuestion::NONE || !isset($candidates[$result->chosen])) {
             return self::ABSTAINED;
         }
+        $chosen = $result->chosen;
 
         $stop = $this->check($captured, $evidence);
         if ($stop !== null) {
@@ -310,7 +322,7 @@ final class QuestProgression
     }
 
     /**
-     * Asks the Quest Engine model which step the line completes; returns a quest ID only for the model's own answer.
+     * Keep the reason for a missing choice so a busy queue can be distinguished from an abstention.
      *
      * Each option is one bounded line naming its quest and the condition of
      * its current step, so nothing is repeated in the context, which holds
@@ -318,7 +330,7 @@ final class QuestProgression
      *
      * @param array<string, array{title: string, intent: string}> $candidates
      */
-    private function choose(QuestEvidence $evidence, array $candidates, int $connectorId, int $deadline): ?string
+    private function choose(QuestEvidence $evidence, array $candidates, int $connectorId, int $deadline): ?ChoiceResult
     {
         $remainingMs = intdiv($deadline - hrtime(true), 1_000_000);
         if ($remainingMs < ChoiceQuestion::MIN_TIMEOUT_MS) {
@@ -348,13 +360,7 @@ final class QuestProgression
             \Chim\Lib\SoftFailure::log('QuestProgression', 'Asking which quest step was reached', $exception);
             return null;
         }
-        if (!$result instanceof ChoiceResult || $result->source !== ChoiceResult::SOURCE_MODEL
-            || $result->chosen === ChoiceQuestion::NONE || !isset($candidates[$result->chosen])
-        ) {
-            return null;
-        }
-
-        return $result->chosen;
+        return $result instanceof ChoiceResult ? $result : null;
     }
 
     /**

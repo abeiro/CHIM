@@ -759,7 +759,8 @@ final class NarratorCheckpoints
         } catch (\Throwable $failure) {
             // The welcome record, kept for this load, already refuses the operation, so its reservation is not left behind.
             // A book item or summary that failed or lost its load is released too; a later load refuses it, and this load may ask again.
-            if ($welcome || $prepared['book'] !== null || $prepared['summary'] !== null || $prepared['wait'] !== null) {
+            $yielded = $ambient && $failure instanceof \Chim\Drivers\Llm\Exception\ModelDeferred;
+            if ($yielded || $welcome || $prepared['book'] !== null || $prepared['summary'] !== null || $prepared['wait'] !== null) {
                 try {
                     Playthrough::withActivePlaythrough($playthrough, static function () use ($playthrough, $operation): array {
                         NarratorBranches::open($playthrough)->releaseGeneration($operation);
@@ -769,6 +770,12 @@ final class NarratorCheckpoints
                     \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', ($welcome ? 'Welcome' : ($prepared['summary'] !== null ? 'Book summary' : 'Book'))
                         . ' reservation kept: ' . $release::class);
                 }
+            }
+            if ($yielded) {
+                if ($turnId !== null) {
+                    GameBridge::completeTurn($turnId, TurnCompletedEvent::SKIPPED, 'busy');
+                }
+                return ['status' => 'skipped', 'reason' => 'busy'];
             }
             throw $failure;
         }

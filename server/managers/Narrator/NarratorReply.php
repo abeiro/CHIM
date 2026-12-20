@@ -53,6 +53,7 @@ final class NarratorReply
         $connector = NpcDialogueModel::forProfile($settings['profile_id'], NpcDialogueModel::activeMode());
         $model = LLMWrapper::forDialogue($connector['connector_id'], new DatabaseLlmRequestRecorder());
 
+        $ambient = in_array($trigger, ['random', 'bored'], true);
         $request = new LLMRequest(
             messages: $messages,
             stream: false,
@@ -62,9 +63,13 @@ final class NarratorReply
             totalTimeout: $totalTimeout,
             maxResponseBytes: 8192,
             options: ['max_tokens' => PromptTokenLimits::get('narrator_reply')],
-            meta: ['purpose' => 'narrator_reply', 'omit_payload_logs' => true],
+            meta: ['purpose' => 'narrator_reply', 'omit_payload_logs' => true,
+                'schedule_as' => $ambient ? 'narrator.ambient' : 'narrator_reply'],
         );
         $response = $model->run($request, static fn () => null);
+        if ($ambient && $response === null) {
+            throw new \Chim\Drivers\Llm\Exception\ModelDeferred('Ambient narration yielded to gameplay.');
+        }
         $text = self::replyText($response?->content ?? '');
         if ($response?->getFinishReason() === 'length' || $text === '' || strlen($text) > 1024
             || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $text) !== 0) {

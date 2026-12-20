@@ -90,6 +90,15 @@ final class WorkerReport
         $this->errors[] = "{$unit}: {$error}";
     }
 
+    /** Leave the original source pending and use the supervisor's idle interval, without failure backoff. */
+    public function deferred(): self
+    {
+        $this->unitsSkipped++;
+        $this->status = self::IDLE;
+        $this->reason = 'model_busy';
+        return $this;
+    }
+
     /**
      * Sets what is still pending after the run and the status that follows from it.
      *

@@ -180,6 +180,8 @@ final class IndividualMemoryWorker implements WorkerInterface
                             $report->unitsSkipped++;
                             break;
                         }
+                    } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                        return $report->deferred();
                     } catch (Throwable $exception) {
                         $recorded = $capture === null || $capture['input'] === null
                             ? ['outcome' => Playthrough::REJECTED]

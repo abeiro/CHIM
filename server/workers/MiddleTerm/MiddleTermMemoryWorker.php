@@ -136,6 +136,8 @@ final class MiddleTermMemoryWorker implements WorkerInterface
                 } else {
                     $report->unitsSkipped++;
                 }
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                return $report->deferred();
             } catch (Throwable $exception) {
                 $recorded = $capture === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(
                     $capture,

@@ -7,7 +7,7 @@
  * is now. Only those two fields are sent, oldest first, and an exact repeat
  * is kept once. Settings, private notes, other profile fields and
  * core_npc_history are not read into the prompt. The call uses the
- * middle-term connector alone.
+ * Recollections route, including inheritance only in Single Model Mode.
  */
 declare(strict_types=1);
 
@@ -80,14 +80,16 @@ final class NpcProfileEvolutionReport
     /**
      * Returns the completion to use: the one given to the constructor, or else the middle-term connector.
      *
-     * Connector 0, a missing row and any other configured connector are not used.
+     * An explicit Off stays off. Outside Single Model Mode the assignment is required.
      */
     private function completion(): TextCompletion
     {
         if ($this->completion !== null) {
             return $this->completion;
         }
-        $connectorId = ConfigManager::connectorIdOf($this->config->get(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID));
+        $connectorId = $this->config->get(ConfigManager::SINGLE_MODEL_MODE) === true
+            ? ConfigManager::resolveTaskConnector(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID, ConfigManager::LLM_BACKGROUND_LARGE)['connector_id']
+            : ConfigManager::connectorIdOf($this->config->get(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID));
         if ($connectorId === null) {
             throw new NpcProfileEvolutionRefused(NpcProfileEvolutionRefused::NO_CONNECTOR);
         }

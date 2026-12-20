@@ -125,12 +125,12 @@ try {
     $connector = $subject['connector'];
     $described = null;
     $describer = $connector === null ? null
-        : static function (string $jpeg, string $instruction) use ($connector, &$described): string {
-            return $described = SceneDescription::describe($connector, $jpeg, $instruction);
+        : static function (string $jpeg, string $instruction) use ($connector, &$described, $manual): string {
+            return $described = SceneDescription::describe($connector, $jpeg, $instruction, background: !$manual);
         };
     $answer = $manual
         ? (new ManualVision())->describe($frame, $subject['id'], $subject['name'], $subject['names'], $describer, $image)
-        : $vision->describe($frame, $subject['id'], $subject['name'], $subject['names'], $describer, $image);
+        : $vision->describe($frame, $subject['id'], $subject['name'], $subject['names'], $describer, $image, $connector);
     // A stored manual capture keeps its frame in the Soulgaze gallery; an NPC capture also becomes that NPC's portrait,
     // as the original double tap did; it is kept cropped to its centred 3:4 area. Background frames are never kept.
     if ($manual && ($answer['type'] ?? null) === BackgroundVision::STORED) {

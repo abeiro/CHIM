@@ -188,12 +188,15 @@ window.ChimSettingsConnectors = (() => {
         // Old #cx-h-fallback links land at the end of Background; the legacy fallback rows are gone.
         const fallbacks = anchor('cx-h-fallback');
         const guide = '<section class="content-section cx-list cx-guide" aria-labelledby="cx-h-guide"><h2 class="settings-group-title" id="cx-h-guide">What Each Model Does</h2><ul class="cx-guide-list">'
-            + '<li><b>Chat model</b>: what NPCs say to you. The model of the Standard chat mode, or the chat mode you pick.</li>'
-            + '<li><b>Small tasks model</b>: quick text jobs, such as rewording your lines and Auto Chat.</li>'
-            + '<li><b>Large tasks model</b>: background writing: memories, biographies, diaries, Background Life and quests.</li>'
-            + '<li><b>Decision model</b>: a small, fast model for instant choices: NPC actions, who answers, scene mood. Small background handles choices if the dedicated model is missing or fails.</li>'
-            + '<li><b>Backups</b>: used only when the main model fails or is missing.</li></ul></section>';
-        const llm = guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
+            + '<li><b>Chat model</b> handles NPC dialogue.</li>'
+            + '<li><b>Small tasks model</b> handles rewrites and Auto Chat.</li>'
+            + '<li><b>Large tasks model</b> writes memories, biographies, diaries, Background Life and quests.</li>'
+            + '<li><b>Decision model</b> picks actions, speakers and moods. The small model can fill in.</li>'
+            + '<li><b>Backups</b> take over if the main model is unavailable.</li></ul></section>';
+        const single = take('llm.single_model_mode');
+        const scheduling = single ? section('cx-h-scheduling', 'Model scheduling', single
+            + '<p class="cx-note">Combat and dialogue come first on shared models. Turbo pauses.</p>') : '';
+        const llm = scheduling + guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
             + section('cx-h-background','Background',small + large + decisions + fallbacks,legacyAnchor('Task-connectors'));
 
         // Other connectors: speech input, NPC voice and NPC vision in one section; the old section anchors stay.

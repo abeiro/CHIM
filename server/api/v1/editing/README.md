@@ -759,8 +759,9 @@ name is used only in the last instruction, cut at 200 characters. No other
 profile field, setting, private note, relationship or history row is sent.
 
 Fewer than two remaining pairs answers `409` with `reason`
-`insufficient_versions` and does not call a provider. The connector is only
-`memory.middle_term.llm_connector_id`. Zero, a missing connector row, or a
+`insufficient_versions` and does not call a provider. The report uses
+`memory.middle_term.llm_connector_id`. In Single Model Mode an unset value inherits
+Large, then Standard. Zero, a missing connector row, or a
 connector that cannot be built answers `409` with `reason` `no_connector`
 and the message `The Recollections connector is not set, or it cannot be used.
 No other connector is asked.` Characters & World and the default background
@@ -1500,6 +1501,13 @@ writes: `conversations.generations` 1, `bgl.llm_enabled` false, `bgl.auto_enroll
 `dialogue.unprompted.max_per_10_minutes` 2, `dialogue.interjections.chance` 5 and
 `llm.dialogue_first_text_seconds` 45, under the same Keep rule. Choosing another provider later
 does not undo them.
+
+The Single Model Mode checkbox defaults on for local and custom models and off for provider presets.
+The optional boolean `single_model` goes to both the plan and apply actions. Applying it sets
+`llm.single_model_mode` globally. If omitted, the saved switch stays unchanged. In this mode the
+local preset keeps existing choices for Background Life generation, automatic enrolment,
+relationship evaluation and rumor scanning, including an explicit Off. Quickstart disables
+Turbo races while the switch is on.
 
 Turbo (OpenRouter and NanoGPT only) sets `turbo` on the Standard and Powerful connectors. Small and
 Large background, decision and vision connectors always get `turbo` 0. A connector is reused only

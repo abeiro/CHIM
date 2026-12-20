@@ -1204,6 +1204,22 @@ final class EntityEditorTest extends TestCase
         $small = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'small']);
         $manager = new ConfigManager();
         $this->chatMode('standard', 'Standard', $global['id']);
+        $manager->set(ConfigManager::SINGLE_MODEL_MODE, true);
+        $roles = $this->editor->llmRouting()['background'];
+        self::assertSame($global['id'], $manager->decisionConnectorId());
+        self::assertSame('standard', $roles[ConfigManager::LLM_DECISIONS]['source']);
+        self::assertSame($global['id'], $roles[ConfigManager::LLM_BACKGROUND_LARGE]['connector_id']);
+        self::assertSame('standard', $roles[ConfigManager::LLM_DIRECTOR]['source']);
+        self::assertSame($global['id'], $manager->directorConnectorId());
+        self::assertSame($global['id'], ConfigManager::diaryConnectorId());
+        self::assertNull($manager->get(ConfigManager::LLM_BACKGROUND_LARGE));
+        $manager->set(ConfigManager::SPEECH_TARGET_CONNECTOR_ID, 0);
+        self::assertNull($manager->decisionConnectorId(ConfigManager::SPEECH_TARGET_CONNECTOR_ID));
+        $manager->set(ConfigManager::SINGLE_MODEL_MODE, false);
+        self::assertNull($manager->decisionConnectorId());
+        self::assertNull($manager->directorConnectorId());
+        self::assertNull(ConfigManager::diaryConnectorId());
+
         $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
         $routing = $this->editor->llmRouting();
         self::assertSame($global['id'], $routing['conversation']['standard']['connector_id']);
@@ -2520,6 +2536,19 @@ final class EntityEditorTest extends TestCase
             self::assertSame(0, (int) $db->fetchOne("SELECT count(*) FROM core_llm_connector WHERE api_badge_id = ? AND url NOT LIKE 'https://openrouter.ai/%'", [$entered]));
             self::assertNull($db->fetchOne('SELECT api_badge_id FROM core_llm_connector WHERE id = (SELECT connector_id FROM core_chat_mode WHERE mode_key = ?)', ['standard']));
             self::assertSame('saved', $run(['action' => 'status', 'provider' => 'local'])['router']);
+
+            // Single Model Mode leaves an unset feature at its default and respects an explicit Off.
+            (new ConfigManager())->set(ConfigManager::BGL_LLM_ENABLED, null, present: false);
+            (new ConfigManager())->set(ConfigManager::BGL_AUTO_ENROLL_ENABLED, null, present: false);
+            $single = ['single_model' => true, 'routerSource' => 'saved'] + $local;
+            $plan = $run(['action' => 'plan'] + $single);
+            $result = $run(['action' => 'apply', 'revision' => $plan['revision']] + $single);
+            self::assertTrue($result['single_model']);
+            self::assertTrue($stored(ConfigManager::SINGLE_MODEL_MODE));
+            self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_AUTO_ENROLL_ENABLED));
+            self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_LLM_ENABLED));
+            self::assertFalse($stored(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
+            $this->assertEditError(409, fn () => $run(['action' => 'apply', 'revision' => $plan['revision']] + $single));
         } finally {
             $base->setValue(null, $original);
             foreach ($servers as $server) {

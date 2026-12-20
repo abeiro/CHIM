@@ -410,7 +410,7 @@ final class GameBridge
         $config = new ConfigManager();
         // No Director model chosen is a setup gap, not an error: warn once per process instead of letting the
         // connector check log an ERROR on every call.
-        $connectorId = $config->get(ConfigManager::LLM_DIRECTOR);
+        $connectorId = $config->directorConnectorId();
         if (!is_int($connectorId) || $connectorId <= 0 || LlmConnector::findById($connectorId) === null) {
             if (!self::$noDirectorModelLogged) {
                 self::$noDirectorModelLogged = true;

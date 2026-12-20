@@ -491,7 +491,8 @@ final class ActionResolver
         array $castOffer,
         array $meta = [],
         ?Closure $cancelWhen = null,
-        ?string &$failure = null
+        ?string &$failure = null,
+        bool $sharedModel = false
     ): array {
         $failure = null;
         $byName = [];
@@ -592,7 +593,7 @@ final class ActionResolver
                 options: array_map(static fn (array $option): array => ['id' => $option['id'], 'description' => $option['description']], $options),
                 fallback: ChoiceQuestion::NONE,
                 allowNone: true,
-                timeoutMs: CombatDecision::TIMEOUT_MS,
+                timeoutMs: $sharedModel ? CombatDecision::SHARED_TIMEOUT_MS : CombatDecision::TIMEOUT_MS,
                 confidenceFloor: CombatDecision::CONFIDENCE_FLOOR,
                 cancelWhen: $cancelWhen,
                 meta: $meta,

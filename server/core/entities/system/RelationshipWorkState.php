@@ -31,13 +31,13 @@ final class RelationshipWorkState
     }
 
     /** Captures one exact batch, control revision, connector and author baseline. */
-    public static function claim(): ?array
+    public static function claim(?\Closure $beforeCharge = null): ?array
     {
         if (self::pendingUnits() === 0) {
             return null;
         }
         $control = Playthrough::captureWorkerControl();
-        $claimed = Playthrough::withCurrentWorkerCapture($control, function () use ($control): ?array {
+        $claimed = Playthrough::withCurrentWorkerCapture($control, function () use ($control, $beforeCharge): ?array {
             $playthrough = $control['playthrough_id'];
             $dao = self::dao();
             if (!is_string($playthrough) || !$dao->lockActive($playthrough)) {
@@ -81,6 +81,9 @@ final class RelationshipWorkState
                 if ($automaticLock['locked']) {
                     $skipped[] = $exchange;
                     continue;
+                }
+                if ($beforeCharge !== null && !$beforeCharge($connector)) {
+                    return null;
                 }
                 $batch = $dao->charge($grant, $exchange);
                 if ($batch === null) {
@@ -284,13 +287,14 @@ final class RelationshipWorkState
     /** Uses the relationship connector, then Characters & World, then the default background connector, then the large one. */
     private static function connector(): ?int
     {
-        [$own, $characters, $default, $large] = (new ConfigManager())->getLocked(
+        [$own, $characters, $default, $large, $single] = (new ConfigManager())->getLocked(
             ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
             ConfigManager::LLM_CHARACTER,
             ConfigManager::LLM_DEFAULT,
-            ConfigManager::LLM_BACKGROUND_LARGE
+            ConfigManager::LLM_BACKGROUND_LARGE,
+            ConfigManager::SINGLE_MODEL_MODE
         );
-        $id = $own ?? $characters ?? $default ?? $large;
+        $id = $own ?? $characters ?? $default ?? $large ?? ConfigManager::singleModelDefault($single);
 
         return is_int($id) && $id > 0 ? $id : null;
     }

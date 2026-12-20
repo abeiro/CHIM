@@ -41,6 +41,7 @@ use Chim\Drivers\Llm\LLMFailover;
 use Chim\Drivers\Llm\Http\CurlTransport;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
 use Chim\Drivers\Llm\Response\DialogueResponseParser;
@@ -100,6 +101,7 @@ use Chim\Managers\ActionsManager\ContentActions;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\GroupAcknowledgements;
+use Chim\Managers\ActionsManager\GroupDecisionBatch;
 use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
@@ -1977,7 +1979,7 @@ function acceptNpcBored(array $wire): void
             $model = null;
         }
         // The configured Director connector is used even when the manual Director is switched off.
-        $director = $config->get(ConfigManager::LLM_DIRECTOR);
+        $director = $config->directorConnectorId();
         // The same idle checks as a companion comment, which shares the one automatic place; the chance is rolled last.
         $admitted = $resolved && $now < $expires && $npc !== null
             && $model !== null && $model['source'] !== NpcVoice::SOURCE_FALLBACK && $model['connector_id'] !== null && is_int($director)
@@ -4425,6 +4427,7 @@ function processDialogue(
         // The role admission stored for this exchange, including a Rechat child that inherited it.
         $model = NpcDialogueModel::connectorFor($npcId, $input[CAPTURED_CONVERSATION_MODE] ?? NpcDialogueModel::STANDARD);
         $llmConnectorId = $model['connector_id'];
+        $singleModel = ModelSlot::enabled();
         $ttsConnectorId = NpcVoice::connectorId($npcId);
         // Every NPC uses the chunker's built-in line lengths. Streaming and the finished reply share them.
         $lineLimits = new ReplyLineLimits();
@@ -4438,7 +4441,9 @@ function processDialogue(
         if ($pluginTurn !== null && $pluginTurn['as_player'] === null) {
             $playerText = $pluginTurn['instruction'];
         }
-        if ($deferredPlayerSpeech !== null && $playerText !== null) {
+        // A rewrite held open until the reply arrives cannot own the reply's only slot.
+        if ($deferredPlayerSpeech !== null && $playerText !== null
+            && !($singleModel && ModelSlot::sameModel($llmConnectorId, $respeech?->connectorId))) {
             $respeechRewrite = $respeech->startRewrite($playerText);
         }
         // The player is identified by the admitted RID and has no NPC character record.
@@ -5157,6 +5162,11 @@ function processDialogue(
             && $bookSummary === null && $actionObservation === null && $listener !== null && $listener->isResolved() && $npcId !== null
             && ($rechat !== null || ($playerText !== null && $speaker->rid === RuntimeId::PLAYER && $listener->rid === listenerRid($input)))) {
             $sceneLane = SceneClassifier::laneFor(new ConfigManager());
+            // A mood hint on the reply model would occupy the only slot before dialogue can start.
+            if ($singleModel && $sceneLane !== null && !($rechat !== null && isset($input['multichat']))
+                && ModelSlot::sameModel($llmConnectorId, $sceneLane['connector_id'])) {
+                $sceneLane = null;
+            }
         }
         // A tone hint gets only the time spent building the prompt. Multichat needs a timing answer too.
         $startSceneCue = static function (array $prompt, array $lines) use (
@@ -5231,12 +5241,21 @@ function processDialogue(
             $lineCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
             $groupCancelled = static fn (): bool => $publishReadyPlayerSpeech() || $lineCancelled();
             $groupLoadActive = static fn (): bool => diaryLoadStillActive($input, $playthroughId);
+            // Planning and willingness share one budget only when they occupy the dialogue model.
+            $groupDeadline = null;
+            if ($singleModel) {
+                [$decision, $chat] = ActionResolver::decisionConnectors($config);
+                if (ModelSlot::sameModel($llmConnectorId, $decision ?? $chat)) {
+                    $groupDeadline = hrtime(true) + GroupDecisionBatch::BUDGET_MS * 1_000_000;
+                }
+            }
             [$groupProposals, $groupRoster] = GroupOrders::plan(
                 $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive
             );
             if ($groupProposals) {
                 [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
-                    $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive
+                    $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive,
+                    deadline: $groupDeadline
                 );
             }
             if ($groupProposals !== null && !$groupAnswers) {
@@ -5306,6 +5325,11 @@ function processDialogue(
                 && $relationship === null && !$offersOrders && !$offersTrade && !$offersTakeGold && !$offersRentRoom && !$paidRides[HireCarriageAction::class]['offered'] && !$paidRides[HireFerryAction::class]['offered'] && !$twoStep && !$offersInspect
                 && !$offersSong && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersRemove && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
                 && !($inventoryDescriptionsOnly && $identifiedInventory !== null);
+            if ($singleModel && $oghmaRouting && ModelSlot::sameModel(
+                $llmConnectorId, $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID)
+            )) {
+                $oghmaRouting = false;
+            }
             // Equipped items never change that choice: a line Oghma may send to its routing connector goes without them.
             if ($oghmaRouting && $equipmentLines !== [] && oghmaMayRoute($config, $npcId, $playerText)) {
                 $equipmentLines = [];
@@ -5900,7 +5924,8 @@ function processDialogue(
                     $offersCast && is_array($castSpellOffer) ? $castSpellOffer : [],
                     ['request_id' => $request->requestId, 'omit_payload_logs' => true],
                     supersededCheck($messages, $request),
-                    $combatFailure
+                    $combatFailure,
+                    sharedModel: $singleModel && ModelSlot::sameModel($llmConnectorId, $config->decisionConnectorId())
                 );
                 $decidedName = is_string($decided['action'] ?? null) ? $decided['action'] : '';
                 $decidedLabel = is_string($decided['label'] ?? null) ? $decided['label'] : '';
@@ -6854,6 +6879,7 @@ function processDialogue(
             ))
             ->withMeta([
                 'purpose' => 'dialogue',
+                'schedule_as' => $rechat !== null ? 'dialogue.rechat' : 'dialogue',
                 'request_id' => $request->requestId,
                 'omit_payload_logs' => $privatePrompt || $thoughtOwner !== null,
             ]);
@@ -7109,6 +7135,31 @@ function processDialogue(
         $taskText = null;
         // The action the model named when the resolver ran. Kept only to note, at the end of the turn, that nothing was sent.
         $resolverIntent = '';
+        $queueSegments = static function (array $segments, bool $special) use (
+            &$messageIds, $messages, $request, &$relationshipOrigin, &$relationshipMessages,
+            $relationship, $bookContext, $npcId, $playthroughId, $speaker, $originalEventId
+        ): void {
+            // Every segment is queued now, so a newer player line cancels the ones not yet sent.
+            for ($index = 1; $index < count($segments); $index++) {
+                $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
+            }
+            $relationshipOrigin = $special || $relationship === null || $bookContext !== null || $npcId === null
+                ? null
+                : relationshipOrigin($relationship, $playthroughId, $request->requestId, $speaker, $npcId, $originalEventId, $segments, $messageIds);
+            $relationshipMessages = $messageIds;
+        };
+        $sendRemainingLines = static function (array $lines, array $fields) use (
+            &$sentLines, $voicesAhead, $deliverLine, $messages, &$messageIds
+        ): void {
+            $lineCount = $sentLines + count($lines);
+            foreach ($lines as $position => $line) {
+                $next = isset($lines[$position + 1]) && $voicesAhead ? ['line' => $lines[$position + 1], 'data' => $fields] : null;
+                $deliverLine($line, $sentLines++, $lineCount, $fields, $position < count($lines) - 1, $next);
+            }
+            // A line may have been queued for words that never came.
+            cancelDialogueMessages($messages, $messageIds);
+            $messageIds = [];
+        };
         $preparedSegments = null;
         $chatAction = is_string($modelData['action'] ?? null) ? $modelData['action'] : '';
         // The book title the reply model wrote. It is only a fallback lookup when the player's line names no book.
@@ -7160,8 +7211,30 @@ function processDialogue(
             if ($groupProposals === null && DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
                 $readsGuardActions, $journalGrounded)) {
                 $resolverIntent = $actionIntent;
-                // Start only the voice. Keep publication and gestures behind the validated action.
-                if ($voicesAhead && !$replyCancelled(true)) {
+                // On the shared model, let the game play validated words while the decision runs.
+                // Only a separate, cancellable message may carry the action. Rechat, songs and
+                // plugin actions can still change the ending, so keep their original ordering.
+                [$primary, $fallback] = $singleModel && $twoStep ? ActionResolver::decisionConnectors($config) : [null, null];
+                if ($singleModel && $twoStep && !$inRechat && !$offersSong && $admittedActionOffers === []
+                    && $observation === null && $speechTagAllowlist === [] && !$replyCancelled(true)
+                    && ModelSlot::sameModel($llmConnectorId, $primary ?? $fallback)) {
+                    $lines = $tail;
+                    $fields = $receivedFields;
+                    if ($sentLines === 0) {
+                        $fields = $modelData;
+                        $lines = replySegments($input, $fields, requiredString($fields['message'] ?? null, 'LLM response message'),
+                            $listener, $request->requestId, $lineLimits, $replyChunker);
+                        if ($lines === []) {
+                            throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
+                        }
+                        $queueSegments($lines, false);
+                    }
+                    $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
+                    $showPlayerSpeech($actionIntent);
+                    $sendRemainingLines($lines, ['action' => '', 'gesture' => ''] + $fields);
+                    $release?->__invoke();
+                    $release = null;
+                } elseif ($voicesAhead && !$replyCancelled(true)) {
                     if (isset($tail[0])) {
                         $startLineAhead($tail[0], $receivedFields);
                     } elseif (!$offersSong && $rewriteLine === null && $admittedActionOffers === []
@@ -7791,18 +7864,17 @@ function processDialogue(
         $spokenText = $speechTagAllowlist !== [] && !$bookAction
             ? SpeechTagSpeech::display($generatedText, $speechTagAllowlist)
             : $generatedText;
-        if ($sentLines > 0) {
+        if ($actionMessageId !== null) {
+            // Speech went out before resolution. A rejected choice leaves no pending work.
+            if ($dialogueAction === null) {
+                cancelDialogueMessage($messages, $actionMessageId);
+                $actionMessageId = null;
+            }
+        } elseif ($sentLines > 0) {
             if ($dialogueAction !== null || $pendingOrder !== null) {
                 $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
             }
-            $lineCount = $sentLines + count($tail);
-            foreach ($tail as $position => $line) {
-                $next = isset($tail[$position + 1]) && $voicesAhead ? ['line' => $tail[$position + 1], 'data' => $receivedFields] : null;
-                $deliverLine($line, $sentLines++, $lineCount, $receivedFields, $position < count($tail) - 1, $next);
-            }
-            // A line may have been queued for words that never came.
-            cancelDialogueMessages($messages, $messageIds);
-            $messageIds = [];
+            $sendRemainingLines($tail, $receivedFields);
         } else {
             if ($bookAction) {
                 // A book control replaces the reply's words, so its lines keep their single speech.
@@ -7859,14 +7931,7 @@ function processDialogue(
                     . ($journalGrounded ? 'journal reply' : ($bookAction ? 'book action'
                         : ($closingAction ? 'action ' . $dialogueAction['action'] : 'listener or target not in the audience'))));
             }
-            // Every segment is queued now, so a newer player line cancels the ones not yet sent.
-            for ($index = 1; $index < count($segments); $index++) {
-                $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
-            }
-            $relationshipOrigin = $songIndex !== null || $relationship === null || $bookAction || $bookContext !== null || $npcId === null
-                ? null
-                : relationshipOrigin($relationship, $playthroughId, $request->requestId, $speaker, $npcId, $originalEventId, $segments, $messageIds);
-            $relationshipMessages = $messageIds;
+            $queueSegments($segments, $songIndex !== null || $bookAction);
             if ($dialogueAction !== null || $pendingOrder !== null) {
                 $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
             }

@@ -159,6 +159,8 @@ final class NpcProfileEvolutionReportTest extends TestCase
         }
 
         $this->editor->update('npc', [(string) $id], ['personality' => 'Wary']);
+        $this->config->set(ConfigManager::SINGLE_MODEL_MODE, true);
+        $this->config->set(ConfigManager::LLM_BACKGROUND_LARGE, $middle);
         $this->config->set(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID, 0);
         try {
             $this->report($transport, $id);

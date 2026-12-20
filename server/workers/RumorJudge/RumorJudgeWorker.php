@@ -135,6 +135,8 @@ final class RumorJudgeWorker implements WorkerInterface
             if ($ask !== []) {
                 try {
                     $verdicts += self::fromAnswers($ask, $decide(...self::questions($ask)));
+                } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                    return $report->deferred();
                 } catch (Throwable $exception) {
                     // The rumors stay undecided and are asked again on the next run, until the retry window ends.
                     Logger::log(Logger::WARN, 'RumorJudgeWorker', 'The rumor judge could not be asked (' . $exception::class . '); retrying later.');
@@ -180,7 +182,7 @@ final class RumorJudgeWorker implements WorkerInterface
             return null;
         }
 
-        return $this->decide ?? static fn (string $stateJson, array $questions, float $seconds): array => DecisionBatch::chooseMany($connectorId, $stateJson, $questions, $seconds, self::MAX_RESPONSE_BYTES);
+        return $this->decide ?? static fn (string $stateJson, array $questions, float $seconds): array => DecisionBatch::chooseMany($connectorId, $stateJson, $questions, $seconds, self::MAX_RESPONSE_BYTES, purpose: 'worker.rumors');
     }
 
     /**

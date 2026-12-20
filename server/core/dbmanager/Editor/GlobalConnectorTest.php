@@ -147,6 +147,7 @@ final class GlobalConnectorTest
     // Which saved setting PlayerRespeech::capture() takes its connector from.
     private const RESPEECH_SOURCES = [
         ConfigManager::LLM_PLAYER_RESPEECH => 'player_respeech',
+        ConfigManager::LLM_BACKGROUND_SMALL => 'small_background',
         ConfigManager::LLM_CHARACTER => 'characters',
         ConfigManager::LLM_DEFAULT => 'default_background',
     ];
@@ -479,8 +480,8 @@ final class GlobalConnectorTest
             if ($id === 'background.player_respeech') {
                 // The dialogue request captures respeech only with Player voice on; capture() then needs Player respeech.
                 $enabled = (new ConfigManager())->get(ConfigManager::PLAYER_RESPEECH) === true && ConfigManager::getPlayerTts();
-                $resolvedFrom = self::RESPEECH_SOURCES[ConfigManager::playerRespeechRoute(
-                    ConfigSetting::readValues(ConfigManager::LLM_ROUTING_KEYS)
+                $resolvedFrom = $summary['source'] === 'standard' ? 'standard' : self::RESPEECH_SOURCES[ConfigManager::playerRespeechRoute(
+                    ConfigSetting::readValues([...ConfigManager::LLM_ROUTING_KEYS, ConfigManager::LLM_BACKGROUND_SMALL])
                 )];
             }
             if ($id === 'background.characters') {
@@ -494,7 +495,7 @@ final class GlobalConnectorTest
             }
             if ($id === 'background.decisions') {
                 $enabled = (new ConfigManager())->isOn(ConfigManager::DECISIONS_ENABLED);
-                $resolvedFrom = $summary['source'] === 'small_background' ? 'small_background' : null;
+                $resolvedFrom = in_array($summary['source'], ['small_background', 'standard'], true) ? $summary['source'] : null;
             }
             $inspected[$id] = $this->describeRoute($id, $route, $summary, $enabled, $resolvedFrom);
         }
