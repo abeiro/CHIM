@@ -92,11 +92,6 @@ try {
     fwrite(STDERR, "No PostgreSQL test database: {$exception->getMessage()}\n" . EVAL_USAGE);
     exit(1);
 }
-if (!$database->hasMemorySearch) {
-    $database->drop();
-    fwrite(STDERR, "The test database has no pgvector extension.\n");
-    exit(1);
-}
 
 try {
     PlayerName::set((string) ($dataset['player'] ?? ''));

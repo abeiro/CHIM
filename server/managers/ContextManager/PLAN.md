@@ -357,8 +357,7 @@ The implementation must cover:
 ## Implementation status (2026-10-28)
 
 Steps 1–7 are done, with tests (`tests/ContextManager`, suite `context`; the
-database tests run against PostgreSQL in a temporary schema). Migration
-`Version20261028170000` is applied. Steps 8–10 are done (2026-10-30): the
+database tests run against PostgreSQL in a temporary schema). Steps 8–10 are done (2026-10-30). The
 manager interfaces, `PromptManager` and the dialogue endpoint (see
 "Prompt sections" below).
 
@@ -495,26 +494,6 @@ and `api/v1/context/event.php` are back to what they were before B3.
 Physical facts are now built on the live path instead ("Inventory and
 physical facts" below); their text is written by `NarrativeText`, not by
 the old `projection()`.
-
-Migration `Version20261106120000` retires the old schema without deleting
-data. It moves these tables, rows included, to schema
-`chim_retired_20261106`, and archives there every non-default value of the
-dropped columns before dropping them; nothing reads them back: `core_context_reference_slot`,
-`core_context_ingest_receipt`, `core_physical_observation`,
-`core_inventory_observation_state`, `core_inventory_refresh`, the six
-`core_conversation*` tables, `core_persona`, `core_persona_history`,
-`core_player_membership_history`, `core_npc_actor_history`, the captured
-columns of `core_context_event` (`operation_id`, `load_generation`,
-`client_load_id`, `capture_seq`, `origin_envelope`, `reference_state`,
-`recorded_hook_claimed`, whose defaults keep new rows valid),
-`core_playthrough.player_character_id` / `player_context_revision` and
-`core_save_point.identity_snapshot_version`, plus the guarded columns of
-`core_npc_actor` and `core_timeline_control`. The old-shape
-`core_physical_observation` is archived and a new one is created. The
-mappings of these tables and columns are removed (`AbstractNpcActorHistory`,
-`AbstractSavePoint.identity_snapshot_version`), so the test schema matches
-the migrated one. The migrations that created them are not edited; the
-upgrade steps are in the root README.
 
 ## Inventory and physical facts
 

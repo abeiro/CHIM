@@ -57,9 +57,8 @@ class AbstractProfile
     /**
      * The server-owned role of a protected settings row, or null for an ordinary profile.
      *
-     * Only 'npc_defaults' exists: one empty row, added by migration
-     * Version20261125120000, whose settings every NPC inherits below its own
-     * and its profile's. The migration keeps the value unique (partial unique
+     * Only 'npc_defaults' exists. Every NPC inherits its settings below its own
+     * and its profile's. The schema keeps the value unique (partial unique
      * index), refuses any change of it or of the row's ID, and the deletion of
      * the row; the edit API never writes it.
      */

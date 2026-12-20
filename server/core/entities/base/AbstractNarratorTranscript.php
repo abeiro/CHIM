@@ -7,7 +7,7 @@
  * created by save loads share their common past. NarratorDAO appends entries
  * and reads a history with a recursive query; the mapping is read-only and
  * declares columns only, so the self-referencing foreign key stays owned by
- * migration Version20261109024100.
+ * the release schema.
  */
 declare(strict_types=1);
 

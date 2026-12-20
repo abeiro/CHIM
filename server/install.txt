@@ -59,57 +59,26 @@ The database connection is configured with SSL disabled for local use.
 3a. Prepare the database on install and update
 ---------------------------------------------
 
-Stop the game and server workers and back up the database before updating.
-Run these commands from /var/www/html/chim with the server account.
+Start with an empty PostgreSQL database owned by the server account.
+Install pgvector on the host. If the account cannot create extensions,
+have the database administrator run CREATE EXTENSION vector WITH SCHEMA
+public in this database first. Keep development databases separate.
+CHIM refuses their old migration history. Never clear the history table.
 
-Only for a database upgraded from chevo, run this block first in psql as
-the database owner on the configured database. It repairs names in objects
-whose original migrations may already be recorded. If both archive schemas
-exist, stop and reconcile their contents before continuing.
+For updates, stop the game, HTTP traffic, notify-server and workers. Save
+the current server and configuration and verify a full database backup.
+Run from the new server directory as the server account on every install
+or update, including updates that only change bundled content.
 
-    BEGIN;
-    DO $repair$
-    DECLARE
-        definition text;
-    BEGIN
-        IF to_regnamespace('chevo_retired_20261106') IS NOT NULL THEN
-            IF to_regnamespace('chim_retired_20261106') IS NOT NULL THEN
-                RAISE EXCEPTION 'Both archive schemas exist';
-            END IF;
-            ALTER SCHEMA chevo_retired_20261106 RENAME TO chim_retired_20261106;
-        END IF;
-        IF to_regclass('public.chim_key_references') IS NULL AND EXISTS (
-            SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
-            AND table_name = 'core_api_badge' AND column_name = 'shared_key_id'
-        ) THEN
-            CREATE VIEW public.chim_key_references AS
-                SELECT id, label, shared_key_id FROM public.core_api_badge;
-        END IF;
-        SELECT pg_get_functiondef(to_regprocedure('public.core_timeline_archive_row()'))
-            INTO definition;
-        IF strpos(definition, 'chevo.timeline_branch') > 0 THEN
-            EXECUTE replace(definition, 'chevo.timeline_branch', 'chim.timeline_branch');
-        END IF;
-    END;
-    $repair$;
-    COMMIT;
+    php bin/migrate.php
 
-On error, roll back and resolve the conflict before migrating. For both
-fresh and existing installations, use CHIM's migration runner. It changes
-Chevo\Migrations\ to Chim\Migrations\ in doctrine_migration_versions before
-checking pending versions. Running Doctrine directly skips that repair.
-
-    php -r 'require "managers/ServerStatus/ServerStatus.php"; print_r(Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations());'
-
-After a successful migration, import the bundled Oghma catalog and check
-that status reports "imported". Missing lore data can block NPC replies.
-
-    php bin/oghma-catalog.php import --bundled
-    php bin/oghma-catalog.php status
-
-If a custom topic conflicts, resolve it in Oghma Infinium and retry.
-The portal also offers Sync Stock Catalog there. For diagnostic logs,
-create the shared directory in section 7 before starting services.
+This applies pending schema changes, synchronizes the bundled actions,
+biographies, item descriptions and Oghma articles, then checks the result.
+Only start the matching server and workers after success. If the command
+fails, fix the reported problem and retry. To roll back a release, restore
+the backup with the previous server and configuration before reopening
+traffic. See SERVER-RELEASES.md for managed updates and recovery.
+Create the shared log directory in section 7 before starting services.
 
 
 4. Configure Apache

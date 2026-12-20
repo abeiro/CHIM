@@ -30,9 +30,7 @@ final class MemoryEmbeddingWorkerTest extends TestCase
         if ($this->database === null) {
             $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        if (!$this->database->hasMemorySearch) {
-            $this->markTestSkipped('The pgvector extension is not available in PostgreSQL.');
-        }
+
         $lydia = $this->database->addNpc('Lydia');
         $this->database->addMemory(1000, 'Lydia and the player fought a dragon', [$lydia]);
         $this->database->addMemory(2000, 'The player bought a sweetroll', [$lydia]);

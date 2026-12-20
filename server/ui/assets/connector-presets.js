@@ -98,7 +98,7 @@
         if (!assigned || typeof assigned.connectors !== 'object') return null;
         const settings = new Map();
         for (const [name,entry] of Object.entries(assigned.connectors || {})) {
-            if (entry?.type !== (isTts ? 'tts' : 'stt') || !validId(entry.connector_id) || entry.missing || entry.source === 'default_profile') continue;
+            if (entry?.type !== (isTts ? 'tts' : 'stt') || !validId(entry.connector_id) || entry.missing) continue;
             settings.set(entry.connector_id,[...(settings.get(entry.connector_id) || []),name + (entry.enabled === false ? ' (Off)' : '')]);
         }
         const profileCounts = new Map();

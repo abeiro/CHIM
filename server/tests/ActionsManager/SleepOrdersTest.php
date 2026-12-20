@@ -16,6 +16,7 @@ use Chim\Managers\ActionsManager\TurnActionSet;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\DialogueManager\ResolvedGesture;
+use Chim\Tests\Support\SettingsDatabase;
 use PHPUnit\Framework\TestCase;
 
 final class SleepOrdersTest extends TestCase
@@ -209,6 +210,7 @@ final class SleepOrdersTest extends TestCase
      */
     public function testRechatActionPermissionDefaultsOff(): void
     {
+        SettingsDatabase::boot();
         $definition = null;
         foreach ((new ConfigManager())->definitions() as $row) {
             if ($row['key'] === ConfigManager::RECHAT_ALLOW_ACTIONS) {

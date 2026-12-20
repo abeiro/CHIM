@@ -125,7 +125,7 @@
         const [assigned,profiles] = await Promise.all([optional('/config/tts.npc_connector_id'),optional('/profile?limit=500')]);
         const settings = new Map();
         for (const [name,entry] of Object.entries(assigned?.connectors || {})) {
-            if (entry?.type !== 'tts' || !validId(entry.connector_id) || entry.missing || entry.source === 'default_profile') continue;
+            if (entry?.type !== 'tts' || !validId(entry.connector_id) || entry.missing) continue;
             settings.set(entry.connector_id,[...(settings.get(entry.connector_id) || []),name + (entry.enabled === false ? ' (Off)' : '')]);
         }
         const profileCounts = new Map();

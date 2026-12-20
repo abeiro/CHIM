@@ -220,7 +220,7 @@ final class CoreEntityMappingTest extends TestCase
     {
         self::assertSame('core_server', $this->metadata('core_server')->getTableName());
         self::assertFalse((new EntityEditor(Database::getEntityManager()))->recordedServerStatus()['available']);
-        Server::saveStatusCheck('ok', 'Version20261115090000', ['checks' => []]);
+        Server::saveStatusCheck('ok', 'Version00000000000001', ['checks' => []]);
 
         $status = (new EntityEditor(Database::getEntityManager()))->recordedServerStatus();
         self::assertTrue($status['available']);

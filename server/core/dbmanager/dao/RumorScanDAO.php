@@ -6,7 +6,7 @@
  * The scanner (RumorScannerWorker) scans the newest finished game day that
  * had events: the newest day before the one of the playthrough's newest
  * event. core_oghma_rumor_scan
- * holds one marker per playthrough and scanned day (Version20270113100000),
+ * holds one marker per playthrough and scanned day,
  * pointing at the day's last event, so a load that discards that event drops
  * the marker and the day is scanned again. Every read is bounded.
  */

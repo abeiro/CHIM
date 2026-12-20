@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Chim\Tests\DecisionManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractChatMode;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Core\Entities\Base\AbstractContextEvent;
 use Chim\Core\Entities\Base\AbstractLlmConnector;
@@ -19,8 +20,6 @@ use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueContext;
 use Chim\Managers\ContextManager\DialogueContextRequest;
-use Chim\Managers\DecisionManager\ChoiceQuestion;
-use Chim\Managers\DecisionManager\ChoiceResult;
 use Chim\Managers\DecisionManager\SceneClassifier;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\QuestEngine\QuestProgression;
@@ -55,6 +54,7 @@ final class SceneClassifierTest extends TestCase
             $configuration
         );
         (new SchemaTool($this->entityManager))->createSchema([
+            $this->entityManager->getClassMetadata(AbstractChatMode::class),
             $this->entityManager->getClassMetadata(AbstractConfigSetting::class),
             $this->entityManager->getClassMetadata(AbstractLlmConnector::class),
         ]);
@@ -215,10 +215,6 @@ final class SceneClassifierTest extends TestCase
         $config->set(ConfigManager::DECISIONS_ENABLED, false);
         $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
         $config->set(ConfigManager::DECISIONS_ENABLED, true);
-        $this->entityManager->persist(new AbstractConfigSetting(
-            ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new DateTimeImmutable('2026-11-25 00:00:01')
-        ));
-        $this->entityManager->flush();
         $this->assertSame(7, QuestProgression::settingsFrom($config)['connector_id']);
         $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 0);
         $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);

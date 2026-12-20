@@ -5,8 +5,7 @@
  * after_sleep) or one the NPC wrote in Background Life (background_life).
  *
  * Rows are written only by RequestedDiaryDAO's and BglDAO's SQL, so the mapping is read-only. The table, its checks
- * per source and its partial unique keys are created by migration Version20261202190000, which merged
- * core_requested_diary, core_wait_diary and core_bgl_diary into it; see managers/Diary/README.md. Every written entry
+ * per source and partial unique keys live in the release schema. See managers/Diary/README.md. Every written entry
  * can become a private memory of its author (memory source_type npc_diary).
  */
 declare(strict_types=1);

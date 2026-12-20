@@ -132,6 +132,7 @@ final class UseSoulGazeClaimTest extends TestCase
             'request_created_at' => '2026-11-27 12:00:00+00',
             'created_at' => '2026-11-27 12:00:00+00',
             'status' => $status,
+            'completed_at' => '2026-11-27 12:00:01+00',
             'delivered_at' => $status === 'delivered' ? gmdate('Y-m-d H:i:s+00') : null,
             'expires_at' => '2099-01-01 00:00:00+00',
             'notify_clients' => 'false',

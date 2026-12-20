@@ -9,15 +9,12 @@ namespace Chim\Tests\Edit;
 
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\McpAdapter\McpAccess;
-use Chim\Managers\McpAdapter\McpPolicy;
 use Chim\Managers\McpAdapter\McpServer;
 use Chim\Managers\McpAdapter\McpTools;
-use Chim\Migrations\Version20261127100000;
-use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Tests\Support\SettingsDatabase;
 use Doctrine\DBAL\Schema\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 
 final class McpAdapterTest extends TestCase
 {
@@ -38,6 +35,7 @@ final class McpAdapterTest extends TestCase
      */
     public function testLegacyPermissionsAreOutsideSettings(): void
     {
+        SettingsDatabase::boot();
         $definitions = array_column((new ConfigManager())->definitions(), null, 'key');
         foreach (['mcp.enabled', 'mcp.allow_writes'] as $key) {
             self::assertArrayNotHasKey($key, $definitions);
@@ -45,49 +43,6 @@ final class McpAdapterTest extends TestCase
         }
     }
 
-    /** Runs the upgrade against the same JSON values previously read by the endpoint. */
-    #[DataProvider('legacyPermissions')]
-    public function testMigrationMovesTheEffectiveMode(array $settings, McpPolicy $expected): void
-    {
-        $database = PostgresTestSchema::create();
-        if ($database === null) {
-            self::markTestSkipped('PostgreSQL is not available.');
-        }
-
-        try {
-            foreach ($settings as $key => $value) {
-                $database->connection->executeStatement(
-                    'INSERT INTO core_config_setting (config_key, config_value, updated_at) VALUES (?, CAST(? AS jsonb), CURRENT_TIMESTAMP)',
-                    [$key, json_encode($value, JSON_THROW_ON_ERROR)]
-                );
-            }
-            require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261127100000.php';
-            $migration = new Version20261127100000($database->connection, new NullLogger());
-            $migration->up(new Schema());
-            foreach ($migration->getSql() as $query) {
-                $database->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-            }
-
-            self::assertSame($expected, McpPolicy::read());
-            self::assertSame([], $database->connection->fetchFirstColumn(
-                "SELECT config_key FROM core_config_setting WHERE config_key IN ('mcp.enabled', 'mcp.allow_writes')"
-            ));
-        } finally {
-            $database->drop();
-        }
-    }
-
-    /** @return array<string, array{array<string, bool|string>, McpPolicy}> */
-    public static function legacyPermissions(): array
-    {
-        return [
-            'fresh' => [[], McpPolicy::Off],
-            'writes while off' => [['mcp.enabled' => false, 'mcp.allow_writes' => true], McpPolicy::Off],
-            'read-only' => [['mcp.enabled' => true, 'mcp.allow_writes' => false], McpPolicy::ReadOnly],
-            'read-write' => [['mcp.enabled' => true, 'mcp.allow_writes' => true], McpPolicy::ReadWrite],
-            'not a boolean' => [['mcp.enabled' => 'true', 'mcp.allow_writes' => true], McpPolicy::Off],
-        ];
-    }
 
     /**
      * A switched-off endpoint answers like an unknown route, even to a local caller.

@@ -247,7 +247,6 @@ final class ProfileStarters
                         "SELECT 1 FROM core_narrator_authored WHERE NOT retired AND settings->'profile_id' = to_jsonb(CAST(? AS integer)) LIMIT 1",
                         [$id]
                     ) !== false => 'narrator',
-                    $id === ConfigManager::settingsFallbackProfileId(true) => 'fallback',
                     default => null,
                 };
                 if ($reason !== null) {

@@ -5,8 +5,7 @@
  *
  * NpcScheduleOccurrenceDAO writes every row with DBAL under the schedule's
  * per-character lock; the mapping is read-only and declares columns only, and
- * the CHECKs and partial unique indexes stay owned by migration
- * Version20261126173200.
+ * the release schema defines the checks and partial unique indexes.
  */
 declare(strict_types=1);
 

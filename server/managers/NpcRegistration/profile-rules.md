@@ -74,4 +74,4 @@ How the game decides who is in your party:
 
 To give likely companions a profile the first time they are seen, add a "Possible followers" rule (faction `Skyrim.esm|0005C84D`, PotentialFollowerFaction). That assigns the profile at registration and stays after they leave your party. It catches a mod follower only if the mod adds it to that faction. **While following you** works for any follower the game flags as a teammate.
 
-The Doctrine migration creates an empty rule table. Apply normal migrations before serving the updated application. Rolling back the migration removes rules and keeps profile IDs already assigned to NPCs.
+The release schema starts with an empty rule table. Follow the [server update and restore procedure](../../SERVER-RELEASES.md).

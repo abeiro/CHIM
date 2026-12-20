@@ -7,6 +7,7 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\ReleaseDatabase;
 use Chim\Drivers\Llm\Exception\DriverException;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
@@ -259,17 +260,14 @@ if ($isApiKeysHealthCheck) {
 }
 
 try {
-    $databaseConfig = require __DIR__ . '/../../config/config.inc.php';
-    require_once __DIR__ . '/../../core/dbmanager/dbconn.php';
-
-    $db = new DbConn($databaseConfig);
-    $db->fetch('SELECT 1 AS health');
+    require_once __DIR__ . '/../../vendor/autoload.php';
+    Database::boot();
+    ReleaseDatabase::verify(Database::getEntityManager()->getConnection());
     DiagnosticEvents::recover(DiagnosticEvents::DB_RECOVERED);
 
     $health = ['status' => 'ok', 'database' => 'ok'];
     try {
         // Whether plugin SQL runs as the limited chim_plugins role; a failed check leaves the field out.
-        Database::boot();
         $health['plugin_database_guard'] = PluginSchemas::status();
         // Set when the configured game is not served and chim runs as Skyrim instead.
         $gameProblem = \Chim\Lib\GameProfile::problem();
@@ -283,7 +281,7 @@ try {
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($health, JSON_THROW_ON_ERROR);
-} catch (PDOException|InvalidArgumentException|RuntimeException $exception) {
+} catch (Throwable $exception) {
     \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HealthApi', 'Database health check failed: ' . $exception->getMessage());
     DiagnosticEvents::failure(DiagnosticEvents::DB_UNAVAILABLE);
     http_response_code(503);

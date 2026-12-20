@@ -25,6 +25,7 @@ declare(strict_types=1);
 namespace Chim\Managers\DatabaseBackups;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\ReleaseDatabase;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\PluginManager\Api\Hooks;
@@ -369,19 +370,11 @@ final class DatabaseBackupEditor
         if ($manifest === null) {
             return ['status' => 404, 'body' => ['error' => 'not_found']];
         }
-        $backupVersion = (string) preg_replace('/\A.*Version/', '', $manifest['schema_version']);
-        $newest = BackupImporter::newestMigration();
-        $later = 0;
-        foreach (glob(__DIR__ . '/../../core/dbmanager/migrations/Version*.php') ?: [] as $file) {
-            if (substr(basename($file, '.php'), strlen('Version')) > $backupVersion) {
-                $later++;
-            }
-        }
-        $relation = 'same';
-        if ($newest !== '' && $backupVersion > $newest) {
-            $relation = 'newer';
-        } elseif ($later > 0) {
-            $relation = 'older';
+        $versions = ReleaseDatabase::versions();
+        $later = count($versions) - $manifest['migration_count'];
+        $relation = $later === 0 ? 'same' : 'older';
+        if (($versions[$manifest['migration_count'] - 1] ?? null) !== $manifest['schema_version']) {
+            $relation = 'unsupported';
         }
         $body = [
             'backup' => self::summary($store, $manifest),
@@ -389,7 +382,7 @@ final class DatabaseBackupEditor
             'migrations_to_apply' => $relation === 'older' ? $later : 0,
             'restore_ready' => RestoreHelper::ready($config),
         ];
-        if ($relation !== 'newer' && $body['restore_ready']) {
+        if ($relation !== 'unsupported' && $body['restore_ready']) {
             $body['preview_token'] = $store->createToken($id, 'restore');
             $body['expires_in'] = BackupStore::CONFIRM_TOKEN_SECONDS;
         }

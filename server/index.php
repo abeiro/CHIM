@@ -43,6 +43,12 @@ $rootUrl = $basePath . '/';
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_GET['run'] ?? '') === 'migrations') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
+    require_once __DIR__ . '/lib/SameOriginRequest.php';
+    if (!\Chim\Lib\SameOriginRequest::check($_SERVER, 'migrate')) {
+        http_response_code(403);
+        echo json_encode(['error' => 'Open the CHIM status page and retry.']);
+        exit;
+    }
     try {
         $migrated = \Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations();
         echo json_encode(['migrated' => $migrated], JSON_THROW_ON_ERROR);

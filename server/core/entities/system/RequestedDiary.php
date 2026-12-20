@@ -184,51 +184,6 @@ class RequestedDiary extends AbstractNpcDiary
     }
 
     /**
-     * Returns one scope of an author's standing consent, or null when that scope does not hold.
-     *
-     * party_wait is the default. A nearby grant is not returned for it.
-     *
-     * @return array{consent_id: string, connector_id: int, destination_digest: string}|null
-     */
-    public static function readWaitConsent(
-        string $playthroughId,
-        int $characterId,
-        bool $lock = false,
-        ?int $waitEventId = null,
-        DiaryConsentScope $scope = DiaryConsentScope::PartyWait,
-    ): ?array {
-        return RequestedDiaryDAO::readWaitConsent($playthroughId, $characterId, $lock, $waitEventId, $scope);
-    }
-
-    /**
-     * Stores standing consent for one author, one destination and one scope, replacing only that scope.
-     */
-    public static function grantWaitConsent(
-        string $playthroughId,
-        int $characterId,
-        int $connectorId,
-        string $digest,
-        ?string $label,
-        ?string $host,
-        string $consentId,
-        DiaryConsentScope $scope = DiaryConsentScope::PartyWait,
-    ): void {
-        RequestedDiaryDAO::grantWaitConsent($playthroughId, $characterId, $connectorId, $digest, $label, $host, $consentId, $scope);
-    }
-
-    /**
-     * Deletes one scope of an author's standing consent, or only that scope's grant; tells whether one went.
-     */
-    public static function revokeWaitConsent(
-        string $playthroughId,
-        int $characterId,
-        ?string $consentId = null,
-        DiaryConsentScope $scope = DiaryConsentScope::PartyWait,
-    ): bool {
-        return RequestedDiaryDAO::revokeWaitConsent($playthroughId, $characterId, $consentId, $scope);
-    }
-
-    /**
      * Claims an author's one diary call for one skip, or says why not.
      *
      * The claim may name provenance after_sleep. Without it the row is after_wait.

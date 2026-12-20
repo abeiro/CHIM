@@ -6311,7 +6311,7 @@ function processDialogue(
                                 ? InlineNarrationAudio::route($playthroughId, $narrationCheckpoint)
                                 : null;
                         } else {
-                            // A direct preview uses the legacy fallback profile connector and that connector's own voice.
+                            // A direct preview uses the Global voice connector and that connector's own voice.
                             try {
                                 $connectorId = NpcVoice::forProfile(null)['connector_id'];
                             } catch (Throwable $exception) {

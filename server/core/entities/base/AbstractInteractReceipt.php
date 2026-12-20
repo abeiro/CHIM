@@ -3,7 +3,7 @@
 /**
  * Maps one durable per-step receipt for an Interact composition run.
  *
- * The primary key is the run. Version20261128050000 removes the row with the
+ * The primary key is the run. The foreign key removes the row with the
  * run, and refuses to drop the table while any receipt row remains.
  * Application code writes rows through InteractRunDAO.
  */

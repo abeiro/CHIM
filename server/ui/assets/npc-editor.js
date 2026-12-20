@@ -174,7 +174,6 @@
     };
     const connectorSource = connector => {
         if (connector.source === 'npc_profile') return 'from the NPC profile';
-        if (connector.source === 'default_profile') return 'from the legacy fallback profile';
         if (connector.source === 'global') return 'from the Global NPC voice connector';
         if (connector.source === 'fallback') return 'built-in fallback connector';
         return 'no profile or Global NPC voice connector chooses one';
@@ -691,10 +690,8 @@
                 if (effective.source === 'npc') return 'set for this NPC';
                 if (effective.source === 'profile') {
                     if (!Number.isSafeInteger(id)) return 'from its profile';
-                    // Before the settings migration an NPC without a profile reads the legacy fallback profile.
                     // Named as the saved Profile row names it: the picker's label, else Profile #id.
                     const name = profileName(id);
-                    if (saved.profile_id === null || saved.profile_id === undefined) return 'from the legacy fallback profile ('+(name || '#'+id)+')';
                     return name ? 'from profile '+name : 'from Profile #'+id;
                 }
                 if (effective.source === 'follower_profile') {
@@ -838,7 +835,7 @@
                 // note is its last outcome, kept until the draft or the read changes.
                 let reads = 0, reading = null, note = null;
                 const say = (words,kind = '') => { note = {words,kind}; self.sync(); };
-                const sourceOf = effective => effective.source === 'compat' ? 'from the legacy fallback profile settings kept for this NPC' : sourceText(effective);
+                const sourceOf = sourceText;
                 const inheritedText = () => {
                     const effective = self.settings?.effective;
                     if (!effective) return self.settings === undefined ? 'Loading what it inherits…' : 'What it inherits could not be read.';
@@ -1220,7 +1217,7 @@
                 }});
             // Private NPC Thoughts (dialogue.private_thoughts.enabled), right after Auto Greeting: this NPC's own choice over
             // its assigned named profile and Global (Settings > Prompt & Rechat > Dialogue), Off by default. The server never
-            // reads NPC Defaults, the legacy fallback profile or compat entries for it, so Inherit names only those two levels.
+            // uses NPC defaults for this setting.
             toggle({key:thoughtsKey,name:'Private NPC Thoughts',icon:'\u{1F4AD}',uid:'npc-private-thoughts',cellClass:'npc-private-thoughts-cell',optional:true,exactBoolean:true,
                 attrs:{cell:'npcPrivateThoughts',status:'npcPrivateThoughtsStatus',choice:'npcPrivateThoughtsChoice'},
                 hint:'Asks for a short private thought during eligible dialogue. The thought is unspoken and can appear in later prompts for this NPC.',
@@ -1636,9 +1633,6 @@
         // The Diary summary from the same read. undefined: loading, or an older read without it (Diary is not shown);
         // null: reported but unusable; else its summary.
         let llmDiary;
-        // What an NPC without a profile slot falls back to, from the same read: 'legacy' (default_profile_id, until the settings
-        // migration), 'global' (default_profile_id null), or null when the read did not say.
-        let llmFallback = null, llmLegacyId = null;
         let llmSync = () => {};
         if (saved && panels.get('general')) {
             const uid = 'npc-llms-'+Math.random().toString(36).slice(2,8);
@@ -1689,10 +1683,6 @@
                     const name = Number.isSafeInteger(connector.profile_id) ? profileName(connector.profile_id) : null;
                     return name ? 'profile '+name : Number.isSafeInteger(connector.profile_id) ? 'Profile #'+connector.profile_id : 'its profile';
                 }
-                if (connector.source === 'default_profile') {
-                    const name = Number.isSafeInteger(connector.profile_id) ? profileName(connector.profile_id) : null;
-                    return 'the legacy fallback profile'+(name ? ' ('+name+')' : Number.isSafeInteger(connector.profile_id) ? ' (#'+connector.profile_id+')' : '');
-                }
                 if (connector.source === 'global') return 'Global';
                 return String(connector.source);
             };
@@ -1701,25 +1691,22 @@
                 const connector = llmConnectors[slot];
                 return connector.source !== 'npc_profile' || String(connector.profile_id) === String(saved.profile_id ?? '');
             }) && (!llmDiary || llmDiary.source !== 'npc_profile' || String(llmDiary.profile_id ?? '') === String(saved.profile_id ?? ''));
-            const legacyName = () => 'the legacy fallback profile'+(llmLegacyId === null ? '' : ' ('+(profileName(llmLegacyId) || '#'+llmLegacyId)+')');
-            // The fallback an NPC without a profile slot uses, as this read reported it.
-            const fallbackName = () => llmFallback === 'legacy' ? legacyName() : llmFallback === 'global' ? 'Global' : null;
             const profileLabel = id => profileName(id) ? 'profile '+profileName(id) : 'Profile #'+id;
             const draftNote = () => {
                 const profileControl = controls.get('profile_id')?.control;
                 if (!profileControl || profileControl.value === String(saved.profile_id ?? '')) return '';
                 if (profileControl.value === '') {
-                    const fallback = llmFallback === 'legacy' ? 'the LLMs of '+legacyName() : llmFallback === 'global' ? 'the Global LLMs' : 'the fallback LLMs';
+                    const fallback = 'the Global LLMs';
                     // Diary has no fallback: without an assigned profile there is no Diary connector.
                     return 'Saved profile shown. With no profile chosen, '+fallback+' apply after Save'+(llmDiary ? ', and Diary has no connector.' : '.');
                 }
                 return 'Saved profile shown. With '+profileLabel(profileControl.value)+' chosen, its LLMs apply after Save.';
             };
-            // Where an all-empty read looked: the saved profile (unless it is the legacy fallback itself), then the fallback.
+            // Where an all-empty read looked: the saved profile, then the fallback.
             const emptyNote = () => {
-                const id = saved.profile_id ?? null, fallback = fallbackName();
+                const id = saved.profile_id ?? null, fallback = 'Global';
                 if (!fallback) return 'No dialogue connector is chosen for this NPC.';
-                const own = id === null || id === '' || (llmFallback === 'legacy' && String(id) === String(llmLegacyId)) ? null : profileLabel(id);
+                const own = id === null || id === '' ? null : profileLabel(id);
                 return 'No dialogue connector is chosen in '+(own ? own+' or ' : '')+fallback+'.';
             };
             llmSync = () => {
@@ -6745,7 +6732,7 @@
             // Saved provenance comes only from the existing voice preview GET (null when it failed).
             setVoiceInfo: info => { voiceInfo = info && typeof info === 'object' ? info : null; refresh(); },
             // The settings GET is being read (again): the saved Middle Term Memory and Auto Greeting status and Profile LLMs show Loading until it answers.
-            setSettingsLoading: () => { for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; llmFallback = llmLegacyId = null; bglHostStarted = bglHostRead?.start() ?? null; refresh(); },
+            setSettingsLoading: () => { for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; bglHostStarted = bglHostRead?.start() ?? null; refresh(); },
             // null: the read failed. Middle Term Memory, Auto Greeting and Profile LLMs take their saved values and sources from the same answer.
             setSettings: response => {
                 for (const toggle of settingToggles) {
@@ -6771,9 +6758,6 @@
                 llmConnectors = modesOk ? Object.fromEntries(modeEntries) : null;
                 // Diary is optional: an older read without it shows no Diary.
                 llmDiary = llmConnectors && Object.hasOwn(connectors,diarySlot[0]) ? (summaryOk(connectors[diarySlot[0]]) ? connectors[diarySlot[0]] : null) : undefined;
-                const legacyId = response?.default_profile_id;
-                llmLegacyId = Number.isSafeInteger(legacyId) && legacyId > 0 ? legacyId : null;
-                llmFallback = llmLegacyId !== null ? 'legacy' : response && typeof response === 'object' && legacyId === null ? 'global' : null;
                 // Background Life On/Off takes the same answer unless a newer read or write of its own came after it started.
                 bglHostRead?.done(bglHostStarted,response); bglHostStarted = null;
                 refresh();
@@ -6783,7 +6767,7 @@
             setSaved: (record,voicePending = false) => {
                 if (!saved || !form.isConnected) return;
                 saved = record;
-                if (voicePending) { voiceInfo = undefined; for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; llmFallback = llmLegacyId = null; }
+                if (voicePending) { voiceInfo = undefined; for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; }
                 showTitle(); renderInfoData?.(); refresh();
             },
             // A plain-text note under the saved summary, such as a context read that failed; '' hides it.

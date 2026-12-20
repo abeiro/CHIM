@@ -153,22 +153,4 @@ final class TrainingActionTest extends TestCase
         }
     }
 
-    /**
-     * The receipt migration keeps names the live check already allows, including pay_bounty, then adds training.
-     */
-    public function testTheReceiptMigrationPreservesActiveNames(): void
-    {
-        $source = file_get_contents(__DIR__ . '/../../core/dbmanager/migrations/Version20261128016000.php');
-        $this->assertIsString($source);
-        $this->assertStringContainsString("action = 'training'", $source);
-        $this->assertStringContainsString("'open_inventory', 'accept_gift'", $source);
-        $this->assertStringContainsString("'add_bounty'", $source);
-        $this->assertStringContainsString("existing <> 'training'", $source);
-        $this->assertStringContainsString("token <> 'training'", $source);
-        $this->assertStringNotContainsString("existing <> 'pay_bounty'", $source);
-        $this->assertStringNotContainsString("token <> 'pay_bounty'", $source);
-        $this->assertDoesNotMatchRegularExpression("/ARRAY\[[^\]]*pay_bounty/s", $source);
-        $this->assertStringContainsString("array_append(allowed, 'training')", $source);
-        $this->assertStringContainsString('Training outcomes prevent action receipt rollback', $source);
-    }
 }

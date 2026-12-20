@@ -15,21 +15,17 @@ declare(strict_types=1);
 namespace Chim\Managers\ServerStatus;
 
 use Chim\Core\DbManager\Database;
-use Chim\Core\DbManager\LegacyMigrationNames;
+use Chim\Core\DbManager\ReleaseDatabase;
 use Chim\Lib\DiagnosticEvents;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Memory;
 use Chim\Core\Entities\System\Server;
-use Chim\Managers\ActionsManager\ActionBase;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginSchemas;
 use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
 use Chim\Workers\Supervisor\WorkerSupervisor;
-use Doctrine\Migrations\Configuration\Migration\ConfigurationArray;
-use Doctrine\Migrations\Configuration\Connection\ExistingConnection;
-use Doctrine\Migrations\DependencyFactory;
-use Doctrine\Migrations\MigratorConfiguration;
 use RuntimeException;
 use Throwable;
 
@@ -52,7 +48,6 @@ final class ServerStatus
     private const LOCK_FILE = self::ROOT . '/composer.lock';
     private const INSTALLED_FILE = self::ROOT . '/vendor/composer/installed.json';
     private const CONFIG_FILE = self::ROOT . '/config/config.inc.php';
-    private const MIGRATIONS_FILE = self::ROOT . '/core/dbmanager/migrations.php';
 
     private const NOTIFY_TIMEOUT_SECONDS = 2;
     // Long enough for MiniMe to load its embedding model, which it does on the first /embed call.
@@ -288,7 +283,7 @@ final class ServerStatus
     private function checkDatabaseConnection(): bool
     {
         try {
-            Database::boot();
+            Database::bootForMaintenance();
             $connection = Database::getEntityManager()->getConnection();
             $serverVersion = $connection->fetchOne('SHOW server_version');
             $this->add('Database', 'Connection', self::OK, "Connected to PostgreSQL {$serverVersion}.", '');
@@ -318,34 +313,19 @@ final class ServerStatus
     private function checkMigrations(): bool
     {
         try {
-            // A database that came from chevo still records its migrations as Chevo\Migrations.
-            $legacy = LegacyMigrationNames::count(Database::getEntityManager()->getConnection());
-            if ($legacy > 0) {
-                $this->add(
-                    'Database',
-                    'Migrations',
-                    self::PENDING,
-                    "{$legacy} applied migrations are still recorded under their chevo name.",
-                    'Run migrations renames them to chim; none of them runs again.',
-                    ['label' => 'Run migrations', 'url' => '?run=migrations']
-                );
-
-                return false;
-            }
-
-            $factory = self::migrationsFactory();
+            ReleaseDatabase::checkHistory(Database::getEntityManager()->getConnection());
+            $factory = ReleaseDatabase::factory(Database::getEntityManager()->getConnection());
             $calculator = $factory->getMigrationStatusCalculator();
             $pending = [];
             foreach ($calculator->getNewMigrations()->getItems() as $migration) {
                 $pending[] = self::shortVersion((string) $migration->getVersion());
             }
-            $unknown = [];
-            foreach ($calculator->getExecutedUnavailableMigrations()->getItems() as $migration) {
-                $unknown[] = self::shortVersion((string) $migration->getVersion());
-            }
             $executed = $factory->getMetadataStorage()->getExecutedMigrations()->getItems();
             $executedCount = count($executed);
             $latest = $executed === [] ? null : end($executed);
+            if ($pending === []) {
+                ReleaseDatabase::verify(Database::getEntityManager()->getConnection());
+            }
         } catch (Throwable $exception) {
             DiagnosticEvents::failure(DiagnosticEvents::MIGRATION_FAILED);
             $this->add('Database', 'Migrations', self::ERROR, self::shorten($exception->getMessage()), '');
@@ -360,30 +340,15 @@ final class ServerStatus
 
         if ($pending === []) {
             $this->add('Database', 'Migrations', self::OK, "Up to date ({$executedCount} applied).", '');
-            if ($unknown === []) {
-                DiagnosticEvents::recover(DiagnosticEvents::MIGRATION_RECOVERED);
-            }
+            DiagnosticEvents::recover(DiagnosticEvents::MIGRATION_RECOVERED);
         } else {
             $this->add(
                 'Database',
                 'Migrations',
                 self::PENDING,
                 count($pending) . ' pending: ' . self::listSome($pending) . '.',
-                'Run: vendor/bin/doctrine-migrations migrate --configuration=core/dbmanager/migrations.php'
-                    . ' --db-configuration=core/dbmanager/migrations-db.php',
+                'Run php bin/migrate.php with the game and workers stopped.',
                 ['label' => 'Run migrations', 'url' => '?run=migrations']
-            );
-        }
-
-        // A migration the database ran but this code no longer has usually means an older checkout.
-        if ($unknown !== []) {
-            DiagnosticEvents::failure(DiagnosticEvents::MIGRATION_FAILED);
-            $this->add(
-                'Database',
-                'Unknown migrations',
-                self::PENDING,
-                'The database ran migrations this code does not have: ' . implode(', ', $unknown) . '.',
-                'Update the code to the version that matches the database.'
             );
         }
 
@@ -391,7 +356,7 @@ final class ServerStatus
     }
 
     /**
-     * Runs every pending Doctrine migration, as "doctrine-migrations migrate" does, and returns their names.
+     * Prepare the database, including shipped content, and report newly applied versions.
      *
      * It follows core/dbmanager/migrations.php, so all of them run in one
      * transaction and a failure leaves the database as it was.
@@ -403,49 +368,32 @@ final class ServerStatus
     {
         require_once self::AUTOLOAD_FILE;
         try {
-            Database::boot();
-            // Before Doctrine compares versions, so a database from chevo does not run every migration again.
-            LegacyMigrationNames::rename(Database::getEntityManager()->getConnection());
-            $factory = self::migrationsFactory();
-            $factory->getMetadataStorage()->ensureInitialized();
+            Database::bootForMaintenance();
+            $connection = Database::getEntityManager()->getConnection();
+            $applied = $connection->transactional(static function () use ($connection): array {
+                if (!$connection->fetchOne("SELECT pg_try_advisory_xact_lock(hashtext(current_database()), hashtext('chim.migrate'))")) {
+                    throw new RuntimeException('Another CHIM database update is running.');
+                }
+                $pending = ReleaseDatabase::migrateSchema($connection);
+                ReleaseDatabase::syncContent($connection);
+                if ($pending !== [] && $connection->fetchOne('SELECT current_schema()') === 'public') {
+                    // Preserve the plugin role grants for new core objects. Scan handles roles provisioned later.
+                    PluginSchemas::setUp([]);
+                }
 
-            $pending = $factory->getMigrationStatusCalculator()->getNewMigrations();
-            if ($pending->getItems() === []) {
-                DiagnosticEvents::recover(DiagnosticEvents::MIGRATION_RECOVERED);
-                // An update can ship new action defaults without a migration.
-                ActionBase::syncAtBoot('migrations');
-                return [];
-            }
-
-            $latest = $factory->getVersionAliasResolver()->resolveVersionAlias('latest');
-            $plan = $factory->getMigrationPlanCalculator()->getPlanUntilVersion($latest);
-            $migratorConfiguration = (new MigratorConfiguration())
-                ->setAllOrNothing($factory->getConfiguration()->isAllOrNothing());
-            $factory->getMigrator()->migrate($plan, $migratorConfiguration);
+                return array_map(self::shortVersion(...), $pending);
+            });
         } catch (Throwable $exception) {
             DiagnosticEvents::failure(DiagnosticEvents::MIGRATION_FAILED);
             throw $exception;
         }
 
-        ActionBase::syncAtBoot('migrations');
-        $applied = array_map(
-            static fn ($migration): string => self::shortVersion((string) $migration->getVersion()),
-            $pending->getItems()
-        );
-        DiagnosticEvents::migrationFinished(count($applied));
-
+        if ($applied === []) {
+            DiagnosticEvents::recover(DiagnosticEvents::MIGRATION_RECOVERED);
+        } else {
+            DiagnosticEvents::migrationFinished(count($applied));
+        }
         return $applied;
-    }
-
-    /**
-     * Builds Doctrine Migrations on the shared connection with the settings in core/dbmanager/migrations.php.
-     */
-    private static function migrationsFactory(): DependencyFactory
-    {
-        return DependencyFactory::fromConnection(
-            new ConfigurationArray(require self::MIGRATIONS_FILE),
-            new ExistingConnection(Database::getEntityManager()->getConnection())
-        );
     }
 
     /**
@@ -766,7 +714,7 @@ final class ServerStatus
     }
 
     /**
-     * Turns "Chim\Migrations\Version20261027130000" into "Version20261027130000" for display.
+     * Turns "Chim\Migrations\Version00000000000001" into "Version00000000000001" for display.
      */
     private static function shortVersion(string $version): string
     {

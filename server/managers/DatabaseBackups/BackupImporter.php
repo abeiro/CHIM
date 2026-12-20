@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\DatabaseBackups;
 
+use Chim\Core\DbManager\ReleaseDatabase;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -27,8 +28,6 @@ final class BackupImporter
         'EVENT TRIGGER', 'PUBLICATION', 'SUBSCRIPTION', 'FOREIGN DATA WRAPPER', 'SERVER', 'USER MAPPING',
         'PROCEDURAL LANGUAGE', 'LANGUAGE', 'ROLE', 'TABLESPACE',
     ];
-
-    private const MIGRATIONS_DIRECTORY = __DIR__ . '/../../core/dbmanager/migrations';
 
     private const MANIFEST_MAX_BYTES = 65536;
 
@@ -86,10 +85,9 @@ final class BackupImporter
                 throw new InvalidArgumentException('The dump inside the file cannot be read by pg_restore.');
             }
             self::checkContents($contents);
-            $newest = self::newestMigration();
-            if ($newest !== '' && self::shortVersion($source['schema_version']) > $newest) {
-                throw new InvalidArgumentException('This backup comes from a newer chim (' . self::shortVersion($source['schema_version'])
-                    . ') than this server (' . $newest . '). Update chim before uploading it.');
+            $versions = ReleaseDatabase::versions();
+            if (($versions[$source['migration_count'] - 1] ?? null) !== $source['schema_version']) {
+                throw new InvalidArgumentException('This backup does not match a supported CHIM release. Check the server version.');
             }
             unlink($temporary . '/' . BackupStore::MANIFEST_FILE);
             $manifest = [
@@ -162,11 +160,11 @@ final class BackupImporter
                     throw new InvalidArgumentException('The dump holds a ' . strtolower($type) . ', which a chim backup never does.');
                 }
             }
-            // A downloaded pre-update backup is a whole-database dump: its CREATE DATABASE entry and leftover test or
-            // retired schemas are accepted here and left out when it is restored. Plugin schemas are restored.
+            // A downloaded pre-update backup is a whole-database dump: its CREATE DATABASE entry and leftover test
+            // schemas are accepted here and left out when it is restored. Plugin schemas are restored.
             if (preg_match('/\ASCHEMA - (\S+)/', $entry, $schema) === 1 && $schema[1] !== 'public'
                 && preg_match(self::PLUGIN_SCHEMA, $schema[1]) !== 1
-                && preg_match('/\Achim_(?:test|retired)_[a-z0-9_]+\z/', $schema[1]) !== 1) {
+                && preg_match('/\Achim_test_[a-z0-9_]+\z/', $schema[1]) !== 1) {
                 throw new InvalidArgumentException('The dump holds the schema "' . $schema[1] . '"; a chim backup holds only public and plugin schemas.');
             }
             if (preg_match('/\AEXTENSION - (\S+)/', $entry, $extension) === 1 && !in_array($extension[1], self::ALLOWED_EXTENSIONS, true)) {
@@ -179,26 +177,5 @@ final class BackupImporter
         if (!$migrationTable) {
             throw new InvalidArgumentException('The dump has no chim migration table, so it is not a chim database.');
         }
-    }
-
-    /**
-     * The newest migration this build ships, such as 20261203090000, or '' when none is found.
-     */
-    public static function newestMigration(): string
-    {
-        $newest = '';
-        foreach (glob(self::MIGRATIONS_DIRECTORY . '/Version*.php') ?: [] as $file) {
-            $version = substr(basename($file, '.php'), strlen('Version'));
-            if (ctype_digit($version) && $version > $newest) {
-                $newest = $version;
-            }
-        }
-
-        return $newest;
-    }
-
-    private static function shortVersion(string $version): string
-    {
-        return (string) preg_replace('/\A.*Version/', '', $version);
     }
 }

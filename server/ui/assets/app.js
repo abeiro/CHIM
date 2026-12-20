@@ -4150,7 +4150,7 @@
     // Shared configuration summaries contain labels and presence flags, never API key material.
     const connectorSummaryHtml = (connectors) => Object.entries(connectors || {}).map(([name, item]) => {
         if (name === 'Middle-term consolidation') name = 'Recollections';
-        const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Legacy fallback profile',
+        const sources = { profile: 'This profile', npc_profile: 'NPC profile',
             global: 'Global setting', default: 'Built-in default', fallback: 'Built-in fallback connector', disabled: 'Disabled', selected: 'Saved selection', unset: 'No connector selected',
             small_background: 'Small background', llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
         // Rotate is not a fallback: outside rotating exchanges it uses Standard by design.
@@ -4203,7 +4203,7 @@
         })) : response.settings;
         const sources = {
             npc: 'NPC override', profile: 'Profile override', follower_profile: 'Follower profile', npc_defaults: 'Kept NPC exception', global: 'Global setting', default: 'Built-in default',
-            npc_profile: 'Assigned profile', default_profile: 'Legacy fallback profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
+            npc_profile: 'Assigned profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
         };
         const sourceName = (item) => sources[item.source];
         const effectiveText = (entry) => {
@@ -4364,12 +4364,10 @@ ${escapeHtml(value)}</textarea>`;
             + unavailable(['Quest creation', 'Quest authoring', 'Profile updates', 'Relationship updates', 'Director', 'Background Life'])
             + '<h3>Memory</h3><p>Read only here. Managed by existing memory settings.</p><ul>'
             + connectorSummaryHtml(routing.memory) + '</ul></section>' : '';
-        const defaultProfile = response.default_profile_id > 0
-            ? `<p>Legacy fallback profile: <a href="#entity/profile/${response.default_profile_id}">Open legacy fallback profile</a></p>` : '';
         const warnings = (response.warnings || []).map((message) => `<p class="error">${escapeHtml(message)}</p>`).join('');
         container.innerHTML = `${routingHtml}
             ${summary ? `<h2>Effective connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the connector of the active chat mode.'}</p>` : ''}
-            ${global ? '' : '<h2>Behavior settings</h2>'}${defaultProfile}${warnings}
+            ${global ? '' : '<h2>Behavior settings</h2>'}${warnings}
             ${groups.map((group) => `<details><summary>${escapeHtml(presentation.player && group === 'player' ? 'Voice defaults' : group)}</summary>
                 ${ordinarySettings.filter((entry) => entry.group === group).map((entry) => pairedRow(entry) ?? `
                     <form class="settings-row" data-setting="${escapeHtml(entry.key)}"><fieldset>
@@ -5147,7 +5145,7 @@ ${escapeHtml(value)}</textarea>`;
         // The NPC's saved summary reads its provenance from the existing settings and voice preview GETs.
         let npcSummary = null;
         if (withSettingsPanel) renderSettings(`/${entity.name}/${recordKey}/settings`, page.querySelector('#settings-container'), token, null, profileSettings, {});
-        // Info details: the legacy fallback profile (settings GET) and voice connector (voice preview GET), with no panels.
+        // Info details: Global settings and voice connector (voice preview GET), with no panels.
         // Each answers true when its read succeeded; a failed voice read shows the connector as unavailable.
         // Reads may overlap (the opening read and one after a save): each shows Loading, and only the latest answer applies.
         let npcSettingsRead = 0;

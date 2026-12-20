@@ -112,9 +112,8 @@ These are fresh-install rows. An upgraded donor database can differ:
 
 ## Stock profiles at registration
 
-Migration `Version20270121090000` refreshes the placement cache from
-`Version20270120090000` and indexes the default catalog by name. Neither
-migration changes existing profiles. When no explicit template matches,
+The release runner reconciles the stock placement and name caches on each install or update.
+Existing profiles stay unchanged. When no explicit template matches,
 registration uses the rules below once. Repeated registrations preserve
 edits and clears. Biography autofill skips exact matches and recorded imports.
 The editor shows automatic Oghma package tags separately from editable tags.
@@ -183,7 +182,7 @@ prints one JSON line per registered row, and a summary. Only
 
   Meeko's `review_exception` of `single_placement_without_unique_flag`
   documents an exact placement and base only. He has a template but does
-  not inherit traits. Migration `Version20270123090000` caches both bindings
+  not inherit traits. The catalog caches both bindings
   and keeps Meeko ineligible for name fallback. Existing profiles require
   the explicit import above if they have never received a stock biography.
 - **Unmapped rows** retain their original reason. Of the 526 without a

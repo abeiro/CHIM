@@ -1573,7 +1573,7 @@ final class PromptManager
      * An ordinary named profile contributes its stored prompt, trimmed, at any length. An unknown NPC,
      * an NPC with no assigned profile, a named profile whose prompt is null or blank, and an NPC whose
      * profile_id is the protected NPC defaults profile all return ''. The prompt stored on that protected
-     * row stays in the database and is not read here. The legacy fallback profile is not consulted.
+     * row stays in the database and is not read here.
      */
     public static function profileGuidance(int $characterId): string
     {

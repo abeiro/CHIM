@@ -662,7 +662,7 @@ class NpcDAO
      * @param array<string, mixed> $control The captured control values (control_revision and playthrough_id).
      * @return array<string, mixed>|null
      */
-    public static function captureMiddleTermWork(array $control, int $characterId, ?int $defaultProfileId, bool $globalEnabled, int $candidateCursor): ?array
+    public static function captureMiddleTermWork(array $control, int $characterId, bool $globalEnabled, int $candidateCursor): ?array
     {
         $connection = self::getInstance()->entityManager->getConnection();
         $key = $connection->fetchAssociative(
@@ -672,12 +672,12 @@ class NpcDAO
         if ($key === false) {
             return null;
         }
-        $state = self::lockMiddleTermState($connection, (string) $key['plugin'], (string) $key['refid'], $characterId, $defaultProfileId, $globalEnabled);
+        $state = self::lockMiddleTermState($connection, (string) $key['plugin'], (string) $key['refid'], $characterId, $globalEnabled);
         if ($state === null || $state['cursor'] !== $candidateCursor) {
             return null;
         }
 
-        return $state + ['default_profile_id' => $defaultProfileId, 'global_enabled' => $globalEnabled];
+        return $state + ['global_enabled' => $globalEnabled];
     }
 
     /**
@@ -706,7 +706,7 @@ class NpcDAO
         $connection = self::getInstance()->entityManager->getConnection();
         $endpoint = $work['endpoint'];
         $state = self::lockMiddleTermState(
-            $connection, $endpoint['plugin'], $endpoint['refid'], $endpoint['character_id'], $work['default_profile_id'], $work['global_enabled']
+            $connection, $endpoint['plugin'], $endpoint['refid'], $endpoint['character_id'], $work['global_enabled']
         );
         if ($state === null || $globalEnabled !== $work['global_enabled']) {
             return false;
@@ -758,7 +758,6 @@ class NpcDAO
         string $plugin,
         string $refId,
         int $characterId,
-        ?int $defaultProfileId,
         bool $globalEnabled
     ): ?array {
         NpcActorDAO::lockActorKey($connection, $plugin, $refId);
@@ -775,16 +774,15 @@ class NpcDAO
             return null;
         }
         $connection->executeQuery(
-            'SELECT 1 FROM core_profiles WHERE id = COALESCE(CAST(:profile AS integer), CAST(:defaultProfile AS integer)) FOR SHARE',
-            ['profile' => $profileId, 'defaultProfile' => $defaultProfileId]
+            'SELECT 1 FROM core_profiles WHERE id = CAST(:profile AS integer) FOR SHARE',
+            ['profile' => $profileId]
         )->free();
         $connection->executeQuery(
             'SELECT 1 FROM core_profiles WHERE settings_role = :role FOR SHARE',
             ['role' => ConfigManager::NPC_DEFAULTS_ROLE]
         )->free();
         // Each level's value as the eligibility test reads it, so a change to any spelling of the key is seen.
-        // The NPC defaults value decides, and so is captured, only when neither the NPC nor its profile (or
-        // the legacy fallback profile) holds a valid override; otherwise it reads as NULL, so a defaults edit
+        // The NPC defaults value decides, and so is captured, only when neither the NPC nor its assigned profile holds a valid override; otherwise it reads as NULL, so a defaults edit
         // cannot cancel work an explicit override decides.
         $npc = $connection->fetchAssociative(
             'SELECT n.canonical_name, n.profile_id, lvl.own_setting, lvl.profile_setting, '
@@ -792,11 +790,11 @@ class NpcDAO
             . MemoryDAO::npcDefaultsOverride() . ' END AS defaults_setting, '
             . "COALESCE(n.extended_data->'middle_term_memory', 'null'::jsonb)::text AS stored_summaries, "
             . self::middleTermCursorSql() . ' AS cursor FROM core_npc n '
-            . 'LEFT JOIN core_profiles p ON p.id = COALESCE(n.profile_id, :defaultProfile) '
+            . 'LEFT JOIN core_profiles p ON p.id = n.profile_id '
             . 'CROSS JOIN LATERAL (SELECT ' . MemoryDAO::middleTermOverride('n') . ' AS own_setting, '
             . MemoryDAO::middleTermOverride('p') . ' AS profile_setting) lvl '
             . 'WHERE n.character_id = :characterId AND ' . MemoryDAO::middleTermEligibleSql(),
-            ['characterId' => $characterId, 'defaultProfile' => $defaultProfileId, 'globalEnabled' => $globalEnabled ? 'true' : 'false']
+            ['characterId' => $characterId, 'globalEnabled' => $globalEnabled ? 'true' : 'false']
         );
         if ($npc === false) {
             return null;

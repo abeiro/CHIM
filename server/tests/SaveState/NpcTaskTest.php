@@ -21,7 +21,6 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 
 final class NpcTaskTest extends TestCase
 {
@@ -516,30 +515,6 @@ final class NpcTaskTest extends TestCase
         $this->assertSame(['outcome' => 'rejected', 'reason' => 'task_exists'], NpcTaskDAO::assign(self::PLAYTHROUGH, self::TASK, $this->lydia, $destination));
         $stored = $this->connection->fetchAssociative('SELECT destination_baseid, revision FROM core_npc_task WHERE task_id = :t', ['t' => self::TASK]);
         $this->assertSame(['00018A56', 1], [$stored['destination_baseid'], (int) $stored['revision']]);
-    }
-
-    /**
-     * Running the migration again seeds an exact mark of 0 for save points without one and changes nothing else.
-     */
-    public function testMigrationSeedsMarksAndRunsAgain(): void
-    {
-        NpcTaskDAO::assign(self::PLAYTHROUGH, self::TASK, $this->lydia, self::REMINDER);
-        Playthrough::recordSave(self::PLAYTHROUGH, 2000, 50);
-        $this->connection->executeStatement(
-            'INSERT INTO core_save_point (playthrough_id, gamets, created_at) VALUES (:p, 1500, NOW())',
-            ['p' => self::PLAYTHROUGH]
-        );
-        require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261126100000.php';
-        $migration = new \Chim\Migrations\Version20261126100000($this->connection, new NullLogger());
-        $migration->up(new Schema());
-        foreach ($migration->getSql() as $query) {
-            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
-        $this->assertSame([[1500, 0], [2000, 0]], array_map(
-            static fn (array $row): array => [(int) $row['gamets'], (int) $row['progress_watermark']],
-            $this->connection->fetchAllAssociative('SELECT gamets, progress_watermark FROM core_npc_task_save_mark ORDER BY gamets')
-        ));
-        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM core_npc_task'));
     }
 
     /**

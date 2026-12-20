@@ -27,7 +27,6 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
-use Chim\Managers\Diary\DiaryConsentScope;
 use Chim\Managers\ConfigManager\ConfigManager;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -101,9 +100,8 @@ final class RequestedDiaryDAO
      * Returns the NPC a request names and the diary connector of its own assigned profile, or refuses.
      *
      * The playthrough must be the active one and still on the given load
-     * (its load session). The connector is only the one set on the profile
-     * assigned to this NPC: no legacy fallback profile, regular connector or other
-     * fallback is used. Its destination holds the stored values that decide
+     * (its load session). The assigned profile can override the global diary model.
+     * Its destination holds the stored values that decide
      * where the lines go, typed as LlmConnector's getters return them. Call
      * it inside the capture's reader or a publication.
      *
@@ -652,80 +650,6 @@ final class RequestedDiaryDAO
             'metadata' => json_decode((string) $row['context_metadata'], true),
             'session' => $row['companion_comment_session'] === null ? null : (string) $row['companion_comment_session'],
         ];
-    }
-
-    /**
-     * Returns one scope of an author's standing consent, or null when that scope was not given or was revoked.
-     *
-     * The default scope is party_wait. The wait writer no longer reads grants: the Auto Diary settings allow it (WaitDiaries).
-     * A nearby_wait or nearby_sleep grant is never returned in its place, and the stored digest is not rewritten.
-     * Connector, author and profile triggers still delete every scope of a changed grant; this read does not.
-     *
-     * @return array{consent_id: string, connector_id: int, destination_digest: string}|null
-     */
-    public static function readWaitConsent(
-        string $playthroughId,
-        int $characterId,
-        bool $lock = false,
-        ?int $waitEventId = null,
-        DiaryConsentScope $scope = DiaryConsentScope::PartyWait,
-    ): ?array {
-        $row = self::connection()->fetchAssociative(
-            'SELECT consent_id, connector_id, destination_digest FROM core_wait_diary_consent c '
-            . 'WHERE playthrough_id = ? AND character_id = ? AND scope = ?'
-            . ($waitEventId === null ? '' : ' AND NOT EXISTS (SELECT 1 FROM core_wait_diary_job j WHERE j.wait_event_id = ? AND j.queued_at <= c.granted_at)')
-            . ($lock ? ' FOR SHARE' : ''),
-            $waitEventId === null
-                ? [$playthroughId, $characterId, $scope->value]
-                : [$playthroughId, $characterId, $scope->value, $waitEventId]
-        );
-
-        return $row === false ? null
-            : ['consent_id' => (string) $row['consent_id'], 'connector_id' => (int) $row['connector_id'], 'destination_digest' => (string) $row['destination_digest']];
-    }
-
-    /**
-     * Stores standing consent for one author, one destination and one scope, replacing only that scope.
-     *
-     * Call it inside the publication fence. The digest is stored as given. party_wait stays the default
-     * so an existing party grant is replaced only by another party grant.
-     */
-    public static function grantWaitConsent(
-        string $playthroughId,
-        int $characterId,
-        int $connectorId,
-        string $digest,
-        ?string $label,
-        ?string $host,
-        string $consentId,
-        DiaryConsentScope $scope = DiaryConsentScope::PartyWait,
-    ): void {
-        self::connection()->executeStatement(
-            'INSERT INTO core_wait_diary_consent (playthrough_id, character_id, scope, consent_id, connector_id, destination_digest, '
-            . 'displayed_label, displayed_host, granted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CLOCK_TIMESTAMP()) '
-            . 'ON CONFLICT (playthrough_id, character_id, scope) DO UPDATE SET consent_id = EXCLUDED.consent_id, '
-            . 'connector_id = EXCLUDED.connector_id, destination_digest = EXCLUDED.destination_digest, '
-            . 'displayed_label = EXCLUDED.displayed_label, displayed_host = EXCLUDED.displayed_host, granted_at = EXCLUDED.granted_at',
-            [$playthroughId, $characterId, $scope->value, $consentId, $connectorId, $digest, $label, $host]
-        );
-    }
-
-    /**
-     * Deletes one scope of an author's standing consent, or only that scope's grant when a consent ID is given.
-     *
-     * Other scopes of the same author stay. Tells whether a row went.
-     */
-    public static function revokeWaitConsent(
-        string $playthroughId,
-        int $characterId,
-        ?string $consentId = null,
-        DiaryConsentScope $scope = DiaryConsentScope::PartyWait,
-    ): bool {
-        return self::connection()->executeStatement(
-            'DELETE FROM core_wait_diary_consent WHERE playthrough_id = ? AND character_id = ? AND scope = ? '
-            . 'AND (CAST(? AS UUID) IS NULL OR consent_id = CAST(? AS UUID))',
-            [$playthroughId, $characterId, $scope->value, $consentId, $consentId]
-        ) === 1;
     }
 
     /**

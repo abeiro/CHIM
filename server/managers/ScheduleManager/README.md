@@ -21,13 +21,11 @@ Code:
   listed in `Database::DAOS`.
 - `core/entities/base/AbstractNpcSchedule.php` and
   `AbstractNpcScheduleOccurrence.php`: read-only mappings.
-- Migrations `Version20261126173100` (`core_npc_schedule`) and
-  `Version20261126173200` (`core_npc_schedule_occurrence`). Their IDs are
-  kept apart from the Persistent Tasks migrations written at the same time.
+- Storage in `core_npc_schedule` and `core_npc_schedule_occurrence`.
 
 ## Arrival rules
 
-Migration `Version20270102084000` keeps existing entries daily. In the NPC editor, choose **Repeat**
+In the NPC editor, choose **Repeat**
 and set one arrival time per entry. For two arrivals per day, use two entries. These are game calendar
 rules, independent of host time and Unix cron. The same rules apply to the optional seventh field
 of a dialogue or Background Life proposal, e.g. `new|stay|Riverwood|13:30|45|Gather herbs|weekly:mon,fri`.
@@ -47,8 +45,8 @@ entry if it would conflict on an earlier save. Omitted recurrence preserves the 
 
 ## Meetings with the player
 
-A meeting is a one-time Stay with `meeting = 'player'` (migration `Version20270217130000`, which also adds
-`meeting_outcome` and `meeting_outcome_at`). The NPC travels to the place, waits there from the arrival
+A meeting is a one-time Stay with `meeting = 'player'`, `meeting_outcome` and
+`meeting_outcome_at`. The NPC travels to the place, waits there from the arrival
 time and stays until the planned end, like any Stay: the game ends it at `ends_at` even without the server.
 There is no extra cap: travel plus waiting is at most 1440 minutes, as for every schedule.
 
@@ -135,7 +133,7 @@ The existing native execution guards continue to defer to combat, quest packages
   each game day may propose a routine using the same place, 24-hour time and duration format as dialogue.
   Decisions can approve or keep. Unavailable decisions leave the timetable unchanged.
 
-Migration Version20270102083000 preserves old schedules as player-authored. Save marks retain NPC
+Save marks retain NPC
 routines alongside closed outcomes. Loading restores the matching mark. Player edits take priority
 and overlapping restored routines are disabled. Stop new NPC changes via the settings above before
 rolling back. Preserve the database columns and saved history.
@@ -425,7 +423,7 @@ per playthrough. Older ones are deleted on its next claim.
 
 ## Meetups between NPCs
 
-Two NPCs agree to meet at a place, once (migration `Version20270217140000`). Each gets a one-time Stay with
+Two NPCs agree to meet at a place, once. Each gets a one-time Stay with
 `meeting = 'npc'`, the other NPC as `meet_partner_id` and one shared `meet_link` UUID. Both rows have the same
 place, arrival, duration and `once:` date; each keeps its own travel time and name ("Meet {other}"). Each runs as
 an ordinary Stay that the game ends at `ends_at`. No client change.
@@ -511,9 +509,7 @@ to the game and reports back, so no editor or user answer ever includes it.
 `workers/NpcSchedule/NpcScheduleWorker.php` selects active and due characters in a bounded
 batch. Travel and Stay use one token. The server records completion from a matching terminal
 receipt for the same character, marker, schedule revision and load. A socket failure preserves
-the pending token. A new load drops its authority. The per-character journal migration is
-`Version20261231200000`. Apply it before running the worker. A downgrade requires at most
-one live operation per playthrough.
+the pending token. A new load drops its authority.
 
 The game accepts up to ten NPCs at once. Additional NPCs defer within their original windows.
 A Visit ends on observed arrival. A Stay requires continuous native observations through its

@@ -5,8 +5,7 @@
  *
  * Goals are stored in core_npc.goals (JSONB) as a list of objects
  * {"id": "...", "text": "...", "status": "active|completed|abandoned"}.
- * Free text written before goals were structured was kept as a JSON string
- * by migration Version20261106150000; it is never split into goals or given a
+ * Free text stored as a JSON string is never split into goals or given a
  * status, it is only shown as it was. Catalog goals are read only from an
  * explicit bullet list (parseCatalogGoals()). Only active goals reach the
  * prompt. The retired skills column is not

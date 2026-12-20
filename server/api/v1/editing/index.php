@@ -1601,7 +1601,7 @@ function handleConfigEdit(string $method, array $key): void
                 ),
             ],
             'llm_routing' => EntityEditor::createDefault()->llmRouting(),
-            // The NPC defaults profile, edited at /profile/{id}/settings/{key}; null before its migration.
+            // The NPC defaults profile, edited at /profile/{id}/settings/{key}.
             'npc_defaults_profile_id' => $manager->npcDefaultsProfileId(),
             'player_provider_settings' => null,
         ]);

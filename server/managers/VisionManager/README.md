@@ -307,11 +307,6 @@ CHIM's rows with text as Generated (from a picture, or from game text), so
 they never read as the shipped catalog; saving one there makes it the
 author's. Item exports, imports and Reset cover only authored rows.
 
-Migration `Version20270131090000` moved the rows earlier versions kept in the
-catalog table (`catalog_version` `chim-game-text`, `chim-picture`) into the
-custom table, keeping their times so unfinished claims still work; a key with
-an author's row kept that row.
-
 ## Player portraits
 
 The Player page and the in-game profile use the same playthrough record. The gallery keeps one

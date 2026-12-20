@@ -12,6 +12,7 @@ namespace Chim\Tests\BglManager;
 use Chim\Managers\BglManager\BglEncounterAdmission;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\WorldManager\WorldManager;
+use Chim\Tests\Support\SettingsDatabase;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -32,6 +33,7 @@ final class BglEncounterAdmissionTest extends TestCase
 
     public function testPreferencesAreNpcOnlyDefaultOffAndUnpublished(): void
     {
+        SettingsDatabase::boot();
         $manager = new ConfigManager();
         $keys = ConfigManager::BGL_ENCOUNTER_PREFERENCES;
         self::assertSame([

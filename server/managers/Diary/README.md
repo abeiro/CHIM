@@ -37,7 +37,7 @@ name, a profile or someone nearby. The connector is only
 `core_profiles.diary_connector_id` of the profile assigned to that NPC
 (`core_npc.profile_id`), else the global diary model: `diary.connector_id`,
 else the large background model (`ConfigManager::diaryConnectorId()`). No
-legacy fallback profile or dialogue connector is used: an NPC without any of those
+dialogue connector is used. An NPC without any diary route
 gets `no_diary_connector`.
 A connector that `LLMWrapper::forDialogue()` would refuse (decision-only, not
 a full HTTP(S) URL, or with credentials or a fragment in it) is refused with
@@ -177,8 +177,7 @@ removed.
 
 `diary.latest_context.enabled` is off by default and counts only as the
 exact JSON `true` on the named profile the NPC is assigned to
-(`ConfigManager::isNamedProfileConsent()`); NPC overrides, NPC Defaults, the
-legacy fallback profile, compatibility values, Global and profile presets
+(`ConfigManager::isNamedProfileConsent()`). NPC overrides, NPC Defaults, Global and profile presets
 never turn it on. It never writes an entry: generation keeps its own consent.
 
 The entry is added only to the NPC's reply to the game's own ordinary
@@ -214,9 +213,7 @@ voiced, kept in history and seen by other NPCs.
 
 ## Table
 
-Every NPC diary entry is a row of `core_npc_diary`, created by migration
-`Version20261202190000`, which merged the former `core_requested_diary`,
-`core_wait_diary` and `core_bgl_diary` into it. `source` tells them apart:
+Every NPC diary entry is a row of `core_npc_diary`. `source` distinguishes the entry types.
 `requested` (asked for here), `after_wait` and `after_sleep` (automatic) and
 `background_life` (written by `BglDAO`). Each source keeps its own rules as
 CHECK constraints and partial unique keys: one requested row per playthrough,

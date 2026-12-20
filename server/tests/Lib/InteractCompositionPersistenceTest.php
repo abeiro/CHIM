@@ -14,7 +14,6 @@ use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 use Throwable;
 
 final class InteractCompositionPersistenceTest extends TestCase
@@ -41,42 +40,6 @@ final class InteractCompositionPersistenceTest extends TestCase
     protected function tearDown(): void
     {
         $this->schema?->drop();
-    }
-
-    /**
-     * Running the migration again keeps stored revisions. Rollback is refused until the table is empty.
-     * The drop is proved in the temporary schema. A table of the same name in public stays as it was.
-     */
-    public function testMigrationKeepsRowsAndRollbackRefusesThem(): void
-    {
-        $publicBefore = $this->publicCompositionMark();
-        $created = InteractCompositionDAO::apply([$this->change('chim:mend', 0, ['enabled' => false])]);
-        $this->assertSame(InteractCompositionDAO::ACCEPTED, $created['outcome']);
-        $this->runMigration('up');
-        $this->assertSame(1, $this->tableCount());
-        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT revision FROM core_interact_composition'));
-
-        try {
-            $this->runMigration('down');
-            $this->fail('Rollback dropped stored composition revisions.');
-        } catch (Throwable $exception) {
-            if ($exception instanceof \PHPUnit\Framework\AssertionFailedError) {
-                throw $exception;
-            }
-            $this->assertStringContainsString('interact composition revisions are stored', $exception->getMessage());
-        }
-        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT revision FROM core_interact_composition'));
-
-        $this->connection->executeStatement('DELETE FROM core_interact_composition');
-        $this->runMigration('down');
-        $this->assertNull($this->connection->fetchOne(
-            "SELECT to_regclass(format('%I.%I', current_schema(), 'core_interact_composition'))"
-        ));
-        $this->assertSame($publicBefore, $this->publicCompositionMark());
-        $this->runMigration('up');
-        $this->assertSame(1, $this->tableCount());
-        $this->assertSame(0, (int) $this->connection->fetchOne('SELECT count(*) FROM core_interact_composition'));
-        $this->assertSame($publicBefore, $this->publicCompositionMark());
     }
 
     /**
@@ -410,19 +373,6 @@ final class InteractCompositionPersistenceTest extends TestCase
         sort($lines, SORT_STRING);
 
         return hash('sha256', implode("\n", $lines));
-    }
-
-    /**
-     * Runs the migration's own SQL. Down stops on the first refusal.
-     */
-    private function runMigration(string $direction): void
-    {
-        require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261128061000.php';
-        $migration = new \Chim\Migrations\Version20261128061000($this->connection, new NullLogger());
-        $direction === 'down' ? $migration->down(new Schema()) : $migration->up(new Schema());
-        foreach ($migration->getSql() as $query) {
-            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
     }
 
     /**

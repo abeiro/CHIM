@@ -226,17 +226,32 @@ final class Database
      */
     public static function boot(): void
     {
+        self::initialize(false);
+    }
+
+    /** Only setup and the migration runner may inspect a database before it is current. */
+    public static function bootForMaintenance(): void
+    {
+        self::initialize(true);
+    }
+
+    private static function initialize(bool $maintenance): void
+    {
         if (self::$entityManager !== null) {
             return;
         }
 
         try {
-            self::bootWith(self::createEntityManager(require self::CONFIG_FILE));
+            $manager = self::createEntityManager(require self::CONFIG_FILE);
+            if (!$maintenance) {
+                // Never publish an incompatible connection to the DAOs, even if a caller retries.
+                ReleaseDatabase::checkHistory($manager->getConnection(), true);
+            }
+            self::bootWith($manager);
         } catch (Throwable $exception) {
             DiagnosticEvents::failure(DiagnosticEvents::DB_BOOT_FAILED);
             throw $exception;
         }
-        // Manager initialization is lazy. Reachability is recorded by the database probe.
         DiagnosticEvents::recover(DiagnosticEvents::DB_BOOT_RECOVERED);
     }
 
@@ -299,7 +314,7 @@ final class Database
         self::registerTypes();
         $ormConfiguration = ORMSetup::createAttributeMetadataConfiguration([__DIR__ . '/../entities'], false);
         $ormConfiguration->enableNativeLazyObjects(true);
-        $ormConfiguration->setMiddlewares([self::utcSession()]);
+        $ormConfiguration->setMiddlewares([self::applicationSession()]);
         $connection = DriverManager::getConnection([
             'driver' => 'pdo_pgsql',
             'host' => $config['host'],
@@ -314,11 +329,9 @@ final class Database
     }
 
     /**
-     * Runs every session in UTC, as PHP and Doctrine read zoneless timestamps. Without it NOW() writes zoneless columns
-     * in the server's own zone (Europe/Madrid on DwemerDistro). SET leaves that zone as the session's reset value,
-     * which Version20270124090000 reads to convert the times written before.
+     * Resolve application objects in public and interpret timestamps in UTC on each connection.
      */
-    private static function utcSession(): Middleware
+    private static function applicationSession(): Middleware
     {
         return new class () implements Middleware {
             public function wrap(Driver $driver): Driver
@@ -327,6 +340,7 @@ final class Database
                     public function connect(#[\SensitiveParameter] array $params): Driver\Connection
                     {
                         $connection = parent::connect($params);
+                        $connection->exec('SET search_path TO public');
                         $connection->exec("SET TIME ZONE 'UTC'");
 
                         return $connection;

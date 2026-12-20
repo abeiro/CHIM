@@ -428,7 +428,6 @@ final class DialogueTurnHarness
                 'password' => 'unused',
                 'internal_api' => $baseUrl,
                 'message_lifetime_seconds' => 600,
-                'default_profile_id' => 1,
                 'player_name' => '',
                 'log_level' => 'error',
             ], true) . ";\n";

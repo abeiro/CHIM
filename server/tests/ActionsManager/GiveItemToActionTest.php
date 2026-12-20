@@ -238,29 +238,6 @@ final class GiveItemToActionTest extends TestCase
     }
 
     /**
-     * The receipt migration keeps give_gold_to and every other shipped name, then adds give_item_to.
-     */
-    public function testTheReceiptMigrationPreservesExistingActions(): void
-    {
-        $source = file_get_contents(__DIR__ . '/../../core/dbmanager/migrations/Version20261128020000.php');
-        $this->assertIsString($source);
-        $this->assertStringContainsString("action = 'give_item_to'", $source);
-        $this->assertStringContainsString("existing <> 'give_item_to'", $source);
-        $this->assertStringContainsString("token <> 'give_item_to'", $source);
-        $this->assertStringContainsString("'give_gold_to'", $source);
-        $this->assertStringContainsString("'consume'", $source);
-        $this->assertStringNotContainsString("existing <> 'give_gold_to'", $source);
-        $this->assertStringNotContainsString("token <> 'give_gold_to'", $source);
-        $this->assertStringContainsString("array_append(allowed, 'give_item_to')", $source);
-        $this->assertStringContainsString('GiveItemTo outcomes prevent action receipt rollback', $source);
-        $this->assertContains(GiveItemToAction::ACTION, ActionReceipt::actions());
-        $this->assertContains('item_transferred', GiveItemToAction::RECEIPT_REASONS);
-        foreach (GiveItemToAction::RECEIPT_REASONS as $reason) {
-            $this->assertSame(1, preg_match('/^[a-z][a-z0-9_]{0,31}$/', $reason));
-        }
-    }
-
-    /**
      * A direct player line can carry the offer. Rechat cannot.
      *
      * @return array<string, mixed>

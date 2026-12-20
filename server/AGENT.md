@@ -92,18 +92,15 @@ machine that can reach the server.
 - The only loopback-only hops allowed are server-internal ones between processes on the server
   itself (PHP to notify-server's internal listener), never one a browser or the game makes.
 
-## Plugin answer limits and the legacy fallback profile
+## Plugin answer limits and the Global profile
 
 - The CHIM 4 plugin (`client/`) refuses an answer whose list is longer than its limit, such as
   `ConfigManagerView::MAX_SETTINGS` in `client/src/ui/ConfigManagerView.h`. When a change adds
   settings or grows any list the plugin reads, check that limit in the same change and keep at least
   double the new count as headroom. Raise it in a paired plugin PR when it is short.
 - Profile ID 1 is the hidden Global profile (role `npc_defaults`, `ConfigManager::GLOBAL_PROFILE_ID`):
-  the fallback for every NPC without a profile. It is never listed, assigned or deleted. On an
-  existing install not yet settings-migrated, the legacy fallback profile that migration
-  `Version20270221090000` recorded (`ConfigManager::legacyFallbackProfileId()`) comes first. The
-  `default_profile_id` key of `config/config.inc.php` is retired: only that migration reads it.
-  Cleanup and test scripts must never delete either row; they remove only rows they created.
+  the fallback for every NPC without a profile. It is never listed, assigned or deleted.
+  Cleanup and test scripts remove only rows they created.
 
 ## Testing budget and shared test resources
 

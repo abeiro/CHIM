@@ -372,8 +372,7 @@ Minimum metrics:
 
 ## 15. Implementation Status
 
-Steps 1–11 are implemented. The migration `Version20261027170000` creates
-`core_message_queue`; the tests are in `tests/MessageHandler` (SQLite plus a
+Steps 1–11 use `core_message_queue`. The tests are in `tests/MessageHandler` (SQLite plus a
 local HTTP stand-in for notify-server), and `tests/message-queue-example.php`
 is the manual end-to-end test. It was run against PostgreSQL, Apache, and a
 notify-server started on spare ports. Twenty simultaneous requests for one
@@ -448,14 +447,13 @@ Differences from the plan above:
 - **Completing without notification.** `complete($id, $payload, notifyClients: false)`
   stores the payload without announcing it. This is for work that has no
   WebSocket client waiting, such as tasks started from the UI. The choice is
-  stored in `notify_clients` (migration `Version20261027180000`), so
+  stored in `notify_clients`, so
   `retryNotifications()` never announces such messages either. They can still
   be retrieved by ID.
 - **Originating request payload.** `createRequest($scope, $requestPayload)`
   optionally takes the request that caused the work, such as the player's
   line received from the DLL, as any JSON value within the payload limits.
-  Every message of that request stores a copy in `request_payload` (migration
-  `Version20261027190000`) for logging and tracking. It is never sent to the
+  Every message of that request stores a copy in `request_payload` for logging and tracking. It is never sent to the
   DLL and never logged in full. The optional creation time is now the third
   parameter of `createRequest()`.
 - **Cancelling one message.** `cancel($messageId)` withdraws a single pending

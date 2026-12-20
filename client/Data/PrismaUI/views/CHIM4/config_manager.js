@@ -1227,8 +1227,7 @@
         var busy = !!profileAct.pending || !!saving;
         var listReady = !!store.profiles && !isLoading('profiles') && !isBroken('profiles');
         byId('profile-new').disabled = !canSave || busy || !listReady;
-        byId('profile-delete').disabled = !canSave || busy || !profile || profile.isDefault;
-        byId('profile-delete').title = profile && profile.isDefault ? 'The default profile cannot be deleted.' : '';
+        byId('profile-delete').disabled = !canSave || busy || !profile;
         var note = byId('profile-action-note');
         note.textContent = canSave ? profileAct.note : READ_ONLY_NOTE;
         note.className = 'field-note ' + profileAct.noteKind;
@@ -1239,7 +1238,7 @@
         if (profileAct.mode === 'new') {
             nameBox(box, 'New profile name', 128, 'Create', function (name) { startProfileAction('create', {label: name}); });
         } else if (profileAct.mode === 'delete' && profile) {
-            confirmBox(box, 'Delete the profile "' + profile.label.value + '"? NPCs that use it go back to the default profile. This cannot be undone here.',
+            confirmBox(box, 'Delete the profile "' + profile.label.value + '"? Unassign the profile from NPCs and rules first. This cannot be undone here.',
                 'Delete', true, function () { startProfileAction('delete'); });
         }
 
@@ -1405,15 +1404,6 @@
         });
         core.appendChild(fieldRow(scope, 'c:slot', {control: 'select', label: 'Slot', options: slots,
             description: 'Choose a quick slot for Chat.'}, profile.slot, canEdit));
-        var fallback = el('label', 'toggle-field profile-default-card');
-        var check = el('input');
-        check.type = 'checkbox';
-        check.checked = profile.isDefault;
-        check.disabled = true;
-        fallback.appendChild(check);
-        fallback.appendChild(el('span', '', 'Default for new NPCs'));
-        fallback.title = 'Set in the server\'s configuration file.';
-        core.appendChild(fallback);
         var prompt = byId('profile-prompt');
         clear(prompt);
         prompt.appendChild(fieldRow(scope, 'c:prompt', {control: 'multiline', rows: 7, label: 'Prompt',
@@ -1492,9 +1482,9 @@
         });
     }
 
-    // The name of a profile for an NPC card; an NPC without one uses the default profile.
+    // The name of a profile for an NPC card; an NPC without one uses Global.
     function profileLabel(id) {
-        if (id === null) { return 'Default profile'; }
+        if (id === null) { return 'Global'; }
         // The NPC list's profiles, else the NPC read's own (the editor key opens without the list).
         var source = store.npcs || store.npc;
         var match = source ? source.profiles.filter(function (profile) { return profile.id === id; })[0] : null;
@@ -1551,7 +1541,7 @@
         filterField.parentNode.replaceChild(filter, filterField);
 
         var profileField = byId('npc-profile-field');
-        var options = [{value: null, label: 'Default profile'}].concat(npc.profiles.map(function (profile) {
+        var options = [{value: null, label: 'Global'}].concat(npc.profiles.map(function (profile) {
             return {value: profile.id, label: profile.label};
         }));
         var replacement = fieldRow(scope, 'c:profile_id', {control: 'select', label: 'Profile', options: options, className: 'form-field'},

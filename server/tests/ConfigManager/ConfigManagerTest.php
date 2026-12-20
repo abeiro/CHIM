@@ -5,20 +5,17 @@ declare(strict_types=1);
 namespace Chim\Tests\ConfigManager;
 
 use Chim\Core\DbManager\Database;
-use Chim\Core\Entities\Base\AbstractConfigSetting;
-use Chim\Core\Entities\System\NpcDynamicBiography;
 use Chim\Core\Entities\Base\AbstractNpc;
 use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\System\NpcDynamicBiography;
 use Chim\Lib\PronunciationDictionary;
 use Chim\Managers\ConfigManager\ConfigManager;
-use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
 use Chim\Managers\ListenerManager\ReplyChunker;
 use Chim\Managers\ListenerManager\ReplyLineLimits;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
 use Chim\Managers\QuestEngine\QuestCommentSpeaker;
+use Chim\Tests\Support\SettingsDatabase;
 use Chim\Tests\Workers\Support\WorkerDatabase;
-use Doctrine\DBAL\DriverManager;
-use Doctrine\ORM\EntityManager;
-use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,20 +25,7 @@ final class ConfigManagerTest extends TestCase
 {
     protected function setUp(): void
     {
-        Database::registerTypes();
-        $configuration = ORMSetup::createAttributeMetadataConfiguration(
-            [__DIR__ . '/../../core/entities/base'],
-            true
-        );
-        $configuration->enableNativeLazyObjects(true);
-        $entityManager = new EntityManager(
-            DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration),
-            $configuration
-        );
-        (new SchemaTool($entityManager))->createSchema([
-            $entityManager->getClassMetadata(AbstractConfigSetting::class),
-        ]);
-        Database::bootWith($entityManager);
+        SettingsDatabase::boot();
     }
 
     /** The task switches keep today's behavior by default, and the task connectors are global, optional connector references. */
@@ -841,7 +825,6 @@ final class ConfigManagerTest extends TestCase
             $entityManager->getClassMetadata(AbstractNpc::class),
         ]);
         $db = $entityManager->getConnection();
-        $db->insert('core_config_setting', ['config_key' => ConfigManager::SETTINGS_MIGRATION_KEY, 'config_value' => '{}', 'updated_at' => '2026-11-20 00:00:00.000000']);
         // Global turns comments off; the profile sets 40%, Lydia raises her own chance, Faendal turns them off, Ralof keeps Global.
         $manager->set(ConfigManager::QUEST_NPC_COMMENTS_CHANCE, 0);
         $db->insert('core_profiles', ['id' => 3, 'label' => 'Talkative', 'metadata' => json_encode(['settings' => [

@@ -4,8 +4,7 @@
  * Maps one Player diary entry: a private first-person entry the player's character wrote, by hand or after a sleep or a wait.
  *
  * Rows are written only by PlayerDiaryDAO's SQL, so the mapping is
- * read-only. The table's checks and keys are created by migration
- * Version20261126101500 and described in managers/Diary/PLAYER.md; it is
+ * read-only. The table's checks and keys are defined in the release schema and described in managers/Diary/PLAYER.md; it is
  * kept apart from NPC diaries and never becomes a memory.
  */
 declare(strict_types=1);

@@ -7,7 +7,7 @@
  * per operation reaches the language model, and deletes it once the reply is
  * committed. session_id is the load that took it, cancelled marks an operation
  * the game gave up (that row is never deleted on release), and claimed_at lets
- * old kept claims be pruned (Version20261202130000). The mapping is read-only
+ * old kept claims be pruned. The mapping is read-only
  * and declares columns only.
  */
 declare(strict_types=1);

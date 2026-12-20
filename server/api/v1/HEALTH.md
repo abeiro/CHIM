@@ -48,7 +48,12 @@ The fields are additive: `status` is unchanged and stays first, so a reader
 that only checks it, or only checks that the route answers, works as before.
 The other health routes (`health/db`, `health/internal`,
 `health/api-keys-configured`, `health/npcs-available`, `health/llm`) are
-unchanged and carry no build fields.
+separate from the build check and carry no build fields.
+
+`GET /api/v1/health/db` returns 200 only when the database has the expected migration
+history and the required schema and data checks pass. It returns 503 on connection,
+history or readiness failures. Run `php bin/migrate.php` under the maintenance
+procedure in [server releases](../../SERVER-RELEASES.md) before restarting workers.
 
 ## Product version and build identity
 
@@ -339,7 +344,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   receipt-capable request without one leaves the direction as text. A blank
   configured voice uses that selected narrator connector's default voice. Only
   a direct request with parts that names no checkpoint and asks for no receipts
-  keeps the earlier preview: the direction uses the legacy fallback profile's TTS
+  uses the Global TTS
   connector and its default voice. An unavailable selection, profile connector, or audio file
   leaves the direction as text.
   NPC mode speaks the direction in the NPC's voice. Text only shows it.
