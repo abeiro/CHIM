@@ -1,6 +1,6 @@
 <?php
 
-/** One in-flight text generation per endpoint and model, shared by web requests and workers. */
+/** One in-flight generation per endpoint and model, shared by web requests and workers. */
 declare(strict_types=1);
 
 namespace Chim\Drivers\Llm;
@@ -8,6 +8,7 @@ namespace Chim\Drivers\Llm;
 use Chim\Core\DbManager\Dao\LlmConnectorDAO;
 use Chim\Core\DbManager\Dao\WorkerUnitDAO;
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\IttConnector;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Drivers\Llm\Exception\DriverTimeoutException;
@@ -72,13 +73,28 @@ final class ModelSlot
             && self::key((string) $a->getUrl(), (string) $a->getModel()) === self::key((string) $b->getUrl(), (string) $b->getModel());
     }
 
-    /** Reserve before an irreversible diary or relationship claim. The next call consumes this slot. */
-    public static function reserve(LlmConnector $connector): ?self
+    /** A suspended diagnostic on this PHP connection must finish before its alias starts. */
+    public static function inUseHere(LlmConnector $connector): bool
+    {
+        return isset(self::$held[self::key((string) $connector->getUrl(), (string) $connector->getModel())]);
+    }
+
+    /** Reserve before charging a diary, relationship or background picture attempt. */
+    public static function reserve(LlmConnector|IttConnector $connector): ?self
     {
         if (!self::enabled()) {
             return null;
         }
-        $slot = self::acquire(self::key((string) $connector->getUrl(), (string) $connector->getModel()), self::BACKGROUND, 0, null);
+        if ($connector instanceof IttConnector) {
+            $settings = $connector->settings();
+            if (!is_string($settings['model']) || trim($settings['model']) === '') {
+                return null;
+            }
+            $slot = self::acquire(self::key((string) $settings['url'], (string) $settings['model']), self::AMBIENT, 0, null);
+        } else {
+            $slot = self::acquire(self::key((string) $connector->getUrl(), (string) $connector->getModel()), self::BACKGROUND, 0, null);
+            $slot->charged = true;
+        }
         $slot->reserved = true;
         return $slot;
     }
@@ -92,7 +108,6 @@ final class ModelSlot
         $held = (self::$held[$key] ?? null)?->get();
         if ($held?->reserved) {
             $held->reserved = false;
-            $held->charged = true;
             return $held;
         }
         if (!self::enabled()) {
@@ -104,8 +119,10 @@ final class ModelSlot
             str_starts_with($purpose, 'worker.'), str_starts_with($purpose, 'decision.worker.') => self::BACKGROUND,
             in_array($purpose, ['npc_greeting', 'combat_bark', 'npc_bored', 'npc_bored.instruction',
                 'event_comment', 'companion_comment', 'quest_comment', 'decision.event_comment.speaker',
-                'decision.scene.classifier', 'decision.oghma.topic'], true) => self::AMBIENT,
-            str_starts_with($purpose, 'dialogue.director'), str_starts_with($purpose, 'dialogue.rechat') => self::CONVERSATION,
+                'decision.scene.classifier', 'decision.oghma.topic', 'decision.quest.progress',
+                'decision.narrator.automatic_speaker', 'narrator.ambient', 'vision.background'], true) => self::AMBIENT,
+            str_starts_with($purpose, 'dialogue.director'), str_starts_with($purpose, 'dialogue.rechat'),
+            str_starts_with($purpose, 'decision.dialogue.rechat'), str_starts_with($purpose, 'decision.director.') => self::CONVERSATION,
             default => self::PLAYER,
         };
         $slot = self::acquire($key, $priority, $started + (int) ($seconds * 1e9), $cancel, $settings);
@@ -159,11 +176,11 @@ final class ModelSlot
         }
     }
 
-    /** Only repeatable background work yields mid-generation. Never cancel speech or a charged claim. */
+    /** Drop optional ambient work or defer repeatable work. Preserve committed turns and charged claims. */
     public function yieldIfNeeded(): void
     {
         $now = hrtime(true);
-        if ($this->charged || $this->priority !== self::BACKGROUND || $now < $this->nextCheck) {
+        if ($this->charged || $this->priority < self::AMBIENT || $now < $this->nextCheck) {
             return;
         }
         $this->nextCheck = $now + 150_000_000;

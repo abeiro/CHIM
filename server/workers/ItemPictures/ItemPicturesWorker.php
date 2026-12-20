@@ -103,6 +103,9 @@ final class ItemPicturesWorker implements WorkerInterface
                 }
                 $attempted++;
                 $answer = $vision->describeQueued($path, $describer);
+                if ($answer['outcome'] === 'model_busy') {
+                    return $report->deferred();
+                }
                 if ($answer['keep']) {
                     WorkerUnit::recordFailure(self::NAME, $unit, $answer['outcome']);
                     $report->addFailure($answer['item'], $answer['outcome']);
@@ -144,6 +147,6 @@ final class ItemPicturesWorker implements WorkerInterface
 
         return $connector === null
             ? null
-            : static fn (string $jpeg, string $instruction): string => SceneDescription::describe($connector, $jpeg, $instruction);
+            : static fn (string $jpeg, string $instruction): string => SceneDescription::describe($connector, $jpeg, $instruction, background: true);
     }
 }

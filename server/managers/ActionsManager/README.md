@@ -83,7 +83,8 @@ The decision model sees their profiles, player relationships and recalled memori
 by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
 and missing decisions do not authorize actions. The speaker receives outcomes without private reasons.
 The configured chat fallback can retry a failed decision request once for the whole group within the
-same five-second budget. Private recall and decision payloads stay out of the logs.
+same five-second budget. When Single Model Mode shares the dialogue model, planning and
+willingness draw from one five-second budget. Private recall and decision payloads stay out of the logs.
 Ordinary replies keep the single-action resolver.
 
 The first reply segment carries the marked action messages with separate IDs. Publication claims each

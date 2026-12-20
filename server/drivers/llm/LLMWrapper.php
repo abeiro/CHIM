@@ -436,6 +436,9 @@ final class LLMWrapper
             }
 
             return $stream->getResponse();
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            // A higher-priority turn took over before this optional line finished.
+            return null;
         } finally {
             $this->close($stream);
         }

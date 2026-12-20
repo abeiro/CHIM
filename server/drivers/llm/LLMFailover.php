@@ -309,6 +309,8 @@ final class LLMFailover
             while (!$stream->isComplete()) {
                 try {
                     $result = $wrapper->process($stream);
+                } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                    return [null, null];
                 } catch (DriverRequestException | ResponseParseException $exception) {
                     // The driver marks the stream failed for provider failures; anything thrown
                     // after a successful step (such as by the request recorder) is not one.

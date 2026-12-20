@@ -208,7 +208,7 @@ final class SceneClassifier
                 $answers = DecisionBatch::chooseMany($connectorId,
                     json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                     $questions,
-                    $seconds, $maxBytes, $cancel
+                    $seconds, $maxBytes, $cancel, purpose: 'dialogue.rechat.turn'
                 );
                 // Require a clear majority. A false interrupt is rude and a false overlap talks over someone who still has the floor.
                 // A timing switched off in settings is never offered, so it has no vote.

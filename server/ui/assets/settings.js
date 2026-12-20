@@ -906,7 +906,7 @@ window.ChimSettings = (() => {
         'oghma.routing_connector_id':'Picks the right lore entry when a question matches several. Empty uses the decision model; Off uses built-in matching.',
         'bgl.llm_connector_id':'Model that writes Background Life events. Empty uses the large tasks model; Off stops it.',
         'relationship.evaluation.enabled':'NPCs\' feelings toward others change from conversations. Off pauses changes; existing ones stay.',
-        'relationship.evaluation.connector_id':'Model that writes relationship updates. Empty: automatic updates use an older saved model or the large tasks model; Build relationships needs this set.',
+        'relationship.evaluation.connector_id':'Build relationships needs a selection unless Single Model Mode is on.',
         'quest.engine.connector_id':'Decision model that judges quest progress. Empty uses the decision model. Only used when Run CHIM quests is on.',
         'quest.dialogue_intent.enabled':'Reads supported conversation for what you want to do in a quest. Needed to advance quests from dialogue.',
         'memory.middle_term.llm_connector_id':'Model that writes each NPC\'s recollections. Empty uses the large tasks model. Off stops updates.',

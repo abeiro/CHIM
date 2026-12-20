@@ -176,6 +176,14 @@ final class ActionMetadataPersistenceTest extends TestCase
         self::assertStringNotContainsString('Private', json_encode($answers));
         self::assertStringNotContainsString('Memory', json_encode($answers));
 
+        // When planning spent the shared budget, willingness must not start another call.
+        $seen = [];
+        [$expired] = GroupWillingness::decide(
+            $orders, $roster, $input, new DialogueIntent(false), null, static fn (): bool => false, $active, $ask, hrtime(true)
+        );
+        self::assertSame([], $expired);
+        self::assertSame([], $seen);
+
         // A replaced load must not send any companion's private context.
         $seen = [];
         $inactive = static fn (): bool => false;

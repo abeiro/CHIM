@@ -69,9 +69,9 @@ unlocked; otherwise nothing is stored (`changed_meanwhile`).
 
 `NpcProfileEvolutionReport::report()` reads one NPC's retained profile
 versions and the current profile, keeps biography (`npc_static_bio`) and
-`personality` only, and asks `memory.middle_term.llm_connector_id` once for
-a plain-text report. Exact repeated pairs are sent once. No other connector
-is used, and nothing is written. The HTTP answer, the `409` reasons
+`personality` only, and asks the Recollections connector once for a plain-text report.
+Only Single Model Mode allows an unset connector to inherit Large, then Standard.
+An explicit Off prevents the call. Repeated pairs are sent once and nothing is written. The HTTP answer, the `409` reasons
 `no_connector` and `insufficient_versions`, and the generic `502` are in
 `api/v1/editing/README.md` under profile versions.
 

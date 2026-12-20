@@ -250,6 +250,8 @@ final class ItemVision
 
         try {
             $look = trim($describer($jpeg, self::instruction($entry['name'])));
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            return ['outcome' => 'model_busy', 'keep' => true, 'item' => $item];
         } catch (InvalidArgumentException) {
             return ['outcome' => 'no_connector', 'keep' => true, 'item' => $item];
         } catch (RuntimeException | JsonException) {

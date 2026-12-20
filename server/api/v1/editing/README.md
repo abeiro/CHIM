@@ -759,8 +759,9 @@ name is used only in the last instruction, cut at 200 characters. No other
 profile field, setting, private note, relationship or history row is sent.
 
 Fewer than two remaining pairs answers `409` with `reason`
-`insufficient_versions` and does not call a provider. The connector is only
-`memory.middle_term.llm_connector_id`. Zero, a missing connector row, or a
+`insufficient_versions` and does not call a provider. The report uses
+`memory.middle_term.llm_connector_id`. In Single Model Mode an unset value inherits
+Large, then Standard. Zero, a missing connector row, or a
 connector that cannot be built answers `409` with `reason` `no_connector`
 and the message `The Recollections connector is not set, or it cannot be used.
 No other connector is asked.` Characters & World and the default background

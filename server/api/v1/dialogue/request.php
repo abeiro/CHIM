@@ -101,6 +101,7 @@ use Chim\Managers\ActionsManager\ContentActions;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\GroupAcknowledgements;
+use Chim\Managers\ActionsManager\GroupDecisionBatch;
 use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
@@ -5240,12 +5241,21 @@ function processDialogue(
             $lineCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
             $groupCancelled = static fn (): bool => $publishReadyPlayerSpeech() || $lineCancelled();
             $groupLoadActive = static fn (): bool => diaryLoadStillActive($input, $playthroughId);
+            // Planning and willingness share one budget only when they occupy the dialogue model.
+            $groupDeadline = null;
+            if ($singleModel) {
+                [$decision, $chat] = ActionResolver::decisionConnectors($config);
+                if (ModelSlot::sameModel($llmConnectorId, $decision ?? $chat)) {
+                    $groupDeadline = hrtime(true) + GroupDecisionBatch::BUDGET_MS * 1_000_000;
+                }
+            }
             [$groupProposals, $groupRoster] = GroupOrders::plan(
                 $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive
             );
             if ($groupProposals) {
                 [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
-                    $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive
+                    $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive,
+                    deadline: $groupDeadline
                 );
             }
             if ($groupProposals !== null && !$groupAnswers) {

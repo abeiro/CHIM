@@ -1357,6 +1357,9 @@ final class BglLifeWorker implements WorkerInterface
                 ]);
                 $action = self::parse($answer, false, $input['name'], $input['companion'], array_column($input['orders'], 'id'),
                     $stepInput['economy'], true, false, [], true)['action'];
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                // The trade has already settled. End the chain without inventing a stay or replaying the sale.
+                return $chained;
             } catch (Throwable $exception) {
                 Logger::log(Logger::INFO, 'BglLifeWorker', "{$input['name']}: chained step {$step} gave no usable answer: {$exception->getMessage()}");
             }

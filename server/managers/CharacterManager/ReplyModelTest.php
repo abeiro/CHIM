@@ -15,6 +15,7 @@ use Chim\Drivers\Llm\Http\HttpRequest;
 use Chim\Drivers\Llm\Http\HttpTransportInterface;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Drivers\Llm\Logging\NullLlmRequestRecorder;
 use Chim\Lib\Logger;
 use Chim\Managers\ActionsManager\ActionResolver;
@@ -139,6 +140,10 @@ final class ReplyModelTest implements HttpTransportInterface
 
         while ($pending) {
             foreach ($pending as $key => $probe) {
+                // Probe each saved connector, but let a sibling using its model finish first.
+                if (!$probe->isStarted() && ModelSlot::inUseHere($connectors[$routes[$key]['id']])) {
+                    continue;
+                }
                 $started[$key] ??= hrtime(true);
                 try {
                     Logger::withoutLogging(static fn () => $probe->isStarted() ? $probe->resume() : $probe->start());

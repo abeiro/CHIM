@@ -7,8 +7,8 @@
  * Body: {"event_limit"?: 25..400, "direction"?: string}. event_limit defaults to 200.
  * Same-origin JSON with X-Chim-Request: npc-relationship-build, checked before the body is read.
  *
- * The model is only relationship.evaluation.connector_id. Characters & World and the default
- * background connector are not used. The request is one JSON completion through the existing
+ * Use the explicit relationship connector unless Single Model Mode allows inheritance
+ * from the automatic update route. The request is one JSON completion through the existing
  * relationship completion wrapper: no tools and no connector browsing.
  *
  * Evidence is NpcRecentHistory's visible participant filter for this playthrough and source:
@@ -51,7 +51,7 @@ final class RelationshipBuildPreview
     public const MAX_ANSWER_ITEMS = 64;
 
     /**
-     * Uses the given completion in tests. Otherwise the configured relationship connector is used, with no fallback.
+     * Uses the given completion in tests. Only Single Model Mode allows an unassigned preview to inherit the relationship route.
      */
     public function __construct(
         private readonly ConfigManager $config = new ConfigManager(),
@@ -243,9 +243,10 @@ final class RelationshipBuildPreview
         }
         $request = self::readRequest($body);
         $before = $this->evidence($playthroughId, $sourceCharacterId, $request['event_limit']);
-        $connectorId = ConfigManager::connectorIdOf(
-            $this->config->get(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID)
-        );
+        $connectorId = $this->config->get(ConfigManager::SINGLE_MODEL_MODE) === true
+            ? ConfigManager::resolveTaskConnector(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
+                ConfigManager::LLM_CHARACTER, [ConfigManager::LLM_DEFAULT, ConfigManager::LLM_BACKGROUND_LARGE])['connector_id']
+            : ConfigManager::connectorIdOf($this->config->get(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID));
         if ($connectorId === null) {
             throw new RelationshipBuildRefused(RelationshipBuildRefused::NO_CONNECTOR);
         }
