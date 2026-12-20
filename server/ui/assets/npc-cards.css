@@ -1234,11 +1234,8 @@
 .npc-voice-preview .voice-preview { margin:0; }
 .npc-voice-preview #voice-preview-heading { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 
-/* Oghma map tab (npc-oghma-map.js): a spider web of the articles one NPC can read, with a details and list column
-   beside it. The web sits in Apocrypha, drawn with CSS and SVG only: green-black ink under a teal haze, black ink oozing in
-   from the edges and a vignette. Each group kind has a colour (--k) its orb is made of; orange is kept for what the NPC
-   learned in play, ink green for the web itself and gold for the NPC in the middle. */
-.oghma-map { --om-ink:#050b09; --om-panel:rgba(12, 19, 15, .92); --om-border:#2c3a31; --om-line:rgba(110, 200, 165, .26); --om-green:#a2cc42; --om-text:#ebe7da; }
+/* Oghma Map uses the NPC editor's neutral fields. Group colours identify the nodes and list markers. */
+.oghma-map { --om-ink:var(--chim-bg); --om-panel:#222; --om-border:var(--chim-line-strong); --om-line:rgba(110, 200, 165, .26); --om-text:var(--chim-text-bright); }
 .oghma-map .kind-hold { --k:#6f9bd1; }
 .oghma-map .kind-faction { --k:#a58bd6; }
 .oghma-map .kind-name { --k:#4fb3a9; }
@@ -1251,16 +1248,16 @@
 .oghma-map.npc-tab-section { margin-top:0; padding:0; border:0; background:none; }
 /* One toolbar: search, the two filters as chips, then the summary and Refresh at the right; it wraps in that order. */
 .oghma-map-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
-.oghma-map .oghma-map-search { flex:1 1 200px; min-width:0; max-width:300px; height:32px; margin:0; padding:4px 10px; border:1px solid var(--om-border); border-radius:6px; background:#12160f; color:var(--om-text); font-size:.85rem; }
-.oghma-map .oghma-map-search:focus-visible { border-color:var(--om-green); outline:2px solid rgba(162, 204, 66, .45); outline-offset:1px; }
+.oghma-map .oghma-map-search { flex:1 1 200px; min-width:0; max-width:300px; height:32px; margin:0; padding:4px 10px; border:1px solid var(--om-border); border-radius:6px; background:#2a2a2a; color:var(--om-text); font-size:.85rem; }
+.oghma-map .oghma-map-search:focus-visible { border-color:var(--chim-accent); outline:2px solid var(--chim-btn-focus); outline-offset:1px; }
 .oghma-map-filters { display:flex; flex-wrap:wrap; gap:6px; }
-.oghma-map .oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; height:32px; margin:0; padding:0 11px; border:1px solid var(--om-border); border-radius:16px; background:#151912; color:#d4d6cc; font-size:.8rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:border-color .15s, background .15s; }
-.oghma-map .oghma-map-toggle:hover { border-color:#56643f; }
-.oghma-map .oghma-map-toggle:has(input:checked) { border-color:var(--om-green); background:rgba(162, 204, 66, .13); color:#e4f2bd; }
-.oghma-map .oghma-map-toggle:has(input:focus-visible) { outline:2px solid var(--om-green); outline-offset:2px; }
-.oghma-map .oghma-map-toggle input { width:14px; height:14px; margin:0; accent-color:#8fb83a; }
+.oghma-map .oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; height:32px; margin:0; padding:0 11px; border:1px solid var(--om-border); border-radius:16px; background:var(--chim-surface-2); color:#ddd; font-size:.8rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:border-color .15s, background .15s; }
+.oghma-map .oghma-map-toggle:hover { border-color:#777; }
+.oghma-map .oghma-map-toggle:has(input:checked) { border-color:var(--chim-accent); background:var(--chim-accent-soft); color:#ffcf9e; }
+.oghma-map .oghma-map-toggle:has(input:focus-visible) { outline:2px solid var(--chim-accent); outline-offset:2px; }
+.oghma-map .oghma-map-toggle input { width:14px; height:14px; margin:0; accent-color:var(--chim-accent); }
 .oghma-map-meta { display:flex; align-items:center; gap:10px; min-width:0; margin-left:auto; }
-.oghma-map-summary { min-width:0; margin:0; overflow:hidden; color:#a3a597; font-size:.8rem; white-space:nowrap; text-overflow:ellipsis; cursor:help; }
+.oghma-map-summary { min-width:0; margin:0; overflow:hidden; color:#aaa; font-size:.8rem; white-space:nowrap; text-overflow:ellipsis; cursor:help; }
 .oghma-map-meta > button { flex:none; }
 .oghma-map-status { margin:6px 0 0; color:#b9b9b9; font-size:.84rem; }
 .oghma-map-status:empty { display:none; }
@@ -1272,9 +1269,9 @@
     radial-gradient(ellipse at center, rgba(4, 6, 12, .18), rgba(4, 6, 12, .56)),
     #080b12 url('navbarback.png') 88.57% center / cover no-repeat; }
 .oghma-map-trail, .oghma-map-legend, .oghma-map-more, .oghma-map-void { z-index:2; }
-.oghma-map-trail { position:absolute; top:10px; left:10px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; max-width:calc(100% - 20px); padding:3px 8px; border:1px solid rgba(120, 200, 170, .16); border-radius:16px; background:rgba(4, 10, 8, .74); font-size:.86rem; }
+.oghma-map-trail { position:absolute; top:10px; left:10px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; max-width:calc(100% - 20px); padding:3px 8px; border:1px solid var(--chim-border); border-radius:16px; background:rgba(23, 23, 23, .85); font-size:.86rem; }
 .oghma-map-trail span.oghma-map-step { padding:0 4px; color:var(--om-text); font-weight:700; }
-.oghma-map-sep { color:#6b7560; }
+.oghma-map-sep { color:#999; }
 /* The web is drawn in its own pixels (the script sets its viewBox to its size), so labels keep their size at any width. */
 .oghma-map-web { position:relative; z-index:1; display:block; width:100%; height:clamp(520px, calc(100vh - 250px), 760px); background:none; -webkit-user-select:none; user-select:none; }
 .oghma-map-web:focus-visible { outline:none; }
@@ -1305,19 +1302,19 @@
 .oghma-map-node:focus-visible .oghma-map-mark, .oghma-map-centre:focus-visible .oghma-map-mark { stroke:#fff; stroke-width:2; stroke-dasharray:4 3; }
 .oghma-map-group:hover .oghma-map-dot, .oghma-map-group.is-open .oghma-map-dot { fill:color-mix(in srgb, var(--k) 66%, #07120e); }
 /* Labels: a group's name sits on a flat dark plate along its spoke; an article's carries a thin dark edge. */
-.oghma-map-plate { fill:#09140f; stroke:none; pointer-events:none; }
-.oghma-map-group:is(:hover, .is-lit, .is-open) .oghma-map-plate { fill:color-mix(in srgb, var(--k) 22%, #09140f); }
+.oghma-map-plate { fill:var(--chim-bg); stroke:none; pointer-events:none; }
+.oghma-map-group:is(:hover, .is-lit, .is-open) .oghma-map-plate { fill:var(--chim-surface-2); }
 .oghma-map-group-label { fill:#f1efe4; font-weight:700; pointer-events:none; }
-.oghma-map-label { fill:#d8dccd; pointer-events:none; paint-order:stroke; stroke:#06100d; stroke-width:3px; stroke-linejoin:round; }
+.oghma-map-label { fill:#ddd; pointer-events:none; paint-order:stroke; stroke:#111; stroke-width:3px; stroke-linejoin:round; }
 .oghma-map-node.is-gain .oghma-map-label { fill:#ffb866; font-weight:700; }
-.oghma-map-more-bead .oghma-map-label { fill:#b9c7b4; font-style:italic; }
-.oghma-map-node.is-selected .oghma-map-label { fill:#e4f2bd; font-weight:700; }
+.oghma-map-more-bead .oghma-map-label { fill:#bbb; font-style:italic; }
+.oghma-map-node.is-selected .oghma-map-label { fill:#ffcf9e; font-weight:700; }
 .oghma-map-node:is(:hover, :focus-visible, .is-lit) .oghma-map-label { fill:#fff; }
 /* Category arcs inside the ring of an open strand; the chosen one is thicker. */
 .oghma-map-cat-band { fill:none; stroke:color-mix(in srgb, var(--k) 60%, #07120e); stroke-width:4; stroke-linecap:round; }
 .oghma-map-cat:is(:hover, .is-focus-cat) .oghma-map-cat-band { stroke:var(--k); stroke-width:6; }
 .oghma-map-cat:focus-visible .oghma-map-cat-band { stroke:#fff; stroke-dasharray:6 4; }
-.oghma-map-cat-label { fill:color-mix(in srgb, var(--k) 45%, #fff); font-weight:600; pointer-events:none; paint-order:stroke; stroke:#06100d; stroke-width:3px; stroke-linejoin:round; }
+.oghma-map-cat-label { fill:color-mix(in srgb, var(--k) 45%, #fff); font-weight:600; pointer-events:none; paint-order:stroke; stroke:#111; stroke-width:3px; stroke-linejoin:round; }
 /* Pointing at or focusing a node lights its path back to the centre in its colour and dims the rest of the web. */
 .oghma-map-web.is-tracing :is(.oghma-map-node, .oghma-map-dim, .oghma-map-silk, .oghma-map-spoke):not(.is-lit) { opacity:.3; }
 .oghma-map-web.is-tracing :is(.oghma-map-silk, .oghma-map-spoke).is-lit { stroke:var(--k); stroke-width:2; }
@@ -1330,43 +1327,43 @@
 .oghma-map-face { pointer-events:none; }
 .oghma-map-monogram { fill:#f3dfa6; font-family:Georgia, "Times New Roman", serif; font-weight:700; letter-spacing:1px; pointer-events:none; }
 .oghma-map-centre-name { fill:#f6eed6; font-weight:700; pointer-events:none; }
-.oghma-map-centre-curve { fill:#f3dfa6; letter-spacing:.04em; pointer-events:none; paint-order:stroke; stroke:#06100d; stroke-width:4px; stroke-linejoin:round; }
+.oghma-map-centre-curve { fill:#f3dfa6; letter-spacing:.04em; pointer-events:none; paint-order:stroke; stroke:#111; stroke-width:4px; stroke-linejoin:round; }
 .oghma-map-back { fill:#f2c96b; font-weight:600; pointer-events:none; }
 .oghma-map-centre[role="button"] { cursor:pointer; }
 .oghma-map-centre[role="button"]:hover .oghma-map-centre-rim { stroke:#f3d48a; }
 /* The legend sits at the foot of the web and the hint at its top right, both on flat dark plates. */
-.oghma-map-legend { position:absolute; left:10px; bottom:10px; display:inline-flex; flex-wrap:wrap; gap:4px 12px; max-width:calc(100% - 20px); padding:4px 10px; border:1px solid rgba(120, 200, 170, .14); border-radius:8px; background:rgba(4, 10, 8, .86); color:#b9bcae; font-size:.74rem; pointer-events:none; }
+.oghma-map-legend { position:absolute; left:10px; bottom:10px; display:inline-flex; flex-wrap:wrap; gap:4px 12px; max-width:calc(100% - 20px); padding:4px 10px; border:1px solid var(--chim-border); border-radius:8px; background:rgba(23, 23, 23, .9); color:#bbb; font-size:.74rem; pointer-events:none; }
 .oghma-map-key { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .oghma-map-key-kind { fill:var(--k); }
 .oghma-map-key-gain { fill:#f27c11; }
 .oghma-map-key-ring { fill:none; stroke:#f27c11; stroke-width:1.5; }
 .oghma-map-key-advanced { fill:#8a929e; stroke:#f5f5f5; stroke-width:1.5; }
-.oghma-map-more { position:absolute; right:10px; top:10px; max-width:46%; margin:0; padding:4px 10px; border-radius:8px; background:rgba(4, 10, 8, .86); color:#b9bcae; font-size:.76rem; text-align:right; pointer-events:none; }
+.oghma-map-more { position:absolute; right:10px; top:10px; max-width:46%; margin:0; padding:4px 10px; border-radius:8px; background:rgba(23, 23, 23, .9); color:#bbb; font-size:.76rem; text-align:right; pointer-events:none; }
 .oghma-map-more[hidden], .oghma-map-void[hidden] { display:none; }
 /* Empty state: nothing at this level with these filters or this search. */
-.oghma-map-void { position:absolute; left:50%; top:calc(50% + 74px); margin:0; padding:6px 14px; transform:translateX(-50%); border:1px dashed rgba(120, 200, 170, .4); border-radius:16px; background:rgba(4, 10, 8, .86); color:#d3dccb; font-size:.84rem; white-space:nowrap; pointer-events:none; }
+.oghma-map-void { position:absolute; left:50%; top:calc(50% + 74px); margin:0; padding:6px 14px; transform:translateX(-50%); border:1px dashed #666; border-radius:16px; background:rgba(23, 23, 23, .9); color:#ddd; font-size:.84rem; white-space:nowrap; pointer-events:none; }
 .oghma-map-side { display:flex; flex-direction:column; gap:8px; min-width:0; height:clamp(520px, calc(100vh - 250px), 760px); }
 .oghma-map-details { flex:none; max-height:45%; padding:10px 12px; border:1px solid var(--om-border); border-radius:10px; background:var(--om-panel); overflow:auto; }
 .oghma-map-details h4 { margin:0 0 4px; color:var(--k, #f2bd7f); font-size:1rem; }
 .oghma-map-details p { margin:0; font-size:.84rem; }
-.oghma-map-facts { color:#9a9d90; margin-bottom:8px !important; }
+.oghma-map-facts { color:#aaa; margin-bottom:8px !important; }
 .oghma-map-facts.is-gain { color:#ffb866; }
 .oghma-map-content { white-space:pre-wrap; color:#ddd; line-height:1.45; }
-.oghma-map-loading { color:#9a9d90; }
-.oghma-map-list-title { margin:2px 0 0; color:#c9ccbd; font-size:.82rem; font-weight:700; }
+.oghma-map-loading { color:#aaa; }
+.oghma-map-list-title { margin:2px 0 0; color:#ccc; font-size:.82rem; font-weight:700; }
 .oghma-map-list-title:empty { display:none; }
 .oghma-map-list { position:relative; flex:1 1 auto; min-height:0; margin:0; padding:0; list-style:none; overflow:auto; border:1px solid var(--om-border); border-radius:10px; background:var(--om-panel); }
-.oghma-map-row { border-bottom:1px solid rgba(162, 204, 66, .08); transition:background .12s; }
+.oghma-map-row { border-bottom:1px solid var(--chim-border-soft); transition:background .12s; }
 .oghma-map-row-button { display:flex; justify-content:space-between; gap:8px; width:100%; text-align:left; }
-.oghma-map-row.is-hot { background:rgba(162, 204, 66, .08); }
-.oghma-map-row.is-selected { background:rgba(162, 204, 66, .12); box-shadow:inset 3px 0 0 var(--om-green); }
+.oghma-map-row.is-hot { background:var(--chim-surface-2); }
+.oghma-map-row.is-selected { background:var(--chim-accent-soft); box-shadow:inset 3px 0 0 var(--chim-accent); }
 .oghma-map-row.is-hub .oghma-map-row-name::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--k); vertical-align:1px; }
 .oghma-map-row.is-gain { background:rgba(242, 124, 17, .07); box-shadow:inset 3px 0 0 #f27c11; }
 .oghma-map-row.is-gain .oghma-map-row-name { color:#ffb866; }
 .oghma-map-row.is-recent .oghma-map-row-name { color:#ff9738; }
 .oghma-map-row-name { min-width:0; overflow-wrap:anywhere; font-weight:500; }
-.oghma-map-row-meta { flex:none; color:#8d9083; font-size:.78rem; font-weight:400; }
-.oghma-map-empty { margin:8px; padding:10px; border:1px dashed rgba(162, 204, 66, .3); border-radius:8px; color:#aeb3a0; font-size:.84rem; text-align:center; }
+.oghma-map-row-meta { flex:none; color:#aaa; font-size:.78rem; font-weight:400; }
+.oghma-map-empty { margin:8px; padding:10px; border:1px dashed var(--chim-line-strong); border-radius:8px; color:#bbb; font-size:.84rem; text-align:center; }
 /* Narrow screens: the list goes under the web, which grows taller than wide so the rings keep room for their labels. */
 @media (max-width: 900px) {
     .oghma-map-body { grid-template-columns:minmax(0, 1fr); }
