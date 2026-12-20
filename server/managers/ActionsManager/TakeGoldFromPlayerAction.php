@@ -146,7 +146,8 @@ final class TakeGoldFromPlayerAction
             return null;
         }
         foreach (['mode', 'target', 'item', 'action_target', 'action_item'] as $field) {
-            if (self::filled($reply, $field)) {
+            // A target that only names the player is no target: the player is the only source of the gold.
+            if (self::filled($reply, $field) && !(in_array($field, ['target', 'action_target'], true) && CombatAction::namesPlayer($reply[$field]))) {
                 return null;
             }
         }
