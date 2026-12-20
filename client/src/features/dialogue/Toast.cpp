@@ -23,11 +23,26 @@
 
 namespace chim {
     namespace {
-        // Release only the engine's exact start idle, since other actions may animate this actor.
-        bool ownsStartIdle(RE::Actor& actor) {
+        enum class IdleState { Unknown, Replaced, Current, LastPlayed };
+
+        // The current slot can clear while the pose persists. As with the lute, consult the
+        // last played idle only when there is no current idle and no scene has taken over.
+        IdleState toastIdle(RE::Actor& actor) {
             const auto* process = actor.GetActorRuntimeData().currentProcess;
-            const auto* idle = process && process->high ? process->high->currentProcessIdle : nullptr;
-            return idle && idle->GetFormID() == Toast::START_IDLE;
+            if (actor.GetCurrentScene()) {
+                return IdleState::Replaced;
+            }
+            if (!process || !process->high || !process->middleHigh) {
+                return IdleState::Unknown;
+            }
+            if (const auto* idle = process->high->currentProcessIdle) {
+                return idle->GetFormID() == Toast::START_IDLE ? IdleState::Current : IdleState::Replaced;
+            }
+            const auto* last = process->middleHigh->lastIdlePlayed;
+            if (!last) {
+                return IdleState::Unknown;
+            }
+            return last->GetFormID() == Toast::START_IDLE ? IdleState::LastPlayed : IdleState::Replaced;
         }
 
         // The text at argObject[argKey], or empty when it is missing or not a string.
@@ -707,6 +722,11 @@ namespace chim {
             settle(npc, argPending.token, "idle_missing");
             return;
         }
+        const auto* process = npc->GetActorRuntimeData().currentProcess;
+        if (npc->GetCurrentScene() || (process && process->high && process->high->currentProcessIdle)) {
+            settle(npc, argPending.token, "cancelled");
+            return;
+        }
         const bool started = playIdle(*npc, START_IDLE);
         if (!noteIdle(npc, argPending.token, START_IDLE, started)) {
             settle(npc, argPending.token, "cancelled");
@@ -744,21 +764,32 @@ namespace chim {
         if (actor && actor->GetHandle().native_handle() != argPose.nativeHandle) {
             actor = nullptr;
         }
-        if (isCurrent(actor, argPose.token)) {
-            if (mayRelease(actor, argPose.token)) {
-                const bool released = playIdle(*actor, RELEASE_IDLE);
-                settle(actor, argPose.token, noteIdle(actor, argPose.token, RELEASE_IDLE, released) ? "dispatched" : "cancelled");
-                return;
-            }
-            // Past the cap the start idle is no longer on this actor, so there is nothing to release.
-            if (std::chrono::steady_clock::now() - argPose.notedAt < MAX_RELEASE_WAIT) {
-                return;
-            }
+        // Once another idle takes over, retire the token. A later idle with the same form
+        // must not revive this toast, even if the speech window is still open.
+        const auto idle = actor && LoadEpoch::matches(argPose.session) ? toastIdle(*actor) : IdleState::Replaced;
+        if (idle == IdleState::Unknown && isCurrent(actor, argPose.token) &&
+            std::chrono::steady_clock::now() - argPose.notedAt < MAX_RELEASE_WAIT) {
+            return;
         }
-        if (stopOwned(actor, argPose.token)) {
-            noteIdle(actor, argPose.token, RELEASE_IDLE, playIdle(*actor, RELEASE_IDLE));
+        if (idle == IdleState::Replaced || idle == IdleState::Unknown) {
+            settle(actor, argPose.token, "cancelled");
+            return;
         }
-        settle(actor, argPose.token, "cancelled");
+        const bool release = mayRelease(actor, argPose.token);
+        if (!release && isCurrent(actor, argPose.token)) {
+            return;
+        }
+        if (!release && !stopOwned(actor, argPose.token)) {
+            settle(actor, argPose.token, "cancelled");
+            return;
+        }
+        const bool accepted = playIdle(*actor, RELEASE_IDLE);
+        const bool recorded = noteIdle(actor, argPose.token, RELEASE_IDLE, accepted);
+        // A refused ending must not strand a still-active toast. Never stop by history alone.
+        if (!accepted && LoadEpoch::matches(argPose.session) && toastIdle(*actor) == IdleState::Current) {
+            actor->GetActorRuntimeData().currentProcess->StopCurrentIdle(actor, false);
+        }
+        settle(actor, argPose.token, release && recorded ? "dispatched" : "cancelled");
     }
 
     bool Toast::isCurrent(RE::Actor* actor, const std::string& token) {
@@ -787,7 +818,7 @@ namespace chim {
         // The release idle follows the speaking window. One quiet read is not enough: sentences in one
         // reply leave a short gap. The cap only allows the second idle. It does not
         // mean either idle finished.
-        if (!isCurrent(actor, token) || !ownsStartIdle(*actor)) {
+        if (!isCurrent(actor, token)) {
             return false;
         }
         const bool speaking = SpeakerManager::isSpeaking(actor->GetFormID());
@@ -817,7 +848,7 @@ namespace chim {
     bool Toast::stopOwned(RE::Actor* actor, const std::string& token) {
         // A cancelled toast may still request the release idle when the same standing actor is loaded.
         // Sitting, death and a changed handle do not get that request.
-        if (!ActorCondition::onMainThread() || !actor || token.empty() || !ownsStartIdle(*actor)) {
+        if (!ActorCondition::onMainThread() || !actor || token.empty()) {
             return false;
         }
         const auto connection = ServerHandshake::get().toastGeneration();
