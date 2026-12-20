@@ -134,21 +134,33 @@ final class ActionReceiptShapes
     /** @param array<string, mixed> $fields */
     public static function equipGear(array $fields): bool
     {
-        $also = $fields[EquipGearAction::RESULT_FIELD][EquipGearAction::ALSO_FIELD] ?? null;
+        return self::gear($fields, EquipGearAction::RESULT_FIELD);
+    }
+
+    /** Require the removal field even when both actions were offered. */
+    public static function removeGear(array $fields): bool
+    {
+        return self::gear($fields, RemoveGearAction::RESULT_FIELD);
+    }
+
+    /** The first piece and every additional piece must be a carried form. */
+    private static function gear(array $fields, string $field): bool
+    {
+        $also = $fields[$field][EquipGearAction::ALSO_FIELD] ?? null;
         if ($also !== null) {
             // The other pieces of a set. Each one has the same shape as the first.
             if (!is_array($also) || !array_is_list($also) || $also === [] || count($also) >= EquipGearAction::MAX_PIECES) {
                 return false;
             }
             foreach ($also as $piece) {
-                if (!self::carriedForm([EquipGearAction::RESULT_FIELD => $piece], EquipGearAction::RESULT_FIELD)) {
+                if (!self::carriedForm([$field => $piece], $field)) {
                     return false;
                 }
             }
-            unset($fields[EquipGearAction::RESULT_FIELD][EquipGearAction::ALSO_FIELD]);
+            unset($fields[$field][EquipGearAction::ALSO_FIELD]);
         }
 
-        return self::carriedForm($fields, EquipGearAction::RESULT_FIELD);
+        return self::carriedForm($fields, $field);
     }
 
     /** @param array<string, mixed> $fields */

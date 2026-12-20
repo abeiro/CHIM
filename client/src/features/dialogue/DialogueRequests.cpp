@@ -2035,6 +2035,7 @@ namespace chim {
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
         const auto equipGearGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().equipGearGeneration() : std::nullopt;
+        const auto removeGearGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().removeGearGeneration() : std::nullopt;
         // Consuming is offered only while this connection's health answer still has the capability,
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
@@ -2184,6 +2185,9 @@ namespace chim {
         }
         if (equipGearGeneration && EquipGear::get().offer(*argListener, argSession, chainId, *equipGearGeneration, body["listener_inventory"])) {
             body[EquipGear::CAPABILITY] = 1;
+        }
+        if (removeGearGeneration && EquipGear::remover().offer(*argListener, argSession, chainId, *removeGearGeneration, body["listener_inventory"])) {
+            body[EquipGear::REMOVE] = 1;
         }
         if (consumeGeneration && ConsumeItem::get().offer(*argListener, argSession, chainId, *consumeGeneration, body["listener_inventory"])) {
             body[ConsumeItem::CAPABILITY] = 1;
@@ -2361,6 +2365,7 @@ namespace chim {
                 body.contains(CombatActions::ATTACK) || body.contains(CombatActions::BRAWL) || body.contains(CombatActions::SURRENDER)
                     ? ServerHandshake::get().combatActionsGeneration() : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
+            EquipGear::remover().noteDirectLine(chainId, body.contains(EquipGear::REMOVE) ? removeGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
             // An NPC line ends any narrator action still waiting for the player.
@@ -2639,7 +2644,7 @@ namespace chim {
         const bool sendsFactions = body.contains("nearby_actor_factions");
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
-            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
+            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration || removeGearGeneration ||
             moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || npcTasksGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration) {
@@ -2651,7 +2656,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
-                               travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, takeHeldItemGeneration, pickUpItemGeneration,
+                               travelToGeneration, equipGearGeneration, removeGearGeneration, consumeGeneration, toastGeneration, takeHeldItemGeneration, pickUpItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, combatActionsGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -2722,6 +2727,11 @@ namespace chim {
                 if (equipGearGeneration && ServerHandshake::get().equipGearGeneration() != equipGearGeneration) {
                     if (argBody.erase(EquipGear::CAPABILITY) > 0) {
                         spdlog::info("equip_gear_dropped reason=server_capability_changed");
+                    }
+                }
+                if (removeGearGeneration && ServerHandshake::get().removeGearGeneration() != removeGearGeneration) {
+                    if (argBody.erase(EquipGear::REMOVE) > 0) {
+                        spdlog::info("remove_gear_dropped reason=server_capability_changed");
                     }
                 }
                 if (consumeGeneration && ServerHandshake::get().consumeGeneration() != consumeGeneration) {
@@ -2930,6 +2940,7 @@ namespace chim {
                 ComeCloser::get().withdrawOffer(chainId);
                 FollowPace::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
+                EquipGear::remover().withdrawOffer(chainId);
                 ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
                 ForgiveCrime::get().withdrawOffer(chainId);
@@ -2992,6 +3003,7 @@ namespace chim {
             ComeCloser::get().withdrawOffer(chainId);
             FollowPace::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
+            EquipGear::remover().withdrawOffer(chainId);
             ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
             ForgiveCrime::get().withdrawOffer(chainId);
@@ -3358,6 +3370,7 @@ namespace chim {
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
+        EquipGear::remover().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         NarratorActions::get().noteDirectLine("player_cancel");
@@ -3418,6 +3431,7 @@ namespace chim {
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
+        EquipGear::remover().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         NarratorActions::get().noteDirectLine("push_to_talk");

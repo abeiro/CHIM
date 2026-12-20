@@ -387,6 +387,18 @@ final class ActionDefinitions
                 receiptField: EquipGearAction::RESULT_FIELD,
             ),
             new ActionDefinition(
+                family: 'remove_gear',
+                label: 'Remove gear',
+                owner: RemoveGearAction::class,
+                rows: static fn (): array => RemoveGearAction::actions(),
+                scopes: ['npc'],
+                requestFlag: RemoveGearAction::CAPABILITY,
+                candidates: ['listener_inventory'],
+                resolution: 'ungear',
+                receipt: [ActionReceiptShapes::class, 'removeGear'],
+                receiptField: RemoveGearAction::RESULT_FIELD,
+            ),
+            new ActionDefinition(
                 family: PerformSongAction::ACTION,
                 label: 'Perform song',
                 owner: PerformSongAction::class,

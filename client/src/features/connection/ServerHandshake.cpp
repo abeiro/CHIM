@@ -259,7 +259,9 @@ namespace chim {
             const auto setPace = capabilities->find("set_pace");
             result.setPace = setPace != capabilities->end() && setPace->is_boolean() && setPace->get<bool>();
             const auto equipGear = capabilities->find("equip_gear");
+            const auto removeGear = capabilities->find("remove_gear");
             result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
+            result.removeGear = removeGear != capabilities->end() && removeGear->is_boolean() && removeGear->get<bool>();
             const auto consume = capabilities->find("consume");
             result.consume = consume != capabilities->end() && consume->is_boolean() && consume->get<bool>();
             const auto toast = capabilities->find("toast");
@@ -1220,6 +1222,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::removeGearGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for remove_gear alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.removeGear) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::consumeGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for consume alone.
         std::lock_guard lock(stateMutex);
@@ -1531,6 +1542,7 @@ namespace chim {
             && logged.moveTo == argResult.moveTo
             && logged.setPace == argResult.setPace
             && logged.equipGear == argResult.equipGear
+            && logged.removeGear == argResult.removeGear
             && logged.consume == argResult.consume
             && logged.toast == argResult.toast
             && logged.forgiveCrime == argResult.forgiveCrime
@@ -1581,14 +1593,14 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
+                             "sheathe_weapon={} come_closer={} equip_gear={} remove_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
                              "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} narrator_actions={} narrator_group={} narrator_automatic_speaker={} "
                              "distro_assistant={} assistant_named={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
-                    argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
+                    argResult.comeCloser, argResult.equipGear, argResult.removeGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.npcTasks, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,

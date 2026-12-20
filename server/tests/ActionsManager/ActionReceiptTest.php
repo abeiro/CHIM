@@ -30,6 +30,7 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\EndConversationAction;
 use Chim\Managers\ActionsManager\ComeCloserAction;
 use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\RemoveGearAction;
 use Chim\Managers\ActionsManager\TakeHeldItemAction;
 use Chim\Managers\ActionsManager\ToastAction;
 use Chim\Managers\ActionsManager\SheatheWeaponAction;
@@ -372,6 +373,14 @@ final class ActionReceiptTest extends TestCase
         $this->assertTrue(ActionReceipt::covers([
             'action' => 'equip_gear',
             'fields' => EquipGearAction::result('FE044D68', 'outfit.esp', [$boots]),
+        ]));
+        $this->assertTrue(ActionReceipt::covers([
+            'action' => 'remove_gear',
+            'fields' => RemoveGearAction::result('FE044D68', 'outfit.esp', [$boots]),
+        ]));
+        $this->assertFalse(ActionReceipt::covers([
+            'action' => 'remove_gear',
+            'fields' => EquipGearAction::result('FE044D68', 'outfit.esp'),
         ]));
         $this->assertFalse(ActionReceipt::covers([
             'action' => 'equip_gear',

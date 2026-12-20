@@ -108,6 +108,7 @@ final class ActionRegistry
         bool $takeGoldFromPlayer = false,
         bool $sleep = false,
         bool $castKnownSpell = false,
+        bool $removeGear = false
     ): array {
         return self::rows($offersActions, [
             'companion_orders' => $orders,
@@ -121,6 +122,7 @@ final class ActionRegistry
             'sheathe_weapon' => $sheatheWeapon,
             'come_closer' => $comeCloser,
             'equip_gear' => $equipGear,
+            'remove_gear' => $removeGear,
             'toast' => $toast,
             'forgive_crime' => $forgiveCrime,
             'open_inventory' => $openInventory,

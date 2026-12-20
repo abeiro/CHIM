@@ -307,6 +307,7 @@ final class ActionCatalog
                 'sheathe_weapon' => self::sheatheWeaponAction($definition),
                 'come_closer' => self::comeCloserAction($definition),
                 'equip_gear' => self::equipGearAction($definition),
+                'remove_gear' => self::removeGearAction($definition),
                 'toast' => self::toastAction($definition),
                 'use_soulgaze' => self::useSoulGazeAction($definition),
                 'forgive_crime' => self::forgiveCrimeAction($definition),
@@ -765,6 +766,25 @@ final class ActionCatalog
                 ['Game flag', EquipGearAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1'],
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . EquipGearAction::RESULT_FIELD . ' = {base_rid, base_plugin}'],
                 ['Donor command', EquipGearAction::DONOR_NAME . ' at HerikaServer 015c076e, EquipItem on the answering NPC, prevent removal true, blank target'],
+            ],
+        ];
+    }
+
+    /** Show the worn inventory boundary and the limits of a successful receipt. */
+    private static function removeGearAction(array $definition): array
+    {
+        return self::entry($definition, 'remove_gear', 'Remove gear', 'RemoveGearAction::actions()', 'managers/ActionsManager/RemoveGearAction.php') + [
+            'inputs' => [
+                ['field' => 'action_item', 'text' => 'One to ten offered worn base FormIDs, separated by commas.'],
+                ['field' => 'item', 'text' => 'Two-step resolves exact worn names to the same IDs.'],
+            ],
+            'inputs_note' => 'Armor and clothing stay in your inventory.',
+            'two_step' => 'Name the worn pieces in the reply. The resolver checks their base forms.',
+            'gates' => ['Direct player line outside combat with remove_gear: 1 and worn armor or clothing.'],
+            'limitation' => 'The NPC may put the item back on after the game confirms removal.',
+            'tech' => [
+                ['Game flag', 'remove_gear: 1 with dialogue_actions: 1'],
+                ['Result field', 'dialogue.action.result.remove_gear = {base_rid, base_plugin, also?}'],
             ],
         ];
     }

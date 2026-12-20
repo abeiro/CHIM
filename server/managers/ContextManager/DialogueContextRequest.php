@@ -183,6 +183,7 @@ final class DialogueContextRequest
         public readonly ?array $speakerScene = null,
         public readonly ?array $playerLook = null,
         public readonly bool $withoutIdleActions = false,
+        public readonly bool $removeGear = false
     ) {
         if ($gamets < 0 || $gametm < 0) {
             throw new InvalidArgumentException('gamets and gametm must be non-negative.');
@@ -233,6 +234,7 @@ final class DialogueContextRequest
             'sheathe_weapon' => $this->sheatheWeapon,
             'come_closer' => $this->comeCloser,
             'equip_gear' => $this->equipGear,
+            'remove_gear' => $this->removeGear,
             'toast' => $this->toast,
             'forgive_crime' => $this->forgiveCrime,
             'open_inventory' => $this->openInventory,

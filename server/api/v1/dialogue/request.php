@@ -124,6 +124,7 @@ use Chim\Managers\ActionsManager\ToastAction;
 use Chim\Managers\ActionsManager\UseSoulGazeAction;
 use Chim\Managers\ActionsManager\EndConversationAction;
 use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\RemoveGearAction;
 use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use Chim\Managers\ActionsManager\ForgiveCrimeAction;
 use Chim\Managers\ActionsManager\AddBountyAction;
@@ -455,6 +456,10 @@ try {
     $equipGearOrigin = ($equipGearBinding ?? null) !== null
         && $equipGearBinding === EquipGearAction::origin($input)
         ? $equipGearBinding : null;
+    unset($input[RemoveGearAction::CAPABILITY]);
+    $removeGearOrigin = ($removeGearBinding ?? null) !== null
+        && $removeGearBinding === RemoveGearAction::origin($input)
+        ? $removeGearBinding : null;
     // A toast needs the game's own integer offer on this exact original line.
     unset($input[ToastAction::CAPABILITY]);
     $toastOrigin = ($toastBinding ?? null) !== null
@@ -813,6 +818,10 @@ try {
         unset($input[EquipGearAction::CAPABILITY]);
         if ($equipGearOrigin !== EquipGearAction::origin($input)) {
             $equipGearOrigin = null;
+        }
+        unset($input[RemoveGearAction::CAPABILITY]);
+        if ($removeGearOrigin !== RemoveGearAction::origin($input)) {
+            $removeGearOrigin = null;
         }
         unset($input[ComeCloserAction::CAPABILITY]);
         if ($comeCloserOrigin !== ComeCloserAction::origin($input)) {
@@ -1296,6 +1305,13 @@ try {
         equipGearInventory: ($equipGearInventory['owner_rid'] ?? null) === $inventoryOwner
             ? InventoryObservation::afterPlugins(
                 $equipGearInventory ?? null, $inventoryOwner, $inventory,
+                InventoryObservation::owner(speakerRid($input), listenerRid($input))
+            )
+            : null,
+        removeGearOrigin: $removeGearOrigin,
+        removeGearInventory: ($removeGearInventory['owner_rid'] ?? null) === $inventoryOwner
+            ? InventoryObservation::afterPlugins(
+                $removeGearInventory ?? null, $inventoryOwner, $inventory,
                 InventoryObservation::owner(speakerRid($input), listenerRid($input))
             )
             : null,
@@ -4267,7 +4283,9 @@ function processDialogue(
     ?array $comeCloserOrigin = null,
     ?array $useSoulGazeOrigin = null,
     ?array $equipGearInventory = null,
+    ?array $removeGearInventory = null,
     ?array $equipGearOrigin = null,
+    ?array $removeGearOrigin = null,
     ?array $toastOrigin = null,
     ?array $forgiveCrimeOrigin = null,
     ?array $openInventoryOrigin = null,
@@ -4657,6 +4675,13 @@ function processDialogue(
             // The first call may still mention the form. Single-step does not ask the dialogue model for it.
             // Two-step shows the first call no base FormIDs, so it names the item. The second call maps that name.
             $itemRules[] = EquipGearAction::TWO_STEP_ACTION_ITEM;
+        }
+        $removeForms = RemoveGearAction::offeredForms($removeGearInventory, true);
+        $offersRemove = $readsActions && $removeGearOrigin !== null
+            && $listener->rid === ($removeGearOrigin['owner_rid'] ?? null)
+            && !CombatDecision::inCombat($input, $listener->rid) && $removeForms !== [];
+        if ($offersRemove && $twoStep) {
+            $itemRules[] = RemoveGearAction::TWO_STEP_ACTION_ITEM;
         }
         // Consume uses that same direct line, and only forms the fenced inventory still marks as food, drink, or potion.
         $consumeForms = ConsumeAction::offeredForms($consumeInventory);
@@ -5274,7 +5299,7 @@ function processDialogue(
                 && $guardBountyObservation === null && $skillObservation === null && $actorPowerContext === null
                 && $formContext === null && $journalOrigin === null && $factionOrigin === null && $nearbyItemOrigin === null && $nearbyItems === null
                 && $relationship === null && !$offersOrders && !$offersTrade && !$offersTakeGold && !$offersRentRoom && !$paidRides[HireCarriageAction::class]['offered'] && !$paidRides[HireFerryAction::class]['offered'] && !$twoStep && !$offersInspect
-                && !$offersSong && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
+                && !$offersSong && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersRemove && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
                 && !($inventoryDescriptionsOnly && $identifiedInventory !== null);
             // Equipped items never change that choice: a line Oghma may send to its routing connector goes without them.
             if ($oghmaRouting && $equipmentLines !== [] && oghmaMayRoute($config, $npcId, $playerText)) {
@@ -5323,6 +5348,7 @@ function processDialogue(
                 comeCloser: $offersComeCloser,
                 useSoulGaze: $offersUseSoulGaze,
                 equipGear: $offersEquip,
+                removeGear: $offersRemove,
                 consume: $offersConsume,
                 giveGoldTo: $offersGiveGold,
                 giveItemTo: $offersGiveItem,
@@ -5428,6 +5454,17 @@ function processDialogue(
                 $offersEquip = false;
                 $offeredActions = array_values(array_filter($offeredActions, static fn (array $row): bool =>
                     ($row['name'] ?? null) !== EquipGearAction::ACTION));
+            }
+            if ($offersRemove && $prompt !== [] && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
+                if (!$twoStep) {
+                    $observationMessages[] = ['role' => 'user', 'content' => RemoveGearAction::providerChoices($removeForms, $removeGearInventory)];
+                }
+                $ephemeralFeaturePrompt = true;
+                $privatePrompt = true;
+            } else {
+                $offersRemove = false;
+                $offeredActions = array_values(array_filter($offeredActions, static fn (array $row): bool =>
+                    ($row['name'] ?? null) !== RemoveGearAction::ACTION));
             }
             if ($offersConsume && $prompt !== [] && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
                 if (!$twoStep) {
@@ -6560,7 +6597,7 @@ function processDialogue(
             $fieldsBeforeSpeech[] = 'lang';
         }
         if ($admittedActionOffers !== [] || $singleStepDecision || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
-            || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
+            || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
             || $offersRechatAction || $offersTakeHeldItem) {
             $fieldsBeforeSpeech[] = 'action';
         }
@@ -6603,7 +6640,7 @@ function processDialogue(
             &$streamLineAhead, $sendStreamLineAhead, $sendReadyStreamLine, $startLineAhead, $voicesAhead,
             &$rechatRoute, $admittedActionOffers, $fieldsBeforeSpeech, $isBookAction, $singleStepDecision, $showPlayerSpeech, $deliverLine, $input, $listener, $request, $speechTags,
             $offersTrade, $offersTakeGold, $offersRentRoom, $paidRides, $offersOrders, $twoStep, $offersInspect, $offersSurroundings, $offersInventory, $offersEnd, $offersSheathe,
-            $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
+            $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersRemove, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
             $rechat, $inRechat, $replyChunker, $offersReturnBackHome, $forcedReplyFields
         ): void {
             DialogueStageTiming::mark('llm_first_update');
@@ -6690,6 +6727,7 @@ function processDialogue(
                     || ($offersComeCloser && $action === ComeCloserAction::ACTION)
                     || ($offersUseSoulGaze && $action === UseSoulGazeAction::ACTION)
                     || ($offersEquip && $action === EquipGearAction::ACTION)
+                    || ($offersRemove && $action === RemoveGearAction::ACTION)
                     || ($offersConsume && $action === ConsumeAction::ACTION)
                     || ($offersGiveGold && $action === GiveGoldToAction::ACTION)
                     || ($offersGiveItem && $action === GiveItemToAction::ACTION)
@@ -6952,7 +6990,8 @@ function processDialogue(
         // Check fields the single-step schema omits before a reply hook sees the choice.
         // The parsed reply has already dropped undeclared fields.
         $rawAction = $modelData['action'] ?? null;
-        $checksRawEquip = !$twoStep && $offersEquip && $rawAction === EquipGearAction::ACTION;
+        $checksRawEquip = !$twoStep && (($offersEquip && $rawAction === EquipGearAction::ACTION)
+            || ($offersRemove && $rawAction === RemoveGearAction::ACTION));
         $checksRawConsume = !$twoStep && $offersConsume && $rawAction === ConsumeAction::ACTION;
         $checksRawGiveGold = !$twoStep && $offersGiveGold && $rawAction === GiveGoldToAction::ACTION;
         $checksRawGiveItem = !$twoStep && $offersGiveItem && $rawAction === GiveItemToAction::ACTION;
@@ -7141,7 +7180,8 @@ function processDialogue(
                     $offersFollow ? $followActorTargets : [],
                     $offersCast && is_array($castSpellOffer) ? $castSpellOffer : [],
                     $rendered['sceneLines'],
-                    $decisionFailure
+                    $decisionFailure,
+                    $offersRemove ? $removeGearInventory : null
                 );
                 $actionFeedback = match ($decisionFailure) {
                     ChoiceResult::REASON_LOW_CONFIDENCE => 'unclear',
@@ -7460,6 +7500,7 @@ function processDialogue(
         if (!$twoStep) {
             $replyData = suppressUnsupportedNoArgumentReply($replyData, $modelData, $offersSurroundings, $offersInventory, $offersEnd, $offersSheathe, $offersComeCloser, $offersToast, $offersForgive, $offersOpenInventory, $offersAcceptGift, $offersPayBounty, $offersTraining, $offersArrest, $offersUseSoulGaze, $offersMakeFollower);
             $replyData = EquipGearAction::suppressReply($replyData, $modelData, $offersEquip, $equipForms);
+            $replyData = RemoveGearAction::suppressReply($replyData, $modelData, $offersRemove, $removeForms);
             $replyData = ConsumeAction::suppressReply($replyData, $modelData, $offersConsume, $consumeForms);
             $replyData = GiveGoldToAction::suppressReply($replyData, $modelData, $offersGiveGold, $giveGoldRecipients, $giveGoldStock);
             $replyData = GiveItemToAction::suppressReply($replyData, $modelData, $offersGiveItem, $giveItemRecipients, $giveItemStacks);
@@ -7584,7 +7625,7 @@ function processDialogue(
                 $modelData['action'] = '';
             }
         }
-        $dialogueAction = ($twoStep || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
+        $dialogueAction = ($twoStep || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
             $input, $npcId, $replyData,
             $rechatSleepAction ? $rechatActionOrigin : ($resolveOrders || $seatAction || $sleepAction ? $companionOrderOrigin : null),
             $resolveTrade ? $confirmedTradingTwoStepOrigin : null,
@@ -7680,7 +7721,8 @@ function processDialogue(
                 && ($modelData['action'] ?? null) === MakeFollowerAction::ACTION
                 && !makeFollowerCandidateRejected($replyData)
                 && !makeFollowerCandidateRejected($modelData),
-            $offersSleep || $rechatSleepAction
+            $offersSleep || $rechatSleepAction,
+            $offersRemove && ($modelData['action'] ?? null) === RemoveGearAction::ACTION ? $removeForms : []
         ) : null;
         $scheduleName = $replyData['action'] ?? '';
         if ($dialogueAction === null && is_string($scheduleName) && isset(ScheduleAction::ACTIONS[$scheduleName])
@@ -9793,6 +9835,7 @@ function buildPromptMessages(
     bool $inspect = false,
     bool $comeCloser = false,
     bool $equipGear = false,
+    bool $removeGear = false,
     bool $toast = false,
     array $withheldOrders = [],
     bool $takeHeldItem = false,
@@ -9964,6 +10007,7 @@ function buildPromptMessages(
         sheatheWeapon: $sheatheWeapon,
         comeCloser: $comeCloser,
         equipGear: $equipGear,
+        removeGear: $removeGear,
         toast: $toast,
         // Names left off while each one's own hold is running. Release and Sit stay on the list.
         withheldOrders: $withheldOrders,
@@ -11804,7 +11848,8 @@ function dialogueActionFields(
     array $paidRideDestinations = [],
     ?string $paidRideCanonical = null,
     bool $makeFollower = false,
-    bool $sleepOrders = false
+    bool $sleepOrders = false,
+    array $removeForms = []
 ): ?array {
     $action = is_string($replyData['action'] ?? null) ? $replyData['action'] : '';
     $fields = [];
@@ -11849,11 +11894,13 @@ function dialogueActionFields(
     if ($useSoulGaze && $action === UseSoulGazeAction::ACTION) {
         $fields += UseSoulGazeAction::result();
     }
-    if ($equipGear && $action === EquipGearAction::ACTION && !EquipGearAction::hasRejectedArgument($replyData)) {
-        $pieces = EquipGearAction::matchSet($replyData['action_item'] ?? null, $equipForms);
+    if ((($equipGear && $action === EquipGearAction::ACTION) || ($removeForms !== [] && $action === RemoveGearAction::ACTION))
+        && !EquipGearAction::hasRejectedArgument($replyData)) {
+        $gear = $action === RemoveGearAction::ACTION ? RemoveGearAction::class : EquipGearAction::class;
+        $pieces = EquipGearAction::matchSet($replyData['action_item'] ?? null, $action === RemoveGearAction::ACTION ? $removeForms : $equipForms);
         if ($pieces !== []) {
             $first = array_shift($pieces);
-            $fields += EquipGearAction::result($first['base_rid'], $first['base_plugin'], $pieces);
+            $fields += $gear::result($first['base_rid'], $first['base_plugin'], $pieces);
         }
     }
     if ($toast && $action === ToastAction::ACTION) {

@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Chim\Tests\ActionsManager;
 
 use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\RemoveGearAction;
 use Chim\Managers\CharacterManager\InventoryObservation;
 use PHPUnit\Framework\TestCase;
 
@@ -94,5 +95,20 @@ final class EquipGearActionTest extends TestCase
 
         $this->assertSame(1, substr_count($text, '0x00013985'));
         $this->assertStringContainsString('Hunting Bow', $rows['equip_gear']['arguments']['item']);
+    }
+
+    /** Only the unchanged, worn armor row can cross the removal fence. */
+    public function testRemovalExcludesUnwornGearAndWeapons(): void
+    {
+        $row = ['count' => 1, 'base_plugin' => 'outfit.esp', 'equipped' => true];
+        $inventory = ['items' => [
+            ['name' => 'Helmet', 'base_rid' => 'FE044D68', 'wear_slots' => 1] + $row,
+            ['name' => 'Sword', 'base_rid' => 'FE044D67'] + $row,
+            ['name' => 'Boots', 'base_rid' => 'FE044D66', 'wear_slots' => 128, 'equipped' => false] + $row,
+        ]];
+        $worn = RemoveGearAction::freezeInventory($inventory, true);
+        $this->assertSame(['FE044D68'], array_column(RemoveGearAction::offeredForms($worn, true), 'base_rid'));
+        $this->assertSame(['FE044D66'], array_column(EquipGearAction::offeredForms($inventory), 'base_rid'));
+        $this->assertSame([], array_intersect(['remove_gear'], \Chim\Managers\ActionsManager\CombatDecision::ACTIONS));
     }
 }
