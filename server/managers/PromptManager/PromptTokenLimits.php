@@ -21,7 +21,7 @@ final class PromptTokenLimits
         'player_diary' => [700, 'Player diary'],
         'biography_draft' => [BiographyGenerator::MAX_ANSWER_TOKENS, 'Biography draft'],
         'character_draft' => [2200, 'Character draft'],
-        'npc_hypnosis' => [1500, 'NPC hypnosis'],
+        'npc_hypnosis' => [BiographyGenerator::MAX_ANSWER_TOKENS, 'NPC hypnosis'],
         'quest_draft' => [4000, 'Quest draft'],
         'context_episodes' => [4000, 'Context episodes'],
         'middle_term_memory' => [3000, 'Middle term memory'],

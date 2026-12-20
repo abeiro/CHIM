@@ -423,7 +423,8 @@ final class NpcProfileRevisionTest extends TestCase
      */
     public function testHypnosisGoalsAndUndo(): void
     {
-        [$personality, $speechStyle, $goals] = NpcHypnosis::parse('{"personality":"Devoted to the player.","speech_style":"Speaks softly of the player.","goals":["Serve the player",{"text":"Guard the hall"},"Serve the player"]}');
+        $parsed = NpcHypnosis::parse('{"short_description":"A guard.","background":"Raised in town.","occupation":"Guard","personality":"Devoted to the player.","speech_style":"Speaks softly of the player.","goals":["Serve the player",{"text":"Guard the hall"},"Serve the player"]}');
+        ['personality' => $personality, 'speechstyle' => $speechStyle, 'goals' => $goals] = $parsed;
         self::assertSame('Devoted to the player.', $personality);
         self::assertSame('Speaks softly of the player.', $speechStyle);
         self::assertSame(['Serve the player', 'Guard the hall'], $goals);
@@ -437,15 +438,6 @@ final class NpcProfileRevisionTest extends TestCase
             ['id' => 'hypnosis-3', 'text' => 'Guard the hall', 'status' => 'active'],
         ], $merged);
         self::assertSame([['id' => 'hypnosis-1', 'text' => 'Obey', 'status' => 'active']], NpcHypnosis::mergedGoals('Legacy free text', ['Obey']));
-        foreach (['{"personality":"","speech_style":"x","goals":["a"]}', '{"personality":"Calm","goals":["a"]}', '{"personality":"Calm","speech_style":"x","goals":[]}', 'not json'] as $answer) {
-            try {
-                NpcHypnosis::parse($answer);
-                self::fail('An unusable answer must be refused.');
-            } catch (\RuntimeException $refused) {
-                self::assertStringContainsString('Hypnosis answer', $refused->getMessage());
-            }
-        }
-
         $id = (int) $this->editor->create('npc', ['canonical_name' => 'Lydia', 'personality' => 'Loyal', 'occupation' => 'Housecarl'])['character_id'];
         $this->editor->update('npc', [(string) $id], ['personality' => $personality, 'speechstyle' => $speechStyle, 'goals' => $merged]);
         $listed = $this->editor->listNpcProfileRevisions($id);
@@ -474,21 +466,24 @@ final class NpcProfileRevisionTest extends TestCase
     }
 
     /**
-     * apply() saves the three fields as one revision, and the Undo token it returns restores the profile from before.
+     * apply() saves all six fields as one revision, and the Undo token it returns restores the profile from before.
      */
     public function testHypnosisApplyReturnsAnUndoThatRestores(): void
     {
-        $id = $this->hypnosisNpc();
+        $id = (int) $this->editor->create('npc', ['canonical_name' => 'Hypnotee', 'appearance' => 'Tall.'])['character_id'];
         $calls = 0;
         $result = $this->hypnosis($calls)->apply($id, 'Serve the player');
         self::assertSame(1, $calls);
         self::assertTrue($result['changed']);
-        self::assertSame(['personality', 'speechstyle', 'goals'], $result['fields']);
+        self::assertSame(['core', 'npc_static_bio', 'occupation', 'personality', 'speechstyle', 'goals'], $result['fields']);
         $stored = $this->editor->read('npc', [(string) $id]);
         self::assertSame('Devoted.', $stored['personality']);
         self::assertSame('Hushed.', $stored['speechstyle']);
         self::assertSame([['id' => 'hypnosis-1', 'text' => 'Obey', 'status' => 'active']], $stored['goals']);
-        self::assertSame('Guard', $stored['occupation']);
+        self::assertSame('Tall.', $stored['appearance']);
+        self::assertSame('A healer.', $stored['core']);
+        self::assertSame('Trained at the temple.', $stored['npc_static_bio']);
+        self::assertSame('Healer', $stored['occupation']);
         self::assertSame(1, $this->versionCount($id));
         $listed = $this->editor->listNpcProfileRevisions($id);
         self::assertSame(['revision_id' => $listed['revision'], 'expected_revision' => $listed['revision'], 'expected_profile_hash' => $listed['profile_hash']], $result['undo']);
@@ -496,7 +491,10 @@ final class NpcProfileRevisionTest extends TestCase
         $undo = $result['undo'];
         self::assertTrue((new NpcHypnosis($this->editor))->undo($id, $undo['revision_id'], $undo['expected_revision'], $undo['expected_profile_hash'])['restored']);
         $restored = $this->editor->read('npc', [(string) $id]);
-        self::assertSame('Proud.', $restored['personality']);
+        self::assertNull($restored['core']);
+        self::assertNull($restored['npc_static_bio']);
+        self::assertNull($restored['occupation']);
+        self::assertNull($restored['personality']);
         self::assertNull($restored['speechstyle']);
         self::assertNull($restored['goals']);
     }
@@ -632,9 +630,17 @@ final class NpcProfileRevisionTest extends TestCase
         self::assertSame(404, $handle($apply, static fn (): bool => false)[0]);
         self::assertSame(0, $calls);
 
-        $broken = new NpcHypnosis($this->editor, $this->completion($calls, null, 'not json'), static fn (): bool => true, static function (): void {
-        });
-        self::assertSame([502, ['error' => 'Hypnosis could not be written. Nothing was stored.']], $handle($apply, null, 'application/json', $broken));
+        $valid = json_decode(self::HYPNOSIS_ANSWER, true);
+        $invalidAnswers = ['not json', json_encode(['goals' => ['Obey', null]] + $valid)];
+        foreach ($valid as $key => $value) {
+            $invalidAnswers[] = json_encode([$key => is_array($value) ? [] : ' '] + $valid);
+        }
+        foreach ($invalidAnswers as $invalid) {
+            $broken = new NpcHypnosis($this->editor, $this->completion($calls, null, $invalid), static fn (): bool => true, static function (): void {
+            });
+            self::assertSame([502, ['error' => 'Hypnosis could not be written. Nothing was stored.']], $handle($apply, null, 'application/json', $broken));
+        }
+        self::assertSame(0, $this->versionCount($id));
 
         [$status, $answer] = $handle($apply);
         self::assertSame(200, $status);
@@ -675,10 +681,12 @@ final class NpcProfileRevisionTest extends TestCase
         });
     }
 
+    private const HYPNOSIS_ANSWER = '{"short_description":"A healer.","background":"Trained at the temple.","occupation":"Healer","personality":"Devoted.","speech_style":"Hushed.","goals":["Obey"]}';
+
     /**
      * A model stand-in that counts its calls, runs $during while it "answers", then returns $answer.
      */
-    private function completion(int &$calls, ?\Closure $during = null, string $answer = '{"personality":"Devoted.","speech_style":"Hushed.","goals":["Obey"]}'): TextCompletion
+    private function completion(int &$calls, ?\Closure $during = null, string $answer = self::HYPNOSIS_ANSWER): TextCompletion
     {
         return new class ($calls, $during, $answer) implements TextCompletion {
             public function __construct(private int &$calls, private readonly ?\Closure $during, private readonly string $answer)
