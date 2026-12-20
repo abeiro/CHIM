@@ -100,6 +100,7 @@ final class ModelSlot
         }
         $priority = match (true) {
             $purpose === 'decision.dialogue.combat' => self::COMBAT,
+            'decision.schedule.review' === $purpose, 'decision.schedule.meetup' === $purpose,
             str_starts_with($purpose, 'worker.'), str_starts_with($purpose, 'decision.worker.') => self::BACKGROUND,
             in_array($purpose, ['npc_greeting', 'combat_bark', 'npc_bored', 'npc_bored.instruction',
                 'event_comment', 'companion_comment', 'quest_comment', 'decision.event_comment.speaker',

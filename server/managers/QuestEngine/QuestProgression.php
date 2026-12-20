@@ -134,6 +134,7 @@ final class QuestProgression
             ConfigManager::QUEST_ENGINE_CONNECTOR_ID,
             ConfigManager::LLM_DECISIONS,
             ConfigManager::LLM_BACKGROUND_SMALL,
+            ConfigManager::SINGLE_MODEL_MODE,
             ConfigManager::DECISIONS_ENABLED,
         ]);
         $value = static fn (string $key): mixed => array_key_exists($key, $stored) ? $stored[$key] : null;
@@ -146,7 +147,7 @@ final class QuestProgression
             // Anything but an explicit off keeps the safer player-only rule.
             'player_only' => $value(ConfigManager::QUEST_PLAYER_ONLY_ADVANCEMENT) !== false,
             'connector_id' => $connector,
-            'small_id' => ConfigManager::usableChatFallbackConnectorId($stored[ConfigManager::LLM_BACKGROUND_SMALL] ?? null),
+            'small_id' => ConfigManager::smallModelId($stored),
         ];
     }
 

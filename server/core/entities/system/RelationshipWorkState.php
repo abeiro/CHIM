@@ -287,13 +287,14 @@ final class RelationshipWorkState
     /** Uses the relationship connector, then Characters & World, then the default background connector, then the large one. */
     private static function connector(): ?int
     {
-        [$own, $characters, $default, $large] = (new ConfigManager())->getLocked(
+        [$own, $characters, $default, $large, $single] = (new ConfigManager())->getLocked(
             ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
             ConfigManager::LLM_CHARACTER,
             ConfigManager::LLM_DEFAULT,
-            ConfigManager::LLM_BACKGROUND_LARGE
+            ConfigManager::LLM_BACKGROUND_LARGE,
+            ConfigManager::SINGLE_MODEL_MODE
         );
-        $id = $own ?? $characters ?? $default ?? $large;
+        $id = $own ?? $characters ?? $default ?? $large ?? ConfigManager::singleModelDefault($single);
 
         return is_int($id) && $id > 0 ? $id : null;
     }

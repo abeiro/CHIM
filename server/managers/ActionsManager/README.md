@@ -568,7 +568,11 @@ short question: which order (sit, follow, wait or sleep) the player's line asks 
 to in words, such as "I'll sit". This uses the dedicated model or Small background.
 The explicit two-step Actions backup only applies to named actions here.
 A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
-answer sends nothing. The reply's last line waits for it.
+answer sends nothing.
+
+In Single Model Mode, an ordinary two-step reply can finish speaking before a named action is
+resolved on the shared model. The action has its own cancellable queue entry. Turns where
+the choice can change the words or end a conversation keep their original ordering.
 
 1. **The dialogue call** shows one line per action (`summary`, or the first sentence of
    `description`) and asks for `action` as a short free-text intent (`"Follow Varek"`, `"Inspect
@@ -1483,7 +1487,7 @@ While the player or the answering NPC is fighting (`scene_observation` speaker o
 
 1. `ActionResolver::combatChoice()` asks the global decision model or Small background (`forDecisionModel()`, so
    `decisions.enabled` applies), purpose `dialogue.combat`, logged as
-   `decision.dialogue.combat`. The limit is 2.5 seconds and the floor 0.55.
+   `decision.dialogue.combat`. The limit is 2.5 seconds, or 6 seconds when Single Model Mode shares the dialogue model. The floor is 0.55.
 2. The state holds the fight as labels: the player's line, the NPC's health and magicka words
    (`ConditionObservation`), who it fights and whether its weapon is drawn, the player's health,
    and the enemies with close, near or far. Enemies are living actors marked `hostile`, plus the

@@ -2011,7 +2011,7 @@ window.ChimSettings = (() => {
             profile:'Profile override',follower_profile:'Follower profile',npc_profile:'Assigned profile',default_profile:'Legacy fallback profile',npc_defaults:'Kept NPC exception',
             global:'Global setting',default:'Built-in default',fallback:'Built-in fallback connector',
             // The legacy fallback connectors are never named: a route the server resolves through one says so plainly.
-            small_background:'Small background',category:'Task category',llm_global:'Saved fallback',unset:'Not selected',disabled:'Disabled',
+            standard:'Standard',small_background:'Small background',large_background:'Large background',category:'Task category',llm_global:'Saved fallback',unset:'Not selected',disabled:'Disabled',
             characters:'Saved fallback',
         }[source] || source);
         const statusText = (item) => {

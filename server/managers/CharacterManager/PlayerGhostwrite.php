@@ -285,7 +285,7 @@ final class PlayerGhostwrite
                 return null;
             }
             $routes = ConfigSetting::readValues([...ConfigManager::LLM_ROUTING_KEYS, ConfigManager::LLM_BACKGROUND_SMALL]);
-            $connectorId = $routes[ConfigManager::playerAutoChatRoute($routes)] ?? null;
+            $connectorId = $routes[ConfigManager::playerAutoChatRoute($routes)] ?? ConfigManager::singleModelDefault();
             if (!is_int($connectorId) || $connectorId < 1 || $connectorId > 2147483647) {
                 return null;
             }

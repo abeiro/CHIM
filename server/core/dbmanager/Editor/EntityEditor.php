@@ -2110,15 +2110,18 @@ final class EntityEditor
             ...ConfigManager::LLM_ROUTING_KEYS,
             ConfigManager::LLM_BACKGROUND_SMALL,
             ConfigManager::LLM_BACKGROUND_LARGE,
+            ConfigManager::SINGLE_MODEL_MODE,
         ]);
+        $standard = ConfigManager::singleModelDefault($stored[ConfigManager::SINGLE_MODEL_MODE] ?? false);
         $routes = [];
         foreach (ConfigManager::LLM_ROUTING_KEYS as $key) {
             if ($key === ConfigManager::LLM_DECISIONS) {
                 $dedicated = ConfigManager::usableDecisionConnectorId($stored[$key] ?? null);
-                $id = $dedicated ?? ConfigManager::usableChatFallbackConnectorId($stored[ConfigManager::LLM_BACKGROUND_SMALL] ?? null);
+                $id = $dedicated ?? ConfigManager::smallModelId($stored);
+                $inherited = isset($stored[ConfigManager::LLM_BACKGROUND_SMALL]) ? 'small_background' : 'standard';
                 $routes[$key] = $this->connectorSummary('llm', [
                     'connector_id' => $id,
-                    'source' => $id === null ? 'unset' : ($dedicated !== null ? 'category' : 'small_background'),
+                    'source' => $id === null ? 'unset' : ($dedicated !== null ? 'category' : $inherited),
                     'profile_id' => null,
                 ], dialogue: $id !== null && $dedicated === null, decision: $dedicated !== null);
                 if ($id === null) {
@@ -2134,23 +2137,23 @@ final class EntityEditor
                 $chosenKey = array_key_exists($key, $stored) ? $key : ConfigManager::LLM_DEFAULT;
             }
             $present = array_key_exists($chosenKey, $stored);
-            $id = $stored[$chosenKey] ?? null;
+            $id = $present ? $stored[$chosenKey] : $standard;
             $valid = is_int($id) && $id > 0 && $id <= 2147483647;
             $routes[$key] = $this->connectorSummary('llm', [
                 'connector_id' => $valid ? $id : null,
-                'source' => !$present ? 'unset' : ($chosenKey === ConfigManager::LLM_DEFAULT ? 'llm_global' : 'category'),
+                'source' => !$present ? ($standard === null ? 'unset' : 'standard') : ($chosenKey === ConfigManager::LLM_DEFAULT ? 'llm_global' : 'category'),
                 'profile_id' => null,
                 'invalid' => $present && !$valid,
             ], dialogue: in_array($key, [ConfigManager::LLM_PLAYER_RESPEECH, ConfigManager::LLM_PLAYER_AUTO_CHAT], true));
         }
-        // Size rows show their own settings, including when a group has no default selected.
+        // Preview inherited routes without changing the selectors' saved values.
         foreach ([ConfigManager::LLM_BACKGROUND_SMALL, ConfigManager::LLM_BACKGROUND_LARGE] as $key) {
             $present = array_key_exists($key, $stored);
-            $id = $stored[$key] ?? null;
+            $id = $present ? $stored[$key] : $standard;
             $valid = is_int($id) && $id > 0 && $id <= 2147483647;
             $routes[$key] = $this->connectorSummary('llm', [
                 'connector_id' => $valid ? $id : null,
-                'source' => $present ? 'category' : 'unset',
+                'source' => $present ? 'category' : ($standard === null ? 'unset' : 'standard'),
                 'profile_id' => null,
                 'invalid' => $present && !$valid,
             ]);
@@ -2162,7 +2165,8 @@ final class EntityEditor
         // Task connectors resolved like their runtime: their own value, then the listed fallbacks.
         foreach ([
             ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED,
-                [ConfigManager::LLM_CHARACTER => 'characters', ConfigManager::LLM_DEFAULT => 'default_background']],
+                [ConfigManager::LLM_CHARACTER => 'characters', ConfigManager::LLM_DEFAULT => 'default_background',
+                    ConfigManager::LLM_BACKGROUND_LARGE => 'large_background']],
             ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID => [null,
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters']],
             ConfigManager::QUEST_CREATION_CONNECTOR_ID => [ConfigManager::QUEST_CREATION_ENABLED,
@@ -2177,11 +2181,11 @@ final class EntityEditor
                     break;
                 }
             }
-            $id = $chosen === null ? null : ConfigManager::connectorIdOf($manager->get($chosen));
+            $id = $chosen === null ? $standard : ConfigManager::connectorIdOf($manager->get($chosen));
             $routes[$key] = $this->connectorSummary('llm', [
                 'connector_id' => $id,
                 'source' => match ($chosen) {
-                    null => 'unset',
+                    null => $standard === null ? 'unset' : 'standard',
                     $key => 'category',
                     ConfigManager::LLM_DEFAULT => 'llm_global',
                     ConfigManager::LLM_BACKGROUND_LARGE => 'large_background',
@@ -2193,6 +2197,8 @@ final class EntityEditor
         }
         $memory = [];
         // A stored legacy row decides; without one the large background model writes the summaries.
+        $large = $routes[ConfigManager::LLM_BACKGROUND_LARGE];
+        $largeSource = $large['source'] === 'standard' ? 'standard' : 'large_background';
         $storedSummaryId = ConfigManager::storedMemorySummaryConnectorId();
         $summaryId = ConfigManager::memorySummaryConnectorId();
         $memory['Event summaries'] = $this->connectorSummary('llm', [
@@ -2200,7 +2206,7 @@ final class EntityEditor
             'source' => match (true) {
                 $summaryId === null => 'disabled',
                 $storedSummaryId !== null => 'global',
-                default => 'large_background',
+                default => $largeSource,
             },
             'profile_id' => null,
         ]);
@@ -2215,13 +2221,13 @@ final class EntityEditor
         ] as $label => $key) {
             $setting = $manager->explain($key);
             $inherited = $setting['source'] === ConfigManager::SOURCE_DEFAULT
-                ? ConfigManager::connectorIdOf($stored[ConfigManager::LLM_BACKGROUND_LARGE] ?? null)
+                ? $large['connector_id']
                 : null;
             $id = $inherited ?? $setting['value'];
             $valid = is_int($id) && $id >= 0 && $id <= 2147483647;
             $memory[$label] = $this->connectorSummary('llm', [
                 'connector_id' => $valid && $id > 0 ? $id : null,
-                'source' => $valid && $id === 0 ? 'disabled' : ($inherited === null ? $setting['source'] : 'large_background'),
+                'source' => $valid && $id === 0 ? 'disabled' : ($inherited === null ? $setting['source'] : $largeSource),
                 'profile_id' => null,
                 'invalid' => !$valid,
             ]);
