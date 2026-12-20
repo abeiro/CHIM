@@ -34,7 +34,9 @@ own windows.
 
 A tap of `[Menu] ToggleKey` while looking at an NPC opens the NPC wheel instead: a ring of that
 NPC's actions (Talk, Interact, Write Diary, Other, Background Life and Profile) around a card with
-their name, portrait and CHIM state, plus Activate when CHIM does not drive them yet.
+their name, portrait and CHIM state. For a living NPC whose AI is off, **Activate** replaces
+**Talk** at the top. Select it to enable CHIM and return to the game. Once activation succeeds,
+open the wheel again to talk.
 Select **Write Diary** to send that character's profile and recent dialogue to the diary model
 and return to the game. Read the result in **Diaries**. This works independently of Auto Diary
 and reuses an entry for the same conversation.

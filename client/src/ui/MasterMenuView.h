@@ -30,7 +30,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "21";
+        static constexpr auto PAGE_VERSION = "22";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
@@ -159,6 +159,8 @@ namespace chim {
         // Changes with every press, so a fallback timer of an earlier press does nothing. Game thread only.
         static inline std::uint64_t tapTicket = 0;
         static inline RE::FormID npcWheelId = 0;
+        // Activation can target an unregistered actor, so retain its handle independently of the registry.
+        static inline RE::ActorHandle wheelActor;
         // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
         static inline std::atomic<std::uint64_t> handoffTicket = 0;
         // True only while a settled button handoff calls its child, so releaseFocus() answers for it.

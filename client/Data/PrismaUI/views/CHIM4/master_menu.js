@@ -53,7 +53,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 21;
+    window.chim4MasterMenuVersion = 22;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -123,7 +123,7 @@
     // Opening given by the plugin when the menu last opened; '' before the first opening.
     var opening = '';
 
-    // NPC wheel. The slots sit clockwise from the top. All except Talk and Interact need an
+    // NPC wheel. The slots sit clockwise from the top. All except Activate, Talk and Interact need an
     // NPC the server manages. Each slot names its help, with the NPC's name put in for {name}.
     var wheel = document.getElementById('npc-wheel');
     var wheelRing = document.getElementById('npc-wheel-ring');
@@ -131,9 +131,10 @@
     var wheelSectorEdge = document.getElementById('npc-wheel-sector-edge');
     var allSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
     var wheelSlots = [], slotAngle, inOther = false;
-    var wheelActivate = document.getElementById('npc-wheel-activate');
+    var primarySlot = 'talk';
     var wheelRefresh = document.getElementById('npc-wheel-refresh');
     var WHEEL_HELP = {
+        npcActivate: 'Enable CHIM for {name}.',
         talk: 'Open the chat to talk with {name}.',
         interact: 'Give, show, use or describe an action on {name}.',
         roleplay: "Edit {name}'s personality, background and way of speaking.",
@@ -159,7 +160,8 @@
         inOther = other;
         document.getElementById('wheel-escape').textContent = other ? 'Back' : 'Close';
         wheelSlots = allSlots.filter(function (slot) {
-            slot.hidden = slot.hasAttribute('data-other') !== other;
+            var primary = slot.dataset.slot === 'talk' || slot.dataset.slot === 'npcActivate';
+            slot.hidden = slot.hasAttribute('data-other') !== other || (primary && slot.dataset.slot !== primarySlot);
             return !slot.hidden;
         });
         slotAngle = 2 * Math.PI / wheelSlots.length;
@@ -178,6 +180,7 @@
 
     // True when the slot cannot act for this NPC; it still shows why when selected.
     function slotDisabled(slot) {
+        if (slot.dataset.slot === 'npcActivate') { return primarySlot !== 'npcActivate'; }
         if (slot.dataset.slot === 'back') { return false; }
         if (slot.dataset.slot === 'npcDiary' || slot.dataset.slot === 'other' || slot.hasAttribute('data-other')) { return !wheelNpc || !wheelNpc.settingsId; }
         var editor = slot.getAttribute('data-slot') !== 'talk' && slot.getAttribute('data-slot') !== 'interact';
@@ -212,6 +215,7 @@
         var name = slot.getAttribute('data-slot');
         if (name === 'other') { layoutWheel(true, 'back'); return; }
         if (name === 'back') { layoutWheel(false, 'other'); return; }
+        if (name === 'npcActivate') { handOver('npcActivate'); return; }
         if (name === 'talk') { handOver('chat'); return; }
         if (name === 'interact' || name === 'npcBackgroundLife') { handOver(name); return; }
         handedOver = true;
@@ -326,7 +330,7 @@
             item.textContent = chip[1];
             chips.appendChild(item);
         });
-        wheelActivate.hidden = npc.active || npc.dead;
+        primarySlot = npc.active || npc.dead ? 'talk' : 'npcActivate';
         wheelRefresh.hidden = !npc.canRefresh;
         var portrait = document.getElementById('npc-wheel-portrait');
         portrait.removeAttribute('src');
@@ -340,7 +344,7 @@
         };
         if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, npc.portraitUrl); }
         allSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
-        layoutWheel(false, 'talk');
+        layoutWheel(false, primarySlot);
     }
 
     // Checks the NPC the plugin sent; anything malformed is treated as no NPC.
@@ -383,11 +387,6 @@
         var x = event.clientX - (box.left + box.width / 2);
         var y = event.clientY - (box.top + box.height / 2);
         if (x * x + y * y >= Math.pow(box.width * 0.27, 2)) { chooseSlot(wheelSlots[wheelIndex]); }
-    });
-    wheelActivate.addEventListener('click', function () {
-        if (handedOver) { return; }
-        handedOver = true;
-        sendCommand('npcActivate');
     });
     wheelRefresh.addEventListener('click', function () {
         if (handedOver) { return; }

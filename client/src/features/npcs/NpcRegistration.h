@@ -117,8 +117,9 @@ namespace chim {
         // Called once a session is ready after a load or new game, and after the socket reconnects.
         static void sendUnfinished();
 
-        // Toggle AI on the crosshair actor, bypassing discovery rules (game thread).
-        static void activateManually(RE::Actor* argActor);
+        // The wheel only enables AI. The activation key keeps its toggle behaviour (game thread).
+        enum class ManualAction { TOGGLE, ENABLE };
+        static void activateManually(RE::Actor* argActor, ManualAction argAction = ManualAction::TOGGLE);
 
         // Registers a world object the player turned into an NPC (game thread). argAgent carries the object's rid,
         // plugin, base, the player's chosen name, kind "object", its biography and activation "manual". A new agent,
