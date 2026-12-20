@@ -187,6 +187,8 @@ namespace chim {
             const auto pickUpItem = capabilities->find("pick_up_item");
             result.pickUpItem = pickUpItem != capabilities->end() && pickUpItem->is_boolean() && pickUpItem->get<bool>();
             // Auto Chat goes only to a server that says it writes the player's line.
+            const auto suggestions = capabilities->find("auto_chat_suggestions");
+            result.autoChatSuggestions = suggestions != capabilities->end() && *suggestions == true;
             const auto autoChat = capabilities->find("auto_chat");
             result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
             // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
@@ -796,6 +798,11 @@ namespace chim {
             return std::nullopt;
         }
         return generation;
+    }
+
+    bool ServerHandshake::autoChatSuggestions() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.autoChat && current.autoChatSuggestions;
     }
 
     bool ServerHandshake::autoChat() const {

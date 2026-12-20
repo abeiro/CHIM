@@ -1795,11 +1795,8 @@ namespace chim {
         if (playerChoices) {
             PlayerLineDelivery::attachCompliance(body, ServerHandshake::get().playerCompliance());
         }
-        if (playerChoices && inputMode == "standard") {
-            PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
-        }
-        const bool showTyped = playerChoices && inputMode == "standard" &&
-            !body["dialogue"].contains(PlayerLineDelivery::AUTO_CHAT_FIELD);
+        const bool typedLine = playerChoices && inputMode == "standard";
+        const bool autoChat = typedLine && PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
         if (playerChoices && argListener && ActorCondition::onMainThread()) {
             offerBardPerformance(body, *argListener);
         }
@@ -2983,9 +2980,10 @@ namespace chim {
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
                 argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
             // A full plugin turn shows its line only when the plugin gave the player's words (never the marker).
-            if (!scene && (!argPluginTurn || argPluginTurn->showLine)) {
+            // Auto Chat sends an instruction. Only the server's rewritten line belongs in the transcript and subtitles.
+            if (!scene && !autoChat && (!argPluginTurn || argPluginTurn->showLine)) {
                 ChatView::addLine(playerName, argText, "player");
-                if (showTyped) {
+                if (typedLine) {
                     SpeakerManager::showTypedLine(player, argText, chainId);
                 }
             }

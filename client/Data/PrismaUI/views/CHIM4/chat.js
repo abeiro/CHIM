@@ -275,6 +275,18 @@
     var autoChat = false;
     // Whether the server writes Auto Chat lines, as the plugin last reported; the mode and ** are offered only then.
     var autoChatAvailable = false;
+    var suggestions = document.getElementById('chat-suggestions');
+    var replies = document.getElementById('chat-replies');
+    var refresh = document.getElementById('chat-refresh');
+    var suggestionsAvailable = false;
+    var replyRid = '';
+    var replyRole = '';
+    var replyTimer;
+    var replyRequest = '';
+    var replyKey = '';
+    var cachedKey = '';
+    var cachedPair = [];
+    var historyRevision = 0;
     // Continue Speaking ignores presses closer together than this, so a double click asks only once.
     var CONTINUE_REPEAT_MS = 1500;
     var lastContinueAt = 0;
@@ -539,6 +551,76 @@
     }
 
     // The Mode badge follows what is in use: the private narrator as the target, an armed Direct, or Inject & Chat.
+    // Repeated Scene snapshots must not spend tokens. Retain one pair across unchanged openings.
+    function syncReplies(force) {
+        var enabled = suggestionsAvailable && !chat.hidden && autoChat && draftTarget === 'npc' && !smartWait &&
+            !spectating && !nobodyListening && !pending && !input.value && targetTabs[0].getAttribute('aria-selected') === 'true';
+        var key = enabled && replyRid ? [draftToken, replyRid, historyRevision].join(':') : '';
+        if (!force && key === replyKey) { return; }
+        replyKey = key;
+        if (replyRequest && !chat.hidden) {
+            sendCommand({action: 'cancelSuggestions', opening: opening});
+        }
+        clearTimeout(replyTimer);
+        replyRequest = '';
+        suggestions.hidden = !key;
+        replies.textContent = '';
+        if (!key) { return; }
+        if (!force && key === cachedKey) {
+            showReplies(cachedPair);
+            return;
+        }
+        refresh.disabled = true;
+        replies.textContent = 'Thinking…';
+        // Let a rapid sequence of target changes settle before asking the model.
+        replyTimer = setTimeout(function () {
+            replyRequest = String(nextRequest++);
+            var result = sendCommand({action: 'suggest', request: replyRequest, page: pageId, opening: opening,
+                token: draftToken, rid: replyRid, role: replyRole, previous: key === cachedKey ? cachedPair.join('\n') : ''});
+            if (result !== 'sent') {
+                showReplies([]);
+            } else if (replyRequest) {
+                replyTimer = setTimeout(function () { showReplies([]); }, 10000);
+            }
+        }, 350);
+    }
+
+    function showReplies(pair) {
+        clearTimeout(replyTimer);
+        replyRequest = '';
+        refresh.disabled = false;
+        replies.textContent = '';
+        if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(function (line) {
+            return typeof line === 'string' && line.trim() && utf8Length(line) <= 480 && !/[\r\n]/.test(line);
+        }) || pair[0] === pair[1]) {
+            replies.textContent = 'No replies available.';
+            return;
+        }
+        cachedKey = replyKey;
+        cachedPair = pair;
+        pair.forEach(function (line) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'focus-btn';
+            button.textContent = line;
+            button.addEventListener('click', function () {
+                if (pending || input.value || !replyKey || !replies.contains(button)) { return; }
+                submitLine('send', line);
+                syncReplies();
+            });
+            replies.appendChild(button);
+        });
+    }
+
+    refresh.addEventListener('click', function () { syncReplies(true); });
+    window.chim4ChatSuggestions = function (json) {
+        var data = parse(json);
+        if (data && replyRequest && data.request === replyRequest && data.page === pageId &&
+            data.opening === opening && data.rid === replyRid) {
+            showReplies(data.replies);
+        }
+    };
+
     function showMode() {
         var mode = 'standard';
         if (smartWait) {
@@ -559,6 +641,7 @@
             mode = 'hypnosis';
         }
         showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
+        syncReplies();
         modeSelector.tiles.forEach(function (tile) {
             if (tile.dataset.chatmode === 'assistant') {
                 tile.hidden = !assistantState.offered;
@@ -640,7 +723,8 @@
         }
         updatePlaceholder();
         if (autoChat) {
-            showStatus('Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
+            showStatus(suggestionsAvailable ? 'Choose a reply or type what you want to say.'
+                : 'Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
         }
         if (hypnosisArmed) {
             showStatus('Hypnosis: describe who ' + hypnosisState.listener + ' becomes.');
@@ -1006,6 +1090,7 @@
             each.tabIndex = on ? 0 : -1;
             targetPanels[each.id].hidden = !on;
         });
+        syncReplies();
         if (focus) {
             tab.focus();
         }
@@ -1263,6 +1348,7 @@
     // Shows Spectator mode as the plugin reported it; anything but a boolean leaves the button pending and disabled.
     function showSpectator(enabled) {
         spectating = enabled === true || enabled === false ? enabled : null;
+        syncReplies();
         var pending = spectating === null;
         var description = pending ? 'Waiting for the current setting.' : spectating ?
             'On. NPCs act as if you were not there and do not hear your lines.' : 'Off. NPCs see and hear you as usual.';
@@ -1330,6 +1416,8 @@
         closeTileMenu(soulgazeSelector, false);
         soulgazeButton.disabled = true;
         chat.hidden = true;
+        replyRid = '';
+        syncReplies();
         clearInterval(targetTimer);
         setContextPlacement(false);
         showNarrator(null);
@@ -1977,6 +2065,8 @@
     // Hidden vanilla lines do not count towards the empty state.
     function removeRow(row) {
         log.removeChild(row);
+        historyRevision++;
+        syncReplies();
         logEmpty.hidden = !!log.querySelector('.story-entry:not([hidden])');
     }
 
@@ -2092,6 +2182,8 @@
             row.appendChild(createLineDeleteButton(row));
         }
         log.appendChild(row);
+        historyRevision++;
+        syncReplies();
         if (!row.hidden && row.classList.contains('npc') && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
             var spoken = (typeof line.speaker === 'string' && line.speaker ? line.speaker + ': ' : '') + line.text;
             window.chimAnnounce('dialogue', line.context + ':' + spoken, spoken);
@@ -2124,6 +2216,8 @@
     // A newer line and a load reset both advance the public log; a delayed reset cannot erase newer lines.
     function clearPublicContext(token) {
         contextToken = token;
+        historyRevision++;
+        syncReplies();
         log.textContent = '';
         logEmpty.hidden = false;
         logNewButton.hidden = true;
@@ -2188,6 +2282,8 @@
         });
         hideCue();
         chat.hidden = false;
+        replyRid = '';
+        syncReplies();
         clearInterval(targetTimer);
         targetTimer = setInterval(function () {
             if (draftTarget === 'npc' && !targetList.closest('[hidden]')) {
@@ -2251,6 +2347,7 @@
         playerCompliance = data.playerCompliance === true;
         // Auto Chat is offered only while the server writes the line; a mode chosen earlier is dropped otherwise.
         autoChatAvailable = data.autoChat === true;
+        suggestionsAvailable = autoChatAvailable && data.autoChatSuggestions === true;
         if (!autoChatAvailable) {
             autoChat = false;
         }
@@ -2478,6 +2575,10 @@
             groupLimit = data.limit;
         }
         showTargets(targets, data);
+        replyRid = typeof data.answerRid === 'string' && RID_PATTERN.test(data.answerRid) ? data.answerRid : '';
+        var listener = targets.find(function (row) { return row.rid === replyRid; });
+        replyRole = listener && typeof listener.role === 'string' ? listener.role : '';
+        syncReplies();
     };
 
     // The server's profiles for the narrator form's Profile choice, for this page, opening and game only.
@@ -2522,6 +2623,7 @@
         var sent = pending;
         pending = null;
         updateTalkControls();
+        if (data.outcome !== 'accepted') { syncReplies(); }
         var unedited = editRevision === sent.revision && withoutLineBreaks(input.value) === withoutLineBreaks(sent.value) && draftToken === sent.token;
         if (data.outcome === 'accepted') {
             if (unedited) {
@@ -2643,8 +2745,8 @@
     // it accepted it. While a line is waited on nothing else is sent. Line breaks pasted into the box
     // become spaces. If the plugin answers (or the window is opened again) before the call returns,
     // that answer stands, even when the call then throws.
-    function submitLine(kind) {
-        var text = input.value.replace(/[\r\n]+/g, ' ').trim();
+    function submitLine(kind, suggestion) {
+        var text = suggestion || input.value.replace(/[\r\n]+/g, ' ').trim();
         if (smartWait && (kind === 'send' || kind === 'direct')) {
             submitSmartWait(text);
             return;
@@ -2652,11 +2754,11 @@
         // Who the line goes to: the draft target, or the in-game assistant for a ?text line. A ? line is read even while
         // nobody nearby would hear an NPC line, and the plugin keeps the assistant as the target afterwards.
         var lineTarget = draftTarget;
-        var assistantShortcut = !pending && kind === 'send' && assistantState.offered ? readShortcut(text) : null;
+        var assistantShortcut = !suggestion && !pending && kind === 'send' && assistantState.offered ? readShortcut(text) : null;
         if (assistantShortcut && assistantShortcut.kind === 'assistant') {
             text = assistantShortcut.text;
             lineTarget = 'assistant';
-        } else if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
+        } else if (!suggestion && !pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
             var shortcut = readShortcut(text);
             if (shortcut && routeShortcut(shortcut)) {
                 return;
@@ -2719,7 +2821,9 @@
             }
             // Auto Chat: a ** line, or any line to the NPCs while the mode is chosen (a % or !! line included).
             var lineAutoChat = shortcut ? shortcut.kind === 'autoChat' || (autoChat && shortcut.kind === 'speech') : autoChat;
-            if (lineAutoChat && autoChatAvailable && kind === 'send' && lineTarget === 'npc') {
+            if (suggestion) {
+                command.suggestedRid = replyRid;
+            } else if (lineAutoChat && autoChatAvailable && kind === 'send' && lineTarget === 'npc') {
                 command.autoChat = '1';
             }
             var result = sendCommand(command);
@@ -2745,6 +2849,7 @@
             return;
         }
         editRevision++;
+        syncReplies();
     });
 
     // Outcomes of a scene note. "posting" means queued and not yet answered; only "posted" is a success.
@@ -3243,5 +3348,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 47;
+    window.chim4ChatVersion = 48;
 }());

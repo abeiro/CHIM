@@ -12,6 +12,8 @@
 #include "features/assistant/AssistantDialogue.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ContextEvents.h"
+#include "features/saves/SaveState.h"
 #include "features/context/SmartWait.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/ConversationManners.h"
@@ -84,6 +86,9 @@ namespace chim {
             }
         };
         ObjectOpeningLifetime objectLifetime;
+
+        // The API worker checks this before spending a model call on a queued preview.
+        std::atomic<std::uint64_t> suggestionGeneration{0};
 
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
@@ -541,6 +546,7 @@ namespace chim {
         pageCompatible = false;
         pageChecked = false;
         domGeneration = argGeneration;
+        ++suggestionGeneration;
         domPageId.clear();
         openingObject.reset();
         api(prisma)->Hide(view);
@@ -1330,6 +1336,7 @@ namespace chim {
             // Whether the server takes Cheat Mode lines, a hint for the page; onSend decides against the current connection.
             {"playerCompliance", ServerHandshake::get().playerCompliance()},
             // Whether the server writes Auto Chat lines; the page offers the mode and ** only then.
+            {"autoChatSuggestions", ServerHandshake::get().autoChatSuggestions()},
             {"autoChat", ServerHandshake::get().autoChat()}};
         // Smart Wait is offered only by a server that takes the scene, and only where the game would let the player wait.
         const auto smartWaitProblem = readySession ? SmartWait::problem() : std::string("Load a game before using Smart Wait.");
@@ -1452,6 +1459,7 @@ namespace chim {
             api(prisma)->Unfocus(view);
         }
         isOpen = false;
+        ++suggestionGeneration;
         // Queued after the opening's own hold task, so a chat closed at once still lets its NPC go.
         GameTask::add(SKSE::GetTaskInterface(), []() { ConversationManners::onChatClosed(); });
         std::lock_guard lock(cuePage.mutex);
@@ -1742,6 +1750,16 @@ namespace chim {
             if (token == argOriginEpoch && LoadEpoch::isReady(argOriginEpoch)) {
                 publishGroup(argOriginEpoch, true);
             }
+        } else if (action == "cancelSuggestions") {
+            ++suggestionGeneration;
+        } else if (action == "suggest") {
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            const auto request = readText("request");
+            if (session && token == argOriginEpoch && LoadEpoch::isReady(token) && holdsChatPause() && readText("page") == domPageId &&
+                LoadEpoch::parseToken(request) && ServerHandshake::get().autoChatSuggestions() &&
+                !NarratorDialogue::isTarget(*session) && !AssistantDialogue::isTarget(*session)) {
+                requestSuggestions(*session, readText("rid"), request, readText("role"), readText("previous"));
+            }
         } else if (action == "chooseTarget") {
             // The Scene drawer's NPC list: "" goes back to the NPC looked at, then the nearest. Only for this game.
             if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
@@ -1766,7 +1784,7 @@ namespace chim {
             }
             if (action != "query") {
                 onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"),
-                    readText("compliance") == PlayerLineDelivery::COMPLIANCE_OBEY, readText("autoChat") == "1");
+                    readText("compliance") == PlayerLineDelivery::COMPLIANCE_OBEY, readText("autoChat") == "1", readText("suggestedRid"));
             } else {
                 onQuery(page, request);
             }
@@ -1885,6 +1903,48 @@ namespace chim {
         }
     }
 
+    // Preview only. No dialogue turn, player speech or history entry until the player chooses a line.
+    void ChatView::requestSuggestions(const LoadSession& argSession, const std::string& argRid, const std::string& argRequest,
+        const std::string& argRole, const std::string& argPrevious) {
+        std::uint32_t handle = 0;
+        std::string rid;
+        const auto name = describeTarget ? describeTarget(handle, rid) : std::string();
+        if (rid.empty() || rid != argRid || name.empty() || argPrevious.size() > 1024 || argRole.size() > 256) {
+            return;
+        }
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* place = player ? player->GetCurrentLocation() : nullptr;
+        const auto location = place ? Text::limit(Text::from(place->GetFullName()), MAX_LABEL_LENGTH) : std::string();
+        const nlohmann::json body{{"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
+            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"listener_rid", rid},
+            {"listener", Text::limit(name, MAX_LABEL_LENGTH)}, {"role", argRole}, {"location", location}, {"previous", argPrevious}};
+        const auto show = [page = domGeneration, opening = openingSequence, epoch = argSession.localEpoch, rid, argRequest]
+            (const nlohmann::json& argReplies) {
+            if (page == domGeneration && opening == openingSequence && isOpen && LoadEpoch::isReady(epoch)) {
+                callPage("chim4ChatSuggestions", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(opening)},
+                    {"request", argRequest}, {"rid", rid}, {"replies", argReplies}}.dump());
+            }
+        };
+        const auto generation = ++suggestionGeneration;
+        const bool queued = ApiClient::get().post("/api/v1/dialogue/suggestions", body, [show](const ApiResponse& argResponse) {
+            const auto& answer = argResponse.body;
+            auto replies = answer.is_object() ? answer.value("replies", nlohmann::json()) : nlohmann::json();
+            if (argResponse.status != 200 || !replies.is_array() || replies.size() != 2 ||
+                !std::all_of(replies.begin(), replies.end(), [](const nlohmann::json& line) {
+                    const auto* text = line.get_ptr<const std::string*>();
+                    return text && !text->empty() && text->size() <= 480;
+                })) {
+                spdlog::info("chat_suggestions_failed status={}", argResponse.status);
+                replies = nullptr;
+            }
+            ViewSupport::onGameThread([show, replies = std::move(replies)]() { show(replies); });
+        }, argSession.localEpoch, [generation]() { return generation == suggestionGeneration.load(); });
+        if (!queued) {
+            spdlog::info("chat_suggestions_failed reason=queue");
+            show(nullptr);
+        }
+    }
+
     void ChatView::sendStandingNote(const char* argType, const std::string& argText) {
         // One note per playthrough, kept until cleared. The page shows "loading" until the answer, and the answer
         // counts only for this opening of this page load; a refusal keeps what the page holds.
@@ -1933,7 +1993,7 @@ namespace chim {
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat) {
+        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat, const std::string& argSuggestedRid) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1958,7 +2018,15 @@ namespace chim {
             // A Cheat Mode line is only an ordinary line to the NPCs, and only for a server that takes it. Otherwise
             // it is not sent at all, so the player never gets an ordinary answer to what was meant as an order.
             const bool compliance = argCompliance && !argDirector && argTarget == "npc";
-            if (compliance && !ServerHandshake::get().playerCompliance()) {
+            std::string currentRid;
+            if (!argSuggestedRid.empty() && describeTarget) {
+                std::uint32_t handle = 0;
+                describeTarget(handle, currentRid);
+            }
+            if (!argSuggestedRid.empty() && (currentRid != argSuggestedRid || !session || !holdsChatPause() ||
+                    NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
+                refusal = "The listener changed. Choose a new reply.";
+            } else if (compliance && !ServerHandshake::get().playerCompliance()) {
                 refusal = "This CHIM server does not offer Cheat Mode yet. Your line was kept.";
             } else if (!text.empty() && session) {
                 // Set for every line, so an earlier Cheat Mode mark never reaches this one.

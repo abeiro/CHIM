@@ -13,6 +13,7 @@ final class PromptTokenLimits
 
     private const REQUESTS = [
         'player_respeech' => [384, 'Player re-speech'],
+        'player_auto_chat_suggestions' => [128, 'Player Auto Chat suggestions'],
         'player_auto_chat' => [384, 'Player auto chat'],
         'narrator_reply' => [384, 'Narrator reply'],
         'requested_npc_diary' => [700, 'Requested NPC diary'],

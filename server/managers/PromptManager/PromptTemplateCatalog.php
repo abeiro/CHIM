@@ -193,6 +193,13 @@ final class PromptTemplateCatalog
             'owner_url' => 'configuration?tab=player',
             'owner_label' => 'Open Player settings',
         ],
+        'player_auto_chat_suggestions' => [
+            'feature' => 'dialogue',
+            'label' => 'Player Auto Chat suggestions',
+            'use' => 'Offers two lines for the player to choose from while Auto Chat is open. Only the chosen line is spoken.',
+            'owner_url' => 'configuration?tab=player',
+            'owner_label' => 'Open Player settings',
+        ],
         'scene_classifier' => [
             'feature' => 'decisions',
             'label' => 'Scene classifier',

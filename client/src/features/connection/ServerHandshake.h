@@ -127,6 +127,7 @@ namespace chim {
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
             // line the server writes from the typed instruction.
             bool        autoChat = false;
+            bool        autoChatSuggestions = false;
             // server.capabilities.npc_hypnosis: POST npc/hypnosis rewrites the addressed NPC's personality and goals.
             bool        npcHypnosis = false;
             // server.capabilities.event_comments: dialogue.request accepts dialogue.event_comment for one nearby NPC's
@@ -353,6 +354,7 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
         // An older server refuses the field with 400.
         bool autoChat() const;
+        bool autoChatSuggestions() const;
 
         // True only while the current connection explicitly answers POST npc/hypnosis (the chat's Hypnosis and its Undo).
         bool npcHypnosis() const;

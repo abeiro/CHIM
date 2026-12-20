@@ -304,14 +304,16 @@
                         </div>
                         <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
                     </div>
+                    <div id="chat-suggestions" hidden>
+                        <div id="chat-replies" aria-live="polite"></div>
+                        <button type="button" id="chat-refresh" class="focus-btn focus-btn-compact" aria-label="Refresh replies" title="Refresh replies">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.5 6M20 4v6h-6"/></svg>
+                        </button>
+                    </div>
                     <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
                         <p id="chat-status" data-chim-announce class="chat-status" role="status" aria-live="polite"></p>
                         <!-- Shown after a Hypnosis of this NPC changed their profile: puts back the profile from before. -->
                         <button id="chat-hypnosis-undo" class="focus-btn chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
-                    </div>
-                    <!-- Halt stays immediately available under the composer. -->
-                    <div class="focus-chatbox-actions chat-toolbar">
-                        <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                     </div>
                 </div>
             </div>
@@ -406,6 +408,7 @@
                                 </div>
                                 <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
                             </div>
+                            <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                         </div>
                     </details>
                 </div>
