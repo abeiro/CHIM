@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Narrator;
 
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\NarratorBranches;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Managers\ContextManager\ContextManager;
@@ -18,6 +19,7 @@ use Chim\Managers\ContextManager\SmartWaitScene;
 use Chim\Managers\Diary\WaitIngress;
 use Chim\Managers\Narrator\NarratorCheckpoints;
 use Chim\Managers\Narrator\NarratorReply;
+use Chim\Managers\PromptManager\PromptTemplateOverrides;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DomainException;
 use InvalidArgumentException;
@@ -43,7 +45,7 @@ final class SmartWaitNarratorTest extends TestCase
     }
 
     /**
-     * A Smart Wait prompt keeps the narrator's own context and the wait, but never knowledge or other narrators' histories.
+     * Only ordinary replies receive private dialogue and background.
      */
     public function testSmartWaitPromptLeavesOutKnowledgeAndOtherNarrators(): void
     {
@@ -52,15 +54,22 @@ final class SmartWaitNarratorTest extends TestCase
         $others = [['name' => 'Other', 'history' => [['role' => 'narrator', 'body' => 'Elsewhere.']]]];
         $wait = ['duration' => '2 hours', 'player_description' => 'Rain on the roof.', 'people_nearby' => ['Lydia']];
 
-        $user = $this->userContent(NarratorReply::messages($settings, [], null, '', false, knowledge: $knowledge, otherHistories: $others, wait: $wait));
+        $history = [['role' => 'player', 'body' => 'An old secret.']];
+        $messages = NarratorReply::messages($settings, $history, null, 'Private background.', false, knowledge: $knowledge, otherHistories: $others, wait: $wait);
+        $user = $this->userContent($messages);
         $this->assertSame($wait, $user['wait']);
         $this->assertSame(SmartWaitScene::TURN, $user['request']);
         $this->assertArrayNotHasKey('knowledge', $user);
         $this->assertArrayNotHasKey('other_narrators', $user);
-        $this->assertArrayHasKey('recent_private_dialogue', $user);
+        $this->assertArrayNotHasKey('recent_private_dialogue', $user);
+        $this->assertArrayNotHasKey('player_background', $user);
+        $this->assertStringContainsString('third person', $messages[0]['content']);
+        $this->assertStringNotContainsString('Address the player', $messages[0]['content']);
+        $this->assertDoesNotMatchRegularExpression('/\byou\b/i', $user['request']);
 
         // The same call without a wait is an ordinary reply, which does read both.
-        $reply = $this->userContent(NarratorReply::messages($settings, [], null, '', false, knowledge: $knowledge, otherHistories: $others));
+        $reply = $this->userContent(NarratorReply::messages($settings, $history, null, '', false, knowledge: $knowledge, otherHistories: $others));
+        $this->assertSame($history, $reply['recent_private_dialogue']);
         $this->assertArrayHasKey('knowledge', $reply);
         $this->assertArrayHasKey('other_narrators', $reply);
         $this->assertArrayNotHasKey('wait', $reply);
@@ -76,13 +85,32 @@ final class SmartWaitNarratorTest extends TestCase
             $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         Playthrough::recordSave(self::PLAYTHROUGH, 1000, 5, self::SESSION);
+        // A two-hour wait ending at 1,833,333 began at 1,000,000. Only visible, witnessed lines belong.
+        $player = [['player' => true, 'role' => 'listener']];
+        foreach ([500000 => 'Ancient.', 990000 => 'The rain started.', 991000 => 'Hidden.', 992000 => 'Unheard.',
+            993000 => 'Pending.', 999000 => 'Stay by the fire.', 1100000 => 'During the wait.'] as $time => $text) {
+            ContextEvent::record(self::PLAYTHROUGH, 'dialogue', $time, 1, $time === 993000 ? 'pending' : 'spoken',
+                $time === 992000 ? [] : $player, null, [], ['text' => $text, 'speaker_name' => 'Lydia', 'show_in_history' => $time !== 991000],
+                [], null, null, new \DateTimeImmutable());
+        }
         $stored = (new WaitIngress(ContextManager::createDefault()))->record([
             'type' => 'context.event', 'playthrough_id' => self::PLAYTHROUGH, 'session_id' => self::SESSION, 'event_type' => 'time.skip',
-            'gamets' => 2000, 'gametm' => 1, 'request_id' => self::WAIT, 'payload' => ['cause' => 'wait', 'hours' => 2, 'interrupted' => false],
+            'gamets' => 1833333, 'gametm' => 1, 'request_id' => self::WAIT, 'payload' => ['cause' => 'wait', 'hours' => 2, 'interrupted' => false],
             'characters_present' => [['rid' => '00000014', 'role' => 'actor']], 'party' => [],
             'smart_wait' => ['text' => 'Rain on the roof.'],
         ], false);
         $this->assertIsObject($stored);
+        $scene = SmartWaitScene::admit(self::PLAYTHROUGH, self::SESSION, self::WAIT);
+        (new PromptTemplateOverrides(connect: fn () => $this->schema->connection))->save('smart_wait', 'Describe the fire.', 0);
+        // Simulate a replacement saved before the shipped wording changed.
+        $this->schema->connection->update('core_prompt_template_override', [
+            'shipped_digest' => '1b8e14af2e8288012ea043de713f0e5d50d2ffc3970245586e5e595ebd90327e',
+        ], ['template_id' => 'smart_wait']);
+        $messages = NarratorReply::messages(['name' => 'Probe'], [], null, '', false, wait: $scene);
+        $prompt = $this->userContent($messages);
+        $this->assertSame('Describe the fire.', $prompt['request']);
+        $this->assertStringContainsString('third person', $messages[0]['content']);
+        $this->assertSame(['Lydia (to Player): The rain started.', 'Lydia (to Player): Stay by the fire.'], $prompt['wait']['before_wait']);
 
         $base = ['playthrough_id' => self::PLAYTHROUGH, 'session_id' => self::SESSION];
         $parent = NarratorCheckpoints::handle($base + ['action' => 'edit', 'parent' => null, 'operation_id' => '7b2e4c1d-0000-4000-8000-0000000000c1',
