@@ -2444,7 +2444,12 @@ exchange from its own records, asks the Quest Engine's decision connector once a
 stores one decision per played reply in `core_vanilla_quest_decision`. The
 switches are the global settings `quest.vanilla.enabled` (on by default) and
 `quest.vanilla.shadow` (on by default: decisions are only logged); the block
-and allow rules are rows of `core_vanilla_quest_rule`, edited in the table.
+and allow rules are rows of `core_vanilla_quest_rule`, edited in the table. Once the
+game has dispatched a live run, it sends `POST /api/v1/quests/vanilla-ran` with
+`{"type": "vanilla_quest.ran", "version": 1, "playthrough_id", "session_id",
+"message_id", "action_id"}`; the decision's `ran_at` is set, and only such runs count
+against `quest.vanilla.max_runs_per_hour`. A cancelled, refused or replaced run
+is never reported and does not count.
 
 A version 1 definition includes `version: 1`, `title`, `briefing` and one to
 eight ordered `steps`. Each step has a unique slug `id`, `objective`, and a

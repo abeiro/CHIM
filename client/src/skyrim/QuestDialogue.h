@@ -30,6 +30,19 @@ namespace chim {
             bool               end = true;  // set by the end fragment (false: the begin fragment)
         };
 
+        // One property value the VMAD sets on the fragment script, kept so a run can bind the script itself.
+        struct ScriptProperty {
+            std::string   name;
+            std::uint8_t  type = 0;          // VMAD type: 1 object, 2 string, 3 int, 4 float, 5 bool; arrays are not kept
+            std::uint32_t objectRaw = 0;     // an object's raw FormID as stored; 0 is None
+            RE::TESForm*  form = nullptr;    // an object's loaded form, null when not loaded
+            std::int16_t  alias = -1;        // an object's quest alias, -1 when it names the form itself
+            std::int32_t  intValue = 0;
+            float         floatValue = 0.0f;
+            bool          boolValue = false;
+            std::string   text;
+        };
+
         // The fragment part of a topic info's record, read from the plugin file that wins it.
         struct FragmentRecord {
             bool                    found = false;       // the record was located in the plugin file
@@ -38,14 +51,17 @@ namespace chim {
             std::string             beginFragment;       // empty when there is no begin fragment
             std::string             endFragment;         // empty when there is no end fragment
             std::vector<StageSet>   stageSets;           // from the fragment script's properties
+            std::vector<ScriptProperty> properties;      // the values the VMAD sets on the fragment script
+            bool                    unsupportedProperty = false;  // it also sets an array, which is not kept
             std::vector<RE::FormID> linkedTopics;        // TCLT: topics offered after this line
             std::string             promptText;          // RNAM of a non-localized plugin
-            bool                    localizedPrompt = false;  // RNAM is a string ID the plugin cannot read
+            std::uint32_t           promptId = 0;          // localized RNAM in the winning plugin
         };
 
         // Whether a line's fragment can run, as the server contract names it.
         enum class FragmentState {
-            NONE,              // no fragment: saying the line changes nothing
+            NONE,              // no fragment or follow-up
+            LINK,              // no script, but the line opens the next dialogue choices
             RESOLVED,          // a fragment script and its functions were found
             MISSING_FUNCTION,  // the record names a fragment function its script does not have
             UNRESOLVED,        // the record could not be read, or the script is not known
@@ -67,7 +83,7 @@ namespace chim {
         enum class RunOutcome {
             QUEUED,             // the fragments (or the Say call) were dispatched
             NO_FRAGMENT,        // nothing to run; the line was only marked said
-            UNBOUND,            // the info's fragment script is not bound to it yet
+            UNBOUND,            // the info's fragment script is not bound and could not be bound for the run
             MISSING_FUNCTION,   // the script lacks a named fragment function; nothing ran
             UNAVAILABLE,        // no script engine, or the call was refused
         };
