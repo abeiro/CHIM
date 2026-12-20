@@ -146,7 +146,7 @@ namespace chim {
                 if (undone || argStatus == 409 || argStatus == 404) {
                     lastUndo.reset();
                 }
-                show(undone ? origin.name + "'s personality, speech style and goals are back as they were before the Hypnosis."
+                show(undone ? origin.name + "'s profile is back as it was before the Hypnosis."
                             : "Undo failed: " + refusal(argBody, argStatus));
             });
             return true;
@@ -164,7 +164,7 @@ namespace chim {
         body["type"] = "npc.hypnosis.apply";
         body["instruction"] = std::move(text);
         busy = true;
-        show("Hypnotising " + origin.name + "... Rewriting their personality, speech style and goals.");
+        show("Hypnotising " + origin.name + "... Rewriting their profile.");
         send(origin.session, std::move(body), [origin](int argStatus, const Json& argBody) {
             const bool applied = argStatus == 200 && textOf(argBody, "type") == "npc.hypnosis.result" &&
                                  recordId(argBody, "character_id") == origin.characterId;
@@ -175,7 +175,7 @@ namespace chim {
             }
             const auto undo = argBody.find("undo");
             if (argBody.value("changed", false) != true || undo == argBody.end() || !undo->is_object()) {
-                show(origin.name + " heard you, but their personality, speech style and goals stayed as they were.");
+                show(origin.name + " heard you, but their profile stayed as it was.");
                 return;
             }
             const auto hash = textOf(*undo, "expected_profile_hash");
@@ -184,10 +184,10 @@ namespace chim {
             if (revision != 0 && expected != 0 && hash.size() == 64) {
                 lastUndo = Undo{origin, revision, expected, hash};
             }
-            std::string message = origin.name + " is hypnotised: their personality, speech style and goals were rewritten.";
+            std::string message = origin.name + " is hypnotised: their profile was rewritten.";
             const auto shadowed = argBody.find("shadowed");
             if (shadowed != argBody.end() && shadowed->is_array() && !shadowed->empty()) {
-                message += " Their dynamic profile still shows its own evolved values for some of them.";
+                message += " Their dynamic profile still shows its own evolved values for some fields.";
             }
             show(message);
         });

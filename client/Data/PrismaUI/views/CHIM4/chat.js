@@ -9,7 +9,7 @@
  *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14)
  *   {"action": "continue", "token", "opening"}  Continue Speaking: the NPC keeps talking (page version 30)
- *   {"action": "hypnosis", "text", "token", "opening"}  Hypnosis: rewrites the answering NPC's personality, speech style and goals
+ *   {"action": "hypnosis", "text", "token", "opening"}  Hypnosis: rewrites the answering NPC's core, backstory, occupation, personality, speech style and goals
  *     from text, sent only after a second Enter on the same text (page version 32)
  *   {"action": "hypnosisUndo", "token", "opening"}  puts back that NPC's profile from before the last Hypnosis
  * The target's "hypnosis" {"offered", "reason", "listener", "undo", "busy"} says whether Hypnosis is offered (and why
@@ -781,7 +781,7 @@
         }
         hypnosisUndoButton.hidden = !hypnosisState.undo;
         hypnosisUndoButton.disabled = hypnosisState.busy;
-        hypnosisUndoButton.title = hypnosisState.undo ? 'Put back ' + hypnosisState.listener + "'s personality, speech style and goals from before the Hypnosis" : '';
+        hypnosisUndoButton.title = hypnosisState.undo ? 'Put back ' + hypnosisState.listener + "'s core, backstory, occupation, personality, speech style and goals from before the Hypnosis" : '';
     }
 
     // Smart Wait: the next Enter sends what happens during the wait; the plugin opens the Wait menu and afterwards the
