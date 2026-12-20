@@ -43,10 +43,14 @@ final class DecisionBatch {
                 if ($remaining <= 0) {
                     throw new DriverTimeoutException('Decision batch expired.');
                 }
-                return $driver->chooseMany($json, $questions, $chat === null ? $remaining : TypedChoice::primarySeconds($remaining),
+                $answers = $driver->chooseMany($json, $questions, $chat === null ? $remaining : TypedChoice::primarySeconds($remaining),
                     $maxBytes, $cancel, record: $record);
+                if (hrtime(true) >= $deadline) {
+                    throw new DriverTimeoutException('Decision batch expired.');
+                }
+                return $answers;
             } catch (Throwable $error) {
-                if ($chat === null || ($cancel !== null && $cancel())) {
+                if (hrtime(true) >= $deadline || $chat === null || ($cancel !== null && $cancel())) {
                     throw $error;
                 }
                 Logger::log(Logger::WARN, 'DecisionBatch', 'Using Small or the action backup after ' . $error::class);
@@ -57,8 +61,8 @@ final class DecisionBatch {
         if ($loadActive !== null && !$loadActive()) {
             return [];
         }
-        if ($actionBackup === null && (new ConfigManager())->decisionChatId() !== $chat) {
-            throw new DriverConfigurationException('Small background changed during the decision batch.');
+        if ((new ConfigManager())->decisionChatId(actions: $actionBackup !== null) !== $chat) {
+            throw new DriverConfigurationException('The selected backup changed during the decision batch.');
         }
         return self::chatWeights($chat, $purpose, $json, $questions, $deadline, $maxBytes, $cancel);
     }
@@ -115,6 +119,9 @@ final class DecisionBatch {
                 throw new ResponseParseException('Empty decision weights.');
             }
             $rows[$key] = array_map(static fn (int $score): float => $score / $total, $scores);
+        }
+        if (hrtime(true) >= $deadline) {
+            throw new DriverTimeoutException('Decision batch expired.');
         }
         return $rows;
     }

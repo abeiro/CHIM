@@ -4058,13 +4058,18 @@ final class ConfigManager
         return $id ?? self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL] ?? null);
     }
 
-    /** Only Small may automatically receive a decision through the chat API. */
-    public function decisionChatId(bool $honorDecisionsSwitch = true): ?int {
-        $values = $this->getMany(self::DECISIONS_ENABLED, self::LLM_BACKGROUND_SMALL);
+    /** Read the active backup in one snapshot. Only actions may override Small. */
+    public function decisionChatId(bool $honorDecisionsSwitch = true, bool $actions = false): ?int {
+        $keys = [self::DECISIONS_ENABLED, self::LLM_BACKGROUND_SMALL];
+        if ($actions) {
+            $keys[] = self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID;
+        }
+        $values = $this->getMany(...$keys);
         if ($honorDecisionsSwitch && $values[self::DECISIONS_ENABLED] !== true) {
             return null;
         }
-        return self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL]);
+        return self::usableChatFallbackConnectorId($values[self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID] ?? null)
+            ?? self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL]);
     }
 
     /**

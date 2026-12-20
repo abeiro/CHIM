@@ -251,6 +251,10 @@ fallback `none`. The time limit is 1000 ms, shorter than the built-in choice
 limit, and the floor and tie rule apply. Only a model answer that names a listed
 genre gives a cue; every fallback reason gives none.
 
+Ordinary dialogue uses a cue only if it is ready when the prompt is ready.
+The server closes an unfinished request and sends the prompt without it.
+Multichat turns that need a timing decision still wait within the limit.
+
 **The cue.** Each genre maps to one fixed sentence written by the server,
 never provider text. It goes into the NPC's dialogue prompt as one user
 message before the answer format, after every plugin hook:

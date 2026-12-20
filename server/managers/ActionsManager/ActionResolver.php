@@ -133,8 +133,7 @@ final class ActionResolver
     /** Keep single and batched decisions on the same configured connectors, including chat-only mode. */
     public static function decisionConnectors(ConfigManager $config): array {
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
-        $fallbackId = ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID))
-            ?? $config->decisionChatId(honorDecisionsSwitch: false);
+        $fallbackId = $config->decisionChatId(honorDecisionsSwitch: false, actions: true);
         if ($fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
             $connectorId = null;
         }
@@ -170,8 +169,8 @@ final class ActionResolver
         $chatComplete = $privateContext || $config->get(ConfigManager::DECISIONS_ENABLED) !== true
             ? null
             : static function (LLMRequest $request) use ($fallbackId): ?array {
-                if (ConfigManager::usableChatFallbackConnectorId($fallbackId) === null) {
-                    throw new \LogicException("LLM connector #{$fallbackId} is not a chat connector.");
+                if ((new ConfigManager())->decisionChatId(actions: true) !== $fallbackId) {
+                    throw new \LogicException('The selected action backup changed.');
                 }
 
                 return LLMWrapper::fromConnectorId($fallbackId, new DatabaseLlmRequestRecorder())->fastRequest($request)->data;
@@ -214,19 +213,21 @@ final class ActionResolver
      * gives an unusable answer. A model answer, "none" and a low-confidence choice are kept as they are,
      * and a cancelled or disabled choice is not asked again.
      */
-    private function chooseWithFallback(ChoiceQuestion $question): ChoiceResult
+    private function chooseWithFallback(ChoiceQuestion $question, ?int $deadline = null): ChoiceResult
     {
-        // The callers ask only when at least one lane is set.
+        // A retry and any preceding family choice spend the same wall-clock budget.
+        $deadline ??= hrtime(true) + ($question->timeoutMs ?? TypedChoice::TIMEOUT_MS) * 1_000_000;
         if ($this->choices === null) {
-            return $this->chatFallback->choose($question);
+            return $this->chatFallback->choose($question, $deadline);
         }
-        $result = $this->choices->choose($question);
-        if ($this->chatFallback === null || !in_array($result->reason, self::RETRY_REASONS, true)
+        $result = $this->choices->choose($question, $deadline, reserveBackup: $this->chatFallback !== null);
+        if ($this->chatFallback === null || $deadline - hrtime(true) < ChoiceQuestion::MIN_TIMEOUT_MS * 1_000_000
+            || !in_array($result->reason, self::RETRY_REASONS, true)
             || ($question->cancelWhen !== null && ($question->cancelWhen)() === true)) {
             return $result;
         }
 
-        return $this->chatFallback->choose($question);
+        return $this->chatFallback->choose($question, $deadline);
     }
 
     /** Confirms a proposed reading control against the player's line before the book manager runs it. */
@@ -278,8 +279,9 @@ final class ActionResolver
         if ($options === [] || trim($playerText) === '' || trim($reply) === '' || $cancelWhen()) {
             return '';
         }
+        $deadline = hrtime(true) + self::AGREED_ORDER_TIMEOUT_MS * 1_000_000;
         if ($this->choices === null) {
-            return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen);
+            return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $deadline);
         }
         try {
             $result = $this->choices->choose(new ChoiceQuestion(
@@ -293,9 +295,9 @@ final class ActionResolver
                 timeoutMs: self::AGREED_ORDER_TIMEOUT_MS,
                 cancelWhen: $cancelWhen,
                 noneDescription: 'The player asked for none of these orders, only talked, asked a question or spoke of later or of someone else, or the NPC did not agree.',
-            ));
+            ), $deadline, reserveBackup: $this->chatComplete !== null);
             if (in_array($result->reason, self::RETRY_REASONS, true)) {
-                return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen);
+                return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $deadline);
             }
             $floor = self::AGREED_ORDERS[$result->chosen] ?? null;
 
@@ -317,9 +319,10 @@ final class ActionResolver
      * @param list<string> $orders
      * @param (Closure(): bool) $cancelWhen
      */
-    private function chatAgreedOrder(array $orders, string $playerText, string $reply, Closure $cancelWhen): string
+    private function chatAgreedOrder(array $orders, string $playerText, string $reply, Closure $cancelWhen, int $deadline): string
     {
-        if ($this->chatComplete === null || $cancelWhen()) {
+        $seconds = ($deadline - hrtime(true)) / 1e9;
+        if ($this->chatComplete === null || $cancelWhen() || $seconds < ChoiceQuestion::MIN_TIMEOUT_MS / 1000) {
             return '';
         }
         $definitions = implode("\n", array_map(static fn (string $order): string => "- {$order}: " . self::AGREED_ORDER_TEXTS[$order], $orders));
@@ -351,8 +354,7 @@ final class ActionResolver
                 jsonMode: true,
                 jsonSchema: $parser->getJsonSchema(),
                 responseParser: $parser,
-                readTimeout: self::AGREED_ORDER_TIMEOUT_MS / 1000,
-                totalTimeout: self::AGREED_ORDER_TIMEOUT_MS / 1000,
+                connectTimeout: $seconds, readTimeout: $seconds, totalTimeout: $seconds,
                 maxResponseBytes: self::CHAT_MAX_RESPONSE_BYTES,
                 cancelWhen: $cancelWhen,
                 meta: ['purpose' => 'decision.dialogue.agreed_order'],
@@ -363,7 +365,7 @@ final class ActionResolver
             return '';
         }
         $order = is_array($answer) ? ($answer['order'] ?? null) : null;
-        if (!in_array($order, $orders, true) || ($answer['accepted'] ?? null) !== true || $cancelWhen()) {
+        if (hrtime(true) >= $deadline || !in_array($order, $orders, true) || ($answer['accepted'] ?? null) !== true || $cancelWhen()) {
             return '';
         }
         $request = self::plainWords(is_string($answer['request'] ?? null) ? $answer['request'] : '');
@@ -657,6 +659,7 @@ final class ActionResolver
         array $nameHints = [],
         ?array $removeGearInventory = null
     ): array {
+        $deadline = hrtime(true) + self::DEADLINE_MS * 1_000_000;
         $byName = [];
         foreach ($actions as $action) {
             if (is_array($action) && is_string($action['name'] ?? null) && $action['name'] !== '') {
@@ -678,7 +681,7 @@ final class ActionResolver
             $byName = [$named => $byName[$named]];
         }
         $viaChat = fn (): array => $this->chatResolved(
-            $byName, $intent, $input, $reply, $inspectCandidates, $nearbyFact, $meta, $cancelWhen,
+            $deadline, $byName, $intent, $input, $reply, $inspectCandidates, $nearbyFact, $meta, $cancelWhen,
             $identifiedInventory, $removeGearInventory, $consumeInventory, $giveGoldRecipients, $giveGoldStock,
             $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $recentDialogue, $nameHints
         );
@@ -808,7 +811,7 @@ final class ActionResolver
         $question = self::actionQuestion($purpose, $instruction, $context, $options, $meta, $cancelWhen, $noneDescription);
         if ($question === null) {
             // Too many options, or too many bytes: narrow to the requested kind of action first.
-            $options = $this->narrowed($options, $intent, $byName, $context, $purpose, $meta, $cancelWhen, $distances, $familyFailure);
+            $options = $this->narrowed($options, $intent, $byName, $context, $purpose, $meta, $cancelWhen, $distances, $familyFailure, $deadline);
             if ($options === null || ($cancelWhen !== null && $cancelWhen() === true)) {
                 // A deliberate no-action decision and a cancellation stay silent.
                 return ['action' => '', 'failure' => $options === null ? $familyFailure : null];
@@ -841,12 +844,12 @@ final class ActionResolver
         }
         try {
             if ($this->chatComplete !== null && $this->choices !== null) {
-                $result = $this->choices->choose($question);
+                $result = $this->choices->choose($question, $deadline, reserveBackup: true);
                 if (in_array($result->reason, self::RETRY_REASONS, true) && ($cancelWhen === null || $cancelWhen() !== true)) {
                     return $viaChat();
                 }
             } else {
-                $result = $this->chooseWithFallback($question);
+                $result = $this->chooseWithFallback($question, $deadline);
             }
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('ActionResolver', 'Choosing an action', $exception);
@@ -969,6 +972,7 @@ final class ActionResolver
         ?Closure $cancelWhen,
         array $distances,
         ?string &$familyFailure,
+        int $deadline,
     ): ?array {
         $familyFailure = null;
         $leafOf = static fn (array $option): string => is_string($option['answer']['action'] ?? null) ? $option['answer']['action'] : '';
@@ -977,7 +981,7 @@ final class ActionResolver
         if (in_array($named, $leaves, true)) {
             $leaves = [$named];
         } elseif (count($leaves) > 1) {
-            $leaf = $this->chosenFamily($leaves, $byName, $context, $purpose, $meta, $cancelWhen, $familyFailure);
+            $leaf = $this->chosenFamily($leaves, $byName, $context, $purpose, $meta, $cancelWhen, $familyFailure, $deadline);
             if ($leaf === null) {
                 return null;
             }
@@ -1006,7 +1010,7 @@ final class ActionResolver
      * @param array<string, string> $context
      * @param array<string, mixed> $meta
      */
-    private function chosenFamily(array $leaves, array $byName, array $context, string $purpose, array $meta, ?Closure $cancelWhen, ?string &$familyFailure): ?string
+    private function chosenFamily(array $leaves, array $byName, array $context, string $purpose, array $meta, ?Closure $cancelWhen, ?string &$familyFailure, int $deadline): ?string
     {
         if (count($leaves) > ChoiceQuestion::EXTENDED_MAX_OPTIONS) {
             return '';
@@ -1036,7 +1040,7 @@ final class ActionResolver
             if (self::choiceBytes($question) > self::MAX_CHOICE_BYTES) {
                 return '';
             }
-            $result = $this->chooseWithFallback($question);
+            $result = $this->chooseWithFallback($question, $deadline);
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('ActionResolver', 'Choosing the kind of action', $exception);
             $familyFailure = ChoiceResult::REASON_CALL_FAILED;
@@ -2002,6 +2006,7 @@ final class ActionResolver
      * @return array<string, mixed>
      */
     private function chatResolved(
+        int $deadline,
         array $byName,
         string $intent,
         array $input,
@@ -2041,19 +2046,27 @@ final class ActionResolver
                     ['role' => 'user', 'content' => $intent],
                 ]
                 : self::chatMessages($byName, $intent, $input, $reply, $candidates, $nearbyFact, $identifiedInventory, $removeGearInventory, $consumeInventory, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer, $recentDialogue, $nameHints);
+            $seconds = ($deadline - hrtime(true)) / 1e9;
+            if ($seconds < ChoiceQuestion::MIN_TIMEOUT_MS / 1000) {
+                return ['action' => '', 'failure' => ChoiceResult::REASON_TIMEOUT];
+            }
             $request = new LLMRequest(
                 messages: $messages,
                 stream: false,
                 jsonMode: true,
                 jsonSchema: $parser->getJsonSchema(),
                 responseParser: $parser,
-                readTimeout: self::CHAT_READ_TIMEOUT,
-                totalTimeout: self::DEADLINE_MS / 1000,
+                connectTimeout: min(5.0, $seconds),
+                readTimeout: min(self::CHAT_READ_TIMEOUT, $seconds),
+                totalTimeout: $seconds,
                 maxResponseBytes: self::CHAT_MAX_RESPONSE_BYTES,
                 cancelWhen: $cancelWhen,
                 meta: ['purpose' => ($meta['purpose'] ?? null) === 'dialogue.director' ? 'decision.director.order' : 'decision.dialogue.action'] + $meta,
             );
             $answer = $complete($request);
+            if (hrtime(true) >= $deadline) {
+                return ['action' => '', 'failure' => ChoiceResult::REASON_TIMEOUT];
+            }
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('ActionResolver', 'Completing the action arguments', $exception);
             return ['action' => '', 'failure' => ChoiceResult::REASON_CALL_FAILED];

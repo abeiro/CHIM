@@ -517,11 +517,13 @@ which an admitted request no longer has.
 
 An ordinary player line or a Rechat follow-up of a conversation
 (`conversation_id`) to the admitted, resolved NPC may get one scene tone cue
-(`SceneClassifier`, off by default; see
+(`SceneClassifier`, on by default; see
 `managers/DecisionManager/README.md#scene-classification`). The classifier
 reads the player's current line and at most 8 delivered lines of the same
 conversation taken from the context `buildPromptMessages()` already loaded
 (300 characters a line, 3 KB in all), within 1000 ms and with no lock held.
+Only Rechat turns that need a timing answer wait for it. Ordinary dialogue
+drops unfinished tone requests as soon as the prompt is ready.
 The line must still be pending, the playthrough active with the same load and
 a follow-up's exchange open, before the call and after it. A server-written
 cue for an allowlisted genre is then inserted as one user message before the

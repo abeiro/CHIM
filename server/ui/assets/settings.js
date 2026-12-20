@@ -896,7 +896,7 @@ window.ChimSettings = (() => {
         'speech.target_connector_id':'When you speak and several NPCs could be meant, this decides who you meant. Empty uses the decision model; off picks the nearest NPC you face.',
         'decisions.enabled':'Enables quick choices through the dedicated model or Small background. Turning this off also stops NPC action selection.',
         'decisions.confidence_floor':'How sure the decision model must be before its choice is used; below this the safe default is used.',
-        'scene.classifier.enabled':'Adds a one-word mood (tense, light and so on) to NPC replies. Can add a short delay to replies.',
+        'scene.classifier.enabled':'Ordinary replies use a mood hint only if it is ready in time. Group conversations can wait for a timing choice.',
         'scene.classifier.connector_id':'Decision model that reads the scene mood. Empty uses the decision model.',
         'llm.director_connector_id':'Chat model that turns your Director instructions into NPC scenes. Must be chosen for Director to work.',
         'llm.player_respeech_connector_id':'Model that rewrites your typed or spoken lines in your character\'s voice. Empty uses the small tasks model.',

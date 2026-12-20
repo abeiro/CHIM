@@ -22,6 +22,7 @@ namespace Chim\Managers\DecisionManager;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Drivers\Llm\Exception\DriverTimeoutException;
 use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
@@ -95,9 +96,9 @@ final class TypedChoice
     public static function forChatFallbackConnector(int $connectorId, bool $honorDecisionsSwitch = true, bool $record = true): self
     {
         $config = new ConfigManager();
-        $complete = static function (LLMRequest $request) use ($connectorId, $record): ?array {
-            if (ConfigManager::usableChatFallbackConnectorId($connectorId) === null) {
-                throw new DriverConfigurationException("LLM connector #{$connectorId} is not a chat connector.");
+        $complete = static function (LLMRequest $request) use ($connectorId, $record, $honorDecisionsSwitch): ?array {
+            if ((new ConfigManager())->decisionChatId($honorDecisionsSwitch, actions: true) !== $connectorId) {
+                throw new DriverConfigurationException('The selected action backup changed.');
             }
 
             if (!$record) {
@@ -115,12 +116,14 @@ final class TypedChoice
     }
 
     /** Recheck the saved route before sending private choice data to Small, including after a slow primary. */
-    public static function smallCompletion(int $id, ?Closure $afterSend = null, bool $honorDecisionsSwitch = true): Closure {
-        return static function (LLMRequest $request) use ($id, $afterSend, $honorDecisionsSwitch): ?array {
+    public static function smallCompletion(
+        int $id, ?Closure $afterSend = null, bool $honorDecisionsSwitch = true, ?HttpTransportInterface $transport = null
+    ): Closure {
+        return static function (LLMRequest $request) use ($id, $afterSend, $honorDecisionsSwitch, $transport): ?array {
             if ((new ConfigManager())->decisionChatId($honorDecisionsSwitch) !== $id) {
                 return null;
             }
-            $chat = LLMWrapper::fromConnectorId($id, new NullLlmRequestRecorder());
+            $chat = LLMWrapper::fromConnectorId($id, new NullLlmRequestRecorder(), $transport);
             return $chat->fastRequest($request->withMeta(['omit_payload_logs' => true]), $afterSend)->data;
         };
     }
@@ -132,6 +135,7 @@ final class TypedChoice
         ?Closure $afterSend = null,
         bool $record = true,
         bool $useSmall = true,
+        ?HttpTransportInterface $transport = null,
     ): self {
         $config = new ConfigManager();
         $small = $useSmall ? $config->decisionChatId($honorDecisionsSwitch) : null;
@@ -147,7 +151,7 @@ final class TypedChoice
                 };
             }
             $backup = new self(
-                complete: self::smallCompletion($small, $afterSend, $honorDecisionsSwitch),
+                complete: self::smallCompletion($small, $afterSend, $honorDecisionsSwitch, $transport),
                 confidenceFloor: (float) $config->get(ConfigManager::DECISIONS_CONFIDENCE_FLOOR),
             );
             if ($small === $connectorId) {
@@ -155,7 +159,7 @@ final class TypedChoice
             }
         }
         $decide = static fn (string $state, string $instructions, array $criteria, float $limitSeconds, int $maxBytes, ?Closure $cancelWhen): array
-            => LLMWrapper::forDecisionConnectorId($connectorId)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen, $afterSend, $record);
+            => LLMWrapper::forDecisionConnectorId($connectorId, $transport)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen, $afterSend, $record);
 
         return new self(
             enabled: !$honorDecisionsSwitch || $config->get(ConfigManager::DECISIONS_ENABLED) === true,
@@ -170,13 +174,17 @@ final class TypedChoice
      *
      * Writes one INFO log line per choice. Never throws for a model failure.
      */
-    public function choose(ChoiceQuestion $question): ChoiceResult
+    public function choose(ChoiceQuestion $question, ?int $deadline = null, bool $reserveBackup = false): ChoiceResult
     {
         $startedAt = hrtime(true);
         $weights = null;
         $reason = $this->reasonNotToAsk($question);
         if ($reason === null) {
-            [$weights, $reason] = $this->ask($question);
+            [$weights, $reason] = $this->ask($question, $deadline, $reserveBackup);
+            if ($deadline !== null && hrtime(true) >= $deadline && $reason !== ChoiceResult::REASON_CANCELLED) {
+                $weights = null;
+                $reason = ChoiceResult::REASON_TIMEOUT;
+            }
         }
         $options = self::rankedOptions($question, $weights);
         // A tie for the top place is no preference: taking the first listed option would hide that.
@@ -225,7 +233,7 @@ final class TypedChoice
      *
      * @return array{0: array<string, int|float>|null, 1: string|null} The weight of every answer ID, and the failure reason.
      */
-    private function ask(ChoiceQuestion $question): array
+    private function ask(ChoiceQuestion $question, ?int $deadline, bool $reserveBackup): array
     {
         // A question abandoned before it is asked must not open a connection.
         if ($question->cancelWhen !== null && ($question->cancelWhen)() === true) {
@@ -234,8 +242,14 @@ final class TypedChoice
         $parser = new TypedChoiceParser(count($question->options), $question->allowNone, $question->maxOptions);
         // A question that already has less time keeps that remainder. The built-in limit does not replace it.
         $limitSeconds = ($question->timeoutMs ?? $this->timeoutMs) / 1000;
+        if ($deadline !== null) {
+            $limitSeconds = min($limitSeconds, ($deadline - hrtime(true)) / 1e9);
+            if ($limitSeconds <= 0) {
+                return [null, ChoiceResult::REASON_TIMEOUT];
+            }
+        }
         $deadline = hrtime(true) + (int) ($limitSeconds * 1e9);
-        $primarySeconds = $this->backup === null ? $limitSeconds : self::primarySeconds($limitSeconds);
+        $primarySeconds = $this->backup !== null || $reserveBackup ? self::primarySeconds($limitSeconds) : $limitSeconds;
         [$weights, $reason] = $this->attempt($question, $parser, $primarySeconds);
         // A valid abstention, tie or uncertain answer is final. Never give a cancelled question a second try.
         if ($weights !== null || $this->backup === null || $reason === ChoiceResult::REASON_CANCELLED) {

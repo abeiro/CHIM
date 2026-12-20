@@ -621,8 +621,8 @@ answer sends nothing. The reply's last line waits for it.
    action that still has too many options keeps those sharing a name word with the player's line,
    the NPC's reply or the named item, best match first; with no such word, actor options are kept
    nearest first and item options are not guessed. A list that still does not fit uses the full action prompt on the
-   explicit Actions backup or Small background. Without either, no action is taken. Each step of the call has its own 8-second limit. The whole call
-   stops at 8 seconds. When the dedicated model is missing or fails, Small background
+   explicit Actions backup or Small background. Without either, no action is taken. Family selection, the final choice and any backup
+   share one 8-second deadline. When the dedicated model is missing or fails, Small background
    answers the same closed question. A configured Actions backup overrides Small
    for this step. A tie, cancellation or unclear answer sends no action.
 3. `ActionResolver::fieldsFor()` checks that option against the line (an inspect target must be
