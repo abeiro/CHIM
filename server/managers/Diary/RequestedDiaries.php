@@ -652,7 +652,12 @@ final class RequestedDiaries
      */
     private function whileLocked(string $playthroughId, callable $action): mixed
     {
-        $lock = @fopen($this->lockDirectory . '/requested-diary-' . $playthroughId . '.lock', 'c');
+        $path = $this->lockDirectory . '/requested-diary-' . $playthroughId . '.lock';
+        $lock = @fopen($path, 'c');
+        if ($lock === false) {
+            // The API and CLI may have different users; an existing shared lock only needs read access for flock().
+            $lock = @fopen($path, 'r');
+        }
         if ($lock === false) {
             Logger::log(Logger::ERROR, 'RequestedDiary', 'lock_unavailable');
             throw new RuntimeException('The diary lock is unavailable.');

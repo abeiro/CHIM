@@ -101,6 +101,7 @@ comment lists the scenario keys.
 
 | Script | Database | LLM | TTS | notify-server | Apache | Game | Writes |
 |---|---|---|---|---|---|---|---|
+| `diary-request.php` | yes | yes | | | | | diary entry and LLM log |
 | `dialogue-context-example.php` | yes | | | | | | no |
 | `dialogue-request-example.php` | | | | | yes | | through the API |
 | `global-context-report-example.php` | yes | yes¹ | | | | | LLM log only |
@@ -117,6 +118,23 @@ comment lists the scenario keys.
 | `tts-request-example.php` | yes | | yes | | | | audio file |
 
 ¹ Not with `--no-llm`. ² Not with `--dry-run`.
+
+### diary-request.php
+
+```
+php tests/diary-request.php "Lydia"
+```
+
+Resolves a character name (or ID), reports its inherited Auto Diary settings,
+and stops if Auto Diary is off. An active game load and eligible spoken dialogue
+are required. The script previews the profile, dialogue and Diary Connector and
+asks for consent before sending them to a real provider and storing a page.
+It returns an existing page instead of making a duplicate call.
+
+This is the manual requested-diary flow, not a simulated wait: unlike the
+wait-diary worker it uses requested-diary sources and instructions, and does
+not require the wait or nearby switches. Those switches are shown for
+diagnostics only.
 
 ## Context and dialogue
 
