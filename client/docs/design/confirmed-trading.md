@@ -64,6 +64,12 @@ after a single engine transfer call. Success requires the exact player decrease 
 increase. Partial or unverifiable movement blocks further confirmed transfers. A declined,
 expired or superseded proposal moves nothing. This operation has no item leg.
 
+Unlike a purchase, a gold request accepts player gold that carries tagged units: gold picked up from the world keeps one unowned
+extra-data list per pickup that holds only the reference handle (type `0x1C`), optionally with a count. Those lists are accepted while
+the unlisted plain units cover the amount and the entry has no owner and no quest, worn or enchanted flag. The transfer passes no list,
+and it counts as done only when every list, flag and owner is unchanged afterwards. Any other list shape is still refused with "This
+payment can't be made safely right now." A purchase still requires gold with no list at all.
+
 
 ## Two-step sale
 
