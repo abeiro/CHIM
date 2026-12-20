@@ -1142,11 +1142,18 @@ body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto;
 
 /* Test Global Connectors: one row per route with a pass or fail mark (global-connector-test.js). */
 .global-connector-test-dialog .gct-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 2px; }
-.global-connector-test-dialog .gct-list li { display: grid; grid-template-columns: 22px minmax(0, 14em) minmax(0, 1fr) minmax(0, 1.2fr); gap: 4px 10px; align-items: baseline; padding: 6px 4px; border-bottom: 1px solid #333; font-size: 13px; }
+.global-connector-test-dialog .gct-list li { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.6fr) minmax(6em, auto); gap: 4px 10px; align-items: baseline; padding: 6px 4px; border-bottom: 1px solid #333; font-size: 13px; }
 .global-connector-test-dialog .gct-mark { font-weight: 700; text-align: center; color: #999; }
 .global-connector-test-dialog [data-result="pass"] .gct-mark { color: #4caf50; }
 .global-connector-test-dialog [data-result="fail"] .gct-mark,
 .global-connector-test-dialog [data-result="fail"] .gct-result { color: #e57373; }
-.global-connector-test-dialog .gct-name { font-weight: 600; }
-.global-connector-test-dialog .gct-what, .global-connector-test-dialog .gct-result { color: #b9b3a8; }
-@media (max-width: 700px) { .global-connector-test-dialog .gct-list li { grid-template-columns: 22px minmax(0, 1fr); } .global-connector-test-dialog .gct-what, .global-connector-test-dialog .gct-result { grid-column: 2; } }
+.global-connector-test-dialog .gct-name { font-weight: 600; overflow-wrap: anywhere; }
+.global-connector-test-dialog .gct-name small { margin-left: 6px; font-weight: 400; color: #b9b3a8; }
+.global-connector-test-dialog .gct-what, .global-connector-test-dialog .gct-result { color: #b9b3a8; overflow-wrap: anywhere; }
+.global-connector-test-dialog .gct-result { text-align: right; font-variant-numeric: tabular-nums; }
+.global-connector-test-dialog :is([data-result="fail"], [data-result="skip"]) .gct-result { grid-column: 2 / -1; text-align: left; }
+@media (max-width: 700px) {
+    .global-connector-test-dialog .gct-list li { grid-template-columns: 18px minmax(0, 1fr) auto; }
+    .global-connector-test-dialog .gct-what { grid-column: 2 / -1; grid-row: 2; }
+    .global-connector-test-dialog :is([data-result="wait"], [data-result="pass"]) .gct-result { grid-column: 3; grid-row: 1; }
+}

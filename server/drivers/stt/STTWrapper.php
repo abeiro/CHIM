@@ -383,6 +383,44 @@ final class STTWrapper
     }
 
     /**
+     * Both connector tests use the fixed WAV and the same nonblocking lock as live transcription.
+     * Returns null if busy. A missing, invalid or silent sample fails before contacting a provider.
+     */
+    public function transcribeTestSample(): ?string
+    {
+        $wav = @file_get_contents(__DIR__ . '/../../api/v1/speech/fixtures/stt-test.wav');
+        try {
+            if (!is_string($wav) || SpeechWav::fromBytes($wav)->isSilent()) {
+                throw new \DomainException('fixture_unavailable');
+            }
+        } catch (\InvalidArgumentException) {
+            throw new \DomainException('fixture_unavailable');
+        }
+
+        // Another account may own the file. A read-only handle can still take the lock.
+        $lockFile = __DIR__ . '/../../cache/stt.lock';
+        $lock = @fopen($lockFile, 'c');
+        if ($lock === false && is_file($lockFile)) {
+            $lock = @fopen($lockFile, 'r');
+        }
+        if ($lock === false) {
+            throw new \RuntimeException('lock');
+        }
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                return null;
+            }
+            try {
+                return $this->transcribe($wav);
+            } finally {
+                flock($lock, LOCK_UN);
+            }
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    /**
      * Returns the recording's words, trimmed and cut to MAX_TRANSCRIPT_CHARACTERS; '' when none were heard.
      *
      * $listenerName, when given and usable, starts the provider hint (see
