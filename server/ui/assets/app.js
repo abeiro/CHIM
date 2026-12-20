@@ -554,7 +554,7 @@
             const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
             return `<li class="saves-card${item.active === true ? ' is-active' : ''}">
                 <div class="saves-card-main">
-                    <p class="saves-card-title"><img class="player-thumbnail" alt="" loading="lazy" src="${escapeHtml(apiBase)}/gallery/player/${escapeHtml(item.playthrough_id)}?thumbnail=1"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
+                    <p class="saves-card-title"><img class="player-thumbnail" alt="" loading="lazy" data-fallback="${escapeHtml(uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" src="${escapeHtml(apiBase)}/gallery/player/${escapeHtml(item.playthrough_id)}?thumbnail=1"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
                     ${item.label_detail ? `<p class="saves-card-detail">${escapeHtml(item.label_detail)}</p>` : ''}
                     ${facts ? `<p class="muted saves-card-facts">${facts}</p>` : ''}
                 </div>

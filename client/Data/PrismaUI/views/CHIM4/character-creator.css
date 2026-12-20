@@ -138,7 +138,7 @@
 .char-create :is(.cc-faces,.cc-wardrobe) button:is(:hover,:focus-visible) { border-color:var(--chim-accent); }
 .char-create .cc-faces { max-height:24rem; overflow-y:auto; align-content:start; }
 .char-create .cc-outfit > small { display:block; text-align:center; font-size:.8rem; }
-.char-create .cc-faces img { display:block; width:100%; height:auto; border-radius:4px; aspect-ratio:9/10; }
+.char-create .cc-faces img { display:block; width:100%; height:auto; border-radius:min(24px,14.286%) / min(24px,12.857%); aspect-ratio:9/10; }
 .char-create .cc-current { text-align:center; overflow-wrap:anywhere; line-height:1.25; font-size:.88rem; }
 .char-create .cc-outfit { position:relative; display:block; min-width:0; }
 .char-create .cc-outfit [data-preset] { width:100%; height:100%; }
@@ -222,7 +222,7 @@
     align-items:start; gap:1.3rem; padding:1rem 0; margin-bottom:.7rem;
     border-block:1px solid var(--chim-frame-dim); overflow-wrap:anywhere;
 }
-#creator-panel .cc-review > img { width:100%; border-radius:4px; }
+#creator-panel .cc-review > img { width:100%; border-radius:min(24px,14.286%) / min(24px,12.857%); }
 #creator-panel .cc-review-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.35rem; }
 #creator-panel .cc-review-heading button { border-color:var(--chim-accent); color:var(--chim-accent); }
 #creator-panel .cc-review h3 { margin:0; font-size:1.4rem; }

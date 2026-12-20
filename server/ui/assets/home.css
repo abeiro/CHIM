@@ -204,6 +204,7 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 .hd-chat-line { display: flex; align-items: flex-start; gap: 10px; }
 .hd-chat-line.is-player { flex-direction: row-reverse; }
 .hd-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: #2c2c2c; color: var(--chim-gold); font: 700 14px/1 Arial, sans-serif; text-transform: uppercase; }
+.home-player-photo { border-radius: 6px; }
 .is-player .hd-avatar { background: var(--chim-accent); color: #1a1205; }
 .hd-bubble { min-width: 0; max-width: 82%; padding: 8px 12px; border-radius: 4px 12px 12px 12px; background: #282828; }
 .is-player .hd-bubble { border-radius: 12px 4px 12px 12px; background: rgba(242, 124, 17, .13); }

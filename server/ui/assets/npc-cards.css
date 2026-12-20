@@ -190,9 +190,9 @@
 /* Donor race art at the donor's narrowest size (140px), fixed so lazy loads never shift the card and the fields
    column keeps room for full profile and voice names. The dark fill shows until the image arrives. */
 .npc-race-art { width:clamp(96px, 10vw, 140px); height:auto; aspect-ratio:1; object-fit:cover; display:block; background:#1e1e1e; }
-/* Card portraits are ovals with a thin accent ring, so the face reads as a portrait rather than a flat square. */
-.npc-card .npc-right { border-radius:50%; overflow:hidden; isolation:isolate; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .55), 0 6px 16px rgba(0, 0, 0, .45); }
-.npc-card .npc-race-art { width:clamp(84px, 8.5vw, 116px); aspect-ratio:4 / 5; }
+/* Scale the portrait and its corners together when the card has less space. */
+.npc-card .npc-right { width:min(168px, 45%); border-radius:14.2857% / 13.6364%; overflow:hidden; isolation:isolate; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .55), 0 6px 16px rgba(0, 0, 0, .45); }
+.npc-card .npc-race-art { width:100%; aspect-ratio:21 / 22; }
 @media (max-width: 720px){ .npc-race-art { width:72px; } }
 /* NPC editor: compact heading and saved summary, draft markers, unknown-outcome review and sticky Save/Cancel. */
 .npc-editor-heading h1 { font-family:MagicCards, serif; font-size:1.5rem; line-height:1.25; overflow-wrap:anywhere; }
@@ -232,9 +232,9 @@
    dialog's own bar in the dialog), so Save stays reachable on every width. */
 .panel.npc-editor-form { overflow:visible; }
 .page-heading.npc-editor-heading { position:sticky; top:0; z-index:2; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 4px; padding:10px 0; background:#232323; border-bottom:1px solid #444; }
-/* The portrait beside the title, the same oval and ring as the cards; My tags and the star sit before the actions. */
+/* The portrait beside the title, the same corners and ring as the cards; My tags and the star sit before the actions. */
 .npc-editor-title { display:flex; align-items:center; gap:12px; min-width:0; }
-.npc-editor-portrait { flex:none; width:44px; height:52px; border-radius:50%; object-fit:cover; object-position:50% 20%; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .65), 0 0 14px rgba(242, 124, 17, .25); background:#1e1e1e; }
+.npc-editor-portrait { flex:none; width:68px; height:72px; border-radius:10px; object-fit:cover; object-position:50% 20%; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .65), 0 0 14px rgba(242, 124, 17, .25); background:#1e1e1e; }
 .npc-editor-heading > .npc-editor-meta { flex:0 1 auto; flex-wrap:nowrap; margin:0 0 0 auto; padding:0; border:0; }
 .npc-editor-heading > .npc-editor-meta + .npc-editor-actions { margin-left:0; }
 .npc-editor-dialog .page-heading.npc-editor-heading { top:var(--npc-dialog-bar-h, 0px); }

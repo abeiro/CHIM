@@ -561,7 +561,7 @@
 /* Keep the artwork visible beside the character editor and the in-game tabs. */
 .player-profile-layout { display:grid; grid-template-columns:clamp(230px,27%,360px) minmax(0,1fr); gap:1rem; align-items:start; }
 .player-picture { position:sticky; top:1rem; min-width:0; }
-.player-photo { position:relative; overflow:hidden; aspect-ratio:3/4; border-radius:6px; background:#191a1c center/cover; }
+.player-photo { position:relative; overflow:hidden; aspect-ratio:3/4; border-radius:24px; background:#191a1c center/cover; }
 .player-photo img { width:100%; height:100%; object-fit:cover; }
 .player-photo > div { position:absolute; inset:auto 0 0; padding:3em 1em 1em; background:linear-gradient(transparent,#0d0e11ed); color:#f6edd9; overflow-wrap:anywhere; }
 .player-photo strong { display:block; font:1.6rem Georgia,serif; }
@@ -570,8 +570,8 @@
 .player-picture [role=status] { font-size:.9em; margin:.65rem 0; }
 .player-photo-picker:not([hidden]) { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; max-height:16rem; overflow:auto; }
 .player-photo-picker button { min-width:0; padding:.15rem!important; }
-.player-photo-picker img { width:100%; aspect-ratio:3/4; object-fit:cover; }
-.player-thumbnail { float:left; width:42px; height:56px; object-fit:cover; margin-right:.7rem; }
+.player-photo-picker img { border-radius:14% / 10.5%; width:100%; aspect-ratio:3/4; object-fit:cover; }
+.player-thumbnail { border-radius:6px; float:left; width:42px; height:56px; object-fit:cover; margin-right:.7rem; }
 .player-profile-content { min-width:0; }
 .player-profile-content > [hidden],.player-picture [hidden] { display:none!important; }
 @media(max-width:850px) {

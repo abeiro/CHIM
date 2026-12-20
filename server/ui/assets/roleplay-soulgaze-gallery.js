@@ -137,6 +137,9 @@
     function renderCard(item, index) {
         var li = el('li', 'sg-card');
         var button = el('button', 'sg-thumb');
+        if (item.source === 'portrait' || item.source === 'player' || item.portrait_of?.length) {
+            li.classList.add('sg-portrait');
+        }
         button.type = 'button';
         button.setAttribute('aria-label', 'Open ' + title(item));
         if (isVideo(item)) {
