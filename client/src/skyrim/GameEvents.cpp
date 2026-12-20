@@ -1350,8 +1350,8 @@ namespace chim {
             [](const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags, const std::string& argDescription) {
                 NamedPlaces::get().create(argName, argRadius, argShared, argTags, argDescription);
             },
-            [](std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags, const std::string& argDescription) {
-                NamedPlaces::get().update(argPlaceId, argName, argTags, argDescription);
+            [](std::int64_t argPlaceId, const std::string& argName, double argRadius, const std::vector<std::string>& argTags,
+                const std::string& argDescription) { NamedPlaces::get().update(argPlaceId, argName, argRadius, argTags, argDescription);
             },
             [](std::int64_t argPlaceId) { NamedPlaces::get().remove(argPlaceId); });
         QuestStop::get().setStateHandler([](const QuestStop::State& argState) { UtilitiesView::setQuestStop({argState.busy, argState.message}); });

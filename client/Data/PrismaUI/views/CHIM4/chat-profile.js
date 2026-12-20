@@ -228,7 +228,7 @@
         } else if (profileState === 'loading') {
             slotLine.textContent = 'Reading the profile...';
         } else {
-            slotLine.textContent = profileState === 'error' ? 'The profile could not be read. Use Read again.' : 'No profile in use';
+            slotLine.textContent = profileState === 'error' ? 'The profile could not be read. Press Read Again.' : 'No profile in use';
         }
         if (data) {
             showProfileChoices(data, editable);
@@ -249,9 +249,9 @@
         } else if (!(data.profile && data.profile.id)) {
             randomHint.textContent = 'This NPC uses no profile, so there is nothing to switch.';
         } else if (!data.rotateMode) {
-            randomHint.textContent = 'Only used when Model is Random. Everyone on this profile.';
+            randomHint.textContent = 'Works when Model is Random. Affects the whole profile.';
         } else {
-            randomHint.textContent = 'Picks a model at random for each reply. Everyone on this profile.';
+            randomHint.textContent = 'Picks a random model each reply. Affects the whole profile.';
         }
         showSwitch(middleToggle, middle.on, editable);
         if (!data) {

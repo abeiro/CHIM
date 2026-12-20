@@ -104,10 +104,10 @@
 
     // Why an NPC has no pin, or '' when it has one. otherMap is the map it is on when that is not the one shown.
     function notDrawn(npc, point, otherMap) {
-        if (otherMap) { return 'on ' + otherMap.name; }
-        if (npc.pos.map === 'other') { return npc.pos.worldspace || 'another worldspace'; }
-        if (npc.pos.map === 'none') { return 'no position yet'; }
-        if (!point) { return 'outside the map'; }
+        if (otherMap) { return 'On ' + otherMap.name; }
+        if (npc.pos.map === 'other') { return npc.pos.worldspace ? 'On ' + npc.pos.worldspace : 'Not on this map'; }
+        if (npc.pos.map === 'none') { return 'No position yet'; }
+        if (!point) { return 'Not on this map'; }
         return '';
     }
 
@@ -284,7 +284,7 @@
             crumbTown.textContent = inTown ? town.name : '';
             crumbNote.textContent = '';
             fit.title = inTown ? 'Show the whole town' : 'Show the whole map';
-            help.textContent = inTown ? 'Esc or Backspace to go back.' : 'Scroll to zoom, drag to pan, click a town to open it.';
+            help.textContent = inTown ? 'Press Esc or Backspace to go back.' : 'Use + and − to zoom. Select a town to open it.';
             canvas.setAttribute('aria-label', inTown
                 ? 'Local map of ' + town.name + '. Arrow keys pan, plus and minus zoom, Tab moves between buildings and NPCs, Enter opens one, Backspace returns to ' + mapName + '.'
                 : 'Map of ' + mapName + '. Arrow keys pan, plus and minus zoom, Tab moves between NPCs and towns, Enter opens one' + (onHistory ? ' and H shows an NPC\'s History.' : '.'));
@@ -1065,7 +1065,7 @@
                 key = 'npc:' + items.map(function (item) { return item.npc.id; }).join(',');
                 fill = function () {
                     var keys = '';
-                    if (focused) { keys = onHistory ? 'Enter: roster row · H: History' : 'Enter: roster row'; }
+                    if (focused) { keys = onHistory ? 'Press Enter for the roster row, H for History' : 'Press Enter for the roster row'; }
                     fillCard(items, null, keys);
                 };
             } else if (target.town) {
@@ -1073,7 +1073,7 @@
                 key = 'town:' + target.town.name;
                 fill = function () {
                     fillCard([], {title: target.town.name, lines: [count + (count === 1 ? ' building' : ' buildings')]},
-                        focused ? 'Enter: open its local map' : 'Click to open its local map');
+                        focused ? 'Press Enter to open its town map' : '');
                 };
             } else {
                 var inside = townItems.filter(function (item) { return item.building === target.building; });
@@ -1081,7 +1081,7 @@
                 fill = function () {
                     var doors = target.building.doors.length;
                     var line = doors + (doors === 1 ? ' door' : ' doors') + (inside.length ? ' · ' + inside.length + ' on the roster here' : '');
-                    fillCard(inside, {title: target.building.name, lines: [line]}, focused && inside.length ? 'Enter: their cards' : '');
+                    fillCard(inside, {title: target.building.name, lines: [line]}, focused && inside.length ? 'Press Enter for their cards' : '');
                 };
             }
             key += focused ? '|focus' : '';
@@ -1165,7 +1165,7 @@
                 var text = element('span', 'bgl-map-entry-text');
                 text.appendChild(element('strong', '', npc.name));
                 text.appendChild(element('small', '', (npc.place || 'Unknown place') + (npc.pos.interior ? ' (indoors)' : '')));
-                if (reason) { text.appendChild(element('small', 'bgl-map-off', 'Not drawn: ' + reason)); }
+                if (reason) { text.appendChild(element('small', 'bgl-map-off', reason)); }
                 button.appendChild(text);
                 button.title = otherMap ? 'Show ' + npc.name + ' on the map of ' + otherMap.name
                     : (reason ? 'Open ' + npc.name + ' in the roster' : 'Show ' + npc.name + ' on the map');
@@ -1185,8 +1185,8 @@
                 row.appendChild(button);
                 list.appendChild(row);
             });
-            hiddenNote.textContent = hidden > 0 ? hidden + ' of ' + npcs.length + ' not drawn on this map.' : '';
-            if (npcs.length === 0) { list.appendChild(element('li', 'bgl-map-note', 'No NPC is on the roster.')); }
+            hiddenNote.textContent = hidden > 0 ? hidden + ' of ' + npcs.length + ' not on this map.' : '';
+            if (npcs.length === 0) { list.appendChild(element('li', 'bgl-map-note', 'No NPCs yet. Look at an NPC, then press Enrol.')); }
         }
 
         // Shows the NPC and focuses its pin: in the open town when it is there, else on the world map at

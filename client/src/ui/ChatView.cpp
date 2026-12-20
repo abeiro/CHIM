@@ -935,7 +935,7 @@ namespace chim {
         }
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
         if (session && (NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
-            setStatus("Continue Speaking is for the NPCs. Choose Talk to NPCs first.");
+            setStatus("Continue Speaking is for NPCs. Switch back to the NPCs first.");
             return;
         }
         // A push-to-talk take still being transcribed would answer after this turn, so it ends first.
@@ -1531,7 +1531,7 @@ namespace chim {
             }
             const auto text = readText("text");
             if (action == "standingNoteSave" && (text.empty() || text.size() > 500)) {
-                setStatus("Write a scene note of up to 500 bytes first.");
+                setStatus("Write a short scene note first.");
                 return;
             }
             sendStandingNote(action == "standingNoteSave" ? "scene.note.save" : "scene.note.clear", action == "standingNoteSave" ? text : std::string());
@@ -2241,7 +2241,7 @@ namespace chim {
         if (argOutcome == "posted") {
             addLine({}, "Scene note posted for eligible NPCs in this game.", "system");
         } else if (argOutcome == "unconfirmed") {
-            addLine({}, "The server did not confirm the scene note; it may or may not have been posted.", "system");
+            addLine({}, "Not sure the note arrived. Reopen chat to check.", "system");
         } else if (argOutcome != "other_game") {
             addLine({}, argMessage.empty() ? std::string("The scene note was not posted.") : "The scene note was not posted: " + argMessage, "system");
         }

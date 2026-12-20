@@ -13,20 +13,21 @@
     let frame = null;
     window.chim4BrowserVersion = 4;
     // The only server pages this shell frames, by path and query under the server's /ui/ path, with
-    // their frame titles. The plugin builds the URL from the same fixed list; anything else is refused.
+    // their titles, shown in the header strip and given to the frame. The plugin builds the URL from
+    // the same fixed list; anything else is refused.
     const PAGES = {
-        '': 'CHIM server home',
-        '?section=roleplay&tab=backgroundlife': 'CHIM Background Life',
-        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history',
-        'configuration?tab=settings&settings_tab=global-connectors': 'CHIM Models',
-        'configuration?tab=settings': 'CHIM Settings',
-        'configuration?tab=profiles': 'CHIM Profiles',
-        'configuration?tab=player&ingame=1&diary=1': 'CHIM Player Diary',
-        'configuration?tab=player&ingame=1': 'CHIM Player',
-        'configuration?tab=narration': 'CHIM Narrators',
-        'configuration?tab=prompts': 'CHIM Prompts',
-        'configuration?tab=npc#entity/npc': 'CHIM NPCs',
-        'configuration?tab=serverplugins': 'CHIM Server Plugins'
+        '': 'Server Home',
+        '?section=roleplay&tab=backgroundlife': 'Background Life',
+        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'Background Life History',
+        'configuration?tab=settings&settings_tab=global-connectors': 'Models',
+        'configuration?tab=settings': 'Settings',
+        'configuration?tab=profiles': 'Profiles',
+        'configuration?tab=player&ingame=1&diary=1': 'Player Diary',
+        'configuration?tab=player&ingame=1': 'Player',
+        'configuration?tab=narration': 'Narrators',
+        'configuration?tab=prompts': 'Prompts',
+        'configuration?tab=npc#entity/npc': 'NPCs',
+        'configuration?tab=serverplugins': 'Server Plugins'
     };
 
     // Compare native decimal counters without rounding a 64-bit value through a JS number.
@@ -53,10 +54,11 @@
         if (state.status === 'open' && state.opening === opening) return;
         opening = state.opening;
         clearFrame();
+        status.classList.remove('is-title');
         retired = state.status === 'closed';
         root.hidden = retired;
         if (retired) return;
-        status.textContent = 'Opening server page… If it stays blank, check the server. Close remains available.';
+        status.textContent = 'Opening page… If it stays blank, check the CHIM server.';
         close.focus();
         let url;
         try { url = new URL(state.url); } catch (_) { status.textContent = 'Server address is unavailable.'; return; }
@@ -77,12 +79,15 @@
         const current = opening;
         root.classList.toggle('player-browser', Boolean(player));
         frame = document.createElement('iframe');
-        frame.title = PAGES[page];
+        frame.title = 'CHIM ' + PAGES[page];
         frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {
             // A frame load does not prove HTTP success; error pages also fire this event.
-            if (!retired && current === opening) status.textContent = player ? 'Player' : '';
+            if (!retired && current === opening) {
+                status.textContent = PAGES[page];
+                status.classList.add('is-title');
+            }
         });
         frame.src = url.href;
         slot.append(frame);
@@ -108,7 +113,8 @@
     discard.addEventListener('click', () => {
         // Only native acknowledgement clears the frame; an unavailable listener never silently discards it.
         if (typeof window.chim4BrowserCommand !== 'function') {
-            status.textContent = 'The game close control is unavailable.';
+            status.textContent = "Couldn't close the page. Press Close again.";
+            status.classList.remove('is-title');
             keepOpen();
             return;
         }

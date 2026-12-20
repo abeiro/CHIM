@@ -675,7 +675,7 @@
         if (mode === 'narrator') {
             if (draftTarget === 'npc' || draftTarget === 'assistant') {
                 if (narratorTarget.disabled || !narratorState || narratorState.active) {
-                    showStatus('No narrator is selected. Pick one under Edit narrators.');
+                    showStatus('No narrator selected. Pick one under Edit Narrators.');
                 } else {
                     narratorCommand('narratorTarget', {target: 'narrator'});
                 }
@@ -706,7 +706,7 @@
         setHypnosisArmed(mode === 'hypnosis');
         if (mode === 'director') {
             if (directBlocked) {
-                showStatus('Choose Talk to NPCs to use Director Mode.');
+                showStatus(draftTarget === 'npc' ? 'Nobody nearby can hear you.' : 'Switch back to the NPCs first.');
             } else {
                 setDirectArmed(true);
             }
@@ -714,17 +714,17 @@
             setDirectArmed(false);
         }
         if (injectChat) {
-            showStatus('Inject & Chat: Enter posts your line as a public scene note, then the NPC reacts to it.');
+            showStatus('Inject & Chat: type an event. The NPC reacts.');
         }
         if (cheatMode) {
             showStatus(playerCompliance
                 ? 'Cheat Mode: the NPC acts out what you type. Your text is not spoken or remembered.'
-                : 'Cheat Mode: the server has not confirmed it yet. If it cannot take these lines, the game says so and keeps your line.');
+                : 'Cheat Mode may not be ready. Your line is kept.');
         }
         updatePlaceholder();
         if (autoChat) {
             showStatus(suggestionsAvailable ? 'Choose a reply or type what you want to say.'
-                : 'Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
+                : 'Auto Chat: type the gist. Your character phrases it.');
         }
         if (hypnosisArmed) {
             showStatus('Hypnosis: describe who ' + hypnosisState.listener + ' becomes.');
@@ -799,7 +799,7 @@
         smartWait = true;
         updatePlaceholder();
         showMode();
-        showStatus('Smart Wait: describe what happens while you wait. Enter opens the Wait menu; the mode then returns to Talk.');
+        showStatus('Smart Wait: describe the wait, then press Enter.');
     }
 
     // Sends the Smart Wait scene like a line, so the box keeps the text until the plugin accepts it. The mode returns to
@@ -814,7 +814,7 @@
             return;
         }
         if (new Blob([text]).size > SMART_WAIT_MAX_BYTES) {
-            showStatus('The Smart Wait scene is too long: keep it under ' + SMART_WAIT_MAX_BYTES + ' bytes.');
+            showStatus('Wait scene is too long. Shorten it.');
             return;
         }
         var sent = {kind: 'smartWait', request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
@@ -835,7 +835,7 @@
     // server, so the NPC reacts to it instead of only carrying on the conversation.
     function requestContinue(afterNote) {
         if (draftTarget !== 'npc') {
-            showStatus('Continue Speaking is for the NPCs. Choose Talk to NPCs first.');
+            showStatus('Continue Speaking is for NPCs. Switch back to the NPCs first.');
             return;
         }
         if (nobodyListening) {
@@ -861,7 +861,7 @@
     // checks and receipt. The NPC is asked to go on only once the server confirmed the note.
     function injectAndChat(text) {
         if (draftTarget !== 'npc') {
-            showStatus('Choose Talk to NPCs to post a scene note.');
+            showStatus('Switch back to the NPCs first.');
             return;
         }
         if (notePending) {
@@ -1003,7 +1003,7 @@
         narratorHistoryLabel.textContent = 'History';
         // While the chorus is addressed its shared lines show instead, each with its speaker.
         if (narratorState && narratorState.active && narratorState.group && Array.isArray(narratorState.chorusHistory)) {
-            narratorHistoryLabel.textContent = 'Chorus history';
+            narratorHistoryLabel.textContent = 'Chorus History';
             narratorState.chorusHistory.forEach(function (line) {
                 var rows = typeof line === 'string' ? line.split('\n') :
                     (line && typeof line.speaker === 'string' && typeof line.body === 'string' ? [line.speaker + ': ' + line.body] : []);
@@ -1141,7 +1141,7 @@
         if (!narratorState) {
             narratorNote.textContent = 'Load a game to talk to a narrator.';
         } else if (ids.length === 0) {
-            narratorNote.textContent = 'No narrator yet. Create one under Edit narrators.';
+            narratorNote.textContent = 'No narrator yet. Create one under Edit Narrators.';
         } else {
             narratorNote.textContent = '';
         }
@@ -1173,7 +1173,7 @@
         narratorDefinition.value = shown;
         var hasSelected = !!(narratorState && typeof narratorState.selected === 'string');
         narratorTarget.disabled = !narratorState || (!narratorState.active && !hasSelected);
-        narratorTarget.textContent = narratorState && narratorState.active ? 'Talk to NPCs' : 'Talk to narrator';
+        narratorTarget.textContent = narratorState && narratorState.active ? 'Talk To NPCs' : 'Talk To Narrator';
         narratorComment.disabled = !hasSelected;
         // The Current Target sub-button and the popover header name the selected narrator and who answers.
         var selectedEntry = hasSelected ? narratorState.definitions[narratorState.selected] : null;
@@ -1283,11 +1283,7 @@
         }
         soulgazeDot.className = 'soulgaze-status-dot is-' + visualContextState;
         soulgazeStatusText.textContent = status;
-        var contextLabel = document.getElementById('visual-context');
-        var descriptions = {stored: 'saved', missing: 'none'};
-        contextLabel.textContent = 'Scene snapshot: ' + (descriptions[visualContextState] || 'unknown');
-        contextLabel.title = status;
-        soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh snapshot' : 'Capture snapshot';
+        soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh Snapshot' : 'Capture Snapshot';
         var text = soulgazeUnavailable || 'Soulgaze. ' + status;
         soulgazeButton.title = text;
         soulgazeNote.textContent = text;
@@ -1322,7 +1318,7 @@
         var description = pending ? 'Waiting for the current setting.' : vanillaEnabled ?
             'On. Vanilla dialogue-menu conversations and nearby ambient NPC chatter appear in chat and Recent Context and are added to AI context.' :
             'Off. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are hidden and excluded from AI context. Normal dialogue and subtitles still work.';
-        vanillaStateChip.textContent = pending ? '\u2026' : (vanillaEnabled ? 'ON' : 'OFF');
+        vanillaStateChip.textContent = pending ? '' : (vanillaEnabled ? 'ON' : 'OFF');
         vanillaButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (vanillaEnabled ? 'is-on' : 'is-off'));
         // 'mixed' is the honest ARIA value while the value in use is unknown.
         vanillaButton.setAttribute('aria-pressed', pending ? 'mixed' : String(vanillaEnabled));
@@ -1352,7 +1348,7 @@
         var pending = spectating === null;
         var description = pending ? 'Waiting for the current setting.' : spectating ?
             'On. NPCs act as if you were not there and do not hear your lines.' : 'Off. NPCs see and hear you as usual.';
-        spectatorStateChip.textContent = pending ? '\u2026' : (spectating ? 'ON' : 'OFF');
+        spectatorStateChip.textContent = pending ? '' : (spectating ? 'ON' : 'OFF');
         spectatorButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (spectating ? 'is-on' : 'is-off'));
         spectatorButton.setAttribute('aria-pressed', pending ? 'mixed' : String(spectating));
         spectatorButton.disabled = pending;
@@ -1743,6 +1739,17 @@
         selector.toggle.setAttribute('aria-expanded', 'true');
         selector.list.classList.remove('hidden');
         selectedTile(selector).focus();
+        // A dropdown in a drawer opens in place, so scroll the drawer until every choice clears the footer,
+        // without pushing the trigger out of view.
+        var drawerBody = selector.list.closest('.chat-drawer-body');
+        if (drawerBody) {
+            var bodyBox = drawerBody.getBoundingClientRect();
+            var hiddenBelow = selector.list.getBoundingClientRect().bottom + 8 - bodyBox.bottom;
+            var room = selector.toggle.getBoundingClientRect().top - bodyBox.top;
+            if (hiddenBelow > 0 && room > 0) {
+                drawerBody.scrollTop += Math.min(hiddenBelow, room);
+            }
+        }
     }
 
     // Wires one dropdown: the trigger opens it, the arrow keys move between tiles, Esc or Tab closes it, and a
@@ -2132,7 +2139,7 @@
         }
         asked.needsCheck = result !== 'sent';
         if (result !== 'sent') {
-            showStatus('Your last line may or may not have been sent. Reopen the chat or press Send to check.');
+            showStatus('Not sure your line arrived. Press Send to check.');
         }
     }
 
@@ -2489,7 +2496,13 @@
             if (row.dataset.signature !== signature) {
                 row.dataset.signature = signature;
                 row.querySelector('.scene-name').textContent = entry.name;
-                row.querySelector('.scene-tag').textContent = member ? 'group' : entry.object ? 'object' : '';
+                var tag = '';
+                if (member) {
+                    tag = 'Group';
+                } else if (entry.object) {
+                    tag = 'Object';
+                }
+                row.querySelector('.scene-tag').textContent = tag;
                 row.querySelector('.scene-role').textContent = entry.role || '';
                 row.querySelector('.scene-status').textContent = detail;
                 row.querySelector('.scene-distance').textContent = distance;
@@ -2725,7 +2738,7 @@
                 return false;
             }
             if (narratorTarget.disabled || !narratorState || narratorState.active) {
-                showStatus('No narrator is selected. Pick one under Edit narrators.');
+                showStatus('No narrator selected. Pick one under Edit Narrators.');
                 return true;
             }
             input.value = shortcut.text;
@@ -2735,7 +2748,7 @@
             return true;
         }
         if (shortcut.kind === 'direct' && directBlocked) {
-            showStatus('Choose Talk to NPCs to use Director Mode.');
+            showStatus(draftTarget === 'npc' ? 'Nobody nearby can hear you.' : 'Switch back to the NPCs first.');
             return true;
         }
         return false;
@@ -2804,9 +2817,9 @@
         } else if (nobodyListening && lineTarget !== 'assistant') {
             showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
         } else if (kind === 'direct' && directBlocked) {
-            showStatus('Choose Talk to NPCs to use Director Mode.');
+            showStatus('Switch back to the NPCs first.');
         } else if (spectating && kind === 'send' && lineTarget === 'npc' && text !== '' && !cheatMode && !(shortcut && shortcut.kind === 'cheat')) {
-            showStatus('Spectator is on, so the NPCs do not hear you. Use Director, Event Inject or Cheat Mode, or turn Spectator off.');
+            showStatus('Spectator is on. NPCs can\'t hear you.');
         } else if (text !== '') {
             var sent = {kind: kind, request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
             pending = sent;
@@ -2832,7 +2845,7 @@
                 showStatus('The chat is not connected to the game. Your line was kept.');
             } else if (pending === sent && result === 'failed') {
                 sent.needsCheck = true;
-                showStatus('Your line may or may not have been sent. Press Send to check before trying again.');
+                showStatus('Not sure your line arrived. Press Send to check.');
             }
         }
         input.focus();
@@ -2912,7 +2925,7 @@
             return;
         }
         if (utf8Length(text) > 500) {
-            showNoteStatus('Keep your scene note to 500 bytes or fewer.', 'problem');
+            showNoteStatus('Scene note is too long. Shorten it.', 'problem');
             sceneNoteInput.focus();
             return;
         }
@@ -2971,7 +2984,7 @@
         var result = sendCommand({action: 'sceneNoteQuery', page: pageId, request: asked.request, opening: opening});
         if (notePending === asked && result !== 'sent') {
             asked.needsCheck = true;
-            showStatus('The scene note may or may not have been posted. Reopen the chat to check.');
+            showStatus('Not sure the note arrived. Reopen chat to check.');
         }
     }
 
@@ -2979,7 +2992,7 @@
     function postInjectNote(text) {
         text = text.replace(/[\r\n]+/g, ' ').trim();
         if (text === '' || utf8Length(text) > 500) {
-            showStatus('Keep your scene note to 500 bytes or fewer.');
+            showStatus('Scene note is too long. Shorten it.');
             return;
         }
         var sent = {request: String(nextNoteRequest++), value: text, token: draftToken, needsCheck: false};
@@ -2990,7 +3003,7 @@
             showStatus('The chat is not connected to the game.');
         } else if (notePending === sent && result === 'failed') {
             sent.needsCheck = true;
-            showStatus('The scene note may or may not have been sent.');
+            showStatus('Not sure the note arrived. Reopen chat to check.');
         }
     }
 
@@ -3168,7 +3181,7 @@
             deleteButton.classList.add('is-confirming');
             deleteButton.textContent = 'Confirm';
             deleteArmTimer = setTimeout(disarmDeleteEvents, DELETE_CONFIRM_MS);
-            showStatus('Delete the last ' + deleteCount + ' lines? Some may be kept. Press again to confirm.');
+            showStatus('Delete the last ' + deleteCount + ' lines? Press Confirm.');
             return;
         }
         disarmDeleteEvents();

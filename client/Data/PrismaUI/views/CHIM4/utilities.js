@@ -14,7 +14,8 @@
  *   {"action": "build_map_tiles"}   the Build map tiles button
  *   {"action": "stop_map_tiles"}    the map tiles Stop button
  *   {"action": "create_place", "name", "radius", "shared", "tags", "description"}  Save location
- *   {"action": "update_place", "location_id", "name", "tags", "description"}       Save changes, with the place ID as text
+ *   {"action": "update_place", "location_id", "name", "radius"?, "tags", "description"}  Save changes, with the place ID as text;
+ *                                                            radius only when the player changed Size
  *   {"action": "remove_place", "location_id"}                Remove, pressed a second time to confirm
  *   {"action": "stop_ai_quests"}    Stop all AI quests, pressed a second time to confirm
  *   {"action": "close", "opening"}  Esc or the close button
@@ -107,6 +108,8 @@
     var placeTypeBoxes = Array.prototype.slice.call(document.querySelectorAll('input[name="place-type"]'));
     // The place whose values were last put in the fields, so a new answer for the same place keeps what is being typed.
     var placeFilledFor = '';
+    // True once the player picks a Size after the fields were filled, so Save Changes also sends it.
+    var placeSizeChanged = false;
     var placeStatus = document.getElementById('place-status');
     var placeUsage = document.getElementById('place-usage');
     // The server ID of the named place the player stands in, as text; '' when there is none.
@@ -130,14 +133,18 @@
     // The question's own area: the Saved place here label, Rename and Remove, the place and the status line.
     var placeReadback = placeStatus.parentNode;
     var REMOVE_LABEL = 'Remove';
-    var REMOVE_CONFIRM_LABEL = 'Confirm remove';
+    var REMOVE_CONFIRM_LABEL = 'Confirm Remove';
     var REMOVE_CONFIRM_DELAY_MS = 400;
     var questStopButton = document.getElementById('quests-stop');
     var questStopStatus = document.getElementById('quests-status');
     var questStopCard = questStopButton.parentNode;
-    var QUEST_STOP_LABEL = 'Stop all';
-    var QUEST_STOP_CONFIRM_LABEL = 'Confirm stop';
-    var QUEST_STOP_IDLE = 'Stops all AI quests in this save.';
+    var QUEST_STOP_LABEL = 'Stop All';
+    var QUEST_STOP_CONFIRM_LABEL = 'Confirm Stop';
+    var QUEST_STOP_IDLE = 'Press twice to end every AI quest.';
+    // Idle status lines: when each tool should be run.
+    var LOCATIONS_IDLE = 'Run once, and after adding location mods.';
+    var MAP_TILES_IDLE = 'Run once in each world.';
+    var VOICES_IDLE = 'Run once, and after adding voice mods.';
     // Stopping cannot be undone in game, so the first press only asks, like Remove. True while the
     // question waits for its second press; when it was asked, so a double click is not an answer.
     var questStopArmed = false;
@@ -176,9 +183,10 @@
     }
 
     // The plugin's status line in the window's words: "stored" reads "saved" and "refused" reads "skipped".
-    function statusText(message) {
+    // With no message the tool's idle hint (when to run it) is shown.
+    function statusText(message, idle) {
         if (typeof message !== 'string' || message === '') {
-            return 'Ready';
+            return idle;
         }
         return message.replace(/\bstored\b/g, 'saved').replace(/\brefused\b/g, 'skipped');
     }
@@ -315,8 +323,7 @@
             questStopArmedAt = Date.now();
             statusBeforeQuestStop = questStopStatus.textContent;
             questStopButton.textContent = QUEST_STOP_CONFIRM_LABEL;
-            questStopStatus.textContent = 'Stop all AI quests in this save? Their NPCs and placed objects are removed. Press '
-                + QUEST_STOP_CONFIRM_LABEL + ' to stop them, or use any other control to keep them.';
+            questStopStatus.textContent = 'Press ' + QUEST_STOP_CONFIRM_LABEL + ' to end every AI quest.';
             if (typeof questStopStatus.scrollIntoView === 'function') {
                 questStopStatus.scrollIntoView({block: 'nearest'});
             }
@@ -363,7 +370,7 @@
         counts.textContent = (total > 0 || done > 0) && !/\d/.test(message) ? voiceParts.join(' \u00b7 ') : '';
         status.textContent = statusText(message.replace(/\b(\d+) without a sample\b/, function (match, missing) {
             return voicesWithoutSample(Number(missing));
-        }));
+        }), VOICES_IDLE);
         exportButton.disabled = state.running === true;
         stopButton.disabled = state.running !== true;
         stopButton.closest('.layout-card').classList.toggle('running', state.running === true);
@@ -408,7 +415,7 @@
         } else {
             // The plugin's running line already counts ("Sending locations (N of M)..."); counts show only when it does not.
             locationsCounts.textContent = total > 0 && !/\d/.test(message) ? sent + ' of ' + total + ' sent' : '';
-            locationsStatus.textContent = statusText(message);
+            locationsStatus.textContent = statusText(message, LOCATIONS_IDLE);
         }
         locationsExportButton.disabled = state.running === true;
         locationsStopButton.disabled = state.running !== true;
@@ -441,7 +448,7 @@
             tileParts.push(count(state.refused) + ' skipped');
         }
         mapTilesCounts.textContent = total > 0 ? tileParts.join(' · ') : '';
-        mapTilesStatus.textContent = statusText(state.message);
+        mapTilesStatus.textContent = statusText(state.message, MAP_TILES_IDLE);
         mapTilesBuildButton.disabled = state.running === true;
         mapTilesStopButton.disabled = state.running !== true;
         mapTilesStopButton.closest('.layout-card').classList.toggle('running', state.running === true);
@@ -503,6 +510,7 @@
             if (placeFilledFor !== state.place_id) {
                 placeFilledFor = state.place_id;
                 placeName.value = state.name;
+                placeSizeChanged = false;
                 placeDescription.value = typeof state.description === 'string' ? state.description : '';
                 // A type ticks its box whatever case the server stored it in, so Save changes keeps it.
                 var lowerTags = tags.map(function (tag) { return tag.toLowerCase(); });
@@ -512,13 +520,14 @@
         } else {
             // Leaving a place whose values filled the fields clears them, so a new save starts empty, not as a copy of it.
             if (placeFilledFor !== '') {
+                placeSizeChanged = false;
                 placeName.value = '';
                 placeDescription.value = '';
                 placeTypeBoxes.forEach(function (box) { box.checked = false; });
                 paintTypes();
             }
             placeFilledFor = '';
-            placeHere.textContent = state.outdoors === true ? 'No custom location here.' : 'Not outdoors.';
+            placeHere.textContent = state.outdoors === true ? 'No custom location here.' : 'Go outdoors to save a location.';
             placeDetail.textContent = '';
             placeBgl.hidden = true;
             placeBgl.textContent = '';
@@ -529,7 +538,7 @@
         placeStatus.textContent = typeof state.message === 'string' ? state.message : '';
         // Standing in a saved location, Save changes leads and a new location is a quieter, separate action.
         placeCreateButton.parentNode.classList.toggle('has-place', hasPlace);
-        placeCreateButton.textContent = hasPlace ? 'Add as new location' : 'Save location';
+        placeCreateButton.textContent = hasPlace ? 'Add As New Location' : 'Save Location';
         placeCreateButton.disabled = busy;
         placeRenameButton.disabled = busy || !hasPlace;
         placeRemoveButton.disabled = busy || !hasPlace;
@@ -541,10 +550,19 @@
             tags: chosenTypes(), description: placeDescription.value});
     });
 
+    placeSize.addEventListener('change', function () {
+        placeSizeChanged = true;
+    });
+
     placeRenameButton.addEventListener('click', function () {
         disarmRemove(true);
         if (placeId !== '') {
-            sendCommand({action: 'update_place', location_id: placeId, name: placeName.value, tags: chosenTypes(), description: placeDescription.value});
+            var update = {action: 'update_place', location_id: placeId, name: placeName.value, tags: chosenTypes(), description: placeDescription.value};
+            // The page is not told a saved place's size, so Size is sent only when the player changed it.
+            if (placeSizeChanged) {
+                update.radius = Number(placeSize.value);
+            }
+            sendCommand(update);
         }
     });
 
@@ -560,8 +578,8 @@
             removeArmedAt = Date.now();
             statusBeforeRemove = placeStatus.textContent;
             placeRemoveButton.textContent = REMOVE_CONFIRM_LABEL;
-            placeStatus.textContent = 'Remove ' + placeShown + (placeIsShared ? ' from all saves' : '')
-                + '? This cannot be undone. Press ' + REMOVE_CONFIRM_LABEL + ' to remove it, or use any other control to keep it.';
+            placeStatus.textContent = 'Press ' + REMOVE_CONFIRM_LABEL + ' again to delete ' + placeShown
+                + (placeIsShared ? ' from all saves.' : '.');
             // In a short or narrow window the question may sit below the visible part of the content.
             if (typeof placeStatus.scrollIntoView === 'function') {
                 placeStatus.scrollIntoView({block: 'nearest'});

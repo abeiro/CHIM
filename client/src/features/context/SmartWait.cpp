@@ -93,7 +93,7 @@ namespace chim {
         // Everything is checked before anything is kept, so a refusal leaves no scene behind.
         const auto text = normalized(argText);
         if (!text) {
-            argProblem = "Describe what happens while you wait in one line of up to 500 bytes.";
+            argProblem = "Describe the wait in one short line.";
             return false;
         }
         argProblem = problem();

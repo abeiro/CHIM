@@ -108,7 +108,7 @@
         <div id="npc-switches" role="group" aria-label="NPC Settings" hidden>
             <button type="button" role="switch" data-key="bgl.enabled"><i aria-hidden="true">&#x1F30D;</i>Background Life <span></span></button>
             <button type="button" role="switch" data-key="diary.auto.enabled"><i aria-hidden="true">&#x1F4D9;</i>Auto Diary <span></span></button>
-            <button type="button" role="switch" data-key="dynamic_profile"><i aria-hidden="true">&#x267B;&#xFE0F;</i>Dynamic Bio <span></span></button>
+            <button type="button" role="switch" data-key="dynamic_profile"><i aria-hidden="true">&#x267B;&#xFE0F;</i>Dynamic Profile <span></span></button>
             <button type="button" role="switch" data-key="dialogue.private_thoughts.enabled"><i aria-hidden="true">&#x1F4AD;</i>Private Thoughts <span></span></button>
             <button type="button" role="switch" data-key="memory.middle_term.enabled"><i aria-hidden="true">&#x1F4C3;</i>Recollections <span></span></button>
             <button type="button" role="switch" data-key="memory.compact_scene_history"><i aria-hidden="true">&#x1F5DE;&#xFE0F;</i>Short-Term Memory <span></span></button>
@@ -201,7 +201,7 @@
                     <h2 id="hud-layout-title" class="group-title">HUD Layout</h2>
                     <label>Recent Context Position<select id="contextCorner"></select></label>
                     <label>Info HUD Position<select id="infoHudCorner"></select></label>
-                    <span id="hud-layout-error" role="alert" hidden>Could not save positions to chim.ini.</span>
+                    <span id="hud-layout-error" role="alert" hidden>Couldn't save HUD positions. Try again.</span>
                 </section>
             </div>
 
@@ -232,7 +232,7 @@
                     <textarea id="object-npc-bio" rows="4" maxlength="2000" spellcheck="true"></textarea>
                 </label>
                 <div class="object-npc-actions">
-                    <button type="button" class="setting-btn" id="object-npc-create">Create</button>
+                    <button type="button" id="object-npc-create">Create NPC</button>
                 </div>
             </section>
         </div>
@@ -252,12 +252,12 @@
             <p id="browser-home-help">Open the CHIM server home page in your web browser</p>
             <p id="server-plugins-help">Manage server plugins and their settings without leaving the game</p>
             <p id="creator-help">Create or import a character, choose an outfit and place them in this game</p>
-            <p id="custom-location-help">Name the place you are standing in, or change or remove its custom location</p>
+            <p id="custom-location-help">Name, rename or clear the place you're standing in</p>
             <p id="info-hud-help">Show or hide the CHIM Info HUD</p>
             <p id="interact-help">Choose an interaction with what you are looking at</p>
             <p id="settings-help">Open CHIM Settings</p>
             <p id="context-help">Hide Recent Context</p>
-            <p id="utilities-help">Open Utilities: send locations, build map tiles, export game voices and stop AI quests</p>
+            <p id="utilities-help">Send locations, build maps and export voices</p>
             <p id="close-help">Close the menu (Esc)</p>
         </div>
     </main>

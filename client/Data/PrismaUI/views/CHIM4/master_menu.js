@@ -137,11 +137,11 @@
         npcDeactivate: 'Disable CHIM for {name} until you activate them again.',
         npcActivate: 'Enable CHIM for {name}.',
         talk: 'Open the chat to talk with {name}.',
-        interact: 'Give, show, use or describe an action on {name}.',
+        interact: 'Give, show or do something with {name}.',
         roleplay: "Edit {name}'s personality, background and way of speaking.",
-        npcDiary: 'Send {name}’s profile and recent dialogue to the diary model now.',
+        npcDiary: 'Have {name} write a diary entry now.',
         other: 'More actions for {name}.',
-        npcUpdate: 'Refresh {name}’s dynamic profile, even with few new events.',
+        npcUpdate: 'Update {name}’s profile from recent events now.',
         npcFollow: 'Tell {name} to follow you.',
         npcWait: 'Tell {name} to wait here.',
         back: 'Return to the main wheel.',
@@ -206,7 +206,7 @@
         document.getElementById('npc-wheel-title').textContent = slot.textContent.trim();
         var name = wheelNpc ? wheelNpc.name : '';
         document.getElementById('npc-wheel-help').textContent = slotDisabled(slot)
-            ? (wheelNpc && wheelNpc.managed ? 'A living CHIM character is required.' : 'CHIM does not manage ' + name + ' yet. Activate them first.')
+            ? (wheelNpc && wheelNpc.managed ? 'Not available for dead characters.' : 'Activate ' + name + ' first.')
             : WHEEL_HELP[slot.getAttribute('data-slot')].replace('{name}', name);
         if (document.activeElement !== slot) { slot.focus(); }
     }
@@ -529,10 +529,10 @@
         var states = {
             checking: ['Checking…', 'Contacting the current server.'],
             offline: ['Offline', 'Start the CHIM server and check the server address.'],
-            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'The server answered. Check the live updates address and server worker.'],
+            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'Live updates are offline. Check the Live Updates address.'],
             mismatch: ['Incompatible', 'Update the client and server to compatible versions.'],
             malformed: ['Unexpected reply', 'Check that the server address points to the CHIM server.'],
-            legacy: ['Older server', 'The server answered without version details.']
+            legacy: ['Older server', 'Update CHIM from the launcher.']
         };
         var state = states[data.health] || states.offline;
         modal.hidden = true;

@@ -172,7 +172,12 @@ body {
 
 #chim-status-hud .target-row {
     padding-left: 7px;
-    border-left: 2px solid #f27c11;
+    border-left: 2px solid var(--chim-accent);
+}
+
+/* Same 9px inset as the target row's bar, so the name and MODE share one left edge. */
+#chim-status-hud .facts {
+    padding-left: 9px;
 }
 
 #chim-status-hud .target-name {

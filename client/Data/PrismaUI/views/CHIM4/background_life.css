@@ -162,6 +162,10 @@ button:disabled {
     font-size: 12px;
 }
 
+.bgl-roster .bgl-when {
+    white-space: nowrap;
+}
+
 .bgl-roster tr.is-selected td {
     border-top-width: 1px;
 }
@@ -657,6 +661,13 @@ button:disabled {
 #bgl-panel .bgl-map-legend .bgl-map-key.bgl-own,
 #bgl-panel .bgl-map-entry .bgl-map-key.bgl-own {
     border-color: var(--bgl-own);
+}
+
+/* Column headers use the body face near the cell size; the condensed display face read too small here. */
+#bgl-panel #bgl-roster .bgl-roster th {
+    font-family: var(--chim-font-body, inherit);
+    font-size: 13px;
+    letter-spacing: normal;
 }
 
 /* The map's NPC list heading and History's NPC label read like the tabs and the other labels. */

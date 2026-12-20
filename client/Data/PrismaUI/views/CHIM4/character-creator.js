@@ -67,6 +67,7 @@ window.ChimCharacterCreator = (() => {
             row.setAttribute('role','option');
             row.setAttribute('aria-selected',String(option.selected));
             row.textContent = option.text;
+            if (option.title) row.title = option.title;
             rows.appendChild(row);
         }
         popup.appendChild(rows);
@@ -127,7 +128,8 @@ window.ChimCharacterCreator = (() => {
             const now = Date.now();
             prefix = (now - lastTyped < 750 ? prefix : '') + key.toLowerCase();
             lastTyped = now;
-            highlight(Array.from(owner.options).findIndex(option => option.text.toLowerCase().startsWith(prefix)));
+            // Typing an ID also finds an option whose ID is only in its tooltip.
+            highlight(Array.from(owner.options).findIndex(option => option.text.toLowerCase().startsWith(prefix) || option.title.toLowerCase().startsWith(prefix)));
         }
     });
 
@@ -229,7 +231,7 @@ window.ChimCharacterCreator = (() => {
     const mayLeave = () => {
         if (!dirtyForm?.() || discard) return true;
         discard = true;
-        message.textContent = 'Unsaved settings or a pending request. Repeat to leave this screen.';
+        message.textContent = 'Unsaved changes. Press again to discard them.';
         return false;
     };
     const close = () => {
@@ -293,15 +295,21 @@ window.ChimCharacterCreator = (() => {
         element.textContent = '';
         element.append(...nodes);
     }
-    const options = (select, pairs) => replaceContents(select,...pairs.map(([id,label]) => new Option(label,id)));
+    // An optional third value is the option's tooltip, such as an ID kept out of the visible label.
+    const options = (select, pairs) => replaceContents(select,...pairs.map(([id,label,tip]) => {
+        const option = new Option(label,id);
+        if (tip) option.title = tip;
+        return option;
+    }));
     const slotNames = ['Head','Hair','Body','Hands','Forearms','Amulet','Ring','Feet','Calves','Shield','Tail','Long hair','Circlet','Ears'];
     const slots = mask => slotNames.filter((_,i) => mask & (1 << i)).join(', ');
     const slotCount = mask => slotNames.filter((_,i) => mask & (1 << i)).length;
     const state = id => request('state',{id});
 
     function mount(panel,id,imported,advanced) {
-        panel.innerHTML = '<div class="char-create"><p role="status"></p><div class="cc-actions"></div><fieldset hidden></fieldset></div>';
-        const root = panel.firstChild, status = root.firstChild, actions = root.children[1], fields = root.lastChild;
+        panel.innerHTML = '<div class="char-create"><p role="status"></p><fieldset hidden></fieldset><div class="cc-actions"></div></div>';
+        // The action row follows Placement, the last field, so Save sits after everything it saves.
+        const root = panel.firstChild, status = root.firstChild, fields = root.children[1], actions = root.lastChild;
         const get = name => fields.querySelector('[data-'+name+']');
         const identity = document.createElement('div');
         identity.className = 'cc-identity';
@@ -397,7 +405,7 @@ window.ChimCharacterCreator = (() => {
         // No profile is written until Save. Ignore replies belonging to a discarded form.
         function generateDraft(section) {
             run(async () => {
-                status.textContent = 'Generating a draft with the configured model...';
+                status.textContent = 'Generating character…';
                 const values = {};
                 for (const [key,input] of Object.entries(inputs)) values[key] = input.value;
                 const result = await request('generate',{section,prompt:idea.value.trim(),fields:values,creation:recipe,
@@ -420,7 +428,7 @@ window.ChimCharacterCreator = (() => {
         warning.hidden = true;
         root.insertBefore(warning,actions);
         // A placed character of this game gets one full-body picture from Phantasm on CHIM's star field. It is taken
-        // again on Spawn and on Refresh, so it shows the current look.
+        // again on Spawn and on Reload Saved, so it shows the current look.
         const figure = document.createElement('section');
         figure.className = 'cc-figure';
         figure.hidden = true;
@@ -447,7 +455,7 @@ window.ChimCharacterCreator = (() => {
                 } else if (attempt < 3 && retryReasons.includes(reply.reason)) {
                     setTimeout(() => showFigure(attempt + 1),1500);
                 } else {
-                    figureNote.textContent = 'No picture of '+name+' ('+String(reply.reason || 'unknown').slice(0,40)+'). Use Refresh to try again.';
+                    figureNote.textContent = 'No preview for '+name+'. Press Reload Saved to try again.';
                 }
             };
             preview('figure',{rid});
@@ -486,7 +494,7 @@ window.ChimCharacterCreator = (() => {
             reload.disabled = pending;
             spawn.hidden = !id;
             spawn.disabled = blocked || !id || pending || !saved?.session || changed || !saved?.recipe || saved.confirmed;
-            spawn.textContent = saved?.confirmed ? 'Actor linked' : saved?.locked ? 'Retry link' : 'Spawn character';
+            spawn.textContent = saved?.confirmed ? 'In Game' : saved?.locked ? 'Retry Spawn' : 'Spawn Character';
         };
         locks.onchange = () => update();
         const dirty = () => { discard = false; changed = true; status.textContent = 'Unsaved creation settings'; update(); };
@@ -856,7 +864,8 @@ window.ChimCharacterCreator = (() => {
                 const line = document.createElement('div'), info = document.createElement('span');
                 info.textContent = details[key][7] ? label+' · '+details[key][7] : label;
                 const note = document.createElement('small');
-                note.textContent = [slots(mask) || kind,weight != null && weight+' wt',value != null && value+' gold',ed,key].filter(Boolean).join(' · ');
+                note.textContent = [slots(mask) || kind,weight != null && weight+' wt',value != null && value+' gold'].filter(Boolean).join(' · ');
+                line.title = [ed,key].filter(Boolean).join(' · ');
                 info.append(note);
                 const add = equip => {
                     if (recipe.items.some(row => row.id === key)) { status.textContent = 'Already added. Change the quantity in the inventory.'; return; }
@@ -874,10 +883,10 @@ window.ChimCharacterCreator = (() => {
                 };
                 line.append(info,button('Info',async () => {
                     if (data.descriptions) {
-                        note.textContent = descriptions[key] || ed+' · '+key+' · No description';
+                        note.textContent = descriptions[key] || 'No description';
                         return;
                     }
-                    try { const {description} = await request('catalog',{item:key}); note.textContent = description || ed+' · '+key+' · No description'; }
+                    try { const {description} = await request('catalog',{item:key}); note.textContent = description || 'No description'; }
                     catch (error) { report(error); }
                 }));
                 if (replacing) {
@@ -960,7 +969,7 @@ window.ChimCharacterCreator = (() => {
                 '<div data-browser hidden><div class="cc-actions"><select data-outfitSource aria-label="Outfit source" hidden></select><input type="search" data-filter placeholder="Search outfits" aria-label="Search outfits"><button type="button" data-earlier>Previous outfits</button><span data-range aria-live="polite"></span><button type="button" data-later>Next outfits</button></div>'+
                 '<div class="cc-wardrobe" data-wardrobe role="group" aria-label="Outfit presets"></div></div><div class="cc-list" data-inventory></div><small data-total></small><small data-replacement hidden></small>'+
                 '<div class="cc-actions"><select data-itemSource aria-label="Item source" hidden></select><input data-search type="search" aria-label="Find items" placeholder="Name, description or ID" maxlength="100"><select data-category aria-label="Category"></select><select data-slot aria-label="Wearable slot"></select></div><div class="cc-actions"><button type="button" data-prev>Previous</button><span data-summary></span><button type="button" data-next>Next</button></div><div class="cc-list" data-results></div>'+
-                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel to<select data-destination></select></label></div><label><input type="checkbox" data-background> Enable Background Life on first link</label><small>Placement is fixed once saved.</small></div>';
+                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel to<select data-destination></select></label></div><label><input type="checkbox" data-background> Start Background Life When Spawned</label><small>Placement is fixed once saved.</small></div>';
             if (catalog.packs?.length || catalog.skippedPacks || catalog.itemSkips) {
                 const packs = get('packs');
                 packs.hidden = false;
@@ -1021,7 +1030,7 @@ window.ChimCharacterCreator = (() => {
             };
             const refresh = () => {
                 const faces = faceList();
-                options(get('face'),faces.map(([key,face]) => [key,face[6] ? face[2]+' · '+face[4] : 'Preset '+face[2]+' · '+key]));
+                options(get('face'),faces.map(([key,face]) => [key,face[6] ? face[2]+' · '+face[4] : 'Preset '+face[2],key]));
                 if (!catalog.faces[recipe.face]) get('face').add(new Option('Missing · '+recipe.face,recipe.face));
                 get('random').disabled = faces.length < 2;
                 replaceContents(get('portraits'),...faces.map(([key,face]) => {
@@ -1045,7 +1054,7 @@ window.ChimCharacterCreator = (() => {
                 else status.textContent = 'Only one preset for this selection.';
             };
             for (const field of ['location','destination']) {
-                options(get(field),[['',field === 'location' ? 'Near player' : 'Stay here'],...Object.entries(catalog.locations).map(([key,name]) => [key,name+' · '+key])]);
+                options(get(field),[['',field === 'location' ? 'Near player' : 'Stay here'],...Object.entries(catalog.locations).map(([key,name]) => [key,name,key])]);
                 if (recipe[field] && !catalog.locations[recipe[field]]) get(field).add(new Option('Unavailable · '+recipe[field],recipe[field]));
             }
             for (const field of ['disposition','protection','location','destination']) {
@@ -1123,7 +1132,7 @@ window.ChimCharacterCreator = (() => {
             }
             inventory();
             fields.hidden = false;
-            status.textContent = saved.confirmed ? 'Actor linked to this profile.' : saved.locked ? 'Placement reserved. Retry to check the original actor.' :
+            status.textContent = saved.confirmed ? 'Character is in your game.' : saved.locked ? 'Spawn not confirmed. Press Retry Spawn.' :
                 saved.recipe ? 'Creation settings saved.' : 'Review the suggested outfit and save creation settings.';
             if (!id) {
                 changed = !!imported.export_version;
@@ -1178,17 +1187,17 @@ window.ChimCharacterCreator = (() => {
                 await new Promise(resolve => setTimeout(resolve,500));
                 if (root.isConnected) saved = await state(id);
             }
-            status.textContent = (saved.confirmed ? 'Actor linked.' : 'Placement reported. Link pending. Retry to check.')+
+            status.textContent = (saved.confirmed ? 'Character is in your game.' : 'Spawn not confirmed. Press Retry Spawn.')+
                 (result.complete ? '' : ' Some placement steps could not be verified.');
             showFigure();
         }
         const save = button('Save',() => run(saveDraft));
-        const spawn = button('Spawn character',() => run(spawnSaved));
-        const saveSpawn = button('Save and spawn',() => run(async () => {
+        const spawn = button('Spawn Character',() => run(spawnSaved));
+        const saveSpawn = button('Save And Spawn',() => run(async () => {
             await saveDraft();
             if (root.isConnected && id && saved.session) await spawnSaved();
         }));
-        const reload = button('Refresh',() => {
+        const reload = button('Reload Saved',() => {
             if (mayLeave()) {
                 discard = false;
                 if (!id) choose(0,{},true);

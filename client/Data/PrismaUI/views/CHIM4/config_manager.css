@@ -622,3 +622,17 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .history-panel .history-inject .relation-save { flex-direction: column; align-items: flex-end; gap: 4px; }
 .history-panel .history-inject .relation-save .save-note { flex: 0 1 auto; min-width: 0; max-width: 220px; margin: 0; text-align: right; }
 @media (max-width: 560px) { .history-panel .history-inject { grid-template-columns: 1fr; } }
+/* Header: the web links as one labelled group, set apart from Refresh and Close. */
+.header-web { display: flex; align-items: center; gap: 8px; padding-right: 10px; margin-right: 2px; border-right: 1px solid var(--line); }
+.header-web > span { color: var(--muted); font-size: .76rem; }
+/* Profiles: Save in a footer, kept above the scrolled settings and below the sticky toolbar. */
+#profiles-page .action-bar { z-index: 60; }
+/* Web-edit buttons sit at the right end of their tab's header row. */
+.relation-direction .web-edit, .history-toolbar .web-edit { margin-left: auto; }
+.history-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; }
+.history-toolbar > .form-field { flex: 0 1 260px; min-width: 0; }
+/* CHIM MCM: one column for Unbind, Save or the value, and one for Default, on every row kind. */
+.mcm-control > .mcm-key, .mcm-control > .mcm-slider, .mcm-control > input[type="text"] { flex: 1 1 150px; min-width: 0; }
+.mcm-control > .mcm-toggle { flex: 0 1 180px; }
+.mcm-control > .button:not(:last-child):not(.mcm-key), .mcm-control > .mcm-value { flex: none; width: 84px; min-width: 0; }
+.mcm-control > .button:last-child { flex: none; min-width: 72px; margin-left: auto; }
