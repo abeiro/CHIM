@@ -1208,12 +1208,21 @@ final class EntityEditorTest extends TestCase
         $manager = new ConfigManager();
         $this->chatMode('standard', 'Standard', $global['id']);
         $manager->set(ConfigManager::SINGLE_MODEL_MODE, true);
+        $roles = $this->editor->llmRouting()['background'];
         self::assertSame($global['id'], $manager->decisionConnectorId());
-        self::assertSame('standard', $this->editor->llmRouting()['background'][ConfigManager::LLM_DECISIONS]['source']);
+        self::assertSame('standard', $roles[ConfigManager::LLM_DECISIONS]['source']);
+        self::assertSame($global['id'], $roles[ConfigManager::LLM_BACKGROUND_LARGE]['connector_id']);
+        self::assertSame('standard', $roles[ConfigManager::LLM_DIRECTOR]['source']);
+        self::assertSame($global['id'], $manager->directorConnectorId());
+        self::assertSame($global['id'], ConfigManager::diaryConnectorId());
+        self::assertNull($manager->get(ConfigManager::LLM_BACKGROUND_LARGE));
         $manager->set(ConfigManager::SPEECH_TARGET_CONNECTOR_ID, 0);
         self::assertNull($manager->decisionConnectorId(ConfigManager::SPEECH_TARGET_CONNECTOR_ID));
         $manager->set(ConfigManager::SINGLE_MODEL_MODE, false);
         self::assertNull($manager->decisionConnectorId());
+        self::assertNull($manager->directorConnectorId());
+        self::assertNull(ConfigManager::diaryConnectorId());
+
         $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
         $em = Database::getEntityManager();
         $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => $profile['id']], new \DateTimeImmutable()));
@@ -1231,18 +1240,6 @@ final class EntityEditorTest extends TestCase
         self::assertNull($routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['connector_id']);
         self::assertSame('unset', $routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['source']);
         self::assertSame($small['id'], $routing['background'][ConfigManager::LLM_PLAYER_RESPEECH]['connector_id']);
-
-        $manager->set(ConfigManager::SINGLE_MODEL_MODE, true);
-        $roles = $this->editor->llmRouting()['background'];
-        self::assertSame($small['id'], $manager->decisionConnectorId());
-        self::assertSame($global['id'], $roles[ConfigManager::LLM_BACKGROUND_LARGE]['connector_id']);
-        self::assertSame('standard', $roles[ConfigManager::LLM_DIRECTOR]['source']);
-        self::assertSame($global['id'], $manager->directorConnectorId());
-        self::assertSame($global['id'], ConfigManager::diaryConnectorId());
-        self::assertNull($manager->get(ConfigManager::LLM_BACKGROUND_LARGE));
-        $manager->set(ConfigManager::SINGLE_MODEL_MODE, false);
-        self::assertNull($manager->directorConnectorId());
-        self::assertNull(ConfigManager::diaryConnectorId());
         self::assertNotContains(ConfigManager::DIALOGUE_GLOBAL_ONLY, array_column($manager->definitions(), 'key'));
         try {
             $manager->set(ConfigManager::DIALOGUE_GLOBAL_ONLY, false);
