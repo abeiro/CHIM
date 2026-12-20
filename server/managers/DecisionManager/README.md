@@ -93,7 +93,7 @@ actions, group orders, book controls, song requests and narrator actions.
 
 A failed, timed out or malformed dedicated call can try Small once within
 the original deadline. When both calls fit, the dedicated model gets up to
-70% of the budget. A valid abstention, tie, low confidence or cancellation
+70% of the budget. Short requests leave an extra 50 ms for switching models. A valid abstention, tie, low confidence or cancellation
 never triggers another call. If neither model answers, the caller's original
 fallback applies. The same rules cover combat, Director orders and scenes,
 voice targeting, Rechat, lore, quests, background schedules, rumors,

@@ -4152,7 +4152,7 @@
         if (name === 'Middle-term consolidation') name = 'Recollections';
         const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Legacy fallback profile',
             global: 'Global setting', default: 'Built-in default', fallback: 'Built-in fallback connector', disabled: 'Disabled', selected: 'Saved selection', unset: 'No connector selected',
-            llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
+            small_background: 'Small background', llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
         // Rotate is not a fallback: outside rotating exchanges it uses Standard by design.
         const fallback = item.requested_mode === 'rotate' ? 'Rotate mode, Standard outside rotating exchanges · '
             : item.requested_mode && item.effective_mode === 'standard' && item.requested_mode !== 'standard'

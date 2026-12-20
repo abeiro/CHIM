@@ -114,6 +114,17 @@ final class TypedChoice
         );
     }
 
+    /** Recheck the saved route before sending private choice data to Small, including after a slow primary. */
+    public static function smallCompletion(int $id, ?Closure $afterSend = null, bool $honorDecisionsSwitch = true): Closure {
+        return static function (LLMRequest $request) use ($id, $afterSend, $honorDecisionsSwitch): ?array {
+            if ((new ConfigManager())->decisionChatId($honorDecisionsSwitch) !== $id) {
+                return null;
+            }
+            $chat = LLMWrapper::fromConnectorId($id, new NullLlmRequestRecorder());
+            return $chat->fastRequest($request->withMeta(['omit_payload_logs' => true]), $afterSend)->data;
+        };
+    }
+
     /** A role can resolve directly to Small. A failed dedicated call can use it once within the original deadline. */
     public static function forDecisionConnector(
         int $connectorId,
@@ -123,10 +134,22 @@ final class TypedChoice
         bool $useSmall = true,
     ): self {
         $config = new ConfigManager();
-        $small = $useSmall ? $config->decisionChatId() : null;
+        $small = $useSmall ? $config->decisionChatId($honorDecisionsSwitch) : null;
         $backup = null;
         if ($small !== null) {
-            $backup = self::forChatFallbackConnector($small, $honorDecisionsSwitch, false);
+            // The caller may suspend a fiber only once, even when the first provider fails.
+            if ($afterSend !== null && $small !== $connectorId) {
+                $pending = $afterSend;
+                $afterSend = static function () use (&$pending): void {
+                    $callback = $pending;
+                    $pending = null;
+                    $callback?->__invoke();
+                };
+            }
+            $backup = new self(
+                complete: self::smallCompletion($small, $afterSend, $honorDecisionsSwitch),
+                confidenceFloor: (float) $config->get(ConfigManager::DECISIONS_CONFIDENCE_FLOOR),
+            );
             if ($small === $connectorId) {
                 return $backup;
             }
@@ -230,7 +253,8 @@ final class TypedChoice
     /** Reserve part of the deadline for Small only when two attempts can fit. */
     public static function primarySeconds(float $seconds): float {
         $minimum = ChoiceQuestion::MIN_TIMEOUT_MS / 1000;
-        return $seconds < 2 * $minimum ? $seconds : min($seconds * 0.7, $seconds - $minimum);
+        // Reserving exactly the minimum loses the retry to transport and scheduling overhead.
+        return $seconds < 2 * $minimum ? $seconds : min($seconds * 0.7, $seconds - $minimum - 0.05);
     }
 
     /** One provider attempt. Both providers return weights for the same validated options. */

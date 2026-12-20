@@ -1086,7 +1086,7 @@ final class ConfigManager
         ],
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Needs a chat fallback connector; without one the decision model is used as usual.',
+            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Uses the Actions backup or Small background when available.',
         ],
         self::ACTION_OPTION_PRUNING => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -4059,8 +4059,12 @@ final class ConfigManager
     }
 
     /** Only Small may automatically receive a decision through the chat API. */
-    public function decisionChatId(): ?int {
-        return self::usableChatFallbackConnectorId($this->get(self::LLM_BACKGROUND_SMALL));
+    public function decisionChatId(bool $honorDecisionsSwitch = true): ?int {
+        $values = $this->getMany(self::DECISIONS_ENABLED, self::LLM_BACKGROUND_SMALL);
+        if ($honorDecisionsSwitch && $values[self::DECISIONS_ENABLED] !== true) {
+            return null;
+        }
+        return self::usableChatFallbackConnectorId($values[self::LLM_BACKGROUND_SMALL]);
     }
 
     /**

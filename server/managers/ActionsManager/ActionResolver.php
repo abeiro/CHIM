@@ -19,7 +19,7 @@
  * else to the kind of action a short family choice picks, else to the options that share a word
  * with the turn.
  *
- * An explicit action backup gets a separate chat prompt from resolve() with the full
+ * An explicit action backup, or Small when the choices cannot fit, gets a chat prompt with the full
  * definitions of the offered actions and the line's data as JSON, answered with one strict
  * {action, target, item, amount} object (ActionResolutionParser), the format two-step resolution used
  * before the decision model. fieldsFor() then checks that answer the same way.
@@ -126,18 +126,20 @@ final class ActionResolver
         private readonly ?TypedChoice $chatFallback = null,
         private readonly ?Closure $chatComplete = null,
         private readonly bool $pruneOptions = true,
+        private readonly ?Closure $oversizeComplete = null,
     ) {
     }
 
     /** Keep single and batched decisions on the same configured connectors, including chat-only mode. */
     public static function decisionConnectors(ConfigManager $config): array {
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
-        $fallbackId = ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID));
+        $fallbackId = ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID))
+            ?? $config->decisionChatId(honorDecisionsSwitch: false);
         if ($fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
             $connectorId = null;
         }
 
-        return [$connectorId, $fallbackId ?? $config->decisionChatId()];
+        return [$connectorId, $fallbackId];
     }
 
     /**
@@ -156,7 +158,12 @@ final class ActionResolver
         // An explicit action backup has its own prompt. Automatic Small uses the same closed choices as combat.
         [$connectorId, $fallbackId] = self::decisionConnectors($config);
         if ($fallbackId === null || $fallbackId !== $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID)) {
-            return self::forDecisionModel(record: !$privateContext);
+            $primary = $connectorId ?? $fallbackId;
+            return new self(
+                $primary === null ? null : TypedChoice::forDecisionConnector($primary, record: !$privateContext),
+                pruneOptions: $config->get(ConfigManager::ACTION_OPTION_PRUNING) !== false,
+                oversizeComplete: $privateContext || $fallbackId === null ? null : TypedChoice::smallCompletion($fallbackId),
+            );
         }
 
         // resolve() asks the chat connector with its own chat prompt; decisions.enabled still applies to it.
@@ -809,7 +816,7 @@ final class ActionResolver
             $question = $options === [] ? null : self::actionQuestion($purpose, $instruction, $context, $options, $meta, $cancelWhen, $noneDescription);
             if ($question === null) {
                 // Still too large. The chat fallback reads full definitions instead of a list, when one is set.
-                return $this->chatComplete !== null ? $viaChat() : ['action' => ''];
+                return $viaChat();
             }
         }
         // Fit optional hints and history last so neither displaces an offer or causes a family call.
@@ -974,6 +981,9 @@ final class ActionResolver
             if ($leaf === null) {
                 return null;
             }
+            if ($leaf === '') {
+                return [];
+            }
             $leaves = [$leaf];
         }
         $kept = array_values(array_filter($options, static fn (array $option): bool => in_array($leafOf($option), $leaves, true)));
@@ -988,7 +998,8 @@ final class ActionResolver
     }
 
     /**
-     * Asks which kind of action the turn requested. Null is none, a failed call or a cancelled turn.
+     * Asks which kind of action the turn requested. Only an oversized question returns an empty string.
+     * Null is none, a failed call or a cancelled turn.
      *
      * @param list<string> $leaves
      * @param array<string, array<string, mixed>> $byName
@@ -998,7 +1009,7 @@ final class ActionResolver
     private function chosenFamily(array $leaves, array $byName, array $context, string $purpose, array $meta, ?Closure $cancelWhen, ?string &$familyFailure): ?string
     {
         if (count($leaves) > ChoiceQuestion::EXTENDED_MAX_OPTIONS) {
-            return null;
+            return '';
         }
         $families = [];
         foreach ($leaves as $leaf) {
@@ -1023,7 +1034,7 @@ final class ActionResolver
                 maxOptions: ChoiceQuestion::EXTENDED_MAX_OPTIONS,
             );
             if (self::choiceBytes($question) > self::MAX_CHOICE_BYTES) {
-                return null;
+                return '';
             }
             $result = $this->chooseWithFallback($question);
         } catch (Throwable $exception) {
@@ -2011,7 +2022,8 @@ final class ActionResolver
         array $recentDialogue = [],
         array $nameHints = []
     ): array {
-        if ($this->chatComplete === null) {
+        $complete = $this->chatComplete ?? $this->oversizeComplete;
+        if ($complete === null || ($cancelWhen !== null && $cancelWhen())) {
             return ['action' => ''];
         }
         $strictActions = [];
@@ -2041,7 +2053,7 @@ final class ActionResolver
                 cancelWhen: $cancelWhen,
                 meta: ['purpose' => ($meta['purpose'] ?? null) === 'dialogue.director' ? 'decision.director.order' : 'decision.dialogue.action'] + $meta,
             );
-            $answer = ($this->chatComplete)($request);
+            $answer = $complete($request);
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('ActionResolver', 'Completing the action arguments', $exception);
             return ['action' => '', 'failure' => ChoiceResult::REASON_CALL_FAILED];

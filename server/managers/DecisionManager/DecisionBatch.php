@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Chim\Managers\DecisionManager;
 
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Drivers\Llm\Exception\DriverTimeoutException;
 use Chim\Drivers\Llm\Exception\ResponseParseException;
 use Chim\Drivers\Llm\LLMRequest;
@@ -55,6 +56,9 @@ final class DecisionBatch {
         // Recheck the group load before switching providers, outside the transport polling loop.
         if ($loadActive !== null && !$loadActive()) {
             return [];
+        }
+        if ($actionBackup === null && (new ConfigManager())->decisionChatId() !== $chat) {
+            throw new DriverConfigurationException('Small background changed during the decision batch.');
         }
         return self::chatWeights($chat, $purpose, $json, $questions, $deadline, $maxBytes, $cancel);
     }

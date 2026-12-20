@@ -24,6 +24,7 @@ use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\Logger;
+use Closure;
 use Throwable;
 use WeakMap;
 
@@ -308,11 +309,15 @@ final class LLMWrapper
      *
      * @throws DriverException When the request fails or the reply is invalid.
      */
-    public function fastRequest(LLMRequest $request): LLMResponse
+    public function fastRequest(LLMRequest $request, ?Closure $afterSend = null): LLMResponse
     {
         $stream = $this->open($request->withStreaming(false));
 
         try {
+            // Let a waiting dialogue turn prepare speech or context while the reply is in flight.
+            if ($afterSend !== null && !$stream->getConnection()->isFinished()) {
+                $afterSend();
+            }
             while (!$stream->isComplete()) {
                 $this->process($stream);
             }

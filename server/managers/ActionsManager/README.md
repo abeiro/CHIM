@@ -620,8 +620,8 @@ answer sends nothing. The reply's last line waits for it.
    (`dialogue.action_family`) picks the kind of action, and its `none` is the final answer. One
    action that still has too many options keeps those sharing a name word with the player's line,
    the NPC's reply or the named item, best match first; with no such word, actor options are kept
-   nearest first and item options are not guessed. A list that still does not fit goes to the chat
-   fallback when one is set, and is otherwise no action. Each step of the call has its own 8-second limit. The whole call
+   nearest first and item options are not guessed. A list that still does not fit uses the full action prompt on the
+   explicit Actions backup or Small background. Without either, no action is taken. Each step of the call has its own 8-second limit. The whole call
    stops at 8 seconds. When the dedicated model is missing or fails, Small background
    answers the same closed question. A configured Actions backup overrides Small
    for this step. A tie, cancellation or unclear answer sends no action.
@@ -666,10 +666,10 @@ decision options could have offered (the same rule as above), or the answer is n
 the decision choice reports no connector, a failed call, a timeout or an invalid answer. It is not
 asked when decision answers, says `none`, falls under the confidence floor or the turn was cancelled.
 `decisions.enabled` and the confidence floor apply to it too. A decision connector is refused there,
-and every fallback request is saved in `core_llm_request_log`.
+and explicit backup requests are saved in `core_llm_request_log`. Automatic Small requests omit payload logs.
 `llm.action_fallback_always` ("Use always fallback chat connector", off by default) sends every
-choice to that chat connector and never asks the decision model, so the two can be compared from the request log.
-It applies only while a usable chat fallback is set; without one, the decision model is asked as usual.
+choice to the effective backup when available, skipping the dedicated decision model.
+An empty Actions backup inherits Small background. Without either, the decision model is asked as usual.
 A direct single-step line uses that same choice. Its dialogue reply does not keep a model-written
 action, target, item or price; book controls still write their own names. It is logged as
 `decision.dialogue.action`. A Director order is the same choice, logged as `decision.director.order`,
