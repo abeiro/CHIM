@@ -1090,6 +1090,7 @@ try {
     $speakerRid = speakerRid($input);
     $listenerRid = listenerRid($input);
     if ($speakerRid === RuntimeId::PLAYER && $observation === null && $rechatMode !== null
+        && ($input['dialogue'][PlayerLineDelivery::SPEECH_MODE_FIELD] ?? null) !== 'whisper'
         && $listenerRid === $capturedRechatListener && isset($rechatAudience[$listenerRid])) {
         $input['rechat_mode'] = $rechatMode;
         $input['rechat_audience'] = $rechatAudience;
