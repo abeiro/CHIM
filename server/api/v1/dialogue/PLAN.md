@@ -2828,6 +2828,23 @@ The original event text, status and timestamps remain authoritative.
 
 ## Auto Chat
 
+With `auto_chat_suggestions` advertised, open NPC chat in Auto Chat mode
+requests two possible lines below an empty input. `POST dialogue/suggestions`
+takes the active `playthrough_id` and `session_id`, `gamets`, `gametm`,
+`listener_rid`, `listener`, `role`, `location` and `previous` (empty, or
+the last two lines separated by a newline on refresh). It returns
+`{"replies":["…","…"]}`. One Auto Chat call uses the editable
+`player_auto_chat_suggestions` prompt (128 output tokens by default),
+player voice and background, and the same witnessed history as typed
+Auto Chat. No turn is created. A disabled connector or unusable pair
+leaves typing and manual refresh available.
+
+The page waits 350 ms for a stable listener and reuses the last pair
+while the load, listener and recent context stay unchanged. Closing
+chat or leaving the mode cancels pending timers and ignores late results.
+A click sends the displayed words as ordinary speech after checking the
+listener again. Typed instructions still follow the rewrite path below.
+
 Auto Chat is the chat window's `**` mode. The player types an instruction
 ("ask him about the dragon") and the server writes the line the player
 character says. Unlike respeech it is not a presentation: the generated line

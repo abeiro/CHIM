@@ -165,6 +165,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `random` (see [Dialogue API](./dialogue/PLAN.md)). An older server refuses
   `close`, `group` and `random` with 400, so the game sends them only after
   this value is `true`.
+- `server.capabilities.auto_chat_suggestions`: when true, the chat can call
+  `POST dialogue/suggestions` to preview two player lines in Auto Chat mode.
+  Without it the game keeps typed Auto Chat and never requests previews.
 - `server.capabilities.auto_chat`: the JSON literal `true` on a server whose
   `dialogue.request` accepts `dialogue.auto_chat` and answers the player line
   it writes from the typed instruction (see
