@@ -346,8 +346,11 @@ final class PromptTemplateOverrides
             return 'shipped';
         }
         $contract = $row['wording_mode'] === 'append' ? self::LEGACY_APPEND_VERSION : self::CONTRACT_VERSION;
+        // Smart Wait changed perspective without changing placeholders. Keep replacements saved against the first editable wording.
+        $previousWait = $id === 'smart_wait' && $row['wording_mode'] === 'replace'
+            && $row['shipped_digest'] === '1b8e14af2e8288012ea043de713f0e5d50d2ffc3970245586e5e595ebd90327e';
         if ((int) $row['contract_version'] !== $contract
-            || !hash_equals((string) $this->catalog->sourceDigest($id), (string) $row['shipped_digest'])) {
+            || (!$previousWait && !hash_equals((string) $this->catalog->sourceDigest($id), (string) $row['shipped_digest']))) {
             return 'stale';
         }
         if (PromptTokenLimits::definition($id) !== null) {

@@ -39,7 +39,7 @@ final class WaitIngressTest extends TestCase
     private ContextManager $manager;
 
     /**
-     * Creates fresh tables and the wait-diary job table, or skips without PostgreSQL.
+     * The released schema includes the wait-diary job table.
      */
     protected function setUp(): void
     {
@@ -47,20 +47,6 @@ final class WaitIngressTest extends TestCase
         if ($this->schema === null) {
             $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        $this->schema->connection->executeStatement(
-            'CREATE TABLE core_wait_diary_job ('
-            . 'wait_event_id BIGINT NOT NULL, '
-            . 'playthrough_id UUID NOT NULL, '
-            . 'queued_at TIMESTAMP(6) WITH TIME ZONE NOT NULL, '
-            . 'finished_at TIMESTAMP(6) WITH TIME ZONE DEFAULT NULL, '
-            . 'outcome JSONB DEFAULT NULL, '
-            . 'PRIMARY KEY (wait_event_id), '
-            . 'CONSTRAINT core_wait_diary_job_done CHECK ((finished_at IS NULL) = (outcome IS NULL)), '
-            . 'CONSTRAINT core_wait_diary_job_playthrough_fk FOREIGN KEY (playthrough_id) '
-            . 'REFERENCES core_playthrough (playthrough_id) ON DELETE CASCADE, '
-            . 'CONSTRAINT core_wait_diary_job_event_fk FOREIGN KEY (wait_event_id) '
-            . 'REFERENCES core_context_event (id) ON DELETE CASCADE)'
-        );
         Playthrough::recordSave(self::PLAYTHROUGH, 1000, 5, self::SESSION);
         $this->manager = ContextManager::createDefault();
     }
