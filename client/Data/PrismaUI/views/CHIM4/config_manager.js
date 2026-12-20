@@ -82,11 +82,11 @@
     // The edit of a connector choice that removes the stored value, so the server's default applies.
     var RESET = {reset: true};
     // What the two connector choices are called; the full key stays in the tooltip.
-    var CONNECTOR_LABELS = {'tts.npc_connector_id': 'NPC voice', 'vision.connector_id': 'NPC vision',
-        'llm.dialogue_fallback_connector_id': 'Dialogue fallback', 'bgl.llm_connector_id': 'Background Life model',
-        'stt.connector_id': 'Speech-to-text connector', 'player.tts_connector_id': 'Player text-to-speech connector'};
+    var CONNECTOR_LABELS = {'tts.npc_connector_id': 'NPC Voice', 'vision.connector_id': 'NPC Vision',
+        'llm.dialogue_fallback_connector_id': 'Dialogue Fallback', 'bgl.llm_connector_id': 'Background Life Model',
+        'stt.connector_id': 'Speech-To-Text Connector', 'player.tts_connector_id': 'Player Text-To-Speech Connector'};
     // Names of global settings whose key alone reads badly, such as the one switch of automatic item descriptions.
-    var SETTING_LABELS = {'vision.items.enabled': 'Item descriptions'};
+    var SETTING_LABELS = {'vision.items.enabled': 'Item Descriptions'};
     // What is said for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'It changed on the server meanwhile. Press Refresh, check the value and save again.',
@@ -227,14 +227,14 @@
         return bytes;
     }
 
-    // "context.max_events" -> "Max events"; the full key stays in the tooltip.
+    // "context.max_events" -> "Max Events"; the full key stays in the tooltip.
     function labelOf(key) {
         if (key === 'memory.middle_term.enabled') return 'Recollections';
-        if (key === 'memory.middle_term.llm_connector_id') return 'Recollections model';
-        if (key === 'memory.middle_term.min_memories') return 'New memories per Recollections update';
-        if (key === 'memory.middle_term.keep') return 'Recollections versions kept per NPC';
+        if (key === 'memory.middle_term.llm_connector_id') return 'Recollections Model';
+        if (key === 'memory.middle_term.min_memories') return 'New Memories Per Recollections Update';
+        if (key === 'memory.middle_term.keep') return 'Recollections Versions Kept Per NPC';
         var text = key.split('.').slice(1).join(' ').replace(/_/g, ' ') || key;
-        return text.charAt(0).toUpperCase() + text.slice(1);
+        return humanize(text);
     }
 
     // Product names written as their makers write them.
@@ -243,15 +243,14 @@
     // A group or card id as a title: "background_life" -> "Background Life", "tts" -> "TTS".
     function humanize(id) {
         var words = String(id).replace(/[_.]+/g, ' ').trim().split(/\s+/);
-        var text = words.map(function (word, index) {
+        return words.map(function (word) {
             var lower = word.toLowerCase();
             if (lower === 'bgl') { return 'Background Life'; }
             if (lower === 'npcs') { return 'NPCs'; }
             if (BRAND_NAMES.hasOwnProperty(lower)) { return BRAND_NAMES[lower]; }
             if (/^(tts|stt|fts|llm|npc|hud|ui|api|ai|mcm|id|url)$/.test(lower)) { return lower.toUpperCase(); }
-            return index === 0 ? lower.charAt(0).toUpperCase() + lower.slice(1) : lower;
+            return word.charAt(0).toUpperCase() + word.slice(1);
         }).join(' ');
-        return text.replace(/^Background life\b/, 'Background Life');
     }
 
     // Sends one command of this opening to the plugin. Outside the game the function is missing.
@@ -2339,7 +2338,7 @@
 
     // What the question calls the record a scope belongs to: its name when a read showed it.
     function scopeName(scope) {
-        if (scope === 'globals') { return 'Global settings'; }
+        if (scope === 'globals') { return 'Global Settings'; }
         var parts = scope.split(':');
         var id = Number(parts[1]);
         if (parts[0] === 'profile') {
@@ -2361,7 +2360,7 @@
         if (field === 'fav') { return 'Favorite'; }
         var key = field.indexOf('s:') === 0 ? field.slice(2) : field.replace(/^c:/, '');
         var text = (key.split('.').pop() || key).replace(/_/g, ' ');
-        return text.charAt(0).toUpperCase() + text.slice(1);
+        return humanize(text);
     }
 
     // Every unsaved edit, global settings first, as {scope, field} names in the order they were made.

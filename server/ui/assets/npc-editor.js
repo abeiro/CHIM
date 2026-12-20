@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     // Donor tab order and icons, with Info last; the icon is decorative, so each tab is still named by its title alone.
-    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
+    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma Map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
     const general = new Set(['canonical_name','profile_id','lock_profile','npc_favorite','base','oghma_knowledge_tags','voiceid','voicefilter','dynamic_profile','individual_memory_enabled','prompt_head']);
     // HerikaServer's per-NPC Background Life Goals: one ordinary NPC field, read only by Background Life decisions,
     // so it sits in the Background Life tab and never joins the Roleplay Goals field.
@@ -2146,7 +2146,7 @@
         let oghmaMap = null;
         if (saved && mode !== 'create' && shell?.dataset.apiBase && window.ChimNpcOghmaMap) {
             const group = document.createElement('div'); group.id = 'npc-editor-oghma-map-extra';
-            group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma map');
+            group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma Map');
             (extras.get('plans') || extras.get('relationships') || form).after(group); extras.set('oghma-map',group);
             buttons.get('oghma-map').setAttribute('aria-controls',panels.get('oghma-map').id+' '+group.id);
             oghmaMap = window.ChimNpcOghmaMap.mount(group,{characterId:saved.character_id,apiBase:shell.dataset.apiBase,portrait:soulgazePortrait});

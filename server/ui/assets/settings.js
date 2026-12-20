@@ -1926,7 +1926,11 @@ window.ChimSettings = (() => {
         return 'prompt-rechat';
     };
     const settingGroup = (entry) => placement[entry.key]?.[1] ?? 'Other settings';
-    const settingLabel = (key) => labels[key] || key.split('.').map((part) => part.replaceAll('_',' ')).join(' · ');
+    // Capitalize display words without changing keys, acronyms or internal capitals.
+    const settingLabel = (key) => {
+        const label = labels[key] || key.replaceAll('_', ' ').replaceAll('.', ' · ');
+        return label.replace(/(^|[\s(/-])[a-z]/g, word => word.toUpperCase());
+    };
     // One element ID per setting row and scope; dotted keys become hyphens.
     const rowId = (global, key) => (global ? 'setting-global-' : 'setting-profile-') + key.replace(/[^a-z0-9]+/gi,'-');
     // Replaces both raw entries of a pair by one row entry at the place of the first one listed. The raw entry objects
@@ -2595,7 +2599,7 @@ window.ChimSettings = (() => {
         // Copy uses saved values and never applies the source form's unsaved draft to other profiles.
         const bindSettingCopy = (form, entry, profileId, pairActions = null) => {
             const button = document.createElement('button'); button.type = 'button'; button.className = 'setting-action is-secondary'; button.dataset.copySetting = entry.key;
-            button.textContent = pairActions ? 'Copy ' + settingLabel(entry.key).toLowerCase() : 'Copy to all profiles';
+            button.textContent = pairActions ? 'Copy ' + settingLabel(entry.key) : 'Copy to all profiles';
             button.setAttribute('aria-label','Copy ' + settingLabel(entry.key) + ' to all other profiles');
             button.disabled = uncertainCopy;
             const notice = document.createElement('p'); notice.className = 'setting-status'; notice.setAttribute('role','status'); notice.hidden = true;
@@ -2606,7 +2610,7 @@ window.ChimSettings = (() => {
                 notice.hidden = true; notice.textContent = '';
                 const dialog = document.createElement('dialog'); dialog.className = 'chim-settings transfer-dialog profile-copy-dialog'; dialog.setAttribute('aria-labelledby','chim-copy-setting-title');
                 dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>This copies the saved source override. Your unsaved edits are kept and are not copied. Other settings, prompts and connectors are kept.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label><input type="checkbox" data-confirm> I reviewed every destination. Replace this setting in all other profiles.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-close>Cancel</button><button type="button" data-refresh>Refresh review</button><button type="button" data-apply>Copy reviewed setting</button></div>';
-                dialog.querySelector('[data-key]').textContent = labels[entry.key] || entry.key;
+                dialog.querySelector('[data-key]').textContent = settingLabel(entry.key);
                 let preview = null, page = 0, pending = false, reading = false, applied = false, unknown = false, closed = false, sequence = 0, controller = null;
                 const status = dialog.querySelector('[data-status]'), confirm = dialog.querySelector('[data-confirm]');
                 const retire = () => { closed = true; sequence++; controller?.abort(); dialog.remove(); copyDialog = null; };
