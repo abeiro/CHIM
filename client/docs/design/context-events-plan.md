@@ -40,8 +40,10 @@ the reported bounty is in: the victim is the actor the player last killed (murde
 actor whose pocket was opened (pickpocket), or the nearest loaded owner of what the player last activated
 (theft; NPC owner by base, faction owner by membership, the cell's owner when the object has none). The
 victim is listed once as `target`; `victim_witnessed` says whether it detected the player too, and a crime
-only the victim saw is still sent. `bounty_delta` is the rise of the crime faction's bounty since the last
-activation, the first hit of a fight, or the previous crime. `crime_faction` is the editor ID, empty when the
+only the victim saw is still sent. For assault, CHIM compares the hold's violent bounty at impact
+with the last player update. If the charge is already present, CHIM saves that increase separately
+so a later murder has its own delta. Otherwise `bounty_delta` is the rise since the last activation,
+the first hit of a fight, or the previous crime. `crime_faction` is the editor ID, empty when the
 game does not keep it. Repeated thefts or pickpockets from the same victim within 30 seconds are one event.
 Murders are also sent as `killed`.
 

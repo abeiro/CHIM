@@ -288,7 +288,7 @@ namespace chim {
             if (now >= nextSubtitleScan) {
                 nextSubtitleScan = now + std::chrono::milliseconds(250);
                 ContextEvents::scanSubtitles();
-                CrimeEvents::get().pollMurder();
+                CrimeEvents::get().pollCrimeStats();
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
                 static bool logged = false;

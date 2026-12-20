@@ -46,8 +46,8 @@ namespace chim {
         // possible victim of a murder.
         void onKill(RE::Actor* argKiller, RE::Actor* argVictim);
 
-        // Use the existing player update to recheck deaths that have not settled yet.
-        void pollMurder();
+        // Sample violent bounties and recheck deaths on the existing player update.
+        void pollCrimeStats();
 
         // argActivator activated argActivated (TESActivateEvent). The player's activations are kept,
         // with the owner of the object, as the possible victim of a theft or a pickpocket.
@@ -91,6 +91,7 @@ namespace chim {
             RE::FormID                            ownerId = 0;
             std::chrono::steady_clock::time_point seenAt;
             std::uint64_t                         epoch = 0;
+            std::int32_t                          assaultDelta = 0;
         };
 
         // A crime counted by the game, waiting for SETTLE_DELAY. The witnesses are the FormIDs of the
@@ -161,6 +162,9 @@ namespace chim {
 
         // The latest sightings of each kind. Game thread only.
         Sighting lastHit;
+        // Last violent bounty per hold before the hit. A new save starts with its own totals.
+        std::unordered_map<RE::FormID, std::int32_t> violentBounties;
+        void sampleViolentBounties();
         Sighting lastKill;
         // Keep the original detection sample across delayed death processing and paused menus.
         std::vector<RE::FormID> killWitnesses;

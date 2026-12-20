@@ -83,19 +83,32 @@ namespace chim {
     }
 
     void CrimeEvents::onHit(RE::Actor* argAggressor, RE::Actor* argTarget) {
-        // Only the player hitting someone else can be an assault. The bounty is snapshotted before
-        // the first hit on a new target, so a long fight does not move the base after the crime.
+        // The hit notification can arrive after the game has charged the player for assault.
         if (!argAggressor || !argTarget || !argAggressor->IsPlayerRef() || argTarget->IsPlayerRef()) {
             return;
         }
         const auto now = std::chrono::steady_clock::now();
         const auto epoch = LoadEpoch::ready();
+        if (!epoch) {
+            return;
+        }
         const auto target = argTarget->GetHandle();
         const bool sameFight = lastHit.reference.native_handle() == target.native_handle() && lastHit.epoch == epoch && now - lastHit.seenAt < ASSAULT_WINDOW;
         if (!sameFight) {
+            // Keep the post-hit total as the baseline for a subsequent murder.
             snapshotBounties();
+            lastHit = {target, 0, now, epoch};
         }
-        lastHit = {target, 0, now, epoch};
+        lastHit.seenAt = now;
+        if (const auto* faction = argTarget->GetCrimeFaction()) {
+            // Consume the change once. Further blows before the stat reply retain the first charge.
+            auto& before = violentBounties[faction->GetFormID()];
+            const auto current = faction->GetCrimeGoldViolent();
+            if (current > before) {
+                lastHit.assaultDelta = current - before;
+            }
+            before = current;
+        }
         // Query after the game finishes processing the hit. Legal combat leaves the count unchanged.
         GameTask::add(SKSE::GetTaskInterface(), [epoch]() {
             if (LoadEpoch::isReady(epoch)) {
@@ -130,7 +143,25 @@ namespace chim {
         }
     }
 
-    void CrimeEvents::pollMurder() {
+    void CrimeEvents::sampleViolentBounties() {
+        // Only visit factions already tracked by the game. Keep theft and other nonviolent
+        // charges out of the assault comparison, including when a bounty is paid or cleared.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return;
+        }
+        for (const auto& entry : crimeValue(*player).crimeGoldMap) {
+            if (const auto* faction = entry.first) {
+                violentBounties[faction->GetFormID()] = faction->GetCrimeGoldViolent();
+            }
+        }
+    }
+
+    void CrimeEvents::pollCrimeStats() {
+        // The next hit needs a reading taken before the game updates the hold's bounty.
+        if (LoadEpoch::ready()) {
+            sampleViolentBounties();
+        }
         // A dying actor can already be dead while Murders still has its old value.
         if (!lastKill.epoch || !LoadEpoch::isReady(lastKill.epoch)) {
             return;
@@ -265,6 +296,9 @@ namespace chim {
     void CrimeEvents::onLoad() {
         // Counters are save-specific. Old callbacks carry their original load epoch.
         counters = {};
+        lastHit = {};
+        violentBounties.clear();
+        sampleViolentBounties();
         murderChecksLeft = 0;
         lastKill = {};
         killWitnesses.clear();
@@ -370,6 +404,10 @@ namespace chim {
             spdlog::warn("crime_event_dropped reason=queue_full kind={}", kindName(kind));
             return;
         }
+        if (kind == CrimeKind::ASSAULT) {
+            // The pending event owns its copy even when another hit arrives during settlement.
+            lastHit.assaultDelta = 0;
+        }
         auto witnesses = kind == CrimeKind::MURDER && subject.epoch == epoch ? std::move(killWitnesses) : detectingActors();
         if (witnesses.empty()) {
             spdlog::info("crime_event_dropped reason=unwitnessed kind={}", kindName(kind));
@@ -457,10 +495,14 @@ namespace chim {
         }
 
         const auto* faction = findCrimeFaction(victim.actor, argCrime.epoch);
+        // Use the settled delta for charges posted after the hit. A charge already observed
+        // at impact belongs to this assault even if the victim has since died.
+        const auto impactDelta = argCrime.kind == CrimeKind::ASSAULT ? argCrime.subject.assaultDelta : 0;
+        const auto delta = impactDelta > 0 ? impactDelta : bountyDelta(faction, argCrime.epoch);
         nlohmann::json payload = {
             {"action", "crime"},
             {"kind", kindName(argCrime.kind)},
-            {"bounty_delta", faction ? bountyDelta(faction, argCrime.epoch) : 0},
+            {"bounty_delta", delta},
             {"crime_faction", faction ? Text::from(faction->GetFormEditorID()) : std::string()},
             {"victim_witnessed", victimSaw},
             {"description", describe(argCrime.kind, victim.name)},
@@ -481,8 +523,10 @@ namespace chim {
         spdlog::info("crime_event kind={} victim={} witnesses={} victim_saw={} bounty_delta={}", kindName(argCrime.kind),
             victim.key.empty() ? "none" : victim.key, witnessCount, victimSaw, payload["bounty_delta"].get<std::int32_t>());
         ContextEvents::sendCaptured("player.action", std::move(characters), ContextEvents::party(), std::move(payload), argCrime.epoch, argCrime.gametm);
-        // The next crime's bounty is measured from here, not from before this one.
-        snapshotBounties();
+        // An assault priced at impact already has its baseline. Preserve any later murder charge.
+        if (!impactDelta) {
+            snapshotBounties();
+        }
     }
 
     CrimeEvents::Victim CrimeEvents::findVictim(const PendingCrime& argCrime) {
