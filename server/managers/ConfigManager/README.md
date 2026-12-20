@@ -31,7 +31,6 @@ Keys are dotted and lowercase. The first part is the setting's group:
 
 The old UPPER_SNAKE names (`CONTEXT_MAX_EVENTS` and so on) are still
 accepted by `get()`, `set()` and the edit API, and mean the same setting.
-Migration `Version20261105130000` renamed the stored rows.
 
 In PHP, use the constants: `ConfigManager::CONTEXT_MAX_EVENTS` is
 `'context.max_events'`.
@@ -47,9 +46,7 @@ A setting lists the levels where it may be set:
 The value that applies to an NPC is the first valid one of:
 
 1. the NPC's own value (`npc` scope);
-2. its profile's value (`profile` scope); an NPC without a profile uses
-   the legacy fallback profile (below) until the settings migration is
-   applied, and none after it (see [Settings migration](#settings-migration));
+2. its assigned profile's value (`profile` scope), if present;
 3. the hidden Global profile's value (the NPC defaults row), for a setting
    with `profile` scope;
 4. the stored global value;
@@ -136,33 +133,14 @@ carries `metadata.starter = {key, version}`; the routes and statuses are in
 `api/v1/editing/README.md`, "Starter profiles". Quickstart's prompt-size check
 reports Companion's history overrides as a profile override, as for any profile.
 
-### Hidden Global profile and legacy fallback profile
+### Hidden Global profile
 
-Migration `Version20270221090000` gives the hidden Global profile (the NPC
-defaults row below, labelled Global) the ID 1, `ConfigManager::GLOBAL_PROFILE_ID`:
-
-- ID 1 free (a fresh install): the row moves from its first ID (2) to 1.
-- ID 1 an ordinary profile no NPC or profile rule is assigned (an existing
-  install's "Default"): that row moves unchanged to the next free ID, every
-  stored reference follows it (the kept compatibility field on NPCs and in
-  save copies, save copies' `profile_id`, narrator settings and
-  `profiles.follower_profile_id`), then the hidden row takes ID 1.
-- ID 1 assigned to NPCs or rules: nothing moves and the migration warns. The
-  hidden row keeps its ID; runtime code finds it by its role either way.
-
-The profile the retired `default_profile_id` of `config/config.inc.php` named
-(1 when absent) is the legacy fallback profile. The migration renames it from
-"Default" to "Legacy fallback" (a renamed profile keeps its name) and stores
-its ID, after any move, in the reserved row `profiles.legacy_fallback`
-(`ConfigManager::LEGACY_FALLBACK_KEY`, not a setting; null when that profile
-did not exist). `ConfigManager::legacyFallbackProfileId()` reads it; runtime
-code never reads `default_profile_id`. Every NPC resolves the same values and
-connectors after the migration as before. Its `down()` moves the rows back
-while no NPC or rule is assigned to the moved profile.
+The release schema reserves ID 1 for Global (`ConfigManager::GLOBAL_PROFILE_ID`).
+Unassigned NPCs inherit directly from Global.
 
 The NPC defaults profile is one protected `core_profiles` row with the
 immutable role `npc_defaults` (`ConfigManager::NPC_DEFAULTS_ROLE`, column
-`settings_role`), added empty by migration `Version20261125120000`. Its
+`settings_role`). Its
 `settings` object is read per key, like any profile's: a key it leaves open,
 or holds an invalid value for, falls through to Global. It is not a named or
 assignable profile: profile lists, `Profile::findById()`, new NPCs, narrators
@@ -310,9 +288,7 @@ Saved `player.elevenlabs.*` values are retained for compatibility. No supported 
 ### Dialogue
 
 Set **Reply language** and **Reply word target** in global, profile, or NPC
-settings. An NPC inherits from its assigned profile. An unassigned NPC uses
-the legacy fallback profile until the settings migration is applied. Without a
-profile override, the global value applies.
+settings. An NPC inherits from its assigned profile and then Global.
 
 - `dialogue.reply_language` accepts `auto` (Automatic), `en` (English),
   `de` (German), `es` (Spanish), `fr` (French), `ja` (Japanese), `it`
@@ -348,15 +324,13 @@ short second call resolves it (see
 game keeps the single-call path.
 
 **Clean up NPC emotes** (`dialogue.inline_narration.strip_npc_marks`) is Global only
-and on by default. Migration `Version20270130090000` removes Profile and NPC
-overrides and leaves the Global value unchanged.
+and on by default.
 
 **Private thoughts** (`dialogue.private_thoughts.enabled`, default off) may be
 set in Global, on a named profile, or on an NPC. The value that applies is
 the first exact JSON `true` or `false`: the NPC's own, then the named profile
 assigned to that NPC, then Global. A word, a number or another spelling of
-the key does not count. NPC Defaults, the fallback profile and a
-compatibility value are ignored, so they cannot turn thoughts on. An unknown
+the key does not count. An unknown
 NPC stays off. `GET /api/v1/config` includes the global value, and `set()`
 accepts only a boolean. The settings projection does not compare, pin or copy
 this key. `PrivateThoughts::ownerName()` uses the same resolution and returns
@@ -434,9 +408,7 @@ See [Companion reading](../BookManager/README.md#companion-reading).
 **History event limit** (`context.max_events`) accepts 1 to 200 and defaults
 to 80. **Approximate history token budget** (`context.max_tokens`) accepts 1
 to 100000 and defaults to 10000. It counts an event's text, not its stored payload. Set either in the context group of global,
-profile, or NPC settings. An NPC inherits from its assigned profile, or from
-the legacy fallback profile if it has no assignment and the settings migration is not
-applied. If that profile has no override, the global value applies. Scene
+profile, or NPC settings. An NPC inherits from its assigned profile and then Global. Scene
 prompts use global values.
 
 The event limit counts past events in ordinary dialogue. Pending lines in the
@@ -669,8 +641,7 @@ excluding `nearby_actors` omits it too.
 
 The six old `context.include` switches for the first-meeting note, nearby
 items, player identity, power awareness and own and nearby factions are
-retired (`RETIRED_SETTING_KEYS`); migration `Version20270201090000` moved
-their saved values into the list.
+retired (`RETIRED_SETTING_KEYS`).
 
 **Transformation detection** (`context.include.transformation_state`, global,
 on by default, as HerikaServer's `TRANSFORMATION_DETECTION`) tells the
@@ -721,9 +692,7 @@ The memory workers read these settings (see `workers/README.md`):
 | `memory.middle_term.min_memories` | integer | `10` | global | New memories needed before a summary is updated. |
 | `memory.middle_term.keep` | integer | `5` | global | Summaries kept per NPC. |
 
-`memory.middle_term.enabled` replaces the former `MIDDLE_TERM_MEMORY_ENABLED`
-of profile metadata and `middle_term_enabled` of NPC metadata; the migration
-moved both into the `settings` object. `memory.middle_term.llm_enabled` is
+`memory.middle_term.enabled` lives in `settings`. `memory.middle_term.llm_enabled` is
 retired: a stored row, including `false`, stays unused and does not pause
 summaries. The NPC's value wins, then the profile, then the NPC defaults
 profile, then global.
@@ -880,7 +849,7 @@ does not start an encounter.
 | `bgl.courier.timeout_seconds` | integer 30 to 3600 | `180` | global | Real seconds the game's courier may take to reach the player; after that the letters are sent without a courier and without the fee. |
 | `bgl.courier.daily_limit` | integer 0 to 100 | `0` | global | Most letters the player may send in one game day. 0 is no limit. |
 | `bgl.llm_enabled` | boolean | `true` | global | Master switch of Background Life's model requests. Off, `bgl-life` reports nothing pending and stays idle; the connector, the roster (`bgl.enabled`), every other BGL setting and queued Run now tasks are kept and resume when it is on again. |
-| `bgl.llm_connector_id` | integer | `0` | global | Background Life's own connector; `0` leaves its LLM worker idle. Migration `Version20261118120000` adds a "Background Life · google/gemma-4-26b-a4b-it" connector (OpenRouter, reasoning off, JSON, 2048 tokens, enough for a thought, a diary entry and a letter) and selects it when no value was stored. |
+| `bgl.llm_connector_id` | integer | `0` | global | Background Life's own connector; `0` leaves its LLM worker idle. |
 | `bgl.track.max_age_hours` | integer 1 to 168 | `24` | global | Game hours before an observed NPC's position is read again. |
 | `bgl.track.drive_max_age_hours` | integer 1 to 24 | `1` | global | Game hours before a driven NPC's position is read again. |
 | `bgl.track.hourly` | boolean | `false` | npc | Hourly tracking for this NPC. On caps its refresh age at one game hour and never lengthens a shorter one. Off uses the observed or driven age. |
@@ -1023,13 +992,7 @@ list of settings players often change during play.
 
 ### Diagnostics
 
-Dedicated reply-stage capture for Control Panel → Latency is retired.
-`Version20261209233000` drops its columns: `prompt_built_ms`, `first_token_ms`,
-`first_line_ms` and `finished_ms` from `core_dialogue_request`, the queue
-columns `tts_first_byte_ms`, `tts_ms`, `tts_from_cache`, `fetch_ms`,
-`download_ms`, `queue_wait_ms` and `audio_ms`, and
-`core_dialogue_request_traced_idx`. An older `dialogue.spoken` body may still
-include `timing`; the receipt is applied and the object is ignored.
+The server ignores `timing` in older `dialogue.spoken` receipts.
 
 `diagnostics.reply_trace.enabled` stays retired: it is not a definition and
 it is not read. A stored global row, or an old preset that names that exact
@@ -1085,11 +1048,7 @@ choice inherits that mode's connector. If neither is set, the same order
 applies to Standard. Rotate uses the assigned profile's choices too.
 
 For voice and vision, explicit profile choices take precedence. Empty
-choices inherit the Global setting after settings migration or when
-a fresh database stores `dialogue.connector.global_only` as true.
-Otherwise they inherit the legacy fallback profile.
-An explicit connector ID, including 1 or 4, is kept on that route. An empty
-NPC dialogue or voice route stays empty, before and after the migration.
+choices inherit the Global setting. Explicit connector IDs are kept.
 Vision is disabled when nothing chooses it. Speech input is selected globally.
 Player speech uses its own connector setting, which defaults to 4, and stays
 off on a fresh database.
@@ -1126,37 +1085,14 @@ A fresh database sets Small to Gemini 3.1 Flash Lite and Large to DeepSeek V4 Pr
 added to the LLM catalog on that same fresh run, with a generated id, so
 Existing databases do not gain the row automatically.
 
-The fresh values are written by `Version20261029110000`, the first migration
-that inserts `core_config_setting`. Connectors are chosen by OpenRouter
-driver, exact model and canonical endpoint, not by a fixed id. Standard and
-Director use `deepseek/deepseek-v4-flash`. Fast and Small use
-`google/gemini-3.1-flash-lite`. Powerful uses `z-ai/glm-5.2`. Experimental
-uses `deepseek/deepseek-v4-pro`. Decisions uses the pinned decision model (`DecisionModelDriver::MODEL`) at
-`https://openrouter.ai/api/alpha/decisions`; the seeded alias on row 12 is
-corrected only in that fresh run. Player TTS stays off
-(`PLAYER_TTS` false); `player.tts_connector_id` is not written. NPC voice
-selects the seeded audio.cpp PocketTTS row only when its driver is
-`pockettts`, its label is `audio.cpp`, its URL is `http://127.0.0.1:8086`,
-it has no API badge, and its metadata stores the text model `pocket-tts`
-and `api_format` `audio_cpp`. A fresh run rewrites that seeded row when it
-still holds the form-descriptor metadata, then stores its id. Vision selects
-an OpenRouter ITT row for `google/gemini-2.5-flash` at the chat-completions
-URL with no API badge, inserting that row when it is absent. Speech input is
-not chosen in this migration: `core_stt_connector` does not exist yet.
-`Version20261128023000` then inserts Parakeet
-(`openai`, `http://127.0.0.1:8022/v1/audio/transcriptions`, model
-`parakeet-tdt-0.6b-v3`, no API badge) and selects it only when the fresh
-marker is still true and `stt.connector_id` is absent. A stored choice,
-including 0, is left as it is. Background Life's connector is stored as 0
-so the later Gemma seed does not turn model work on. Rechat stays the
-built-in `game` choice and MiniMe stays off.
+The release baseline stores fresh values in
+[`defaults.sql`](../../core/dbmanager/schema/defaults.sql). Updates preserve
+the user's selections.
 
 ## Shared roleplay guidance
 
 Set `dialogue.roleplay_guidance` in global or profile behavior settings.
-The responding NPC uses its assigned profile, or the application default
-profile if unassigned (after the settings migration, the value the migration
-kept for it, if any). A value saved on that profile replaces the global
+An override on the responding NPC's assigned profile replaces the global
 value. An explicit blank override suppresses guidance. Inherit removes only
 this key, so the global value applies again. The built-in default is blank.
 
@@ -1173,10 +1109,7 @@ NPC prompt fields. Its scopes stay global and profile. The character
 NPC. Ordinary dialogue and Rechat read it once. A valid value, including a
 blank one, is the only guidance sent. Blank suppresses the guidance section.
 When the NPC value is missing or not valid text, the shared value above is
-sent instead. That includes a profile blank, the global text, and a blank
-kept in `settings_profile_compat` for an unassigned NPC after the settings
-migration. The shared key is not given an NPC scope, and this key is not
-written into the compatibility field.
+sent instead. An explicit blank on the profile still suppresses guidance.
 
 Copy Current stages the inherited value in the NPC editor. The ordinary Save
 writes it with the current metadata revision. Inherit removes this override
@@ -1241,9 +1174,7 @@ Occasional comments share one control: a plain percent chance per kind of
 line, where `0` is off. After-fight comments
 (`dialogue.companion_comments.chance`), overheard conversation remarks
 (`dialogue.interjections.chance`) and quest comments
-(`quest.npc_comments.chance`) each default to 10. Their old on/off switches
-(`*.enabled`) were removed by `Version20270220090000`, which kept every saved
-choice: a switch saved as off became a chance of 0. An older export or preset
+(`quest.npc_comments.chance`) each default to 10. A chance of 0 turns a switch off. An older export or preset
 that still carries a switch is mapped the same way on import
 (`ConfigManager::withRetiredCommentSwitches()`). The one exception is
 `dialogue.event_comments.chance`, which scales each event's own chance (`50` as
@@ -1331,218 +1262,3 @@ a lost connection. Its wording is the Prompts Manager entry **NPC game event
 comment** (`npc_event_comment`). The event itself is a `player.action`, so
 `context.include.player_action` still decides whether it reaches the NPCs'
 context.
-
-## Settings migration
-
-The migration moves the stored settings to the Global → optional profile →
-character model: an NPC without a profile inherits Global, not the default
-profile. It changes no effective value. It runs only from the command line
-(any other SAPI gets nothing), on the configured database, never on its own:
-
-```sh
-umask 077
-php bin/settings-migration.php status
-php bin/settings-migration.php preview > "$HOME/settings-preview.json"
-php bin/settings-migration.php apply <preview_digest>
-php bin/settings-migration.php rollback
-```
-
-Stop the server and the workers first. The preview holds NPC names, stored
-voice IDs and authored guidance; keep it private and do not upload it.
-
-`activation.allowed` in the preview says whether `apply` will accept its
-`preview_digest`.
-
-### What changes
-
-- `ConfigManager::settingsFallbackProfileId()` is the legacy fallback profile
-  (`ConfigManager::legacyFallbackProfileId()`) until the migration row is
-  stored, and null after. The PHP resolver (`explain()`
-  and everything built on it) and the SQL readers (the Recollections worker's
-  candidates, capture and publication, and `nearbyItemsEnabled()` /
-  `listenerFactionsEnabled()`) all use it.
-- The migration row is the reserved `core_config_setting` key
-  `settings.migration` (`ConfigManager::SETTINGS_MIGRATION_KEY`). It is not a
-  setting: the editor and the config API cannot list or change it. It holds
-  the exact values the apply replaced, for a rollback. Runtime reads only
-  whether the row exists, never its value.
-- Stored Global values, profiles, assignments, voices, connector columns,
-  unused profile fields and unknown or invalid values are not written.
-- Global gets the connector settings it lacked, from the legacy fallback profile
-  row (below). The dialogue model, voice and vision readers
-  (`NpcDialogueModel`, `NpcVoice`, `NpcVision`) use them once the migration
-  row exists. While `dialogue.connector.global_only` is true they use the
-  stored Global rows before that, as the fallback for unset voice and vision choices.
-
-### Keeping each effective value
-
-`SettingsProjection::preview()` reads every input in one read-only snapshot.
-For each valid default-profile value that differs from Global (`false`, `0`
-and blank included) and an unassigned NPC that inherits it:
-
-- a setting with NPC scope gets a character pin, an ordinary override in the
-  NPC's `settings`. Example: Global word target 50, legacy fallback profile 120: an
-  unassigned NPC gets `"dialogue.reply_word_target": 120`. An explicit NPC
-  value stays, also when it equals the inherited one (`equal_pins`).
-- a profile-only setting such as `dialogue.roleplay_guidance` goes to the
-  NPC's `settings_profile_compat` metadata field
-  (`ConfigManager::COMPAT_PROFILE_FIELD`), `{"profile_id": 1, "settings":
-  {...}}`. The resolver reads it as the NPC's profile level, for profile-only
-  settings, only while the NPC has no profile. `explain()` keeps reporting
-  source `profile` with that profile ID, as before. The setting gains no NPC
-  scope, and reads without a character are unchanged.
-
-Save copies in `core_npc_history` are checked as a load restores them: the
-copy's `profile_id` and `metadata`, or the live column, as it is at the load,
-when the copy lacks it. A copy with both fields that restores without a
-profile gets the same pins and field, and its `state_hash` becomes
-`md5(state::text)`, as a save computes it. The preview lists them in
-`proposed.snapshot_translations`.
-
-A sparse copy, one without `profile_id` or `metadata` (saves store both, so
-only copies from before those columns), is never rewritten. Its outcome
-depends on a live column no apply can know: a later assignment, load or edit
-changes it. Example: a copy `{"metadata": {}}` of an NPC unassigned at the
-apply, default word target 80. A pin of 80 in the copy would stay over
-profile #102 (word target 30) assigned before the load, where the copy
-inherited 30; without the pin, an unassigned load would get Global. Such a
-copy blocks (`snapshot_sparse_ambiguous`), whatever the live assignment at
-the apply, when:
-
-- it has no `profile_id` and its metadata does not set every value the
-  legacy fallback profile gives it;
-- it has `profile_id: null` and no metadata, and the legacy fallback profile differs
-  from Global;
-- it names a profile and has no metadata, and the NPC or another of its
-  copies gets pins (a load could bring them back over that profile).
-
-A copy without either field restores the live row and is never blocked.
-
-Before the apply, voice and vision inherit from the legacy fallback profile
-unless `dialogue.connector.global_only` is true. In that case, they inherit
-from Global and the legacy columns are not copied over a stored row.
-Chat mode choices are independent of this migration.
-An empty choice stays empty. The apply adds these Global settings (all
-global-only, editable like any other) where they are not stored, from that
-row, and lists them in `proposed.global_connectors`:
-
-| Setting | Seeded from |
-| --- | --- |
-| `dialogue.connector.standard`, `.fast`, `.powerful`, `.experimental` | `llm_primary_id` … `llm_quaternary_id`, when set |
-| `tts.npc_connector_id` | `tts_connector_id`, when set |
-| `vision.connector_id` | `itt_connector_id`, when set |
-
-Stored `dialogue.connector.compatibility` and `tts.npc_compatibility` rows
-are left as they are and are not turned into connector IDs. After the apply
-the order is the same with Global in place of the legacy fallback profile. An
-explicit connector ID, including 1 or 4, stays that ID. Sources change from
-`default_profile` to `global` for an NPC without a profile (or whose profile
-chooses none). An NPC assigned to the legacy fallback profile reads that profile
-like any other, so its dialogue source becomes `npc_profile`, as its voice
-and vision already were. The legacy fallback profile row keeps its columns; a later
-edit of the row reaches only NPCs assigned to it, and a later Global edit
-only those that inherit Global.
-
-With nothing chosen, before or after the migration, no connector is made up:
-`connector_id` is null with source `unset` (vision: `disabled`). Dialogue,
-narrator replies and the LLM health probe refuse with their usual
-missing-connector error, an NPC line is delivered without audio, a book is
-not read aloud, a companion comment is skipped, a narrator gets no audio,
-the voice preview reports `connector_missing`, action resolution resolves
-nothing, and Soulgaze answers unavailable.
-
-A Global connector setting stored before the apply is kept and never added
-or removed; one that would resolve otherwise than the legacy fallback profile row
-blocks the apply (`global_connector_conflict`). A stored dialogue, voice or
-vision row does not block while the fresh marker is true, because that route
-already uses the stored row.
-
-Each NPC, save copy and narrator definition, and a read without a character
-(`global`, as the health probe and the editor defaults read), is resolved
-three ways: `legacy`
-(today's resolvers with the default-profile fallback on the stored data),
-`proposed` (the migrated resolver on the projected data) and a legacy reader
-on the projected data, for a read that sees the old fallback and a migrated
-row. `parity.mismatches` and `parity.legacy_php_reader_mismatches` list any
-difference. `activation.allowed` is true only when both are empty and there is
-no blocker:
-
-- `invalid_override_blocks_pin`: an invalid stored value, or a `settings`
-  value that is not an object, would have to be replaced to hold a pin.
-- `malformed_metadata`: metadata that is neither an object nor null.
-- `compat_field_present`: the NPC already has `settings_profile_compat`.
-- `snapshot_sparse_ambiguous`: a sparse save copy whose outcome depends on
-  the live row at the load (above).
-- `snapshot_unpreservable`: a copy restores a different value however it is
-  translated.
-- `global_connector_conflict`: a stored Global connector setting differs from
-  the legacy fallback profile row's choice (above).
-
-`anomalies` reports missing profiles and connectors (LLM, TTS, vision and
-STT), ignored and invalid stored settings, and NPCs without a stored voice ID.
-Unknown stored names are shown as a short hash unless they look like a
-setting key. `retained_profile_refs` counts references from NPCs, save copies
-(`orphan_snapshots` for copies of deleted NPCs, which a load cannot restore),
-rules and narrators. Once applied, the preview reports
-`migration.applied: true` and plans nothing.
-
-### Apply and rollback
-
-`apply <preview_digest>` runs in one transaction. It locks, in the order
-workers and loads use, the timeline control row, the migration key, then
-`core_config_setting`, `core_profiles`, `core_npc`, `core_npc_history`,
-`core_npc_profile_rule` and `core_narrator_definition` (and the connector
-tables against writes). It reads every input again and refuses, writing
-nothing, when the digest differs (`stale_preview`) or the plan is not allowed
-(`blocked`). It writes only the planned rows, each guarded by its previous
-value, adds the planned Global connector settings, checks the written rows
-against the plan, and stores the migration row with the settings it added.
-Applying again reports `already_applied` and writes nothing.
-
-`rollback` takes the same locks and restores the exact previous metadata,
-copy states and hashes, deletes the Global settings the apply added (each
-only while it holds the added value), then deletes the migration row and
-checks that the rows give the digest read before the apply. It is refused
-(`changed_since_apply`) when anything the preview reads changed after the
-apply, such as an NPC edit, a Global edit, a save or a load, because
-restoring would lose it. It is refused too (`default_profile_changed`) when the legacy fallback
-profile differs from the one recorded at the apply, since the restored rows
-would then resolve through another profile. An apply made before migration
-`Version20270221090000` moved that profile is refused this way: undo that
-migration first, then roll back. After a rollback the same reviewed preview can be applied again.
-
-A worker's settings include the fallback profile, read under the migration
-key's shared lock and its row's share lock, after the settings' own, so a
-summary captured before an apply or a rollback is not published after it.
-
-A pin is an ordinary NPC override. An NPC pinned while unassigned keeps it
-when a profile is assigned to it later, where before it would inherit that
-profile; the editor shows the pin as the NPC's own value.
-
-### Intended change: Recollections SQL
-
-The Recollections SQL now reads `memory.middle_term.enabled` as PHP does: the
-exact key, else the first spelling that trims and lowercases to it; JSON
-booleans, the integers 0 and 1, and the boolean words after trimming. Before,
-it read only the exact key and did not trim, so `" on "` or
-`"Memory.Middle_Term.Enabled"` counted for PHP but fell through in SQL. NPCs
-whose eligibility changes this way are listed in
-`legacy_sql.middle_term_differences`. This applies as soon as the code runs,
-whether or not the migration is applied. It is the only intended change in
-behaviour.
-
-### Limits
-
-- The editor keeps its wire contract. An unassigned NPC shows its pins as NPC
-  overrides; Reset removes a pin, and the NPC then inherits Global. Connector
-  summaries show source `global` or `unset`. The Global connector settings
-  are plain settings in the Settings page; its Response Connectors panel
-  still edits the legacy fallback profile row, which after the apply reaches only
-  NPCs assigned to that profile.
-- Profile deletion checks NPCs and profile rules, not save copies or narrator
-  definitions.
-- A save copy without `profile_id` or `metadata` keeps restoring the live
-  column; it is checked against the live row at apply time only.
-- An in-flight dialogue request reads its settings at each stage, as before;
-  it keeps its captured conversation mode. Values are the same either side of
-  an apply.

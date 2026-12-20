@@ -342,7 +342,7 @@ Under `managers/LocationManager/`:
 
 Entities follow `../../core/dbmanager/PLAN.MD`: `AbstractLocation` +
 `Location` + `LocationDAO`, and the same for markers, worldspaces, custom
-overrides and state. One migration creates the five tables.
+overrides and state. The release schema includes all five tables.
 
 ## Integration
 

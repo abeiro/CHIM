@@ -300,9 +300,9 @@ class Npc extends AbstractNpc
      * @param array<string, mixed> $control
      * @return array<string, mixed>|null
      */
-    public static function captureMiddleTermWork(array $control, int $characterId, ?int $defaultProfileId, bool $globalEnabled, int $candidateCursor): ?array
+    public static function captureMiddleTermWork(array $control, int $characterId, bool $globalEnabled, int $candidateCursor): ?array
     {
-        return NpcDAO::captureMiddleTermWork($control, $characterId, $defaultProfileId, $globalEnabled, $candidateCursor);
+        return NpcDAO::captureMiddleTermWork($control, $characterId, $globalEnabled, $candidateCursor);
     }
 
     /**

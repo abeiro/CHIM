@@ -16,7 +16,7 @@ window.ChimProfileStarters = (() => {
         update: ['Update available', 'warn'],
         edited: ['Edited by you, not updated', ''],
     };
-    const KEPT = {npcs: 'NPCs still use it', rules: 'one of your rules gives it', narrator: 'a narrator uses it', fallback: 'it is the legacy fallback profile'};
+    const KEPT = {npcs: 'NPCs still use it', rules: 'one of your rules gives it', narrator: 'a narrator uses it'};
     // The Quickstart link opens the dialog once per page load.
     let autoOpened = false;
 

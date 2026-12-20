@@ -3,8 +3,7 @@
 /**
  * Provides the mapped persistence fields shared by server entities.
  *
- * The table was named server until migration Version20261115090000 renamed it;
- * its id sequence keeps the name server_id_seq. The edit API still calls the
+ * The id sequence is server_id_seq. The edit API calls the
  * entity "server".
  */
 declare(strict_types=1);
@@ -40,7 +39,7 @@ class AbstractServer
     #[ORM\Column(name: 'status_checked_at', type: PreciseDateTimeType::NAME, nullable: true)]
     private ?DateTimeImmutable $statusCheckedAt = null;
 
-    // The last Doctrine migration the database applied, such as Version20261103180000.
+    // The last Doctrine migration applied, starting with Version00000000000001.
     #[ORM\Column(name: 'schema_version', type: 'text', nullable: true)]
     private ?string $schemaVersion = null;
 

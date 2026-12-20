@@ -61,7 +61,7 @@ final class ItemDescriptionDAO
 
         return $connection->transactional(static function (Connection $connection) use ($work): mixed {
             if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
-                $connection->executeStatement('LOCK TABLE public.core_item_description IN SHARE ROW EXCLUSIVE MODE');
+                $connection->executeStatement('LOCK TABLE core_item_description IN SHARE ROW EXCLUSIVE MODE');
             }
 
             return $work();

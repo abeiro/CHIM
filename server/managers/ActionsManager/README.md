@@ -51,7 +51,7 @@ wrappers), the opt-in rows, `ActionReceipt::actions()` and `covers()`, the `line
 definition facts, and `/health` capabilities for actions added later.
 
 The receipt action list is code, not a database CHECK: `core_action_receipt` keeps only a name-format
-CHECK (`Version20261204100000`), and the receipt route refuses any action not in
+CHECK, and the receipt route refuses any action not in
 `ActionDefinitions::receiptActions()`.
 
 To add an action: write its class and add one definition. A `line` binding is then bound and re-checked for
@@ -144,9 +144,6 @@ reserved `dialogue.action` is not sent. A cancelled line, a failed publication, 
 direction-only line and a result with no order do not start the hold. A receipt does not
 start it either. A save or load drops later issues. Active-playthrough and cancellation
 checks are unchanged.
-
-Migration `Version20261127230000` adds `wait_here` to the issued-table action check.
-Downgrade requires an empty Wait history and preserves the earlier action rows.
 
 The game checks every field against its own record of the line, takes the order at most once,
 and checks the NPC again before it acts. See the CHIM 4 repository,
@@ -377,13 +374,13 @@ capture by default to say why each action was or was not offered.
 Every action can be edited in Configuration > Actions. The values are installation configuration, stored sparse in
 `core_action_custom` (text and switches in `overrides`, rules in `policy`), never in saves.
 
-**Storage.** `Version20270104090000` keeps actions in two tables, read together through one view:
+**Storage.** The release schema keeps actions in two tables, read together through one view:
 - `core_action`: one row per built-in with its shipped defaults (enabled, label, summary, description, return message,
   category, confirmation, cooldown, default rules in `policy`, typed caps such as `max_price` or `cost_gold` in
   `settings`) and a `defaults_hash`. It is the source of truth for shipped defaults: `ActionMetadata::definition()` takes
   each built-in's default from here (`ActionBase::defaults()`, read once per process) and falls back to the code only
   before the table is read. Only `ActionBase::sync()` writes it, from `ActionMetadata::shippedDefinition()`, and only rows
-  whose hash changed: in the migration's `postUp()`, in `ServerStatus::runPendingMigrations()` and when the worker
+  whose hash changed. It runs in `ServerStatus::runPendingMigrations()` and when the worker
   supervisor starts, never on a request. User edits never write it. Executors and resolvers stay in code.
 - `core_action_custom`: every user and mod row, keyed `(owner, action_id)`, with `revision` for optimistic concurrency.
   A built-in edit is a sparse row under owner `core` (absent field = shipped default). A plugin opt-in or plugin
@@ -393,10 +390,6 @@ Every action can be edited in Configuration > Actions. The values are installati
   `core_action_custom` only.
 - **Nothing is deleted from the catalog.** Reset to default clears an action's overrides and policy, back to
   `core_action` or the plugin's file. A content action leaves when its plugin is disabled or uninstalled.
-- The migration copies every `core_action_metadata` row (revision, overrides, policy) into `core_action_custom`, then
-  drops the old tables, all in one transaction. `Version20270105090000` deletes any row under an `import_<source>` owner
-  (the removed CSV import) and drops the `definition`, `import_version` and `origin` columns; a second run changes
-  nothing.
 
 **Text and switches.** `ActionMetadata::definition()` declares, for every built-in: `enabled`, `label`, `summary`,
 `description`, `return_message` (empty = standard wording), `category` (one of `ActionMetadata::CATEGORIES`) and, only where
@@ -1045,8 +1038,7 @@ and a held gift menu is not answered with the inventory menu. The default is
 play at timescale 20, not counting time in paused menus. While it runs neither
 action is listed, and publication checks it again under the dialogue lock: a late
 choice cancels only the action message and the speech stays. The hold is an
-`open_inventory` row in `core_come_closer_issued` (migration
-`Version20261206090000`), which a save or load rewinds. Director scenes use it too.
+`open_inventory` row in `core_come_closer_issued`, which a save or load rewinds. Director scenes use it too.
 
 Not verified with a live model or in game.
 
@@ -1107,12 +1099,6 @@ faction the manifest does not own publishes nothing. A receipt that does not mat
 the stored message, or that arrives after the load has moved on, is refused. Pending,
 cancelled and expired messages are late. The same receipt again changes nothing.
 
-The receipt migration is `Version20261128012000`. It keeps every action name
-the upstream check already allows, including `come_closer`, `equip_gear`,
-`follow_player` and `wait_here`, and any other name that check already quotes.
-It does not drop those rows or rewrite the earlier migrations. Toast issues
-stay on `core_come_closer_issued` and are not receipt actions.
-
 Not verified with a live model or in game.
 
 ### Add bounty
@@ -1155,9 +1141,6 @@ that does not match the stored message, or that arrives after cancel, supersessi
 reconnect or a new load, is refused. The action-specific reasons are
 `bounty_added` and `bounty_overflow`. The dialogue plan lists shared reasons.
 
-The receipt migration is `Version20261128014000`. It keeps every action name the
-menu-action check already allows, including `open_inventory` and `accept_gift`.
-
 Not verified with a live model or in game.
 
 ### Pay bounty
@@ -1198,9 +1181,6 @@ pools to read zero and the player's gold to fall by the bound quote. Confiscatio
 is requested by that call and is not a separate observation. A partial or unread
 result is not retried and is not corrected. The action-specific reason is
 `bounty_paid`. The dialogue plan lists the shared reasons.
-
-The receipt migration is `Version20261128015000`. It keeps every action name the
-add-bounty check already allows, including `add_bounty`.
 
 Not verified with a live model or in game.
 
@@ -1249,9 +1229,6 @@ combat with the player. A dispatch without both reads is `unknown` with `combat_
 and is not repeated. An unreadable result is `unknown`. Dismiss is `dismissed` and changes
 nothing.
 
-The receipt migration is `Version20261128017000`. It keeps every action name the training
-check already allows, including `pay_bounty` and `training`.
-
 Not verified with a live model or in game.
 
 ### Training
@@ -1287,10 +1264,6 @@ opens `TrainingMenu` and reports `menu_opened` only for the captured trainer.
 The dialogue plan lists the other reasons. The donor handler has no range gate
 or cooldown. The game owns the skill change and the fee.
 
-The receipt migration is `Version20261128016000`. It keeps every action name
-the live check already allows, including `pay_bounty` when that name is already
-present, then allows `training`. It does not require pay bounty to be present.
-
 Not verified with a live model or in game.
 
 ### Consume
@@ -1305,8 +1278,7 @@ Both resolution modes require one exact offered base FormID. The result is a sep
 `dialogue.action` with `result.action` set to `consume` and `result.consume` containing exactly
 `base_rid` and `base_plugin`. The game rechecks the live stack and calls DrinkPotion once.
 A marked receipt reports `applied` with `item_consumed` only after engine acceptance and an exact
-one-item inventory decrement. Potion effects are unobserved. Migration `Version20261128018000`
-adds the receipt action and protects existing Consume receipts from downgrade.
+one-item inventory decrement. Potion effects are unobserved.
 
 ### Give gold to
 
@@ -1321,8 +1293,7 @@ direct line. Rechat, Director and ambient turns are excluded. The native peer va
 captured handles, load, chain, distance and Gold001 inventory count. An NPC within 512 units can
 transfer once without a prompt. A farther NPC reuses the existing movement package and does not
 replace another active movement order. The player confirms with the game's Yes/No message box.
-A partial result stays unknown. Migration `Version20261128019000` keeps every existing receipt
-action and refuses rollback while GiveGoldTo receipts exist.
+A partial result stays unknown.
 
 Not verified with a live model or in game. The pinned `data_functions.php` 6262-6294,
 `Commands.cpp` 3635-3755, and `AIAgentAIMind.psc` 3049-3087 and 3385-3419 were not inflated from
@@ -1343,8 +1314,7 @@ choices go to the provider only, after the prompt hook, under the same current-l
 gold. The existing metadata editor is unchanged.
 
 A marked receipt uses `item_transferred` when the transfer is observed, and the existing common
-fail and unknown codes otherwise. Migration `Version20261128020000` keeps every existing receipt
-action, including `give_gold_to`, and refuses rollback while GiveItemTo receipts exist.
+fail and unknown codes otherwise.
 
 Not verified with a live model or in game.
 
@@ -1366,11 +1336,8 @@ exact ID drops the action. The `dialogue.action` message has `result.follow_acto
 A line that still holds `action_receipts` gets the standard receipt mark. Rechat, Director,
 ambient, stale, and cancelled lines publish nothing.
 
-Health advertises `server.capabilities.follow_actor` as the JSON literal `true`. Migration
-`Version20261128021300` keeps every existing receipt action, including `use_soulgaze`, and
-refuses rollback while follow_actor receipts exist. Publishing the action claims the donor
-60-second in-game hold. Migration `Version20261128021400` stores that issue beside the earlier
-cooldown actions and does not let it block `follow_player`. `follow_player` keeps its own hold.
+Health advertises `server.capabilities.follow_actor` as the JSON literal `true`. Publishing the action
+claims a 60-second in-game hold independent of `follow_player`.
 
 Not verified with a live model or in game.
 
@@ -1522,9 +1489,7 @@ applied report. `failed` / `dispatch_not_run` means the helper never ran. `unkno
 `dispatch_confirmed` means the cast was dispatched and that witness did not prove it.
 `cancelled` / `superseded` means the token was dropped before Spell.Cast was accepted.
 `expired` / `lifetime` means the observation window closed without that proof. A load is
-discarded and is not one of those reports. Migration `Version20261128045000` keeps every
-existing receipt action, including `plugin_action`, and refuses rollback while a
-`cast_known_spell` receipt exists.
+discarded and is not one of those reports.
 
 Not verified with a live model or in game.
 
@@ -1645,7 +1610,7 @@ or `{name, occupation, race, sex, idea}`; plugins are lower case and ids are `00
 also reports `server.capabilities.narrator_npc_actions` (their `ActionDefinitions` capability): an
 older server refuses an offer list with an unknown name. The Teleport NPC game checks (protected,
 combat, scene, sleeping, dead, other worldspace) are in the client's `docs/design/narrator-actions.md`.
-An applied move is recorded in `core_narrator_npc_action` (`Version20270301100000`), which the cap and
+An applied move is recorded in `core_narrator_npc_action`, which the cap and
 the per-NPC cooldown count, and the NPC gets one `editor.event` ("<narrator> moved <name> to the
 player's side…").
 
@@ -1681,8 +1646,7 @@ time runs nothing and asks for no reply.
 
 **Receipts.** The game reports to the shared action-receipt route with `owner_rid` `00000014` (the
 player) and `character_id` `null`; a narrator has no NPC. `null` is accepted only for these five
-actions, and `core_action_receipt.character_id` allows it only for them (`Version20261208120000`,
-`Version20270301100000`).
+actions, and `core_action_receipt.character_id` allows it only for them.
 The receipt is checked against the stored `narrator.action` (type, mark, request, operation,
 session, playthrough, action and a still well-formed result). Narrator receipts never reach an
 NPC's `<action_outcomes>`, which reads one character's rows.

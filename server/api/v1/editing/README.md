@@ -208,10 +208,10 @@ exception class. Nothing calls a provider or the game.
   second run with nothing missing changes nothing.
 - `POST /edit/profile-starters/remove` with `{"expected_revision"}` deletes the
   starter rules, then each starter profile that no NPC, other rule or narrator
-  uses and that is not the legacy fallback profile, and clears the follower
+  uses, and clears the follower
   profile when it pointed at a deleted starter. It answers `rules_removed`,
-  `removed`, `kept` (each with `reason` `npcs`, `rules`, `narrator` or
-  `fallback` and the `npcs` count), `follower_cleared` and the new `preview`.
+  `removed`, `kept` (with reason `npcs`, `rules` or `narrator` and the NPC count),
+  `follower_cleared` and the new `preview`.
 
 ### Listing options
 
@@ -483,7 +483,7 @@ The scan supplies the supported protection variants. Placement pins the
 selected local ID and registration verifies the plugin against the saved face.
 Vanilla faces retain their original numeric placement mapping.
 The recipe stores the individual pieces, so it survives changes to outfit labels.
-The creator migration Version20261231190050 stores one versioned starting
+The creator stores one versioned starting
 recipe per character in core_character_creation. After placement Skyrim
 owns the actor's current inventory. A retry only attempts registration.
 
@@ -494,7 +494,7 @@ The full catalog reports excess pack folders in `skippedPacks` and rejected
 items in `itemSkips` (null or a count and up to 32 ID-to-reason examples).
 Inactive authored plugins and invalid light IDs are reported before game lookup. The game
 keeps the resolved FormIDs and checks eligibility again at placement.
-Migration `Version20261231190100` adds a disposable, single-row PostgreSQL
+The release schema includes a disposable, single-row PostgreSQL
 cache for the resolved metadata, keyed by session and scan. Refresh after
 changing Items, changing the load order or losing the cache.
 Descriptions and character inventories remain in their existing stores.
@@ -793,9 +793,6 @@ pairs sent, after the empty and duplicate pairs were removed. It is not
 was sent. An unknown NPC is the list's `404`. A non-empty body, a query
 string, or an ID that is not canonical is `400`.
 
-Run migration `Version20261128030200` with the other migrations. `down()`
-drops the table only while it is empty.
-
 ### NPC voice filter
 
 The voice filter that NPC dialogue applies to an NPC's speech is the
@@ -818,12 +815,6 @@ read nor written for the filter, and metadata is written as given.
 - Given together, `voicefilter` and `voice_filter_preset` must name the same
   filter, or the PATCH is a `400`; neither silently wins.
 - `voice_filter_preset` is accepted only in a PATCH; a create refuses it.
-- Migration `Version20261106170000` copied each legacy JSON string
-  `metadata.tts_filter_preset` exactly into a NULL `voicefilter`, of NPCs and
-  of their saved copies in `core_npc_history` (whose `state_hash` is
-  recomputed), keeping every non-NULL value, `''` and `none` included.
-  Because a clear is stored as `none`, never NULL, running it again cannot
-  bring back a cleared filter.
 
 ### Player background
 
@@ -845,11 +836,6 @@ generic `POST`, `PATCH` and `DELETE` on `playthrough` still answer `405`.
   through `Playthrough::readBackground($id, true)`. The style column is private
   to this route: generic list and read of `playthrough` never return, search,
   filter or order on it, and it is not among the described `fields`.
-- Migration `Version20261125113000` adds the style. Its `down()` refuses,
-  under a table lock in the same transaction, while any playthrough holds a
-  non-empty style (whitespace-only included, since the text is kept as
-  written); clear the styles first. Otherwise it drops only the style column
-  and its check.
 - Each playthrough also keeps the background's audience, `bio_known_by_all`
   (column `player_bio_known_by_all`, a `BOOLEAN NOT NULL`, `false` by
   default): `true` (Known by all) means eligible NPCs near the player may know
@@ -864,23 +850,12 @@ generic `POST`, `PATCH` and `DELETE` on `playthrough` still answer `405`.
   `managers/ContextManager/README.md`); a Rechat follow-up never reads it. A
   named narrator still reads it whatever the value, unless its prompt
   selection leaves out either section.
-- Migration `Version20261125115000` adds the audience. New playthroughs start
-  private. Only when the column is first added, existing playthroughs whose
-  background holds a non-whitespace character become `true`, keeping the
-  audience those biographies already had; empty and whitespace-only
-  backgrounds stay `false`. The text, revision and change time are not
-  touched, and running `up()` again changes nothing. Its `down()` refuses,
-  under a table lock in the same transaction, while any audience differs from
-  the one `up()` would derive from its background; otherwise it drops only the
-  audience column.
+- New playthroughs start private.
 - Each playthrough keeps its physical description as `appearance` (column
   `player_appearance`). The same revision covers background, style, audience
   and appearance. The generic playthrough routes exclude the description.
   The Player background descriptor reports its limit as
   `background.appearance_max_length`.
-- Migration `Version20261125174500` adds the column with a blank default.
-  Rollback refuses while any playthrough holds a description, including
-  whitespace-only text.
 - `GET` answers `{"item": {"playthrough_id", "background", "revision",
   "updated_at", "speech_style", "bio_known_by_all", "appearance"}}`. It
   reads all fields from the database in one query. The audience is a JSON
@@ -1336,12 +1311,9 @@ the exception class is logged.
   returned and server-set: every generic PATCH locks the row and raises it, and
   a PATCH sending back a different `revision` is 409 `stale_revision`.
 - A badge used by any connector cannot be deleted: 409 `in_use: ...`. The
-  connector foreign keys are `ON DELETE RESTRICT` (migration
-  `Version20261123100000`), so a delete racing a connector assignment is a
+  connector foreign keys are `ON DELETE RESTRICT`, so a delete racing a connector assignment is a
   clean 409, never a silently emptied `api_badge_id`.
-- Rolling that migration back on an enrolled database is a DBA step to
-  coordinate with DwemerDistro: once `chim_key_references` is gone, Core's
-  reference guard fails closed instead of treating the badges as unreferenced.
+- Keep `chim_key_references` intact. Without it, the DwemerDistro Core reference guard fails closed.
 - Creating a connector, or changing its `api_badge_id`, `driver`, `url` or
   (LLM) `model`, locks the old and new badges, raises their revisions and, when
   the new badge is linked, checks the same policy and origin rule (409
@@ -1421,11 +1393,7 @@ legacy value can survive other edits. Invalid overrides are skipped when
 determining the effective value.
 
 The three active profile connector fields remain ordinary profile columns.
-The legacy fallback profile is the one migration `Version20270221090000`
-recorded (see `managers/ConfigManager/README.md`); `default_profile_id` in
-`config/config.inc.php` is no longer read. NPC and profile settings reads
-keep the key `default_profile_id`, which the game plugin reads: the legacy
-fallback profile's ID while it applies, else null.
+An NPC without a profile inherits its connectors from Global.
 Connector deletion returns HTTP 409 with the references that prevent it.
 This includes profile fields, global connector settings, a book reading
 that has no pinned model (connector 1), and pending book speech. It applies to edits made through
@@ -1439,8 +1407,7 @@ The NPC defaults profile, the hidden Global profile (ID 1; its ID is
 `PATCH /profile/{id}` returns 409. Its one exception is its prompt column,
 which stays stored and is not read into dialogue prompts. Group guidance in
 those prompts comes from an assigned named profile's own prompt.
-`GET /profile/{id}` returns the stored column as `prompt`; the migration adds
-the row with `prompt` null, on a fresh install and on an upgrade alike.
+`GET /profile/{id}` returns the stored column as `prompt`. On a fresh install it is null.
 
 Change it with `PATCH /profile/{id}` and a body of exactly
 `{"prompt": <text or null>, "expected_prompt": <text or null>}`, where
@@ -1457,9 +1424,6 @@ unchanged by this route. A named profile's prompt is the only profile text
 written into an NPC's dialogue group guidance; a null or blank named prompt
 writes none, including when this protected row still holds text.
 
-Undoing migration Version20261125120000 refuses while this prompt is not
-null, blank included; set it to null first.
-
 ### LLM routing
 
 The config collection returns separate conversation and background previews
@@ -1468,11 +1432,7 @@ powerful and experimental. The conversation and background setting PATCHes
 require the previous presence and value in expected. Clear a background
 override by setting present to false.
 
-The four grouped conversation controls edit the legacy fallback profile's
-llm_primary_id, llm_secondary_id, llm_tertiary_id and llm_quaternary_id.
-Send the previous value as expected_ followed by the column name, for example
-expected_llm_secondary_id. Changed legacy fallback profile slots require the previous
-value. An explicitly supplied previous value is checked on any profile. Use
+An assigned profile can override the Global conversation connectors. Use
 JSON null to clear a slot or represent its previous unset value. A stale value
 returns 409. Settings and readiness make no provider requests.
 
@@ -1489,11 +1449,6 @@ connector, and a missing, unconfigured or decision-only connector returns 400.
 Clearing the backup, or keeping a stored one, is not checked again.
 
 The config collection returns `null` for `player_provider_settings`. Supported speech providers use connector settings.
-
-llm_routing.profile is null both after the settings migration and when the
-configured legacy fallback profile row is missing. llm_routing.legacy_fallback_profile_id
-is the configured fallback profile ID until the migration is applied, whether or
-not its row exists, and null afterwards.
 
 ### Quickstart
 
@@ -1904,8 +1859,7 @@ dialogue path.
 ## Items
 
 The dashboard keeps the existing `/item-descriptions` routes and JSON format.
-Migration `Version20261231190200` adds optional single-line tags (120 UTF-8 bytes)
-to custom rows. The uploader also accepts CSVs with either `baseid` or
+Custom rows have optional single-line tags (120 UTF-8 bytes). The uploader also accepts CSVs with either `baseid` or
 `form_id`. Local IDs of 1–6 hex digits are padded to eight digits. Eight-digit
 IDs must start with `00`. Import previews
 merge omitted name, description and tags fields with the saved values.

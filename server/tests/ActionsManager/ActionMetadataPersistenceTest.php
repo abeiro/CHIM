@@ -20,13 +20,11 @@ use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\MemoryManager\DialogueIntent;
 use Chim\Managers\MessageHandler\MessageHandler;
-use Chim\Migrations\Version20270105090000;
 use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 
 final class ActionMetadataPersistenceTest extends TestCase
 {
@@ -192,24 +190,6 @@ final class ActionMetadataPersistenceTest extends TestCase
             $orders, $roster, $input, new DialogueIntent(false), null, $cancel, $active, $ask
         ));
         self::assertCount(1, $seen);
-    }
-
-    /**
-     * Running the newest action migration again leaves the table in place.
-     */
-    public function testMigrationIsIdempotent(): void
-    {
-        $migration = new Version20270105090000($this->connection, new NullLogger());
-        $migration->up(new Schema());
-        foreach ($migration->getSql() as $query) {
-            $this->connection->executeStatement($query->getStatement());
-        }
-        $this->assertSame(1, (int) $this->connection->fetchOne(
-            "SELECT count(*) FROM pg_tables WHERE tablename = 'core_action_custom' AND schemaname = current_schema()"
-        ));
-        $this->assertSame(0, (int) $this->connection->fetchOne(
-            "SELECT count(*) FROM pg_tables WHERE tablename = 'core_action_metadata' AND schemaname = current_schema()"
-        ));
     }
 
     /**

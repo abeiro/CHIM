@@ -14,7 +14,6 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Core\Entities\Base\AbstractProfile;
 use Chim\Core\Entities\Base\AbstractTtsConnector;
-use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Drivers\Tts\Storage\VoiceSampleCache;
 use Chim\Managers\CharacterManager\VoicePreview;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -40,7 +39,6 @@ final class NarratorVoicePreviewTest extends TestCase
     private const NARRATOR = '22222222-2222-4222-8222-222222222222';
 
     private static Connection $connection;
-    private static int $defaultProfile;
     private static int $ownProfile;
     private static int $brokenProfile;
     private static int $missingProfile;
@@ -63,8 +61,7 @@ final class NarratorVoicePreviewTest extends TestCase
             $entityManager->getClassMetadata(AbstractTtsConnector::class),
             $entityManager->getClassMetadata(AbstractProfile::class),
         ]);
-        self::$defaultProfile = ConfigManager::defaultProfileId();
-        $base = in_array(self::$defaultProfile, [900001, 900002, 900003], true) ? 42 : 900001;
+        $base = 900001;
         self::$ownProfile = $base;
         self::$brokenProfile = $base + 1;
         self::$missingProfile = $base + 2;
@@ -81,15 +78,11 @@ final class NarratorVoicePreviewTest extends TestCase
             self::$brokenProfile => 11,
             self::$missingProfile => 99,
         ];
-        if (!isset($profiles[self::$defaultProfile])) {
-            $profiles[self::$defaultProfile] = 9;
-        }
         foreach ($profiles as $profileId => $connectorId) {
             $connection->insert('core_profiles', ['id' => $profileId, 'tts_connector_id' => $connectorId]);
         }
-        // The legacy fallback profile, as its migration records it.
-        $connection->insert('core_config_setting', ['config_key' => ConfigManager::LEGACY_FALLBACK_KEY,
-            'config_value' => json_encode(['profile_id' => self::$defaultProfile]), 'updated_at' => '2026-11-14 00:00:00']);
+        $connection->insert('core_config_setting', ['config_key' => ConfigManager::NPC_TTS_CONNECTOR_ID,
+            'config_value' => '9', 'updated_at' => '2026-11-14 00:00:00']);
         $connection->executeStatement('CREATE TABLE core_playthrough (playthrough_id TEXT PRIMARY KEY)');
         $connection->executeStatement('CREATE TABLE core_narrator_authored ('
             . 'playthrough_id TEXT, narrator_id TEXT, revision INTEGER, imported_revision INTEGER, settings TEXT, field_revisions TEXT, '
@@ -400,7 +393,6 @@ final class NarratorVoicePreviewTest extends TestCase
             $this->cacheDirectory . '/preview.lock',
             $transport,
             new VoiceSampleCache($this->voiceDirectory),
-            null,
             [5.0, 20.0, 45.0],
             $ffmpeg,
         ));

@@ -52,7 +52,7 @@ class OghmaCustom extends AbstractOghmaCustom
         'advanced_tags' => OghmaValues::LEVEL_ADVANCED,
     ];
 
-    // Keys of the retrieval columns dropped by Version20261210010000. Older writes and files may still name them; they are ignored.
+    // Retired retrieval keys. Older writes and files may still name them; they are ignored.
     public const RETIRED_RETRIEVAL_FIELDS = [
         'known_by_races' => true,
         'known_by_factions' => true,

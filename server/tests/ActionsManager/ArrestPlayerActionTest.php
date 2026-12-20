@@ -148,24 +148,4 @@ final class ArrestPlayerActionTest extends TestCase
         $this->assertContains(ArrestPlayerAction::ACTION, ActionReceipt::actions());
     }
 
-    /**
-     * The receipt migration keeps pay_bounty and training, then adds arrest_player.
-     */
-    public function testTheReceiptMigrationPreservesPayBountyAndTraining(): void
-    {
-        $source = file_get_contents(__DIR__ . '/../../core/dbmanager/migrations/Version20261128017000.php');
-        $this->assertIsString($source);
-        $this->assertStringContainsString("action = 'arrest_player'", $source);
-        $this->assertStringContainsString("existing <> 'arrest_player'", $source);
-        $this->assertStringContainsString("token <> 'arrest_player'", $source);
-        $this->assertStringNotContainsString("existing <> 'pay_bounty'", $source);
-        $this->assertStringNotContainsString("token <> 'pay_bounty'", $source);
-        $this->assertStringNotContainsString("existing <> 'training'", $source);
-        $this->assertStringNotContainsString("token <> 'training'", $source);
-        $this->assertMatchesRegularExpression("/ARRAY\[[^\]]*pay_bounty/s", $source);
-        $this->assertMatchesRegularExpression("/ARRAY\[[^\]]*training/s", $source);
-        $this->assertStringContainsString("array_append(allowed, 'arrest_player')", $source);
-        $this->assertStringContainsString('Arrest outcomes prevent action receipt rollback', $source);
-        $this->assertStringNotContainsString('Version20261128016000.php', $source);
-    }
 }

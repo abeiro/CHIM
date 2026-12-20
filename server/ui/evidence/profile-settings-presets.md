@@ -1,5 +1,7 @@
 # Profile Settings Presets
 
+> Historical development evidence. For current database setup and recovery, see [server releases](../../SERVER-RELEASES.md).
+
 Donor: HerikaServer `748f62d48dfcc9519320bcfd9a585cb1cc23a4ab`, read with
 `git show` only. Sources: `ui/core/core_profiles.php` lines 2047–2600 (row,
 dialogs and script), `ui/api/chim_profile_manager.php` lines 231–273

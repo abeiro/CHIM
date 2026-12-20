@@ -710,9 +710,7 @@ speech, as in the original CHIM.
   never stored or offered to an editor; werewolf and vampire lord voices stay
   as they are. No saved choice changes. Filter graphs exist only in this
   class; no request, metadata or import field is ever read as filter text.
-- The saved choice is the NPC column `core_npc.voicefilter` (the original's
-  metadata `tts_filter_preset` was copied into it once by migration
-  `Version20261106170000` and is no longer read). `normalize()` reads it without regard to case
+- The saved choice is `core_npc.voicefilter`. `normalize()` reads it without regard to case
   or surrounding spaces, and give `none` for a missing value, a value that is
   not text, or one that is not a filter ID.
 - `Audio/VoiceFilter.php` makes the filtered copy of any provider's completed

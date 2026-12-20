@@ -137,10 +137,8 @@ final class PlaythroughDeleteDAO
         'core_skyrim_stat_snapshot',
         'core_soulgaze_image',
         'core_timeline_branch',
-        'core_trigger_fire',
         'core_vanilla_quest_decision',
         'core_vision_description',
-        'core_wait_diary_consent',
         'core_wait_diary_job',
     ];
 

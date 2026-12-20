@@ -291,6 +291,7 @@ final class DialogueRechatChoiceTest extends TestCase
                 'payload' => json_encode(['chain_id' => self::CHAIN, 'session_id' => self::SESSION, 'origin_request_id' => self::ROOT,
                     'result' => $result]),
                 'request_created_at' => '2026-11-23 10:00:00+00', 'created_at' => '2026-11-23 10:00:01+00', 'status' => 'delivered',
+                'completed_at' => '2026-11-23 10:00:02+00', 'delivered_at' => '2026-11-23 10:00:03+00',
                 'expires_at' => '2099-01-01 00:00:00+00', 'notify_clients' => 'false', 'notify_attempts' => 0,
             ]);
             $this->messages[$index] = (int) $connection->lastInsertId();

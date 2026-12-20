@@ -3,7 +3,7 @@
 /**
  * Maps one stored override of a code-owned chim Interact recipe.
  *
- * Version20261128061000 creates the PostgreSQL table. NULL overrides mean the
+ * The release schema creates the PostgreSQL table. NULL overrides mean the
  * code recipe at a new row revision. Application code reads and writes rows
  * through InteractCompositionDAO. Admitted runs keep their own plan snapshot.
  */

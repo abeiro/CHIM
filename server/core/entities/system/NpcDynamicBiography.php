@@ -15,8 +15,7 @@
  * The NPC's metadata.dynamic_biography_fields, when present, is its
  * selection ([] or a malformed one selects none); otherwise it inherits the
  * biography.dynamic.fields setting (ConfigManager) of its profile level when
- * valid (the assigned profile; unassigned, the legacy fallback profile until
- * the settings migration, then the values it kept), else of the protected NPC
+ * valid (the assigned profile), else of the protected NPC
  * defaults profile, else the Global value, else DEFAULT_FIELDS
  * (resolveFields()).
  */
@@ -262,15 +261,7 @@ final class NpcDynamicBiography
         return self::resolveFields(
             is_array($metadata) && array_key_exists(self::METADATA_FIELDS, $metadata),
             $metadata[self::METADATA_FIELDS] ?? null,
-            // The profile level as ConfigManager::ownerOf() reads it: the assigned profile, else the legacy fallback profile,
-            // else once migrated the kept compatibility values. findById() finds ordinary profiles only, never the NPC defaults row.
-            static function () use ($profileId, $metadata): mixed {
-                $id = $profileId ?? ConfigManager::settingsFallbackProfileId();
-
-                return $id === null
-                    ? (ConfigManager::compatProfileOf($metadata)[0][self::PROFILE_SETTING] ?? null)
-                    : self::settingOf(Profile::findById($id)?->getMetadata());
-            },
+            static fn (): mixed => $profileId === null ? null : self::settingOf(Profile::findById($profileId)?->getMetadata()),
             static fn (): mixed => self::settingOf(Profile::findNpcDefaults()?->getMetadata()),
             static fn (): mixed => ConfigSetting::findByKey(self::PROFILE_SETTING)?->getValue()
         );

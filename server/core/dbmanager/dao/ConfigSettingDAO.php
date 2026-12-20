@@ -219,24 +219,6 @@ final class ConfigSettingDAO
         return array_map(static fn (string $json): mixed => json_decode($json, true, 512, JSON_THROW_ON_ERROR), $rows);
     }
 
-    /** Import explicit game settings only on the first connection, even across resets and concurrent clients. */
-    public static function importConversations(array $values): void {
-        $db = self::getInstance()->entityManager->getConnection();
-        $db->transactional(static function () use ($db, $values): void {
-            $insert = 'INSERT INTO core_config_setting (config_key, config_value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-                       ON CONFLICT (config_key) DO NOTHING';
-            if (!$db->executeStatement($insert, ['settings.conversations_imported', 'true'])) {
-                return;
-            }
-            // Match the lock order of the settings editor and leave every existing value alone.
-            ksort($values);
-            foreach ($values as $key => $value) {
-                $db->executeStatement("SELECT pg_advisory_xact_lock(hashtext('chim.config'), hashtext(?))", [$key]);
-                $db->executeStatement($insert, [$key, json_encode($value, JSON_THROW_ON_ERROR)]);
-            }
-        });
-    }
-
     private static function getInstance(): self
     {
         return self::$instance ?? throw new \LogicException(

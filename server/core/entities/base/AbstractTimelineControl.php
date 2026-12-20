@@ -5,9 +5,7 @@
  *
  * The row is created by the migration only. control_revision grows with every
  * save or load; background workers compare it to drop results computed
- * before one. Migration Version20261106120000 archives the retired load
- * fence columns (load_generation, current_client_load_id, last_order_gamets,
- * guarded_mode, registration_protocol) in chim_retired_20261106 and drops them.
+ * before one.
  */
 declare(strict_types=1);
 

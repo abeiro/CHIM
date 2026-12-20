@@ -26,7 +26,6 @@ use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\ConfigManager\ConfigManager;
-use Chim\Managers\ConfigManager\SettingsMigration;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\DriverManager;
@@ -84,6 +83,9 @@ final class EntityEditorTest extends TestCase
         $classes[] = $entityManager->getClassMetadata(AbstractNpcProfileRevision::class);
         $classes[] = $entityManager->getClassMetadata(\Chim\Core\Entities\Base\AbstractConfigSetting::class);
         (new SchemaTool($entityManager))->createSchema($classes);
+        $entityManager->getConnection()->executeStatement(
+            'CREATE TABLE core_profile_chat_mode (profile_id INTEGER, mode_key TEXT, connector_id INTEGER, PRIMARY KEY (profile_id, mode_key))'
+        );
         Database::bootWith($entityManager);
         $this->editor = new EntityEditor($entityManager);
     }
@@ -1195,69 +1197,32 @@ final class EntityEditorTest extends TestCase
         self::assertSame('Rotate', $schema['enumNames'][8]);
     }
 
-    /**
-     * The fresh marker reports dialogue_global_only and answers from the Global chat rows.
-     *
-     * Small supplies player respeech. Large stays empty.
-     */
+    /** Chat and task routes read the Global connector choices. */
     public function testFreshGlobalOnlyUsesGlobalChatConnectors(): void
     {
-        $profile = $this->editor->create('profile', ['label' => 'Default fixture']);
         $global = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'global']);
         $small = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'small']);
         $manager = new ConfigManager();
         $this->chatMode('standard', 'Standard', $global['id']);
         $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
-        $em = Database::getEntityManager();
-        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => $profile['id']], new \DateTimeImmutable()));
-        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
-            ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new \DateTimeImmutable()
-        ));
-        $em->flush();
-
         $routing = $this->editor->llmRouting();
-        self::assertTrue($routing['dialogue_global_only']);
-        self::assertSame($profile['id'], $routing['legacy_fallback_profile_id']);
         self::assertSame($global['id'], $routing['conversation']['standard']['connector_id']);
         self::assertSame(['global', 'Standard'], [$routing['conversation']['standard']['source'], $routing['conversation']['standard']['mode_name']]);
         self::assertSame($small['id'], $routing['background'][ConfigManager::LLM_BACKGROUND_SMALL]['connector_id']);
         self::assertNull($routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['connector_id']);
         self::assertSame('unset', $routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['source']);
         self::assertSame($small['id'], $routing['background'][ConfigManager::LLM_PLAYER_RESPEECH]['connector_id']);
-        self::assertNotContains(ConfigManager::DIALOGUE_GLOBAL_ONLY, array_column($manager->definitions(), 'key'));
-        try {
-            $manager->set(ConfigManager::DIALOGUE_GLOBAL_ONLY, false);
-            self::fail('The fresh marker was accepted as a setting.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(NpcDialogueModel::globalOnly());
-        }
     }
 
-    /**
-     * Once the settings migration is applied, NPCs without a profile show the Global connectors, and nothing when none is chosen.
-     *
-     * Chat modes are Global before and after the migration. Without a
-     * connector none is made up (source unset, vision disabled). An empty NPC
-     * voice stays empty. The migration row is not a setting: it is neither
-     * listed nor writable.
-     */
-    public function testSettingsMigrationShowsGlobalConnectorsAndHidesItsRow(): void
+    /** The same unassigned NPC follows Global edits and clears without a fallback profile. */
+    public function testUnassignedNpcUsesGlobalConnectors(): void
     {
         $standard = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'standard']);
         $fast = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'fast']);
-        // Before the migration, with the fallback profile row missing (a fresh install): no profile and no fallback ID.
-        $missing = $this->editor->llmRouting();
-        self::assertNull($missing['profile']);
-        self::assertNull($missing['legacy_fallback_profile_id']);
-        self::assertNull(ConfigManager::settingsFallbackProfileId());
         $profile = $this->editor->create('profile', ['label' => 'Default fixture']);
         $standardMode = $this->chatMode('standard', 'Standard', $standard['id']);
         $fastMode = $this->chatMode('quick', 'Quick', $fast['id']);
         $this->chatMode('deep', 'Deep', null);
-        // The legacy fallback profile, as its migration records it.
-        $em = Database::getEntityManager();
-        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::LEGACY_FALLBACK_KEY, ['profile_id' => $profile['id']], new \DateTimeImmutable()));
-        $em->flush();
         $npc = $this->editor->create('npc', ['canonical_name' => 'Unassigned']);
         self::assertNull($npc['profile_id']);
         $read = fn (): array => [$this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors'], $this->editor->globalConnectors()];
@@ -1265,19 +1230,6 @@ final class EntityEditorTest extends TestCase
         self::assertSame([$standard['id'], 'global'], [$connectors['Dialogue model']['connector_id'], $connectors['Dialogue model']['source']]);
         $ids = static fn (array $summaries): array => array_map(static fn (array $s): array => [$s['connector_id'] ?? null, $s['effective_mode'] ?? null], $summaries);
         $before = [$ids($connectors), $ids($global)];
-        self::assertSame($profile['id'], $this->editor->llmRouting()['legacy_fallback_profile_id']);
-        // Before the migration the legacy fallback profile cannot be deleted.
-        $this->assertEditError(409, fn () => $this->editor->delete('profile', [(string) $profile['id']]));
-
-        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::SETTINGS_MIGRATION_KEY,
-            ['version' => SettingsMigration::VERSION], new \DateTimeImmutable()));
-        $em->flush();
-        self::assertNull(ConfigManager::settingsFallbackProfileId());
-        // Summaries no longer call the old default profile the default.
-        self::assertNull($this->editor->readSettings('profile', [(string) $profile['id']])['default_profile_id']);
-        self::assertNull($this->editor->llmRouting()['profile']);
-        self::assertNull($this->editor->llmRouting()['legacy_fallback_profile_id']);
-
         // Nothing chosen: nothing is made up.
         $this->editor->update('chat-mode', [(string) $standardMode['id']], ['connector_id' => null]);
         $this->editor->update('chat-mode', [(string) $fastMode['id']], ['connector_id' => null]);
@@ -1288,7 +1240,7 @@ final class EntityEditorTest extends TestCase
         self::assertSame([null, 'disabled'], [$connectors['Vision']['connector_id'], $connectors['Vision']['source']]);
         self::assertSame([null, 'unset'], [$global['Default dialogue model']['connector_id'], $global['Default dialogue model']['source']]);
 
-        // The chat modes' connectors again give the same routes as before the migration.
+        // Restoring the chat modes gives the same routes.
         $config = new ConfigManager();
         $this->editor->update('chat-mode', [(string) $standardMode['id']], ['connector_id' => $standard['id']]);
         $this->editor->update('chat-mode', [(string) $fastMode['id']], ['connector_id' => $fast['id']]);
@@ -1308,12 +1260,7 @@ final class EntityEditorTest extends TestCase
         // The Global connector settings are ordinary editable settings.
         self::assertContains(ConfigManager::NPC_TTS_CONNECTOR_ID, array_column($config->definitions(), 'key'));
 
-        // Once migrated the old default profile is an ordinary profile and can be deleted.
         $this->editor->delete('profile', [(string) $profile['id']]);
-
-        self::assertNotContains(ConfigManager::SETTINGS_MIGRATION_KEY, array_column($config->definitions(), 'key'));
-        $this->expectException(\InvalidArgumentException::class);
-        $config->set(ConfigManager::SETTINGS_MIGRATION_KEY, []);
     }
 
     /**
@@ -1331,7 +1278,6 @@ final class EntityEditorTest extends TestCase
         $legacy = $this->editor->create('profile', [
             'label' => 'Legacy default', 'diary_connector_id' => $other['id'],
         ]);
-        self::assertSame(ConfigManager::defaultProfileId(), $legacy['id']);
         $assigned = $this->editor->create('profile', [
             'label' => 'Assigned', 'diary_connector_id' => $diary['id'],
         ]);

@@ -7,8 +7,7 @@
  * its playthrough exists. RelationshipCheckpointDAO writes and reads the rows
  * with DBAL (insert once, then an exact retry check); the mapping is read-only
  * and declares columns only, so the foreign key and CHECKs stay owned by
- * migration Version20261108230000. parent_token is added by Version20261128030500
- * and is null for every checkpoint issued before that column existed.
+ * the release schema. The optional parent_token links a checkpoint to its parent.
  * The timestamp defaults are database expressions that the schema tool cannot
  * write, so test schemas create this table from its migration.
  */

@@ -23,37 +23,24 @@ final class NpcVision
     /**
      * Returns the vision connector for a profile (null for an NPC without one), and which rule chose it.
      *
-     * The profile chooses first. Without one, the legacy fallback profile's connector
-     * is used until the settings migration is applied, then
-     * ConfigManager::VISION_CONNECTOR_ID. While NpcDialogueModel::globalOnly()
-     * is true, the legacy fallback profile is skipped: the profile, then that
-     * Global row. When none is chosen vision is disabled (connector_id null).
-     * $defaultProfileId replaces the recorded legacy fallback profile on every
-     * route except the fresh marker.
+     * An assigned profile overrides Global. An unset connector disables vision.
      *
      * @return array{connector_id: int|null, source: string, profile_id: int|null}
      */
-    public static function connectorFor(?int $profileId, ?int $defaultProfileId = null): array
+    public static function connectorFor(?int $profileId): array
     {
-        if (NpcDialogueModel::globalOnly()) {
-            return self::fromGlobal($profileId);
+        if ($profileId !== null) {
+            $own = Profile::findById($profileId)?->getIttConnectorId();
+            if ($own !== null) {
+                return ['connector_id' => $own, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
+            }
         }
-        $own = $profileId === null ? null : Profile::findById($profileId)?->getIttConnectorId();
-        if ($own !== null) {
-            return ['connector_id' => $own, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
-        }
-        $defaultProfileId = ConfigManager::settingsFallbackProfileId(configured: $defaultProfileId);
-        $inherited = $defaultProfileId === null
-            ? null
-            : Profile::findById($defaultProfileId)?->getIttConnectorId();
-        if ($defaultProfileId === null) {
-            return self::fromGlobal($profileId === null ? null : $profileId);
-        }
-        if ($inherited === null) {
+        $connectorId = ConfigManager::globalConnectorId(ConfigManager::VISION_CONNECTOR_ID);
+        if ($connectorId === null) {
             return ['connector_id' => null, 'source' => self::SOURCE_DISABLED, 'profile_id' => null];
         }
 
-        return ['connector_id' => $inherited, 'source' => NpcVoice::SOURCE_DEFAULT_PROFILE, 'profile_id' => $defaultProfileId];
+        return ['connector_id' => $connectorId, 'source' => ConfigManager::SCOPE_GLOBAL, 'profile_id' => null];
     }
 
     /**
@@ -71,26 +58,5 @@ final class NpcVision
             . 'Start with: ' . $name . ' is';
 
         return mb_substr(trim(SceneDescription::describe($connector, $jpeg, $instruction)), 0, VisionDescription::MAX_TEXT_LENGTH);
-    }
-
-    /**
-     * Reads the profile column, then the Global vision setting the editor stores.
-     *
-     * @return array{connector_id: int|null, source: string, profile_id: int|null}
-     */
-    private static function fromGlobal(?int $profileId): array
-    {
-        if ($profileId !== null) {
-            $own = Profile::findById($profileId)?->getIttConnectorId();
-            if ($own !== null) {
-                return ['connector_id' => $own, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
-            }
-        }
-        $connectorId = ConfigManager::globalConnectorId(ConfigManager::VISION_CONNECTOR_ID);
-        if ($connectorId === null) {
-            return ['connector_id' => null, 'source' => self::SOURCE_DISABLED, 'profile_id' => null];
-        }
-
-        return ['connector_id' => $connectorId, 'source' => ConfigManager::SCOPE_GLOBAL, 'profile_id' => null];
     }
 }

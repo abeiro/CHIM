@@ -7,8 +7,7 @@ are no per-save copies. It is a `core_` table with the usual three layers:
 - mapping: `core/entities/base/AbstractGestureVariant.php`;
 - application class: `core/entities/system/GestureVariant.php`;
 - reads: `core/dbmanager/dao/GestureVariantDAO.php` (registered in `Database::DAOS`);
-- migration: `core/dbmanager/migrations/Version20261122203000.php`;
-- custom ownership: `core/dbmanager/migrations/Version20261127120000.php`;
+- schema and shipped variants in `core/dbmanager/schema/tables.sql` and `core/dbmanager/schema/defaults.sql`
 - animation switches: `core/entities/system/GestureVariantAdmin.php` and `core/dbmanager/dao/GestureVariantAdminDAO.php`;
 - test: `tests/Dialogue/GestureCatalogTest.php` (PostgreSQL, skipped without it).
 
@@ -24,14 +23,14 @@ Game-side playback and replacement selection remain unverified.
 - Donor: `Dwemer-Dynamics/HerikaServer` at
   `47eaae92c63b1e94ced94fb2139e865acffa9583`, `lib/data_functions.php`, the
   active array of `GetAnimationHex` (36 entries).
-- Stock records: an offline scan of the installed Skyrim Special Edition 1.6.1170 official masters. `Skyrim.esm` contains 31 mappings. `Dawnguard.esm` supplies five exact EditorID and event matches added by migration `Version20261127125500`. Modded winning overrides, actor conditions and visible playback require runtime checks.
+- Stock records: an offline scan of the installed Skyrim Special Edition 1.6.1170 official masters. `Skyrim.esm` contains 31 mappings. `Dawnguard.esm` supplies five exact EditorID and event matches. Modded winning overrides, actor conditions and visible playback require runtime checks.
 
 ## Columns
 
 | Column | Meaning |
 | --- | --- |
 | `cue_key` | What the model would answer with, such as `applause`. Lowercase, `^[a-z][a-z0-9_]{0,47}$`. |
-| `donor_identity` | The donor's name for the animation, such as `Applause1`. Unique, never changed; the migration finds rows by it. |
+| `donor_identity` | The donor's name for the animation, such as `Applause1`. Unique, never changed. |
 | `donor_row` | Row in the donor list, 1 to 36. Unique. |
 | `donor_event` | The animation event the donor sent to the game. |
 | `record_match` | How the official master IDLE record was found (below). |
@@ -40,7 +39,7 @@ Game-side playback and replacement selection remain unverified.
 | `qualification_status` | `pending` (all rows today), `qualified` or `rejected`. |
 | `qualification_note` | What still has to be checked in the game, or what the check found. |
 | `enabled` | Whether the variant is eligible for dialogue selection. Valid shipped mappings are enabled by default. |
-| `is_custom` | `false` for every donor and other pre-existing row. `true` only for a namespaced custom variant. Added by `Version20261127120000`; default `false`. |
+| `is_custom` | `false` for every donor and other pre-existing row. `true` only for a namespaced custom variant. |
 
 `record_match`:
 
@@ -49,42 +48,31 @@ Game-side playback and replacement selection remain unverified.
   another EditorID (`TalkingExpressive`, `TalkingHappy`, `TalkingAngry`).
   Its dialogue conditions must be checked before it is trusted.
 - `absent`: no stock record. Plugin, FormID and EditorID stay empty.
-- `equivalent`: not used by the donor migration. An author who proves another
+- `equivalent`: not used by the stock catalog. An author who proves another
   record shows the same gesture sets this together with that record, so the
   scan's own `absent` is never mistaken for a scan match. Custom imports use
   `equivalent` because the record was supplied, not found by the scan.
 
 Database checks: a row with no record must be `absent` and the other way
 round; plugin, FormID and EditorID are all set or all empty. The enabled
-constraint in `Version20261127123000` requires a valid mapped record and
+constraint requires a valid mapped record and
 excludes rejected variants. The switch can enable a mapped pending row without
 changing its qualification. Runtime record and actor checks still apply.
 
 `is_custom` defaults to false, so rows already stored stay stock. The
 ownership check also reserves the key prefix `custom:` and donor rows
 1001–1128 (128 rows, the same width as `GestureVariant::MAX_VARIANTS`).
-The migration refuses to add that check when any current row already uses
-the prefix or that row band, and it does not relabel those rows. A custom
-row must use a `custom:` key, a donor row in that band, `record_match =
+A custom row must use a `custom:` key, a donor row in that band, `record_match =
 equivalent`, a plugin basename, an 8-digit local FormID, an EditorID, an
 event name and a note of at most 500 characters. Its `record_conditions`
 stay empty. A non-custom row cannot take the reserved key or row band.
 
 ## Upgrades and edits
 
-The migration creates the table only when it is missing and inserts each
-donor variant only when its `donor_identity` is missing
-(`ON CONFLICT (donor_identity) DO NOTHING`). Running it again, or on a
-database that already has the catalog, keeps every authored change
-(enabled, qualification, a record found later) and only restores rows that
-were deleted. `down()` refuses once any variant is enabled, qualified or
-rejected; export that work first. The later ownership migration only adds
-`is_custom` (default false) and its check. Use the Enabled column to change playback eligibility. The switch never
+The release baseline seeds the stock variants. Use the Enabled column to change playback eligibility. The switch never
 writes the stock row: `enabled` there stays the shipped default, and your choice is a row of
 `core_gesture_variant_choice` (by `donor_identity`) that overrides it, removed again when you switch back to the
-default. The Animations page lists such a variant as Manual. Migration `Version20261201180000` moved any earlier
-switch into that table and put the stock rows back to their default.
-The custom transfer API does not do that.
+default. The Animations page lists such a variant as Manual.
 
 ## Adding custom clips
 
@@ -100,7 +88,7 @@ with `Animations\` relative to `meshes\actors\character`. Gender is `any`, `fema
 Enabled is `true` or `false`. The limits are 128 clips, 64 total categories and 16 variants per cue.
 The model selects a category. Each enabled compatible clip in it has the same chance as a stock idle.
 
-Direct clips live in `core_gesture_clip` (migration `Version20261231190000`) because they have no idle record.
+Direct clips live in `core_gesture_clip` because they have no idle record.
 They share the table view and switches with stock rows. The reserved record-based custom band stays untouched.
 
 ## Reading the stock catalog

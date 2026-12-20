@@ -7,7 +7,7 @@
  * row. It lives outside core_npc, so saves never copy it, loads never rewind
  * it and the biography import never writes it. The editor reads and writes it
  * as the virtual "custom" field of an NPC (EntityEditor), through NpcDAO.
- * Migration Version20261106150000 creates it with a foreign key to core_npc
+ * The release schema creates it with a foreign key to core_npc
  * that deletes the row with its NPC.
  */
 declare(strict_types=1);

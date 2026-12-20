@@ -324,7 +324,7 @@
     const RELATION = {
         same: 'Its schema matches this server.',
         older: count => `It is from an older chim; ${count} migration${count === 1 ? '' : 's'} will bring it up to date after the restore.`,
-        newer: 'It is from a newer chim than this server, so it cannot be restored here. Update chim first.',
+        unsupported: 'This backup does not match a supported CHIM release. Check the server version.',
     };
     const previewRestore = backup => act(async () => {
         const value = await request({}, '/' + encodeURIComponent(backup.id) + '/restore-preview');
@@ -505,13 +505,9 @@
                     el('td', {text: sizeText(row.bytes)}),
                     el('td', {text: row.last_vacuum ? row.last_vacuum.replace('T', ' ').replace('Z', ' UTC') : 'Never'})))))));
         const droppable = report.schemas.filter(schema => schema.droppable);
-        const retired = report.schemas.filter(schema => schema.kind === 'retired');
         if (droppable.length > 0) {
             const total = droppable.reduce((sum, schema) => sum + schema.bytes, 0);
             reportBox.append(el('p', {className: 'control-meta', text: `${droppable.length} leftover test schema${droppable.length === 1 ? '' : 's'} (${sizeText(total)}) from interrupted test runs: ${droppable.map(schema => schema.name).join(', ')}. They are not chim data and are never in a backup.`}));
-        }
-        if (retired.length > 0) {
-            reportBox.append(el('p', {className: 'db-backup-muted', text: `Retired schemas kept by earlier updates (not offered for removal): ${retired.map(schema => schema.name).join(', ')}.`}));
         }
         const buttons = el('div', {className: 'btn-row'});
         const button = (text, handler, extra = {}) => {

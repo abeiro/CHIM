@@ -12,14 +12,11 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
-use Chim\Core\DbManager\Dao\ConnectorReferences;
 use Chim\Core\DbManager\Database;
-use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Npc;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Managers\ConfigManager\ConfigManager;
-use Doctrine\DBAL\Exception\TableNotFoundException;
 
 final class NpcDialogueModel
 {
@@ -28,30 +25,16 @@ final class NpcDialogueModel
     public const STANDARD = 'standard';
     public const ROTATE = 'rotate';
 
-    /** True only when dialogue.connector.global_only is stored as boolean true. */
-    public static function globalOnly(): bool
-    {
-        $stored = ConfigSetting::readValues([ConfigManager::DIALOGUE_GLOBAL_ONLY]);
-
-        return ($stored[ConfigManager::DIALOGUE_GLOBAL_ONLY] ?? null) === true;
-    }
-
     /**
      * Returns every chat mode in list order, keyed by mode key.
-     *
-     * Before the chat modes migration (no core_chat_mode yet) there is only Standard, with no connector.
      *
      * @return array<string, array{key: string, name: string, connector_id: int|null, icon: string, color: string, in_rotation: bool}>
      */
     public static function modes(): array
     {
-        try {
-            $rows = Database::getEntityManager()->getConnection()->fetchAllAssociative(
-                'SELECT mode_key, name, connector_id, icon, color, in_rotation FROM core_chat_mode ORDER BY position, id'
-            );
-        } catch (TableNotFoundException) {
-            $rows = [['mode_key' => self::STANDARD, 'name' => 'Standard', 'connector_id' => null, 'icon' => 'chat', 'color' => '', 'in_rotation' => true]];
-        }
+        $rows = Database::getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT mode_key, name, connector_id, icon, color, in_rotation FROM core_chat_mode ORDER BY position, id'
+        );
         $modes = [];
         foreach ($rows as $row) {
             $modes[(string) $row['mode_key']] = [
@@ -188,8 +171,6 @@ final class NpcDialogueModel
     /**
      * Returns the connectors a profile chose for chat modes, keyed by mode key. None for no profile.
      *
-     * Before its migration (no core_profile_chat_mode yet) a profile has chosen none.
-     *
      * @return array<string, int>
      */
     public static function profileConnectors(?int $profileId): array
@@ -198,9 +179,6 @@ final class NpcDialogueModel
             return [];
         }
         $connection = Database::getEntityManager()->getConnection();
-        if (!ConnectorReferences::hasProfileChatTable($connection)) {
-            return [];
-        }
         $rows = $connection->fetchAllKeyValue(
             'SELECT mode_key, connector_id FROM core_profile_chat_mode WHERE profile_id = ?',
             [$profileId]

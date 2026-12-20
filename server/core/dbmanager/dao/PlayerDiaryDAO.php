@@ -214,7 +214,7 @@ final class PlayerDiaryDAO
     }
 
     /**
-     * Returns the Diary Connector of the legacy fallback profile, else the global diary model, with the stored values that decide where the sources go.
+     * Returns the Diary Connector of the supplied profile, else the global diary model, with the stored values that decide where the sources go.
      *
      * Only an ordinary profile counts, never the server-owned NPC defaults.
      * Without a profile (a fresh or migrated install), or without a Diary

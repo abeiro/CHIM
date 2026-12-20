@@ -95,6 +95,12 @@ final class NpcBiographyCatalog
      */
     public static function loadVerified(?Connection $connection = null): array
     {
+        return array_column(self::loadVerifiedMap($connection)['identities'], null, 'npc_name');
+    }
+
+    /** Validate both inputs before using either the placed actors or the unmatched names. */
+    private static function loadVerifiedMap(?Connection $connection): array
+    {
         if (!is_readable(NpcBiographyImport::CATALOG_FILE) || !is_readable(NpcBiographyImport::IDENTITY_FILE)) {
             throw new RuntimeException('Bundled biography data is unavailable.');
         }
@@ -109,6 +115,57 @@ final class NpcBiographyCatalog
             throw new RuntimeException('Bundled biography catalog does not match the reviewed digest.');
         }
 
-        return array_column($identities['identities'], null, 'npc_name');
+        return $identities;
+    }
+
+    /** Refresh only the two factory caches. Keep registered NPCs and the import ledger untouched. */
+    public static function sync(Connection $connection): void
+    {
+        if (!$connection->isTransactionActive()) {
+            throw new RuntimeException('Refreshing stock biographies requires the migration transaction.');
+        }
+        $map = self::loadVerifiedMap($connection);
+        $identities = json_encode($map['identities'], JSON_THROW_ON_ERROR);
+        // Remove moved and renamed placements first. Both the placement and the name are unique.
+        $connection->executeStatement(
+            'DELETE FROM core_npc_biography_stock s WHERE NOT EXISTS (
+                SELECT FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS m(plugin text, refid text, npc_name text)
+                WHERE (m.plugin, m.refid, m.npc_name) = (s.plugin, s.refid, s.npc_name)
+            )',
+            ['rows' => $identities]
+        );
+        $connection->executeStatement(
+            'DELETE FROM core_npc_biography_name n WHERE NOT EXISTS (
+                SELECT FROM pg_temp.npc_biographies b WHERE b.npc_name = n.npc_name
+            )'
+        );
+        $connection->executeStatement(
+            "INSERT INTO core_npc_biography_stock (plugin, refid, base_plugin, base_formid, npc_name, race, fields)
+             SELECT m.plugin, m.refid, m.base_plugin, m.base_formid, m.npc_name, m.race,
+                    to_jsonb(b) - ARRAY['npc_name', 'gender', 'race', 'refid', 'tts_filter_preset']
+             FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS m(
+                 npc_name text, plugin text, refid text, base_plugin text, base_formid text, race text
+             ) JOIN pg_temp.npc_biographies b USING (npc_name)
+             ON CONFLICT (plugin, refid) DO UPDATE SET base_plugin = excluded.base_plugin, base_formid = excluded.base_formid,
+                npc_name = excluded.npc_name, race = excluded.race, fields = excluded.fields
+             WHERE core_npc_biography_stock IS DISTINCT FROM excluded",
+            ['rows' => $identities]
+        );
+        // Meeko has a reviewed placement but no unique flag. Never match him by name alone.
+        // Cache rejection reasons too. Only eligible rows without a placement need another field payload.
+        $connection->executeStatement(
+            "INSERT INTO core_npc_biography_name (npc_name, race, reason, fields)
+             SELECT b.npc_name, coalesce(s.race, m.fallback_race),
+                    CASE WHEN b.npc_name = 'meeko' THEN 'not_unique_flag'
+                         WHEN s.npc_name IS NULL AND m.fallback_race IS NULL THEN m.reason END,
+                    CASE WHEN m.fallback_race IS NOT NULL THEN to_jsonb(b) END
+             FROM pg_temp.npc_biographies b LEFT JOIN core_npc_biography_stock s USING (npc_name)
+             LEFT JOIN jsonb_to_recordset(CAST(:rows AS jsonb)) AS m(
+                 npc_name text, reason text, fallback_race text
+             ) USING (npc_name)
+             ON CONFLICT (npc_name) DO UPDATE SET race = excluded.race, reason = excluded.reason, fields = excluded.fields
+             WHERE core_npc_biography_name IS DISTINCT FROM excluded",
+            ['rows' => json_encode($map['unmappedRows'], JSON_THROW_ON_ERROR)]
+        );
     }
 }

@@ -33,7 +33,7 @@ class Profile extends AbstractProfile
     }
 
     /**
-     * Finds the server-owned NPC defaults profile (role ConfigManager::NPC_DEFAULTS_ROLE), or null before its migration.
+     * Finds the server-owned NPC defaults profile (role ConfigManager::NPC_DEFAULTS_ROLE).
      */
     public static function findNpcDefaults(): ?self
     {
@@ -62,19 +62,6 @@ class Profile extends AbstractProfile
     }
 
     /**
-     * Returns the TTS connector that voices an NPC of the given profile, or null when no profile chooses one.
-     *
-     * The NPC's own profile decides first. An NPC without a profile, or whose
-     * profile chooses no connector, uses the legacy fallback profile's connector.
-     */
-    public static function findTtsConnectorId(?int $profileId, int $defaultProfileId): ?int
-    {
-        $connectorId = $profileId === null ? null : self::findById($profileId)?->getTtsConnectorId();
-
-        return $connectorId ?? self::findById($defaultProfileId)?->getTtsConnectorId();
-    }
-
-    /**
      * Returns the backup dialogue connector this profile opted in to, or null when it has none.
      *
      * Only a profile whose metadata sets LLM_FALLBACK_ENABLED to true, and that
@@ -94,17 +81,12 @@ class Profile extends AbstractProfile
     /**
      * Returns the backup dialogue connector of an NPC's own profile, or null when that profile has none.
      *
-     * The profile is the one assigned to the NPC, or, until the settings
-     * migration is applied, the legacy fallback profile for an NPC without one, as for
-     * the NPC's settings. It is read on its own, whichever profile or Global
-     * setting chose the NPC's conversation connector, and never falls back to
-     * another profile's backup or to an implicit connector.
+     * The assigned profile alone can provide a backup. A missing backup never uses
+     * another profile's backup or an implicit connector.
      */
     public static function findDialogueFallbackConnectorId(int $characterId): ?int
     {
-        // Read before the NPC, as ConfigManager does, so a row the migration already wrote resolves the same.
-        $defaultProfileId = ConfigManager::settingsFallbackProfileId();
-        $profileId = Npc::findByCharacterId($characterId)?->getProfileId() ?? $defaultProfileId;
+        $profileId = Npc::findByCharacterId($characterId)?->getProfileId();
 
         return $profileId === null ? null : self::findById($profileId)?->dialogueFallbackConnectorId();
     }
@@ -121,11 +103,4 @@ class Profile extends AbstractProfile
         return $this->ittConnectorId;
     }
 
-    /** Uses the NPC profile first, then the legacy fallback profile. An empty pair disables vision. */
-    public static function findIttConnectorId(?int $profileId, int $defaultProfileId): ?int
-    {
-        $connectorId = $profileId === null ? null : self::findById($profileId)?->getIttConnectorId();
-
-        return $connectorId ?? self::findById($defaultProfileId)?->getIttConnectorId();
-    }
 }

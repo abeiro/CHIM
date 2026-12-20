@@ -351,13 +351,12 @@ class Memory extends AbstractMemory
      */
     public static function findMiddleTermCandidates(
         string $playthroughId,
-        ?int $defaultProfileId,
         bool $globalEnabled,
         int $minNew,
         int $minFirst,
         int $limit,
         ?array $control = null
     ): array {
-        return MemoryDAO::findMiddleTermCandidates($playthroughId, $defaultProfileId, $globalEnabled, $minNew, $minFirst, $limit, $control);
+        return MemoryDAO::findMiddleTermCandidates($playthroughId, $globalEnabled, $minNew, $minFirst, $limit, $control);
     }
 }

@@ -162,12 +162,11 @@ final class OghmaNarratorKnowledgeTest extends TestCase
     }
 
     /**
-     * After the settings migration a narrator without a profile reads the NPC defaults profile, then Global.
+     * A narrator without a profile reads the NPC defaults profile, then Global.
      */
-    public function testAProfilelessNarratorReadsNpcDefaultsAfterMigration(): void
+    public function testAProfilelessNarratorReadsNpcDefaults(): void
     {
         $db = $this->schema->connection;
-        $db->insert('core_config_setting', ['config_key' => ConfigManager::SETTINGS_MIGRATION_KEY, 'config_value' => '{}', 'updated_at' => '2026-11-20 00:00:00.000000']);
         $db->insert('core_profiles', ['id' => 74, 'label' => 'NPC defaults', 'metadata' => json_encode(['settings' => [
             ConfigManager::OGHMA_MAX_ARTICLES => 1,
         ]]), 'settings_role' => ConfigManager::NPC_DEFAULTS_ROLE]);
@@ -175,7 +174,6 @@ final class OghmaNarratorKnowledgeTest extends TestCase
             ConfigManager::OGHMA_MAX_ARTICLES => 5,
         ]])]);
         Database::getEntityManager()->clear();
-        self::assertNull(ConfigManager::settingsFallbackProfileId());
         $topics = static fn (?int $profile): array => array_column(OghmaNarratorKnowledge::knowledgeFor('scholar', $profile, 'Whiterun', 'Tell me of the dwarves.'), 'topic');
 
         self::assertSame(['dwemer'], $topics(null));

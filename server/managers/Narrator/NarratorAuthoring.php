@@ -52,7 +52,7 @@ final class NarratorAuthoring
     public const MAX_BODY_BYTES = 24576;
     public const MAX_NARRATORS = 32;
 
-    /** The most rows a playthrough stores, retired ones included (Version20261202140000). */
+    /** The most rows a playthrough stores, retired ones included. */
     public const MAX_STORED = 128;
     public const MAX_REVISION = 2147483647;
 

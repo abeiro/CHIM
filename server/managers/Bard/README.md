@@ -7,7 +7,7 @@ By default the music provider chooses the singing voice. You can match a bard to
 
 ## Setup
 
-1. Apply the CHIM server database migrations, through `Version20261231160000`. Configure dialogue and action decisions. The server needs PHP curl and FFmpeg.
+1. Run `php bin/migrate.php` from the server directory. Configure dialogue and action decisions. The server needs PHP curl and FFmpeg.
 2. For cloud music, save one matching key in **DwemerDistro Launcher → Global API Keys**. Core checks the provider and exact destination. Missing or ambiguous keys prevent cloud generation.
 3. Open **Connectors → Music** after ITT. Choose **New**, name the connector and choose its service, model, style and voice conversion. Choose 10–120 seconds for ElevenLabs or 10–180 seconds for Suno and ACE-Step. MiniMax chooses its own duration. ACE-Step uses the server's loaded model.
 4. Save the connector. **Generate sample** uses a fixed verse and the saved settings, even when a different connector is active. It counts towards the daily limit, may spend credits and shares a cooldown with other operator previews. Play the returned WAV in the editor.

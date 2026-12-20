@@ -325,8 +325,8 @@ final class ActionCatalog
                 'arrest_player' => self::arrestPlayerAction($definition),
                 'take_gold_from_player' => self::takeGoldFromPlayerAction($definition),
                 'rent_room' => self::rentRoomAction($definition),
-                'hire_carriage' => self::paidRideAction($definition, HireCarriageAction::class, 'Hire carriage', 'Version20261128021600'),
-                'hire_ferry' => self::paidRideAction($definition, HireFerryAction::class, 'Hire ferry', 'Version20261128021700'),
+                'hire_carriage' => self::paidRideAction($definition, HireCarriageAction::class, 'Hire carriage'),
+                'hire_ferry' => self::paidRideAction($definition, HireFerryAction::class, 'Hire ferry'),
                 'make_follower' => self::makeFollowerAction($definition),
                 ReturnBackHomeAction::ACTION => self::returnBackHomeAction($definition),
                 NpcTaskAction::CREATE, NpcTaskAction::RESOLVE => self::npcTaskAction($definition),
@@ -821,8 +821,7 @@ final class ActionCatalog
      * Describes Forgive Crime. The donor command clears one guard jurisdiction's bounty.
      *
      * The prompt names no faction. The published plugin keeps the observation's wire case, and the
-     * runtime id is the folded native form. The receipt migration is Version20261128012000. It keeps the upstream
-     * receipt names, including come_closer, equip_gear, follow_player and wait_here.
+     * runtime id is the folded native form.
      *
      * @param array<string, mixed> $definition
      * @return array<string, mixed>
@@ -845,7 +844,6 @@ final class ActionCatalog
                 ['Game flag', ForgiveCrimeAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1'],
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . ForgiveCrimeAction::RESULT_FIELD . ' = {faction_rid, faction_plugin}'],
                 ['Donor command', ForgiveCrimeAction::DONOR_NAME . ' at HerikaServer 015c076e, guard only, blank target; native CHIM 3764eea9 clears both crime-gold pools'],
-                ['Receipt migration', 'Version20261128012000 keeps the live action names, including come_closer, equip_gear, follow_player and wait_here, then allows forgive_crime'],
             ],
         ];
     }
@@ -879,7 +877,6 @@ final class ActionCatalog
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . OpenInventoryAction::RESULT_FIELD . ' = true'],
                 ['Donor command', OpenInventoryAction::DONOR_NAME . ', seed action Trade_Items, blank target, plugin_command'],
                 ['Receipt reasons', implode(', ', OpenInventoryAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128013000 keeps every live action name, then allows open_inventory and accept_gift'],
             ],
         ];
     }
@@ -913,7 +910,6 @@ final class ActionCatalog
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . AcceptGiftAction::RESULT_FIELD . ' = true'],
                 ['Donor command', AcceptGiftAction::DONOR_NAME . ', seed action Accept_Gift, blank target, plugin_command'],
                 ['Receipt reasons', implode(', ', AcceptGiftAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128013000 keeps every live action name, then allows open_inventory and accept_gift'],
             ],
         ];
     }
@@ -946,7 +942,6 @@ final class ActionCatalog
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . TrainingAction::RESULT_FIELD . ' = true'],
                 ['Donor command', TrainingAction::DONOR_NAME . ' at HerikaServer 2bdde717 line 65; action_catalog.php 1189 and 1854; functions.php 3164-3175; native CHIM 3764eea9 Papyrus.cpp 1329-1357 and Commands.cpp 2092-2135'],
                 ['Receipt reasons', implode(', ', TrainingAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128016000 keeps every live action name, including pay_bounty when that name is already allowed, then allows training'],
             ],
         ];
     }
@@ -984,7 +979,6 @@ final class ActionCatalog
                 ['Donor command', ConsumeAction::DONOR_NAME . ' at HerikaServer 2bdde717 core_action_seed.sql; native CHIM 3764eea9 Commands.cpp 3791-4029 calls DrinkPotion once, then ConsumeItemFeedback and RefreshAIAgentInventory'],
                 ['Unobserved effects', implode(', ', ConsumeAction::UNOBSERVED_EFFECTS)],
                 ['Receipt reasons', implode(', ', ConsumeAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128018000 preserves existing action receipts and allows consume'],
             ],
         ];
     }
@@ -1025,7 +1019,6 @@ final class ActionCatalog
                 ['Gold form', GiveGoldToAction::GOLD_FORM],
                 ['Donor command', GiveGoldToAction::DONOR_NAME . ' at HerikaServer 2bdde717 core_action_seed.sql line 34. Local postfilter read at data_functions.php 6181-6225. Local CHIM Commands.cpp 3385-3529 and AIAgentAIMind.psc MoveInventoryItem 2799 and GiveItemToTarget 3132.'],
                 ['Receipt reasons', implode(', ', GiveGoldToAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128019000 preserves existing action receipts, including consume, and allows give_gold_to. Rollback is refused while give_gold_to receipts exist.'],
             ],
         ];
     }
@@ -1071,7 +1064,6 @@ final class ActionCatalog
                 ['Gold form', GiveGoldToAction::GOLD_FORM . ' is never a stack'],
                 ['Donor command', GiveItemToAction::DONOR_NAME],
                 ['Receipt reasons', implode(', ', GiveItemToAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128020000 preserves existing action receipts, including give_gold_to, and allows give_item_to. Rollback is refused while give_item_to receipts exist.'],
             ],
         ];
     }
@@ -1115,7 +1107,6 @@ final class ActionCatalog
                 ['Receipt', 'POST /api/v1/dialogue/action-receipt repeats that result and one closed outcome. No new receipt columns.'],
                 ['Receipt outcomes', 'refused, cancelled, expired, failed, unknown, or applied. Location has no applied. Self applied uses cast_witnessed. Actor applied uses effect_witnessed. Failed stays dispatch_not_run. Unknown stays dispatch_confirmed. Cancelled is superseded, before Spell.Cast is accepted. Expired is lifetime. An unwitnessed dispatch reports unknown. A load is discarded and is not a receipt.'],
                 ['Receipt reasons', 'refused: ' . implode(', ', CastKnownSpellAction::RECEIPT_REASONS['refused']) . '; failed: ' . implode(', ', CastKnownSpellAction::RECEIPT_REASONS['failed']) . '; unknown: ' . implode(', ', CastKnownSpellAction::RECEIPT_REASONS['unknown']) . '; applied: ' . implode(', ', CastKnownSpellAction::RECEIPT_REASONS['applied']) . '; cancelled: ' . implode(', ', CastKnownSpellAction::RECEIPT_REASONS['cancelled']) . '; expired: ' . implode(', ', CastKnownSpellAction::RECEIPT_REASONS['expired'])],
-                ['Receipt migration', 'Version20261128045000 preserves existing action receipts, including plugin_action, and allows cast_known_spell. Rollback is refused while cast_known_spell receipts exist.'],
                 ['Donor command', CastKnownSpellAction::DONOR_NAME],
                 ['Still open', 'Director, Rechat, and non-fire-and-forget spells.'],
             ],
@@ -1155,7 +1146,6 @@ final class ActionCatalog
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . FollowActorAction::RESULT_FIELD . ' = {target_rid}'],
                 ['Player target', 'Selecting the player publishes runtime ID 00000014 and uses the native Follow Player execution.'],
                 ['Donor command', FollowActorAction::DONOR_NAME],
-                ['Receipt migration', 'Version20261128021300 preserves existing action receipts, including use_soulgaze, and allows follow_actor. Rollback is refused while follow_actor receipts exist.'],
             ],
         ];
     }
@@ -1211,8 +1201,7 @@ final class ActionCatalog
      * Describes Add Bounty. The donor command adds one crime's gold in the guard's jurisdiction.
      *
      * The prompt names no faction. The published plugin keeps the observation's wire case, and the
-     * runtime id is the folded native form. The receipt migration is Version20261128014000. It keeps
-     * the menu-action names and every other name the live check already allows.
+     * runtime id is the folded native form.
      *
      * The existing metadata editor is not used. It edits label, summary, description, and a sale's
      * price cap. A stored description could state a different gold amount than the fixed policy, and
@@ -1245,7 +1234,6 @@ final class ActionCatalog
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . AddBountyAction::RESULT_FIELD . ' = {faction_rid, faction_plugin, crime_type, amount, violent}'],
                 ['Donor command', AddBountyAction::DONOR_NAME . ' at HerikaServer 015c076e line 18; native CHIM 3764eea9 Commands.cpp 642-676 and 2241-2282; AIAgentAIMind.psc 3219-3266'],
                 ['Receipt reasons', implode(', ', AddBountyAction::SHARED_RECEIPT_REASONS) . '; ' . implode(', ', AddBountyAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128014000 keeps every live action name, including open_inventory and accept_gift, then allows add_bounty'],
             ],
         ];
     }
@@ -1255,8 +1243,7 @@ final class ActionCatalog
      *
      * The prompt names no faction and no amount. The published plugin keeps the observation's wire
      * case, the runtime id is the folded native form, and the amount is that known positive total.
-     * The closing message id is the same last NPC reply End Conversation uses. The receipt migration
-     * is Version20261128015000. It keeps every name the add-bounty check already allows.
+     * The closing message id is the same last NPC reply End Conversation uses.
      *
      * @param array<string, mixed> $definition
      * @return array<string, mixed>
@@ -1281,7 +1268,6 @@ final class ActionCatalog
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . PayBountyAction::RESULT_FIELD . ' = {faction_rid, faction_plugin, amount}, plus result.closing_message_id'],
                 ['Donor command', PayBountyAction::DONOR_NAME . ' at HerikaServer 2bdde717 line 48; native CHIM 3764eea9 Commands.cpp 2283-2311; AIAgentAIMind.psc 3268-3310'],
                 ['Receipt reasons', implode(', ', PayBountyAction::SHARED_RECEIPT_REASONS) . '; ' . implode(', ', PayBountyAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128015000 keeps every live action name, including add_bounty, then allows pay_bounty'],
             ],
         ];
     }
@@ -1292,7 +1278,7 @@ final class ActionCatalog
      * The prompt names no faction, no amount and no answer. The published plugin keeps the
      * observation's original text and the runtime id is the folded native form. A known total of
      * zero still publishes that faction. The closing message id is the same last NPC reply Pay
-     * Bounty uses. The receipt migration is Version20261128017000. It keeps pay_bounty and training.
+     * Bounty uses.
      *
      * @param array<string, mixed> $definition
      * @return array<string, mixed>
@@ -1320,7 +1306,6 @@ final class ActionCatalog
                 ['Donor command', ArrestPlayerAction::DONOR_NAME . ' at HerikaServer 2bdde717 line 19; native CHIM 3764eea9 Commands.cpp 2312-2345; Papyrus.cpp 2585-2633; AIAgentAIMind.psc 3311-3355'],
                 ['Confirmation', 'ConfirmationView::openArrest(token, epoch, message, ArrestAnswerHandler); ArrestAnswer is SUBMIT, RESIST or DISMISS; isAnswerable and close already exist'],
                 ['Receipt reasons', implode(', ', ArrestPlayerAction::SHARED_RECEIPT_REASONS) . '; ' . implode(', ', ArrestPlayerAction::RECEIPT_REASONS)],
-                ['Receipt migration', 'Version20261128017000 keeps every live action name, including pay_bounty and training, then allows arrest_player'],
             ],
         ];
     }
@@ -1444,7 +1429,7 @@ final class ActionCatalog
                     ? NarratorActions::NPC_CAPABILITY : NarratorActions::CAPABILITY) . ' = true'],
                 ['Message', NarratorActions::MESSAGE_TYPE . ' in scope ' . NarratorActions::SCOPE_PREFIX . '<playthrough>, marked ' . ActionReceipt::MESSAGE_FIELD . ': 1, chain_id = the generate operation_id'],
                 ['Result field', $what[2]],
-                ['Receipt', 'owner_rid ' . NarratorActions::PLAYER_RID . ', character_id null (Version20261208120000, Version20270301100000)'],
+                ['Receipt', 'owner_rid ' . NarratorActions::PLAYER_RID . ', character_id null'],
             ],
         ];
     }
@@ -1684,7 +1669,7 @@ final class ActionCatalog
      * @param class-string<HireCarriageAction|HireFerryAction> $ride
      * @return array<string, mixed>
      */
-    private static function paidRideAction(array $definition, string $ride, string $heading, string $migration): array
+    private static function paidRideAction(array $definition, string $ride, string $heading): array
     {
         $class = substr($ride, strrpos($ride, '\\') + 1);
         $drivers = str_replace("\n", ', ', $ride::DEFAULT_ROSTER);
@@ -1719,7 +1704,6 @@ final class ActionCatalog
                 ['Driver roster', $ride::ROSTER_FIELD . ', one name per line. Default: ' . $drivers . '.'],
                 ['Travel then payment', 'Game.FastTravel after beginHireCarriageTravel. Gold001 (' . GiveGoldToAction::GOLD_FORM . ') after arrival.'],
                 ['Donor command', $ride::DONOR_NAME . '. NPCs and followers, not the narrator, is_activated true. The editor fare defaults to ' . $ride::DEFAULT_COST_GOLD . '.'],
-                ['Receipt migration', $migration . ' keeps every live action name and allows ' . $ride::ACTION . '. Rollback is refused while receipts for this action exist.'],
             ],
         ];
     }

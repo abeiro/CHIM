@@ -32,7 +32,6 @@ use Chim\Managers\CharacterManager\FactionObservation;
 use Chim\Managers\WorldManager\NearbyItemObservation;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
-use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\DialogueRechatChoice;
 use Chim\Managers\ContextManager\JournalObservation;
 use Chim\Managers\ContextManager\NearbyActorFactions;
@@ -50,26 +49,18 @@ use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\InteractManager\InteractRuns;
 use Chim\Managers\InteractManager\InteractPlanner;
 use Chim\Managers\ActionsManager\CompanionOrders;
-use Chim\Managers\ActionsManager\CheckInventoryAction;
 use Chim\Managers\ActionsManager\CheckInventoryDetail;
 use Chim\Managers\ActionsManager\InspectAction;
-use Chim\Managers\ActionsManager\ComeCloserAction;
 use Chim\Managers\ActionsManager\TakeHeldItemAction;
 use Chim\Managers\ActionsManager\ToastAction;
-use Chim\Managers\ActionsManager\UseSoulGazeAction;
 use Chim\Managers\VisionManager\NpcPerception;
-use Chim\Managers\ActionsManager\EndConversationAction;
 use Chim\Managers\ActionsManager\EquipGearAction;
 use Chim\Managers\ActionsManager\RemoveGearAction;
-use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use Chim\Managers\ActionsManager\ForgiveCrimeAction;
 use Chim\Managers\ActionsManager\AddBountyAction;
 use Chim\Managers\ActionsManager\BountyFollowUp;
 use Chim\Managers\ActionsManager\PayBountyAction;
 use Chim\Managers\ActionsManager\ArrestPlayerAction;
-use Chim\Managers\ActionsManager\OpenInventoryAction;
-use Chim\Managers\ActionsManager\AcceptGiftAction;
-use Chim\Managers\ActionsManager\TrainingAction;
 use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
@@ -81,7 +72,6 @@ use Chim\Managers\ActionsManager\PickUpItemAction;
 use Chim\Managers\ActionsManager\SetPaceAction;
 use Chim\Managers\ActionsManager\TravelToAction;
 use Chim\Managers\ActionsManager\CastKnownSpellAction;
-use Chim\Managers\ActionsManager\InspectSurroundingsAction;
 use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\TakeGoldFromPlayerAction;
@@ -1566,36 +1556,16 @@ if ($route === 'speech/test') {
     return;
 }
 
-// The first fetch carries explicit legacy values. Later reads have no side effects.
+// The client reads conversation policy from the server.
 if ($route === 'dialogue/settings') {
-    RequestBody::limit(1024);
-    if (!in_array($method, ['GET', 'POST'], true)) {
-        header('Allow: GET, POST');
+    if ($method !== 'GET') {
+        header('Allow: GET');
         sendJsonResponse(405, ['error' => 'Method not allowed']);
         return;
     }
     try {
-        $legacy = null;
-        if ($method === 'POST') {
-            // Only a direct, local game client or an authenticated game connection can import settings.
-            // Browser requests cannot claim the one-time migration, even from a local page.
-            if (!LocalAccess::allows($_SERVER) || isset($_SERVER['HTTP_ORIGIN']) || isset($_SERVER['HTTP_SEC_FETCH_SITE'])
-                || strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
-                sendJsonResponse(403, ['error' => 'Conversation settings import unavailable.']);
-                return;
-            }
-            $body = RequestBody::read();
-            $input = is_string($body) && strlen($body) <= 1024 ? json_decode($body, false, 4, JSON_THROW_ON_ERROR) : null;
-            if (!$input instanceof stdClass || array_keys((array) $input) !== ['legacy'] || !$input->legacy instanceof stdClass) {
-                throw new InvalidArgumentException('Invalid settings import.');
-            }
-            $legacy = (array) $input->legacy;
-        }
         Database::boot();
-        $settings = (new ConfigManager())->conversationSettings($legacy);
-        if ($legacy !== null) {
-            DialogueRechat::retireDisconnected();
-        }
+        $settings = (new ConfigManager())->conversationSettings();
         sendJsonResponse(200, ['type' => 'dialogue.settings'] + $settings);
     } catch (InvalidArgumentException | JsonException $error) {
         sendJsonResponse(400, ['error' => 'Invalid conversation settings.']);

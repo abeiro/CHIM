@@ -1050,7 +1050,6 @@ namespace chim {
                 reconcile(loaded.owner);
                 sendState("ready", {{"id", argId}, {"label", label},
                     {"prompt", prompt}, {"slot", slot ? Json(*slot) : Json()},
-                    {"isDefault", recordId(member(argSettings, "default_profile_id")) == argId},
                     {"presetsUsable", loaded.revisionsValid},
                     {"connectors", std::move(connectors)}, {"settings", std::move(settings)}});
             });

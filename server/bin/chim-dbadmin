@@ -47,10 +47,10 @@ BACKUP = re.compile(r"\d{8}T\d{6}Z-(?:manual|scheduled|uploaded|pre-restore|pre-
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ALLOWED_EXTENSIONS = ("plpgsql", "vector")
 # Pre-update dumps (bin/chim-lifecycle) are whole-database dumps: they also hold the CREATE DATABASE entry and any
-# leftover test or retired schemas. Those entries are left out of the restore list. chim uses public and one schema
+# leftover test schemas. Those entries are left out of the restore list. chim uses public and one schema
 # per server plugin, plugin_<id> (PluginSchemas::schemaOf()).
-LEFT_OUT = re.compile(r"\d+; \d+ \d+ (?:(?:DATABASE|DATABASE PROPERTIES|COMMENT - DATABASE) |.*\bchim_(?:test|retired)_[a-z0-9_]+\b)")
-LEFT_OUT_SCHEMA = re.compile(r"chim_(?:test|retired)_[a-z0-9_]+")
+LEFT_OUT = re.compile(r"\d+; \d+ \d+ (?:(?:DATABASE|DATABASE PROPERTIES|COMMENT - DATABASE) |.*\bchim_test_[a-z0-9_]+\b)")
+LEFT_OUT_SCHEMA = re.compile(r"chim_test_[a-z0-9_]+")
 PLUGIN_SCHEMA = re.compile(r"plugin_[a-z][a-z0-9_]*")
 REQUEST_MAX_BYTES = 4096
 MANIFEST_MAX_BYTES = 65536
@@ -212,9 +212,10 @@ class Admin:
             raise ValueError("dbadmin.json and config/config.inc.php name different backup folders")
         return data
 
-    def newest_migration(self):
-        versions = [path.stem[len("Version"):] for path in (self.app / "core/dbmanager/migrations").glob("Version*.php")]
-        return max((version for version in versions if version.isdigit()), default="")
+    def migration_versions(self):
+        """Use the same ordered release history as the server before touching the active database."""
+        files = (self.app / "core/dbmanager/migrations").glob("Version*.php")
+        return sorted("Chim\\Migrations\\" + path.stem for path in files if re.fullmatch(r"Version\d{14}", path.stem))
 
     def services(self, action):
         for unit in self.units:
@@ -367,10 +368,10 @@ class Admin:
                    if not LEFT_OUT_SCHEMA.fullmatch(schema) and not PLUGIN_SCHEMA.fullmatch(schema)}
         if not extensions <= set(ALLOWED_EXTENSIONS) or not schemas <= {"public"}:
             raise JobError("The backup holds schemas or extensions chim does not use.")
-        version = re.sub(r"\A.*Version", "", manifest["schema_version"])
-        newest = self.newest_migration()
-        if newest and version > newest:
-            raise JobError(f"The backup's schema ({version}) is newer than this chim ({newest}). Update chim first.")
+        versions = self.migration_versions()
+        count = manifest.get("migration_count")
+        if type(count) is not int or not 1 <= count <= len(versions) or versions[count - 1] != manifest["schema_version"]:
+            raise JobError("This backup does not match a supported CHIM release. Check the server version.")
         return manifest, dump, contents, sorted(extensions)
 
     def restore(self, job_id, backup_id):
@@ -422,9 +423,9 @@ class Admin:
             loaded = self.as_runtime("psql", "--no-password", "--host", str(config["host"]), "--port", str(config["port"]),
                                      "--username", self.app_role, "--dbname", staged, "-qXAt", "-v", "ON_ERROR_STOP=1",
                                      "-c", "SET search_path = pg_catalog; "
-                                     "SELECT pg_catalog.max(version::pg_catalog.text) FROM public.doctrine_migration_versions",
+                                     "SELECT version::pg_catalog.text FROM public.doctrine_migration_versions ORDER BY 1",
                                      capture=True, environment={"PGPASSWORD": config["password"]}).strip()
-            if loaded != manifest["schema_version"]:
+            if loaded.splitlines() != self.migration_versions()[:manifest["migration_count"]]:
                 raise JobError("The loaded database does not match the backup's schema version.")
         except Exception:
             self.sql(f'DROP DATABASE IF EXISTS "{staged}" WITH (FORCE)')

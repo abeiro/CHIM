@@ -9,7 +9,7 @@
  * the columns the import filled and those it left as they were. It lives
  * outside core_npc, so saves never copy it and loads never rewind it: a
  * field cleared after the import, or rewound by loading an older save, is
- * not filled again by a later run. Migration Version20261106150000 creates
+ * not filled again by a later run. The release schema creates
  * it with a foreign key to core_npc that deletes the row with its NPC.
  */
 declare(strict_types=1);

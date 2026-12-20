@@ -52,9 +52,7 @@ final class MemoryManagerTest extends TestCase
         if ($this->database === null) {
             $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        if (!$this->database->hasMemorySearch) {
-            $this->markTestSkipped('The pgvector extension is not available in PostgreSQL.');
-        }
+
         $this->lydia = $this->database->addNpc('Lydia');
         $this->faendal = $this->database->addNpc('Faendal');
         $this->dragon = $this->database->addMemory(1000, self::DRAGON, [$this->lydia]);
@@ -651,6 +649,7 @@ final class MemoryManagerTest extends TestCase
         foreach ([self::HOLD => 'Whiterun Hold', self::HERE => 'The Bannered Mare', self::SAME_HOLD => 'Riverwood'] as $id => $name) {
             $this->database->connection->insert('core_location', [
                 'location_id' => $id, 'kind' => 'game', 'name' => $name, 'hold_location_id' => self::HOLD,
+                'plugin' => 'skyrim.esm', 'baseid' => sprintf('%08X', $id),
                 'source' => 'test', 'created_at' => $now, 'updated_at' => $now,
             ]);
         }

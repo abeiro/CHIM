@@ -10,8 +10,7 @@ Relationships panel of a playthrough in the configuration UI.
 
 Code: `core/entities/system/RelationshipConfig.php` (what top-level code
 calls), `core/dbmanager/dao/RelationshipConfigDAO.php`,
-`core/entities/base/AbstractRelationshipConfig.php` and the migration
-`Version20261105220000`. `Version20261128021900` adds removal and authored signals.
+`core/entities/base/AbstractRelationshipConfig.php`.
 
 ## Key
 
@@ -340,20 +339,11 @@ and loads lock rows.
   characters; it holds nothing while it waits. Creating rows in another
   playthrough does not wait for it.
 
-## Migration
+## Storage checks
 
-`Version20261105220000` creates the table with checks for the text lengths
-(`char_length`), the affinity range, the stored type form, two different
-positive characters, `revision >= 1` and both markers between 0 and the
-revision. When the table already exists, its columns, defaults, constraints
-and indexes must match the definition exactly, otherwise the migration fails
-and leaves it unchanged. `down()` refuses to run, because it would delete what
-authors wrote. Do not re-apply it after `Version20261128021900`.
-
-`Version20261128021900` adds nullable `removed_at_revision` and `signals`.
-`removed_at_revision` stays null on every existing row. A non-null value must
+The table checks text lengths (`char_length`), the affinity range, the stored type form,
+two different positive characters, `revision >= 1` and both markers between 0 and the
+revision. A non-null `removed_at_revision` must
 equal `revision`, and the row must then be the six defaults, the empty
 signals object, and both baseline markers equal to that revision. `signals`
-is jsonb and defaults to empty strings with null deltas. `up()` is safe to
-run again. `down()` refuses while any removal is stored. Do not replace
-`Version20261128021700`; that migration allows `hire_ferry` receipts.
+is jsonb and defaults to empty strings with null deltas.

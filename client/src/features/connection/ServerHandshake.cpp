@@ -949,12 +949,10 @@ namespace chim {
         return socketOpen && !apiDown && current.state == State::Compatible && current.multichat ? conversationSettings : Conversations{};
     }
 
-    // Only the first read sends the legacy keys. The server imports unset values once across all clients.
     void ServerHandshake::refreshConversations(bool argImmediate) {
         constexpr auto path = "/api/v1/dialogue/settings";
         std::uint64_t connection;
         std::uint64_t ticket;
-        bool first;
         {
             std::lock_guard lock(stateMutex);
             const auto now = std::chrono::steady_clock::now();
@@ -963,7 +961,6 @@ namespace chim {
                 return;
             }
             nextSettingsRead = now + std::chrono::seconds(15);
-            first = !conversationSettings.ready;
             connection = generation;
             ticket = ++settingsTicket;
         }
@@ -1028,40 +1025,7 @@ namespace chim {
                 spdlog::info("conversation_settings enabled={} background={} max_turns={}", next.enabled, next.background, next.maxTurns);
             }
         };
-        if (!first) {
-            if (!ApiClient::get().get(path, receive)) {
-                spdlog::warn("config_read_failed section=conversations reason=queue");
-            }
-            return;
-        }
-        auto legacy = nlohmann::json::object();
-        for (const auto& [key, value] : Config::get().legacyConversation) {
-            if (key == "mode") {
-                legacy[key] = value;
-            } else if (key == "combat" || key == "sneaking") {
-                legacy[key] = value == "1";
-            } else {
-                double parsed = 0;
-                const auto end = value.data() + value.size();
-                const auto result = std::from_chars(value.data(), end, parsed);
-                if (result.ec == std::errc{} && result.ptr == end && parsed >= 0 && parsed <= 1000) {
-                    if (key == "gap") {
-                        legacy[key] = parsed;
-                    } else if (std::floor(parsed) == parsed) {
-                        legacy[key] = static_cast<int>(parsed);
-                    }
-                }
-            }
-        }
-        // A remote server may allow reading its policy without granting a settings import.
-        const auto imported = [receive](const ApiResponse& response) {
-            if (response.status == 403 && ApiClient::get().get("/api/v1/dialogue/settings", receive)) {
-                spdlog::warn("conversation_settings_import denied=true");
-                return;
-            }
-            receive(response);
-        };
-        if (!ApiClient::get().post(path, {{"legacy", std::move(legacy)}}, imported)) {
+        if (!ApiClient::get().get(path, receive)) {
             spdlog::warn("config_read_failed section=conversations reason=queue");
         }
     }

@@ -11,17 +11,12 @@ declare(strict_types=1);
 namespace Chim\Tests\SaveState;
 
 use Chim\Core\Entities\System\RequestedDiary;
-use Chim\Managers\Diary\DiaryConsentScope;
-use Chim\Migrations\Version20261125190000;
-use Chim\Migrations\Version20261128221500;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\Exception\IrreversibleMigration;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 
 final class AutomaticDiaryScopeStorageTest extends TestCase
 {
@@ -47,7 +42,6 @@ final class AutomaticDiaryScopeStorageTest extends TestCase
         if ($this->schema === null) {
             self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        $this->apply(Version20261125190000::class);
         $db = $this->schema->connection;
         $db->executeStatement(
             'INSERT INTO core_playthrough (playthrough_id, active, companion_comment_session, created_at, updated_at) '
@@ -65,12 +59,6 @@ final class AutomaticDiaryScopeStorageTest extends TestCase
         $this->characterId = (int) $db->fetchOne(
             "INSERT INTO core_npc (canonical_name, metadata) VALUES ('Lydia', '{\"active\": true}'::jsonb) RETURNING character_id"
         );
-        $db->executeStatement(
-            'INSERT INTO core_wait_diary_consent (playthrough_id, character_id, consent_id, connector_id, destination_digest, '
-            . 'displayed_label, displayed_host, granted_at) VALUES (?, ?, ?, ?, ?, ?, ?, CLOCK_TIMESTAMP())',
-            [self::PLAYTHROUGH, $this->characterId, self::PARTY_CONSENT, $this->connectorId, self::PARTY_DIGEST, 'Diary', '127.0.0.1']
-        );
-        $this->apply(Version20261128221500::class);
     }
 
     /**
@@ -79,97 +67,6 @@ final class AutomaticDiaryScopeStorageTest extends TestCase
     protected function tearDown(): void
     {
         $this->schema?->drop();
-    }
-
-    /**
-     * A populated party grant keeps its digest and is not visible as a nearby grant.
-     */
-    public function testLegacyPartyGrantKeepsItsDigestAndDoesNotBroaden(): void
-    {
-        $row = $this->connection()->fetchAssociative(
-            'SELECT consent_id, destination_digest, displayed_label, displayed_host, scope FROM core_wait_diary_consent '
-            . 'WHERE playthrough_id = ? AND character_id = ?',
-            [self::PLAYTHROUGH, $this->characterId]
-        );
-        self::assertIsArray($row);
-        self::assertSame(self::PARTY_CONSENT, $row['consent_id']);
-        self::assertSame(self::PARTY_DIGEST, $row['destination_digest']);
-        self::assertSame('Diary', $row['displayed_label']);
-        self::assertSame('127.0.0.1', $row['displayed_host']);
-        self::assertSame(DiaryConsentScope::PartyWait->value, $row['scope']);
-        self::assertSame(1, $this->grantCount());
-
-        $party = RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId);
-        self::assertSame(self::PARTY_CONSENT, $party['consent_id'] ?? null);
-        self::assertSame(self::PARTY_DIGEST, $party['destination_digest'] ?? null);
-        self::assertNull(RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId, scope: DiaryConsentScope::NearbyWait));
-        self::assertNull(RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId, scope: DiaryConsentScope::NearbySleep));
-        $this->expectException(InvalidArgumentException::class);
-        DiaryConsentScope::fromExact('party');
-    }
-
-    /**
-     * The same NPC can hold three scopes, and revoking one leaves the others in place.
-     */
-    public function testSameNpcScopesAreIndependentAndRevokeIsScoped(): void
-    {
-        $nearbyWait = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
-        $nearbySleep = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1';
-        $sleepDigest = str_repeat('b', 64);
-        RequestedDiary::grantWaitConsent(
-            self::PLAYTHROUGH, $this->characterId, $this->connectorId, self::PARTY_DIGEST, 'Diary', '127.0.0.1', $nearbyWait, DiaryConsentScope::NearbyWait
-        );
-        RequestedDiary::grantWaitConsent(
-            self::PLAYTHROUGH, $this->characterId, $this->connectorId, $sleepDigest, 'Diary', '127.0.0.1', $nearbySleep, DiaryConsentScope::NearbySleep
-        );
-
-        self::assertSame(self::PARTY_CONSENT, RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId)['consent_id'] ?? null);
-        self::assertSame(self::PARTY_DIGEST, RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId)['destination_digest'] ?? null);
-        self::assertSame($nearbyWait, RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId, scope: DiaryConsentScope::NearbyWait)['consent_id'] ?? null);
-        self::assertSame($nearbySleep, RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId, scope: DiaryConsentScope::NearbySleep)['consent_id'] ?? null);
-        self::assertSame(3, $this->grantCount());
-
-        self::assertFalse(RequestedDiary::revokeWaitConsent(self::PLAYTHROUGH, $this->characterId, $nearbyWait));
-        self::assertTrue(RequestedDiary::revokeWaitConsent(self::PLAYTHROUGH, $this->characterId, $nearbyWait, DiaryConsentScope::NearbyWait));
-        self::assertNull(RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId, scope: DiaryConsentScope::NearbyWait));
-        self::assertSame(self::PARTY_CONSENT, RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId)['consent_id'] ?? null);
-        self::assertSame($nearbySleep, RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId, scope: DiaryConsentScope::NearbySleep)['consent_id'] ?? null);
-
-        self::assertTrue(RequestedDiary::revokeWaitConsent(self::PLAYTHROUGH, $this->characterId));
-        self::assertNull(RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId));
-        self::assertSame($nearbySleep, RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId, scope: DiaryConsentScope::NearbySleep)['consent_id'] ?? null);
-    }
-
-    /**
-     * Rewriting the same connector, author or profile values keeps every scope; a real change removes them all.
-     */
-    public function testConnectorAuthorAndProfileChangesRemoveEveryScope(): void
-    {
-        $this->connection()->executeStatement(
-            'UPDATE core_npc SET profile_id = ? WHERE character_id = ?',
-            [$this->profileId, $this->characterId]
-        );
-        $this->grantAllScopes();
-        self::assertSame(3, $this->grantCount());
-
-        $this->connection()->executeStatement('UPDATE core_llm_connector SET label = label WHERE id = ?', [$this->connectorId]);
-        $this->connection()->executeStatement('UPDATE core_npc SET canonical_name = canonical_name WHERE character_id = ?', [$this->characterId]);
-        $this->connection()->executeStatement('UPDATE core_profiles SET diary_connector_id = diary_connector_id WHERE id = ?', [$this->profileId]);
-        self::assertSame(3, $this->grantCount());
-
-        $this->connection()->executeStatement("UPDATE core_llm_connector SET label = 'Diary changed' WHERE id = ?", [$this->connectorId]);
-        self::assertSame(0, $this->grantCount());
-
-        $this->grantAllScopes();
-        $this->connection()->executeStatement("UPDATE core_npc SET canonical_name = 'Lydia of Whiterun' WHERE character_id = ?", [$this->characterId]);
-        self::assertSame(0, $this->grantCount());
-
-        $this->grantAllScopes();
-        $other = (int) $this->connection()->fetchOne(
-            "INSERT INTO core_llm_connector (label, driver, url, model, provider) VALUES ('Other', 'openai', 'http://127.0.0.1:9/v1', 'stub', 'openai') RETURNING id"
-        );
-        $this->connection()->executeStatement('UPDATE core_profiles SET diary_connector_id = ? WHERE id = ?', [$other, $this->profileId]);
-        self::assertSame(0, $this->grantCount());
     }
 
     /**
@@ -211,52 +108,6 @@ final class AutomaticDiaryScopeStorageTest extends TestCase
     }
 
     /**
-     * An attempted rollback must preserve every grant and diary entry.
-     */
-    public function testRollbackRefusesToDeleteScopedGrantsAndDiaryEntries(): void
-    {
-        RequestedDiary::grantWaitConsent(
-            self::PLAYTHROUGH, $this->characterId, $this->connectorId, str_repeat('f', 64), 'Diary', '127.0.0.1',
-            'abababab-abab-4aba-8aba-abababababa1', DiaryConsentScope::NearbySleep
-        );
-        $event = $this->insertEvent('time.skip');
-        $source = $this->insertEvent('dialogue');
-        $sleep = $this->claim($event, $source, 'abababab-abab-4aba-8aba-abababababa2', str_repeat('9', 64), RequestedDiary::PROVENANCE_AFTER_SLEEP);
-        $this->connection()->transactional(function () use ($sleep): void {
-            RequestedDiary::publishWaitDiary((int) $sleep['id'], 'After sleeping.');
-        });
-        $waitEvent = $this->insertEvent('time.skip');
-        $wait = $this->claim($waitEvent, $source, 'abababab-abab-4aba-8aba-abababababa3', str_repeat('8', 64), RequestedDiary::PROVENANCE_AFTER_WAIT);
-        $this->connection()->transactional(function () use ($wait): void {
-            RequestedDiary::publishWaitDiary((int) $wait['id'], 'After waiting.');
-        });
-
-        try {
-            $this->apply(Version20261128221500::class, 'down');
-            self::fail('The migration must refuse rollback.');
-        } catch (IrreversibleMigration) {
-            $party = RequestedDiary::readWaitConsent(self::PLAYTHROUGH, $this->characterId);
-            self::assertSame(self::PARTY_CONSENT, $party['consent_id']);
-            self::assertSame(self::PARTY_DIGEST, $party['destination_digest']);
-            self::assertSame(2, $this->grantCount());
-            self::assertSame(['after_sleep', 'after_wait'], $this->connection()->fetchFirstColumn('SELECT source FROM core_npc_diary ORDER BY id'));
-        }
-    }
-
-    /**
-     * Runs one migration's up or down SQL in the temporary schema.
-     */
-    private function apply(string $class, string $direction = 'up'): void
-    {
-        require_once dirname(__DIR__, 2) . '/core/dbmanager/migrations/' . substr(strrchr($class, '\\'), 1) . '.php';
-        $migration = new $class($this->connection(), new NullLogger());
-        $direction === 'up' ? $migration->up(new Schema()) : $migration->down(new Schema());
-        foreach ($migration->getSql() as $query) {
-            $this->connection()->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
-    }
-
-    /**
      * Returns the temporary connection.
      */
     private function connection(): Connection
@@ -266,38 +117,6 @@ final class AutomaticDiaryScopeStorageTest extends TestCase
         }
 
         return $this->schema->connection;
-    }
-
-    /**
-     * Counts the consent rows of the fixture author.
-     */
-    private function grantCount(): int
-    {
-        return (int) $this->connection()->fetchOne(
-            'SELECT COUNT(*) FROM core_wait_diary_consent WHERE playthrough_id = ? AND character_id = ?',
-            [self::PLAYTHROUGH, $this->characterId]
-        );
-    }
-
-    /**
-     * Stores party_wait, nearby_wait and nearby_sleep for the fixture author.
-     */
-    private function grantAllScopes(): void
-    {
-        $n = 0;
-        foreach (DiaryConsentScope::cases() as $scope) {
-            $n++;
-            RequestedDiary::grantWaitConsent(
-                self::PLAYTHROUGH,
-                $this->characterId,
-                $this->connectorId,
-                self::PARTY_DIGEST,
-                'Diary',
-                '127.0.0.1',
-                sprintf('11111111-1111-4111-8111-11111111110%d', $n),
-                $scope
-            );
-        }
     }
 
     /**

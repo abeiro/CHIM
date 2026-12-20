@@ -132,7 +132,7 @@ prompts, history, memory and full prompt logs.
 
 Player dialogue can include a catalog description for the object under the crosshair. The DLL sends the placed `rid` and, when it knows the base form's owner, `base_rid` and `base_plugin`. Chim decodes the base against the active manifest and looks up the exact plugin and local FormID only if the owner agrees. Missing or conflicting observations keep the ordinary crosshair context. Plugins that replace the observed target cannot attach a catalog description to it.
 
-Apply the server migrations before updating the DLL. Import the bundled factory catalog explicitly from the server root.
+Run `php bin/migrate.php` before updating the DLL. It imports the bundled catalog. To verify or refresh it separately from the server root, run the following commands.
 
 ```sh
 php bin/item-descriptions.php verify

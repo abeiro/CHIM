@@ -4,8 +4,7 @@
  * Maps one Player diary receipt: how one trigger (a page operation or a completed time skip) ended, so it is never handled twice.
  *
  * Rows are written only by PlayerDiaryDAO's SQL, so the mapping is
- * read-only. The table's checks and keys are created by migration
- * Version20261126101500 and described in managers/Diary/PLAYER.md.
+ * read-only. The table's checks and keys are defined in the release schema and described in managers/Diary/PLAYER.md.
  */
 declare(strict_types=1);
 

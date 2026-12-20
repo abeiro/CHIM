@@ -521,15 +521,6 @@ namespace chim {
                 config.vanillaDialogue = flag(value);
             } else if (section == "context" && key == "gripevents") {
                 config.gripEvents = flag(value);
-            } else if (section == "dialogue" && key == "rechatmode") {
-                const auto mode = lower(value);
-                if (mode == "off" || mode == "tight" || mode == "conversational" || mode == "group" || mode == "random") {
-                    config.legacyConversation["mode"] = mode;
-                }
-            } else if (section == "dialogue" && key == "rechatmaxturns") {
-                config.legacyConversation["max_turns"] = value;
-            } else if (section == "dialogue" && (key == "rechatoffwhilesneaking" || key == "cancelonplayercombat")) {
-                config.legacyConversation[key == "rechatoffwhilesneaking" ? "sneaking" : "combat"] = flag(value) ? "1" : "0";
             } else if (section == "dialogue" && key == "playermood") {
                 config.playerMood = lower(value);
             } else if (section == "dialogue" && key == "scenesafety") {
@@ -546,20 +537,6 @@ namespace chim {
                 config.audio.invertHeading = flag(value);
             } else if (section == "audio" && key == "distancescaler") {
                 number(key, value, 0.0f, 100.0f, config.audio.distanceScaler);
-            } else if (section == "audio" && key.starts_with("multi")) {
-                // Do not forward unknown keys, retired options or arbitrary text from the local file.
-                constexpr std::pair<std::string_view, std::string_view> retained[] = {
-                    {"multimembers", "members"}, {"multiorders", "orders"}, {"multioverlap", "overlap"},
-                    {"multioverlapms", "overlap_ms"}, {"multiconversations", "total"}, {"multivoices", "voices"},
-                    {"multigenerations", "generations"}, {"multibackgroundvolume", "volume"},
-                    {"multinextdelay", "delay"}, {"multistartgap", "gap"}, {"multitimingvariation", "variation"}
-                };
-                for (const auto& [oldKey, field] : retained) {
-                    if (oldKey == key) {
-                        config.legacyConversation[std::string(field)] = value;
-                        break;
-                    }
-                }
             } else if (section == "audio" && key == "pausewithmenus") {
                 config.audio.pauseWithMenus = flag(value);
             } else if (section == "audio" && key == "duckmusic") {

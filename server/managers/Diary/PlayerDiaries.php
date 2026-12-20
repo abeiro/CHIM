@@ -5,8 +5,8 @@
  *
  * Every switch of a playthrough is off until the player turns it on: the
  * Player diary itself (enabled), automatic entries after a sleep
- * (after_sleep) and after a wait (after_wait). The only connector is the Diary Connector of the default
- * profile, with no fallback. A manual entry needs the player's fresh consent
+ * (after_sleep) and after a wait (after_wait). The player's Diary Connector defaults to Global.
+ * A manual entry needs the player's fresh consent
  * to the exact sources and destination of a preview. An automatic entry
  * needs the player's standing consent, which binds the destination and the
  * source policy below, and is refused for 120 seconds after the last
@@ -86,15 +86,14 @@ final class PlayerDiaries
      * @param Closure(LlmConnector, LlmRequestRecorder): LLMWrapper|null $wrapperFor Builds the wrapper of the checked
      *        connector with the given recorder; tests pass scripted ones. By default it calls the connector over the network.
      * @param string|null $lockDirectory Where the per-playthrough lock files live; the server cache by default.
-     * @param int|null $profileId The legacy fallback profile whose Diary Connector is used first; by default
-     *        ConfigManager::settingsFallbackProfileId(), none on a fresh or migrated install, which uses the Global diary model.
+     * @param int|null $profileId Optional explicit diary profile. The player uses Global by default.
      */
     public function __construct(?Closure $wrapperFor = null, ?string $lockDirectory = null, ?int $profileId = null)
     {
         $this->wrapperFor = $wrapperFor
             ?? static fn (LlmConnector $connector, LlmRequestRecorder $recorder): LLMWrapper => LLMWrapper::fromConnector($connector, null, $recorder);
         $this->lockDirectory = $lockDirectory ?? dirname(__DIR__, 2) . '/cache';
-        $this->profileId = ConfigManager::settingsFallbackProfileId(configured: $profileId);
+        $this->profileId = $profileId;
     }
 
     /**
@@ -206,7 +205,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Writes the manual entry for the previewed sources with one call to the legacy fallback profile's Diary Connector, or returns the one already written.
+     * Writes the manual entry for the previewed sources with one call to the player's Diary Connector, or returns the one already written.
      *
      * The call happens only when consent is true, the Player diary is on, and
      * the sources, the destination and the settings revision still give the
@@ -285,7 +284,7 @@ final class PlayerDiaries
      * The settings belong to the playthrough: another playthrough starts with
      * every switch off and no consent, and saves and loads never change them.
      * consent_fingerprint is what the page sends back to grant the standing
-     * consent; it is null when the legacy fallback profile has no Diary Connector.
+     * consent; it is null when no Diary Connector is selected.
      * standing_consent.current is false when the consent was granted for a
      * destination or policy that changed since, and automatic entries are
      * then refused until it is granted again.
@@ -717,7 +716,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Returns the legacy fallback profile's Diary Connector and destination, or null when it has none.
+     * Returns the player's Diary Connector and destination, or null when it has none.
      *
      * @return array{profile_id: int, connector_id: int, destination: array<string, mixed>}|null
      */

@@ -4,7 +4,7 @@
  * Maps the one journal-stat snapshot kept for a playthrough.
  *
  * Rows are written only by SkyrimStatSnapshotDAO. The playthrough key removes
- * the snapshot with the playthrough. See migration Version20261127110000.
+ * the snapshot with the playthrough.
  */
 declare(strict_types=1);
 

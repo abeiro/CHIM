@@ -1865,12 +1865,10 @@ final class EntityEditor
     /**
      * Lists editable overrides and the configuration checks for the effective connectors.
      *
-     * npc_defaults_profile_id names the NPC defaults profile (null before its
-     * migration). Read for that profile, effective values have source
+     * npc_defaults_profile_id identifies the protected Global row. Its effective values have source
      * npc_defaults or Global, choices is empty and npc_defaults is true: its
      * connector summaries are read-only and show what an NPC whose profile
-     * chooses no connector uses (the legacy fallback profile, or Global once
-     * migrated), as Settings shows them.
+     * chooses no connector uses in Global settings.
      *
      * An NPC read also includes connectors.diary_connector_id. That summary is
      * only the diary_connector_id stored on the ordinary profile assigned to
@@ -1881,18 +1879,11 @@ final class EntityEditor
      * A named profile read also includes chat_modes: every chat mode in list
      * order with this profile's own connector for it (null when it uses the
      * mode's connector, mode_connector_id). Other reads list none.
-     *
-     * default_profile_id (a key the game plugin reads) names the legacy
-     * fallback profile an NPC without one falls back to, or null when there
-     * is none: once migrated, or on a fresh install. Without it NPCs inherit
-     * the hidden Global profile and Global.
      */
     public function readSettings(string $name, array $key): array
     {
         $record = $this->read($name, $key);
         $manager = new ConfigManager();
-        // Null once migrated: no profile stands in for Global then. A missing configured profile stands in for nothing either.
-        $defaultId = ConfigManager::settingsFallbackProfileId();
         $npcDefaultsId = $manager->npcDefaultsProfileId();
         $isNpcDefaults = $name === self::PROFILE && $npcDefaultsId !== null && $record['id'] === $npcDefaultsId;
         $settings = [];
@@ -1957,7 +1948,7 @@ final class EntityEditor
             // Preview the selection an NPC assigned to this profile would use, including inheritance.
             $connectors['Dialogue model'] = $this->activeConversationConnector($record['id']);
             $connectors += $this->conversationConnectors($record['id']);
-            // The profile's own choice, else what an NPC without one inherits (legacy fallback profile, or Global once migrated).
+            // An unset profile connector inherits Global.
             foreach (['NPC voice' => ['tts', NpcVoice::forProfile($record['id'])],
                 'Vision' => ['itt', NpcVision::connectorFor($record['id'])]] as $label => [$type, $choice]) {
                 if ($choice['source'] === NpcVoice::SOURCE_NPC_PROFILE) {
@@ -1975,7 +1966,6 @@ final class EntityEditor
             'choices' => $choices,
             'chat_modes' => $chatModes,
             'warnings' => $manager->metadataWarnings($name, $record['metadata']),
-            'default_profile_id' => $defaultId,
             'npc_defaults_profile_id' => $npcDefaultsId,
             'npc_defaults' => $isNpcDefaults,
         ];
@@ -2156,8 +2146,6 @@ final class EntityEditor
             ]);
         }
 
-        $defaultId = ConfigManager::settingsFallbackProfileId();
-        $profile = $defaultId === null ? null : Profile::findById($defaultId);
         $manager = new ConfigManager();
         // Task connectors resolved like their runtime: their own value, then the listed fallbacks.
         foreach ([
@@ -2241,14 +2229,8 @@ final class EntityEditor
 
         return [
             'background' => $routes,
-            'profile' => $profile === null ? null : ['id' => $defaultId],
-            // The configured legacy fallback profile ID until the settings migration is applied, then null; null too
-            // when that profile row does not exist, as on a fresh install.
-            'legacy_fallback_profile_id' => $defaultId,
             'conversation' => $this->conversationConnectors(null),
             'memory' => $memory,
-            // Fresh installs store the marker. Absent is false, so existing databases keep the profile slot rows.
-            'dialogue_global_only' => NpcDialogueModel::globalOnly(),
         ];
     }
 
@@ -2445,7 +2427,7 @@ final class EntityEditor
         }
     }
 
-    /** Returns the NPC defaults profile's ID, or null before its migration; read once by this editor. */
+    /** Returns the NPC defaults profile's ID; read once by this editor. */
     private function npcDefaultsId(): ?int
     {
         if ($this->npcDefaultsId === false) {
@@ -2502,9 +2484,7 @@ final class EntityEditor
      * Returns the voicefilter to store for an NPC write, given the stored one (null on create).
      *
      * A new value must be exactly a VoiceFilterCatalog ID; "none" clears the
-     * filter and is stored as "none", so a cleared NPC is never NULL again and
-     * the legacy metadata backfill (Version20261106170000) cannot bring an old
-     * filter back. Null is taken as "none", so a record read with NULL can be
+     * filter and is stored as "none". Null is also taken as "none", so a record read with NULL can be
      * sent back whole. The stored text sent back unchanged is kept as it is,
      * even when it is not an ID (dialogue normalizes it when read), so a whole
      * record read and sent back never fails on its filter.
@@ -2804,9 +2784,6 @@ final class EntityEditor
                 }
                 if ($row['settings_role'] !== null) {
                     throw EditError::conflict('The NPC defaults profile cannot be deleted.');
-                }
-                if ($id === ConfigManager::settingsFallbackProfileId()) {
-                    throw EditError::conflict('The legacy fallback profile cannot be deleted until the settings migration is applied.');
                 }
                 if ($connection->fetchOne('SELECT 1 FROM core_npc WHERE profile_id = ? LIMIT 1', [$id]) !== false
                     || $connection->fetchOne('SELECT id FROM core_npc_profile_rule WHERE profile_id = ? LIMIT 1', [$id]) !== false) {

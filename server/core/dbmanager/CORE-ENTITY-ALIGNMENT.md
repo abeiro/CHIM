@@ -1,10 +1,6 @@
 # Core entity alignment plan
 
-Status: all three batches are implemented on branch
-`codex/core-entity-architecture` and validated on disposable PostgreSQL (see
-[Implementation state](#implementation-state)). They are not merged, and the
-rename migration is not applied to any installation. Until both happen, the
-exceptions below remain real.
+> Historical development plan and validation record. The [release procedure](../../SERVER-RELEASES.md) supersedes these migration steps.
 
 ## Source and ownership
 
@@ -186,16 +182,6 @@ edit API entity stays `server`.
   the unmapped foreign keys, as it already does for other mapped tables with
   scalar references. Never run a schema update against an installation.
 
-### Maintenance window and rollback order
+### Release updates
 
-1. Stop Apache, the worker supervisor and workers, and notify-server.
-2. Take a `pg_dump -Fc` of the database.
-3. Deploy the new build and run `migrate`. Until it runs, the status page lists
-   the pending migration and its status save is skipped with a log line.
-4. Start notify-server, the workers and Apache; check the status page.
-
-To roll back, stop the same processes, run
-`execute 'Chim\Migrations\Version20261115090000' --down` with the new build
-still in place (or restore the dump), then deploy the older build and start
-the processes. An older build must never run against `core_server`. Batches
-1 and 2 need no database step in either direction.
+The batches above document development history. For installation, updates and rollback, follow [server releases](../../SERVER-RELEASES.md).

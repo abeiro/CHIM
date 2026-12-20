@@ -34,7 +34,7 @@ authored additions are preserved. See the [edit API contract](../../api/v1/editi
 Storage follows the two-layer entity design (`core/dbmanager/PLAN.MD`):
 `OghmaArticle`, `OghmaCustom`, `OghmaCatalogState` and `OghmaSubject` in
 `core/entities/system`, their mapped bases in `core/entities/base`, and DAOs in
-`core/dbmanager/dao`. Migration `Version20261105230000` creates the tables (`Version20261202233000` the subject bindings).
+`core/dbmanager/dao`.
 `OghmaValues` in `core/entities/system` is the one pure place that normalizes
 and validates topics, tags and texts; `OghmaCustom`, the importer and
 `OghmaRules` all use it.
@@ -47,10 +47,7 @@ and validates topics, tags and texts; `OghmaCustom`, the importer and
   Only the catalog import writes it.
 - `core_oghma_custom`: authored additions by topic, with the same four text
   and tag columns (each may be empty), plus `kind`, `source`, `provenance` and timestamps that only the server sets.
-  Migration `Version20261120214500` added `known_by_races`, `known_by_factions`,
-  `always_include`, `version_key` and `version_priority`; `Version20261210010000`
-  dropped them (see "Retired retrieval columns"). A legacy transfer that still
-  contains them imports the basic authored data and ignores those keys. `kind` is `addition` when a
+  A legacy transfer ignores obsolete retrieval keys. `kind` is `addition` when a
   supplied article has the topic and `custom_only` when it does not; it is
   decided at creation under the Oghma lock and never changes. `source` is
   `manual` for authors and `legacy` for reviewed rows from an older
@@ -60,7 +57,7 @@ and validates topics, tags and texts; `OghmaCustom`, the importer and
 - `core_oghma_catalog_state`: one row, empty until the first import, then
   the imported catalog version, article and manifest checksums, row count and
   time. It is written in the same transaction as the articles. Its
-  `supplements` (migration `Version20261202234500`) records each imported
+  `supplements` records each imported
   supplement package the same way, by name.
 - `core_oghma_subject`: which topic is the article *about* an NPC, keyed by
   the NPC's base record (`plugin` in lower case, `formid` local to the plugin,
@@ -68,8 +65,7 @@ and validates topics, tags and texts; `OghmaCustom`, the importer and
   `base_formid` store them). One base record has at most one topic; a topic
   may have several base records (an NPC the game defines more than once).
   Only a catalog import writes it (`origin = 'package'`, with the package's
-  `catalog_version`). There is no foreign key to the articles. Migration
-  `Version20261202233000` creates it.
+  `catalog_version`). There is no foreign key to the articles.
 
 What an NPC may know comes from the knowledge tags the server stores for it
 (`core_npc.oghma_knowledge_tags`, given to `knowledgeFor()` by its caller).
@@ -82,9 +78,7 @@ are what it knows about itself; its article is what others know about it.
 ## Retrieval settings
 
 Set Oghma behavior globally, on a profile, or on an NPC in the settings editor.
-NPC overrides take precedence over the assigned profile. Unassigned NPCs use
-the legacy fallback profile. With no override at either level, the global value or
-built-in default applies.
+NPC overrides take precedence over the assigned profile, then NPC defaults, Global and the built-in default.
 
 - **Oghma knowledge** (`oghma.enabled`) is on by default. Turning it off skips
   catalog retrieval. While it is on, the current location is always a
@@ -286,20 +280,8 @@ the one topic whose topic, alias or retrieval phrase is exactly that name
   Every supported race admits its article
   except `ImperialRace`: the catalog has no topic named "imperial".
 
-## Retired retrieval columns
-
-`known_by_races`, `known_by_factions`, `always_include`, `version_key` and
-`version_priority` were added by migration `Version20261120214500` and dropped
-by `Version20261210010000`. Before dropping them, that migration copies every
-row that held a value other than the column default (text set, `always_include`
-true or `version_priority` not 0) into
-`chim_retired_20261209.core_oghma_custom_columns`, keyed by `topic`. The archive
-table exists only on installs that had such values. Nothing reads it; it is kept
-for a manual restore. Retrieval for an NPC and a narrator uses basic and
-advanced knowledge tags only. Creates and updates ignore the keys. An older additions file that still contains
-them imports the topic, kind, source, text, tags, provenance and timestamps;
-the obsolete keys are not written and do not make a matching row conflict.
-A later text edit does not clear values already stored in those columns.
+Retrieval for an NPC or narrator uses basic and advanced knowledge tags only.
+Older additions files may include race, faction or version fields. Imports ignore those fields.
 
 Listener faction readings still reach the answering NPC's prompt when the
 setting, client capability and captured timeline allow it. They are not stored
@@ -381,7 +363,7 @@ articles outside common knowledge; `?common=1` lists common knowledge too, and
 
 ## Setup and commands
 
-After the migrations, import the bundled catalog once:
+`php bin/migrate.php` synchronizes the bundled catalog. To inspect it or run a separate import, use these commands.
 
 ```
 php bin/oghma-catalog.php verify                 # check the package, no database
@@ -498,7 +480,7 @@ three kinds of tag that already exist:
   Fellow members of a hall faction are covered by its tag and are not listed by name.
 - **Leaders and officers** of a big faction are a curated list (Galmar, Legate Rikke, Elenwen, Ondolemar and others), plus names that start with a rank (Legate, General, Captain, Commander) and the game's field commanders.
 - **Readers.** An NPC with an article reads with its own name tag (from its subject binding, `OghmaSubject::about()`), so it gets every article that names it, and with its reader tags (its holds and faction tags). These join the knowledge tags stored on the NPC and are never written into its profile.
-  - The reader tags ship in the package's `reader_tags.json` and are stored in `core_oghma_reader_tags` (migration `Version20261203100000`).
+  - The reader tags ship in the package's `reader_tags.json` and are stored in `core_oghma_reader_tags`.
   - An NPC without a subject binding (from a mod, or generic) reads with its stored tags alone.
 - **Remote acquaintances.** A person's own name opens their basic level too, so someone who knows them but lives in another hold has the basic facts.
 - **Home hold.** Decided by the hold's crime faction, then a faction named after a settlement (`TownRiftenFaction`), then where the NPC is placed (via chim's location catalog).
@@ -660,8 +642,7 @@ The watch lists each hold once, with its newest owner, and the game reports a
 side only when it differs. The starting side is stored only after the other
 side held the hold (a recapture), so the starting map records nothing.
 `rules.json` also lists `hold_probes`: quests whose stages make the game check
-the holds again (migrations `Version20261201140000` allows the kind and
-`Version20261201150000` keys it by game time).
+the holds again, keyed by game time.
 
 **How it is tracked** (`QuestProgress`, `QuestMilestoneDAO`):
 
@@ -715,7 +696,7 @@ whether this playthrough has reached it. An author can write a rule as JSON
 (same shape as `rules.json`): a bundled rule's ID overrides it, any other ID
 adds one. Rules can be turned off and on, an override reverted, and authored
 rules exported or uploaded (checked first, stored all or none). Authored rows
-live in `core_oghma_update_rule` (migration `Version20261201130000`); the
+live in `core_oghma_update_rule`; the
 bundled package is never changed, so a newer package keeps them.
 `OghmaUpdateRules::effective()` lays them over the package, and the watch
 version names both, so the game re-reads its watch after a change. Every rule
@@ -744,8 +725,7 @@ Dynamic Oghma has two producers on one storage layer. Quest Dynamic Oghma
 (above) writes reviewed facts when watched quest stages are reached. Gameplay
 Dynamic Oghma writes what play itself teaches NPCs: who knows whom, what
 witnesses saw, and news spreading through the holds. Its rows live in
-`core_oghma_update` with `source = 'gameplay'` and a `gameplay_kind`
-(migration `Version20261205090000`):
+`core_oghma_update` with `source = 'gameplay'` and a `gameplay_kind` field.
 
 | Kind | What it holds | How it reaches prompts |
 |---|---|---|
@@ -993,7 +973,7 @@ scope: whether an NPC
 learns from play, and whether others learn about it), `worker.batch` (500),
 `bgl.enabled`, `bgl.facts`, `bgl.letters`, `lore.enabled`, `lore.per_line` (2),
 `places.discovered` (off), `books.enabled`, `books.topics_per_book` (3) and
-`followers.enabled` (migration `Version20261207090000` adds their cursors).
+`followers.enabled`.
 
 **Admin.** Control Panel → Dynamic Oghma lists gameplay rows beside the quest
 appends, filtered by system (`filter[source]=quest|gameplay`) and kind
