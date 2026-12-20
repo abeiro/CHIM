@@ -9,6 +9,7 @@ use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Closure;
@@ -191,8 +192,12 @@ final class DialogueRechat
         }
         $worker = 'multichat:' . $input['playthrough_id'];
         $limit = ($input['generations'] ?? 2) === 1 ? 1 : 2;
-        // Only a player conversation can use slot one when there are two. A one-slot configuration serializes all turns.
-        $first = $playerPriority ? 1 : $limit;
+        // Let the player reach the model queue even during an ambient turn. Keep one turn per lane.
+        if ($limit === 1 && ModelSlot::enabled()) {
+            $first = $limit = $playerPriority ? 1 : 2;
+        } else {
+            $first = $playerPriority ? 1 : $limit;
+        }
         // Idle pairs may wait through several player turns. The scene cancellation check owns their expiry.
         $deadline = hrtime(true) + (60_000_000_000);
         do {

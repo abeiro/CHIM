@@ -1550,9 +1550,9 @@ does not undo them.
 The Single Model Mode checkbox defaults on for local and custom models and off for provider presets.
 The optional boolean `single_model` goes to both the plan and apply actions. Applying it sets
 `llm.single_model_mode` globally. If omitted, the saved switch stays unchanged. In this mode the
-local preset leaves Background Life generation, relationship evaluation and rumor scanning at
-their existing values, including an explicit Off. Automatic enrolment still pauses. Quickstart
-disables Turbo races while the switch is on.
+local preset keeps existing choices for Background Life generation, automatic enrolment,
+relationship evaluation and rumor scanning, including an explicit Off. Quickstart disables
+Turbo races while the switch is on.
 
 Turbo (OpenRouter and NanoGPT only) sets `turbo` on the Standard and Powerful connectors. Small and
 Large background, decision and vision connectors always get `turbo` 0. A connector is reused only

@@ -461,8 +461,9 @@ final class Quickstart
         $values = $size === 'recommended' ? array_intersect_key($defaults, self::PROMPT_PRESETS['reduced']) : self::PROMPT_PRESETS[$size];
         $bundle = $local ? self::LOCAL_BUNDLE : [];
         if ($single) {
-            // Leave these three features at their existing values. Their workers can yield to dialogue.
-            unset($bundle[ConfigManager::BGL_LLM_ENABLED], $bundle[ConfigManager::RELATIONSHIP_EVALUATION_ENABLED],
+            // Keep existing switches, including automatic enrolment. The model queue handles contention.
+            unset($bundle[ConfigManager::BGL_LLM_ENABLED], $bundle[ConfigManager::BGL_AUTO_ENROLL_ENABLED],
+                $bundle[ConfigManager::RELATIONSHIP_EVALUATION_ENABLED],
                 $bundle[ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED]);
         }
         return $values + $bundle;
@@ -593,7 +594,7 @@ final class Quickstart
                 }
             }
             if (array_intersect($keys, array_keys(self::LOCAL_BUNDLE)) !== []) {
-                $paused[] = $single && $group === 'bgl' ? 'Automatic Background Life enrolment' : $label;
+                $paused[] = $label;
             }
         }
         $record = $custom ? 'custom' : $size;

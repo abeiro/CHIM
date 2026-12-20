@@ -255,7 +255,8 @@ final class TypedChoice
         $primarySeconds = $this->backup !== null || $reserveBackup ? self::primarySeconds($limitSeconds) : $limitSeconds;
         [$weights, $reason] = $this->attempt($question, $parser, $primarySeconds);
         // A valid abstention, tie or uncertain answer is final. Never give a cancelled question a second try.
-        if ($weights !== null || $this->backup === null || $reason === ChoiceResult::REASON_CANCELLED) {
+        if ($weights !== null || $this->backup === null
+            || in_array($reason, [ChoiceResult::REASON_CANCELLED, ChoiceResult::REASON_BUSY], true)) {
             return [$weights, $reason];
         }
         if ($question->cancelWhen !== null && ($question->cancelWhen)()) {
@@ -281,6 +282,10 @@ final class TypedChoice
                 ? $this->decisionWeights($question, $parser->keys(), $limitSeconds)
                 : $this->chatWeights($question, $parser, $limitSeconds);
         } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            // Only the quest evaluator retries contention within the original event deadline.
+            if ($question->purpose === 'quest.progress' && ($question->cancelWhen === null || !($question->cancelWhen)())) {
+                return [null, ChoiceResult::REASON_BUSY];
+            }
             return [null, ChoiceResult::REASON_CANCELLED];
         } catch (DriverTimeoutException) {
             return [null, ChoiceResult::REASON_TIMEOUT];

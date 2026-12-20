@@ -22,14 +22,15 @@ final class ModelSlot
     private const COMBAT = 1;
     private const PLAYER = 2;
     private const CONVERSATION = 3;
-    private const AMBIENT = 4;
-    private const BACKGROUND = 5;
+    private const QUEUED = 4;
+    private const AMBIENT = 5;
+    private const BACKGROUND = 6;
 
     // Session locks are reentrant. A second fiber on this connection must never wait on itself.
     private static array $held = [];
     private int $nextCheck = 0;
     private bool $reserved = false;
-    private bool $charged = false;
+    private bool $claimed = false;
     private bool $released = false;
 
     private function __construct(private readonly string $key, private readonly int $priority)
@@ -93,7 +94,7 @@ final class ModelSlot
             $slot = self::acquire(self::key((string) $settings['url'], (string) $settings['model']), self::AMBIENT, 0, null);
         } else {
             $slot = self::acquire(self::key((string) $connector->getUrl(), (string) $connector->getModel()), self::BACKGROUND, 0, null);
-            $slot->charged = true;
+            $slot->claimed = true;
         }
         $slot->reserved = true;
         return $slot;
@@ -119,10 +120,12 @@ final class ModelSlot
             str_starts_with($purpose, 'worker.'), str_starts_with($purpose, 'decision.worker.') => self::BACKGROUND,
             in_array($purpose, ['npc_greeting', 'combat_bark', 'npc_bored', 'npc_bored.instruction',
                 'event_comment', 'companion_comment', 'quest_comment', 'decision.event_comment.speaker',
-                'decision.scene.classifier', 'decision.oghma.topic', 'decision.quest.progress',
+                'decision.scene.classifier', 'decision.oghma.topic',
                 'decision.narrator.automatic_speaker', 'narrator.ambient', 'vision.background'], true) => self::AMBIENT,
             str_starts_with($purpose, 'dialogue.director'), str_starts_with($purpose, 'dialogue.rechat'),
             str_starts_with($purpose, 'decision.dialogue.rechat'), str_starts_with($purpose, 'decision.director.') => self::CONVERSATION,
+            'decision.quest.progress' === $purpose, 'decision.npc_script.decide' === $purpose,
+            'plugin:npc-script' === $purpose => self::QUEUED,
             default => self::PLAYER,
         };
         $slot = self::acquire($key, $priority, $started + (int) ($seconds * 1e9), $cancel, $settings);
@@ -133,7 +136,7 @@ final class ModelSlot
         return $slot;
     }
 
-    /** Only interactive callers wait. Each wait consumes the caller's existing deadline. */
+    /** Interactive and queued callers wait. Each wait consumes the caller's existing deadline. */
     private static function acquire(string $key, int $priority, int $deadline, ?Closure $cancel, ?DriverSettings $settings = null): self
     {
         if (isset(self::$held[$key])) {
@@ -168,6 +171,9 @@ final class ModelSlot
                     usleep(min(40000, (int) ($left / 1000)));
                 }
             } while (hrtime(true) < $deadline);
+            if ($priority === self::QUEUED) {
+                throw new ModelDeferred('The model stayed busy.');
+            }
             throw new DriverTimeoutException('The model slot deadline expired.');
         } finally {
             if ($waiting) {
@@ -176,15 +182,15 @@ final class ModelSlot
         }
     }
 
-    /** Drop optional ambient work or defer repeatable work. Preserve committed turns and charged claims. */
+    /** Only player requests and combat may interrupt an already claimed automatic entry. */
     public function yieldIfNeeded(): void
     {
         $now = hrtime(true);
-        if ($this->charged || $this->priority < self::AMBIENT || $now < $this->nextCheck) {
+        if ($this->priority < self::QUEUED || $now < $this->nextCheck) {
             return;
         }
         $this->nextCheck = $now + 150_000_000;
-        if (WorkerUnitDAO::higherPriorityWaiting($this->key, $this->priority)) {
+        if (WorkerUnitDAO::higherPriorityWaiting($this->key, $this->claimed ? self::CONVERSATION : $this->priority)) {
             throw new ModelDeferred('Yielding the model to gameplay.');
         }
     }

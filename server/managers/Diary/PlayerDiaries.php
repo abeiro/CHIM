@@ -155,6 +155,9 @@ final class PlayerDiaries
                 } catch (DomainException $exception) {
                     $code = $exception->getMessage();
 
+                    if ($code === 'model_busy') {
+                        return $result('skipped', $code);
+                    }
                     return $result(in_array($code, ['revoked', 'stale_load'], true) ? 'revoked' : 'failed', $code);
                 }
                 if ($written['receipt'] !== null) {
@@ -529,7 +532,7 @@ final class PlayerDiaries
         $entry = null;
         $failure = 'provider_failed';
         try {
-            $text = $this->write($plan['connector'], $plan['messages'], $operationId, $revision);
+            $text = $this->write($plan['connector'], $plan['messages'], $operationId, $revision, $plan['receipt']['trigger_kind'] !== PlayerDiary::MANUAL);
             $published = Playthrough::withCurrentWorkerCapture($capture, static function () use ($playthroughId, $scope, $operationId, $revision, $text, $stillAllowed): ?array {
                 $stillAllowed();
 
@@ -548,8 +551,12 @@ final class PlayerDiaries
             throw new RuntimeException('The Player diary entry could not be written.');
         } finally {
             if ($entry === null) {
-                PlayerDiary::release($playthroughId, $scope, $operationId,
-                    in_array($failure, ['revoked', 'stale_load'], true) ? 'revoked' : 'failed', $failure);
+                $outcome = match ($failure) {
+                    'revoked', 'stale_load' => 'revoked',
+                    'model_busy' => 'skipped',
+                    default => 'failed',
+                };
+                PlayerDiary::release($playthroughId, $scope, $operationId, $outcome, $failure);
             }
         }
 
@@ -568,7 +575,7 @@ final class PlayerDiaries
      * @param list<array{role: string, content: string}> $messages
      * @throws DomainException connector_unusable, revoked or provider_failed.
      */
-    private function write(LlmConnector $connector, array $messages, string $operationId, int $revision): string
+    private function write(LlmConnector $connector, array $messages, string $operationId, int $revision, bool $automatic): string
     {
         if (!self::usableForDialogue($connector)) {
             throw new DomainException('connector_unusable');
@@ -606,7 +613,8 @@ final class PlayerDiaries
             throw new DomainException('provider_failed');
         }
         if ($response === null) {
-            throw new DomainException('revoked');
+            // An automatic entry may have yielded its slot without losing consent.
+            throw new DomainException($automatic && !$revoked ? 'model_busy' : 'revoked');
         }
 
         $text = str_replace(["\r\n", "\r"], "\n", trim($response->content));

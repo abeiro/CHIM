@@ -2593,11 +2593,13 @@ final class EntityEditorTest extends TestCase
 
             // Single Model Mode leaves an unset feature at its default and respects an explicit Off.
             (new ConfigManager())->set(ConfigManager::BGL_LLM_ENABLED, null, present: false);
+            (new ConfigManager())->set(ConfigManager::BGL_AUTO_ENROLL_ENABLED, null, present: false);
             $single = ['single_model' => true, 'routerSource' => 'saved'] + $local;
             $plan = $run(['action' => 'plan'] + $single);
             $result = $run(['action' => 'apply', 'revision' => $plan['revision']] + $single);
             self::assertTrue($result['single_model']);
             self::assertTrue($stored(ConfigManager::SINGLE_MODEL_MODE));
+            self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_AUTO_ENROLL_ENABLED));
             self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_LLM_ENABLED));
             self::assertFalse($stored(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
             $this->assertEditError(409, fn () => $run(['action' => 'apply', 'revision' => $plan['revision']] + $single));
