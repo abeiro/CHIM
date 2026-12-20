@@ -27,9 +27,11 @@
 #include "skyrim/PlayerFollowers.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -722,6 +724,69 @@ namespace chim {
         }
         const auto description = argCount > 1 ? std::format("The player picks up {} x{}.", itemName, argCount) : std::format("The player picks up {}.", itemName);
         sendAction(player, "pick_up_item", description, {{"item_name", itemName}, {"item_rid", ReferenceResolver::toRid(argItemId)}, {"count", argCount}});
+    }
+
+    bool ActionEvents::claimPickup(RE::FormID argReceiver, RE::FormID argItemId, std::uint32_t argReference, std::uint64_t argOriginEpoch) {
+        // Match before queuing game work so a delayed task cannot turn a handoff into a pickup. Never dereference
+        // the consumed object. Different references of one base still count separately, even in the same frame.
+        struct Move {
+            RE::FormID receiver;
+            RE::FormID item;
+            std::uint32_t reference;
+            std::uint64_t epoch;
+            std::chrono::steady_clock::time_point at;
+        };
+        static std::mutex mutex;
+        static std::array<Move, 64> recent{};
+        static std::size_t next = 0;
+        const std::lock_guard lock(mutex);
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto& move : recent) {
+            if (move.receiver == argReceiver && move.item == argItemId && move.reference == argReference &&
+                move.epoch == argOriginEpoch && now - move.at < PICK_UP_REPEAT) {
+                return false;
+            }
+        }
+        recent[next] = {argReceiver, argItemId, argReference, argOriginEpoch, now};
+        next = (next + 1) % recent.size();
+        return true;
+    }
+
+    void ActionEvents::onWorldPickup(RE::FormID argReceiver, RE::FormID argItemId, std::int32_t argCount, std::uint64_t argOriginEpoch) {
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argReceiver);
+        if (!actor || actor->IsDeleted() || actor->IsDead() || !PlayerFollowers::isFollower(*actor)) {
+            return;
+        }
+        auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(argItemId);
+        if (!item) {
+            return;
+        }
+        // The move supplies the delta. Confirm the stack is held without initializing inventory or resolving a consumed reference.
+        const auto counts = actor->GetInventoryCounts([item](RE::TESBoundObject& argBase) { return &argBase == item; }, true);
+        const auto held = counts.find(item);
+        if (held != counts.end() && held->second >= argCount) {
+            recordFollowerPickup(actor, item, argCount, argOriginEpoch);
+        }
+    }
+
+    void ActionEvents::recordFollowerPickup(RE::Actor* argActor, RE::TESBoundObject* argItem, std::int32_t argCount, std::uint64_t argOriginEpoch) {
+        if (!PlayerFollowers::isFollower(*argActor) || !NpcRegistration::isAllowedKind(argActor)) {
+            return;
+        }
+        const auto itemName = Text::from(argItem->GetName());
+        const auto actorName = nameOf(argActor);
+        if (itemName.empty() || actorName.empty()) {
+            return;
+        }
+        NpcRegistration::registerActor(argActor);
+        auto characters = nlohmann::json::array({{{"rid", ReferenceResolver::toRid(argActor->GetFormID())}, {"role", "actor"}}});
+        const auto description = argCount > 1 ? std::format("{} picks up {} x{}.", actorName, itemName, argCount)
+                                              : std::format("{} picks up {}.", actorName, itemName);
+        // Neither the player's nearby NPCs nor the entire party necessarily witnessed this pickup.
+        ContextEvents::sendCaptured("npc.action", std::move(characters), nlohmann::json::array(),
+            {{"action", "pick_up_item"}, {"description", description}, {"item_name", itemName},
+                {"item_rid", ReferenceResolver::toRid(argItem->GetFormID())}, {"count", argCount}},
+            argOriginEpoch, ContextEvents::currentGametm());
     }
 
     void ActionEvents::onNpcConsumed(RE::Actor* argActor, RE::AlchemyItem* argItem) {

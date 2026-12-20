@@ -1964,11 +1964,13 @@ namespace chim {
                 // Letters already on the ground near the player are fixed too, so they are looked for.
                 BglLetterNotes::showDropped(argEvent.reference ? "drop_with_reference" : "drop_without_reference");
             }
-            if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
+            if (argEvent.oldContainer != 0 || argEvent.newContainer == 0 || argEvent.itemCount <= 0) {
                 return;
             }
             if (!argEvent.reference) {
-                spdlog::info("item_added_without_reference base={:08X} count={}", argEvent.baseObj, argEvent.itemCount);
+                if (argEvent.newContainer == PLAYER_FORM_ID) {
+                    spdlog::info("item_added_without_reference base={:08X} count={}", argEvent.baseObj, argEvent.itemCount);
+                }
                 return;
             }
             // The ready epoch is taken here and checked again in the task, so a pickup queued before a
@@ -1982,11 +1984,19 @@ namespace chim {
                 spdlog::warn("item_pickup_dropped reason=no_task_interface base={:08X}", argEvent.baseObj);
                 return;
             }
-            GameTask::add(tasks, [itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
+            if (argEvent.newContainer != PLAYER_FORM_ID &&
+                !ActionEvents::claimPickup(argEvent.newContainer, argEvent.baseObj, argEvent.reference.native_handle(), originEpoch)) {
+                return;
+            }
+            GameTask::add(tasks, [receiver = argEvent.newContainer, itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
                 if (!LoadEpoch::isReady(originEpoch)) {
                     return;
                 }
-                ActionEvents::onItemPickedUp(itemId, count, ActionEvents::pickupMinimum());
+                if (receiver == PLAYER_FORM_ID) {
+                    ActionEvents::onItemPickedUp(itemId, count, ActionEvents::pickupMinimum());
+                } else {
+                    ActionEvents::onWorldPickup(receiver, itemId, count, originEpoch);
+                }
             });
         });
         // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
