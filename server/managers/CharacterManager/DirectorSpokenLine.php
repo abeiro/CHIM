@@ -31,7 +31,7 @@ final class DirectorSpokenLine
     /**
      * Builds the messages for the companion's dialogue model.
      *
-     * @param array<string, mixed> $profile The NPC's profile texts.
+     * @param array<string, mixed>|string $profile Raw profile fields or the speaker's rendered short context.
      * @param list<string> $history Recent history lines the NPC knows, oldest first. Only the newest
      *     MAX_HISTORY_LINES are kept.
      * @return list<array{role: string, content: string}>
@@ -39,7 +39,7 @@ final class DirectorSpokenLine
      */
     public static function prompt(
         string $name,
-        array $profile,
+        array|string $profile,
         string $instruction,
         string $language,
         string $playerName,
@@ -61,7 +61,7 @@ final class DirectorSpokenLine
                 . 'The direction is not something anybody said aloud: never quote it or mention that you were told to do it. '
                 . "Speak only to {$player} and do not claim facts beyond your profile, the recent events and that direction. "
                 . PromptManager::replyInstructions($language, self::WORD_TARGET)],
-            ['role' => 'system', 'content' => 'Character profile: ' . json_encode(
+            ['role' => 'system', 'content' => is_string($profile) ? $profile : 'Character profile: ' . json_encode(
                 array_intersect_key($profile, array_flip(self::PROFILE_FIELDS)),
                 $flags
             )],
