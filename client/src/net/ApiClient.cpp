@@ -67,6 +67,14 @@ namespace chim {
             std::move(argPrepareBody)});
     }
 
+    bool ApiClient::refreshNpcProfile(std::int64_t argCharacter, const std::string& argPlaythrough, const std::string& argSession,
+        std::uint64_t argOriginEpoch, Callback argCallback) {
+        const auto path = "/api/v1/edit/npc/" + std::to_string(argCharacter) + "/biography/dynamic/refresh";
+        return enqueue({path, {{"force", true}, {"playthrough_id", argPlaythrough}, {"session_id", argSession}},
+            std::move(argCallback), Method::POST, argOriginEpoch, {}, {}, {},
+            {{"Origin", hostAndPort}, {"X-Chim-Request", "biography-refresh"}}});
+    }
+
     bool ApiClient::patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
         std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
         // Use the same FIFO and immediate pre-send admission as the existing methods.
@@ -238,7 +246,7 @@ namespace chim {
             if (argRequest.method == Method::PUT) {
                 return argClient.Put(path, body, "application/json");
             }
-            return argClient.Post(path, body, "application/json");
+            return argClient.Post(path, httplib::Headers(argRequest.headers.begin(), argRequest.headers.end()), body, "application/json");
         };
         const auto result = send();
         if (!result) {

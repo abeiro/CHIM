@@ -33,6 +33,7 @@
 #include "features/narrator/NarratorObject.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/npcs/ObjectNpcs.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/vision/AutoPortraits.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
@@ -92,6 +93,7 @@ namespace chim {
         // One write can continue after the wheel closes.
         std::jthread diaryWorker;
         bool diaryRunning = false;
+        bool profileRefreshPending = false;
         std::jthread draftWorker;
         bool draftRunning = false;
         std::string creatorTicket;
@@ -684,7 +686,8 @@ namespace chim {
             // A menu opened in another game only closes: its buttons never act on the new one.
             spdlog::info("master_menu_command_refused reason=other_game");
             close();
-        } else if ((action == "wheelSettings" || action == "diaryWrite") && npcWheelId != 0) {
+        } else if (npcWheelId != 0 && (action == "wheelSettings" || action == "diaryWrite" || action == "npcUpdate" ||
+            action == "npcWait" || action == "npcFollow")) {
             // Bind every request to the actor shown at opening, even if a runtime form was reused.
             const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
             const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(npcWheelId));
@@ -705,11 +708,61 @@ namespace chim {
                 actor->IsDead() || !actor->HasKeywordString("ActorTypeNPC") ||
                 (agent->actorHandle != 0 && agent->actorHandle != actor->GetHandle().native_handle()) ||
                 (ReferenceResolver::isRuntimeForm(npcWheelId) && agent->name != Text::from(actor->GetDisplayFullName()))) {
-                if (action == "diaryWrite") {
+                if (action != "wheelSettings") {
                     close();
                     RE::SendHUDMessage::ShowHUDMessage("That character is no longer available.", nullptr, false);
                 } else {
                     reply(nullptr);
+                }
+                return;
+            }
+            if (action == "npcWait" || action == "npcFollow") {
+                const bool wait = action == "npcWait";
+                const auto verb = wait ? CompanionOrderCommand::Verb::WAIT : CompanionOrderCommand::Verb::FOLLOW;
+                const auto name = Text::limit(Text::from(actor->GetDisplayFullName()), 128);
+                const bool queued = CompanionOrders::get().queuePlayerOrder(*actor, verb, *session);
+                close();
+                const auto notice = name + (queued ? (wait ? " will wait here." : " will follow you.") : " can't take that order right now.");
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                return;
+            }
+            if (action == "npcUpdate") {
+                const auto name = Text::limit(Text::from(actor->GetDisplayFullName()), 128);
+                const auto character = agent->characterId;
+                close();
+                if (profileRefreshPending) {
+                    RE::SendHUDMessage::ShowHUDMessage("A profile request is already pending.", nullptr, false);
+                    return;
+                }
+                // The server queues the biography worker. Acceptance does not mean the profile has changed.
+                profileRefreshPending = ApiClient::get().refreshNpcProfile(character, session->playthroughId, session->sessionId,
+                    session->localEpoch, [origin = *session, character, name](const ApiResponse& argResponse) {
+                        const auto& data = argResponse.body;
+                        const bool accepted = argResponse.status == 202 && data.contains("item") && data["item"].contains("character_id") &&
+                            data["item"]["character_id"] == character;
+                        std::string notice = "Could not queue the profile update.";
+                        if (accepted) {
+                            notice = "Profile update queued for " + name + ".";
+                        } else if (!argResponse.withdrawn) {
+                            spdlog::warn("wheel_profile_refresh_failed status={}", argResponse.status);
+                            const auto reason = data.contains("reason") && data["reason"].is_string() ? data["reason"].get<std::string>() : std::string();
+                            if (reason == "disabled" || reason == "not_dynamic") {
+                                notice = "Dynamic profiles are off for " + name + ".";
+                            } else if (reason == "profile_locked") {
+                                notice = name + "'s profile is locked.";
+                            } else if (reason == "no_connector" || reason == "no_fields") {
+                                notice = "Check the dynamic profile model and fields in CHIM Settings.";
+                            }
+                        }
+                        ViewSupport::onGameThread([origin, notice = std::move(notice)]() {
+                            profileRefreshPending = false;
+                            if (LoadEpoch::matches(origin)) {
+                                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                            }
+                        });
+                    });
+                if (!profileRefreshPending) {
+                    RE::SendHUDMessage::ShowHUDMessage("Could not send the profile request.", nullptr, false);
                 }
                 return;
             }

@@ -34,7 +34,7 @@
  *          The three POSTs need same-origin JSON with X-Chim-Request: profile-starters (403 invalid_origin).
  * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {} or {"instructions": "..."}).
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
- * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh).
+ * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh). The wheel also sends playthrough_id and session_id.
  * - POST   /edit/npc/{character_id}/biography/dynamic/revert   puts back the profile before the last update ({"expected_revision"}).
  * - GET    /edit/npc/{character_id}/biography/dynamic/prompts  reads the prompt and answer of each call of the last update.
  * - GET    /edit/playthrough/{playthrough_id}/background   reads the player background and its revision.
@@ -799,7 +799,11 @@ try {
             throw EditError::notFound('Unknown dynamic profile path.');
         }
         $body = $action === null || $action === 'prompts' ? [] : readEditBody(1024);
-        if ($action === 'refresh' && $body !== [] && $body !== ['force' => true] && $body !== ['force' => false]) {
+        // Existing editor requests use the active game. The wheel supplies both IDs from its opening.
+        $wheelRefresh = count($body) === 3 && ($body['force'] ?? null) === true
+            && is_string($body['playthrough_id'] ?? null) && $body['playthrough_id'] !== ''
+            && is_string($body['session_id'] ?? null) && $body['session_id'] !== '';
+        if ($action === 'refresh' && !$wheelRefresh && $body !== [] && $body !== ['force' => true] && $body !== ['force' => false]) {
             throw EditError::invalid('Update profile now takes an empty JSON object, or {"force": true} to update even with few new events.');
         }
         if ($action === 'revert' && (array_keys($body) !== ['expected_revision'] || !is_string($body['expected_revision']))) {
@@ -810,7 +814,8 @@ try {
             $item = match ($action) {
                 null => $control->status((int) $editKey[0]),
                 'prompts' => $control->prompts((int) $editKey[0]),
-                'refresh' => $control->refresh((int) $editKey[0], ($body['force'] ?? false) === true),
+                'refresh' => $control->refresh((int) $editKey[0], ($body['force'] ?? false) === true,
+                    $body['playthrough_id'] ?? null, $body['session_id'] ?? null),
                 'revert' => $control->revert((int) $editKey[0], $body['expected_revision']),
             };
             sendJsonResponse($action === 'refresh' ? 202 : 200, ['item' => $item]);

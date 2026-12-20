@@ -150,7 +150,7 @@ final class DynamicProfileControl
      * @return array<string, mixed>
      * @throws DynamicProfileRefused When the switch is off, the NPC cannot be updated, or (without $force) too little happened.
      */
-    public function refresh(int $characterId, bool $force = false): array
+    public function refresh(int $characterId, bool $force = false, ?string $expectedPlaythrough = null, ?string $expectedSession = null): array
     {
         $npc = NpcDynamicBiography::findStatus($characterId) ?? throw new DynamicProfileRefused(DynamicProfileRefused::NOT_FOUND);
         $playthroughId = Playthrough::findActiveId();
@@ -162,7 +162,15 @@ final class DynamicProfileControl
         if ($refusal !== null) {
             throw new DynamicProfileRefused($refusal);
         }
-        $queued = Playthrough::withActivePlaythrough((string) $playthroughId, static function () use ($characterId, $playthroughId, $force): string {
+        $queued = Playthrough::withActivePlaythrough((string) $playthroughId, static function () use (
+            $characterId, $playthroughId, $force, $expectedPlaythrough, $expectedSession
+        ): string {
+            // Check under the playthrough lock so a load cannot switch the session before the write.
+            if (($expectedPlaythrough !== null || $expectedSession !== null)
+                && ($expectedPlaythrough !== $playthroughId || $expectedSession === null
+                    || !Playthrough::companionCommentSessionMatches((string) $playthroughId, $expectedSession))) {
+                throw new DynamicProfileRefused(DynamicProfileRefused::NO_PLAYTHROUGH);
+            }
             $requestedAt = NpcDynamicBiography::requestRefresh($characterId, (string) $playthroughId, $force);
             // A request is retried at once, not after the delay of earlier failures.
             WorkerUnit::clear(DynamicBiographyWorker::NAME, "npc:{$characterId}");
