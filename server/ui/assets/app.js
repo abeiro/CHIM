@@ -4236,7 +4236,7 @@
                 const missing = entry.override.present && !choices.some((option) => Number(option.id) === saved);
                 return '<select name="value">'
                     + (missing ? '<option value="invalid" selected disabled>' + (decisionRoute ? 'Choose a decision connector' : 'Saved selection is invalid or missing') + '</option>' : '')
-                    + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : decisionRoute ? 'Off' : 'Inherit') + '</option>'
+                    + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : decisionRoute ? 'Use Small background' : 'Inherit') + '</option>'
                     + choices.map((option) => '<option value="' + Number(option.id) + '"' + (Number(option.id) === saved ? ' selected' : '') + '>'
                         + escapeHtml(connectorOption(option)) + '</option>').join('')
                     + '</select>';

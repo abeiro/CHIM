@@ -60,19 +60,23 @@ final class ReplyModelTest implements HttpTransportInterface
             return $routes;
         }
 
-        $add('Decisions', ConfigManager::connectorIdOf($config->get(ConfigManager::LLM_DECISIONS)), true);
+        // An inherited Small assignment uses the chat protocol, including for per-role probes.
+        $small = $config->decisionChatId();
+        $decision = static function (string $role, ?int $id, ?string $skip = null) use ($add, $small): void {
+            $add($role, $id, $id !== $small, $skip);
+        };
+        $decision('Decisions', $config->decisionConnectorId());
         [$action, $chat] = ActionResolver::decisionConnectors($config);
         if ($action !== null) {
             $add('Actions', $action, true);
         }
-        $add($chat && $config->isOn(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) ? 'Actions' : 'Action backup',
-            ConfigManager::connectorIdOf($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID)));
-        $add('Scene', SceneClassifier::laneFor($config)['connector_id'] ?? null, true,
+        $add($action === null ? 'Actions' : 'Action backup', $chat);
+        $decision('Scene', SceneClassifier::laneFor($config)['connector_id'] ?? null,
             $config->isOn(ConfigManager::SCENE_CLASSIFIER_ENABLED) ? null : 'Scene classification is off.');
         $turns = $config->isOn('conversations.enabled') && ConfigManager::isDecisionTurnPolicy($config->get('conversations.next_speaker'));
-        $add('Next speaker', $config->decisionConnectorId(ConfigManager::TURN_CONNECTOR), true,
+        $decision('Next speaker', $config->decisionConnectorId(ConfigManager::TURN_CONNECTOR),
             $turns ? null : 'Decision speaker selection is off.');
-        $add('Lore', $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID), true,
+        $decision('Lore', $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID),
             $config->isOn(ConfigManager::OGHMA_ENABLED) ? null : 'Oghma is off.');
 
         return $routes;

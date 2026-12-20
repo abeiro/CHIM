@@ -884,8 +884,8 @@ verdict (`provenance.judge`).
 **The judge** (`workers/RumorJudge`, the `rumor-judge` worker) reads the
 undecided rumors (pending, or active with a severity and no verdict;
 `core_oghma_update_unjudged_idx`), groups their rows by happening (event key),
-and asks the Decisions model (a decision connector, `llm.decisions_connector_id`,
-`DecisionModelDriver::chooseMany`, never a chat model) two closed questions per
+and asks the decision model or Small background through
+`DecisionBatch::chooseMany` two closed questions per
 happening, six happenings per call (well under the 16 KB body): would people
 spread it (`spread` | `none`), and how big is it (`minor` … `legendary`). An
 answer below the 0.5 confidence floor keeps the rule severity. It captures the

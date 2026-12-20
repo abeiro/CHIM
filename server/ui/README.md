@@ -646,7 +646,7 @@ An explicit task connector or Off setting takes precedence over a group default.
 
 Settings > Connectors has one Decisions card. Its Decisions connector,
 `llm.decisions_connector_id`, is the global decision model used by Director orders and NPC
-action decisions; empty is Off. Director text keeps its Director chat model under
+action decisions. An empty or failed decision model uses Small background. Director text keeps its Director chat model under
 Task connectors. A collapsed Overrides disclosure holds the per-feature pickers:
 Scene classification and its connector (empty uses the Decisions connector),
 Quest Engine (Off saves an explicit 0; empty uses the Decisions connector once
@@ -938,7 +938,7 @@ game flag and migration IDs sit in a collapsed **Technical** fold.
 A switched-on action that another setting still holds back (`ActionCatalog::needs()`:
 Soulgaze, a music service, the per-NPC Background Life travel and return-home
 settings) shows **Not offered yet** or **Needs an NPC setting** and an "Also needs"
-line with a link. When neither a decision connector nor an action fallback is
+line with a link. When no dedicated model, Small background or action fallback is
 usable, or decisions are switched off (`ActionCatalog::choosing()`), a notice at the
 top says no actions will be chosen. Settings and connector rows are read; no
 connector is called. The Narrator group links to the Narrators page.

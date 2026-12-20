@@ -1570,7 +1570,7 @@ final class BglLifeWorker implements WorkerInterface
     private function arrangeMeetup(array $capture, int $characterId, int $partnerId, string $name, string $partnerName, int $gamets, array $result): void
     {
         $meet = $result['meet'];
-        $connector = ConfigManager::usableDecisionConnectorId($this->config->get(ConfigManager::LLM_DECISIONS));
+        $connector = $this->config->decisionConnectorId();
         if ($characterId === $partnerId || $connector === null || $this->paused() || $this->budgetLeft() <= 0) {
             return;
         }

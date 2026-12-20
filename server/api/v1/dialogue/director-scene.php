@@ -459,10 +459,10 @@ try {
                 $spectating,
             );
             if ($plan['actions'] !== []) {
-                $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
+                $decision = (new ConfigManager())->decisionConnectorId();
                 $service = $decision === null ? null : TypedChoice::forDecisionConnector($decision);
                 if (!DirectorSceneScript::approvesActions($plan['actions'], $cast, $evidence, $instruction, $service, $cancelWhen)
-                    || (new ConfigManager())->get(ConfigManager::LLM_DECISIONS) !== $decision) {
+                    || (new ConfigManager())->decisionConnectorId() !== $decision) {
                     $plan['actions'] = [];
                 }
             }

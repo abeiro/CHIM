@@ -2534,7 +2534,7 @@ function eventCommentHistorySeconds(ConfigManager $config): int
 }
 
 /**
- * The decision model question of an event comment, or null when no decision connector is saved or decisions
+ * The decision model question of an event comment, or null when no decision route is available or decisions
  * are off. The decision model is told what happened and what the top candidate recently witnessed, and is offered the top candidates
  * by name and short description, or nobody. It returns the chosen character ID, false for nobody, or null when the
  * model gave no usable answer (call failed, timeout, low confidence), so the chance roll decides instead.
@@ -2543,8 +2543,8 @@ function eventCommentHistorySeconds(ConfigManager $config): int
  */
 function eventCommentAsk(ConfigManager $config, array $input): ?Closure
 {
-    $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
-    if ($connectorId === null || $config->get(ConfigManager::DECISIONS_ENABLED) !== true) {
+    $connectorId = $config->decisionConnectorId();
+    if ($connectorId === null) {
         return null;
     }
 
@@ -5861,7 +5861,7 @@ function processDialogue(
             }
         }
         // In a fight, attack, surrender, consume, equip_gear and cast_known_spell are decided from the player's line
-        // before the reply (CombatDecision), so the action starts now. Only the decision model is asked. Those rows then
+        // before the reply (CombatDecision), so the action starts now. The global route includes Small. Those rows then
         // leave the reply's offer, so the reply cannot pick them again, and the reply is told what was decided.
         if ($prompt !== [] && $twoStep && $actionReceipts && $combatFirstOrigin !== null && is_array($dialogueActionsOrigin)
             && $observation === null && $rechat === null && $bookContext === null && $bookSummary === null

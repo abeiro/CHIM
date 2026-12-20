@@ -4,9 +4,8 @@
  * Lets one confirmed dialogue line move at most one active AI quest one step forward.
  *
  * Off unless the Quest Engine, its dialogue intent switch and AI progression
- * are all on and a decision connector is resolved: a nonzero quest.engine.connector_id
- * when that row names one, or llm.decisions_connector_id when the quest row is
- * absent. An explicit 0 is off. A saved chat ID is not asked and is not rewritten.
+ * are all on and the quest, global decision or Small background model is available.
+ * An explicit 0 on the quest setting is off.
  * With player-only advancement on (the default) only player lines count.
  *
  * prepare() captures the timeline (control revision, active playthrough and
@@ -127,7 +126,6 @@ final class QuestProgression
      */
     public static function settingsFrom(ConfigManager $config): array
     {
-        unset($config);
         $stored = ConfigSetting::readValues([
             ConfigManager::QUEST_ENGINE_ENABLED,
             ConfigManager::QUEST_DIALOGUE_INTENT_ENABLED,
@@ -135,14 +133,11 @@ final class QuestProgression
             ConfigManager::QUEST_PLAYER_ONLY_ADVANCEMENT,
             ConfigManager::QUEST_ENGINE_CONNECTOR_ID,
             ConfigManager::LLM_DECISIONS,
+            ConfigManager::LLM_BACKGROUND_SMALL,
             ConfigManager::DECISIONS_ENABLED,
         ]);
         $value = static fn (string $key): mixed => array_key_exists($key, $stored) ? $stored[$key] : null;
-        // Absent inherits Decisions. A saved zero or unusable override keeps progression local.
-        $connector = ($stored[ConfigManager::DECISIONS_ENABLED] ?? true) === true
-            ? (ConfigManager::usableDecisionConnectorId($stored[ConfigManager::QUEST_ENGINE_CONNECTOR_ID]
-                ?? $value(ConfigManager::LLM_DECISIONS)) ?? 0)
-            : 0;
+        $connector = ConfigManager::decisionFromSettings($stored, ConfigManager::QUEST_ENGINE_CONNECTOR_ID) ?? 0;
 
         return [
             'engine' => $value(ConfigManager::QUEST_ENGINE_ENABLED) === true,

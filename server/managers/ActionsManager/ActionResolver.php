@@ -19,7 +19,7 @@
  * else to the kind of action a short family choice picks, else to the options that share a word
  * with the turn.
  *
- * A chat connector is not asked the decision question. resolve() gives it a chat prompt instead: the full
+ * An explicit action backup gets a separate chat prompt from resolve() with the full
  * definitions of the offered actions and the line's data as JSON, answered with one strict
  * {action, target, item, amount} object (ActionResolutionParser), the format two-step resolution used
  * before the decision model. fieldsFor() then checks that answer the same way.
@@ -137,7 +137,7 @@ final class ActionResolver
             $connectorId = null;
         }
 
-        return [$connectorId, $fallbackId];
+        return [$connectorId, $fallbackId ?? $config->decisionChatId()];
     }
 
     /**
@@ -153,10 +153,14 @@ final class ActionResolver
     public static function forDecisions(bool $privateContext = false): self
     {
         $config = new ConfigManager();
+        // An explicit action backup has its own prompt. Automatic Small uses the same closed choices as combat.
         [$connectorId, $fallbackId] = self::decisionConnectors($config);
+        if ($fallbackId === null || $fallbackId !== $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID)) {
+            return self::forDecisionModel(record: !$privateContext);
+        }
 
         // resolve() asks the chat connector with its own chat prompt; decisions.enabled still applies to it.
-        $chatComplete = $privateContext || $fallbackId === null || $config->get(ConfigManager::DECISIONS_ENABLED) !== true
+        $chatComplete = $privateContext || $config->get(ConfigManager::DECISIONS_ENABLED) !== true
             ? null
             : static function (LLMRequest $request) use ($fallbackId): ?array {
                 if (ConfigManager::usableChatFallbackConnectorId($fallbackId) === null) {
@@ -167,8 +171,8 @@ final class ActionResolver
             };
 
         return new self(
-            $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, record: !$privateContext),
-            $fallbackId === null ? null : TypedChoice::forChatFallbackConnector($fallbackId, record: !$privateContext),
+            $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, record: !$privateContext, useSmall: false),
+            TypedChoice::forChatFallbackConnector($fallbackId, record: !$privateContext),
             $chatComplete,
             $config->get(ConfigManager::ACTION_OPTION_PRUNING) !== false,
         );
@@ -187,18 +191,13 @@ final class ActionResolver
         return $this->chooseWithFallback($question);
     }
 
-    /**
-     * Asks only the global Decisions connector through the decision lane for orders.
-     *
-     * The two-step chat fallback (llm.action_fallback_connector_id) and llm.action_fallback_always do not
-     * apply here: these orders never go to a chat model. With no usable decision connector, nothing resolves.
-     */
-    public static function forDecisionModel(?Closure $afterSend = null): self {
+    /** Closed choices for combat, Director and verbal orders always use the global route. */
+    public static function forDecisionModel(?Closure $afterSend = null, bool $record = true): self {
         $config = new ConfigManager();
-        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+        $connectorId = $config->decisionConnectorId();
 
         return new self(
-            $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, afterSend: $afterSend),
+            $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, afterSend: $afterSend, record: $record),
             pruneOptions: $config->get(ConfigManager::ACTION_OPTION_PRUNING) !== false,
         );
     }
@@ -464,7 +463,7 @@ final class ActionResolver
     /**
      * Decides one combat action straight from the player's line, before the NPC replies (CombatDecision).
      *
-     * Only the decision model is asked. Attack, surrender, consume, equip_gear and cast_known_spell rows are offered
+     * The global decision route can use Small. Attack, surrender, consume, equip_gear and cast_known_spell rows are offered
      * as complete options built and checked exactly as resolve() builds them, except that every frozen spell is
      * paired with every target it can take, and options that make no sense in a fight are left out. Returns the
      * checked reply fields plus 'label', the decision in words, or ['action' => ''] for none or any failure.

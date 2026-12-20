@@ -168,6 +168,28 @@ final class SceneClassifierTest extends TestCase
         $this->assertTrue($kept->get(ConfigManager::SCENE_CLASSIFIER_ENABLED));
     }
 
+    /** Every inherited role can use Small. Explicit Off and the global switch still win. */
+    public function testSmallBackgroundCoversAllDecisionRoles(): void {
+        $config = new ConfigManager();
+        $this->storeConnectors([7, 8]);
+        $this->entityManager->getConnection()->update('core_llm_connector', ['model' => 'local-chat'], ['id' => 8]);
+        $config->set(ConfigManager::LLM_BACKGROUND_SMALL, 8);
+        foreach (ConfigManager::DECISION_CONNECTOR_KEYS as $key) {
+            self::assertSame(8, $config->decisionConnectorId($key), $key);
+        }
+        self::assertSame(8, SceneClassifier::laneFor($config)['connector_id']);
+        self::assertSame(8, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 0);
+        self::assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::SPEECH_TARGET_CONNECTOR_ID, 0);
+        self::assertNull($config->decisionConnectorId(ConfigManager::SPEECH_TARGET_CONNECTOR_ID));
+        $config->set(ConfigManager::LLM_DECISIONS, 7);
+        self::assertSame(7, $config->decisionConnectorId());
+        $config->set(ConfigManager::DECISIONS_ENABLED, false);
+        self::assertNull($config->decisionConnectorId());
+        self::assertNull(SceneClassifier::laneFor($config));
+    }
+
     /**
      * A missing quest connector inherits Decisions. Stored 0 is off. A saved chat ID is inert and is not rewritten.
      */

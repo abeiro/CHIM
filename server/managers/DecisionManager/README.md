@@ -4,10 +4,9 @@
 one service, `TypedChoice`: pick one of a closed list of options, give every
 option a probability, and always answer in time.
 
-Set `llm.decisions_connector_id` once to supply the decision model for action resolution,
-voice targeting, scene classification, lore routing and eligible quests.
-Each role runs only when its own conditions are met. Global Decisions
-defaults on and can be disabled without removing saved assignments.
+Decisions are enabled by default. A dedicated model is optional. Select a chat
+model for **Small background** to run choices without a decisions endpoint.
+Turning off **Enable decisions** disables both routes and keeps saved assignments.
 
 ## Classes
 
@@ -83,16 +82,26 @@ A question may set its own `timeoutMs` (200 to 10000), `confidenceFloor`
 (0 to 1), `cancelWhen` check and `noneDescription`; otherwise the settings
 and generic texts below apply.
 
-## The connector
+## Model selection
 
-`TypedChoice::forConnector(?int $connectorId, ?LlmRequestRecorder $recorder)`
-uses the Decisions model, `llm.decisions_connector_id`, when that row names a decision
-connector. Empty is off. A saved chat connector is not asked and is
-not rewritten. `$connectorId` and `$recorder` stay so existing callers still
-compile; they no longer select a chat fallback. Actions name their own
-connector with `forDecisionConnector()`.
+A feature override takes priority over the global `llm.decisions_connector_id`.
+An explicit Off stays off. Without a usable dedicated connector, single choices
+and batches use `llm.background.small_connector_id` through the chat API.
+No dialogue, Large or other background connector is selected implicitly.
+An explicit Actions backup still takes priority over Small for ordinary NPC
+actions, group orders, book controls, song requests and narrator actions.
 
-There is no hidden default connector.
+A failed, timed out or malformed dedicated call can try Small once within
+the original deadline. When both calls fit, the dedicated model gets up to
+70% of the budget. A valid abstention, tie, low confidence or cancellation
+never triggers another call. If neither model answers, the caller's original
+fallback applies. The same rules cover combat, Director orders and scenes,
+voice targeting, Rechat, lore, quests, background schedules, rumors,
+biography filtering, narrator selection, NPC scripts and plugin choices.
+
+Single chat choices use the flat JSON weights below. `DecisionBatch` asks
+all related questions together, validates their keys and integer scores,
+and normalizes each answer separately before the caller checks confidence.
 
 ## The decision lane
 
@@ -120,7 +129,7 @@ fallback. The time limit and the confidence floor still apply either way.
   chooses "Use OpenRouter", Quickstart gives them OpenRouter's decision
   connector (`openrouterjson`, the default model) on an OpenRouter key alone
   (the single DwemerDistro OpenRouter key, a saved CHIM OpenRouter key, or one
-  entered in Quickstart), and leaves Decisions off otherwise. NanoGPT documents the same request and
+  entered in Quickstart), and uses Small background otherwise. NanoGPT documents the same request and
   reply shape, and its reply passes the checks below.
 - One POST with provider fallback disabled. `model` is the connector's model
   (`DecisionModelDriver::requestModel()`): a connector that stores no model or
@@ -146,8 +155,8 @@ fallback. The time limit and the confidence floor still apply either way.
 - The probabilities are kept as sent, not rounded. The floor, the tie rule and
   `none` work as above, on the top probability; the decision model's own `confidence` is
   checked but not used.
-- Nothing of the request or reply is logged or stored in
-  `core_llm_request_log`; only the usual INFO line is written.
+- Dedicated requests use the caller's recording policy. Automatic Small calls
+  use a null recorder and omit debug payloads.
 
 ## Decision models and services
 
@@ -198,12 +207,9 @@ supported.
 
 ## Rechat next speaker
 
-Rechat does not ask a decision connector. The two old Rechat decision settings
-(`ConfigManager::OLD_DECISION_SETTING_KEYS`) are retired. A stored exchange that
-already advertised finished-playback reports continues in the usual
-`DialogueRechat` order and never calls the decision model. `llm.decisions_connector_id` and
-`speech.target_connector_id` are unchanged. See
-[Retired finished-playback reports](../../api/v1/dialogue/PLAN.md#retired-finished-playback-reports).
+Decision speaker selection uses `conversations.connector_id` or inherits
+the global route. With no usable answer, Rechat uses its usual speaker
+and waits. Older finished-playback exchanges keep their original order.
 
 ## Scene classification
 
@@ -212,9 +218,9 @@ HerikaServer's scene classifier (`processor/postrequest.php` at `47eaae9`).
 It defaults on. It runs only when both `decisions.enabled` and
 `scene.classifier.enabled` are on. The connector is
 `scene.classifier.connector_id` when that row names a decision connector,
-otherwise `llm.decisions_connector_id` when that row does. A saved chat ID is
+otherwise the global decision model or Small background. A saved chat ID is
 not that override, is not rewritten, and is not asked. With either gate off,
-or with no usable decision connector, nothing is asked. Older
+or with neither model available, nothing is asked. Older
 `scene.classifier.legacy_enabled` and `scene.classifier.legacy_connector_id`
 values are not read. Push-to-talk listener selection and two-step action
 resolution are unchanged.
@@ -339,7 +345,7 @@ invalid when a key is missing or unknown, a weight is not a whole number from
 
 The request is non-streamed, in JSON mode with the strict schema, capped at
 4096 response bytes; the read and total time limits are the choice's time
-limit. It is never retried.
+limit. The same provider is never retried.
 
 The weights are the model's own estimate, not measured token probabilities.
 They are good enough to rank options and to compare against a floor that is
@@ -361,7 +367,7 @@ tuned from the request log, and no more than that.
 | --- | --- |
 | `single_option` | One option and `none` not allowed: answered at once, without a model call. |
 | `disabled` | `decisions.enabled` is off. |
-| `no_connector` | No Decisions model and the caller passed none. |
+| `no_connector` | Neither a dedicated model nor Small is available. |
 | `timeout` | The call passed the time limit. |
 | `cancelled` | The question's `cancelWhen` check abandoned the call; when it is already true before the call, no connection is opened. |
 | `call_failed` | Any other failure of the call: connector, network or provider. |
@@ -416,15 +422,16 @@ Each choice writes one INFO line:
 decision.speaker chose "faendal" (probability 0.70), source model, reason none, 412 ms
 ```
 
-Each model call is one row of `core_llm_request_log` with purpose
-`decision.<purpose>` and the caller's `request_id`, so it can be replayed.
-The explicit chat factory and the decision lane record no row; scene classification
-uses the decision lane.
+Dedicated calls may be recorded in `core_llm_request_log` unless the caller
+requests privacy. Automatic Small calls omit request and response payloads
+and use a null request recorder.
 
 ## Cost and limits
 
-One short call per choice, at most 12 options (32 for a question that opts
-in, as Quest Engine does) and 4096 response bytes, no retries.
+Each choice can use up to 12 options, or 32 when the caller opts in.
+A failed dedicated call may cost one additional Small request. The original
+timeout and cancellation checks still apply.
+
 Turning off `decisions.enabled` stops decision calls for dialogue actions,
 voice targeting, scene classification, lore and quests. Each feature keeps
 its own settings. Turning Decisions on does not activate disabled quests.
