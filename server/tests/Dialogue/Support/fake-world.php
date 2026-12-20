@@ -110,9 +110,9 @@ switch (true) {
         break;
 
     case str_starts_with($path, '/minime'):
-        // The scenario's action trigger (NO_TRIGGER by default) and no embedding: memories use full-text search.
+        // TRIGGER for the memory trigger and no embedding: memories use full-text search.
         usleep(1000 * (int) ($scenario['minime_delay_ms'] ?? 0));
-        sendJson(200, str_ends_with($path, '/action-trigger') ? ['label' => $scenario['minime_action'] ?? 'NO_TRIGGER'] : ['embedding' => null]);
+        sendJson(200, str_ends_with($path, '/memory-trigger') ? ['label' => 'TRIGGER'] : ['embedding' => null]);
         break;
 
     case str_ends_with($path, '/rpc'):

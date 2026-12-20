@@ -115,7 +115,7 @@ final class DialogueTurnHarness
      * Runs one turn of the scenario and returns what it did.
      *
      * The scenario gives the model's reply pieces ("llm": list of {text, delay_ms?, sql?}; sql runs on the test
-     * schema once its piece is sent) and may set "tts_status", "tts_delay_ms", "minime_action" (TRIGGER or NO_TRIGGER),
+     * schema once its piece is sent) and may set "tts_status", "tts_delay_ms",
      * "minime_delay_ms", "rpc" (game read results by method), "rpc_delay_ms" and "decision" (choices by question key). $request is merged into the game's body.
      *
      * @param array<string, mixed> $scenario

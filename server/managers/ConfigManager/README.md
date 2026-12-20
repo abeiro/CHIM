@@ -751,9 +751,8 @@ These settings drive `MemoryManager` (see `managers/MemoryManager/README.md`).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `minime.enabled` | boolean | `true` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, memory search is full-text only, and actions are always offered. |
+| `minime.enabled` | boolean | `true` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, and memory search is full-text only. Actions are always offered. |
 | `minime.url` | URL | `http://127.0.0.1:8092` | Base address of MiniMe v2; http or https, trailing `/` removed. On by default because memory recall is best with its vectors (`tests/memory-eval.php`); without a MiniMe at the address each call fails at once and the line uses full-text search. |
-| `minime.action_trigger` | boolean | `true` | With MiniMe on, a `NO_TRIGGER` answer from `/action-trigger` leaves the line without actions. Off, the action answer is dropped and actions are always offered; MiniMe still drives memories and embeddings. |
 | `dialogue.actions.family_lines` | boolean | `false` | Two-step player lines only: the NPC prompt lists related actions as one line per family (schedule, task, reading, order, move, look, give, exchange, crime) instead of one line per action; a family with one offered action keeps its own line (`DialogueActions::familyRows()`). The decision options, action IDs, receipts, gates and cooldowns are unchanged. A user-edited summary of a folded action is not shown while it is on. Off until benchmarked. |
 | `memory.recall.enabled` | boolean | `true` | Recalls long-term memories into the prompt and keeps the one recalled after a reply. Off adds no recalled memories. |
 | `memory.recall.limit` | integer 1 to 20 | `3` | Most memories the search for the player's line adds to a prompt. |
@@ -761,15 +760,14 @@ These settings drive `MemoryManager` (see `managers/MemoryManager/README.md`).
 `minime.timeout_ms` is retired. It is not a definition or a readable value.
 Rows already stored under that exact name, and old global or profile presets
 and imports that name it, stay stored and are skipped. A fresh preset write
-that names it is refused. `minime.action_trigger` was retired too and is a
-global setting again; a stored NPC or profile row of it is not read. A misspelling is
-still unknown. Dialogue calls use a 400 ms budget
+that names it is refused. `minime.action_trigger` is retired the same way:
+MiniMe no longer decides actions. A misspelling is still unknown. Dialogue calls use a 400 ms budget
 (`MiniMeClient::DIALOGUE_BUDGET_MS`). A caller may pass a tighter remaining
 limit or a longer background timeout; the curl limit still ends the call.
-While MiniMe and `minime.action_trigger` are on, the `/action-trigger` answer is used. `NO_TRIGGER` leaves
-the actions section empty, and no answer still offers actions. The dialogue
-route still authorizes which actions a line may offer. MiniMe is not called
-while it is off.
+While MiniMe is on, a `NO_TRIGGER` answer from `/memory-trigger` skips the
+memory search for the player's line. This applies only to lines ending in `.` or `!`
+without a `?`. Questions, unpunctuated speech and missing answers still search.
+MiniMe is not called while it is off.
 
 The hybrid cutoffs (0.45 before the reply, 0.65 after it, both raised with a
 memory's age), the full-text cutoff (0.55), the bonus weights (recency 0.10,

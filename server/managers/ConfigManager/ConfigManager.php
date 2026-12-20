@@ -544,8 +544,6 @@ final class ConfigManager
     public const MEMORY_RECALL_LIMIT = 'memory.recall.limit';
     public const MINIME_ENABLED = 'minime.enabled';
     public const MINIME_URL = 'minime.url';
-    // On (default), MiniMe's NO_TRIGGER answer leaves the turn without actions. Off, actions are always offered.
-    public const MINIME_ACTION_TRIGGER = 'minime.action_trigger';
     public const STT_CONNECTOR_ID = 'stt.connector_id';
     // Open mic (hands-free speech input). The game reads these through GET /api/v1/speech/open-mic; see drivers/stt/PLAN.md.
     public const OPEN_MIC_ENABLED = 'speech.open_mic.enabled';
@@ -676,9 +674,6 @@ final class ConfigManager
         'dialogue.rechat.jev_connector_id',
     ];
 
-    public const GLOBAL_AGAIN_SETTING_KEYS = [
-        'minime.action_trigger',
-    ];
     public const RETIRED_SETTING_KEYS = [
         'director.auto.enabled',
         'director.auto.chance',
@@ -764,6 +759,8 @@ final class ConfigManager
         'speech.target_enabled',
         'diagnostics.reply_trace.enabled',
         'minime.timeout_ms',
+        // MiniMe no longer decides actions, so every line offers them. Stored rows and preset entries stay and are ignored.
+        'minime.action_trigger',
         'decisions.timeout_ms',
         'memory.embedding.dimensions',
         'memory.embedding.enabled',
@@ -2619,10 +2616,10 @@ final class ConfigManager
         ],
         self::MINIME_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Uses MiniMe for embeddings and action triggers.',
+            'description' => 'Uses MiniMe for memory embeddings and to decide whether a line needs memories.',
         ],
         self::MINIME_URL => [
-            // MiniMe v2 (memory and action triggers, embeddings) on its local port; tests/memory-eval.php recalls best with it on.
+            // MiniMe v2 (memory trigger, embeddings) on its local port; tests/memory-eval.php recalls best with it on.
             'type' => 'url', 'default' => 'http://127.0.0.1:8092', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Base address of MiniMe v2, such as http://127.0.0.1:8092.',
         ],
@@ -2630,10 +2627,6 @@ final class ConfigManager
         self::DIALOGUE_ACTIONS_FAMILY_LINES => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Lists related actions as one line in the NPC prompt, such as one line for all companion orders. Off lists each action on its own line.',
-        ],
-        self::MINIME_ACTION_TRIGGER => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "With MiniMe on, lets MiniMe's action trigger remove the actions from a line it labels NO_TRIGGER. Off, actions are always offered and MiniMe is still used for memories.",
         ],
         // 0 means speech input (push-to-talk) is off; any other value must name a stored STT connector.
         self::STT_CONNECTOR_ID => [
@@ -4523,8 +4516,7 @@ final class ConfigManager
         $warnings = [];
         foreach (array_keys($overrides) as $name) {
             // Exact retired keys stay stored and unused. A different spelling is still unknown.
-            if (in_array((string) $name, self::RETIRED_SETTING_KEYS, true)
-                || ($scope !== self::SCOPE_GLOBAL && in_array((string) $name, self::GLOBAL_AGAIN_SETTING_KEYS, true))) {
+            if (in_array((string) $name, self::RETIRED_SETTING_KEYS, true)) {
                 continue;
             }
             try {

@@ -39,7 +39,7 @@
  *       [--cache=<file>] [--json=<file>] [--compare=<file>] [--show=failures|all|none]
  *       [--embed-tags] [--rerank=<url> [--rerank-pass=<p,p,...>]]
  *
- * --minime   MiniMe base URL (default: CHIM_MINIME_URL, else http://127.0.0.1:8082)
+ * --minime   MiniMe base URL (default: CHIM_MINIME_URL, else http://127.0.0.1:8092)
  * --cache    embedding cache (default: chim-memory-eval-cache.json in the temp directory)
  * --json     writes this run's results, for a later --compare
  * --compare  prints what changed against the results of an earlier run
@@ -82,8 +82,8 @@ foreach (array_slice($argv, 1) as $argument) {
     $options[$match[1]] = $match[2] ?? true;
 }
 $dataset = json_decode((string) file_get_contents($options['dataset'] ?? __DIR__ . '/MemoryEval/year-one.json'), true, 32, JSON_THROW_ON_ERROR);
-$minimeUrl = (string) ($options['minime'] ?? (getenv('CHIM_MINIME_URL') ?: 'http://127.0.0.1:8082'));
-$cacheFile = (string) ($options['cache'] ?? sys_get_temp_dir() . '/chim-memory-eval-cache.json');
+$minimeUrl = (string) ($options['minime'] ?? (getenv('CHIM_MINIME_URL') ?: 'http://127.0.0.1:8092'));
+$cacheFile = (string) ($options['cache'] ?? sys_get_temp_dir() . '/chim-memory-eval-' . hash('sha256', $minimeUrl) . '.json');
 $show = (string) ($options['show'] ?? 'failures');
 
 try {

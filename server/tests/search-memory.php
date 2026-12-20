@@ -145,7 +145,7 @@ echo 'Full-text query: ' . (MemoryManager::textQuery($terms, $names) ?: '(no mea
     . '  (left out: ' . implode(', ', array_filter($names)) . ")\n";
 echo 'MiniMe: ' . ($noMiniMe ? 'left out' : (ConfigManager::getMiniMeUrl() ?? 'off')
     . ' (budget ' . ($client?->budgetMs() ?? MiniMeClient::DIALOGUE_BUDGET_MS) . ' ms per line)') . "\n";
-echo '  action trigger: ' . triggerLabel($intent->actionTrigger) . "\n";
+echo '  memory trigger: ' . triggerLabel($intent->memoryTrigger) . "\n";
 echo '  embedding: ' . ($intent->embedding === null ? 'none, so full-text rank only' : count($intent->embedding) . ' numbers') . "\n";
 printf(
     "Thresholds: hybrid %.2f (%s), full-text %.2f; the prompt takes the best %d that pass.\n",
