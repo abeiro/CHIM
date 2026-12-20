@@ -631,8 +631,8 @@ namespace chim {
         stacks.npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
         const auto refusal = TradeTransfer::checkGold(stacks.playerGold, stacks.npcGold, argCommand.amount);
         if (refusal != TradeTransfer::Refusal::NONE) {
-            spdlog::info("gold_request_refused reason=check_{} amount={} player_gold={} npc_gold={} chain_id={}", static_cast<int>(refusal),
-                argCommand.amount, stacks.playerGold.total, stacks.npcGold.total, argCommand.chainId);
+            spdlog::info("gold_request_refused reason=check_{} amount={} stacks=({}) chain_id={}", static_cast<int>(refusal), argCommand.amount,
+                TradeTransfer::describeGold(stacks.playerGold, stacks.npcGold), argCommand.chainId);
             notify(refusalNotice(refusal, argCommand, stacks.playerGold.total), GOLD_NOTICE);
             return;
         }
@@ -774,6 +774,8 @@ namespace chim {
         stacks.npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
         const auto refusal = TradeTransfer::checkGold(stacks.playerGold, stacks.npcGold, command.amount);
         if (refusal != TradeTransfer::Refusal::NONE) {
+            spdlog::info("gold_request_refused token={} reason=check_{} amount={} stacks=({})", waiting.token, static_cast<int>(refusal),
+                command.amount, TradeTransfer::describeGold(stacks.playerGold, stacks.npcGold));
             notify(refusalNotice(refusal, command, stacks.playerGold.total), GOLD_NOTICE);
             dropProposal("check_failed", {});
             return;
@@ -935,7 +937,7 @@ namespace chim {
         const auto npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
         if (playerGold != taken.before.playerGold || npcGold != taken.before.npcGold ||
             TradeTransfer::checkGold(playerGold, npcGold, command.amount) != TradeTransfer::Refusal::NONE) {
-            spdlog::info("gold_request_refused token={} reason=changed player_gold={} npc_gold={}", taken.token, playerGold.total, npcGold.total);
+            spdlog::info("gold_request_refused token={} reason=changed stacks=({})", taken.token, TradeTransfer::describeGold(playerGold, npcGold));
             notify(GOLD_CHANGED_NOTICE, GOLD_NOTICE);
             return;
         }

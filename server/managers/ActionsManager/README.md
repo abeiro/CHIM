@@ -98,6 +98,12 @@ addressed. With `selected: true`, or `false` and reason `nearest`, the state say
 no reason, gets neither hint. A line that contains a word of a companion's name ("Nodie" for "Nodie
 Softstep", leaving out a bracketed title) never gets the everyone hint either: with it, the model let a
 named order reach the companions not named.
+When the group decision cannot be had on a line aimed at nobody (`selected: true`, or routing reason
+`nearest`): decisions off, no decision connector, a failed or empty answer, or one after the time limit,
+`GroupOrders::plan` reports it as failed. The line then loses the listener's own Follow, Wait, Sit,
+Sleep and Release offer, and the reply asks the player to clarify the companions and their orders
+without acting or claiming success. Otherwise "let's go" to the air would move only the nearest
+follower. A scope of `normal` is an answer, not a failure, and an aimed line keeps its offer.
 A sleeping companion hears only what is said to it: the client leaves a sleeping (or falling asleep)
 member out of the roster unless it is the line's listener, so "come here" to an awake companion never
 wakes another.

@@ -137,5 +137,8 @@ namespace chim {
 
         // Short text of four stacks for the log.
         static std::string describe(const TradeStacks& argStacks);
+
+        // Short text of the two gold stacks of a gold request for the log.
+        static std::string describeGold(const TradeStack& argPlayerGold, const TradeStack& argNpcGold);
     };
 }

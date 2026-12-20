@@ -56,7 +56,19 @@ final class GroupOrders {
         return $reason === 'crosshair' || $reason === 'chosen';
     }
 
-    /** Return the proposals and their frozen roster. Null keeps normal dialogue, an empty plan asks for clarification. */
+    /**
+     * Whether the player aimed the line at nobody: the group is one they selected, or the client only chose the
+     * nearest listener. An older client may still send a roster on an aimed line (crosshair or chosen).
+     */
+    public static function unaimed(array $offer, array $input): bool {
+        return ($offer['selected'] ?? null) === true || ($input['routing']['reason'] ?? null) === 'nearest';
+    }
+
+    /**
+     * Return the proposals, their frozen roster and whether the decision failed. Null proposals keep normal dialogue,
+     * an empty plan asks for clarification. Failed is true when no answer could be had: decisions off, no decision
+     * connector, a failed or empty answer, or one after the time limit. A scope of normal is not a failure.
+     */
     public static function plan(
         array $offer,
         array $input,
@@ -69,19 +81,19 @@ final class GroupOrders {
     ): array {
         $members = $offer['members'] ?? null;
         if (!is_array($members) || !array_is_list($members) || count($members) < 2 || count($members) > self::LIMIT) {
-            return [null, []];
+            return [null, [], false];
         }
         $deadline = hrtime(true) + GroupDecisionBatch::BUDGET_MS * 1_000_000;
         $stop = static fn (): bool => hrtime(true) >= $deadline || $cancel();
         try {
             $config = new ConfigManager();
             if ($config->get(ConfigManager::DECISIONS_ENABLED) !== true || $stop() || !$loadActive()) {
-                return [null, []];
+                return [null, [], true];
             }
             // A group decision is not an action choice: llm.action_fallback_always does not send it to the chat connector.
             $connectors = ActionResolver::decisionConnectors($config, false);
             if ($ask === null && $connectors === [null, null]) {
-                return [null, []];
+                return [null, [], true];
             }
             $names = [];
             $addressed = null;
@@ -127,13 +139,13 @@ final class GroupOrders {
             $weights = null;
         }
         if ($cancel() || !$loadActive()) {
-            return [[], []];
+            return [[], [], false];
         }
         // A failed or late decision says nothing about whether the player addressed the group.
-        if ($weights === null || hrtime(true) >= $deadline) {
-            return [null, []];
+        if ($weights === null || $weights === [] || hrtime(true) >= $deadline) {
+            return [null, [], true];
         }
-        return [self::select($roster, $weights, $floor), $roster];
+        return [self::select($roster, $weights, $floor), $roster, false];
     }
 
     /** Ask about scope and each explicit instruction together, without sending private profiles or runtime IDs. */

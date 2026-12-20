@@ -1817,6 +1817,13 @@ final class ActionResolver
         $amount = is_int($answer['amount'] ?? null) ? $answer['amount'] : 0;
 
         $declaration = ActionRegistry::find($name);
+        if ($declaration?->resolution === CombatAction::RESOLUTION_PLAYER) {
+            // Brawl and surrender: the opponent is always the player, so a target naming the player is kept as a bare
+            // answer. Another target, an item or an amount publishes nothing.
+            $selected = CombatAction::selection($name, ['target' => $target, 'item' => $item, 'amount' => $answer['amount'] ?? 0], []);
+
+            return $selected === null ? ['action' => ''] : ['action' => $name];
+        }
         if ($declaration?->forbidsModelArguments() === true) {
             // The schema still has target, item and amount. A look around, an inventory read, ending the exchange, sheathing, coming closer, Soul Gaze, a toast, forgiving a bounty, paying a bounty, opening an inventory, accepting a gift, training and arresting the player use none of them. Consume uses item only.
             $rawAmount = $answer['amount'] ?? 0;
