@@ -1037,7 +1037,7 @@ final class ConfigManager
         ],
         self::SINGLE_MODEL_MODE => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Give conversations and gameplay priority when several tasks share one model. Other models can still work in parallel.',
+            'description' => 'Combat and dialogue come first on shared models. Turbo pauses.',
         ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,

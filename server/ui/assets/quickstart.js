@@ -78,7 +78,6 @@
     function showModels() {
         const custom = provider() === 'local' || find('[data-single]').checked;
         scheduling.checked = custom;
-        find('[data-schedule-hint]').hidden = !custom;
         showScheduling();
         find('[data-custom]').hidden = !custom;
         find('[data-details]').hidden = custom;
