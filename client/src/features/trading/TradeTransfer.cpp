@@ -103,6 +103,25 @@ namespace chim {
                    !argStack.enchanted && argStack.lists.empty() && argStack.plainCount() >= argCount;
         }
 
+        // True when the player's gold may give argCount plain units although some of its units are tagged.
+        // Gold picked up from the world keeps one unowned list per pickup holding only the reference
+        // handle it came from, with an optional count. Such lists are never touched: the payment passes no
+        // list, so it can only take plain units, and the move is accepted afterwards only when every list,
+        // flag and owner is exactly as it was (matchesPlainMove). Any other list shape is still refused.
+        bool canGiveGold(const TradeStack& argStack, std::int64_t argCount) {
+            if (!isSound(argStack) || argStack.entryOwnerId != RE::FormID{0} || argStack.questObject || argStack.worn || argStack.enchanted ||
+                argStack.plainCount() < argCount) {
+                return false;
+            }
+            // 0x1C is ExtraDataType::kReferenceHandle; the number is what the log prints.
+            static const std::uint32_t REFERENCE_HANDLE = 0x1C;
+            static const std::uint32_t COUNT = static_cast<std::uint32_t>(RE::ExtraDataType::kCount);
+            return std::ranges::all_of(argStack.lists, [](const TradeExtraList& argList) {
+                return argList.ownerId == 0 && argList.count > 0 && argList.leveled() == TradeExtraList::Leveled::ABSENT &&
+                       std::ranges::all_of(argList.types, [](std::uint32_t argType) { return argType == REFERENCE_HANDLE || argType == COUNT; });
+            });
+        }
+
         // True when the stack may receive plain units: no list, flag or owner. An unobserved entry is
         // accepted only for an empty stack.
         bool canReceive(const TradeStack& argStack) {
@@ -292,7 +311,7 @@ namespace chim {
         if (argPlayerGold.readable && argPlayerGold.total < argAmount) {
             return Refusal::NO_FUNDS;
         }
-        if (!canGive(argPlayerGold, argAmount) || !canReceiveGold(argNpcGold)) {
+        if (!canGiveGold(argPlayerGold, argAmount) || !canReceiveGold(argNpcGold)) {
             return Refusal::GOLD_NOT_PLAIN;
         }
         return Refusal::NONE;
@@ -345,7 +364,7 @@ namespace chim {
             return Result::REFUSED;
         }
 
-        // The player's gold has no extra data, so passing no list can only take plain units.
+        // No list is passed, so only plain units can be taken; the check below proves every list stayed as it was.
         static_cast<void>(argPlayer->RemoveItem(argGold, argAmount, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, argNpc));
         if (!argSameParties()) {
             spdlog::critical("trade_take_gold_blocked reason=parties_changed_after amount={} player=({}) npc=({})", argAmount, describeStack(argPlayerGold),
