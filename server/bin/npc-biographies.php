@@ -6,8 +6,8 @@
  *   php bin/npc-biographies.php verify
  *   php bin/npc-biographies.php import [--csv=<file>] [--fill-null] [--apply] [--only=<npc_name>[,<npc_name>...]]
  *
- * "verify" checks the identity map without the database. "import" loads
- * data/npc_biographies.sql into its own database session, checks its digest,
+ * "verify" checks the package and identity map offline. "import" loads
+ * data/npc_biographies.json, checks its digest,
  * and reports matching placements, name candidates and rejected matches.
  * It is a dry run unless --apply is given. Only NULL columns, including Oghma
  * tags and stock relationship text, are filled with --fill-null. The editor stores a cleared field
@@ -49,8 +49,14 @@ try {
             if ($options !== []) {
                 throw new InvalidArgumentException(USAGE);
             }
-            $map = NpcBiographyImport::readIdentityMap($read(NpcBiographyImport::IDENTITY_FILE));
-            $print(['result' => 'valid', 'mapped' => count($map['identities']), 'unmatched' => $map['unmatched']]);
+            $map = NpcBiographyImport::package();
+            $fallback = count(array_column($map['unmappedRows'], 'fallback_race'));
+            $print([
+                'result' => 'valid', 'version' => NpcBiographyImport::CATALOG_VERSION,
+                'profiles' => count($map['rows']), 'mapped' => count($map['rows']) - $map['unmatched'],
+                'placements' => count($map['identities']), 'unmatched' => $map['unmatched'],
+                'name_and_race_only' => $fallback, 'library_only' => $map['unmatched'] - $fallback,
+            ]);
             break;
         case 'import':
             $apply = false;
@@ -70,7 +76,6 @@ try {
                     throw new InvalidArgumentException(USAGE);
                 }
             }
-            $identityJson = $read(NpcBiographyImport::IDENTITY_FILE);
             $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
             if ($csvFile !== null) {
                 // At most one byte past the limit is read, so readCsv() rejects a larger file.
@@ -81,10 +86,10 @@ try {
                 // The whole file is checked before the database is opened.
                 $parsed = NpcBiographyImport::readCsv($csv);
                 Database::boot();
-                $result = NpcBiographyImport::runCsv($parsed, $identityJson, $only, $apply, $fillNull, $now);
+                $result = NpcBiographyImport::runCsv($parsed, $read(NpcBiographyImport::IDENTITY_FILE), $only, $apply, $fillNull, $now);
             } else {
                 Database::boot();
-                $result = NpcBiographyImport::run($read(NpcBiographyImport::CATALOG_FILE), $identityJson, $only, $apply, $fillNull, $now);
+                $result = NpcBiographyImport::run($only, $apply, $fillNull, $now);
             }
             // Rows whose actor is not registered are only counted, unless they were asked for by name.
             foreach ($result['rows'] as $row) {

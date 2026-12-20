@@ -98,6 +98,7 @@ use Chim\Core\DbManager\Dao\NpcPerceptionDAO;
 use Chim\Core\DbManager\Dao\VisionDescriptionDAO;
 use Chim\Core\DbManager\Dao\WorkerUnitDAO;
 use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\Entities\System\NpcBiographyCatalog;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
@@ -246,6 +247,7 @@ final class Database
             if (!$maintenance) {
                 // Never publish an incompatible connection to the DAOs, even if a caller retries.
                 ReleaseDatabase::checkHistory($manager->getConnection(), true);
+                NpcBiographyCatalog::requireInstalled($manager->getConnection());
             }
             self::bootWith($manager);
         } catch (Throwable $exception) {

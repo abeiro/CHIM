@@ -260,6 +260,10 @@ ALTER TABLE ONLY core_npc_biography_application
     ADD CONSTRAINT core_npc_biography_application_template_id_fkey FOREIGN KEY (template_id) REFERENCES core_npc_biography_template(id);
 
 -- next
+ALTER TABLE ONLY core_npc_biography_stock
+    ADD CONSTRAINT core_npc_biography_stock_name_fk FOREIGN KEY (npc_name) REFERENCES core_npc_biography_name(npc_name) ON DELETE CASCADE;
+
+-- next
 ALTER TABLE ONLY core_npc_biography_import
     ADD CONSTRAINT core_npc_biography_import_character_fk FOREIGN KEY (character_id) REFERENCES core_npc(character_id) ON DELETE CASCADE;
 

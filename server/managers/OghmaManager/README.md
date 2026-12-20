@@ -494,7 +494,7 @@ The texts were written once, offline, from a read-only dump of the game data:
 
 - **Input:** race, class, factions and rank titles, where the NPC is placed,
   relationships and the quests that name them, plus the short hints of
-  `data/npc_biographies.sql`. The hints sometimes describe later events,
+  `data/npc_biographies.json`. The hints sometimes describe later events,
   which the model is told to leave out.
 - **Model:** a saved chim connector; the manifest names it.
 - **Checks:** shape checks, then a check that refuses any text repeating twelve

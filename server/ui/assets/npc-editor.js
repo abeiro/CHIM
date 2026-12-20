@@ -2439,8 +2439,8 @@
                 input.click();
             });
 
-            // Donor Reset NPC ("Reimport bio template fields"): reads the bundled biography named like this NPC with
-            // GET /biography-catalog?name= (the donor key: lower case, spaces as "_"). Its reviewed actor/base binding must
+            // Reset NPC looks up the registered actor, even if the NPC was renamed.
+            // GET /biography-catalog?character_id= resolves quest variants. The reviewed binding must
             // be this NPC's own registered actor (GET /npc-actor/{refid}/{plugin}), as the server's biography import
             // requires, or nothing is offered. On confirmation only the nonblank biography texts go into the draft through
             // the same field wiring as Import Bio; blank template fields leave the draft alone, and voice, gender, race,
@@ -2450,7 +2450,7 @@
                 const resetButton = make('button',{type:'button',class:'secondary','data-npc-bio-reset':'',title:'Reimport bio template fields',text:'Reset NPC'});
                 importButton.after(resetButton);
                 const RESET_TEXT = ['core','npc_static_bio','personality','occupation','appearance','speechstyle'];
-                // Template values a name lookup must never apply here, named in the confirmation when the row has them.
+                // Template values a reset must never apply here, named in the confirmation when the row has them.
                 const RESET_KEPT = {voiceid:'Voice ID',gender:'Gender',race:'Race',refid:'Ref ID',oghma_knowledge_tags:'Oghma Tags',relationships:'Relationships',tts_filter_preset:'Voice Filter'};
                 const filled = value => typeof value === 'string' && value.trim() !== '';
                 const getJson = async path => {
@@ -2480,17 +2480,17 @@
                     if (reason) { say(reason); return; }
                     const record = saved;
                     const name = typeof record.canonical_name === 'string' ? record.canonical_name.trim() : '';
-                    const key = name.toLowerCase().replace(/\s+/g,'_');
-                    if (!key || Array.from(key).length > 128) { say('Reset NPC: this NPC needs a saved NPC Name of at most 128 characters to find its bundled biography. Nothing was changed.'); return; }
+                    let key = '';
                     const hadFocus = document.activeElement === resetButton;
                     resetting = true; resetButton.disabled = true; resetButton.setAttribute('aria-busy','true');
-                    say('Reset NPC: reading the bundled biography "'+key+'"…');
+                    say('Reset NPC: checking the registered actor and base…');
                     let message = '', row = null;
                     try {
-                        const {response,result} = await getJson('/biography-catalog?'+new URLSearchParams({name:key}));
+                        const {response,result} = await getJson('/biography-catalog?'+new URLSearchParams({character_id:String(characterId)}));
                         const item = result?.item;
-                        if (response?.status === 404) message = 'Reset NPC: no bundled biography is named "'+key+'" (from NPC Name "'+name+'"). Nothing was changed.';
-                        else if (!response?.ok || result?.source !== 'bundled' || !item || typeof item !== 'object' || item.npc_name !== key) message = failure(response,result,'the bundled biography');
+                        key = typeof item?.npc_name === 'string' ? item.npc_name : '';
+                        if (response?.status === 404) message = 'Reset NPC: no unique bundled biography matches this registered actor and base. Nothing was changed.';
+                        else if (!response?.ok || result?.source !== 'bundled' || !key) message = failure(response,result,'the bundled biography');
                         else if (item.binding_status !== 'reviewed_actor_and_base' || !item.target || typeof item.target !== 'object'
                             || !['plugin','formid','base_plugin','base_formid'].every(part => filled(item.target[part]))) {
                             message = 'Reset NPC: the bundled biography "'+key+'" has no reviewed actor binding, so it cannot be confirmed as this NPC. Nothing was changed.';

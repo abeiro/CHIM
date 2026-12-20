@@ -44,9 +44,13 @@ final class ReleaseDatabase
     public static function checkHistory(Connection $connection, bool $complete = false): void
     {
         $versions = self::versions();
-        $applied = $connection->fetchOne("SELECT to_regclass(format('%I.doctrine_migration_versions', current_schema()))") === null
+        $tables = $connection->fetchAssociative("SELECT
+            to_regclass(format('%I.doctrine_migration_versions', current_schema())) AS history,
+            to_regclass(format('%I.core_npc_biography_catalog_state', current_schema())) AS biographies");
+        $applied = $tables['history'] === null
             ? [] : $connection->fetchFirstColumn('SELECT version FROM doctrine_migration_versions ORDER BY version COLLATE "C"');
-        if ($applied !== array_slice($versions, 0, count($applied))) {
+        // The pre-release schema used the same first version before the biography package was finalized.
+        if ($applied !== array_slice($versions, 0, count($applied)) || ($applied !== [] && $tables['biographies'] === null)) {
             throw new RuntimeException('Unsupported CHIM database history. Use the matching release or a new empty database. Development databases cannot be upgraded.');
         }
         if ($complete && $applied !== $versions) {
@@ -107,11 +111,12 @@ final class ReleaseDatabase
     public static function verify(Connection $connection): void
     {
         OghmaCatalogState::requireImported();
+        NpcBiographyCatalog::requireInstalled($connection, true);
         if (!$connection->fetchOne("SELECT EXISTS (SELECT FROM core_profiles WHERE id = 1 AND settings_role = 'npc_defaults')
             AND EXISTS (SELECT FROM core_timeline_control WHERE control_id = 1)
             AND EXISTS (SELECT FROM core_chat_mode WHERE mode_key = 'standard' AND is_standard)
             AND to_regclass('core_profile_chat_mode') IS NOT NULL
-            AND EXISTS (SELECT FROM core_npc_biography_stock) AND EXISTS (SELECT FROM core_action)
+            AND EXISTS (SELECT FROM core_action)
             AND EXISTS (SELECT FROM core_oghma_article) AND EXISTS (SELECT FROM core_item_description)
             AND to_regclass('core_memory_fts_idx') IS NOT NULL AND to_regclass('core_action_combined') IS NOT NULL
             AND to_regprocedure('core_timeline_archive_row()') IS NOT NULL

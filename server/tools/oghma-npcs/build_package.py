@@ -1,7 +1,7 @@
 """Builds the bundled NPC article supplement package from the candidates and the generated texts, and checks them.
 
 Usage: python -I build_package.py <candidates.jsonl> <bind_only.jsonl> <generated dir> <catalog articles.json>
-                                  <npc_biographies.sql> <package out dir> <review.md> <model>
+                                  <npc_biographies.json> <package out dir> <review.md> <model>
 
 Reads every generated articles-*.jsonl in <generated dir> (the last good line per topic wins). Writes articles.json,
 subjects.json and manifest.json (format chim-oghma-catalog 1, catalog_version starting "npcs-") and a review file:
@@ -70,9 +70,11 @@ for article in catalog:
 source_grams = set()
 for article in catalog:
     source_grams |= ngrams(article['topic_desc'] + ' ' + article['topic_desc_basic'])
-bio_sql = open(BIOS, encoding='utf-8').read()
-bio_part = bio_sql[bio_sql.index('INSERT INTO pg_temp.npc_biographies'):bio_sql.index('INSERT INTO pg_temp.npc_biography_translations')]
-source_grams |= ngrams(bio_part.replace("''", "'"))
+with open(BIOS, encoding='utf-8') as stream:
+    for row in json.load(stream):
+        for value in row.values():
+            if value:
+                source_grams |= ngrams(value)
 
 name_owner = collections.Counter()
 for c in candidates:
@@ -168,7 +170,7 @@ manifest = {
     'generated_with': {
         'model': MODEL,
         'facts': 'read-only xEdit dump of Skyrim.esm, Update.esm, Dawnguard.esm, HearthFires.esm, Dragonborn.esm and the '
-                 'installed Creation Club plugins; short hints from data/npc_biographies.sql (MIT)',
+                 'installed Creation Club plugins; short hints from data/npc_biographies.json (MIT)',
         'tooling': 'tools/oghma-npcs',
     },
 }

@@ -1,6 +1,6 @@
 """Builds the NPC article candidate list from an xEdit NPC facts dump (dump_npc_facts.pas).
 
-Usage: python -I build_candidates.py <npc_facts.jsonl> <catalog articles.json> <npc_biographies.sql> <out_dir>
+Usage: python -I build_candidates.py <npc_facts.jsonl> <catalog articles.json> <npc_biographies.json> <out_dir>
 
 Groups NPC_ records by name, keeps named unique people (tiered), and writes:
   candidates.jsonl  one object per article: topic, name, tier, facts, stock bio hints, aliases, tags, subjects
@@ -127,17 +127,8 @@ for article in catalog:
     for field in ('topic_desc', 'topic_desc_basic'):
         corpus_words.update(re.findall(r"\b[a-z][a-z'\-]{2,}\b", article[field]))
 
-bio_sql = open(BIOS, encoding='utf-8').read()
-bio_cols = ['npc_name', 'oghma_knowledge_tags', 'core', 'npc_static_bio', 'appearance', 'personality', 'relationships',
-            'occupation', 'skills', 'speechstyle', 'goals']
-bios = {}
-start = bio_sql.index('INSERT INTO pg_temp.npc_biographies')
-end = bio_sql.index('INSERT INTO pg_temp.npc_biography_translations')
-for match in re.finditer(r"^\((.*)\)[,;]\s*$", bio_sql[start:end], re.M):
-    values = re.findall(r"'((?:[^']|'')*)'|NULL", match.group(1))
-    if len(values) >= len(bio_cols):
-        bio = {col: values[i].replace("''", "'") for i, col in enumerate(bio_cols)}
-        bios[bio['npc_name']] = bio
+with open(BIOS, encoding='utf-8') as stream:
+    bios = {row['npc_name']: row for row in json.load(stream)}
 
 by_name = collections.defaultdict(list)
 for row in rows:

@@ -13,7 +13,8 @@ template revision and field report used at creation; it never reapplies it.
 
 When no template matches, registration checks the [stock biography catalog](../../data/npc_biographies.md).
 The original placement and base IDs win even after plugin or race overrides.
-Elderly actors use the reviewed base race. Otherwise a unique, non-generic
+Several reviewed placements can share a profile. These variants require exact
+actor and base matches. For other eligible rows a unique, non-generic
 canonical name can match within a race family. Runtime and template actors
 cannot use this fallback. As with the command-line import, only NULL fields
 are filled once. The import ledger records `imported_by_name` or

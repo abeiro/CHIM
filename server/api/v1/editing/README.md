@@ -1608,8 +1608,10 @@ nonblank extended profile fields (out of eight).
 and its reviewed actor/base binding, or an explicit unmatched status. All writes
 are refused. `prefix` is an optional single ASCII letter and also filters
 `/biography-template` lists on the server. Wildcards in `q` are literal text.
-Catalog reads require the existing UTF-8 database/catalog loader; they create
-only session-local temporary tables and never import or update live NPCs.
+`GET /biography-catalog?character_id=42` returns the stock row for that NPC's
+registered placement and base, including its actual variant binding. This
+option is exclusive. Missing or ambiguous matches return 404. Catalog reads
+use the installed stock tables and never import or update live NPCs.
 
 `GET /biography-template/export` returns the complete saved, undeleted authored
 set as `{format:"chim-npc-biography-templates-1",items:[document,...]}`. It uses
