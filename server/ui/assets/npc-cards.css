@@ -1267,31 +1267,10 @@
 .oghma-map-body { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 330px); gap:12px; margin-top:10px; }
 /* The stage frames the backdrop, the web on it and the trail, legend and notes over it. */
 .oghma-map-stage { position:relative; min-width:0; overflow:hidden; border:1px solid var(--om-border); border-radius:10px; background:var(--om-ink); isolation:isolate; }
-.oghma-map-backdrop { position:absolute; inset:0; z-index:0; overflow:hidden; pointer-events:none; }
-.oghma-map-backdrop > div { position:absolute; }
-/* Apocrypha's air: a teal-green haze over green-black ink, lighter in the middle, with slow swirls of colour. */
-.oghma-map-haze { inset:0; background:
-    radial-gradient(ellipse 46% 52% at 50% 50%, rgba(46, 128, 108, .30), rgba(46, 128, 108, .08) 55%, transparent 80%),
-    radial-gradient(ellipse 38% 30% at 22% 28%, rgba(96, 140, 52, .16), transparent 70%),
-    radial-gradient(ellipse 40% 34% at 80% 72%, rgba(34, 112, 104, .18), transparent 70%),
-    radial-gradient(ellipse 30% 26% at 76% 18%, rgba(70, 120, 92, .10), transparent 70%),
-    conic-gradient(from 210deg at 50% 52%, rgba(60, 150, 120, .07), transparent 18%, rgba(90, 140, 60, .06) 38%, transparent 56%, rgba(40, 120, 110, .07) 76%, transparent 92%, rgba(60, 150, 120, .07)),
-    #06100d; }
-/* A faint ink texture: fractal noise drawn once as a tiny inline SVG, blotching the haze with darker ink. */
-.oghma-map-haze::after { content:""; position:absolute; inset:0; opacity:.28; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.011 .017' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .01 0 0 0 0 .04 0 0 0 0 .03 2.6 0 0 0 -1.15'/%3E%3C/filter%3E%3Crect width='360' height='360' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 360px 360px; }
-/* The ink: Apocrypha's black ink hangs from the top and pools at the bottom in soft drips, creeping slowly in and out.
-   Only transform moves, so the compositor animates it; it stops in a hidden tab and stays still for reduced motion. */
-.oghma-map-ooze { z-index:3; left:-10%; width:120%; height:30%; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 300' preserveAspectRatio='none'%3E%3Cfilter id='s'%3E%3CfeGaussianBlur stdDeviation='4'/%3E%3C/filter%3E%3Cfilter id='e'%3E%3CfeGaussianBlur stdDeviation='9'/%3E%3C/filter%3E%3Cpath d='M-40 -60H1240V165H1200V165L1200 165 1192 167 1184 169 1176 172 1168 173 1160 173 1152 171 1144 166 1136 158 1128 149 1120 139 1112 129 1104 121 1096 115 1088 113 1080 114 1072 118 1064 124 1056 129 1048 133 1040 134 1032 133 1024 128 1016 123 1008 119 1000 116 992 117 984 122 976 129 968 139 960 150 952 162 944 174 936 185 928 195 920 205 912 213 904 220 896 226 888 230 880 232 872 231 864 228 856 222 848 213 840 201 832 186 824 171 816 156 808 143 800 135 792 135 784 141 776 151 768 160 760 162 752 152 744 135 736 113 728 94 720 81 712 72 704 68 696 67 688 69 680 73 672 80 664 90 656 103 648 118 640 135 632 153 624 168 616 180 608 187 600 189 592 184 584 173 576 158 568 140 560 121 552 103 544 88 536 76 528 70 520 68 512 72 504 79 496 90 488 100 480 109 472 114 464 115 456 113 448 108 440 103 432 102 424 104 416 110 408 121 400 135 392 152 384 169 376 186 368 201 360 213 352 222 344 227 336 228 328 225 320 219 312 210 304 199 296 187 288 173 280 160 272 147 264 134 256 123 248 115 240 110 232 110 224 113 216 117 208 119 200 117 192 109 184 98 176 85 168 75 160 69 152 68 144 72 136 80 128 90 120 101 112 114 104 126 96 139 88 150 80 159 72 167 64 172 56 174 48 174 40 172 32 169 24 166 16 163 8 161 0 161 -40 161Z' transform='translate(0 7)' fill='%2346b393' opacity='.2' filter='url(%23e)'/%3E%3Cpath d='M-40 -60H1240V165H1200V165L1200 165 1192 167 1184 169 1176 172 1168 173 1160 173 1152 171 1144 166 1136 158 1128 149 1120 139 1112 129 1104 121 1096 115 1088 113 1080 114 1072 118 1064 124 1056 129 1048 133 1040 134 1032 133 1024 128 1016 123 1008 119 1000 116 992 117 984 122 976 129 968 139 960 150 952 162 944 174 936 185 928 195 920 205 912 213 904 220 896 226 888 230 880 232 872 231 864 228 856 222 848 213 840 201 832 186 824 171 816 156 808 143 800 135 792 135 784 141 776 151 768 160 760 162 752 152 744 135 736 113 728 94 720 81 712 72 704 68 696 67 688 69 680 73 672 80 664 90 656 103 648 118 640 135 632 153 624 168 616 180 608 187 600 189 592 184 584 173 576 158 568 140 560 121 552 103 544 88 536 76 528 70 520 68 512 72 504 79 496 90 488 100 480 109 472 114 464 115 456 113 448 108 440 103 432 102 424 104 416 110 408 121 400 135 392 152 384 169 376 186 368 201 360 213 352 222 344 227 336 228 328 225 320 219 312 210 304 199 296 187 288 173 280 160 272 147 264 134 256 123 248 115 240 110 232 110 224 113 216 117 208 119 200 117 192 109 184 98 176 85 168 75 160 69 152 68 144 72 136 80 128 90 120 101 112 114 104 126 96 139 88 150 80 159 72 167 64 172 56 174 48 174 40 172 32 169 24 166 16 163 8 161 0 161 -40 161Z' fill='%23020806' filter='url(%23s)'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; opacity:.9; will-change:transform; animation:oghma-map-ooze 26s ease-in-out infinite alternate; }
-.oghma-map-ooze.is-top { top:0; transform-origin:50% 0; }
-.oghma-map-ooze.is-bottom { bottom:0; height:22%; transform-origin:50% 50%; scale:-1 -1; animation-duration:31s; animation-delay:-9s; }
-@keyframes oghma-map-ooze {
-    0% { transform:translate3d(0, -30%, 0) scaleY(.82); }
-    55% { transform:translate3d(-3%, -4%, 0) scaleY(1.06); }
-    100% { transform:translate3d(-5%, -14%, 0) scaleY(.94); }
-}
-.oghma-map.is-paused .oghma-map-ooze { animation-play-state:paused; }
-/* A soft vignette fades the edges into the card. */
-.oghma-map-backdrop::after { content:""; position:absolute; inset:0; z-index:2; background:radial-gradient(ellipse 74% 70% at 50% 50%, transparent 46%, rgba(3, 8, 6, .5) 76%, rgba(3, 8, 6, .9) 100%); }
+/* Keep labels readable over the same star field as the CHIM header. */
+.oghma-map-backdrop { position:absolute; inset:0; z-index:0; pointer-events:none; background:
+    radial-gradient(ellipse at center, rgba(4, 6, 12, .18), rgba(4, 6, 12, .56)),
+    #080b12 url('navbarback.png') 88.57% center / cover no-repeat; }
 .oghma-map-trail, .oghma-map-legend, .oghma-map-more, .oghma-map-void { z-index:2; }
 .oghma-map-trail { position:absolute; top:10px; left:10px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; max-width:calc(100% - 20px); padding:3px 8px; border:1px solid rgba(120, 200, 170, .16); border-radius:16px; background:rgba(4, 10, 8, .74); font-size:.86rem; }
 .oghma-map-trail span.oghma-map-step { padding:0 4px; color:var(--om-text); font-weight:700; }
@@ -1402,15 +1381,13 @@
 @media (max-width: 600px) {
     .oghma-map-legend { position:relative; left:auto; bottom:auto; display:flex; max-width:none; border-width:1px 0 0; border-radius:0; }
     .oghma-map-more { position:relative; right:auto; top:auto; max-width:none; border-radius:0; text-align:left; }
-    .oghma-map-ooze { height:22%; }
 }
 /* Phones: the web is taller still, so its narrow rings have room for names. */
 @media (max-width: 480px) {
     .oghma-map-web { height:min(150vw, 620px); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .oghma-map-web *, .oghma-map-row, .oghma-map-ooze { animation:none !important; transition:none !important; }
-    .oghma-map-ooze { transform:translate3d(0, -16%, 0); }
+    .oghma-map-web *, .oghma-map-row { animation:none !important; transition:none !important; }
 }
 @media (forced-colors: active) {
     .oghma-map-backdrop { display:none; }

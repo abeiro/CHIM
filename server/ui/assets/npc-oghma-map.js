@@ -98,10 +98,7 @@
             'aria-label': 'Oghma map. Arrow keys move between nodes, Enter opens, Escape goes back.'});
         const layer = svg('g');
         web.append(layer);
-        // Apocrypha behind the web, drawn in CSS only: green-black ink with a teal haze and black ink creeping in from
-        // the top and bottom edges.
-        const backdrop = el('div', {class: 'oghma-map-backdrop', 'aria-hidden': 'true'},
-            el('div', {class: 'oghma-map-haze'}), el('div', {class: 'oghma-map-ooze is-top'}), el('div', {class: 'oghma-map-ooze is-bottom'}));
+        const backdrop = el('div', {class: 'oghma-map-backdrop', 'aria-hidden': 'true'});
         const empty = el('p', {class: 'oghma-map-void', hidden: true});
         const more = el('p', {class: 'oghma-map-more', hidden: true});
         const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article details'});
@@ -820,11 +817,6 @@
         let started = false;
         return {show: () => { if (!started) { started = true; load(false); } }};
     }
-
-    // The backdrop's ink stops moving while the browser tab is hidden.
-    document.addEventListener('visibilitychange', () => {
-        for (const map of document.querySelectorAll('.oghma-map')) map.classList.toggle('is-paused', document.hidden);
-    });
 
     window.ChimNpcOghmaMap = {mount};
 })();
