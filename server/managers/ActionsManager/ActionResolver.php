@@ -1843,9 +1843,10 @@ final class ActionResolver
                 : ['action' => $name, ConfirmedTrading::ITEM_FIELD => $item, ConfirmedTrading::GOLD_FIELD => (string) $amount];
         }
         if ($declaration?->resolution === 'take_gold') {
-            // The sealed replying NPC is the only recipient. An item or a named target publishes nothing.
+            // The sealed replying NPC is the only recipient. An item or a target other than the player publishes nothing.
+            // Models often write the player's own name as target ("Varek", player, you, me): that is the same bare answer.
             // TakeGoldFromPlayerAction::quoteFor() checks the amount against the current cap again.
-            return $target !== '' || $item !== '' || $amount < 1
+            return ($target !== '' && !CombatAction::namesPlayer($target)) || $item !== '' || $amount < 1
                 ? ['action' => '']
                 : ['action' => $name, TakeGoldFromPlayerAction::AMOUNT_FIELD => (string) $amount];
         }
