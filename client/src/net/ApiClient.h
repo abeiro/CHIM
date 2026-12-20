@@ -106,6 +106,10 @@ namespace chim {
         bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0, std::function<bool()> argCanSend = {},
             PrepareBody argPrepareBody = {});
 
+        // Queue a forced profile refresh for the wheel's character and loaded game.
+        bool refreshNpcProfile(std::int64_t argCharacter, const std::string& argPlaythrough, const std::string& argSession,
+            std::uint64_t argOriginEpoch, Callback argCallback);
+
         // Queues a settings update with the same load and send admission checks as POST.
         bool patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
             std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
@@ -233,7 +237,7 @@ namespace chim {
             PrepareBody    prepareBody;
             // When set, called instead of the process link handler after this request is sent.
             LinkHandler    linkHandler;
-            // Extra headers of a GET; empty for every other request.
+            // Optional GET or POST headers.
             Headers        headers;
         };
 

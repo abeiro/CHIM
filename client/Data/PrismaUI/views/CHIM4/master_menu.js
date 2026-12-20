@@ -53,7 +53,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 20;
+    window.chim4MasterMenuVersion = 21;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -129,8 +129,8 @@
     var wheelRing = document.getElementById('npc-wheel-ring');
     var wheelSector = document.getElementById('npc-wheel-sector');
     var wheelSectorEdge = document.getElementById('npc-wheel-sector-edge');
-    var wheelSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
-    var slotAngle = 2 * Math.PI / wheelSlots.length;
+    var allSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
+    var wheelSlots = [], slotAngle, inOther = false;
     var wheelActivate = document.getElementById('npc-wheel-activate');
     var wheelRefresh = document.getElementById('npc-wheel-refresh');
     var WHEEL_HELP = {
@@ -138,6 +138,11 @@
         interact: 'Give, show, use or describe an action on {name}.',
         roleplay: "Edit {name}'s personality, background and way of speaking.",
         npcDiary: 'Send {name}’s profile and recent dialogue to the diary model now.',
+        other: 'More actions for {name}.',
+        npcUpdate: 'Refresh {name}’s dynamic profile, even with few new events.',
+        npcFollow: 'Tell {name} to follow you.',
+        npcWait: 'Tell {name} to wait here.',
+        back: 'Return to the main wheel.',
         npcBackgroundLife: 'Open Background Life for {name}.'
     };
     var wheelNpc = null;
@@ -149,8 +154,15 @@
         return [r * Math.cos(angle), r * Math.sin(angle)];
     }
 
-    // Draws the dividers once and centres each slot on the middle of the ring's band.
-    (function layoutWheel() {
+    // Switch rings without reopening the menu or changing the captured NPC and settings.
+    function layoutWheel(other, selected) {
+        inOther = other;
+        document.getElementById('wheel-escape').textContent = other ? 'Back' : 'Close';
+        wheelSlots = allSlots.filter(function (slot) {
+            slot.hidden = slot.hasAttribute('data-other') !== other;
+            return !slot.hidden;
+        });
+        slotAngle = 2 * Math.PI / wheelSlots.length;
         var ticks = '';
         for (var i = 0; i < wheelSlots.length; i++) {
             var inner = ringPoint(117, i - 0.5);
@@ -161,11 +173,13 @@
             wheelSlots[i].style.top = (50 + centre[1] / 4) + '%';
         }
         document.getElementById('npc-wheel-ticks').innerHTML = ticks;
-    }());
+        selectSlot(wheelSlots.indexOf(wheel.querySelector('[data-slot="' + selected + '"]')));
+    }
 
     // True when the slot cannot act for this NPC; it still shows why when selected.
     function slotDisabled(slot) {
-        if (slot.dataset.slot === 'npcDiary') { return !wheelNpc || !wheelNpc.settingsId; }
+        if (slot.dataset.slot === 'back') { return false; }
+        if (slot.dataset.slot === 'npcDiary' || slot.dataset.slot === 'other' || slot.hasAttribute('data-other')) { return !wheelNpc || !wheelNpc.settingsId; }
         var editor = slot.getAttribute('data-slot') !== 'talk' && slot.getAttribute('data-slot') !== 'interact';
         return editor && !(wheelNpc && wheelNpc.managed);
     }
@@ -194,14 +208,16 @@
 
     // Asks the plugin for the selected slot's window, once per opening.
     function chooseSlot(slot) {
-        if (slotDisabled(slot)) { return; }
+        if (handedOver || slot.hidden || slotDisabled(slot)) { return; }
         var name = slot.getAttribute('data-slot');
+        if (name === 'other') { layoutWheel(true, 'back'); return; }
+        if (name === 'back') { layoutWheel(false, 'other'); return; }
         if (name === 'talk') { handOver('chat'); return; }
         if (name === 'interact' || name === 'npcBackgroundLife') { handOver(name); return; }
-        if (handedOver) { return; }
         handedOver = true;
         if (typeof window.chim4MasterMenuCommand === 'function' && opening !== '') {
-            var command = name === 'npcDiary' ? {action: 'diaryWrite', id: wheelNpc.settingsId, opening: opening}
+            var command = name === 'npcDiary' || inOther
+                ? {action: inOther ? name : 'diaryWrite', id: wheelNpc.settingsId, opening: opening}
                 : {action: 'npcTab', tab: name, opening: opening};
             window.chim4MasterMenuCommand(JSON.stringify(command));
         }
@@ -323,8 +339,8 @@
                 (this.naturalWidth === 768 || this.naturalWidth === 576) && this.naturalHeight === 768);
         };
         if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, npc.portraitUrl); }
-        wheelSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
-        selectSlot(0);
+        allSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
+        layoutWheel(false, 'talk');
     }
 
     // Checks the NPC the plugin sent; anything malformed is treated as no NPC.
@@ -338,14 +354,21 @@
             portraitUrl: /^http:\/\/[^\s"'<>]+$/.test(npc.portraitUrl) ? text(npc.portraitUrl, 512) : '', canRefresh: npc.canRefresh === true};
     }
 
-    wheelSlots.forEach(function (slot, i) {
-        slot.addEventListener('mouseenter', function () { selectSlot(i); });
-        slot.addEventListener('focus', function () { if (wheelIndex !== i) { selectSlot(i); } });
+    allSlots.forEach(function (slot) {
+        slot.addEventListener('focus', function () {
+            if (wheelSlots[wheelIndex] !== slot) { selectSlot(wheelSlots.indexOf(slot)); }
+        });
         slot.addEventListener('click', function () { chooseSlot(slot); });
     });
 
     // Pointing anywhere around the ring picks the slot in that direction, as a game wheel does.
     wheel.addEventListener('mousemove', function (event) {
+        // Only real pointer movement should change the selection after switching rings.
+        var hovered = event.target.closest && event.target.closest('.npc-slot');
+        if (hovered) {
+            if (hovered !== wheelSlots[wheelIndex]) { selectSlot(wheelSlots.indexOf(hovered)); }
+            return;
+        }
         var box = wheelRing.getBoundingClientRect();
         var x = event.clientX - (box.left + box.width / 2);
         var y = event.clientY - (box.top + box.height / 2);
@@ -707,6 +730,7 @@
         }
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            if (!wheel.hidden && inOther) { layoutWheel(false, 'other'); return; }
             if (!creator.hidden) { leaveCreator(); return; }
             sendCommand('close');
         }

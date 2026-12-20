@@ -33,11 +33,14 @@ shows or hides the Context Window during play. The Chat and Utilities shortcuts 
 own windows.
 
 A tap of `[Menu] ToggleKey` while looking at an NPC opens the NPC wheel instead: a ring of that
-NPC's actions (Talk, Interact, Write Diary, Background Life and Profile) around a card with
+NPC's actions (Talk, Interact, Write Diary, Other, Background Life and Profile) around a card with
 their name, portrait and CHIM state, plus Activate when CHIM does not drive them yet.
 Select **Write Diary** to send that character's profile and recent dialogue to the diary model
 and return to the game. Read the result in **Diaries**. This works independently of Auto Diary
 and reuses an entry for the same conversation.
+**Other** opens a second wheel for the same NPC. **Wait Here** and **Follow Me** give the same
+orders as chat. **Update NPC** queues a forced dynamic profile refresh even with few new events.
+It still respects locked and disabled profiles. **Back** or Escape returns to the main wheel.
 Holding the key for 0.3 seconds or more always opens the full menu, and the wheel's All CHIM options button switches to it. VR keeps the
 full menu.
 

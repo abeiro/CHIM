@@ -210,17 +210,22 @@
     outline: none;
     transition: color 0.1s, transform 0.1s;
 }
-/* Pull the lower captions toward the centre so their ends stay inside the ring. */
-#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] { width: 31%; }
+/* Keep both lower captions inside their sectors, including the selected scale. */
 #npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span,
 #npc-wheel .npc-slot[data-slot="npcDiary"] span {
     display: block;
-    white-space: nowrap;
     font-size: 0.92em;
     letter-spacing: 0.08em;
-    transform: translateX(15%);
+    line-height: 1.08;
 }
-#npc-wheel .npc-slot[data-slot="npcDiary"] span { transform: translateX(-14%); }
+#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span {
+    width: min-content;
+    margin: 0 auto;
+    white-space: normal;
+    transform: translateX(10%);
+}
+#npc-wheel .npc-slot[data-slot="npcDiary"] span { transform: translateX(-9%); }
+#npc-wheel .npc-slot[data-other] { font-size: clamp(10px, 1.58vh, 20px); letter-spacing: 0.1em; }
 #npc-wheel .npc-slot svg {
     display: block;
     width: clamp(20px, 3.6vh, 42px);
