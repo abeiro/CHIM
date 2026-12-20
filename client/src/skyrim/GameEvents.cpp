@@ -288,6 +288,7 @@ namespace chim {
             if (now >= nextSubtitleScan) {
                 nextSubtitleScan = now + std::chrono::milliseconds(250);
                 ContextEvents::scanSubtitles();
+                CrimeEvents::get().pollCrimeStats();
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
                 static bool logged = false;
@@ -1122,6 +1123,7 @@ namespace chim {
                 // queued: the load order first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
+                    CrimeEvents::get().onLoad();
                     // Read once: SaveState changes the ready session only on this thread, so it holds
                     // for the whole handler.
                     const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -1646,6 +1648,13 @@ namespace chim {
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
                 ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);
+                if (argEvent.menuName == RE::ContainerMenu::MENU_NAME) {
+                    GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready(), opening = argEvent.opening]() {
+                        if (LoadEpoch::isReady(epoch)) {
+                            CrimeEvents::get().onContainerMenu(opening);
+                        }
+                    });
+                }
                 // The name is copied here. OpenInventory reads the target only on the game thread.
                 OpenInventory::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 // Training reads its trainer only on the game thread, and only after its own claim.
@@ -1761,7 +1770,7 @@ namespace chim {
             }
         });
         // Level-ups, learned shouts and Words of Power, and the crime counts arrive as the game's
-        // tracked statistics, once each. Crimes read who detects the player, so they need the game thread.
+        // tracked statistics. Crimes read who detects the player, so they need the game thread.
         listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
             ActionEvents::onTrackedStat(argEvent.stat);
             const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
@@ -1930,6 +1939,14 @@ namespace chim {
         // without a reference was created or added by a script, and is only logged.
         listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) {
             ItemEvents::get().onContainerChanged(argEvent);
+            // Check after the transfer completes so the game has updated its theft counter.
+            if (argEvent.newContainer == PLAYER_FORM_ID && argEvent.itemCount > 0) {
+                GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready()] {
+                    if (LoadEpoch::isReady(epoch)) {
+                        CrimeEvents::get().checkStolenItems();
+                    }
+                });
+            }
             // Any move of the addressed object's base ends its turn; the binding itself stays.
             NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
             ObjectNpcs::onObjectChanged(0, argEvent.baseObj);

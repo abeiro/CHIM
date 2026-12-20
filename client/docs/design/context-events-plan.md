@@ -27,17 +27,26 @@ so a line can name them.
 **Witnessed crimes (2026-12-02, `features/context/CrimeEvents`):** the game's tracked statistics `Murders`,
 `Assaults`, `Items Stolen` and `Pockets Picked` each become one `player.action` with payload
 `{"action": "crime", "kind": "murder"|"assault"|"theft"|"pickpocket", "bounty_delta", "crime_faction"}` (plus
-`crime_faction_rid`, `victim_witnessed` and `description`). Witnesses are read when the statistic goes up:
+`crime_faction_rid`, `victim_witnessed` and `description`). CHIM seeds the assault, murder and theft counts on load and
+rechecks after player hits, kills and inventory gains respectively. Tracked notifications share the same
+reads. Only increases count. A successful pickpocket supersedes theft for that activation. A nonviolent
+bounty increase across the victim's pickpocket menu without a success marks a caught attempt (`attempt: true`).
+For a player kill, CHIM keeps the detection sample from death and rechecks Murders up to ten times
+at half-second intervals during play. A kill alone never confirms a murder. In the test profile,
+crime_knowledge logs show which actors know about each native record for comparison. No record
+is assumed to belong to the latest incident. Other crimes sample detection on confirmation:
 managed-kind NPCs alive, loaded and within `ListenDistance` whose `RequestDetectionLevel` of the player is
 above zero, listed with role `witness`. A crime nobody detected is not sent. The event waits 1.5 seconds so
 the reported bounty is in: the victim is the actor the player last killed (murder) or hit (assault), the
 actor whose pocket was opened (pickpocket), or the nearest loaded owner of what the player last activated
 (theft; NPC owner by base, faction owner by membership, the cell's owner when the object has none). The
 victim is listed once as `target`; `victim_witnessed` says whether it detected the player too, and a crime
-only the victim saw is still sent. `bounty_delta` is the rise of the crime faction's bounty since the last
-activation, the first hit of a fight, or the previous crime. `crime_faction` is the editor ID, empty when the
+only the victim saw is still sent. For assault, CHIM compares the hold's violent bounty at impact
+with the last player update. If the charge is already present, CHIM saves that increase separately
+so a later murder has its own delta. Otherwise `bounty_delta` is the rise since the last activation,
+the first hit of a fight, or the previous crime. `crime_faction` is the editor ID, empty when the
 game does not keep it. Repeated thefts or pickpockets from the same victim within 30 seconds are one event.
-Murders are still also sent as `killed`. Not yet tested in game.
+Murders are also sent as `killed`.
 
 ## Already sent
 
