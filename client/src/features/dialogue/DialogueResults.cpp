@@ -1939,7 +1939,7 @@ namespace chim {
                 fresh.audience.size(), turnIds({}, chainId, sessionId));
             return;
         }
-        // Restrict follow-ups only when at least two group members are present.
+        // Only an empty selection allows nearby hearers to follow up.
         auto roster = nlohmann::json::array();
         if (!argGroup.empty()) {
             for (const auto& [rid, joined] : argGroup) {
@@ -1948,8 +1948,8 @@ namespace chim {
                 }
             }
             if (fresh.roster.size() < 2) {
-                // An empty roster keeps both the root and later turns open to actual hearers.
-                fresh.roster.clear();
+                // The first reply still plays, but no other selected member can answer.
+                return;
             } else if (!fresh.roster.contains(fresh.responder)) {
                 spdlog::info("rechat_not_started reason=responder_not_in_group members={} {}", fresh.roster.size(), turnIds({}, chainId, sessionId));
                 return;
