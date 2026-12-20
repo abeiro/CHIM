@@ -27,7 +27,7 @@
  *   {"action": "npcTab", "tab": "roleplay", "opening"}  open the wheel NPC's Profile
  *   {"action": "npcBackgroundLife", "opening"}  open Background Life for the wheel NPC
  *   {"action": "contextCorner" | "infoHudCorner", "value": "0".."3", "opening"}  save a HUD position
- *   {"action": "npcActivate", "opening"}  the NPC wheel's Activate: the wheel NPC is made AI-driven
+ *   {"action": "npcActivate" | "npcDeactivate", "opening"}  set AI for the wheel NPC
  *   {"action": "npcPortrait", "opening"}  the NPC wheel's New portrait: the menu closes and a new headshot is taken
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
@@ -134,6 +134,7 @@
     var primarySlot = 'talk';
     var wheelRefresh = document.getElementById('npc-wheel-refresh');
     var WHEEL_HELP = {
+        npcDeactivate: 'Disable CHIM for {name} until you activate them again.',
         npcActivate: 'Enable CHIM for {name}.',
         talk: 'Open the chat to talk with {name}.',
         interact: 'Give, show, use or describe an action on {name}.',
@@ -161,7 +162,8 @@
         document.getElementById('wheel-escape').textContent = other ? 'Back' : 'Close';
         wheelSlots = allSlots.filter(function (slot) {
             var primary = slot.dataset.slot === 'talk' || slot.dataset.slot === 'npcActivate';
-            slot.hidden = slot.hasAttribute('data-other') !== other || (primary && slot.dataset.slot !== primarySlot);
+            slot.hidden = slot.hasAttribute('data-other') !== other || (primary && slot.dataset.slot !== primarySlot)
+                || (slot.dataset.slot === 'npcDeactivate' && (!wheelNpc.active || !wheelNpc.settingsId));
             return !slot.hidden;
         });
         slotAngle = 2 * Math.PI / wheelSlots.length;
@@ -215,7 +217,7 @@
         var name = slot.getAttribute('data-slot');
         if (name === 'other') { layoutWheel(true, 'back'); return; }
         if (name === 'back') { layoutWheel(false, 'other'); return; }
-        if (name === 'npcActivate') { handOver('npcActivate'); return; }
+        if (name === 'npcActivate' || name === 'npcDeactivate') { handOver(name); return; }
         if (name === 'talk') { handOver('chat'); return; }
         if (name === 'interact' || name === 'npcBackgroundLife') { handOver(name); return; }
         handedOver = true;

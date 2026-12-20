@@ -438,9 +438,12 @@ namespace chim {
         auto& registry = AgentRegistry::get();
         agent->gamets = SaveState::currentGamets();
         const auto known = registry.find(agent->rid);
-        const bool turnOff = argAction == ManualAction::TOGGLE && known && known->active &&
+        const bool toggleOff = argAction == ManualAction::TOGGLE && known && known->active &&
             (!agent->rid.starts_with("FF") || known->actorHandle == agent->actorHandle);
-        agent->activation = turnOff ? MANUAL_OFF : MANUAL_ACTIVATION;
+        // A repeated placement uses discovery so it cannot undo a later manual deactivation.
+        if (argAction != ManualAction::CREATOR_RETRY) {
+            agent->activation = argAction == ManualAction::DISABLE || toggleOff ? MANUAL_OFF : MANUAL_ACTIVATION;
+        }
         if (!remember(*agent)) {
             registry.setActivation(agent->rid, agent->activation);
         }

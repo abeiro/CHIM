@@ -225,6 +225,7 @@
     transform: translateX(10%);
 }
 #npc-wheel .npc-slot[data-slot="npcDiary"] span { transform: translateX(-9%); }
+#npc-wheel .npc-slot[data-slot="npcDeactivate"] { margin-left: -1.2%; }
 #npc-wheel .npc-slot[data-other] { font-size: clamp(10px, 1.58vh, 20px); letter-spacing: 0.1em; }
 #npc-wheel .npc-slot svg {
     display: block;

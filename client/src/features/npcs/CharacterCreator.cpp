@@ -699,7 +699,8 @@ namespace chim {
             }
             auto receipt = [&](RE::Actor* actor, bool complete, bool repeated) {
                 // Registration is asynchronous. The server separately checks the exact actor link.
-                NpcRegistration::activateManually(actor);
+                NpcRegistration::activateManually(actor, repeated ? NpcRegistration::ManualAction::CREATOR_RETRY
+                                                                  : NpcRegistration::ManualAction::ENABLE);
                 auto answer = RpcOutcome::success({{"request_id", ticket}, {"creation_key", key}, {"rid", ReferenceResolver::toRid(actor->GetFormID())},
                     {"playthrough_id", session->playthroughId}, {"complete", complete}, {"repeated", repeated}, {"session_id", session->sessionId}});
                 answer.canSend = [current = *session] { return LoadEpoch::matches(current); };

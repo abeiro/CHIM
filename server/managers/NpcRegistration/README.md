@@ -245,6 +245,10 @@ separate decision and does not change with activation.
 | Activate key off (manual_off) | false | manual_off |
 | Rejected or failed | false | rejection reason or null |
 
+**Other > Deactivate** and the activation key both store `manual_off`. Only manual
+activation can turn that NPC back on. Plugin edits use the reason `plugin` for
+either direction and respect manual deactivation, including during uninstall.
+
 Key choices survive later discovery, retries and renames. Both fields are stored
 in core_npc.metadata under a row lock and restored with the save. Repeated
 activation of an already active NPC preserves its original reason.

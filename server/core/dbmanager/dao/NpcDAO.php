@@ -912,9 +912,13 @@ class NpcDAO
         $metadata = self::decodeMetadata($stored);
         // Discovery follows the current client policy until the player explicitly toggles AI.
         $current = self::activationOf($metadata);
-        $explicit = in_array($current['reason'], ['manual', 'manual_off'], true);
+        // Only the player's activation can release a manual off, even during plugin uninstall.
+        if ($current['reason'] === 'manual_off' && $reason !== 'manual') {
+            return $current;
+        }
+        $explicit = in_array($current['reason'], ['manual', 'plugin'], true);
         if (($explicit && in_array($reason, ['policy', 'inactive'], true)) ||
-            ($active && $current['active']) || (!$active && $current['reason'] === $reason)) {
+            ($active && $current['active']) || (!$active && !$current['active'] && $current['reason'] === $reason)) {
             return $current;
         }
         $metadata['active'] = $active;
