@@ -20,6 +20,9 @@
  *      those two strings is refused. The vision.default route tests the saved
  *      ITT connector with the fixed sample image. Its success adds the
  *      bounded description as text. The description is never logged.
+ *      Decisions use a typed question. Speech input transcribes a fixed sample.
+ *      Voice tests synthesize a fixed phrase without playback. These checks also
+ *      work for assigned connectors while a feature is off, without changing it.
  * POST /api/v1/connectors/test with exactly {"connector_id": N, "revision": "..."}
  *      runs one short test of that saved LLM connector
  *      (GlobalConnectorTest::testConnector()). N is a JSON integer, not a
