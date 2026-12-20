@@ -100,7 +100,8 @@ namespace chim {
         // adds the narrator chorus: the narrator data's "chorus" (member ids, lead voice first; empty unless the server
         // reports narrator_group), "chorusHistory" and "group" (the whole chorus is addressed), the "Everyone in the
         // chorus" item sending narratorPick with "narrator": "group", and lines sent with "target": "group".
-        static constexpr auto PAGE_VERSION = "47";
+        // Version 48 adds a separate preview request and binds a clicked reply to its intended NPC.
+        static constexpr auto PAGE_VERSION = "48";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -243,6 +244,9 @@ namespace chim {
         // a stored visual description for this opening; showVisualContext tells the page "stored", "missing"
         // or "unknown" with the place's name.
         static void readVisualContext();
+        // Preview two possible lines for the current NPC without submitting either.
+        static void requestSuggestions(const LoadSession& argSession, const std::string& argRid, const std::string& argRequest,
+            const std::string& argRole, const std::string& argPrevious);
         // The standing scene note (game thread): argType "scene.note.read", "scene.note.save" (with argText) or
         // "scene.note.clear" goes to the server for the opening's game, and the answer is shown to this opening.
         static void sendStandingNote(const char* argType, const std::string& argText = {});
@@ -291,7 +295,7 @@ namespace chim {
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
         static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat);
+            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat, const std::string& argSuggestedRid);
 
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.

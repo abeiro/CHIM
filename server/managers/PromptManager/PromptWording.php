@@ -91,6 +91,11 @@ final class PromptWording
         'vision_scene' => 'Describe only the visible Skyrim scene in one or two short sentences.',
         'player_respeech' => 'Restyle only the supplied line as speech for the authored character.',
         'player_auto_chat' => 'Write the next line the player character speaks, from the player\'s instruction.',
+        'player_auto_chat_suggestions' => 'Write two different things the player character could say aloud to the listener. '
+            . 'Give each a distinct intent, not two phrasings of one idea. Respond to the latest exchange or, if starting '
+            . 'a conversation, use the listener and location for a relevant opening. Match the language of the conversation '
+            . 'and the player’s voice. Use first person, preferably under 20 words per line. Do not invent facts, relationships '
+            . 'or private knowledge. Avoid repeating previous suggestions.',
         'player_auto_chat_continue' => 'Write the next line the player character speaks so that it naturally continues the current conversation.',
     ];
 

@@ -2125,7 +2125,7 @@ body {
 /*
  * ===== Page version 31: the streamlined layout =====
  * The composer is the centre: title bar, the conversation (the Recent Context, moved into #chat-log-slot by
- * chat.js), the chips for the next line, the message box with Send, the status line and one quiet action row.
+ * chat.js), the chips for the next line, the message box with Send, optional replies and the status line.
  * The Scene drawer (left) and the Advanced drawer (right) sit beside it and open from the title
  * bar buttons, Ctrl+[ and Ctrl+]. Colours come from the theme tokens: one silver accent, red only for the risky
  * actions. Rules here come last on purpose, so they replace the original chatbox's layout rules above.
@@ -2244,8 +2244,9 @@ body {
     display: flex;
 }
 
-/* The composer: chips, message box with Send, status line, scene note and the quiet action row. */
+/* The mode picker opens above the composer, including on short screens. */
 .chat-a2 .chat-composer {
+    overflow: visible;
     flex: 0 0 auto;
     padding: 8px 12px 10px;
     border-top: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
@@ -2342,6 +2343,44 @@ body {
 .chat-a2 .chat-mood-custom {
     top: auto;
     bottom: calc(100% + 6px);
+}
+
+#chat-suggestions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+#chat-replies {
+    max-height: 8em;
+    overflow-y: auto;
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 4px;
+    color: var(--chim-text-muted, #bbb);
+}
+
+#focus-chatbox-shell #chat-replies button {
+    display: block;
+    min-width: 0;
+    font: inherit;
+    font-style: italic;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 6px 10px;
+}
+
+#chat-replies button::before { content: '“'; }
+#chat-replies button::after { content: '”'; }
+
+#focus-chatbox-shell #chat-refresh {
+    display: grid;
+    place-items: center;
+    padding: 6px;
+    min-width: 30px;
 }
 
 .chat-input-row {
