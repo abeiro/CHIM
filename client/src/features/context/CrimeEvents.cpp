@@ -24,8 +24,48 @@ namespace chim {
         // A delayed VM reply cannot establish who was detecting the player when the crime occurred.
         constexpr auto STAT_READ_TIMEOUT = std::chrono::milliseconds(1500);
 
+        // Player updates pause in menus. A wall-clock deadline alone can expire in the console.
+        constexpr auto MURDER_CHECK_INTERVAL = std::chrono::milliseconds(500);
+        constexpr int MAX_MURDER_CHECKS = 10;
+
         // Above this many remembered repeats, entries older than the repeat window are dropped.
         constexpr std::size_t MAX_REMEMBERED_REPEATS = 64;
+
+        // Lab only. Compare the game's knowledge lists with detection, without assigning an
+        // unverified record to the current crime or sending any of these actors to the server.
+        void traceCrimeKnowledge(RE::PackageNS::CRIME_TYPE argType, std::string_view argStage) {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            auto* records = lists ? lists->globalCrimes[argType] : nullptr;
+            std::size_t count = 0;
+            if (records) {
+                for (const auto* crime : *records) {
+                    if (!crime || count == CrimeEvents::MAX_PENDING) {
+                        break;
+                    }
+                    // Copy only handles while locked. Resolve them after releasing the record.
+                    std::array<RE::ActorHandle, CrimeEvents::WITNESS_LIMIT> handles{};
+                    std::size_t size = 0;
+                    {
+                        const RE::BSReadLockGuard guard(crime->lock);
+                        for (const auto& actor : crime->actorsKnowOfCrime) {
+                            if (size == handles.size()) {
+                                break;
+                            }
+                            handles[size++] = actor;
+                        }
+                    }
+                    std::string ids;
+                    for (std::size_t i = 0; i < size; ++i) {
+                        const auto actor = handles[i].get();
+                        ids += actor ? std::format(" {:08X}", actor->GetFormID()) : " unloaded";
+                    }
+                    spdlog::info("crime_knowledge stage={} type={} record={} known={}", argStage, static_cast<int>(argType), count++, ids);
+                }
+            }
+            if (!count) {
+                spdlog::info("crime_knowledge stage={} type={} records=0", argStage, static_cast<int>(argType));
+            }
+        }
 
         // True when argSighting is from load argEpoch and happened at most argWindow before argMoment.
         // A sighting after argMoment (within the settle delay) also counts, because the game may
@@ -70,12 +110,49 @@ namespace chim {
             return;
         }
         const auto epoch = LoadEpoch::ready();
-        lastKill = {argVictim->GetHandle(), 0, std::chrono::steady_clock::now(), epoch};
-        GameTask::add(SKSE::GetTaskInterface(), [epoch]() {
-            if (LoadEpoch::isReady(epoch)) {
-                CrimeEvents::get().checkStat(CrimeKind::MURDER);
+        const auto victim = argVictim->GetHandle();
+        // Read detection once on the game thread. A later counter rise must not add newcomers.
+        if (!GameTask::add(SKSE::GetTaskInterface(), [this, epoch, victim]() {
+            if (!LoadEpoch::isReady(epoch)) {
+                return;
             }
-        });
+            const auto now = std::chrono::steady_clock::now();
+            lastKill = {victim, 0, now, epoch};
+            killWitnesses = detectingActors();
+            murderChecksLeft = MAX_MURDER_CHECKS;
+            nextMurderCheck = now + MURDER_CHECK_INTERVAL;
+            if (!Config::get().devTestInputFolder.empty()) {
+                traceCrimeKnowledge(RE::PackageNS::CRIME_TYPE::kMurder, "death");
+            }
+            checkStat(CrimeKind::MURDER);
+        })) {
+            spdlog::warn("crime_stat_failed reason=death_task_rejected");
+        }
+    }
+
+    void CrimeEvents::pollMurder() {
+        // A dying actor can already be dead while Murders still has its old value.
+        if (!lastKill.epoch || !LoadEpoch::isReady(lastKill.epoch)) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        auto* ui = RE::UI::GetSingleton();
+        if (now < nextMurderCheck || !ui || ui->GameIsPaused()) {
+            return;
+        }
+        // Never exhaust the retry budget behind a single in-flight VM call.
+        const auto& counter = counters[static_cast<std::size_t>(CrimeKind::MURDER)];
+        if (counter.started != std::chrono::steady_clock::time_point{} && now - counter.started <= STAT_READ_TIMEOUT) {
+            return;
+        }
+        if (!murderChecksLeft) {
+            lastKill = {};
+            killWitnesses.clear();
+            return;
+        }
+        --murderChecksLeft;
+        nextMurderCheck = now + MURDER_CHECK_INTERVAL;
+        checkStat(CrimeKind::MURDER);
     }
 
     void CrimeEvents::onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated) {
@@ -160,7 +237,9 @@ namespace chim {
                 } else {
                     const auto previous = counter.value;
                     counter.value = count;
-                    if (std::chrono::steady_clock::now() - requested > STAT_READ_TIMEOUT) {
+                    // Only a kill already has its own detection sample if a menu delays the reply.
+                    const bool capturedKill = stat == CrimeKind::MURDER && crimes.lastKill.epoch == loaded;
+                    if (!capturedKill && std::chrono::steady_clock::now() - requested > STAT_READ_TIMEOUT) {
                         spdlog::warn("crime_stat_failed reason=late_result");
                     } else if (previous >= 0 && count > previous) {
                         crimes.recordCrime(stat);
@@ -186,6 +265,9 @@ namespace chim {
     void CrimeEvents::onLoad() {
         // Counters are save-specific. Old callbacks carry their original load epoch.
         counters = {};
+        murderChecksLeft = 0;
+        lastKill = {};
+        killWitnesses.clear();
         lastSent.clear();
         pocketBounty = -1;
         pickedAt = {};
@@ -244,10 +326,26 @@ namespace chim {
     }
 
     void CrimeEvents::recordCrime(CrimeKind kind, bool argAttempt) {
-        // Read each witness before the settle delay, including when the player is sneaking.
+        // Use the saved detection sample for a kill even if the player has since moved away.
         const auto epoch = LoadEpoch::ready();
         if (epoch == 0) {
             return;
+        }
+        if (kind == CrimeKind::MURDER) {
+            murderChecksLeft = 0;
+        }
+        if (!Config::get().devTestInputFolder.empty()) {
+            using Type = RE::PackageNS::CRIME_TYPE;
+            const auto type = kind == CrimeKind::MURDER ? Type::kMurder : kind == CrimeKind::ASSAULT ? Type::kAttack :
+                kind == CrimeKind::PICKPOCKET ? Type::kPickpocket : Type::kSteal;
+            // Leave the tracked-stat callback before taking a crime record's read lock.
+            if (!GameTask::add(SKSE::GetTaskInterface(), [epoch, type, kind]() {
+                if (LoadEpoch::isReady(epoch)) {
+                    traceCrimeKnowledge(type, kindName(kind));
+                }
+            })) {
+                spdlog::warn("crime_knowledge reason=task_rejected");
+            }
         }
         // Both counters rise for one successful pickpocket. Prefer the specific signal
         // even when nobody saw it, whichever notification arrives first.
@@ -272,7 +370,7 @@ namespace chim {
             spdlog::warn("crime_event_dropped reason=queue_full kind={}", kindName(kind));
             return;
         }
-        auto witnesses = detectingActors();
+        auto witnesses = kind == CrimeKind::MURDER && subject.epoch == epoch ? std::move(killWitnesses) : detectingActors();
         if (witnesses.empty()) {
             spdlog::info("crime_event_dropped reason=unwitnessed kind={}", kindName(kind));
             return;
@@ -282,7 +380,8 @@ namespace chim {
             snapshotBounties();
         }
         const auto now = std::chrono::steady_clock::now();
-        pending.push_back({kind, now, now + SETTLE_DELAY, epoch, ContextEvents::currentGametm(), std::move(witnesses), subject, argAttempt});
+        const auto moment = kind == CrimeKind::MURDER && subject.epoch == epoch ? subject.seenAt : now;
+        pending.push_back({kind, moment, now + SETTLE_DELAY, epoch, ContextEvents::currentGametm(), std::move(witnesses), subject, argAttempt});
         nextSendAt = pending.front().sendAt.time_since_epoch().count();
         if (!startWaiter()) {
             // Without a waiter the crime is sent now, with whatever bounty the game has added so far.

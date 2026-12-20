@@ -30,7 +30,10 @@ so a line can name them.
 rechecks after player hits, kills and inventory gains respectively. Tracked notifications share the same
 reads. Only increases count. A successful pickpocket supersedes theft for that activation. A nonviolent
 bounty increase across the victim's pickpocket menu without a success marks a caught attempt (`attempt: true`).
-Witnesses are read when the crime is confirmed:
+For a player kill, CHIM keeps the detection sample from death and rechecks Murders up to ten times
+at half-second intervals during play. A kill alone never confirms a murder. In the test profile,
+crime_knowledge logs show which actors know about each native record for comparison. No record
+is assumed to belong to the latest incident. Other crimes sample detection on confirmation:
 managed-kind NPCs alive, loaded and within `ListenDistance` whose `RequestDetectionLevel` of the player is
 above zero, listed with role `witness`. A crime nobody detected is not sent. The event waits 1.5 seconds so
 the reported bounty is in: the victim is the actor the player last killed (murder) or hit (assault), the
@@ -40,7 +43,7 @@ victim is listed once as `target`; `victim_witnessed` says whether it detected t
 only the victim saw is still sent. `bounty_delta` is the rise of the crime faction's bounty since the last
 activation, the first hit of a fight, or the previous crime. `crime_faction` is the editor ID, empty when the
 game does not keep it. Repeated thefts or pickpockets from the same victim within 30 seconds are one event.
-Murders are still also sent as `killed`. Not yet tested in game.
+Murders are also sent as `killed`.
 
 ## Already sent
 

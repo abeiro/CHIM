@@ -46,6 +46,9 @@ namespace chim {
         // possible victim of a murder.
         void onKill(RE::Actor* argKiller, RE::Actor* argVictim);
 
+        // Use the existing player update to recheck deaths that have not settled yet.
+        void pollMurder();
+
         // argActivator activated argActivated (TESActivateEvent). The player's activations are kept,
         // with the owner of the object, as the possible victim of a theft or a pickpocket.
         void onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
@@ -159,6 +162,10 @@ namespace chim {
         // The latest sightings of each kind. Game thread only.
         Sighting lastHit;
         Sighting lastKill;
+        // Keep the original detection sample across delayed death processing and paused menus.
+        std::vector<RE::FormID> killWitnesses;
+        int murderChecksLeft = 0;
+        std::chrono::steady_clock::time_point nextMurderCheck{};
         Sighting lastActivated;
         Sighting pocket;
         std::int32_t pocketBounty = -1;
