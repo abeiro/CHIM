@@ -415,6 +415,11 @@ final class DialogueRechat
      */
     public static function eligible(array $input, array $root, ?array $reply = null, int $limit = self::MAX_AUDIENCE, ?string $only = null): ?array
     {
+        // Follow-ups carry the NPC's speech. Keep the player's original limit even for a refreshed group.
+        $speech = $root['request_payload']['dialogue'][PlayerLineDelivery::SPEECH_MODE_FIELD] ?? null;
+        if ($speech === 'whisper') {
+            return null;
+        }
         $reply ??= self::parentReply($input, $root);
         if ($reply['state'] !== self::REPLY_PLAYED || ($reply['ends_conversation'] ?? false) || self::isLastTurn($root, count($reply['children']))) {
             return null;
@@ -428,8 +433,17 @@ final class DialogueRechat
         $roster = $parent->getRequestPayload()['rechat_roster'] ?? null;
         $hearers = is_array($roster) ? array_intersect_assoc($reply['hearers'], $roster) : self::answerers($reply['hearers'], $root);
         $mode = $root['request_payload']['rechat_mode'];
+        $distances = $mode === 'tight' && $speech !== 'close' ? [] : self::distances($root);
+        if ($speech === 'close') {
+            // The game targets close speech at 20% of 1024 units and checks live movement itself.
+            $near = array_filter($distances, static fn (float $distance): bool => $distance >= 0 && $distance <= 204.8);
+            if (!isset($near[$parent->getListenerRid()])) {
+                return null;
+            }
+            $hearers = array_intersect_key($hearers, $near);
+        }
         $order = $mode === 'tight' ? [] : self::turnOrder($hearers,
-            DialogueRequest::lastAnsweredBy(array_values($hearers), $input['playthrough_id']), self::distances($root));
+            DialogueRequest::lastAnsweredBy(array_values($hearers), $input['playthrough_id']), $distances);
         $candidates = self::candidates($mode, $reply['target'], $address, $parent->getSpeakerRid(), $order);
         if (isset($root['request_payload']['turn_policy'])) {
             // The deterministic fallback uses actual delivered speech, never queued or cancelled requests.
