@@ -807,8 +807,11 @@ script takes part, because Papyrus can run CHIM natives on a VM thread where the
 The player update checks a started toast every half second until the second request. The actor's
 native handle, the load and the chain are checked again before the first request and before the
 second. A seat, sleep, combat, death, bleedout, load, new line or a lost capability cancels the gap.
-An eligible actor may still get a cleanup request for `0x00103656` while the engine identifies the
-first idle on that exact actor. Cleanup is logged as cancellation.
+Toast skips the start if the actor already has a current idle or a game scene. During the gap,
+the current idle takes priority. When that slot clears, the last played idle can still identify
+`0x0010528A` on the same actor. A different idle or a game scene ends tracking without a release.
+Cancellation can still request `0x00103656` for an eligible actor in the toast pose. If that request
+is refused, the plugin stops only a still-current `0x0010528A`. Cleanup is logged as cancellation.
 
 `PlayIdle`'s return value is logged as `accepted` with `completion=false`. `toast_requests_issued`
 means both requests were recorded. Neither line means the idle started on screen or finished.
