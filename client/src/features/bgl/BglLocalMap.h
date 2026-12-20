@@ -18,7 +18,7 @@
 #include <string>
 
 namespace chim {
-    // Static. onMapMenu may be called from any thread; everything else runs on the game thread, except
+    // Static. onMapMenu and onInputBatch may run on any thread; everything else runs on the game thread, except
     // the encode and file writes, which run on one worker thread of its own.
     class BglLocalMap {
     public:
@@ -41,6 +41,8 @@ namespace chim {
 
         // From the menu open/close event: the map menu opened or closed.
         static void onMapMenu(bool argOpening);
+        // Pace capture retries while the map pauses gameplay, including batches with no keys pressed.
+        static void onInputBatch();
         // The Background Life page opened: captures are taken from now on in this load. Game thread.
         static void onPageOpened();
         // The captures of the playthrough being played, for the page, as JSON text: {"now": {"day", "date"}, "maps": [{"town", "src", "nw", "ne",
