@@ -155,9 +155,11 @@ scroll sideways on a phone.
 
 ### UI conventions
 
-- Page titles are in Title Case and match the navigation label; section
-  headings, labels, pills and buttons below them are in sentence case. A page
-  has one `h1`; sections use `h2` and `h3`.
+- Match page titles to navigation. Capitalize each word in headings, tabs,
+  settings, labels and actions, including short words as in `Reset To Default`.
+  Preserve acronyms and product spelling. Keep help and messages in sentence
+  case and leave user content and stored values unchanged. Use one `h1` per
+  page and `h2` and `h3` for sections.
 - Buttons follow the one family in `assets/buttons.css` (see "Buttons" below).
   Green is only for buttons that save, create or upload a change. Red is only
   for risky actions (delete, reset, wipe). Search, filter, refresh, export,

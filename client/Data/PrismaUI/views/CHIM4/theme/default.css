@@ -708,7 +708,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     color: var(--chim-text-strong);
 }
 
-/* Headings are written in sentence case, so they keep only a light spacing. */
+/* Use light spacing for group headings. */
 #master-modal .group-title,
 #utilities-modal .group-title {
     color: var(--chim-heading);
@@ -942,7 +942,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     background: var(--chim-divider-image) no-repeat center bottom / 114px 22px;
 }
 
-/* The title is written in sentence case and shown as written. */
+/* Keep the title spacing compact. */
 #chim-confirmation .confirmation-title {
     color: var(--chim-heading);
     font-family: var(--chim-font-display);
@@ -1794,4 +1794,20 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     background: var(--chim-surface-sunken);
     color: var(--chim-text);
     border-color: var(--chim-frame);
+}
+
+/* Use the same heading and control casing in every CHIM view. */
+:is(h1, h2, h3, h4, legend, summary, th, [role="tab"], [role="heading"]),
+:is(.group-title, .setting-btn, .toggle-label, .form-field, .check-field, .toggle-field,
+    .top-tab, .editor-tab, .button, .tool-small-btn, .scene-mode button, .focus-btn,
+    .chatbox-option-tile:not([data-model]), .layout-label, .chat-drawer-title, .chat-drawer-label, .profile-preset-label, .npc-wheel-refresh),
+label, button:not(:has(*)):not([role="option"], [data-id], [data-value]) {
+    text-transform: capitalize;
+}
+
+/* Help, dialogue, names and editable values retain their original spelling. */
+:is(input, textarea, select, code, kbd, .field-note, .save-note, .status-line, .npc-card-name,
+    .scene-name, .diaries-author-name, .bgl-name, #editor-title, #npc-wheel-name),
+:is(label, button, summary, h1, h2, h3) :where(small, p, .muted, .hint, .description) {
+    text-transform: none;
 }

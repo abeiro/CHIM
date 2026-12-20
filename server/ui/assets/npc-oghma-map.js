@@ -15,8 +15,8 @@
     // Every bead and orb has a hit circle at least this radius: 28 px across.
     const HIT_R = 14;
     const HOLDS = new Set(['haafingar', 'hjaalmarch', 'pale', 'winterhold', 'eastmarch', 'rift', 'falkreath', 'reach', 'whiterun', 'solstheim']);
-    const CATEGORY_NAMES = {npcs: 'People', locationother: 'Other places', '': 'Uncategorised'};
-    const KIND_NAMES = {play: 'Learned in play', name: 'Knows personally', hold: 'Hold', faction: 'Faction', tag: 'Race or class', knowall: 'Knows all', common: 'Common knowledge'};
+    const CATEGORY_NAMES = {npcs: 'People', locationother: 'Other Places', '': 'Uncategorised'};
+    const KIND_NAMES = {play: 'Learned In Play', name: 'Knows Personally', hold: 'Hold', faction: 'Faction', tag: 'Race Or Class', knowall: 'Knows All', common: 'Common Knowledge'};
     const SVG = 'http://www.w3.org/2000/svg';
 
     // Makes an HTML element with its attributes and children; text is set as text, never as markup.
@@ -47,7 +47,7 @@
     // A category as a reader sees it; a hold's category holds its places.
     const categoryName = category => {
         if (category in CATEGORY_NAMES) return CATEGORY_NAMES[category];
-        return HOLDS.has(category) ? title(category) + ' places' : title(category);
+        return HOLDS.has(category) ? title(category) + ' Places' : title(category);
     };
     // A count with the reader's thousands separator.
     const number = value => value.toLocaleString();
@@ -91,17 +91,17 @@
         const onlyPlay = el('input', {type: 'checkbox'});
         const onlyAdvanced = el('input', {type: 'checkbox'});
         const refresh = el('button', {type: 'button', class: 'secondary chim-btn-sm', text: 'Refresh'});
-        const trail = el('nav', {class: 'oghma-map-trail', 'aria-label': 'Oghma map level'});
+        const trail = el('nav', {class: 'oghma-map-trail', 'aria-label': 'Oghma Map Level'});
         // The web is one tab stop (its focused node, not the drawing itself); arrow keys move between its nodes. It is
         // drawn in its own pixels, so labels keep their size at any width.
         const web = svg('svg', {class: 'oghma-map-web', tabindex: -1, role: 'application', 'aria-roledescription': 'knowledge web',
-            'aria-label': 'Oghma map. Arrow keys move between nodes, Enter opens, Escape goes back.'});
+            'aria-label': 'Oghma Map. Arrow keys move between nodes, Enter opens, Escape goes back.'});
         const layer = svg('g');
         web.append(layer);
         const backdrop = el('div', {class: 'oghma-map-backdrop', 'aria-hidden': 'true'});
         const empty = el('p', {class: 'oghma-map-void', hidden: true});
         const more = el('p', {class: 'oghma-map-more', hidden: true});
-        const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article details'});
+        const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article Details'});
         const listTitle = el('h4', {class: 'oghma-map-list-title'});
         const list = el('ul', {class: 'oghma-map-list'});
         const legend = el('span', {class: 'oghma-map-legend'});
@@ -109,13 +109,13 @@
         // its heading is for assistive technology only.
         host.append(
             el('section', {class: 'npc-tab-section oghma-map', 'aria-labelledby': 'npc-oghma-map-title'},
-                el('h3', {id: 'npc-oghma-map-title', class: 'visually-hidden', text: 'Oghma map'}),
+                el('h3', {id: 'npc-oghma-map-title', class: 'visually-hidden', text: 'Oghma Map'}),
                 notices,
                 el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active playthrough, grouped by why.'},
                     search,
                     el('span', {class: 'oghma-map-filters'},
-                        el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned in play only'),
-                        el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced only')),
+                        el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned In Play Only'),
+                        el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced Only')),
                     el('span', {class: 'oghma-map-meta'}, summary, refresh)),
                 status,
                 el('div', {class: 'oghma-map-body'},
@@ -156,14 +156,14 @@
                 body = await response.json();
             } catch {
                 if (mine !== generation) return false;
-                status.textContent = 'The Oghma map could not be read. Try Refresh.';
+                status.textContent = 'The Oghma Map could not be read. Try Refresh.';
                 refresh.disabled = false;
                 return false;
             }
             if (mine !== generation) return false;
             refresh.disabled = false;
             if (!response.ok || !body || !Array.isArray(body.items) || !Array.isArray(body.groups)) {
-                status.textContent = typeof body?.error === 'string' ? body.error : 'The Oghma map could not be read. Try Refresh.';
+                status.textContent = typeof body?.error === 'string' ? body.error : 'The Oghma Map could not be read. Try Refresh.';
                 return false;
             }
             data = body;

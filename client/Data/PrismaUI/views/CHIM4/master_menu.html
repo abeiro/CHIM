@@ -24,20 +24,20 @@
             <h2>Connection</h2>
             <div class="connection-strip" data-chim-announce role="status">
                 <div><span>Server</span><strong id="startup-health"></strong></div>
-                <div><span>Live updates</span><strong id="startup-socket"></strong></div>
-                <div><span>Server version</span><strong id="startup-version"></strong></div>
-                <button id="startup-check">Check again</button>
+                <div><span>Live Updates</span><strong id="startup-socket"></strong></div>
+                <div><span>Server Version</span><strong id="startup-version"></strong></div>
+                <button id="startup-check">Check Again</button>
             </div>
             <p id="startup-guide"></p>
             <p id="startup-notice" role="status">Load a save to manage characters and playthrough settings.</p>
-            <h2>Connection settings</h2>
+            <h2>Connection Settings</h2>
             <p>Changes apply after restarting the game.</p>
-            <label for="startup-api">Server address</label>
+            <label for="startup-api">Server Address</label>
             <div class="address-row">
                 <input id="startup-api" maxlength="512" spellcheck="false" autocomplete="off">
                 <button id="startup-save-api">Save</button>
             </div>
-            <label for="startup-url">Live updates address</label>
+            <label for="startup-url">Live Updates Address</label>
             <div class="address-row">
                 <input id="startup-url" maxlength="512" placeholder="Use the server address" spellcheck="false" autocomplete="off">
                 <button id="startup-save-url">Save</button>
@@ -83,28 +83,28 @@
                 <p id="npc-wheel-detail"></p>
                 <p id="npc-wheel-chips"></p>
                 <button type="button" id="npc-wheel-activate" class="npc-wheel-activate" hidden>Activate</button>
-                <button type="button" id="npc-wheel-refresh" class="npc-wheel-refresh" hidden>New portrait</button>
+                <button type="button" id="npc-wheel-refresh" class="npc-wheel-refresh" hidden>New Portrait</button>
             </div>
         </div>
         <div class="npc-wheel-caption" role="status" aria-live="polite">
             <strong id="npc-wheel-title"></strong>
             <p id="npc-wheel-help"></p>
         </div>
-        <div id="npc-switches" role="group" aria-label="NPC settings" hidden>
+        <div id="npc-switches" role="group" aria-label="NPC Settings" hidden>
             <button type="button" role="switch" data-key="bgl.enabled"><i aria-hidden="true">&#x1F30D;</i>Background Life <span></span></button>
-            <button type="button" role="switch" data-key="diary.auto.enabled"><i aria-hidden="true">&#x1F4D9;</i>Auto diary <span></span></button>
-            <button type="button" role="switch" data-key="dynamic_profile"><i aria-hidden="true">&#x267B;&#xFE0F;</i>Dynamic bio <span></span></button>
-            <button type="button" role="switch" data-key="dialogue.private_thoughts.enabled"><i aria-hidden="true">&#x1F4AD;</i>Private thoughts <span></span></button>
+            <button type="button" role="switch" data-key="diary.auto.enabled"><i aria-hidden="true">&#x1F4D9;</i>Auto Diary <span></span></button>
+            <button type="button" role="switch" data-key="dynamic_profile"><i aria-hidden="true">&#x267B;&#xFE0F;</i>Dynamic Bio <span></span></button>
+            <button type="button" role="switch" data-key="dialogue.private_thoughts.enabled"><i aria-hidden="true">&#x1F4AD;</i>Private Thoughts <span></span></button>
             <button type="button" role="switch" data-key="memory.middle_term.enabled"><i aria-hidden="true">&#x1F4C3;</i>Recollections <span></span></button>
-            <button type="button" role="switch" data-key="memory.compact_scene_history"><i aria-hidden="true">&#x1F5DE;&#xFE0F;</i>Short-term memory <span></span></button>
-            <button type="button" role="switch" data-key="individual_memory_enabled"><i aria-hidden="true">&#x1F9E0;</i>Memory bank <span></span></button>
-            <button type="button" role="switch" data-key="dialogue.auto_greeting.enabled"><i aria-hidden="true">&#x1F44B;</i>Auto greeting <span></span></button>
+            <button type="button" role="switch" data-key="memory.compact_scene_history"><i aria-hidden="true">&#x1F5DE;&#xFE0F;</i>Short-Term Memory <span></span></button>
+            <button type="button" role="switch" data-key="individual_memory_enabled"><i aria-hidden="true">&#x1F9E0;</i>Memory Bank <span></span></button>
+            <button type="button" role="switch" data-key="dialogue.auto_greeting.enabled"><i aria-hidden="true">&#x1F44B;</i>Auto Greeting <span></span></button>
             <small role="status"></small>
         </div>
         <div class="npc-wheel-rule" aria-hidden="true"></div>
         <p class="npc-wheel-hints">
             <span><kbd>&#8592;&#8594;</kbd>Choose</span><span><kbd>Enter</kbd>Select</span><span><kbd>Esc</kbd>Close</span>
-            <button type="button" id="npc-wheel-menu">CHIM menu</button>
+            <button type="button" id="npc-wheel-menu">CHIM Menu</button>
         </p>
     </section>
     <main id="master-modal" class="modal-container" aria-labelledby="master-menu-title">
@@ -122,7 +122,7 @@
                         aria-describedby="settings-help" data-help-id="settings-help">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z M10.3 2h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L2 13.7v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z"/></svg>
                 </button>
-                <button type="button" id="menu-close" class="close-btn" aria-label="Close menu"
+                <button type="button" id="menu-close" class="close-btn" aria-label="Close Menu"
                         title="Close (Esc)" data-help-id="close-help">&times;</button>
             </div>
         </header>
@@ -183,9 +183,9 @@
                             </button>
                 </div>
                 <section id="hud-layout" aria-labelledby="hud-layout-title" hidden>
-                    <h2 id="hud-layout-title" class="group-title">HUD layout</h2>
-                    <label>Recent Context position<select id="contextCorner"></select></label>
-                    <label>Info HUD position<select id="infoHudCorner"></select></label>
+                    <h2 id="hud-layout-title" class="group-title">HUD Layout</h2>
+                    <label>Recent Context Position<select id="contextCorner"></select></label>
+                    <label>Info HUD Position<select id="infoHudCorner"></select></label>
                     <span id="hud-layout-error" role="alert" hidden>Could not save positions to chim.ini.</span>
                 </section>
             </div>
@@ -194,7 +194,7 @@
                 <div class="cc-toolbar">
                     <button type="button" id="creator-back">Back</button>
                     <h2>Create Character</h2>
-                    <select id="creator-list" aria-label="New or saved character"><option value="">New character</option></select>
+                    <select id="creator-list" aria-label="New Or Saved Character"><option value="">New Character</option></select>
                 </div>
                 <p id="creator-message" role="status"></p>
                 <div id="creator-editor"></div>

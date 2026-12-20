@@ -21,7 +21,7 @@
     <link rel="stylesheet" href="theme/override.css">
 </head>
 <body>
-    <main id="settings-shell" class="settings-shell" aria-label="CHIM settings">
+    <main id="settings-shell" class="settings-shell" aria-label="CHIM Settings">
         <header class="panel-header">
             <div><h1>Settings</h1></div>
             <div class="header-actions">
@@ -34,8 +34,8 @@
                 <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
             </div>
         </header>
-        <nav class="top-tabs" role="tablist" aria-label="Settings pages">
-            <button id="tab-globals" class="top-tab active" data-page="globals" type="button" role="tab" aria-selected="true" aria-controls="globals-page">Global settings</button>
+        <nav class="top-tabs" role="tablist" aria-label="Settings Pages">
+            <button id="tab-globals" class="top-tab active" data-page="globals" type="button" role="tab" aria-selected="true" aria-controls="globals-page">Global Settings</button>
             <button id="tab-profiles" class="top-tab" data-page="profiles" type="button" role="tab" aria-selected="false" aria-controls="profiles-page" tabindex="-1">Profiles</button>
             <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" aria-controls="npcs-page" tabindex="-1">CHIM NPCs</button>
             <button id="tab-mcm" class="top-tab" data-page="mcm" type="button" role="tab" aria-selected="false" aria-controls="mcm-page" tabindex="-1">CHIM MCM</button>
@@ -59,10 +59,10 @@
                 <ul id="unsaved-first" class="unsaved-list"></ul>
                 <ul id="unsaved-rest" class="unsaved-list" hidden></ul>
                 <button id="unsaved-more" class="unsaved-more" type="button" aria-expanded="false"
-                        aria-controls="unsaved-rest" hidden>Show more</button>
+                        aria-controls="unsaved-rest" hidden>Show More</button>
                 <div class="unsaved-actions">
-                    <button id="unsaved-keep" class="button primary" type="button">Keep editing</button>
-                    <button id="unsaved-discard" class="button danger" type="button">Discard and close</button>
+                    <button id="unsaved-keep" class="button primary" type="button">Keep Editing</button>
+                    <button id="unsaved-discard" class="button danger" type="button">Discard And Close</button>
                 </div>
             </section>
         </div>
@@ -83,7 +83,7 @@
                 </div>
                 <p id="preset-status" class="preset-status">Unavailable: the CHIM 4 server has no settings presets.</p>
             </div>
-            <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting groups"></div>
+            <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting Groups"></div>
             <form id="globals-form" novalidate>
                 <div class="settings-content-panel">
                     <div id="global-sections" class="settings-grid"></div>
@@ -113,13 +113,13 @@
                 <form id="profile-form" class="profile-editor" novalidate>
                     <header class="profile-editor-toolbar">
                         <div>
-                            <strong id="profile-editor-name">Select a profile</strong>
+                            <strong id="profile-editor-name">Select A Profile</strong>
                         </div>
                         <span id="profile-save-note" class="save-note" role="status" aria-live="polite"></span>
                         <button id="profile-save" class="button primary" type="submit" disabled>Save</button>
                     </header>
                     <div id="profile-preset-row" class="profile-preset-row">
-                        <span id="profile-preset-label" class="profile-preset-label">Profile preset</span>
+                        <span id="profile-preset-label" class="profile-preset-label">Profile Preset</span>
                         <select id="profile-preset-select" class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No presets</option></select>
                         <div class="profile-preset-actions">
                             <button id="profile-preset-apply" class="button profile-preset-apply" type="button" disabled>Apply</button>
@@ -138,7 +138,7 @@
                             <div id="profile-prompt"></div>
                         </section>
                         <section class="settings-section grouped-section">
-                            <h2>Connector selection</h2>
+                            <h2>Connector Selection</h2>
                             <div id="profile-connectors" class="connector-selection-grid"></div>
                         </section>
                         <details class="settings-section profile-overrides" open>
@@ -158,9 +158,9 @@
         </section>
 
         <section id="npcs-page" class="page" hidden role="tabpanel" aria-labelledby="tab-npcs">
-            <section class="toolbar" aria-label="NPC filters">
+            <section class="toolbar" aria-label="NPC Filters">
                 <!-- Hidden while Nearby is unavailable: one button alone is no choice. -->
-                <div class="scope-switch" role="group" aria-label="NPC scope" hidden>
+                <div class="scope-switch" role="group" aria-label="NPC Scope" hidden>
                     <button type="button" class="scope-button" disabled hidden title="Unavailable: the server cannot list only the NPCs near the player.">Nearby</button>
                     <button type="button" class="scope-button active" aria-pressed="true">All NPCs</button>
                 </div>
@@ -170,7 +170,7 @@
                 </label>
                 <label class="filter-field">
                     <span>Profile</span>
-                    <select id="profile-filter"><option value="">All profiles</option></select>
+                    <select id="profile-filter"><option value="">All Profiles</option></select>
                 </label>
                 <button id="refresh-button" class="button secondary" type="button" hidden>↻ Refresh</button>
             </section>
@@ -187,7 +187,7 @@
         </section>
 
         <section id="mcm-page" class="page" hidden role="tabpanel" aria-labelledby="tab-mcm">
-            <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>
+            <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM Pages"></div>
             <div id="mcm-confirm" class="profile-action-box" role="alertdialog" aria-live="assertive" hidden></div>
             <div id="mcm-sections" class="settings-grid"></div>
         </section>
@@ -199,14 +199,14 @@
                 <div class="editor-identity">
                     <div id="editor-portrait" class="npc-card-portrait" aria-hidden="true"></div>
                     <div>
-                        <h2 id="editor-title">NPC profile</h2>
+                        <h2 id="editor-title">NPC Profile</h2>
                         <p id="editor-subtitle"></p>
                     </div>
                 </div>
-                <button id="editor-close" class="icon-button" type="button" aria-label="Close editor">&times;</button>
+                <button id="editor-close" class="icon-button" type="button" aria-label="Close Editor">&times;</button>
             </header>
 
-            <nav class="editor-tabs" role="tablist" aria-label="NPC editor sections">
+            <nav class="editor-tabs" role="tablist" aria-label="NPC Editor Sections">
                 <button type="button" class="editor-tab active" role="tab" data-tab="roleplay" aria-selected="true">Roleplay</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="relationships" aria-selected="false" tabindex="-1">Relationships</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="info" aria-selected="false" tabindex="-1">Details</button>
@@ -227,9 +227,9 @@
                         <p id="npc-name-note" class="field-note">The name follows the game; renaming is not offered here.</p>
                         <div class="flag-row">
                             <label class="check-field" id="npc-favorite-field"><input id="npc-favorite" type="checkbox"><span>Favorite NPC</span></label>
-                            <label class="check-field" id="npc-locked-field"><input id="npc-locked" type="checkbox"><span>Lock profile</span></label>
+                            <label class="check-field" id="npc-locked-field"><input id="npc-locked" type="checkbox"><span>Lock Profile</span></label>
                         </div>
-                        <h3>Profile features</h3>
+                        <h3>Profile Features</h3>
                         <div id="feature-toggles" class="toggle-grid"></div>
                         <div id="npc-settings" class="form-grid"></div>
                         <div data-text="prompt_head" data-label="Prompt head override" data-rows="7"></div>
@@ -246,7 +246,7 @@
                         <div data-text="speechstyle" data-label="Speech style" data-rows="4"></div>
                         <label class="form-field"><span>Goals</span><textarea id="npc-goals" rows="4" readonly></textarea>
                             <small class="field-note">Goals are read only here.</small></label>
-                        <button class="button compact" type="button" data-web="npcs">Edit goals on the web</button>
+                        <button class="button compact" type="button" data-web="npcs">Edit Goals On The Web</button>
                     </section>
 
                     <section class="tab-panel" data-panel="relationships" hidden>
@@ -256,7 +256,7 @@
                                 <input id="relation-search" type="search" maxlength="64" placeholder="Search NPCs"></label>
                             <button id="relation-search-button" class="button secondary" type="button">Search</button>
                         </div>
-                        <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs to choose from"></div>
+                        <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs To Choose From"></div>
                         <div class="relation-paging">
                             <button id="relation-previous" class="button secondary compact" type="button" disabled>Previous</button>
                             <span id="relation-page-label">Page 1</span>
@@ -264,7 +264,7 @@
                         </div>
                         <div class="relation-direction">
                             <strong id="relation-direction-label" role="status" aria-live="polite"></strong>
-                            <button id="relation-switch" class="button secondary compact" type="button" disabled>Switch direction</button>
+                            <button id="relation-switch" class="button secondary compact" type="button" disabled>Switch Direction</button>
                             <button id="relation-reload" class="button secondary compact" type="button" disabled>Refresh</button>
                         </div>
                         <div id="relation-view" class="relation-view"></div>
@@ -304,7 +304,7 @@
                     </section>
 
                     <section class="tab-panel" data-panel="schedules" hidden>
-                        <p class="field-note">Where this NPC goes each day. <button class="button compact" type="button" data-web="npcs">Edit schedules on the web</button></p>
+                        <p class="field-note">Where this NPC goes each day. <button class="button compact" type="button" data-web="npcs">Edit Schedules On The Web</button></p>
                         <div class="relation-direction">
                             <strong id="schedules-count" role="status" aria-live="polite"></strong>
                             <button id="schedules-refresh" class="button secondary compact" type="button" hidden>↻ Refresh</button>
@@ -314,30 +314,30 @@
                     </section>
 
                     <section class="tab-panel history-panel" data-panel="history" hidden>
-                        <p class="field-note">Newest first. <button class="button compact" type="button" data-web="npcs">Delete events on the web</button></p>
+                        <p class="field-note">Newest first. <button class="button compact" type="button" data-web="npcs">Delete Events On The Web</button></p>
                         <div class="history-inject">
-                            <label class="form-field"><span>Inject event</span>
+                            <label class="form-field"><span>Inject Event</span>
                                 <textarea id="history-inject-text" rows="3" maxlength="4000"
                                     placeholder="Lydia wrote to Balgruuf that the player will come to ask for the dragonstone."></textarea></label>
                             <div class="relation-save">
                                 <span id="history-inject-note" class="save-note" role="status"></span>
                                 <button id="history-inject-send" class="button" type="button"
-                                    title="This NPC learns it now and remembers it, even far from you">Inject event</button>
+                                    title="This NPC learns it now and remembers it, even far from you">Inject Event</button>
                             </div>
                         </div>
                         <div class="history-toolbar">
-                            <label class="form-field"><span>Event type</span>
+                            <label class="form-field"><span>Event Type</span>
                                 <select id="history-type">
-                                    <option value="">All types</option>
+                                    <option value="">All Types</option>
                                     <option value="dialogue">Dialogue</option>
-                                    <option value="ambient_dialogue">Ambient dialogue</option>
-                                    <option value="menu_dialogue">Menu dialogue</option>
+                                    <option value="ambient_dialogue">Ambient Dialogue</option>
+                                    <option value="menu_dialogue">Menu Dialogue</option>
                                     <option value="location">Location</option>
-                                    <option value="npc.action">NPC action</option>
-                                    <option value="player.action">Player action</option>
-                                    <option value="book.read">Book read</option>
-                                    <option value="time.skip">Time skip</option>
-                                    <option value="editor.event">Editor note</option>
+                                    <option value="npc.action">NPC Action</option>
+                                    <option value="player.action">Player Action</option>
+                                    <option value="book.read">Book Read</option>
+                                    <option value="time.skip">Time Skip</option>
+                                    <option value="editor.event">Editor Note</option>
                                     <option value="other">Other</option>
                                 </select></label>
                             <button id="history-refresh" class="button secondary" type="button" hidden>↻ Refresh</button>

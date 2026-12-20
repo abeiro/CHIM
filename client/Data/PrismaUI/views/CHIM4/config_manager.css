@@ -401,8 +401,7 @@ input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: #3
 .status-line .button { flex: 0 0 auto; }
 .top-tab, .sub-tab, .editor-tab { color: var(--text); }
 .sub-tabs { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
-/* Tab labels are written in sentence case by config_manager.js. */
-.sub-tab { text-transform: none; }
+.sub-tab { text-transform: capitalize; }
 .editor-tabs { grid-template-columns: repeat(clamp(3, var(--chim-editor-columns, 6), 6), minmax(0, 1fr)); }
 .editor-tab:focus-visible, .scope-button:focus-visible, .npc-card:focus-visible, .profile-card:focus-visible, .inherit-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon-button:hover { border-color: var(--accent); background: #51321c; }
@@ -582,8 +581,8 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .common-intro { display: grid; gap: 4px; margin-bottom: 10px; }
 .common-intro > span { color: #e8e3db; font-size: .8rem; font-weight: 600; }
 
-/* UI copy pass: labels in sentence case, compact per-row actions and an opaque sticky profile header. */
-.filter-field { color: #d8d5d1; font-size: .76rem; text-transform: none; letter-spacing: 0; }
+/* UI copy pass: compact per-row actions and an opaque sticky profile header. */
+.filter-field { color: #d8d5d1; font-size: .76rem; text-transform: capitalize; letter-spacing: 0; }
 /* Opaque, and a strip over the page's top padding, so scrolled content never shows around the sticky header. */
 .profile-editor-toolbar { background: #141518; }
 .profile-editor-toolbar::before { content: ""; position: absolute; left: -2px; right: -2px; bottom: 100%; height: 13px; background: #08090b; }

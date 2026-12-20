@@ -23,7 +23,7 @@
     <p id="narrator-cue" class="narrator-cue" role="status" hidden></p>
 
     <div id="chim-chatbox-viewer">
-        <section id="chim-chatbox" class="focus-chatbox-context" aria-label="Recent context">
+        <section id="chim-chatbox" class="focus-chatbox-context" aria-label="Recent Context">
             <div class="focus-chatbox-context-header">
                 <span>Recent</span>
                 <button id="focus-chatbox-context-toggle" class="focus-chatbox-context-toggle" type="button" aria-expanded="true" aria-controls="focus-chatbox-context-body" title="Minimize recent context">&minus;</button>
@@ -31,7 +31,7 @@
             <div id="focus-chatbox-context-body" class="focus-chatbox-context-body">
                 <div id="chat-log" data-chim-announce class="focus-chatbox-story-log" role="log" aria-live="polite" aria-label="Conversation"></div>
                 <div id="focus-chatbox-story-empty" class="focus-chatbox-story-empty">No recent context.</div>
-                <button id="focus-chatbox-story-new" class="focus-chatbox-story-new" type="button" hidden>New context</button>
+                <button id="focus-chatbox-story-new" class="focus-chatbox-story-new" type="button" hidden>New Context</button>
             </div>
         </section>
     </div>
@@ -43,21 +43,21 @@
             <aside id="chat-scene-drawer" class="chatbox-targets-window chat-drawer chat-drawer-scene" aria-labelledby="chat-scene-title" hidden>
                 <div class="chat-drawer-header">
                     <span id="chat-scene-title" class="chat-drawer-title">Scene</span>
-                    <button class="chat-drawer-close" type="button" data-drawer="scene" aria-label="Close the Scene drawer" title="Close (Ctrl+[)">&#9664;</button>
+                    <button class="chat-drawer-close" type="button" data-drawer="scene" aria-label="Close The Scene Drawer" title="Close (Ctrl+[)">&#9664;</button>
                 </div>
                 <div class="chat-drawer-body">
-                    <section class="chat-drawer-section" aria-label="Who answers">
+                    <section class="chat-drawer-section" aria-label="Who Answers">
                         <!-- CHIM 4 addition: NPCs and Narrator tabs. The Narrator tab picks the narrator to talk to; the
                              full narrator editor stays behind Manage narrators. -->
-                        <div class="chatbox-target-tabs" role="tablist" aria-label="Who answers">
+                        <div class="chatbox-target-tabs" role="tablist" aria-label="Who Answers">
                             <button id="chat-tab-npcs" class="chatbox-target-tab" type="button" role="tab" aria-selected="true" aria-controls="chat-tabpanel-npcs">NPCs</button>
                             <button id="chat-tab-narrator" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-narrator" tabindex="-1">Narrator</button>
-                            <button id="chat-tab-description" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-description" tabindex="-1">Scene note</button>
+                            <button id="chat-tab-description" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-description" tabindex="-1">Scene Note</button>
                         </div>
                         <div id="chat-tabpanel-npcs" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-npcs">
                             <div id="chat-group">
-                                <div class="scene-mode" role="group" aria-label="Talking to">
-                                    <span class="chatbox-control-label">Talking to</span>
+                                <div class="scene-mode" role="group" aria-label="Talking To">
+                                    <span class="chatbox-control-label">Talking To</span>
                                     <button type="button" id="scene-auto" aria-pressed="true" title="Use the NPC you look at or the nearest listener">Auto</button>
                                     <button type="button" id="scene-pick" aria-pressed="false" title="Pick an NPC below">Pick</button>
                                 </div>
@@ -65,7 +65,7 @@
                                 <p id="scene-empty" class="chatbox-target-empty">No NPCs nearby.</p>
                                 <div class="scene-footer">
                                     <span id="chat-group-count" aria-live="polite"></span>
-                                    <button id="chat-group-end" type="button" class="focus-btn focus-btn-compact" hidden>End group</button>
+                                    <button id="chat-group-end" type="button" class="focus-btn focus-btn-compact" hidden>End Group</button>
                                 </div>
                                 <p class="scene-help">Only ticked NPCs reply. Others nearby still hear.</p>
                             </div>
@@ -88,9 +88,9 @@
                             <ul id="chat-narrator-list" class="chatbox-group-list" aria-label="Narrators"></ul>
                             <p id="chat-narrator-note" class="chatbox-target-empty">Load a game to talk to a narrator.</p>
                             <div class="chatbox-profile-inline">
-                                <div id="narrator-toggle-label" class="chatbox-control-label sr-only">Edit narrators</div>
+                                <div id="narrator-toggle-label" class="chatbox-control-label sr-only">Edit Narrators</div>
                                 <button id="narrator-toggle" class="chatbox-profile-menu-toggle focus-btn focus-btn-compact narrator-edit-btn" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode" title="Create, edit, select or retire narrators and read the transcript">
-                                    <span aria-hidden="true">Edit narrators</span>
+                                    <span aria-hidden="true">Edit Narrators</span>
                                     <span id="narrator-toggle-name" class="chatbox-profile-name sr-only">None selected</span>
                                     <span id="narrator-toggle-mode" class="profile-mode-dot" hidden>NPCs</span>
                                 </button>
@@ -103,34 +103,34 @@
                                         <div id="narrator-panel-title" class="profile-menu-target">Narrator</div>
                                         <div id="narrator-panel-slot" class="profile-menu-slot">No narrator selected</div>
                                     </div>
-                                    <button id="narrator-close" class="profile-menu-close" type="button" aria-label="Close narrator" title="Close (Esc)">&times;</button>
+                                    <button id="narrator-close" class="profile-menu-close" type="button" aria-label="Close Narrator" title="Close (Esc)">&times;</button>
                                 </div>
 
                                 <div class="profile-menu-section">
                                     <p id="narrator-automatic" class="narrator-web-note" role="note" hidden></p>
                                     <div class="narrator-actions">
-                                        <button type="button" id="narrator-target" class="focus-btn focus-btn-compact" hidden>Talk to narrator</button>
-                                        <button type="button" id="narrator-comment" class="focus-btn focus-btn-compact">Comment on this scene</button>
+                                        <button type="button" id="narrator-target" class="focus-btn focus-btn-compact" hidden>Talk To Narrator</button>
+                                        <button type="button" id="narrator-comment" class="focus-btn focus-btn-compact">Comment On This Scene</button>
                                     </div>
                                 </div>
 
                                 <form id="narrator-form" class="profile-menu-section narrator-form">
                                     <div class="narrator-definition-controls">
                                         <label class="profile-menu-label">Edit <select id="narrator-definition" class="profile-menu-select"></select></label>
-                                        <button type="button" id="narrator-new" class="focus-btn focus-btn-compact">New narrator</button>
+                                        <button type="button" id="narrator-new" class="focus-btn focus-btn-compact">New Narrator</button>
                                     </div>
                                     <label class="profile-menu-label">Name <input id="narrator-name" required maxlength="120"></label>
                                     <label class="profile-menu-label">Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256"></label>
-                                    <label class="profile-menu-label">Profile <select id="narrator-profile" class="profile-menu-select"><option value="">Server default</option></select></label>
-                                    <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind to object under crosshair</label>
+                                    <label class="profile-menu-label">Profile <select id="narrator-profile" class="profile-menu-select"><option value="">Server Default</option></select></label>
+                                    <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind To Object Under Crosshair</label>
                                     <p class="narrator-web-note">More settings are on the server's Narrators page.</p>
                                     <div class="narrator-actions">
                                         <button type="submit" class="focus-btn focus-btn-compact focus-btn-primary">Save</button>
                                         <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Use</button>
-                                        <button type="button" id="narrator-talk-object" class="focus-btn focus-btn-compact">Talk to crosshair object</button>
+                                        <button type="button" id="narrator-talk-object" class="focus-btn focus-btn-compact">Talk To Crosshair Object</button>
                                         <button type="button" id="narrator-retire" class="focus-btn focus-btn-compact focus-btn-danger" hidden>Retire</button>
                                     </div>
                                     <!-- Retire asks here, never in a browser dialog. Its history stays on the server and older saves keep it. -->
@@ -145,7 +145,7 @@
 
                                 <div class="profile-menu-section">
                                     <div id="narrator-history-label" class="profile-menu-label">History</div>
-                                    <div id="narrator-history" class="profile-connector-list narrator-history" aria-label="Narrator transcript"></div>
+                                    <div id="narrator-history" class="profile-connector-list narrator-history" aria-label="Narrator Transcript"></div>
                                 </div>
                             </div>
                         </div>
@@ -177,7 +177,7 @@
                     <span class="chat-header-spacer"></span>
                     <button id="chat-scene-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene drawer (Ctrl+[)">&#9664; Scene</button>
                     <button id="chat-advanced-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced drawer (Ctrl+])">Advanced &#9654;</button>
-                    <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close chat" title="Close (Esc)">&times;</button>
+                    <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close Chat" title="Close (Esc)">&times;</button>
                 </div>
                 <!-- chat.js moves the Recent Context here while the window is open. -->
                 <div id="chat-log-slot" class="chat-log-slot"></div>
@@ -188,7 +188,7 @@
                          Standard after it; Mood, including a Custom mood you type, stays until you change it. -->
                     <div class="chatbox-controls chat-chips">
                         <div class="chatbox-control-block selector-stack">
-                            <div class="chatbox-control-label" id="chat-speech-label">Speech mode</div>
+                            <div class="chatbox-control-label" id="chat-speech-label">Speech Mode</div>
                             <div class="chatbox-control-value">
                                 <div class="chatbox-tile-selector">
                                     <button id="chat-speech-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-speech-options" aria-labelledby="chat-speech-label chat-speech-current" title="Speech mode for your next line" disabled>
@@ -259,7 +259,7 @@
                                     </div>
                                     <!-- The Custom mood's text box: nothing is sent until Use (or Enter); Cancel or Esc keeps the mood in use. -->
                                     <form id="chat-mood-custom" class="chat-mood-custom hidden" role="group" aria-labelledby="chat-mood-custom-label" novalidate>
-                                        <label id="chat-mood-custom-label" class="chat-mood-custom-label" for="chat-mood-custom-text">Custom mood</label>
+                                        <label id="chat-mood-custom-label" class="chat-mood-custom-label" for="chat-mood-custom-text">Custom Mood</label>
                                         <input id="chat-mood-custom-text" class="chat-mood-custom-input" type="text" maxlength="80" autocomplete="off" spellcheck="true"
                                                placeholder="e.g. tired but hopeful" aria-describedby="chat-mood-custom-error">
                                         <span id="chat-mood-custom-error" class="chat-mood-custom-error" role="alert" hidden>Describe the mood in 1 to 80 characters, or pick another mood.</span>
@@ -273,7 +273,7 @@
                         </div>
                         <!-- Special commands: hovering or focusing the ? lists every line shortcut. -->
                         <div class="chat-shortcut-wrap">
-                        <span class="chatbox-mode-help chat-shortcut-help" tabindex="0" aria-label="Special commands" aria-describedby="chat-shortcut-list">?</span>
+                        <span class="chatbox-mode-help chat-shortcut-help" tabindex="0" aria-label="Special Commands" aria-describedby="chat-shortcut-list">?</span>
                         <div id="chat-shortcut-list" class="chatbox-mode-shortcuts chat-shortcut-list" role="tooltip">
                             <strong>Start a line with</strong>
                             <ul>
@@ -307,11 +307,11 @@
                     <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
                         <p id="chat-status" data-chim-announce class="chat-status" role="status" aria-live="polite"></p>
                         <!-- Shown after a Hypnosis of this NPC changed their profile: puts back the profile from before. -->
-                        <button id="chat-hypnosis-undo" class="focus-btn chat-hypnosis-undo" type="button" hidden>Undo hypnosis</button>
+                        <button id="chat-hypnosis-undo" class="focus-btn chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
                     </div>
                     <!-- Halt stays immediately available under the composer. -->
                     <div class="focus-chatbox-actions chat-toolbar">
-                        <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI actions</button>
+                        <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                     </div>
                 </div>
             </div>
@@ -319,7 +319,7 @@
             <aside id="chat-advanced-drawer" class="chatbox-targets-window chat-drawer chat-drawer-advanced" aria-labelledby="chat-advanced-title" hidden>
                 <div class="chat-drawer-header">
                     <span id="chat-advanced-title" class="chat-drawer-title">Advanced</span>
-                    <button class="chat-drawer-close" type="button" data-drawer="advanced" aria-label="Close the Advanced drawer" title="Close (Ctrl+])">&#9654;</button>
+                    <button class="chat-drawer-close" type="button" data-drawer="advanced" aria-label="Close The Advanced Drawer" title="Close (Ctrl+])">&#9654;</button>
                 </div>
                 <div class="chat-drawer-body">
                     <!-- Each section folds; a folded one shows a one-line summary of what is set. -->
@@ -345,15 +345,15 @@
                     <details class="chat-fold" data-fold="context" open>
                         <summary><span class="chatbox-control-label">Context</span></summary>
                         <div class="chat-fold-body">
-                            <span class="chatbox-control-label" id="visual-context">Scene snapshot</span>
+                            <span class="chatbox-control-label" id="visual-context">Scene Snapshot</span>
                             <!-- The original per-save Vanilla Dialogue switch. It stays disabled until the plugin reports the
                                  value it uses, so the row never shows a guess. -->
                             <div class="focus-chatbox-capture-controls">
                                 <button id="chat-vanilla-dialogue" class="focus-btn focus-btn-capture is-pending" type="button" aria-pressed="mixed" disabled title="Vanilla dialogue. Waiting for the current setting." aria-label="Vanilla dialogue. Waiting for the current setting.">
-                                    <span>Vanilla dialogue</span>
+                                    <span>Vanilla Dialogue</span>
                                     <span id="chat-vanilla-dialogue-state" class="capture-background-chat-state">&#8230;</span>
                                 </button>
-                                <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla dialogue help" aria-describedby="chat-vanilla-dialogue-help">?</span>
+                                <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla Dialogue Help" aria-describedby="chat-vanilla-dialogue-help">?</span>
                                 <div id="chat-vanilla-dialogue-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, vanilla dialogue-menu conversations and nearby ambient NPC chatter appear in chat and Recent Context and are added to AI context. When off, both are hidden and capture stops; normal dialogue and subtitles still work. Each save keeps its own choice.</div>
                             </div>
                             <!-- Spectator mode, the server setting player.spectator. Disabled until the server reports it. -->
@@ -362,7 +362,7 @@
                                     <span>Spectator</span>
                                     <span id="chat-spectator-state" class="capture-background-chat-state">&#8230;</span>
                                 </button>
-                                <span class="chatbox-mode-help" tabindex="0" aria-label="Spectator help" aria-describedby="chat-spectator-help">?</span>
+                                <span class="chatbox-mode-help" tabindex="0" aria-label="Spectator Help" aria-describedby="chat-spectator-help">?</span>
                                 <div id="chat-spectator-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, NPCs act as if you were not there: they talk among themselves, Director scenes leave you out, and nobody speaks to you or hears your lines. Director, Event Inject, Cheat Mode and the narrator still work. It stays on for every save until you turn it off.</div>
                             </div>
                             </div>
@@ -373,8 +373,8 @@
                             <div class="chat-drawer-actions">
                                 <!-- The original's Add BGL button; chat-profile.js shows it for an NPC target only. -->
                                 <button id="chat-bgl" class="chatbox-bgl-add" type="button" hidden>Join Background Life</button>
-                                <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait here</button>
-                                <button id="chat-follow" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Follow me</button>
+                                <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
+                                <button id="chat-follow" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Follow Me</button>
                             </div>
                             <div id="chat-soulgaze-selector" class="focus-chatbox-soulgaze">
                                 <button id="chat-soulgaze-toggle" class="focus-btn focus-btn-soulgaze " type="button" aria-expanded="false" aria-controls="chat-soulgaze-options" aria-describedby="chat-soulgaze-note" disabled title="Soulgaze is unavailable here.">
@@ -383,14 +383,14 @@
                                 </button>
                                 <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
                                 <span id="chat-soulgaze-status-text" class="sr-only" aria-live="polite">The server has not said whether this location has a stored snapshot.</span>
-                                <div id="chat-soulgaze-options" class="chatbox-tile-options soulgaze-options hidden" role="group" aria-label="Soulgaze actions">
-                                    <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a snapshot of the current location.">Capture snapshot</button>
-                                    <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update portrait</button>
-                                    <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe scene</button>
+                                <div id="chat-soulgaze-options" class="chatbox-tile-options soulgaze-options hidden" role="group" aria-label="Soulgaze Actions">
+                                    <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a snapshot of the current location.">Capture Snapshot</button>
+                                    <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update Portrait</button>
+                                    <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe Scene</button>
                                 </div>
                             </div>
                             <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
-                                <span class="chat-delete-label chatbox-control-label" id="chat-delete-label">Delete events</span>
+                                <span class="chat-delete-label chatbox-control-label" id="chat-delete-label">Delete Events</span>
                                 <div class="chatbox-tile-selector chat-delete-selector">
                                     <button id="chat-delete-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-delete-options" aria-labelledby="chat-delete-label chat-delete-current" title="Choose how many recent events to delete">
                                         <span id="chat-delete-current" class="mode-badge off">Last 5</span>
@@ -414,9 +414,9 @@
                         <div class="focus-chatbox-position-picker">
                             <span class="focus-chatbox-position-label chatbox-control-label" id="chat-position-label">Position</span>
                             <div class="focus-chatbox-position-buttons" role="group" aria-labelledby="chat-position-label">
-                                <button class="focus-chatbox-position-btn" type="button" data-position="top" aria-pressed="false" title="Move chatbox to top" aria-label="Move chatbox to top">&#8593;</button>
-                                <button class="focus-chatbox-position-btn" type="button" data-position="center" aria-pressed="true" title="Center chatbox" aria-label="Center chatbox">&#8722;</button>
-                                <button class="focus-chatbox-position-btn" type="button" data-position="bottom" aria-pressed="false" title="Move chatbox to bottom" aria-label="Move chatbox to bottom">&#8595;</button>
+                                <button class="focus-chatbox-position-btn" type="button" data-position="top" aria-pressed="false" title="Move chatbox to top" aria-label="Move Chatbox To Top">&#8593;</button>
+                                <button class="focus-chatbox-position-btn" type="button" data-position="center" aria-pressed="true" title="Center chatbox" aria-label="Center Chatbox">&#8722;</button>
+                                <button class="focus-chatbox-position-btn" type="button" data-position="bottom" aria-pressed="false" title="Move chatbox to bottom" aria-label="Move Chatbox To Bottom">&#8595;</button>
                             </div>
                         </div>
                 </div>
@@ -433,11 +433,11 @@
                         <h2 id="profile-panel-title" class="profile-menu-target"><span id="profile-panel-target">no NPC</span></h2>
                         <div id="profile-panel-slot" class="profile-menu-slot">No profile in use</div>
                     </div>
-                    <button id="profile-close" class="profile-menu-close" type="button" aria-label="Close profile" title="Close (Esc)">&times;</button>
+                    <button id="profile-close" class="profile-menu-close" type="button" aria-label="Close Profile" title="Close (Esc)">&times;</button>
                 </div>
                 <p id="profile-problem" class="profile-menu-problem" role="status" aria-live="polite" hidden></p>
                 <div class="profile-menu-section">
-                    <label class="profile-menu-label" for="profile-select">Assigned profile</label>
+                    <label class="profile-menu-label" for="profile-select">Assigned Profile</label>
                     <select id="profile-select" class="profile-menu-select" aria-describedby="profile-assign-hint" disabled>
                         <option value="">No profile available</option>
                     </select>
@@ -446,7 +446,7 @@
                 <div class="profile-menu-section profile-default-list">
                     <div class="profile-switch-row">
                         <div>
-                            <div id="profile-random-label" class="profile-menu-label">Random model</div>
+                            <div id="profile-random-label" class="profile-menu-label">Random Model</div>
                             <div id="profile-random-hint" class="profile-menu-hint"></div>
                         </div>
                         <button id="profile-random" class="profile-default-toggle off" type="button" role="switch" data-setting="random" aria-checked="false" aria-labelledby="profile-random-label" aria-describedby="profile-random-hint" disabled>
@@ -470,7 +470,7 @@
                     <div id="profile-connectors" class="profile-connector-list" role="list" aria-labelledby="profile-connectors-label">
                         <div class="profile-connector-empty">Select a single NPC to see its services.</div>
                     </div>
-                    <button id="profile-refresh" class="focus-btn focus-btn-compact profile-refresh" type="button" hidden>Read again</button>
+                    <button id="profile-refresh" class="focus-btn focus-btn-compact profile-refresh" type="button" hidden>Read Again</button>
                 </div>
             </div>
         </div>

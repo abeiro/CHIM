@@ -88,3 +88,20 @@
     --chim-btn-selected-text: #ffb067;
     --chim-btn-focus: var(--chim-accent-bright);
 }
+
+/* Shared UI labels. Leave prose, entered values and character names as written. */
+:is(h1, h2, h3, h4, h5, h6, legend, summary, th, [role="tab"], [role="heading"]),
+:is(.chim-btn, .chim-page-head-title, .tab-button, .tab-group-label, .chim-top-item, .chim-top-section-head, .hd-btn, .hd-link, .home-textbutton, .setting-action,
+    .setting-label, .settings-find-label, .npc-library-label, .npc-meta-tags, .npc-row-text,
+    .npc-context-label, .npc-advanced-list, .oghma-map-legend, .oghma-map-toggle, .npc-editor-tab-label, .npc-line .npc-muted, .npc-sec-title,
+    .npc-row-name, .npc-context-title, .npc-saved dt, .npc-tab-section-head, .profile-preset-label),
+label, a.button, .sc-reset, .sc-segments button, .player-character-field label,
+:is(.chim-settings, .player-page, .player-profile-content) :is(.setting-label, .provider-title strong, a[href*="configuration?"]),
+button:not(:has(*)):not([data-id], [data-key], [data-value], [role="option"], .btn-linklike) {
+    text-transform: capitalize;
+}
+
+:is(label, summary, button, legend, th, h1, h2, h3, h4) :where(input, textarea, select, code, kbd, small, p, .muted, .hint, .help, [contenteditable]),
+:is(.npc-name, .npc-editor-name, .npc-card-name, .hd-npc-diary-name, .npc-context-desc, .npc-save-state, .save-scope-chip, .setting-desc, .sg-name) {
+    text-transform: none;
+}
