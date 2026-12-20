@@ -45,7 +45,7 @@
         </div>
     </section>
     <!-- NPC wheel: a tap of the menu key while looking at an NPC opens this ring of that NPC's actions in place of
-         the menu. master_menu.js places the four slots around the ring and fills the card from the plugin's state. -->
+         the menu. master_menu.js places the slots around the ring and fills the card from the plugin's state. -->
     <section id="npc-wheel" class="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div id="npc-wheel-ring" class="npc-wheel-ring">
             <svg class="npc-wheel-art" viewBox="-200 -200 400 400" aria-hidden="true">
@@ -60,6 +60,8 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M7 9h10 M7 12h6"/></svg><span>Talk</span></button>
             <button type="button" class="npc-slot" data-slot="interact">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7q0 6-6 6h-2q-3 0-5-4l-3-5q0-3 4 0z"/></svg><span>Interact</span></button>
+            <button type="button" class="npc-slot" data-slot="npcDiary">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v8H4V3h10 M8 16l1-4L19 2l3 3-10 10z M16 5l3 3"/></svg><span>Write Diary</span></button>
             <button type="button" class="npc-slot" data-slot="npcBackgroundLife">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Background Life</span></button>
             <button type="button" class="npc-slot" data-slot="roleplay">

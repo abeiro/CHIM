@@ -172,6 +172,9 @@ namespace chim {
         ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
 
+        // The wheel previews or submits a requested diary off the ordered gameplay queue.
+        ApiResponse postDiary(bool argSubmit, const std::string& argBody, std::stop_token argStop) const;
+
         // One cancellable model call for an unsaved draft. Only use from a worker.
         ApiResponse postCharacterDraft(const std::string& argBody, std::stop_token argStop) const;
 

@@ -430,6 +430,12 @@ namespace chim {
         return postBinary("/api/v1/npc/hypnosis", argBody, "application/json", argStop, {}, std::chrono::seconds(HYPNOSIS_TIMEOUT_SECONDS), 16 * 1024);
     }
 
+    ApiResponse ApiClient::postDiary(bool argSubmit, const std::string& argBody, std::stop_token argStop) const {
+        // Use the configured server origin, including its port, for the existing diary routes.
+        return postBinary(argSubmit ? "/api/v1/diary/request" : "/api/v1/diary/preview", argBody, "application/json", argStop,
+            {{"Origin", hostAndPort}, {"X-Chim-Request", "requested-diary"}}, std::chrono::seconds(argSubmit ? 120 : 15), 256 * 1024);
+    }
+
     ApiResponse ApiClient::postCharacterDraft(const std::string& argBody, std::stop_token argStop) const {
         // Leave time for game approval and the server's 90 second connector deadline.
         return postBinary("/api/v1/edit/npc/creator", argBody, "application/json", argStop, {}, std::chrono::seconds(110), 64 * 1024);
