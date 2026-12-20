@@ -1805,9 +1805,10 @@ label, button:not(:has(*)):not([role="option"], [data-id], [data-value]) {
     text-transform: capitalize;
 }
 
-/* Help, dialogue, names and editable values retain their original spelling. */
+/* Help, dialogue, names, dates, game item names and editable values retain their original spelling. */
 :is(input, textarea, select, code, kbd, .field-note, .save-note, .status-line, .npc-card-name,
-    .scene-name, .diaries-author-name, .bgl-name, #editor-title, #npc-wheel-name),
+    .scene-name, .diaries-author-name, .bgl-name, #editor-title, #npc-wheel-name,
+    #chim-diaries-panel .diary-day, #diaries-book-title, .interact-chip, .relation-candidate, .mcm-key.capturing),
 :is(label, button, summary, h1, h2, h3) :where(small, p, .muted, .hint, .description) {
     text-transform: none;
 }

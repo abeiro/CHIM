@@ -25,7 +25,7 @@
     var MESSAGES = {
         error: 'Background Life is unavailable.',
         stale: 'The server follows another game. Load the save again, then refresh.',
-        unsupported: "This server doesn't offer the in-game roster yet. Update the server, or use Open on server."
+        unsupported: "This server doesn't offer the in-game roster yet. Update the server, or press Open On Server."
     };
     // The web History's names for each kind of entry.
     // The inception entry is shown as Start; the kind itself stays inception.
@@ -33,7 +33,7 @@
     var HISTORY_MESSAGES = {
         error: "History couldn't be read.",
         stale: 'The server follows another game. Load the save again, then refresh.',
-        unsupported: "This server doesn't offer History in game yet. Update the server, or use Open on server."
+        unsupported: "This server doesn't offer History in game yet. Update the server, or press Open On Server."
     };
     var number = /^(0|[1-9][0-9]{0,19})$/;
     var characterId = /^[1-9][0-9]{0,18}$/;
@@ -208,7 +208,11 @@
             var seen = element('td');
             seen.appendChild(element('span', '', npc.seen === null ? 'No position yet' : (npc.place || 'Unknown place')));
             if (npc.seen !== null) {
-                seen.appendChild(element('small', '', when(npc.seen) + (npc.seen.near ? ' · near the player' : '')));
+                // The date and time stay on one line; only "near the player" may wrap after them.
+                var seenWhen = element('small');
+                seenWhen.appendChild(element('span', 'bgl-when', when(npc.seen)));
+                if (npc.seen.near) { seenWhen.appendChild(document.createTextNode(' · near the player')); }
+                seen.appendChild(seenWhen);
             }
             if (now(npc)) { seen.appendChild(element('small', 'bgl-now', now(npc))); }
             row.appendChild(seen);
@@ -217,9 +221,12 @@
             if (npc.lastRun === null) {
                 run.textContent = 'Never';
             } else {
-                var label = npc.lastRun.status === 'done' ? (npc.lastRun.trigger === 'manual' ? 'Done (Run now)' : 'Done') : 'Invalid answer';
+                var label = 'Failed';
+                if (npc.lastRun.status === 'done') {
+                    label = npc.lastRun.trigger === 'manual' ? 'Done (Run)' : 'Done';
+                }
                 run.appendChild(element('span', '', label));
-                run.appendChild(element('small', '', when(npc.lastRun)));
+                run.appendChild(element('small', 'bgl-when', when(npc.lastRun)));
             }
             row.appendChild(run);
 
@@ -349,18 +356,18 @@
         var loading = history.pending !== '';
         historyMore.hidden = history.nextOffset === null || !!history.status;
         historyMore.disabled = loading;
-        historyMore.textContent = loading && history.entries.length > 0 ? 'Loading...' : 'Load more';
+        historyMore.textContent = loading && history.entries.length > 0 ? 'Loading...' : 'Load More';
         var name = history.name || (npcById(history.id) || {}).name || 'this NPC';
         if (history.status) {
             setHistoryState(HISTORY_MESSAGES[history.status] || HISTORY_MESSAGES.error);
         } else if (loading && history.entries.length === 0) {
             setHistoryState('Loading...');
         } else if (!history.id) {
-            setHistoryState(npcs.length === 0 ? 'No NPC is on the Background Life roster yet.' : 'Choose an NPC to see their History.');
+            setHistoryState(npcs.length === 0 ? 'No NPCs yet. Look at an NPC, then press Enrol.' : 'Choose an NPC to see their History.');
         } else if (history.entries.length === 0) {
             setHistoryState(name + ' has no Background Life entries yet.');
         } else if (history.nextOffset === null && history.capped) {
-            setHistoryState('Only the newest 200 entries can be shown here. Use Open history on server for the rest.');
+            setHistoryState('Showing the newest 200. Press Open On Server for more.');
         } else {
             setHistoryState('');
         }
@@ -426,8 +433,9 @@
             if (on && focus) { tab.focus(); }
         });
         Object.keys(sections).forEach(function (key) { sections[key].hidden = key !== name || !document.getElementById('bgl-message').hidden; });
-        // The History tab has its own Open history on server, so the header's Open on server steps aside there.
-        document.getElementById('bgl-server').hidden = name === 'history';
+        // One header Open On Server button stays in place; on the History tab it opens the server's History.
+        document.getElementById('bgl-server').title = name === 'history'
+            ? "Close this page and open the server's History" : "Close this page and open the server's Background Life page";
         if (name === 'map' && map) { map.show(); }
         // The History tab shows the chosen NPC, else the first on the roster.
         if (name === 'history' && !history.id && npcs.length > 0 && active && !retired) {
@@ -711,8 +719,7 @@
     document.getElementById('bgl-refresh').addEventListener('click', refresh);
     document.getElementById('bgl-retry').addEventListener('click', refresh);
     document.getElementById('bgl-close').addEventListener('click', closePage);
-    document.getElementById('bgl-server').addEventListener('click', function () { openServer(false); });
-    document.getElementById('bgl-history-server').addEventListener('click', function () { openServer(true); });
+    document.getElementById('bgl-server').addEventListener('click', function () { openServer(currentTab === 'history'); });
     enrol.addEventListener('click', function () { startWrite('enrol', null); });
     historyNpc.addEventListener('change', function () {
         if (historyNpc.value) {

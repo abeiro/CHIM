@@ -228,10 +228,10 @@ namespace chim {
         // page is told whether it was queued, refused or unclear.
         std::pair<std::string, std::string> runAnswer(const std::string& argOutcome) {
             if (argOutcome == "queued") {
-                return {"queued", "Queued for the next Background Life pass."};
+                return {"queued", "Queued. Runs at the next update."};
             }
             if (argOutcome == "already_pending") {
-                return {"queued", "Already queued for the next Background Life pass."};
+                return {"queued", "Already queued. Runs at the next update."};
             }
             if (argOutcome == "not_on_roster") {
                 return {"refused", "No longer on the Background Life roster."};

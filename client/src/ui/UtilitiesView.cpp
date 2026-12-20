@@ -383,8 +383,11 @@ namespace chim {
                         descriptionText);
                 }
             } else if (action == "update_place") {
+                // The size is optional; without a number the place keeps its current one.
+                const auto radius = command.find("radius");
+                const double radiusValue = radius != command.end() && radius->is_number() ? radius->get<double>() : 0.0;
                 if (onRenamePlace && placeId > 0) {
-                    onRenamePlace(placeId, nameText, tags, descriptionText);
+                    onRenamePlace(placeId, nameText, radiusValue, tags, descriptionText);
                 }
             } else if (onRemovePlace && placeId > 0) {
                 onRemovePlace(placeId);

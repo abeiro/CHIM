@@ -59,7 +59,7 @@
                             </div>
                             <div class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
                             <p id="locations-counts" class="tool-counts"></p>
-                            <p id="locations-status" class="tool-status" role="status" aria-live="polite">Ready</p>
+                            <p id="locations-status" class="tool-status" role="status" aria-live="polite">Run once, and after adding location mods.</p>
                         </div>
                     </section>
 
@@ -76,7 +76,7 @@
                             </div>
                             <div class="tool-progress" aria-hidden="true"><div id="map-tiles-bar" class="tool-progress-bar"></div></div>
                             <p id="map-tiles-counts" class="tool-counts"></p>
-                            <p id="map-tiles-status" class="tool-status" role="status" aria-live="polite">Ready</p>
+                            <p id="map-tiles-status" class="tool-status" role="status" aria-live="polite">Run once in each world.</p>
                         </div>
                     </section>
 
@@ -93,7 +93,7 @@
                             </div>
                             <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
                             <p id="voices-counts" class="tool-counts"></p>
-                            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Ready</p>
+                            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Run once, and after adding voice mods.</p>
                         </div>
                     </section>
 
@@ -105,7 +105,7 @@
                             <div class="tool-readback-head">
                                 <span class="layout-label" id="quests-readback-label">AI Quests</span>
                             </div>
-                            <p id="quests-status" class="tool-status" role="status" aria-live="polite">Stops all AI quests in this save.</p>
+                            <p id="quests-status" class="tool-status" role="status" aria-live="polite">Press twice to end every AI quest.</p>
                         </div>
                     </section>
 
@@ -174,19 +174,19 @@
 
         <!-- Help texts: shown in the footer by utilities.js and read out with their control. -->
         <div class="visually-hidden">
-            <p id="locations-help" data-tip="Send map locations to the server so NPCs know the places in your load order.">Sends every location of your load order (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
+            <p id="locations-help" data-tip="Teach NPCs every place in your game.">Sends every location in your game (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
             <p id="locations-stop-help">Stops the location export that is running.</p>
-            <p id="map-tiles-help" data-tip="Build the terrain map of the worldspace you are in and send it to the server.">Builds the Background Life map tiles of the worldspace you stand in from your own terrain textures, the whole worldspace at the coarse levels and the detail around its map markers, and sends them to the CHIM server for its map. Run it once in each worldspace, and again after changing terrain texture mods. The game keeps running while tiles are built; it may take a few minutes.</p>
+            <p id="map-tiles-help" data-tip="Build the map of the world you are in.">Builds the Background Life map tiles of the world you stand in from your own terrain textures, the whole world at the coarse levels and the detail around its map markers, and sends them to the CHIM server for its map. Run it once in each world, and again after changing terrain texture mods. The game keeps running while tiles are built; it may take a few minutes.</p>
             <p id="map-tiles-stop-help">Stops building map tiles. Tiles already built are still sent.</p>
-            <p id="place-help" data-tip="Save this outdoor spot as a custom location NPCs recognize.">Saves the spot where you stand as a custom location, such as a camp, a home or a courtyard. NPCs then know when you are there, and which custom location is near when you are in the wilds. The server hangs it from the nearest game location and its hold. The same locations can be edited on the Locations page of the CHIM server. Only outdoors.</p>
-            <p id="place-name-help" data-tip="Enter the name NPCs will use for this location.">The name NPCs will use, up to 80 characters. Standing in a custom location fills in its name, types and description; change them and press Save changes.</p>
+            <p id="place-help" data-tip="Save this outdoor spot as a custom location NPCs recognize.">Saves the spot where you stand as a custom location, such as a camp, a home or a courtyard. NPCs then know when you are there, and which custom location is near when you are in the wilds. The same locations can be edited on the Locations page of the CHIM server. Only outdoors.</p>
+            <p id="place-name-help" data-tip="Enter the name NPCs will use for this location.">The name NPCs will use, up to 80 characters. Standing in a custom location fills in its name, types and description; change them and press Save Changes.</p>
             <p id="place-size-help">How far around this spot still counts as the location.</p>
             <p id="place-types-help" data-tip="Pick what kind of place this is.">What kind of place this is: Home, Camp, Town, City, Inn, Shop, Farm or Landmark. Home, Town or City let Background Life send NPCs here and make it a valid home for an NPC.</p>
             <p id="place-description-help" data-tip="Describe the place for NPCs.">A short description NPCs read when you are here, up to 1000 characters. Optional.</p>
             <p id="place-shared-help" data-tip="Share this custom location across all saves.">Ticked: every save knows the location. Not ticked: only this save, like your character's own camp.</p>
-            <p id="place-rename-help">Saves the name, types and description typed above to the custom location you are in.</p>
+            <p id="place-rename-help">Saves the name, size, types and description typed above to the custom location you are in.</p>
             <p id="place-remove-help">Forgets the custom location you are in. NPCs no longer know it.</p>
-            <p id="voices-help" data-tip="Send one sample of each game voice for voice cloning.">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
+            <p id="voices-help" data-tip="Send one sample of each game voice for voice cloning.">Sends one sample of every voice type in your game to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
             <p id="voices-stop-help">Stops the game voice export that is running.</p>
             <p id="quests-stop-help" data-tip="Stop every AI quest running in this save.">Stops every AI quest running in this save. Its NPCs and the items and letters it placed in the world go once nobody sees them; items and letters you already carry stay yours. The quests stay saved in the AI Quest Manager, where they can be activated again. Loading an earlier save does not restart them. Press twice to confirm.</p>
             <p id="menu-help">Open the CHIM menu. A running export goes on.</p>

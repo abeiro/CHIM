@@ -200,7 +200,9 @@
     cursor: not-allowed;
 }
 
+/* The switch track alone shows the state; the On/Off text stays only for the code that sets it. */
 .profile-default-state {
+    display: none;
     flex: 0 0 auto;
     min-width: 52px;
     padding: 4px 8px;
@@ -242,7 +244,6 @@
 .profile-connector-slot {
     color: #999;
     font-size: 0.78em;
-    text-transform: uppercase;
 }
 
 .profile-connector-name {

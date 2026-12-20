@@ -25,11 +25,13 @@
         <header class="panel-header">
             <div><h1>Settings</h1></div>
             <div class="header-actions">
-                <span>Web</span>
-                <button data-web="models" class="button secondary compact" type="button">Models</button>
-                <button data-web="profiles" class="button secondary compact" type="button">Profiles</button>
-                <button data-web="narrators" class="button secondary compact" type="button">Narrators</button>
-                <button data-web="prompts" class="button secondary compact" type="button">Prompts</button>
+                <div class="header-web" role="group" aria-label="Open On Web">
+                    <span>Open On Web:</span>
+                    <button data-web="models" class="button secondary compact" type="button">Models</button>
+                    <button data-web="profiles" class="button secondary compact" type="button">Profiles</button>
+                    <button data-web="narrators" class="button secondary compact" type="button">Narrators</button>
+                    <button data-web="prompts" class="button secondary compact" type="button">Prompts</button>
+                </div>
                 <button id="reload-button" class="button secondary compact" type="button">↻ Refresh</button>
                 <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
             </div>
@@ -115,8 +117,6 @@
                         <div>
                             <strong id="profile-editor-name">Select A Profile</strong>
                         </div>
-                        <span id="profile-save-note" class="save-note" role="status" aria-live="polite"></span>
-                        <button id="profile-save" class="button primary" type="submit" disabled>Save</button>
                     </header>
                     <div id="profile-preset-row" class="profile-preset-row">
                         <span id="profile-preset-label" class="profile-preset-label">Profile Preset</span>
@@ -143,7 +143,7 @@
                         </section>
                         <details class="settings-section profile-overrides" open>
                             <summary>Overrides</summary>
-                            <p>Tick a setting to override it for this profile.</p>
+                            <p>Select a setting to change it for this profile.</p>
                             <div id="profile-copy-box" class="profile-action-box" hidden></div>
                             <div id="profile-override-sections" class="settings-grid"></div>
                         </details>
@@ -153,6 +153,11 @@
                         </details>
                     </div>
                     <p id="profile-empty" class="loading-row">Select a profile to see its settings.</p>
+                    <!-- Save sits bottom right, as on Global Settings and in the NPC editor. -->
+                    <footer class="action-bar">
+                        <span id="profile-save-note" class="save-note" role="status" aria-live="polite"></span>
+                        <button id="profile-save" class="button primary" type="submit" disabled>Save</button>
+                    </footer>
                 </form>
             </div>
         </section>
@@ -288,41 +293,41 @@
                     <section class="tab-panel" data-panel="actions" hidden>
                         <div class="npc-action-list">
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><p>Go to this NPC.</p></div>
-                                <button id="npc-visit" class="button secondary" type="button" disabled>Visit</button>
+                                <div class="npc-action-copy"><p>Travel to this NPC.</p></div>
+                                <button id="npc-visit" class="button secondary" type="button" disabled>Go To NPC</button>
                             </article>
                             <article class="npc-action-card">
                                 <div class="npc-action-copy"><p>Bring this NPC to you.</p></div>
-                                <button id="npc-teleport" class="button secondary" type="button" disabled>Teleport</button>
+                                <button id="npc-teleport" class="button secondary" type="button" disabled>Bring Here</button>
                             </article>
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><p>Send this NPC back to where it was before.</p></div>
-                                <button id="npc-return" class="button secondary" type="button" disabled>Return</button>
+                                <div class="npc-action-copy"><p>Send this NPC back where it was.</p></div>
+                                <button id="npc-return" class="button secondary" type="button" disabled>Send Back</button>
                             </article>
                         </div>
                         <p id="npc-move-status" class="action-status" role="status" aria-live="polite"></p>
                     </section>
 
                     <section class="tab-panel" data-panel="schedules" hidden>
-                        <p class="field-note">Where this NPC goes each day. <button class="button compact" type="button" data-web="npcs">Edit Schedules On The Web</button></p>
+                        <p class="field-note">Where this NPC goes each day.</p>
                         <div class="relation-direction">
                             <strong id="schedules-count" role="status" aria-live="polite"></strong>
+                            <button class="button compact web-edit" type="button" data-web="npcs">Edit Schedules On The Web</button>
                             <button id="schedules-refresh" class="button secondary compact" type="button" hidden>↻ Refresh</button>
                         </div>
                         <div id="schedules-list" class="history-list" role="list"></div>
-                        <p class="field-note"><strong>Background Life</strong> · Open Background Life in the CHIM menu to view the roster or enrol the NPC under your crosshair.</p>
+                        <p class="field-note">Manage Background Life from the CHIM menu.</p>
                     </section>
 
                     <section class="tab-panel history-panel" data-panel="history" hidden>
-                        <p class="field-note">Newest first. <button class="button compact" type="button" data-web="npcs">Delete Events On The Web</button></p>
                         <div class="history-inject">
-                            <label class="form-field"><span>Inject Event</span>
+                            <label class="form-field"><span>Tell This NPC Something</span>
                                 <textarea id="history-inject-text" rows="3" maxlength="4000"
                                     placeholder="Lydia wrote to Balgruuf that the player will come to ask for the dragonstone."></textarea></label>
                             <div class="relation-save">
                                 <span id="history-inject-note" class="save-note" role="status"></span>
                                 <button id="history-inject-send" class="button" type="button"
-                                    title="This NPC learns it now and remembers it, even far from you">Inject Event</button>
+                                    title="This NPC learns it now and remembers it, even far from you">Add Event</button>
                             </div>
                         </div>
                         <div class="history-toolbar">
@@ -341,6 +346,7 @@
                                     <option value="other">Other</option>
                                 </select></label>
                             <button id="history-refresh" class="button secondary" type="button" hidden>↻ Refresh</button>
+                            <button class="button compact web-edit" type="button" data-web="npcs">Delete Events On The Web</button>
                         </div>
                         <div id="history-list" class="history-list" role="list" aria-live="polite"></div>
                         <div class="relation-paging">

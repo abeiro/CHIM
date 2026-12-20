@@ -129,7 +129,7 @@
                                     <p class="narrator-web-note">More settings are on the server's Narrators page.</p>
                                     <div class="narrator-actions">
                                         <button type="submit" class="focus-btn focus-btn-compact focus-btn-primary">Save</button>
-                                        <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Use</button>
+                                        <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Make Active</button>
                                         <button type="button" id="narrator-talk-object" class="focus-btn focus-btn-compact">Talk To Crosshair Object</button>
                                         <button type="button" id="narrator-retire" class="focus-btn focus-btn-compact focus-btn-danger" hidden>Retire</button>
                                     </div>
@@ -173,7 +173,7 @@
                         <span id="chat-target" class="target-name no-target">No target</span>
                     </span>
                     <!-- Continue Speaking sits beside who answers: the NPC goes on talking and the chat closes. -->
-                    <button id="chat-continue" class="focus-btn chat-icon-btn" type="button" aria-label="Continue Speaking" title="Continue Speaking: the NPC keeps talking without you saying anything"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg></button>
+                    <button id="chat-continue" class="focus-btn chat-icon-btn" type="button" aria-label="Continue Speaking" title="Continue Speaking: the NPC keeps talking without you saying anything"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/><path d="M10.5 7.4v5.2l4.2-2.6z" fill="currentColor"/></svg></button>
                     <span class="chat-header-spacer"></span>
                     <button id="chat-scene-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene drawer (Ctrl+[)">&#9664; Scene</button>
                     <button id="chat-advanced-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced drawer (Ctrl+])">Advanced &#9654;</button>
@@ -333,7 +333,7 @@
                                 <div class="chatbox-control-value">
                                     <div class="chatbox-tile-selector">
                                         <button id="chat-model-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-model-options" aria-labelledby="chat-model-label chat-model-current" title="Switch the LLM model used for conversation (a server-wide setting)" disabled>
-                                            <span class="chat-chip-icon" aria-hidden="true"></span><span id="chat-model-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                            <span class="chat-chip-icon" aria-hidden="true"></span><span id="chat-model-current" class="mode-badge off" aria-live="polite">Waiting</span>
                                             <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
                                         </button>
                                         <div id="chat-model-options" class="chatbox-tile-options chat-model-options hidden" role="listbox" aria-labelledby="chat-model-label">
@@ -347,13 +347,13 @@
                     <details class="chat-fold" data-fold="context" open>
                         <summary><span class="chatbox-control-label">Context</span></summary>
                         <div class="chat-fold-body">
-                            <span class="chatbox-control-label" id="visual-context">Scene Snapshot</span>
+                            <span class="chatbox-control-label" id="visual-context" hidden>Scene Snapshot</span>
                             <!-- The original per-save Vanilla Dialogue switch. It stays disabled until the plugin reports the
                                  value it uses, so the row never shows a guess. -->
                             <div class="focus-chatbox-capture-controls">
                                 <button id="chat-vanilla-dialogue" class="focus-btn focus-btn-capture is-pending" type="button" aria-pressed="mixed" disabled title="Vanilla dialogue. Waiting for the current setting." aria-label="Vanilla dialogue. Waiting for the current setting.">
                                     <span>Vanilla Dialogue</span>
-                                    <span id="chat-vanilla-dialogue-state" class="capture-background-chat-state">&#8230;</span>
+                                    <span id="chat-vanilla-dialogue-state" class="capture-background-chat-state"></span>
                                 </button>
                                 <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla Dialogue Help" aria-describedby="chat-vanilla-dialogue-help">?</span>
                                 <div id="chat-vanilla-dialogue-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, vanilla dialogue-menu conversations and nearby ambient NPC chatter appear in chat and Recent Context and are added to AI context. When off, both are hidden and capture stops; normal dialogue and subtitles still work. Each save keeps its own choice.</div>
@@ -362,7 +362,7 @@
                             <div class="focus-chatbox-capture-controls">
                                 <button id="chat-spectator" class="focus-btn focus-btn-capture is-pending" type="button" aria-pressed="mixed" disabled title="Spectator. Waiting for the current setting." aria-label="Spectator. Waiting for the current setting.">
                                     <span>Spectator</span>
-                                    <span id="chat-spectator-state" class="capture-background-chat-state">&#8230;</span>
+                                    <span id="chat-spectator-state" class="capture-background-chat-state"></span>
                                 </button>
                                 <span class="chatbox-mode-help" tabindex="0" aria-label="Spectator Help" aria-describedby="chat-spectator-help">?</span>
                                 <div id="chat-spectator-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, NPCs act as if you were not there: they talk among themselves, Director scenes leave you out, and nobody speaks to you or hears your lines. Director, Event Inject, Cheat Mode and the narrator still work. It stays on for every save until you turn it off.</div>

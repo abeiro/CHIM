@@ -71,7 +71,7 @@ namespace chim {
         if (!ServerHandshake::get().npcHypnosis()) {
             reason = "This server does not offer Hypnosis.";
         } else if (argNarrator) {
-            reason = "Hypnosis is for the NPCs. Choose Talk to NPCs first.";
+            reason = "Hypnosis is for NPCs. Switch back to the NPCs first.";
         } else if (!argActor || !argSession) {
             reason = "Look at an AI-enabled NPC, then open the chat to hypnotise them.";
         } else if (character <= 0) {

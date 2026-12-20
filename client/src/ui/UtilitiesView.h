@@ -35,11 +35,11 @@ namespace chim {
         using ActionHandler = std::function<void()>;
 
         // The Custom location card's buttons: save the spot with a name, a size, whether every
-        // playthrough keeps it, its types and a description; update (name, types, description) or
-        // remove the place with this server ID.
+        // playthrough keeps it, its types and a description; update (name, size, types, description) or
+        // remove the place with this server ID. An update's argRadius of 0 keeps the current size.
         using CreatePlaceHandler = std::function<void(const std::string& argName, double argRadius, bool argShared,
             const std::vector<std::string>& argTags, const std::string& argDescription)>;
-        using RenamePlaceHandler = std::function<void(std::int64_t argPlaceId, const std::string& argName,
+        using RenamePlaceHandler = std::function<void(std::int64_t argPlaceId, const std::string& argName, double argRadius,
             const std::vector<std::string>& argTags, const std::string& argDescription)>;
         using RemovePlaceHandler = std::function<void(std::int64_t argPlaceId)>;
 
@@ -149,7 +149,7 @@ namespace chim {
 
         // A command from the page (game thread): {"action":"export_voices" | "stop_voices" |
         // "export_locations" | "stop_locations" | "build_map_tiles" | "stop_map_tiles" | "create_place" (name, radius, shared, tags, description) |
-        // "update_place" (location_id, name, tags, description) | "remove_place" (location_id) | "stop_ai_quests" |
+        // "update_place" (location_id, name, radius, tags, description) | "remove_place" (location_id) | "stop_ai_quests" |
         // "close" | "menu"}. Place commands are checked here for their types; the server checks them again. "menu" is the title: the window
         // closes and the CHIM menu opens. Navigation and close echo the current opening; exports keep
         // their existing payloads. The callback captures the game and page before queueing work.

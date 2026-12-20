@@ -1114,7 +1114,7 @@ namespace chim {
             return false;
         }
         if (argText.empty() || argText.size() > MAX_DIRECTOR_NOTE_BYTES) {
-            argProblem = "Keep your scene note to 500 bytes or fewer.";
+            argProblem = "Scene note is too long. Shorten it.";
             return false;
         }
         if (!argOnSettled) {

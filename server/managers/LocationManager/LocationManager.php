@@ -403,7 +403,7 @@ final class LocationManager
     }
 
     /**
-     * Changes the name, types or description of a place the playthrough sees, from the game; returns why it was refused, or null.
+     * Changes the name, size, types or description of a place the playthrough sees, from the game; returns why it was refused, or null.
      *
      * The same rules as a rename (name) and the Locations page (types) apply.
      * The caller holds the place lock.
@@ -421,6 +421,9 @@ final class LocationManager
                 return 'name_taken';
             }
             $columns['name'] = $input->name;
+        }
+        if ($input->radius !== null && $input->radius !== (float) $place['radius']) {
+            $columns['radius'] = $input->radius;
         }
         if ($input->tags !== null) {
             $tags = $this->canonicalTags($input->tags);

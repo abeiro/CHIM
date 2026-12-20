@@ -162,7 +162,7 @@ name must not repeat any place of any playthrough.
 | `position` | yes | The player's `x`, `y` (and `z`, unused) with the `worldspace` they stand in, in the shape a marker reports it. |
 | `kind` | create | `player` or `curated`. |
 | `name` | create, rename | 1 to 80 characters once runs of spaces are joined; no control characters or line breaks. Unique, ignoring case, among the places the playthrough sees. |
-| `radius` | create | 256 to 8192 game units. |
+| `radius` | create; no (update) | 256 to 8192 game units. |
 | `location_id` | rename, update, remove | A place the playthrough sees. |
 | `tags` | no (create, update) | Types, as on the Locations page: at most 12, each one of `LocationTags::CUSTOM_TAGS` or a tag the game's keywords give (`409 unknown_tag`). |
 | `description` | no (create, update) | Up to 1000 characters; line breaks kept; null or empty clears it on `update`. |

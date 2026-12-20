@@ -25,7 +25,7 @@ final class LocationPlaceInput
     public const ACTION_CREATE = 'create';
     public const ACTION_RENAME = 'rename';
     public const ACTION_REMOVE = 'remove';
-    // Changes any of the name, types and description of the place with location_id.
+    // Changes any of the name, size, types and description of the place with location_id.
     public const ACTION_UPDATE = 'update';
     public const ACTIONS = [self::ACTION_LOOK, self::ACTION_CREATE, self::ACTION_RENAME, self::ACTION_REMOVE, self::ACTION_UPDATE];
 
@@ -94,8 +94,9 @@ final class LocationPlaceInput
         $names = $creates || $action === self::ACTION_RENAME || ($updates && array_key_exists('name', $input));
         $changesOne = $action === self::ACTION_RENAME || $action === self::ACTION_REMOVE || $updates;
         $describes = $creates || $updates;
-        if ($updates && !array_key_exists('name', $input) && !array_key_exists('tags', $input) && !array_key_exists('description', $input)) {
-            throw new InvalidArgumentException('An update must change the name, the tags or the description.');
+        if ($updates && !array_key_exists('name', $input) && !array_key_exists('radius', $input) && !array_key_exists('tags', $input)
+            && !array_key_exists('description', $input)) {
+            throw new InvalidArgumentException('An update must change the name, the radius, the tags or the description.');
         }
         $kind = $input['kind'] ?? null;
         if ($creates && (!is_string($kind) || !in_array($kind, self::KINDS, true))) {
@@ -118,7 +119,7 @@ final class LocationPlaceInput
             self::worldspace($position['worldspace'] ?? null),
             $creates ? $kind : null,
             $names ? self::name($input['name'] ?? null) : null,
-            $creates ? self::radius($input['radius'] ?? null) : null,
+            $creates || ($updates && array_key_exists('radius', $input)) ? self::radius($input['radius'] ?? null) : null,
             $changesOne ? $locationId : null,
             $locationRid === null ? null : RuntimeId::tryParse($locationRid)->value,
             $describes && array_key_exists('tags', $input) ? LocationEditor::tags($input['tags']) : null,

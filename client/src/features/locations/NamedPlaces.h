@@ -77,8 +77,9 @@ namespace chim {
         // Renames the place with this server ID.
         void rename(std::int64_t argPlaceId, const std::string& argName);
 
-        // Sets the name (kept when empty), types and description (cleared when empty) of the place with this server ID.
-        void update(std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags, const std::string& argDescription);
+        // Sets the name (kept when empty), size (kept when 0), types and description (cleared when empty) of the place with this server ID.
+        void update(std::int64_t argPlaceId, const std::string& argName, double argRadius, const std::vector<std::string>& argTags,
+            const std::string& argDescription);
 
         // Removes the place with this server ID.
         void remove(std::int64_t argPlaceId);

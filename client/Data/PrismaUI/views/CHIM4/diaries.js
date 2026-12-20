@@ -11,9 +11,9 @@
     // Entries on one book page, as the server reads them.
     var PAGE_SIZE = 10;
     var PROVENANCE = {
-        requested: 'On request',
-        after_wait: 'After waiting',
-        after_sleep: 'After sleeping',
+        requested: 'On Request',
+        after_wait: 'After Waiting',
+        after_sleep: 'After Sleeping',
         background_life: 'Background Life'
     };
     var opening = '', request = '', active = false, retired = false;
@@ -107,17 +107,22 @@
             var meta = document.createElement('span');
             meta.className = 'diaries-author-meta';
             meta.textContent = author.entries + (author.entries === 1 ? ' entry' : ' entries') + (author.latest ? ' · ' + author.latest : '');
+            // Every row keeps the rounded frame; the silhouette shows when there is no picture or it fails.
+            var frame = document.createElement('span');
+            frame.className = 'list-portrait';
+            frame.setAttribute('aria-hidden', 'true');
+            frame.innerHTML = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
             if (typeof author.portrait === 'string' && author.portrait.startsWith('http://')) {
                 var portrait = document.createElement('img');
                 portrait.alt = '';
-                portrait.className = 'list-portrait';
                 portrait.loading = 'lazy';
                 portrait.addEventListener('error', function () {
                     if (!this.onerror) { this.remove(); }
                 });
                 window.chimPortrait(portrait, author.livePortrait, author.portrait);
-                button.appendChild(portrait);
+                frame.appendChild(portrait);
             }
+            button.appendChild(frame);
             button.appendChild(name);
             button.appendChild(meta);
             button.addEventListener('click', function () { readBook(author.id, 0); });
@@ -128,7 +133,7 @@
 
     function renderBook(page) {
         var author = authorNamed(page.character);
-        bookTitle.textContent = author ? author.name + '’s diary' : '';
+        bookTitle.textContent = author ? author.name + '’s Diary' : '';
         list.textContent = '';
         var lastDate = null;
         page.entries.forEach(function (entry) {

@@ -96,7 +96,7 @@ body {
 .narrator-cue {
     position: fixed;
     left: 20px;
-    bottom: calc(min(300px, 32vh) + 30px);
+    bottom: calc(19vh + min(300px, 32vh) + 12px);
     z-index: 2002;
     max-width: min(720px, 44vw);
     padding: 8px 14px;
@@ -2108,7 +2108,7 @@ body {
     }
 
     .narrator-cue {
-        bottom: calc(min(240px, 28vh) + 30px);
+        bottom: calc(19vh + min(240px, 28vh) + 12px);
         max-width: min(520px, calc(100vw - 40px));
     }
 
@@ -2736,10 +2736,6 @@ body {
     min-height: 18px;
 }
 
-.chat-chip-icon:empty::before {
-    content: '\2026';
-}
-
 #focus-chatbox-shell .chat-chips .chatbox-tile-trigger {
     justify-content: center;
     width: 30px;
@@ -3134,7 +3130,7 @@ body {
 .scene-role:not(:empty) + .scene-tag:not(:empty) { margin-left: 5px; }
 .scene-detail, .scene-help, .scene-distance { font-size: .85em; color: var(--chim-text-muted, #bdbdc7); }
 /* Reserve the status line so a change of aim never moves the next control. */
-.scene-detail { display: block; line-height: 1.2; min-height: 2.4em; }
+.scene-detail { display: block; line-height: 1.2; min-height: 1.2em; }
 .scene-status { display: block; }
 .scene-distance { min-width: 4ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .scene-profile { opacity: 0; padding: 4px; min-width: 24px; }
@@ -3168,6 +3164,11 @@ body {
 .chat-fold-body .focus-chatbox-soulgaze { flex-direction: column; }
 .chat-fold-body .chat-delete-options:not(.hidden) { grid-template-columns: 1fr; }
 .chat-fold-body .chat-delete-selector { width: auto; }
+/* Tighter folds, so Halt AI Actions clears the Position footer at the default height. */
+.chat-fold { padding: 6px 0 8px; }
+.chat-fold-body { gap: 8px; padding-top: 6px; }
+/* No guessed ON/OFF chip while the plugin has not reported the setting. */
+.capture-background-chat-state:empty { display: none; }
 
 /* The message box and its placeholder use the page font, not the browser's monospace textarea default that the
    theme's control-face rule reverts to. A theme pack's control or body font still applies. */
