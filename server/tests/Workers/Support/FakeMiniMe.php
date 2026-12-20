@@ -26,22 +26,21 @@ final class FakeMiniMe implements MiniMeClientInterface
     public ?Closure $afterEmbed = null;
 
     /**
-     * Keeps the trigger answers analyze() gives; $available false makes embed() answer nothing.
+     * Keeps the memory trigger answer analyze() gives; $available false makes embed() answer nothing.
      */
     public function __construct(
         private readonly ?bool $memoryTrigger = true,
-        private readonly ?bool $actionTrigger = true,
         private readonly bool $available = true,
         private readonly int $dimensions = 384,
     ) {
     }
 
     /**
-     * Returns the scripted triggers with the keyword embedding of the text.
+     * Returns the scripted memory trigger with the keyword embedding of the text.
      */
     public function analyze(string $text): DialogueIntent
     {
-        return new DialogueIntent($this->memoryTrigger, $this->actionTrigger, $this->embed($text));
+        return new DialogueIntent($this->memoryTrigger, null, $this->embed($text));
     }
 
     /**

@@ -405,8 +405,8 @@ final class ConfigManagerTest extends TestCase
     }
 
     /**
-     * minime.timeout_ms is retired. Stored rows stay and are ignored. minime.action_trigger is a global
-     * switch again, on by default. Dialogue calls use a 400 ms budget unless the caller passes another limit.
+     * minime.timeout_ms and minime.action_trigger are retired. Stored rows stay and are ignored.
+     * Dialogue calls use a 400 ms budget unless the caller passes another limit.
      */
     public function testMiniMeTimeoutAndActionTriggerAreRetired(): void
     {
@@ -427,11 +427,9 @@ final class ConfigManagerTest extends TestCase
         } catch (InvalidArgumentException) {
             self::assertSame([], $manager->metadataWarnings(ConfigManager::SCOPE_GLOBAL, ['settings' => ['minime.timeout_ms' => 50]]));
         }
-        self::assertNotContains(ConfigManager::MINIME_ACTION_TRIGGER, ConfigManager::RETIRED_SETTING_KEYS);
-        self::assertContains(ConfigManager::MINIME_ACTION_TRIGGER, array_column($manager->definitions(), 'key'));
-        self::assertTrue($manager->get(ConfigManager::MINIME_ACTION_TRIGGER));
-        $manager->set(ConfigManager::MINIME_ACTION_TRIGGER, false);
-        self::assertFalse($manager->get(ConfigManager::MINIME_ACTION_TRIGGER));
+        self::assertContains('minime.action_trigger', ConfigManager::RETIRED_SETTING_KEYS);
+        self::assertNotContains('minime.action_trigger', array_column($manager->definitions(), 'key'));
+        self::assertSame([], $manager->metadataWarnings(ConfigManager::SCOPE_NPC, ['settings' => ['minime.action_trigger' => false]]));
         $cooldown = ConfigManager::DIARY_COOLDOWN_SECONDS;
         $stored = ['settings' => ['minime.timeout_ms' => 80, $cooldown => 30]];
         $kept = $manager->validateMetadata(ConfigManager::SCOPE_NPC, [

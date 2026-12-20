@@ -4453,18 +4453,6 @@ function processDialogue(
             : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText, $playerSpeechPoll));
         DialogueStageTiming::mark('minime');
         DialogueStageTiming::note('minime_ms', $memories->miniMeDurationsMs());
-        if ($playerText !== null && $intent->actionTrigger === false && PlayerLineDelivery::isCheatLine($input)) {
-            // A Cheat Mode line always offers actions: the player asked for something to be done.
-            $intent = new DialogueIntent($intent->memoryTrigger, null, $intent->embedding);
-        }
-        if ($playerText !== null && $intent->actionTrigger === false && $pluginTurn !== null) {
-            // A plugin started this turn to have the NPC say and do something, so it offers actions like a player line.
-            $intent = new DialogueIntent($intent->memoryTrigger, null, $intent->embedding);
-        }
-        if ($playerText !== null && $intent->actionTrigger === false && $takeHeldItem !== null && $rechat === null) {
-            // The player is holding something out while speaking: the NPC may take it, so the line offers actions.
-            $intent = new DialogueIntent($intent->memoryTrigger, null, $intent->embedding);
-        }
         // Extra answer fields asked for by plugins go both into the prompt and into the parser. The private thought
         // field is the NPC's own: a plugin that asked for it, in any case or spelling, gets none, whether or not the
         // NPC keeps thoughts, so the model is never asked for it outside that feature and never hands it to a plugin.

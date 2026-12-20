@@ -8,10 +8,9 @@
  * 2. the memory recalled after the NPC's previous reply: only the latest
  *    memory.recall event of that NPC, never a pile of them, so a wrong recall
  *    cannot keep feeding itself (poisoning);
- * 3. memories found now for the player's line, on every line the player
- *    speaks. MiniMe's memory answer is not used: on tests/memory-eval.php it
- *    said a line needed no memory for 16 of 39 questions that had one, and
- *    lowering the cutoff when it said yes let unrelated memories in.
+ * 3. memories found now for the player's line, unless MiniMe's
+ *    /memory-trigger answers NO_TRIGGER for it. Questions, unpunctuated speech
+ *    and lines without an answer still search.
  *
  * A search ranks the memories the NPC remembers by a score from 0 to 1:
  * 0.7 x vector similarity + 0.3 x full-text rank when both the line and the
@@ -172,11 +171,9 @@ final class MemoryManager implements MemoryManagerInterface
     /**
      * Asks MiniMe about the player's line; without MiniMe the intent has no answers, which keeps the plain behaviour.
      *
-     * MiniMe's memory answer is dropped, so every line searches memories at
-     * the usual cutoffs (see the class comment); its embedding is kept for
-     * that search.
-     * MiniMe's action answer is kept while MiniMe is on and minime.action_trigger is on (the default).
-     * With that switch off the action answer is dropped, so actions are offered. No answer still offers actions.
+     * MiniMe's memory answer decides whether the line searches memories, and its embedding is used for that
+     * search. A negative answer only suppresses a completed statement or exclamation.
+     * MiniMe never decides actions, so the intent always offers them.
      * An empty line and a disabled MiniMe make no call. A call prefetchIntent() started for the same line is collected
      * instead of asking again; $whileWaiting is then called between short waits while MiniMe answers.
      */
@@ -193,12 +190,13 @@ final class MemoryManager implements MemoryManagerInterface
             $intent = $this->usesConfiguredMiniMe && $prefetched !== null && $prefetched['text'] === $playerText
                 ? ($prefetched['intent'])($whileWaiting)
                 : $miniMe->analyze($playerText);
-            if ($intent->actionTrigger !== null
-                && (new ConfigManager())->get(ConfigManager::MINIME_ACTION_TRIGGER) === false) {
-                return new DialogueIntent(null, null, $intent->embedding);
+            // The classifier misses spoken questions when transcription drops their punctuation.
+            $memoryTrigger = $intent->memoryTrigger;
+            if ($memoryTrigger === false && (str_contains($playerText, '?') || !preg_match('/[.!]$/', rtrim($playerText)))) {
+                $memoryTrigger = null;
             }
 
-            return new DialogueIntent(null, $intent->actionTrigger, $intent->embedding);
+            return new DialogueIntent($memoryTrigger, null, $intent->embedding);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'MemoryManager', 'MiniMe failed: ' . $exception->getMessage());
             return new DialogueIntent();
@@ -206,7 +204,7 @@ final class MemoryManager implements MemoryManagerInterface
     }
 
     /**
-     * Returns how long MiniMe's calls of the last intentFor() took in milliseconds (action, embed); empty without a call.
+     * Returns how long MiniMe's calls of the last intentFor() took in milliseconds (memory, embed); empty without a call.
      *
      * @return array<string, float>
      */

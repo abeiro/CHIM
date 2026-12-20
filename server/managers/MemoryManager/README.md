@@ -40,20 +40,16 @@ Chat scene episodes are chosen as if the NPC had no summary yet.
 All of it runs after the DLL already has its HTTP answer.
 
 1. Voice input skips MiniMe and uses text search without a query embedding.
-   For typed input, `intentFor()` sends the player's line to MiniMe's `/action-trigger` and
-   `/embed` in parallel, within a 400 ms budget (`/memory-trigger` is not
-   asked: every line searches memories). A
+   For typed input, `intentFor()` sends the player's line to MiniMe's
+   `/memory-trigger` and `/embed` in parallel, within a 400 ms budget. A
    caller may pass a tighter remaining limit or a longer background timeout.
    A call that fails, times out or answers `INVALID` counts as no answer.
    MiniMe is not called while it is off. An embedding must match the bundled
    model’s 384-value format.
-2. The prompt is built. The NPC's memories are searched on every line the
-   player speaks: the `/memory-trigger` answer is not used, because on
-   `tests/memory-eval.php` it said `NO_TRIGGER` for 16 of 39 lines that needed
-   a memory, and lowering the cutoff on `TRIGGER` let unrelated memories in.
-   If `/action-trigger` said `NO_TRIGGER`, the actions section
-   stays empty. No answer still offers actions. The dialogue route still
-   authorizes which actions a line may offer.
+2. The prompt is built. The NPC's memories are searched for the player's
+   line unless `/memory-trigger` said `NO_TRIGGER`. Only lines ending in `.` or `!`
+   without a `?` can skip retrieval. Questions, unpunctuated speech and lines
+   without an answer still search. MiniMe does not decide actions.
    Without an embedding the search uses full-text ranking.
 3. After the reply has reached the game, `recallAfterReply()` searches again
    with the player's line and the reply. Voice uses text search again.

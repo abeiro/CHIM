@@ -315,56 +315,54 @@ final class MemoryManagerTest extends TestCase
     }
 
     /**
-     * MiniMe saying a line needs no memory does not stop the search.
+     * MiniMe saying a line needs no memory skips the search; TRIGGER and no answer still search.
      */
-    public function testNoTriggerStillSearches(): void
+    public function testNoTriggerSkipsTheSearch(): void
     {
         $this->embedAll();
-        $memories = new MemoryManager(new FakeMiniMe(memoryTrigger: false));
-        $intent = $memories->intentFor('Remember the dragon at the watchtower?');
+        $line = 'Remember the dragon at the watchtower.';
+        $quiet = (new MemoryManager(new FakeMiniMe(memoryTrigger: false)))->intentFor($line);
+        $this->assertFalse($quiet->searchesMemories());
+        $this->assertSame([], (new MemoryManager())->memoriesFor($this->lydia, 5000, $this->query($line, $quiet)));
 
-        $this->assertTrue($intent->searchesMemories());
-        $this->assertSame(
-            [['text' => self::DRAGON, 'gamets' => 1000]],
-            $memories->memoriesFor($this->lydia, 5000, $this->query('Remember the dragon at the watchtower?', $intent))
-        );
+        foreach ([true, null] as $answer) {
+            $memories = new MemoryManager(new FakeMiniMe(memoryTrigger: $answer));
+            $intent = $memories->intentFor($line);
+            $this->assertTrue($intent->searchesMemories());
+            $this->assertSame(
+                [['text' => self::DRAGON, 'gamets' => 1000]],
+                $memories->memoriesFor($this->lydia, 5000, $this->query($line, $intent))
+            );
+        }
     }
 
     /**
-     * MiniMe's action answer is kept for every NPC, including one with a stored minime.action_trigger row.
-     * No answer still offers actions. A disabled client and a blank line make no call.
+     * MiniMe's memory answer and embedding are kept, and every line offers actions.
+     * NO_TRIGGER on a question counts as no answer, so the line still searches.
+     * A disabled client and a blank line make no call.
      */
-    public function testActionTriggerAnswerIsKept(): void
+    public function testMiniMeDecidesMemoriesNotActions(): void
     {
-        $miniMe = new FakeMiniMe(memoryTrigger: false, actionTrigger: false);
-        $memories = new MemoryManager($miniMe);
-        $this->database->setNpcSetting($this->lydia, 'minime.action_trigger', false);
-        $intent = $memories->intentFor('take a seat meanwhile');
+        $miniMe = new FakeMiniMe(memoryTrigger: false);
+        $intent = (new MemoryManager($miniMe))->intentFor('take a seat meanwhile.');
 
-        $this->assertFalse($intent->offersActions(), 'NO_TRIGGER is kept.');
-        $this->assertTrue($intent->searchesMemories(), "MiniMe's memory answer is not used.");
+        $this->assertTrue($intent->offersActions());
+        $this->assertFalse($intent->searchesMemories(), 'NO_TRIGGER is kept.');
         $this->assertNotNull($intent->embedding, 'The embedding is kept.');
-        $this->assertSame(['take a seat meanwhile'], $miniMe->embedded);
-
-        $open = new MemoryManager(new FakeMiniMe(memoryTrigger: true, actionTrigger: null));
-        $this->assertTrue($open->intentFor('take a seat meanwhile')->offersActions(), 'No answer still offers actions.');
+        $question = (new MemoryManager(new FakeMiniMe(memoryTrigger: false)))->intentFor('Where is the dragon?');
+        $this->assertTrue($question->searchesMemories() && $question->embedding !== null, 'A question still searches.');
+        $this->assertSame(['take a seat meanwhile.'], $miniMe->embedded);
+        $this->assertTrue((new MemoryManager($miniMe))->intentFor('Where is the dragon')->searchesMemories());
 
         $idle = new FakeMiniMe();
         $off = new MemoryManager(null, false);
-        $quiet = $off->intentFor('take a seat meanwhile');
+        $quiet = $off->intentFor('take a seat meanwhile.');
         $blank = (new MemoryManager($idle))->intentFor('   ');
         $this->assertTrue($quiet->offersActions());
         $this->assertTrue($quiet->searchesMemories());
         $this->assertNull($quiet->embedding);
         $this->assertTrue($blank->offersActions());
         $this->assertSame([], $idle->embedded, 'A blank line does not call MiniMe.');
-
-        // With the global action filter off, NO_TRIGGER no longer removes the actions; the rest is kept.
-        (new ConfigManager())->set(ConfigManager::MINIME_ACTION_TRIGGER, false);
-        $unfiltered = (new MemoryManager(new FakeMiniMe(memoryTrigger: false, actionTrigger: false)))->intentFor('take a seat meanwhile');
-        $this->assertTrue($unfiltered->offersActions());
-        $this->assertTrue($unfiltered->searchesMemories());
-        $this->assertNotNull($unfiltered->embedding);
     }
 
     /**

@@ -249,7 +249,7 @@ Validation rules:
   or price, using an offered action when one does it
   (`managers/PromptManager/README.md`). The game sends it only after health reports
   `server.capabilities.player_compliance`. A Cheat Mode line always offers
-  actions, whatever the action trigger decided. With
+  actions. With
   `dialogue.action_resolution` `two_step`, only the first call carries the
   rule and the resolver maps the intent as usual. Cheat Mode stays inside
   the roleplay: it is never offered a console command (see "Console
@@ -3200,7 +3200,7 @@ answers it first may take the item; the turns that follow do not offer it.
 
 The turn says what the player holds (next section); the NPC the line was
 captured for also reads how to take it. Such a line always offers
-actions, whatever the action trigger decided, and lists `take_held_item` after
+actions and lists `take_held_item` after
 the actions it already offers. The row takes no argument: a target, item or
 amount the model writes is ignored. In two-step resolution the second call
 sees it as a bare option. A reply that names the action, in the model's reply
