@@ -1828,6 +1828,13 @@ CREATE TABLE core_npc_biography_application (
 );
 
 -- next
+CREATE TABLE core_npc_biography_catalog_state (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    identity_digest character(64) NOT NULL,
+    placements integer NOT NULL
+);
+
+-- next
 CREATE TABLE core_npc_biography_import (
     character_id integer NOT NULL,
     npc_name character varying(128) NOT NULL,
@@ -1849,7 +1856,7 @@ CREATE TABLE core_npc_biography_name (
     npc_name text NOT NULL,
     race text,
     reason text,
-    fields jsonb
+    fields jsonb NOT NULL
 );
 
 -- next
@@ -1867,8 +1874,7 @@ CREATE TABLE core_npc_biography_stock (
     base_plugin text NOT NULL,
     base_formid text NOT NULL,
     npc_name text NOT NULL,
-    race text NOT NULL,
-    fields jsonb NOT NULL
+    race text NOT NULL
 );
 
 -- next

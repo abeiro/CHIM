@@ -249,7 +249,10 @@ CREATE UNIQUE INDEX core_npc_bio_template_active_target ON core_npc_biography_te
 CREATE INDEX core_npc_bio_template_target_idx ON core_npc_biography_template USING btree (target_key);
 
 -- next
-CREATE UNIQUE INDEX core_npc_biography_import_match_key ON core_npc_biography_import USING btree (npc_name, ((COALESCE((match_report ->> 'outcome'::text), ''::text) = 'imported_by_name'::text)));
+CREATE UNIQUE INDEX core_npc_biography_import_name ON core_npc_biography_import (npc_name) WHERE match_report->>'outcome' = 'imported_by_name';
+
+-- next
+CREATE INDEX core_npc_biography_stock_name ON core_npc_biography_stock (npc_name);
 
 -- next
 CREATE INDEX core_npc_created_gamets_idx ON core_npc USING btree (created_gamets);

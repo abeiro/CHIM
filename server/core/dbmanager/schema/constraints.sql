@@ -457,10 +457,6 @@ ALTER TABLE ONLY core_npc_biography_request
 
 -- next
 ALTER TABLE ONLY core_npc_biography_stock
-    ADD CONSTRAINT core_npc_biography_stock_npc_name_key UNIQUE (npc_name);
-
--- next
-ALTER TABLE ONLY core_npc_biography_stock
     ADD CONSTRAINT core_npc_biography_stock_pkey PRIMARY KEY (plugin, refid);
 
 -- next
