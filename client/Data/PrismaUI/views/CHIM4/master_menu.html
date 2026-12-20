@@ -56,6 +56,8 @@
                 <path id="npc-wheel-sector" class="npc-wheel-sector"/>
                 <path id="npc-wheel-sector-edge" class="npc-wheel-sector-edge"/>
             </svg>
+            <button type="button" class="npc-slot" data-slot="npcActivate" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10 M7 5a9 9 0 1 0 10 0"/></svg><span>Activate</span></button>
             <button type="button" class="npc-slot" data-slot="talk">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M7 9h10 M7 12h6"/></svg><span>Talk</span></button>
             <button type="button" class="npc-slot" data-slot="interact">
@@ -94,7 +96,6 @@
                 <h1 id="npc-wheel-name"></h1>
                 <p id="npc-wheel-detail"></p>
                 <p id="npc-wheel-chips"></p>
-                <button type="button" id="npc-wheel-activate" class="npc-wheel-activate" hidden>Activate</button>
                 <button type="button" id="npc-wheel-refresh" class="npc-wheel-refresh" hidden>New Portrait</button>
             </div>
         </div>

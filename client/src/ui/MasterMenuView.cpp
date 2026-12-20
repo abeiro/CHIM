@@ -341,10 +341,16 @@ namespace chim {
         if (isOpen) {
             return;
         }
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
+        if (!actor || actor->IsDeleted()) {
+            return;
+        }
+        wheelActor = actor->GetHandle();
         npcWheelId = argActorId;
         openFromWindow();
         if (!isOpen) {
             npcWheelId = 0;
+            wheelActor.reset();
         }
     }
 
@@ -534,6 +540,7 @@ namespace chim {
         objectNpcOpen = false;
         objectNpcChoices.clear();
         npcWheelId = 0;
+        wheelActor.reset();
     }
 
     // Send active diagnostics separately from the addresses saved for the next start.
@@ -1043,14 +1050,14 @@ namespace chim {
             }
             handOff("npc_editor", [actorId = npcWheelId, tab]() { ConfigManagerView::openNpcEditorFromKey(actorId, tab); });
         } else if (action == "npcActivate") {
-            // The NPC wheel's Activate: the same manual activation as [Npcs] ActivateKey; the menu closes.
-            auto* actor = npcWheelId != 0 ? RE::TESForm::LookupByID<RE::Actor>(npcWheelId) : nullptr;
+            // A delayed Activate must never toggle off an NPC that became active after opening.
+            const auto actor = wheelActor.get();
             close();
-            if (!actor || actor->IsDeleted()) {
-                RE::SendHUDMessage::ShowHUDMessage("CHIM: that NPC is no longer here.", nullptr, false);
+            if (!actor || actor->IsDeleted() || actor->IsDead()) {
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: that NPC is no longer available.", nullptr, false);
                 return;
             }
-            NpcRegistration::activateManually(actor);
+            NpcRegistration::activateManually(actor.get(), NpcRegistration::ManualAction::ENABLE);
         } else if (action == "npcPortrait") {
             // The NPC wheel's New portrait: the menu closes and the headshot is taken once the game runs again.
             auto* actor = npcWheelId != 0 ? RE::TESForm::LookupByID<RE::Actor>(npcWheelId) : nullptr;

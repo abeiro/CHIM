@@ -424,7 +424,7 @@ namespace chim {
         }
     }
 
-    void NpcRegistration::activateManually(RE::Actor* argActor) {
+    void NpcRegistration::activateManually(RE::Actor* argActor, ManualAction argAction) {
         // Toggle only confirmed state. A retry while waiting repeats the same direction.
         auto agent = readActor(argActor, true);
         if (!agent) {
@@ -438,7 +438,8 @@ namespace chim {
         auto& registry = AgentRegistry::get();
         agent->gamets = SaveState::currentGamets();
         const auto known = registry.find(agent->rid);
-        const bool turnOff = known && known->active && (!agent->rid.starts_with("FF") || known->actorHandle == agent->actorHandle);
+        const bool turnOff = argAction == ManualAction::TOGGLE && known && known->active &&
+            (!agent->rid.starts_with("FF") || known->actorHandle == agent->actorHandle);
         agent->activation = turnOff ? MANUAL_OFF : MANUAL_ACTIVATION;
         if (!remember(*agent)) {
             registry.setActivation(agent->rid, agent->activation);
