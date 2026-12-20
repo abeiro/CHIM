@@ -92,11 +92,17 @@ namespace chim {
         // FollowerParty::members() reads them. Also sent with book reads, which the server turns into context events.
         static nlohmann::json party();
 
-        // rids of the managed-kind NPCs that can see an event: alive, loaded and within [Context]
-        // ListenDistance of the player, the same reach as dialogue's actors.present (game thread).
-        // Action events come in bursts (a fight sends several a second), so one scan is reused for
-        // WITNESS_SCAN_TTL within the same load instead of walking the actor list for every event.
-        static const std::vector<std::string>& witnesses();
+        // True when argListener hears what happens at argSource (game thread): both are in the same place
+        // (one interior cell, or the same exterior worldspace) and argListener is within argRadius of it,
+        // or within half of it without a line of sight to argSource, as walls and doors muffle sound.
+        static bool canHear(RE::Actor& argListener, RE::Actor& argSource, float argRadius);
+
+        // rids of the managed-kind NPCs that hear an event at argSource (the player when null), nearest
+        // first: alive, loaded and passing canHear with argRadius ([Context] ListenDistance when 0) or
+        // their own listen_distance override (game thread). Action events come in bursts (a fight sends
+        // several a second), so one scan for the same source and radius is reused for WITNESS_SCAN_TTL
+        // within the same load instead of walking the actor list for every event.
+        static const std::vector<std::string>& witnesses(RE::Actor* argSource = nullptr, float argRadius = 0.0f);
 
         // Identity of one event the server must be able to recognise: a lowercase UUID request_id made
         // once when the event happened, and the load session it happened in. A plain copy, so it may be
@@ -183,10 +189,12 @@ namespace chim {
         // How long one witnesses() scan is reused, at most WITNESS_LIMIT rids.
         static constexpr auto        WITNESS_SCAN_TTL = std::chrono::milliseconds(1000);
         static constexpr std::size_t WITNESS_LIMIT = 24;
-        // Last witnesses() scan, the time it was read and the load it belongs to. Only the game thread uses them.
+        // Last witnesses() scan, the time it was read, the load, source and radius it belongs to. Only the game thread uses them.
         static inline std::vector<std::string>                 scannedWitnesses;
         static inline std::chrono::steady_clock::time_point    witnessesScannedAt;
         static inline std::uint64_t                            witnessesEpoch = 0;
+        static inline RE::FormID                               witnessesSource = 0;
+        static inline float                                    witnessesRadius = 0.0f;
 
         // The newest location change, waiting to settle. Game thread only.
         struct PendingLocation {

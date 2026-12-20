@@ -212,6 +212,9 @@ namespace chim {
         // MAX_LISTENER_DISTANCE times 0.35 for a whisper, 0.2 for close talk and 2 for a shout, halved while
         // sneaking, never beyond [Context] ListenDistance. Who answers is chosen within it; a group keeps its own reach.
         static float hearingRange();
+        // The Speech mode's reach multiplier used by hearingRange(), halved while sneaking. A direct
+        // line's present actors hear it within [Context] ListenDistance times this.
+        static float speechScale();
         // routing.source: names this routing rule for the server's records.
         static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";

@@ -641,7 +641,8 @@ gets the root request's value. No column, table or migration is added.
 Both lines use the request's `gamets`, `gametm`, and `chain_id`; at equal
 game time the player line is first by ID. `characters_present` lists the
 speaker, the listener, and every other valid `actors.present` rid once, with
-role `present`; `party` comes from `actors.companions`. The payload holds
+role `present`, except a row the game marks `hears: false` (out of earshot for
+the chat's Speech mode, still listed as present for the prompt); `party` comes from `actors.companions`. The payload holds
 `text` and, when given, `speaker_name`, `listener_name`, `input_mode` and
 `nearby` (player; the creatures, enemies and bodies of `actors.nearby`, as
 `NearbyCreatures` keeps them) or `mood`, `emotion_intensity`, `lang` and `gesture` (NPC).

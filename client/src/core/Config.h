@@ -83,8 +83,8 @@ namespace chim {
         // [Npcs] NameSettleSeconds: a loaded NPC is registered only once its display name has not
         // changed for this long (RealNames Extended renames generic NPCs after they load). 0 = no wait.
         float npcNameSettleSeconds = DEFAULT_NPC_NAME_SETTLE_SECONDS;
-        // [Context] ListenDistance: ambient dialogue farther than this from the player (game units,
-        // about 70 per metre) is not reported.
+        // [Context] ListenDistance: how far NPCs hear a line or notice an event, from its speaker or actor
+        // (game units, about 70 per metre); ambient dialogue farther than this from the player is not reported.
         float listenDistance = DEFAULT_LISTEN_DISTANCE;
         // [Context] NearbyDistance: loaded actors within this distance of the player (game units) are
         // listed in a player line's actors.nearby, so the line can name them, such as a giant to attack.

@@ -13,7 +13,8 @@ a server change except group 3.
 
 **Witnesses (2026-11-10):** every `npc.action` / `player.action` also lists, with role `present`, the
 managed-kind NPCs alive, loaded and within `[Context] ListenDistance` of the player
-(`ContextEvents::witnesses()`), so NPCs that saw an action have it in their context, not only the party.
+(`ContextEvents::witnesses()`; since 2026-12-19 measured from the speaker or actor, in the same place,
+at half the distance without a line of sight, nearest first), so NPCs that saw an action have it in their context, not only the party.
 Since 2026-11-17 `menu_dialogue` and `ambient_dialogue` list the same witnesses (`ContextEvents::sendSpoken`):
 the server lets an NPC hear a spoken line only when it is in `characters_present`, never through the party,
 so a follower standing by while the player talked to another NPC never had that conversation in its context.
