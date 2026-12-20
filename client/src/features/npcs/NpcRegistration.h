@@ -117,8 +117,8 @@ namespace chim {
         // Called once a session is ready after a load or new game, and after the socket reconnects.
         static void sendUnfinished();
 
-        // The wheel only enables AI. The activation key keeps its toggle behaviour (game thread).
-        enum class ManualAction { TOGGLE, ENABLE };
+        // Wheel actions are directional. Creator retries defer to the stored activation choice. The activation key keeps its toggle behaviour (game thread).
+        enum class ManualAction { TOGGLE, ENABLE, DISABLE, CREATOR_RETRY };
         static void activateManually(RE::Actor* argActor, ManualAction argAction = ManualAction::TOGGLE);
 
         // Registers a world object the player turned into an NPC (game thread). argAgent carries the object's rid,

@@ -98,7 +98,7 @@ namespace chim {
 
         // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
         // "close" | another window or display, "opening"}, or from the NPC wheel {"action": "npcTab",
-        // "tab", "opening"}, {"action": "npcActivate", "opening"} and {"action": "npcPortrait", "opening"}. argOriginEpoch is
+        // "tab", "opening"}, {"action": "npcActivate" or "npcDeactivate", "opening"} and {"action": "npcPortrait", "opening"}. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
         // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);

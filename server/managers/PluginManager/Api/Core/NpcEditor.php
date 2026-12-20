@@ -54,7 +54,7 @@ final class NpcEditor
      * $fields may hold: name (1 to 100 characters), voice (a voice id of at most 200 characters, '' for none),
      * profile (a profile id, or null for none; NPC Defaults cannot be assigned), profileLocked, favorite and active
      * (true or false). Fields left out keep their value. status is changed, unchanged or not_found; fields lists the
-     * fields that changed.
+     * fields that changed. A manual deactivation blocks plugin activation.
      *
      * @param array<string, mixed> $fields
      * @return array{status: string, fields: list<string>}
@@ -73,13 +73,16 @@ final class NpcEditor
         if ($current === null) {
             return ['status' => self::NOT_FOUND, 'fields' => []];
         }
-        $changed = array_keys(array_filter($fields, static fn (mixed $value, string $field): bool => $current[$field] !== $value, ARRAY_FILTER_USE_BOTH));
+        $changed = [];
+        foreach ($fields as $field => $value) {
+            if ($current[$field] === $value || !self::write($this->pluginId, $characterId, $field, $value)) {
+                continue;
+            }
+            $changed[] = $field;
+            PluginChanges::record($this->pluginId, self::CHANGE_KIND, $characterId . '.' . $field, $current[$field], $value);
+        }
         if ($changed === []) {
             return ['status' => self::UNCHANGED, 'fields' => []];
-        }
-        foreach ($changed as $field) {
-            self::write($this->pluginId, $characterId, $field, $fields[$field]);
-            PluginChanges::record($this->pluginId, self::CHANGE_KIND, $characterId . '.' . $field, $current[$field], $fields[$field]);
         }
         Logger::log(Logger::INFO, 'Plugin:' . $this->pluginId, "NPC {$characterId} changed (" . implode(', ', $changed) . "): {$reason}");
 
@@ -89,7 +92,7 @@ final class NpcEditor
     /**
      * Puts back the NPC fields a plugin changed, each that still holds the plugin's value, and forgets the changes.
      *
-     * The AI switch goes back as an explicit choice, as if the user had switched it.
+     * Restoring the AI switch respects a player's manual deactivation.
      *
      * @internal Run by PluginManager::uninstall().
      */
@@ -104,7 +107,9 @@ final class NpcEditor
             },
             static function (string $target, mixed $value) use ($pluginId): void {
                 [$characterId, $field] = explode('.', $target, 2);
-                self::write($pluginId, (int) $characterId, $field, $value);
+                if (!self::write($pluginId, (int) $characterId, $field, $value)) {
+                    throw new InvalidArgumentException('the player deactivated this NPC');
+                }
             });
     }
 
@@ -169,18 +174,17 @@ final class NpcEditor
     }
 
     /**
-     * Writes one field through the path the NPC editor or the NPC list uses for it.
+     * Writes one field and returns false if the player's AI choice prevented the change.
      *
      * @throws InvalidArgumentException When the editor refuses the value, such as a profile that does not exist.
      */
-    private static function write(string $pluginId, int $characterId, string $field, mixed $value): void
+    private static function write(string $pluginId, int $characterId, string $field, mixed $value): bool
     {
         try {
             if ($field === 'favorite') {
                 NpcFavoriteDAO::set($characterId, $value, !$value);
             } elseif ($field === 'active') {
-                // An explicit choice, like the user's switch, so discovery policy does not undo it.
-                Npc::activate($characterId, $value ? 'manual' : 'manual_off', $value);
+                return Npc::activate($characterId, 'plugin', $value)['active'] === $value;
             } else {
                 if ($field === 'profile' && $value !== null) {
                     $role = Database::getEntityManager()->getConnection()->fetchOne('SELECT settings_role FROM core_profiles WHERE id = ?', [$value]);
@@ -197,6 +201,7 @@ final class NpcEditor
                 $editor = EntityEditor::createDefault();
                 CoreEvents::writtenBy($pluginId, static fn (): array => $editor->update('npc', [(string) $characterId], [$column => $stored]));
             }
+            return true;
         } catch (EditError $error) {
             throw new InvalidArgumentException($error->getMessage(), 0, $error);
         }
