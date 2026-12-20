@@ -89,11 +89,67 @@ namespace chim {
         // Game-thread only. Never send the one-use approval back to the HTML page.
         std::jthread packWorker;
         bool scanning = false;
+        // One write can continue after the wheel closes.
+        std::jthread diaryWorker;
+        bool diaryRunning = false;
         std::jthread draftWorker;
         bool draftRunning = false;
         std::string creatorTicket;
         std::string creatorOperation;
         std::chrono::steady_clock::time_point creatorDeadline;
+
+        // The wheel selection requests one entry. Resolve the exact conversation and destination
+        // on the worker, then let the server reject any change between preview and submit.
+        std::string writeDiary(const LoadSession& argOrigin, std::int64_t argCharacter, const std::string& argName, std::stop_token argStop) {
+            auto body = nlohmann::json{{"playthrough_id", argOrigin.playthroughId}, {"session_id", argOrigin.sessionId},
+                {"character_id", argCharacter}};
+            const auto preview = ApiClient::get().postDiary(false, body.dump(), argStop);
+            const auto& data = preview.body;
+            if (preview.status != 200 || !data.is_object() || data.value("type", "") != "diary.preview" ||
+                data.value("playthrough_id", "") != argOrigin.playthroughId || data.value("session_id", "") != argOrigin.sessionId ||
+                data.value("character_id", 0LL) != argCharacter || !data.contains("entry") || !data.contains("sources") ||
+                !data["sources"].is_array() || data["sources"].size() > 64 || data.value("source_fingerprint", "").size() != 64) {
+                spdlog::warn("diary_preview_failed status={}", preview.status);
+                if (data.is_object() && (data.value("code", "") == "no_diary_connector" || data.value("code", "") == "connector_unusable")) {
+                    return "Set up a diary model in CHIM Settings first.";
+                }
+                return "Could not load the conversation for this diary.";
+            }
+            if (data["sources"].empty()) {
+                return "No recent dialogue. Have a conversation first.";
+            }
+            const auto alreadyWritten = argName + " already wrote about this conversation.";
+            if (!data["entry"].is_null()) {
+                return alreadyWritten;
+            }
+            if (!data.contains("connector_id") || !data["connector_id"].is_number_integer() || !data.contains("connector_host") ||
+                !data["connector_host"].is_string() || data["connector_host"].get_ref<const std::string&>().empty()) {
+                return "Set up a diary model in CHIM Settings first.";
+            }
+            if (argStop.stop_requested() || !LoadEpoch::matches(argOrigin)) {
+                return {};
+            }
+            body["source_fingerprint"] = data["source_fingerprint"];
+            body["operation_id"] = Uuid::random();
+            body["consent"] = true;
+            const auto result = ApiClient::get().postDiary(true, body.dump(), argStop);
+            if (result.status == 200 && result.body.is_object() && result.body.value("type", "") == "diary.entry" &&
+                result.body.contains("created") && result.body["created"].is_boolean()) {
+                return result.body["created"].get<bool>() ? argName + " has written a diary entry." : alreadyWritten;
+            }
+            spdlog::warn("diary_request_failed status={}", result.status);
+            const auto code = result.body.is_object() ? result.body.value("code", "") : std::string();
+            if (code == "busy") {
+                return "Another diary entry is being written.";
+            }
+            if (code == "stale_source" || code == "stale_load" || code == "no_sources") {
+                return "The conversation or game changed. Select Write Diary again.";
+            }
+            if (code == "no_diary_connector" || code == "connector_unusable") {
+                return "Set up a diary model in CHIM Settings first.";
+            }
+            return code == "provider_failed" ? "The diary model could not write an entry." : "Could not confirm the diary entry. Check Diaries.";
+        }
 
         // Opens the CHIM server's home page in the player's web browser. Game thread only.
         void openServerHome() {
@@ -449,6 +505,7 @@ namespace chim {
     }
 
     void MasterMenuView::onGameEnding() {
+        diaryWorker.request_stop();
         // No child is opened when its game ends; closing also retires the opening receipt.
         handoffTicket.fetch_add(1);
         tapNpcId = 0;
@@ -627,7 +684,7 @@ namespace chim {
             // A menu opened in another game only closes: its buttons never act on the new one.
             spdlog::info("master_menu_command_refused reason=other_game");
             close();
-        } else if (action == "wheelSettings" && npcWheelId != 0) {
+        } else if ((action == "wheelSettings" || action == "diaryWrite") && npcWheelId != 0) {
             // Bind every request to the actor shown at opening, even if a runtime form was reused.
             const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
             const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(npcWheelId));
@@ -648,7 +705,43 @@ namespace chim {
                 actor->IsDead() || !actor->HasKeywordString("ActorTypeNPC") ||
                 (agent->actorHandle != 0 && agent->actorHandle != actor->GetHandle().native_handle()) ||
                 (ReferenceResolver::isRuntimeForm(npcWheelId) && agent->name != Text::from(actor->GetDisplayFullName()))) {
-                reply(nullptr);
+                if (action == "diaryWrite") {
+                    close();
+                    RE::SendHUDMessage::ShowHUDMessage("That character is no longer available.", nullptr, false);
+                } else {
+                    reply(nullptr);
+                }
+                return;
+            }
+            if (action == "diaryWrite") {
+                const auto name = Text::limit(Text::from(actor->GetDisplayFullName()), 128);
+                const auto character = agent->characterId;
+                close();
+                if (diaryRunning) {
+                    RE::SendHUDMessage::ShowHUDMessage("Another diary entry is being written.", nullptr, false);
+                    return;
+                }
+                try {
+                    diaryRunning = true;
+                    diaryWorker = std::jthread([origin = *session, character, name](std::stop_token stop) {
+                        std::string notice;
+                        try {
+                            notice = writeDiary(origin, character, name, stop);
+                        } catch (const std::exception&) {
+                            notice = "Could not confirm the diary entry. Check Diaries.";
+                        }
+                        ViewSupport::onGameThread([origin, stop, notice = std::move(notice)]() {
+                            diaryRunning = false;
+                            if (!stop.stop_requested() && LoadEpoch::matches(origin)) {
+                                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                            }
+                        });
+                    });
+                    RE::SendHUDMessage::ShowHUDMessage("Writing diary entry...", nullptr, false);
+                } catch (const std::exception&) {
+                    diaryRunning = false;
+                    RE::SendHUDMessage::ShowHUDMessage("Could not start the diary request.", nullptr, false);
+                }
                 return;
             }
             const auto path = "/api/v1/edit/npc/" + std::to_string(agent->characterId);

@@ -53,7 +53,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 19;
+    window.chim4MasterMenuVersion = 20;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -123,7 +123,7 @@
     // Opening given by the plugin when the menu last opened; '' before the first opening.
     var opening = '';
 
-    // NPC wheel. The slots sit clockwise from the top; Talk and Interact always work, Profile and Background Life need an
+    // NPC wheel. The slots sit clockwise from the top. All except Talk and Interact need an
     // NPC the server manages. Each slot names its help, with the NPC's name put in for {name}.
     var wheel = document.getElementById('npc-wheel');
     var wheelRing = document.getElementById('npc-wheel-ring');
@@ -137,6 +137,7 @@
         talk: 'Open the chat to talk with {name}.',
         interact: 'Give, show, use or describe an action on {name}.',
         roleplay: "Edit {name}'s personality, background and way of speaking.",
+        npcDiary: 'Send {name}’s profile and recent dialogue to the diary model now.',
         npcBackgroundLife: 'Open Background Life for {name}.'
     };
     var wheelNpc = null;
@@ -164,6 +165,7 @@
 
     // True when the slot cannot act for this NPC; it still shows why when selected.
     function slotDisabled(slot) {
+        if (slot.dataset.slot === 'npcDiary') { return !wheelNpc || !wheelNpc.settingsId; }
         var editor = slot.getAttribute('data-slot') !== 'talk' && slot.getAttribute('data-slot') !== 'interact';
         return editor && !(wheelNpc && wheelNpc.managed);
     }
@@ -185,7 +187,7 @@
         document.getElementById('npc-wheel-title').textContent = slot.textContent.trim();
         var name = wheelNpc ? wheelNpc.name : '';
         document.getElementById('npc-wheel-help').textContent = slotDisabled(slot)
-            ? 'CHIM does not manage ' + name + ' yet. Activate them first.'
+            ? (wheelNpc && wheelNpc.managed ? 'A living CHIM character is required.' : 'CHIM does not manage ' + name + ' yet. Activate them first.')
             : WHEEL_HELP[slot.getAttribute('data-slot')].replace('{name}', name);
         if (document.activeElement !== slot) { slot.focus(); }
     }
@@ -199,7 +201,9 @@
         if (handedOver) { return; }
         handedOver = true;
         if (typeof window.chim4MasterMenuCommand === 'function' && opening !== '') {
-            window.chim4MasterMenuCommand(JSON.stringify({action: 'npcTab', tab: name, opening: opening}));
+            var command = name === 'npcDiary' ? {action: 'diaryWrite', id: wheelNpc.settingsId, opening: opening}
+                : {action: 'npcTab', tab: name, opening: opening};
+            window.chim4MasterMenuCommand(JSON.stringify(command));
         }
     }
 
