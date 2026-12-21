@@ -274,6 +274,16 @@ class Npc extends AbstractNpc
     }
 
     /**
+     * Returns the stored settings of an object NPC (private, talk_while_carried), or null for any other NPC.
+     *
+     * @return array{private: bool, talk_while_carried: bool}|null
+     */
+    public static function objectSettings(int $characterId): ?array
+    {
+        return NpcDAO::objectSettings($characterId);
+    }
+
+    /**
      * Tells whether the NPC is a private object NPC, which only the player hears.
      */
     public static function isPrivateObject(int $characterId): bool
