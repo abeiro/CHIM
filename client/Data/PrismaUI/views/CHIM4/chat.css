@@ -255,7 +255,7 @@ body {
     justify-content: space-between;
     gap: 16px;
     padding-bottom: 12px;
-    border-bottom: 1px solid rgba(242, 124, 17, 0.22);
+    border-bottom: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
 }
 
 .profile-menu-eyebrow {
@@ -295,7 +295,7 @@ body {
 
 .profile-menu-close:hover {
     color: #fff;
-    border-color: rgba(242, 124, 17, 0.55);
+    border-color: var(--chim-accent, #dfbe86);
 }
 
 .profile-menu-section {
@@ -322,12 +322,12 @@ body {
     width: 100%;
     margin-top: 8px;
     padding: 8px 30px 8px 10px;
-    border: 1px solid rgba(242, 124, 17, 0.62);
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
     border-radius: 5px;
     background-color: #18151c;
     background-image:
-        linear-gradient(45deg, transparent 50%, rgb(242, 124, 17) 50%),
-        linear-gradient(135deg, rgb(242, 124, 17) 50%, transparent 50%);
+        linear-gradient(45deg, transparent 50%, var(--chim-frame-bright, #d4d7db) 50%),
+        linear-gradient(135deg, var(--chim-frame-bright, #d4d7db) 50%, transparent 50%);
     background-position:
         calc(100% - 14px) 14px,
         calc(100% - 9px) 14px;
@@ -343,7 +343,7 @@ body {
 
 .profile-menu-select:hover:not(:disabled) {
     background-color: #21171a;
-    border-color: rgb(242, 124, 17);
+    border-color: var(--chim-accent, #dfbe86);
 }
 
 .profile-menu-select option {
@@ -549,6 +549,13 @@ body {
 
 .focus-chatbox-title:focus:not(:focus-visible) {
     outline: none;
+}
+
+/* The centre panel title matches the Scene and Advanced drawer titles (.chat-drawer-title); the button keeps its size. */
+#focus-chatbox-shell #chat-title {
+    font-family: var(--chim-font-display, sans-serif);
+    letter-spacing: 0.12em;
+    text-transform: none;
 }
 
 .chatbox-targets-panel {
@@ -1500,7 +1507,7 @@ body {
     display: grid;
     gap: 6px;
     padding: 8px;
-    border: 1px solid rgba(242, 124, 17, 0.62);
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
     border-radius: 6px;
     background: rgba(16, 14, 20, 0.99);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
@@ -1531,8 +1538,8 @@ body {
 
 .chat-mood-custom-input:focus {
     outline: none;
-    border-color: rgb(242, 124, 17);
-    box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.2);
+    border-color: var(--chim-accent, #dfbe86);
+    box-shadow: 0 0 0 2px rgba(223, 190, 134, 0.2);
 }
 
 .chat-mood-custom-input[aria-invalid="true"] {
@@ -1567,15 +1574,15 @@ body {
 }
 
 .chat-mood-custom-button.is-primary {
-    border-color: rgb(242, 124, 17);
-    background: rgba(242, 124, 17, 0.2);
-    color: #ffd7b0;
+    border-color: var(--chim-accent, #dfbe86);
+    background: var(--chim-primary-fill, rgba(173, 131, 61, 0.33));
+    color: var(--chim-heading, #f1ede4);
 }
 
 .chat-mood-custom-button:hover,
 .chat-mood-custom-button:focus-visible {
     outline: none;
-    border-color: rgb(242, 124, 17);
+    border-color: var(--chim-accent, #dfbe86);
     color: #fff3e6;
 }
 
@@ -1826,9 +1833,9 @@ body {
     justify-content: center;
     width: 15px;
     height: 15px;
-    border: 1px solid rgba(242, 124, 17, 0.52);
-    border-radius: 50%;
-    color: #d8a06e;
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
+    border-radius: 3px;
+    color: var(--chim-help-active, #e8e8e8);
     font-size: 10px;
     font-weight: 700;
     line-height: 1;
@@ -1837,8 +1844,8 @@ body {
 
 .chatbox-mode-help:hover,
 .chatbox-mode-help:focus {
-    border-color: rgb(242, 124, 17);
-    color: #ffd7b0;
+    border-color: var(--chim-frame-bright, #d4d7db);
+    color: #fff;
     outline: none;
 }
 
@@ -1846,7 +1853,7 @@ body {
     position: absolute;
     z-index: 160;
     padding: 10px 12px;
-    border: 1px solid rgba(242, 124, 17, 0.62);
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
     border-radius: 6px;
     background: rgba(16, 14, 20, 0.99);
     color: #dedbe2;
@@ -1897,6 +1904,15 @@ body {
     outline: none;
     border-color: rgb(242, 124, 17);
     box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.24);
+}
+
+/* The profile dialog sits outside #narrator-panel, so it takes the theme focus colour here. */
+#profile-panel .profile-menu-close:focus,
+#profile-panel .profile-menu-select:focus {
+    outline: 2px solid var(--chim-focus, #ffffff);
+    outline-offset: 2px;
+    border-color: var(--chim-focus, #ffffff);
+    box-shadow: 0 0 0 4px var(--chim-focus-halo, rgba(0, 0, 0, 0.9));
 }
 
 /* The message box has no border, so its focus is a thin inset accent line. */
@@ -2347,8 +2363,8 @@ body {
     padding: 6px 10px;
 }
 
-#chat-replies button::before { content: '“'; }
-#chat-replies button::after { content: '”'; }
+#chat-replies button::before { content: '"'; }
+#chat-replies button::after { content: '"'; }
 
 #focus-chatbox-shell #chat-refresh {
     display: grid;
@@ -3078,7 +3094,8 @@ body {
     cursor: pointer;
 }
 .scene-mode button {
-    padding: 4px 12px;
+    padding: 3px 10px;
+    font-size: 0.82em;
     border: 1px solid var(--chim-frame-dim);
 }
 .scene-mode button[aria-pressed="true"], .scene-tag, .scene-avatar {

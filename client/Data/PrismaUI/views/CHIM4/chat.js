@@ -507,9 +507,15 @@
     function showTargetName(name, automatic) {
         var label = automatic && name ? 'Auto' : name;
         if (!chat.hidden && draftTarget === 'npc') {
-            window.chimAnnounce('target', opening + ':' + label, label ? (automatic ? 'Auto' : 'Talking to ' + label) : 'No target');
+            var spoken = 'Nobody';
+            if (label && automatic) {
+                spoken = 'Auto';
+            } else if (label) {
+                spoken = 'Talking to ' + label;
+            }
+            window.chimAnnounce('target', opening + ':' + label, spoken);
         }
-        target.textContent = label || 'No target';
+        target.textContent = label || 'Nobody';
         target.classList.toggle('no-target', !name);
         // The title bar's presence dot is dimmed while nobody would answer.
         target.parentElement.classList.toggle('is-empty', !name);
@@ -530,15 +536,15 @@
             input.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
         } else if (draftTarget === 'npc' && SPEECH_PLACEHOLDERS[speechMode]) {
             // A whisper, close talk or shout for the next line says so where you type it.
-            input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '…';
+            input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '...';
         } else if (cheatMode && draftTarget === 'npc') {
             input.placeholder = 'Cheat Mode: say what ' + (targetLabel || 'the NPC') + ' feels, says or does. Enter sends.';
         } else if (draftTarget === 'npc' && !targetLabel) {
-            input.placeholder = 'Say something…';
+            input.placeholder = 'Say something...';
         } else if (draftTarget === 'assistant') {
             input.placeholder = 'Ask ' + (assistantState.name || 'the assistant') + ' about CHIM or DwemerDistro. Enter sends.';
         } else {
-            input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '…';
+            input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '...';
         }
     }
 
@@ -574,7 +580,7 @@
             return;
         }
         refresh.disabled = true;
-        replies.textContent = 'Thinking…';
+        replies.textContent = 'Thinking...';
         // Let a rapid sequence of target changes settle before asking the model.
         replyTimer = setTimeout(function () {
             replyRequest = String(nextRequest++);
@@ -1403,7 +1409,7 @@
         context.classList.toggle('collapsed', collapsed);
         contextToggle.textContent = collapsed ? '+' : '\u2212';
         contextToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        contextToggle.title = collapsed ? 'Expand recent context' : 'Minimize recent context';
+        contextToggle.title = collapsed ? 'Expand recent context' : 'Minimise recent context';
     }
 
     // Shows the newest line and drops the Jump To Latest button, which only points there.
@@ -1611,7 +1617,7 @@
         }
         showMode();
         if (armed) {
-            showStatus('Director Mode: Enter gives the NPCs a Director instruction. Use Send for a normal line.');
+            showStatus('Director: Enter sends an instruction. Send sends a normal line.');
         }
     }
 
@@ -1698,7 +1704,7 @@
             var active = positionButtons.filter(function (button) {
                 return button.classList.contains('active');
             })[0];
-            windowFold.textContent = active ? active.title.replace('Move chatbox to ', '').replace('Center chatbox', 'centre') : '';
+            windowFold.textContent = active ? active.title.replace('Move chat to ', '').replace('Centre chat', 'centre') : '';
         }
     }
 
@@ -2501,7 +2507,7 @@
             if (answering) { row.setAttribute('aria-current', 'true'); } else { row.removeAttribute('aria-current'); }
             person.disabled = !!entry.groupOnly;
             person.setAttribute('aria-pressed', String(!!entry.chosen));
-            person.title = entry.groupOnly ? 'Outside the target list' : 'Talk to ' + entry.name;
+            person.title = entry.groupOnly ? 'In the group, but out of range to talk' : 'Talk to ' + entry.name;
             var signature = JSON.stringify([entry.name, member, entry.object, entry.role, detail, distance]);
             if (row.dataset.signature !== signature) {
                 row.dataset.signature = signature;
@@ -2995,7 +3001,7 @@
         var result = sendCommand({action: 'sceneNoteQuery', page: pageId, request: asked.request, opening: opening});
         if (notePending === asked && result !== 'sent') {
             asked.needsCheck = true;
-            showStatus('Not sure the note arrived. Reopen chat to check.');
+            showStatus('Not sure the note arrived. Reopen the chat to check.');
         }
     }
 
@@ -3014,7 +3020,7 @@
             showStatus('The chat is not connected to the game.');
         } else if (notePending === sent && result === 'failed') {
             sent.needsCheck = true;
-            showStatus('Not sure the note arrived. Reopen chat to check.');
+            showStatus('Not sure the note arrived. Reopen the chat to check.');
         }
     }
 

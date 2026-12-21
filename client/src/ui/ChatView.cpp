@@ -2180,7 +2180,7 @@ namespace chim {
         if (argOutcome == "posted") {
             addLine({}, "Scene note posted for eligible NPCs in this game.", "system");
         } else if (argOutcome == "unconfirmed") {
-            addLine({}, "Not sure the note arrived. Reopen chat to check.", "system");
+            addLine({}, "Not sure the note arrived. Reopen the chat to check.", "system");
         } else if (argOutcome != "other_game") {
             addLine({}, argMessage.empty() ? std::string("The scene note was not posted.") : "The scene note was not posted: " + argMessage, "system");
         }

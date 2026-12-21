@@ -70,7 +70,7 @@
         </div>
 
         <section id="globals-page" class="page active" role="tabpanel" aria-labelledby="tab-globals">
-            <p id="save-notice" class="notice" hidden><strong>Read only.</strong> This plugin version cannot save settings yet, so
+            <p id="save-notice" class="notice" hidden><strong>Read-only.</strong> This plugin version cannot save settings yet, so
                 everything here shows what the server holds. Change it in the CHIM web settings.</p>
             <!-- Hidden while the CHIM 4 server offers no settings presets; the controls stay for a later version. -->
             <div id="preset-bar" class="preset-bar" hidden>
@@ -80,8 +80,8 @@
                 </div>
                 <div class="preset-actions">
                     <button class="button primary" type="button" disabled>Apply</button>
-                    <button class="button" type="button" disabled>Save As New&hellip;</button>
-                    <button class="button" type="button" disabled>Overwrite&hellip;</button>
+                    <button class="button" type="button" disabled>Save As New...</button>
+                    <button class="button" type="button" disabled>Overwrite...</button>
                 </div>
                 <p id="preset-status" class="preset-status">Unavailable: the CHIM 4 server has no settings presets.</p>
             </div>
@@ -123,8 +123,8 @@
                         <select id="profile-preset-select" class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No Presets</option></select>
                         <div class="profile-preset-actions">
                             <button id="profile-preset-apply" class="button profile-preset-apply" type="button" disabled>Apply</button>
-                            <button id="profile-preset-save" class="button" type="button" disabled>Save As New&hellip;</button>
-                            <button id="profile-preset-overwrite" class="button" type="button" disabled>Overwrite&hellip;</button>
+                            <button id="profile-preset-save" class="button" type="button" disabled>Save As New...</button>
+                            <button id="profile-preset-overwrite" class="button" type="button" disabled>Overwrite...</button>
                             <button class="button" type="button" disabled hidden title="Needs a file, which the game window cannot save.">Export</button>
                             <button class="button" type="button" disabled hidden title="Needs a file, which the game window cannot open.">Import</button>
                         </div>
@@ -231,7 +231,7 @@
                         </div>
                         <p id="npc-name-note" class="field-note">The name follows the game; renaming is not offered here.</p>
                         <div class="flag-row">
-                            <label class="check-field" id="npc-favorite-field"><input id="npc-favorite" type="checkbox"><span>Favorite NPC</span></label>
+                            <label class="check-field" id="npc-favorite-field"><input id="npc-favorite" type="checkbox"><span>Favourite NPC</span></label>
                             <label class="check-field" id="npc-locked-field"><input id="npc-locked" type="checkbox"><span>Lock Profile</span></label>
                         </div>
                         <h3>Profile Features</h3>
@@ -250,7 +250,7 @@
                             <small class="field-note">Unavailable: CHIM 4 keeps skills in the Static Biography.</small></label>
                         <div data-text="speechstyle" data-label="Speech Style" data-rows="4"></div>
                         <label class="form-field"><span>Goals</span><textarea id="npc-goals" rows="4" readonly></textarea>
-                            <small class="field-note">Goals are read only here.</small></label>
+                            <small class="field-note">Goals are read-only here.</small></label>
                         <button class="button compact" type="button" data-web="npcs">Edit On Web</button>
                     </section>
 
@@ -327,7 +327,7 @@
                             <div class="relation-save">
                                 <span id="history-inject-note" class="save-note" role="status"></span>
                                 <button id="history-inject-send" class="button" type="button"
-                                    title="This NPC learns it now and remembers it, even far from you">Add Event</button>
+                                    title="This NPC learns it now and remembers it.">Add Event</button>
                             </div>
                         </div>
                         <div class="history-toolbar">

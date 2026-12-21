@@ -78,7 +78,7 @@
     var PAGES = ['globals', 'profiles', 'npcs', 'mcm'];
     var MAX_TEXT_BYTES = 8000;
     var WEB_NOTE = 'Edit it in the CHIM web settings.';
-    var READ_ONLY_NOTE = 'Read only: this plugin version cannot save settings.';
+    var READ_ONLY_NOTE = 'Read-only: this plugin version cannot save settings.';
     // The edit of a connector choice that removes the stored value, so the server's default applies.
     var RESET = {reset: true};
     // What the two connector choices are called; the full key stays in the tooltip.
@@ -969,7 +969,7 @@
         line.textContent = view.status === 'loading' ? 'Loading ' + names[view.what] + '...'
             : view.status === 'error' ? 'The CHIM server could not be read. Press Refresh to try again.'
             : saving ? 'Saving...'
-            : canSave ? '' : 'Read only.';
+            : canSave ? '' : 'Read-only.';
         // An empty status row would leave a blank strip between the tabs and the page.
         line.parentNode.hidden = line.textContent === '';
         if (active) { window.chimAnnounce('settings', opening + ':' + line.textContent, line.textContent, view.status === 'error'); }
@@ -1123,7 +1123,7 @@
                     title.appendChild(badges);
                 }
                 card.appendChild(title);
-                if (count(drafts, 'profile:' + profile.id)) { card.appendChild(el('small', '', 'Unsaved edits')); }
+                if (count(drafts, 'profile:' + profile.id)) { card.appendChild(el('small', '', 'Unsaved')); }
                 card.addEventListener('click', function () {
                     if (saving) { return; }
                     selectedProfile = profile.id;
@@ -1248,7 +1248,7 @@
         if (profileAct.mode === 'new') {
             nameBox(box, 'New profile name', 128, 'Create', function (name) { startProfileAction('create', {label: name}); });
         } else if (profileAct.mode === 'delete' && profile) {
-            confirmBox(box, 'Delete the profile "' + profile.label.value + '"? Unassign the profile from NPCs and rules first. This cannot be undone here.',
+            confirmBox(box, 'Delete the profile "' + profile.label.value + '"? Move its NPCs to another profile first. This cannot be undone.',
                 'Delete', true, function () { startProfileAction('delete'); });
         }
 
@@ -1257,7 +1257,7 @@
         var chosen = select.value;
         clear(select);
         if (!presets.length) {
-            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading Presets...' : 'No Presets'));
+            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading presets...' : 'No Presets'));
         }
         presets.forEach(function (preset) {
             var option = el('option', '', preset.name);
@@ -1431,7 +1431,7 @@
             card.appendChild(fieldRow(scope, 'c:' + connector.column, {control: 'select', label: connector.label, options: options}, connector.value, canEdit));
             connectors.appendChild(card);
         });
-        if (!profile.connectors.length) { connectors.appendChild(el('p', 'field-note', 'No connector choices were returned.')); }
+        if (!profile.connectors.length) { connectors.appendChild(el('p', 'field-note', 'No connectors set up. Add one on the web.')); }
 
         var overrides = byId('profile-override-sections');
         clear(overrides);
@@ -1483,9 +1483,9 @@
             copy.appendChild(el('span', 'npc-card-meta', npc.occupation || 'NPC ' + npc.id)).style.display = 'block';
             copy.appendChild(el('span', 'npc-card-profile', profileLabel(npc.profileId))).style.display = 'block';
             var flags = el('span', 'npc-card-flags');
-            if (npc.favorite) { flags.appendChild(el('span', 'pill good', 'Favorite')); }
+            if (npc.favorite) { flags.appendChild(el('span', 'pill good', 'Favourite')); }
             if (npc.locked) { flags.appendChild(el('span', 'pill', 'Locked')); }
-            if (count(drafts, 'npc:' + npc.id)) { flags.appendChild(el('span', 'pill nearby', 'Unsaved edits')); }
+            if (count(drafts, 'npc:' + npc.id)) { flags.appendChild(el('span', 'pill nearby', 'Unsaved')); }
             copy.appendChild(flags);
             card.appendChild(copy);
             card.addEventListener('click', function () { openEditor(npc.id); });
@@ -1769,10 +1769,13 @@
             }
             row.id = 'schedule-' + schedule.id;
             var head = el('div', 'history-event-head');
-            head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.status || (schedule.enabled ? 'On' : 'Off')));
+            head.appendChild(el('span', 'pill', 'CHIM'));
+            var statusText = schedule.status || (schedule.enabled ? 'On' : 'Off');
+            var statusClass = 'pill';
+            if (schedule.enabled && !/^completed$/i.test(statusText)) { statusClass = 'pill good'; }
+            head.appendChild(el('span', statusClass, statusText));
             head.appendChild(el('span', 'pill nearby', schedule.kind === 'stay' ? 'Stay' : 'Visit'));
             head.appendChild(el('strong', '', schedule.name));
-            head.appendChild(el('span', 'pill', 'CHIM'));
             row.appendChild(head);
             if (schedule.conflict) row.appendChild(el('p', 'history-event-text', schedule.conflict));
             // Sets out "travel" minutes before arriving, and leaves once the stay is over. The place key
@@ -2363,7 +2366,7 @@
         var drawn = (captions[scope] || {})[field];
         if (drawn) { return drawn; }
         if (scope === 'globals') { return CONNECTOR_LABELS[field] || SETTING_LABELS[field] || labelOf(field); }
-        if (field === 'fav') { return 'Favorite'; }
+        if (field === 'fav') { return 'Favourite'; }
         var key = field.indexOf('s:') === 0 ? field.slice(2) : field.replace(/^c:/, '');
         var text = (key.split('.').pop() || key).replace(/_/g, ' ');
         return humanize(text);
@@ -2394,7 +2397,7 @@
     // Writes one changed field as a list line: the field, then the record it belongs to.
     function unsavedItem(entry) {
         var item = el('li', '', entry.field);
-        item.appendChild(el('span', 'unsaved-scope', ' - ' + entry.scope));
+        item.appendChild(el('span', 'unsaved-scope', ' · ' + entry.scope));
         return item;
     }
 
@@ -2434,7 +2437,7 @@
         byId('unsaved-discard').textContent = discard;
         // A save that ended while the question was open can leave nothing to lose.
         byId('unsaved-summary').textContent = (list.length ? edits + ' will be lost.' : '')
-            + (saving ? (list.length ? ' ' : '') + 'A save is still running; after closing you will not see whether it was stored.' : '')
+            + (saving ? (list.length ? ' ' : '') + 'A save is still running. Its result will not show.' : '')
             + (!list.length && !saving ? 'Nothing is left unsaved.' : '');
     }
 
@@ -2662,7 +2665,7 @@
                 {kind: 'key', label: 'Push-To-Talk', setting: 'Voice.PushToTalkKey', help: 'Hold to speak to the targeted or nearest NPC.'},
                 {kind: 'key', label: 'Open Mic', setting: 'Voice.OpenMicKey', noEnding: true, help: 'Press to mute or unmute; hold to calibrate. Restart after unbinding.'},
                 {kind: 'key', label: 'Soulgaze', setting: 'Soulgaze.Key', help: 'Lets NPCs see your screen.'},
-                {kind: 'flag', label: 'Soulgaze Gestures', setting: 'Soulgaze.Gestures', help: 'Tap: store this place\'s look. Double-tap: the targeted NPC\'s look. Hold: the NPC comments.'}
+                {kind: 'flag', label: 'Soulgaze Gestures', setting: 'Soulgaze.Gestures', help: 'Tap: remember this view. Double-tap: remember your target. Hold: your target comments.'}
             ]},
             {title: 'NPC Controls', rows: [
                 {kind: 'key', label: 'Activate NPC', setting: 'Npcs.ActivateKey', help: 'Turns AI on or off for the NPC you target.'},
@@ -2700,14 +2703,14 @@
         {id: 'activation', label: 'NPC Activation', columns: [
             {title: 'Actor Categories', rows: [
                 {kind: 'number', label: 'Humanoids', setting: 'Npcs.Humanoids', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
-                {kind: 'number', label: 'Followers And Teammates', setting: 'Npcs.Followers', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Followers & Teammates', setting: 'Npcs.Followers', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Undead', setting: 'Npcs.Undead', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Daedra', setting: 'Npcs.Daedra', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Dragons', setting: 'Npcs.Dragons', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Dwarven Automatons', setting: 'Npcs.Automatons', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Other Creatures', setting: 'Npcs.Creatures', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
-                {kind: 'number', label: 'Animals And Wildlife', setting: 'Npcs.Wildlife', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
-                {kind: 'number', label: 'Pets And Mounts', setting: 'Npcs.Pets', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Animals & Wildlife', setting: 'Npcs.Wildlife', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Pets & Mounts', setting: 'Npcs.Pets', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
             ]},
             {title: 'Restrictions', rows: [
                 {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
@@ -2725,7 +2728,7 @@
                 {kind: 'flag', label: 'Perception', setting: 'Perception.Enabled', optional: true, help: 'Lets NPCs use what they see. Also turn it on in server settings.'}
             ]},
             {title: 'Seats', rows: [
-                {kind: 'number', label: 'Seat Search Range', setting: 'Seat.SearchRadius', min: 100, max: 8100, step: 100, metres: true, zero: '', help: 'Seats farther than this are skipped for Take A Seat.'},
+                {kind: 'number', label: 'Seat Search Range', setting: 'Seat.SearchRadius', min: 100, max: 8100, step: 100, metres: true, zero: '', help: 'How far an NPC looks for a seat.'},
                 {kind: 'number', label: 'Seat Duration', setting: 'Seat.DurationGameHours', min: 0.5, max: 72, step: 0.5, decimals: 1, unit: ' h', zero: '', help: 'How many game hours a seated NPC stays seated.'}
             ]}
         ]},
@@ -2941,7 +2944,7 @@
             keyButton.setAttribute('data-fid', 'mcm|' + row.setting);
             line.appendChild(keyButton);
             var unbind = line.appendChild(mcmButton('Unbind', '', function () { requestMcmKey(row, 0); }, !(stored.value > 0)));
-            if (row.setting === 'Voice.OpenMicKey') { unbind.title = 'Restart Skyrim after unbinding Open Mic.'; }
+            if (row.setting === 'Voice.OpenMicKey') { unbind.title = 'Restart the game after unbinding.'; }
             line.appendChild(mcmButton('Default', '', function () { if (stored.default >= 0) { requestMcmKey(row, stored.default); } },
                 stored.default < 0 || stored.default === stored.value));
         } else if (row.kind === 'flag') {
@@ -3033,7 +3036,7 @@
         ].forEach(function (item) {
             var box = el('div', 'field mcm-row');
             box.appendChild(el('span', '', item[0]));
-            box.appendChild(el('strong', 'mcm-status-value', item[1]));
+            box.appendChild(el('strong', 'mcm-status-value' + (/^Not /.test(item[1]) ? ' off' : ''), item[1]));
             box.dataset.help = item[2] + ' Press Refresh to check again.';
             section.appendChild(box);
         });
@@ -3098,7 +3101,7 @@
             return;
         }
         if (progress[0] === 1 && Date.now() - mcm.faction.startedAt < MCM_FACTION_WAIT) {
-            mcm.faction.text = progress[2] + ' / ' + progress[1];
+            mcm.faction.text = progress[2] + ' of ' + progress[1];
             clearTimeout(mcm.faction.timer);
             mcm.faction.timer = setTimeout(function () {
                 if (mcm.faction.waiting && !sendMcm('factionProgress')) { stopMcmFactions(); render(); }
@@ -3134,7 +3137,7 @@
             if (code === 0) { return {text: MCM_NOT_SAVED, kind: 'error'}; }
             return row && row.live ? {text: 'Saved. Applies now.', kind: 'ok'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
-        if (code === -2) { return {text: 'Use http:// or ws://, not https or wss.', kind: 'error'}; }
+        if (code === -2) { return {text: 'Use http:// or ws://, not https:// or wss://.', kind: 'error'}; }
         if (code < 0) { return {text: 'Not a valid address. Type it like http://192.168.1.20.', kind: 'error'}; }
         return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: 'Saved. Restart the game to apply.', kind: 'ok'};
     }
@@ -3203,10 +3206,10 @@
                 question.onYes();
             });
             yes.id = 'mcm-confirm-yes';
-            actions.appendChild(yes);
             var no = mcmButton('Cancel', '', function () { mcm.confirm = null; render(); });
             no.id = 'mcm-confirm-no';
             actions.appendChild(no);
+            actions.appendChild(yes);
             box.appendChild(actions);
         }
         MCM_PAGES.forEach(function (group) {

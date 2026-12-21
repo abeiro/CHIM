@@ -598,6 +598,10 @@ button:disabled {
 }
 
 .bgl-map-side h3 {
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+    padding-left: 8px;
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.08em;

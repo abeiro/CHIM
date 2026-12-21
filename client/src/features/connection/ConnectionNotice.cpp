@@ -235,7 +235,7 @@ namespace chim {
     std::string ConnectionNotice::warningMessage() const {
         // Read the latest evidence together. A successful request is not necessarily a health check.
         const auto& config = Config::get();
-        const auto addresses = "\nApiUrl: " + displayAddress(config.apiUrl) + "\nSocketUrl: " + displayAddress(config.socketUrl);
+        const auto addresses = "\nServer Address: " + displayAddress(config.apiUrl) + "\nLive Updates Address: " + displayAddress(config.socketUrl);
         std::lock_guard lock(stateMutex);
         if (!downReported) {
             return {};
@@ -244,38 +244,50 @@ namespace chim {
         const bool recentHealth = healthAnsweredAt != std::chrono::steady_clock::time_point{} && now - healthAnsweredAt < std::chrono::seconds(30);
         const bool recentApi = apiAnsweredAt != std::chrono::steady_clock::time_point{} && now - apiAnsweredAt < std::chrono::seconds(30);
         const bool socketOpen = socketEverOpen && !socketDown && !socketDisabled;
-        std::string message = reasonLocked() + addresses;
+        // The dialog title already names CHIM, so its lead line drops the "CHIM:" prefix that the
+        // HUD and chat notices keep.
+        std::string headline = reasonLocked();
+        if (headline == SOCKET_UNREACHABLE) {
+            headline = "Can't reach the CHIM server.";
+        } else if (headline == SOCKET_LOST) {
+            headline = "Lost connection to the CHIM server.";
+        } else if (headline == API_UNREACHABLE) {
+            headline = "The CHIM server is not answering.";
+        } else if (headline == LINK_DISABLED) {
+            headline = "The CHIM server address is not valid.";
+        }
+        std::string message = headline + addresses;
         if (socketDown && !socketDetail.empty()) {
-            message += "\nSocket: " + socketDetail;
+            message += "\nLive Updates: " + socketDetail;
         }
         if (apiDown && !apiDetail.empty()) {
-            message += "\nAPI: " + apiDetail;
+            message += "\nServer: " + apiDetail;
         }
         if (socketDown && recentApi) {
-            message += recentHealth ? "\nHealth check passed in the last 30 seconds, but the socket failed." : "\nThe API answered in the last 30 seconds, but the socket failed.";
+            message += recentHealth ? "\nThe server answered in the last 30 seconds, but live updates failed." : "\nThe server answered in the last 30 seconds, but live updates failed.";
         } else if (apiDown && socketOpen) {
-            message += "\nThe socket is open, but the API failed.";
+            message += "\nLive updates are connected, but the server did not answer.";
         }
-        message += "\n\nLikely causes";
+        message += "\n\nLikely causes:";
         if (apiDisabled || socketDisabled) {
             if (apiDisabled) {
-                message += "\n• Check ApiUrl in chim.ini. Use http:// and a valid host.";
+                message += "\n• Check the Server Address in the CHIM menu. Use http:// and a valid host.";
             }
             if (socketDisabled) {
-                message += "\n• Check SocketUrl in chim.ini. Use ws:// or http://.";
+                message += "\n• Check the Live Updates Address in the CHIM menu. Use ws:// or http://.";
             }
-            message += "\n• A blank SocketUrl uses ApiUrl plus /ws.\n• Restart the game after correcting chim.ini.";
+            message += "\n• A blank Live Updates Address uses the Server Address plus /ws.\n• Restart the game after correcting the address.";
         } else if (socketDown && socketEverOpen) {
-            message += recentApi ? "\n• Check the socket port and proxy settings." :
+            message += recentApi ? "\n• Check the Live Updates Address port and proxy settings." :
                 "\n• DwemerDistro may have stopped or restarted during a WSL restart or Compact Distro.";
             message += "\n• The network connection may have dropped.\n• CHIM will reconnect automatically.";
         } else if ((socketDown && recentApi) || (apiDown && socketOpen)) {
-            message += "\n• Check the failing address and port in chim.ini."
+            message += "\n• Check the failing address and port in the CHIM menu."
                 "\n• Check that the proxy forwards both HTTP and WebSocket traffic."
                 "\n• Check firewall and antivirus rules for that port.";
         } else {
-            message += "\n• In DwemerDistro, select Start Server and wait for Server is Running."
-                "\n• Check ApiUrl in chim.ini. The shipped default is http://127.0.0.1:8081/chim."
+            message += "\n• In DwemerDistro, select Start Server and wait until it shows Server is Running."
+                "\n• Check the Server Address in the CHIM menu. The default is http://127.0.0.1:8081/chim."
                 "\n• Check firewall or antivirus rules. For a remote server use its network address instead of 127.0.0.1."
                 "\n• If the CHIM server crashed, restart it in DwemerDistro.";
         }

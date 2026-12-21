@@ -363,7 +363,7 @@ body {
     position: relative;
     min-width: 0;
     min-height: 44px;
-    padding: 8px 32px 8px 12px;
+    padding: 8px 2.6rem 8px 12px;
     overflow: hidden;
     text-align: left;
     border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
@@ -377,15 +377,22 @@ body {
     cursor: pointer;
 }
 
-/* The dropdown caret, so the control reads as a list to open. */
+/* The dropdown chevron and divider of the themed selects, so the control reads as a list to open. */
 .interact-chip::after {
-    content: '\25BE';
+    content: '';
     position: absolute;
-    top: 50%;
-    right: 12px;
-    transform: translateY(-50%);
-    font-size: 14px;
-    opacity: 0.8;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 2.6rem;
+    pointer-events: none;
+    background-image:
+        linear-gradient(45deg, transparent 48%, var(--chim-accent) 50%, var(--chim-accent) 72%, transparent 74%),
+        linear-gradient(-45deg, transparent 48%, var(--chim-accent) 50%, var(--chim-accent) 72%, transparent 74%),
+        linear-gradient(var(--chim-frame-dim), var(--chim-frame-dim));
+    background-position: right 1.125rem center, right .75rem center, right 2.25rem center;
+    background-size: .375rem .375rem, .375rem .375rem, 1px 55%;
+    background-repeat: no-repeat;
 }
 
 #interact-item {

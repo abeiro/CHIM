@@ -244,7 +244,7 @@
 
     function updateBytes() {
         var used = utf8Bytes(intentField.value);
-        bytesText.textContent = used > MAX_INTENT_BYTES * 0.8 ? used + ' / ' + MAX_INTENT_BYTES : '';
+        bytesText.textContent = used > MAX_INTENT_BYTES * 0.8 ? used + ' of ' + MAX_INTENT_BYTES : '';
         bytesText.setAttribute('data-over', used > MAX_INTENT_BYTES ? 'true' : 'false');
     }
 
@@ -297,7 +297,7 @@
         pickerKind = kind;
         pickerBox.hidden = false;
         pickerSearch.value = '';
-        statusText.textContent = kind === 'item' ? 'Loading your inventory…' : 'Loading your magic…';
+        statusText.textContent = kind === 'item' ? 'Loading your inventory...' : 'Loading your magic...';
         renderPicker();
         pickerSearch.focus();
         send({kind: 'picker', picker: kind});
@@ -359,7 +359,7 @@
         describeSent = true;
         keptDraft = intentField.value;
         send({kind: 'describe', intent: intent, item: item, magic: magic});
-        render({state: 'awaiting', targetLabel: targetText.textContent, actions: [], selectedActionId: '', message: 'Finding what you can do…'});
+        render({state: 'awaiting', targetLabel: targetText.textContent, actions: [], selectedActionId: '', message: 'Finding what you can do...'});
     }
 
     // Draws one state. Each state names its text, which part of the panel shows and where focus rests.
@@ -386,12 +386,12 @@
         hintText.textContent = '';
 
         if (model.state === 'opening') {
-            statusText.textContent = model.message || 'Finding what you can do…';
+            statusText.textContent = model.message || 'Finding what you can do...';
             if (previousState !== 'opening') { cancelButton.focus(); }
             return;
         }
         if (model.state === 'unavailable') {
-            statusText.textContent = model.message || 'Interact actions are not available right now.';
+            statusText.textContent = model.message || 'Nothing to do here right now.';
             cancelButton.textContent = 'Close';
             cancelButton.focus();
             return;
@@ -404,7 +404,7 @@
             // Interact is the text box alone (view 4): the listed actions are never shown.
             describeBox.hidden = !describeEnabled;
             if (!describeEnabled) {
-                statusText.textContent = model.message || 'Interact is not available for this target.';
+                statusText.textContent = model.message || 'Nothing to do with this right now.';
                 cancelButton.textContent = 'Close';
                 cancelButton.focus();
                 return;
@@ -420,11 +420,11 @@
         // The choice has been sent. A described action can still be cancelled with Esc; a listed action carries on.
         if (model.state === 'awaiting') {
             if (describeSent) {
-                statusText.textContent = model.message || 'Working…';
+                statusText.textContent = model.message || 'Working...';
                 cancelButton.textContent = 'Cancel';
             } else {
                 statusText.textContent = model.message
-                    || (chosen ? chosen + '…' : 'Working…') + ' Closing this will not stop the action.';
+                    || (chosen ? chosen + '...' : 'Working...') + ' Closing this will not stop the action.';
                 cancelButton.textContent = 'Close';
             }
             if (previousState !== 'awaiting') { cancelButton.focus(); }

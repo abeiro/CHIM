@@ -148,6 +148,7 @@ textarea { resize: vertical; line-height: 1.35; }
 .form-grid { display: grid; gap: 10px; }
 .two-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .form-field { display: grid; gap: 5px; color: #d8d5d1; font-size: .76rem; }
+.form-field input, .form-field textarea, .form-field select { font-size: .9rem; }
 .flag-row { display: flex; gap: 18px; padding: 7px 0; }
 .check-field { display: flex; align-items: center; gap: 7px; color: #ddd; font-size: .78rem; }
 .check-field input { width: 18px; height: 18px; accent-color: var(--good); }
@@ -420,11 +421,14 @@ select {
 .mcm-control { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
 .mcm-control input[type="text"], .mcm-control select { flex: 1 1 180px; min-width: 0; width: auto; }
 .mcm-key { min-width: 150px; text-align: left; }
+/* Key buttons match the text boxes and lists beside them, not the small compact button size. */
+.mcm-control .mcm-key { font-size: inherit; min-height: 36px; }
 .mcm-key.capturing { border-color: var(--accent); color: #fff; background: #49301c; }
 .mcm-slider { flex: 1 1 160px; min-width: 0; accent-color: var(--accent); }
 .mcm-value { min-width: 84px; color: #f3bd7e; font-size: .78rem; }
 .mcm-toggle { flex: 1 1 auto; margin-bottom: 0; }
 .mcm-status-value { color: #f3bd7e; font-size: .8rem; }
+.mcm-status-value.off { color: var(--muted); }
 .mcm-row .field-note.ok { color: #8de1ab; }
 .mcm-confirm-actions { display: flex; gap: 7px; }
 

@@ -44,7 +44,7 @@
         },
         payment: {
             title: 'Give Gold',
-            closeLabel: 'Decline',
+            closeLabel: 'Cancel',
             dismiss: 'cancel',
             shown: [giveButton],
             controls: [cancelButton, giveButton, closeButton],
@@ -86,7 +86,7 @@
         },
         narrator: {
             title: 'Allow Action?',
-            closeLabel: 'Do Not Allow',
+            closeLabel: 'Cancel',
             dismiss: 'cancel',
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],
@@ -114,7 +114,7 @@
         },
         plugin: {
             title: 'Allow Action?',
-            closeLabel: 'Do Not Allow',
+            closeLabel: 'Cancel',
             dismiss: 'cancel',
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],
@@ -153,7 +153,7 @@
         cancelButton.textContent = kind.cancelText || 'Cancel';
         cancelButton.hidden = kind.hideCancel === true;
         if (kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
-            deleteButton.textContent = kind === KINDS.rollback ? 'Delete history' : 'Delete';
+            deleteButton.textContent = kind === KINDS.rollback ? 'Delete History' : 'Delete';
         }
         ANSWER_BUTTONS.forEach(function (button) { button.hidden = kind.shown.indexOf(button) < 0; });
     }

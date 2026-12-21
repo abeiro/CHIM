@@ -152,9 +152,9 @@
     var QUEST_STOP_IDLE = 'Press twice to stop every AI quest.';
     // Idle status lines: when each tool should be run.
     var INIT_IDLE = 'Runs by itself once. Run again after adding mods.';
-    var LOCATIONS_IDLE = 'Run once, and after adding location mods.';
+    var LOCATIONS_IDLE = 'Run again after adding location mods.';
     var MAP_TILES_IDLE = 'Run once in each world.';
-    var VOICES_IDLE = 'Run once, and after adding voice mods.';
+    var VOICES_IDLE = 'Run again after adding voice mods.';
     // Stopping cannot be undone in game, so the first press only asks, like Remove. True while the
     // question waits for its second press; when it was asked, so a double click is not an answer.
     var questStopArmed = false;
@@ -528,7 +528,8 @@
         var hold = typeof state.hold === 'string' ? state.hold : '';
         if (hasPlace) {
             placeHere.textContent = state.name + (placeIsShared ? ' (all saves)' : ' (this save)');
-            var where = parent !== '' ? 'in ' + parent + (hold !== '' && hold !== parent ? ', ' + hold : '') : (hold !== '' ? 'in ' + hold : '');
+            var where = parent !== '' ? parent : hold;
+            if (parent !== '' && hold !== '' && hold !== parent) { where += ', ' + hold; }
             // Types are shown capitalised whatever case the server stored them in.
             var typeText = tags.length > 0 ? tags.map(function (tag) { return tag.charAt(0).toUpperCase() + tag.slice(1); }).join(', ') : 'No type';
             placeDetail.textContent = [typeText, where].filter(function (part) { return part !== ''; }).join(' · ');
@@ -567,7 +568,7 @@
         }
         var limit = count(state.limit);
         // How many custom locations this save holds sits next to the button that adds one.
-        placeUsage.textContent = limit > 0 ? count(state.count) + ' / ' + limit + ' used in this save' : '';
+        placeUsage.textContent = limit > 0 ? count(state.count) + ' of ' + limit + ' used in this save' : '';
         placeStatus.textContent = typeof state.message === 'string' ? state.message : '';
         // Standing in a saved location, Save changes leads and a new location is a quieter, separate action.
         placeCreateButton.parentNode.classList.toggle('has-place', hasPlace);

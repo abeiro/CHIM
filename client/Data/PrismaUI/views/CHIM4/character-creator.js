@@ -324,7 +324,7 @@ window.ChimCharacterCreator = (() => {
         const tools = document.createElement('div');
         tools.className = 'cc-generator';
         tools.innerHTML = '<div class="cc-mode"><button type="button" aria-pressed="true">Basic</button><button type="button" aria-pressed="false">Advanced</button></div>'+
-            '<div class="cc-idea"><label>Describe your character<textarea rows="3" maxlength="1500" placeholder="A retired Imperial courier who runs a Riften inn and still delivers letters in secret..."></textarea></label>'+
+            '<div class="cc-idea"><label>Describe Your Character<textarea rows="3" maxlength="1500" placeholder="A retired Imperial courier who runs a Riften inn and still delivers letters in secret..."></textarea></label>'+
             '<small>Leave blank for a random character.</small></div>'+
             '<details class="cc-advanced"><summary>Regenerate with AI</summary>'+
             '<div class="cc-sections"><span>Regenerate</span></div><div class="cc-locks"></div></details>';
@@ -332,7 +332,7 @@ window.ChimCharacterCreator = (() => {
         const idea = tools.querySelector('textarea'), modes = tools.querySelectorAll('.cc-mode button');
         const locks = tools.querySelector('.cc-locks');
         const lockNames = {npc_name:'Name',occupation:'Occupation',npc_static_bio:'Backstory',personality:'Personality',
-            speechstyle:'Speech Style',goal:'Goal',race:'Race',sex:'Sex',face:'Face And Race/Sex',voiceid:'Voice',
+            speechstyle:'Speech Style',goal:'Current Goal',race:'Race',sex:'Sex',face:'Face And Race/Sex',voiceid:'Voice',
             outfit:'Outfit',inventory:'Carried Items',disposition:'Disposition',location:'Starting Location'};
         for (const [key,label] of Object.entries(lockNames)) {
             const wrap = document.createElement('label'), box = document.createElement('input');
@@ -364,7 +364,7 @@ window.ChimCharacterCreator = (() => {
             name.textContent = inputs.npc_name.value;
             heading.append(name,edit);
             bio.append(heading);
-            add('strong',[race,sex,recipe.face.includes(':') && faceName,inputs.occupation.value].filter(Boolean).join(' / '));
+            add('strong',[race,sex,recipe.face.includes(':') && faceName,inputs.occupation.value].filter(Boolean).join(' · '));
             add('p',inputs.npc_static_bio.value);
             add('p',inputs.personality.value);
             if (inputs.goal.value) add('p',inputs.goal.value);
@@ -407,7 +407,7 @@ window.ChimCharacterCreator = (() => {
         // No profile is written until Save. Ignore replies belonging to a discarded form.
         function generateDraft(section) {
             run(async () => {
-                status.textContent = 'Generating character…';
+                status.textContent = 'Generating character...';
                 const values = {};
                 for (const [key,input] of Object.entries(inputs)) values[key] = input.value;
                 const result = await request('generate',{section,prompt:idea.value.trim(),fields:values,creation:recipe,
@@ -916,7 +916,7 @@ window.ChimCharacterCreator = (() => {
             identity.textContent = '';
             if (!id) {
                 // Import only portable biography fields. The server validates the recipe and assigns new IDs.
-                for (const [key,label] of [['npc_name','Name'],['occupation','Occupation'],['voiceid','Voice ID'],
+                for (const [key,label] of [['npc_name','Name'],['occupation','Occupation'],['voiceid','Voice'],
                     ['npc_static_bio','Backstory'],['personality','Personality'],['speechstyle','Speech Style'],['goal','Current Goal']]) {
                     const field = document.createElement('label');
                     field.textContent = label;
@@ -936,11 +936,12 @@ window.ChimCharacterCreator = (() => {
                 }
                 const transfer = document.createElement('details');
                 transfer.className = 'cc-advanced';
-                transfer.innerHTML = '<summary>Import</summary><textarea aria-label="Character JSON" placeholder="Paste a character export"></textarea>';
+                transfer.innerHTML = '<summary>Import</summary><textarea aria-label="Character Export" placeholder="Paste a character export"></textarea>';
                 transfer.append(button('Load Into Form',() => {
                     try {
-                        const doc = JSON.parse(transfer.querySelector('textarea').value);
-                        if (doc?.export_version !== '1.0' || typeof doc.npc_name !== 'string') throw new Error('Use a version 1.0 NPC export.');
+                        // Text that is not JSON gets the same what-to-do message as a wrong export.
+                        const doc = (() => { try { return JSON.parse(transfer.querySelector('textarea').value); } catch (_) { return null; } })();
+                        if (doc?.export_version !== '1.0' || typeof doc.npc_name !== 'string') throw new Error('Paste a CHIM character export.');
                         if (doc.creation && (!catalog?.faces[doc.creation.face] || !Array.isArray(doc.creation.items)
                             || doc.creation.items.length > 64 || doc.creation.items.some(item => typeof item?.id !== 'string'))) {
                             throw new Error('Check the imported face and inventory.');
@@ -1082,7 +1083,7 @@ window.ChimCharacterCreator = (() => {
                 const browser = get('browser');
                 browser.hidden = !browser.hidden;
                 get('browse').setAttribute('aria-expanded',String(!browser.hidden));
-                get('browse').textContent = browser.hidden ? 'Browse Outfits' : 'Close Gallery';
+                get('browse').textContent = browser.hidden ? 'Browse Outfits' : 'Hide Outfits';
                 if (browser.hidden) { get('wardrobe').textContent = ''; return; }
                 get('filter').value = '';
                 const index = sortedOutfits().findIndex(option => option.value === get('outfit').value);
@@ -1181,7 +1182,7 @@ window.ChimCharacterCreator = (() => {
         }
         async function spawnSaved() {
             if (!id || changed || !saved.recipe || missingItems().length) return;
-            status.textContent = 'Waiting for Skyrim…';
+            status.textContent = 'Waiting for Skyrim...';
             let result;
             try {
                 result = await request('spawn',{id,revision:saved.revision,name:saved.name});
