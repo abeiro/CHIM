@@ -1,4 +1,4 @@
-// Object binding and eligibility for private narrator entries. See NarratorObject.h.
+// Object binding and eligibility for Item NPCs. See NarratorObject.h.
 
 #include "features/narrator/NarratorObject.h"
 #include "skyrim/PluginForms.h"

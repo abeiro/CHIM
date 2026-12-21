@@ -1,17 +1,17 @@
 /**
- * Settings > Narrators (narration.twig): a directory of narrator and talking-object cards with filters, selection, bulk
+ * Settings > Narrators (narration.twig): a directory of narrator cards with filters, selection, bulk
  * actions, import and export, and an editor window over it for each one.
  *
  * Routes come only from the query string, so every page has a link that survives reload and a new tab:
  *   ?tab=narration[&playthrough=<uuid>]   directory (without playthrough: the first listed one, added by replaceState)
- *   ...&entity=<uuid>                      a narrator's editor, or a talking object's read-only page
+ *   ...&entity=<uuid>                      a narrator's editor
  *   ...&entity=new                         a new narrator; nothing exists until Save succeeds
  *   ?tab=narration&entity=default          the shipped The Narrator: a read-only preview while no playthrough exists,
  *                                          otherwise the first playthrough's built-in record (added by replaceState)
  * A malformed or unknown playthrough or entity shows "not found" and never falls back to another record.
  *
  * Reads GET {api}/narrators[?playthrough_id] => {playthroughs: [{id, name}], items: [{id, revision, settings, origin?,
- * observed_revision?, built_in?}], objects?: [{id, name, voice, profile_id, personality?, background?, style?}], observed?,
+ * observed_revision?, built_in?}], observed?,
  * default_narrator?: {id, revision, settings, built_in: true}}. The unscoped answer's default_narrator is only previewed;
  * in a playthrough the built-in narrator is an ordinary item (built_in: true) edited and saved like any other, and the
  * page never makes one up: a list without it, from an older server, simply has none.
@@ -19,7 +19,7 @@
  * sends null id and revision plus a request_id UUID that an exact retry repeats. A 409 keeps the draft; an unknown
  * outcome locks Save until the user checks again. A saved edit is "Saved in chim": only a narrator the game reported
  * (observed: true) at exactly its current revision, or one whose row mirrors the last reported checkpoint (branch_synced),
- * is shown as "Confirmed by Skyrim". Talking objects are read-only. No transcript and
+ * is shown as "Confirmed by Skyrim". No transcript and
  * no game record IDs are read or shown. selected_id (optional) names the narrator the last reported checkpoint had
  * selected. The conversation action queues a switch and updates optional participants.
  *
@@ -218,20 +218,13 @@
         return {id: item.id, revision: item.revision, settings: s, origin: ['created', 'discovered'].includes(item.origin) ? item.origin : null, observedRevision: observed, builtIn: item.built_in === true, pendingSeed: item.pending_seed === true,
             draftStatus: DRAFT_STATES.includes(item.draft_status) ? item.draft_status : null, branchSynced: item.branch_synced === true, retired: item.retired === true};
     };
-    const readObject = (item) => {
-        if (!item || typeof item !== 'object' || !isId(item.id) || typeof item.name !== 'string' || !isText(item.voice)
-            || !isProfileId(item.profile_id ?? null) || !isText(item.personality) || !isText(item.background) || !isText(item.style)) return null;
-        // Only the allowlisted fields are kept; anything else in the projection is never read.
-        return {id: item.id, name: item.name, voice: item.voice ?? '', profile_id: item.profile_id ?? null,
-            personality: item.personality ?? '', background: item.background ?? '', style: item.style ?? ''};
-    };
     const readList = (data, playthrough) => {
         if (!Array.isArray(data.playthroughs) || !Array.isArray(data.items)
-            || !data.playthroughs.every((p) => p && isId(p.id) && (p.name === undefined || p.name === null || typeof p.name === 'string'))
-            || (data.objects !== undefined && !Array.isArray(data.objects))) throw new Error('The server sent a narrator list this page cannot read.');
+            || !data.playthroughs.every((p) => p && isId(p.id) && (p.name === undefined || p.name === null || typeof p.name === 'string'))) {
+            throw new Error('The server sent a narrator list this page cannot read.');
+        }
         const items = data.items.map(readItem);
-        const objects = (data.objects ?? []).map(readObject);
-        if (items.includes(null) || objects.includes(null)) throw new Error('The server sent a narrator this page cannot read.');
+        if (items.includes(null)) throw new Error('The server sent a narrator this page cannot read.');
         // The shipped narrator's preview: optional, and an unreadable one is left out rather than failing the page.
         const shipped = data.default_narrator == null ? null : readItem(data.default_narrator);
         // The built-in narrator leads the list; everything else keeps the server's order.
@@ -240,7 +233,7 @@
         const targetSupported = playthrough !== null && Object.prototype.hasOwnProperty.call(data, 'target_id');
         const targetId = targetSupported && typeof data.target_id === 'string' && data.target_id !== '' && data.target_id.length <= 128 ? data.target_id : null;
         return {
-            playthroughId: playthrough, observed: data.observed === true, items, objects, shipped: shipped ? {...shipped, builtIn: true} : null, targetSupported, targetId,
+            playthroughId: playthrough, observed: data.observed === true, items, shipped: shipped ? {...shipped, builtIn: true} : null, targetSupported, targetId,
             prefs: data.preferences,
             selectedId: typeof data.selected_id === 'string' && UUID.test(data.selected_id) ? data.selected_id : null,
             // The server's fallback names ("Current playthrough 1a2b3c4d") read as saves here.
@@ -336,7 +329,7 @@
         document.title = (kind === 'directory' || kind === 'first-use' ? 'Narrators' : title + ' · Narrators') + ' · CHIM';
         if (focus) root.querySelector('h1')?.focus();
     };
-    // An editor or talking object opens in the window over the directory, which the caller has already drawn.
+    // An editor opens in the window over the directory, which the caller has already drawn.
     const showModal = (kind, title, nodes, {focus = false, dirty, profilesChanged, release, cleanup} = {}) => {
         if (page?.kind !== 'directory') page?.cleanup?.();
         page = {kind, title, url: location.href, dirty, profilesChanged, release, cleanup};
@@ -408,8 +401,7 @@
             if (entity === null) return directory(focus);
             const builtIn = entity === 'default' ? data.items.find((n) => n.builtIn) : null;
             const item = entity !== 'new' && UUID.test(entity) ? data.items.find((n) => n.id === entity) : null;
-            const object = item || entity === 'new' || entity === 'default' ? null : data.objects.find((o) => o.id === entity);
-            if (entity !== 'new' && !builtIn && !item && !object) return notFound(entity === 'default' ? 'default' : 'entity', focus);
+            if (entity !== 'new' && !builtIn && !item) return notFound(entity === 'default' ? 'default' : 'entity', focus);
             // The editor window opens over the directory.
             directory(false);
             if (entity === 'new') return editor(null, focus);
@@ -418,8 +410,7 @@
                 history.replaceState(null, '', href({playthrough: id, entity: builtIn.id}) + location.hash);
                 return editor(builtIn, focus);
             }
-            if (item) return editor(item, focus);
-            return objectPage(object, focus);
+            return editor(item, focus);
         } catch (error) {
             if (error.name === 'AbortError' || gen !== state.gen) return;
             show('error', 'Narrators', [
@@ -500,7 +491,7 @@
                 el('p', {text: what === 'default'
                     ? (state.data ? playthroughName() + ' has no built-in narrator.' : 'This server did not send a built-in narrator.')
                     : what === 'entity'
-                    ? 'This link names no narrator or talking object in ' + playthroughName() + '. It may belong to another save.'
+                    ? 'This link names no narrator in ' + playthroughName() + '. It may belong to another save.'
                     : 'This link names no save on this server.'}),
                 navLink(back, 'Back to Narrators', {class: 'button'})),
         ].filter(Boolean), {focus});
@@ -509,7 +500,7 @@
     // ---- Directory
     // The letter, Show filters, search and selection live in state, so a redraw after a save keeps them.
     const SHOW_FILTERS = [['active', '★', 'Lead Voice'], ['conversation', '💬', 'In The Chorus'], ['builtIn', '🏛', 'Built-In'],
-        ['created', '✍', 'Created Here'], ['voice', '🔊', 'Own Voice'], ['objects', '🗿', 'Talking Objects'], ['retired', '🗄', 'Retired']];
+        ['created', '✍', 'Created Here'], ['voice', '🔊', 'Own Voice'], ['retired', '🗄', 'Retired']];
     const EXPORT_FORMAT = 'chim-narrators';
     const IMPORT_BYTES_MAX = 1024 * 1024;
     // The letter a card's portrait shows: the name's first letter, after a leading "The".
@@ -657,9 +648,8 @@
             }
         };
 
-        // Filtering: the letter and profile apply to narrators and talking objects; the Show filters narrow the narrators.
-        const narrowing = SHOW_FILTERS.map(([key]) => key).filter((key) => filters.show.has(key) && key !== 'objects' && key !== 'retired');
-        const objectsOnly = filters.show.has('objects') && narrowing.length === 0;
+        // Filtering: the letter, profile and Show filters narrow the narrators.
+        const narrowing = SHOW_FILTERS.map(([key]) => key).filter((key) => filters.show.has(key) && key !== 'retired');
         const query = filters.query.trim().toLowerCase();
         const matches = (name, profileId, fullText) => {
             if (filters.letter && !name.trim().toUpperCase().startsWith(filters.letter)) return false;
@@ -674,7 +664,7 @@
                 created: item.origin === 'created', voice: s.voice.trim() !== ''};
             return narrowing.every((key) => checks[key]);
         };
-        const listed = objectsOnly ? [] : [...data.items.filter(narratorShown)].sort((a, b) => Number(b === primary) - Number(a === primary));
+        const listed = [...data.items.filter(narratorShown)].sort((a, b) => Number(b === primary) - Number(a === primary));
         // A click anywhere on a card opens its editor, except on the card's own controls.
         const openOnClick = (cardNode, url) => {
             cardNode.addEventListener('click', (event) => {
@@ -684,8 +674,6 @@
             });
             return cardNode;
         };
-        const objects = objectsOnly || narrowing.length === 0
-            ? data.objects.filter((o) => matches(o.name, o.profile_id, [o.name, o.voice, o.personality, o.background, o.style].join('\n'))) : [];
         // A selection only ever holds narrators that are still listed.
         for (const id of state.selected) if (!listed.some((n) => n.id === id && !n.retired)) state.selected.delete(id);
         const picked = listed.filter((n) => state.selected.has(n.id));
@@ -731,33 +719,18 @@
                         el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
                     foot), url));
         };
-        const objectCard = (object) => {
-            const url = href({playthrough: data.playthroughId, entity: object.id});
-            const name = object.name || 'Unnamed object';
-            return el('div', {class: 'npc-card-wrap'},
-                openOnClick(el('article', {class: 'npc-card narrators-card is-object is-openable', 'data-entity-id': object.id},
-                    el('div', {class: 'npc-title'}, el('span', {class: 'npc-title-left'}, navLink(url, name, {class: 'npc-name narrators-name'}))),
-                    el('div', {class: 'npc-divider'}),
-                    el('div', {class: 'narrators-card-body'},
-                        el('div', {class: 'npc-fields'},
-                            el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Profile: '}), el('span', {'data-profile-id': object.profile_id ?? '', text: profileLabel(object.profile_id)})),
-                            el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Voice: '}), object.voice || 'Not set')),
-                        el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
-                    el('div', {class: 'narrators-card-foot'}, el('span', {class: 'narrators-card-state is-muted', text: 'Talking object'}), navLink(url, 'View', {class: 'button'}))), url));
-        };
-
         // Toolbar: Filter by name, Show filters and profile, then bulk selection and search, like CHIM NPCs.
         const letters = el('div', {class: 'npc-alphabet', role: 'group', 'aria-label': 'Filter by first letter'},
             ['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => el('button', {type: 'button', 'data-letter': letter, 'aria-pressed': String(filters.letter === letter), text: letter || 'All',
                 onClick: () => { filters.letter = letter; redraw('[data-letter="' + letter + '"]'); }})));
-        const profileIds = [...new Set([...data.items.map((n) => values(n.settings).profile_id), ...data.objects.map((o) => o.profile_id)].map((id) => String(id ?? 'default')))];
+        const profileIds = [...new Set([...data.items.map((n) => values(n.settings).profile_id)].map((id) => String(id ?? 'default')))];
         const profileSelect = el('select', {id: 'narrators-profile-filter', 'aria-label': 'Profile'},
             el('option', {value: '', text: 'All Profiles'}),
             profileIds.map((id) => el('option', {value: id, 'data-profile-id': id === 'default' ? '' : id, text: profileLabel(id === 'default' ? null : Number(id))})));
         profileSelect.value = profileIds.includes(filters.profile) ? filters.profile : '';
         profileSelect.addEventListener('change', () => { filters.profile = profileSelect.value; redraw('#narrators-profile-filter'); });
         const retiredCount = data.items.length - active.length;
-        const showPills = SHOW_FILTERS.filter(([key]) => (key !== 'retired' || retiredCount) && (key !== 'objects' || data.objects.length)).map(([key, , label]) =>
+        const showPills = SHOW_FILTERS.filter(([key]) => key !== 'retired' || retiredCount).map(([key, , label]) =>
             el('label', {class: 'npc-pill'},
                 el('input', {type: 'checkbox', 'data-show': key, checked: filters.show.has(key), onChange: (e) => {
                     if (e.target.checked) filters.show.add(key); else filters.show.delete(key);
@@ -814,13 +787,13 @@
             el('button', {type: 'button', text: 'Export', onClick: () => exportNarrators(picked)}),
             el('button', {type: 'button', class: 'btn-danger', text: 'Retire…', disabled: picked.every((n) => n.builtIn), onClick: retireMany}),
             el('button', {type: 'button', class: 'narrators-bulk-clear', text: 'Clear selection', onClick: () => { state.selected.clear(); redraw('#narrators-search'); }})) : null;
-        const total = objectsOnly ? data.objects.length : data.items.filter((n) => !n.retired || filters.show.has('retired')).length;
+        const total = data.items.filter((n) => !n.retired || filters.show.has('retired')).length;
         const status = el('div', {class: 'npc-list-status'},
             el('p', {class: 'npc-list-summary'}, el('span', {class: 'npc-glyph', 'aria-hidden': 'true', text: '🗣️ '}), 'Showing ',
-                el('strong', {text: String(objectsOnly ? objects.length : listed.length)}), ' of ', el('strong', {text: String(total)}), objectsOnly ? ' talking objects' : ' narrators'));
+                el('strong', {text: String(listed.length)}), ' of ', el('strong', {text: String(total)}), ' narrators'));
 
         const sections = [head, notice];
-        if (data.items.length === 0 && data.objects.length === 0) {
+        if (data.items.length === 0) {
             sections.push(el('section', {class: 'connector-card narrators-empty', 'aria-labelledby': 'narrators-empty-title'},
                 el('span', {class: 'narrators-empty-icon', 'aria-hidden': 'true', text: '🗣️'}),
                 el('h2', {class: 'connector-title', id: 'narrators-empty-title', text: 'No narrators yet'}),
@@ -829,51 +802,15 @@
                 newLink()));
         } else {
             sections.push(toolbar, bulk ?? status);
-            if (!objectsOnly) {
-                sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-list-title'},
-                    el('h2', {class: 'visually-hidden', id: 'narrators-list-title', text: 'Narrators'}),
-                    listed.length ? el('div', {class: 'npc-grid narrators-grid'}, listed.map(card))
-                        : el('p', {class: 'hint narrators-none', text: 'No narrators match these filters.'})));
-            }
-            if (objects.length) {
-                sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-objects-title'},
-                    el('div', {class: 'narrators-section-head'}, el('h2', {class: 'narrators-section-title', id: 'narrators-objects-title', text: 'Talking objects'}),
-                        el('p', {class: 'hint', text: 'Bound to an object in Skyrim through CHIM Chat. Shown here read-only.'})),
-                    el('div', {class: 'npc-grid narrators-grid'}, objects.map(objectCard))));
-            } else if (objectsOnly) {
-                sections.push(el('p', {class: 'hint narrators-none', text: 'No talking objects match these filters.'}));
-            }
+            sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-list-title'},
+                el('h2', {class: 'visually-hidden', id: 'narrators-list-title', text: 'Narrators'}),
+                listed.length ? el('div', {class: 'npc-grid narrators-grid'}, listed.map(card))
+                    : el('p', {class: 'hint narrators-none', text: 'No narrators match these filters.'})));
         }
         sections.push(el('p', {class: 'hint', text: 'The lead voice and the narrators in the chorus share recent dialogue with their AI providers. Context History limits apply. Open a narrator to change how often it speaks. Load your save to sync changes.'}));
         show('directory', 'Narrators', sections, {
             focus,
             profilesChanged: refreshProfileLabels,
-        });
-    };
-
-    // ---- Talking object (read-only, in the editor window)
-    const objectPage = (object, focus) => {
-        const name = object.name || 'Unnamed object';
-        const row = (label, value, {profile = false} = {}) => [el('dt', {text: label}),
-            el('dd', profile ? {'data-profile-id': value ?? ''} : {}, profile ? profileLabel(value) : (value.trim() ? value : el('span', {class: 'narrators-unset', text: 'Not set'})))];
-        showModal('object', name, [
-            editorHead({name, eyebrow: 'Talking object', meta: 'Read-only · bound in CHIM Chat'},
-                el('button', {type: 'button', text: 'Close', onClick: () => closeModal()})),
-            el('div', {class: 'npc-sec-cols narrators-dialog-cols'},
-                section('Character', el('dl', {class: 'narration-dl'},
-                    row('Profile', object.profile_id, {profile: true}), row('Voice ID', object.voice),
-                    row('Personality', object.personality), row('Background', object.background), row('Speech style', object.style))),
-                section('Talk to it in Skyrim',
-                    el('ol', {class: 'narrators-guide-steps'},
-                        el('li', {text: 'Aim at the object, or hold it.'}),
-                        el('li', {text: 'Open CHIM Chat and choose Talk to this object. Typed chat and push-to-talk then go to it.'}),
-                        el('li', {text: 'Choose Talk to NPCs to stop. Your selected narrator stays selected.'})),
-                    el('p', {class: 'hint', text: 'Its binding and settings are made in CHIM Chat. This page only shows them, and never shows its conversation.'}))),
-        ], {
-            focus,
-            profilesChanged: () => {
-                for (const dd of dialog.querySelectorAll('dd[data-profile-id]')) dd.textContent = profileLabel(dd.dataset.profileId === '' ? null : Number(dd.dataset.profileId));
-            },
         });
     };
 

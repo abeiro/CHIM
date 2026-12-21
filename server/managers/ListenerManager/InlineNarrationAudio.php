@@ -34,8 +34,7 @@ final class InlineNarrationAudio
             return null;
         }
         $entry = $entries[$selected];
-        // An object narrator keeps its own path. Inline narration never borrows it.
-        if (isset($entry['object']) || !is_string($entry['definition'] ?? null) || $entry['definition'] === '') {
+        if (!is_string($entry['definition'] ?? null) || $entry['definition'] === '') {
             return null;
         }
         $settings = $definition($selected, $entry['definition']);

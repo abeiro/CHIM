@@ -232,7 +232,7 @@ namespace chim {
 
     std::string NarratorActions::question(const std::string& argNarratorName, const std::string& argEffect) {
         // Plain text: the view shows it as text and the box as its body.
-        return Text::limit(std::format("{} wants to {}.\n\nAllow it?", argNarratorName, argEffect), ConfirmationView::MAX_MESSAGE_BYTES);
+        return Text::limit(std::format("{} wants to {}.", argNarratorName, argEffect), ConfirmationView::MAX_MESSAGE_BYTES);
     }
 
     nlohmann::json NarratorActions::offer(const LoadSession& argSession, const std::string& argOperationId) {

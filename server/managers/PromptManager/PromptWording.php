@@ -39,7 +39,6 @@ final class PromptWording
         'rechat_strict_turn' => 'Review the history to follow the topic.',
         'npc_book_summary' => 'As the NPC, summarize it for the player in your own words and in character: its subject, its main points and how it ends.',
         'narrator_checkpoints' => 'Speak as the selected narrator.',
-        'narrator_object' => 'Speak as this object, which the player is addressing directly.',
         'narrated_books' => 'You are reading this book aloud to the player and pause after the passage already heard.',
         'narrated_book_ending' => 'You have just finished reading this book aloud to the player.',
         'smart_wait' => SmartWaitScene::TURN,

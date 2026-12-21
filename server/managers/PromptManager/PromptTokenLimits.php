@@ -37,7 +37,6 @@ final class PromptTokenLimits
         'player_auto_chat_continue' => 'player_auto_chat',
         'narrator_commentary' => 'narrator_reply',
         'narrator_reply_style' => 'narrator_reply',
-        'narrator_object' => 'narrator_reply',
         'narrator_checkpoints' => 'narrator_reply',
         'narrator_joining' => 'narrator_reply',
         'narrator_welcome' => 'narrator_reply',

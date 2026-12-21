@@ -3230,7 +3230,7 @@ namespace chim {
             return std::nullopt;
         }
         const auto entry = view->narrators.find(view->narratorId);
-        if (entry == view->narrators.end() || !entry->is_object() || entry->contains("object")) {
+        if (entry == view->narrators.end() || !entry->is_object()) {
             return std::nullopt;
         }
         const auto definition = entry->find("definition_id");

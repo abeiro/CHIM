@@ -6,7 +6,7 @@
 // placed through the Create Character placement after the server imports it). See docs/design/narrator-actions.md.
 //
 // The plugin offers them on the narrator checkpoint generate that answers the player's own line (no trigger, book,
-// summary, Smart Wait, commentary or bound object) and remembers that operation. An action is accepted only for that
+// summary, Smart Wait or commentary) and remembers that operation. An action is accepted only for that
 // operation, on the same load and connection, for an offered name, once. It waits until the narrator's reply of that
 // operation has been played and the screen is free, then shows the exact effect in the CHIM confirmation
 // (Allow / Cancel), or the game's message box when the dialog cannot own the screen. Only Allow runs it, after the

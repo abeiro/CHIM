@@ -19,7 +19,7 @@ use RuntimeException;
 final class NarratorReply
 {
     /**
-     * Ask the configured dialogue model for one reply; a bound object speaks as itself instead of as a narrator.
+     * Ask the configured dialogue model for one reply.
      * A welcome trigger asks the narrator to greet the player back on load with a brief recap instead;
      * a random trigger asks for a grounded present-tense scene description, and a bored trigger for one private remark on it.
      * A book reading ({title, heard, end}) asks for a comment on, or the close of, only the lines already heard:
@@ -30,7 +30,7 @@ final class NarratorReply
      * A book summary ({title, text, turn} from BookSummary::narratorSummary()) asks, with its turn, for a short summary
      * of the bounded book text: the prompt then holds the narrator, the title and that text, and no dialogue, scene or background.
      * A Smart Wait uses the stored wait and its witnessed lead-in from SmartWaitScene::admit(), with no private dialogue.
-     * On an ordinary narrator's own turn, never an object's, a book reading or a book summary, a non-empty prompt_head
+     * On an ordinary narrator's own turn, never a book reading or a book summary, a non-empty prompt_head
      * and goals of the definition join the narrator as author_direction and goals (goals not when the narrator's
      * profile leaves out character.goals), its welcome_prompt, random_prompt or bored_prompt leads that cue's request
      * and the cue's own grounding rules follow it, and its quest_comment_prompt replaces only the quest request's middle
@@ -41,9 +41,9 @@ final class NarratorReply
      * the prompt exactly as before. Those lines are not logged.
      * $turnHooks, when given, runs the every-turn plugin hooks on the messages under $requestId (the narrator operation).
      */
-    public static function generate(array $settings, array $history, ?array $scene, string $playerBackground, bool $commentary, bool $object = false, ?string $trigger = null, ?array $book = null, ?array $quest = null, float $totalTimeout = 20.0, ?array $summary = null, array $knowledge = [], array $otherHistories = [], ?array $wait = null, ?DialogueTurnHooks $turnHooks = null, string $requestId = ''): string
+    public static function generate(array $settings, array $history, ?array $scene, string $playerBackground, bool $commentary, ?string $trigger = null, ?array $book = null, ?array $quest = null, float $totalTimeout = 20.0, ?array $summary = null, array $knowledge = [], array $otherHistories = [], ?array $wait = null, ?DialogueTurnHooks $turnHooks = null, string $requestId = ''): string
     {
-        $messages = self::messages($settings, $history, $scene, $playerBackground, $commentary, $object, $trigger, $book, $quest, $summary,
+        $messages = self::messages($settings, $history, $scene, $playerBackground, $commentary, $trigger, $book, $quest, $summary,
             $knowledge, $otherHistories, $wait);
         if ($turnHooks !== null) {
             $messages = $turnHooks->prompt($requestId, $messages);
@@ -116,9 +116,9 @@ final class NarratorReply
      *
      * @return list<array{role: string, content: string}>
      */
-    public static function messages(array $settings, array $history, ?array $scene, string $playerBackground, bool $commentary, bool $object = false, ?string $trigger = null, ?array $book = null, ?array $quest = null, ?array $summary = null, array $knowledge = [], array $otherHistories = [], ?array $wait = null): array
+    public static function messages(array $settings, array $history, ?array $scene, string $playerBackground, bool $commentary, ?string $trigger = null, ?array $book = null, ?array $quest = null, ?array $summary = null, array $knowledge = [], array $otherHistories = [], ?array $wait = null): array
     {
-        $ownTurn = !$object && $book === null && $summary === null;
+        $ownTurn = $book === null && $summary === null;
         // The definition's own text for one key on the narrator's own turn, or null when it has none.
         $authored = static fn (string $key): ?string => $ownTurn && is_string($settings[$key] ?? null) && $settings[$key] !== '' ? $settings[$key] : null;
         // The cue's own text the player wrote, if any; it leads the request and never replaces the cue's fixed rules.
@@ -152,10 +152,8 @@ final class NarratorReply
                 . 'Invent no outcome, name or place, and ask no question',
             default => PromptWording::owned($commentary ? 'narrator_commentary' : 'narrator_reply'),
         };
-        $role = $object
-            ? PromptWording::owned('narrator_object') . ' Answer privately in its own voice. '
-            : PromptWording::owned('narrator_checkpoints') . ' Your name is narrator.name; use it whenever you name yourself. '
-                . ($wait === null ? 'Address the player privately, outside the game world. ' : '');
+        $role = PromptWording::owned('narrator_checkpoints') . ' Your name is narrator.name; use it whenever you name yourself. '
+            . ($wait === null ? 'Address the player privately, outside the game world. ' : '');
         $narrator = array_intersect_key($settings, array_flip(['name', 'personality', 'background', 'style']));
         // A profile that leaves out an NPC's goals leaves out the narrator's too.
         $goals = $authored('goals');

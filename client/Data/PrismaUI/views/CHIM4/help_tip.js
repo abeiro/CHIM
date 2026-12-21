@@ -49,6 +49,22 @@
         root.addEventListener('transitionend', function () { self.place(); });
         root.addEventListener('scroll', function () { self.place(); }, true);
         window.addEventListener('resize', function () { self.place(); });
+        // A dialog that opens, or a re-render that removes the control, hides the tip without a mouse move.
+        new MutationObserver(function (records) {
+            if (self.node.hidden) { return; }
+            var outside = records.some(function (record) { return record.target !== self.node; });
+            if (outside) { self.place(); }
+        }).observe(document.body, {
+            subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class', 'open']
+        });
+    }
+
+    // True when an open dialog that does not hold the control covers the page.
+    function coveredByDialog(control) {
+        var dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]');
+        return Array.prototype.some.call(dialogs, function (dialog) {
+            return !dialog.contains(control) && !dialog.hidden && dialog.getClientRects().length > 0;
+        });
     }
 
     // Shows text beside control. Without a control or a text the tip is hidden instead.
@@ -75,6 +91,10 @@
     // window. A control that is no longer shown (scrolled out or hidden) hides the tip.
     ChimHelpTip.prototype.place = function () {
         if (!this.anchor || this.node.hidden || this.moving) {
+            return;
+        }
+        if (!this.anchor.isConnected || coveredByDialog(this.anchor)) {
+            this.hide();
             return;
         }
         var box = this.anchor.getBoundingClientRect();

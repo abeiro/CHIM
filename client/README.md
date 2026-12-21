@@ -374,7 +374,7 @@ requested, and Player TTS remains independent.
 ### Optional dialogue audio
 
 Voice is optional for NPC replies, Rechat, companion comments, book reading, narrators
-and talking objects. Missing or failed audio uses timed text while preserving the same
+and Item NPCs. Missing or failed audio uses timed text while preserving the same
 input, actor, reading-chain, session and load cancellation checks. The speaker's mouth
 still moves during timed text, with lip sync spread over the text's reading time. Long private replies
 are paged in the HUD cue, at most 160 bytes per page and split at word boundaries; with audio the pages

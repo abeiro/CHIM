@@ -3097,7 +3097,7 @@ comment. The game sends it only when health reports
 
 ### Optional audio and cancellation
 
-NPC replies, Rechat, companion comments, book passages, narrators and talking objects
+NPC replies, Rechat, companion comments, book passages, narrators and Item NPCs
 remain deliverable as text when voice configuration, synthesis or playback is unavailable.
 Companion comments retain their encounter expiry, actor identity, session and input checks.
 Book passages retain the existing `requires_audio` wire field as a legacy passage marker;

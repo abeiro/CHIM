@@ -88,7 +88,11 @@
 #creator-options::-webkit-scrollbar-thumb { background:var(--chim-frame); border-radius:4px; }
 #creator-panel option { color:var(--chim-text); background:var(--chim-surface-popover); }
 #creator-panel textarea { display:block; width:100%; min-height:4rem; resize:vertical; }
-#creator-panel input[type=checkbox] { accent-color:var(--chim-accent); }
+/* Themed box instead of the browser's white checkbox, matching the dark selects. */
+#creator-panel input[type=checkbox] { appearance:none; -webkit-appearance:none; width:1rem; height:1rem; margin:0 .4rem 0 0; vertical-align:-.15rem; border:1px solid var(--chim-frame); border-radius:2px; background:var(--chim-surface-sunken); cursor:pointer; }
+#creator-panel input[type=checkbox]:checked { border-color:var(--chim-accent); background:var(--chim-accent); box-shadow:inset 0 0 0 2px var(--chim-surface-popover); }
+#creator-panel input[type=checkbox]:focus-visible { outline:2px solid var(--chim-accent); outline-offset:2px; }
+#creator-panel .cc-check { display:block; margin-top:.8rem; }
 #creator-panel .cc-identity { display:grid; gap:.8rem; grid-template-columns:repeat(6,minmax(0,1fr)); margin-bottom:.75rem; }
 #creator-panel .cc-identity label { grid-column:span 2; display:grid; gap:.3rem; }
 #creator-panel .cc-identity label:nth-child(n+4) { grid-column:span 3; }
@@ -126,7 +130,7 @@
 .char-create button[aria-pressed=true], .char-create > .cc-actions button:first-child:enabled { border-color:var(--chim-accent); color:var(--chim-accent); }
 .char-create button:disabled { opacity:.55; }
 .char-create { container-type:inline-size; }
-.char-create .cc-preview { display:grid; grid-template-columns:minmax(15rem,1.35fr) minmax(15rem,1.35fr) minmax(12rem,1fr); gap:1rem; align-items:center; margin:.4rem 0 .8rem; }
+.char-create .cc-preview { display:grid; grid-template-columns:minmax(15rem,1.35fr) minmax(15rem,1.35fr) minmax(12rem,1fr); gap:1rem; align-items:start; margin:.4rem 0 .8rem; }
 .char-create .cc-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.85rem; align-items:end; }
 .char-create .cc-options label { margin:0; min-width:0; display:grid; gap:.35rem; }
 /* Face names are long: the Face select and Random Face span both option columns, using the space beside the tall previews. */

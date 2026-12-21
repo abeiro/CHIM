@@ -580,7 +580,6 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 #narrator-panel .profile-menu-label,
-#narrator-panel .narrator-form .narrator-bind,
 #narrator-panel .narrator-history {
     color: var(--chim-text);
 }
@@ -625,10 +624,6 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     color: var(--chim-text-strong);
 }
 
-#narrator-panel .narrator-form .narrator-bind input {
-    accent-color: var(--chim-frame-bright);
-}
-
 /*
  * Keyboard focus in the chat: a white ring outside a dark halo, readable over both the dark panels
  * and a bright game scene. Plain :focus, as in chat.css, so an engine without :focus-visible still
@@ -642,8 +637,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 #narrator-panel .profile-menu-close:focus,
 #narrator-panel .profile-menu-select:focus,
 #narrator-panel .narrator-form input:focus,
-#narrator-panel .narrator-form textarea:focus,
-#narrator-panel .narrator-form .narrator-bind input:focus {
+#narrator-panel .narrator-form textarea:focus {
     outline: 2px solid var(--chim-focus);
     outline-offset: 2px;
     border-color: var(--chim-focus);
@@ -908,15 +902,15 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 #utilities-modal .layout-reset-btn {
-    border-color: var(--chim-stop-border);
+    border-color: var(--chim-danger-border);
     border-radius: 3px;
-    background: var(--chim-stop-fill);
+    background: var(--chim-danger-fill);
     color: var(--chim-text-strong);
 }
 
 #utilities-modal .layout-reset-btn:hover:enabled {
     border-color: var(--chim-danger-border-hover);
-    background: var(--chim-stop-fill-hover);
+    background: var(--chim-danger-fill-hover);
 }
 
 #utilities-modal .breadcrumb-btn:focus,
@@ -1603,8 +1597,20 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 #bgl-panel .bgl-history-bar select {
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+    padding-right: 2.6rem;
+    text-overflow: ellipsis;
     border-color: var(--chim-frame);
-    background: var(--chim-surface-strong);
+    background-color: var(--chim-surface-strong);
+    background-image:
+        linear-gradient(45deg, transparent 48%, var(--chim-accent) 50%, var(--chim-accent) 72%, transparent 74%),
+        linear-gradient(-45deg, transparent 48%, var(--chim-accent) 50%, var(--chim-accent) 72%, transparent 74%),
+        linear-gradient(var(--chim-frame-dim), var(--chim-frame-dim));
+    background-position: right 1.125rem center, right .75rem center, right 2.25rem center;
+    background-size: .375rem .375rem, .375rem .375rem, 1px 55%;
+    background-repeat: no-repeat;
     color: var(--chim-text);
 }
 
@@ -1613,8 +1619,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 #bgl-panel .bgl-kind {
-    border-color: var(--chim-frame);
-    background: var(--chim-wash-faint);
+    background: var(--chim-wash);
     color: var(--chim-text-strong);
 }
 

@@ -266,11 +266,19 @@ class Npc extends AbstractNpc
 
     /**
      * Marks the NPC as an object the player turned into an NPC; the voice fills only an empty value, and the
-     * biography replaces the stored one only with $replaceBio (a new NPC).
+     * biography replaces the stored one only with $replaceBio (a new NPC). $private keeps it heard by the player only.
      */
-    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio): void
+    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio, bool $private = false): void
     {
-        NpcDAO::markObject($characterId, $bio, $voiceId, $replaceBio);
+        NpcDAO::markObject($characterId, $bio, $voiceId, $replaceBio, $private);
+    }
+
+    /**
+     * Tells whether the NPC is a private object NPC, which only the player hears.
+     */
+    public static function isPrivateObject(int $characterId): bool
+    {
+        return NpcDAO::isPrivateObject($characterId);
     }
 
     /**

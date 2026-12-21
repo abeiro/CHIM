@@ -872,13 +872,22 @@ namespace chim {
                              {"input_mode", argInputMode}}},
             {"routing", {{"target_mode", "direct"}, {"listener_rid", argObject.rid}, {"listener_name", argObject.name},
                             {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}}};
+        // Only the player hears a private object: the actors around it stay listed for its reply, but none of them
+        // keeps the line in its history, followers do not see it through the party and it opens no Rechat below.
+        if (argObject.isPrivate) {
+            for (auto& row : body["actors"]["present"]) {
+                row["hears"] = false;
+            }
+            body["actors"]["companions"] = nlohmann::json::array();
+        }
         // A group conversation keeps its members as the only ones who may answer; the object is never one of them,
         // so its line then opens no Rechat (beginRechat refuses a responder outside the group).
         std::map<std::string, std::uint64_t> groupRids;
         for (const auto& member : currentGroup(argSession, *player)) {
             groupRids.emplace(member.rid, member.joined);
         }
-        if (ConversationRegistry::enabled()) {
+        // A private line joins no shared conversation either.
+        if (ConversationRegistry::enabled() && !argObject.isPrivate) {
             if (const auto id = conversationFor(argSession, *player); !id.empty()) {
                 playerConversation.rootChain = chainId;
                 playerConversation.rootJoined = 0;
@@ -888,7 +897,11 @@ namespace chim {
                 body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             }
         }
-        DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
+        if (argObject.isPrivate) {
+            DialogueResults::resetRechat(false, false);
+        } else {
+            DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
+        }
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
         const auto onAnswer = [listenerName = argObject.name, repliesTicket, session = argSession, chainId](const ApiResponse& argResponse) {
             // 202 of the session still played releases older replies, as for an NPC; a refusal is told, never resent.
@@ -3679,7 +3692,7 @@ namespace chim {
         if (!aimed) {
             aimed = aimedListener(Config::get().vr);
         }
-        // Keep room for the nearest actors even when the save has many talking objects.
+        // Keep room for the nearest actors even when the save has many object NPCs.
         const auto objects = objectChoices();
         std::vector<std::pair<float, RE::Actor*>> found;
         for (auto& handle : processLists->highActorHandles) {
@@ -3985,7 +3998,11 @@ namespace chim {
             *argFactionTargets = std::move(kept);
         }
         // Object NPCs within listening range, or held, are present too, so NPCs know they are there and they hear the line.
+        // A private one is never listed: only the player knows it is there.
         for (const auto& object : ObjectNpcs::around(radius)) {
+            if (object.isPrivate) {
+                continue;
+            }
             const auto agent = AgentRegistry::get().find(object.rid);
             present.push_back({{"rid", object.rid}, {"name", object.name}, {"distance", std::round(object.distance * 100.0f) / 100.0f},
                 {"is_creature", false}, {"managed", agent && agent->state == Agent::State::MANAGED}});

@@ -1153,8 +1153,7 @@ entity of the catalog. Any browser may use it; a POST needs
 - `GET` without a query lists playthroughs and a read-only
   `default_narrator` preview. `GET ?playthrough_id=<uuid>` adds `items`: each
   authored narrator `{id, revision, settings, origin, observed_revision,
-  branch_synced, retired, built_in, draft_status?}`, plus `objects` (bound
-  talking objects, read-only), `observed`, `target_id` (opaque; the last
+  branch_synced, retired, built_in, draft_status?}`, plus `observed`, `target_id` (opaque; the last
   checkpoint Skyrim reported), `selected_id` (the narrator that checkpoint had
   selected). `draft_status` is `untargeted`,
   `next_load`, `pending`, `awaiting_ack`, `applied` or `other_branch`.
@@ -1162,7 +1161,7 @@ entity of the catalog. Any browser may use it; a POST needs
   `profile_id` and `read_all_history`, plus any of the optional welcome,
   random, bored, quest, book and books-only settings and the seven prompt
   texts, with the limits of a checkpoint edit. An optional key left out stays
-  as the branch has it. Bound objects never take them.
+  as the branch has it.
 - `POST {playthrough_id, narrator_id: null, expected_revision: null,
   settings, request_id?}` creates; `POST {playthrough_id, narrator_id,
   expected_revision, settings, target_id?, reapply?}` edits. With `target_id`

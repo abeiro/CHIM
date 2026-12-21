@@ -76,7 +76,7 @@
     // note says so.
     var LOCALMAP_SRC = /^cache\/localmap\/[a-z0-9-]{1,60}\/[a-z0-9-]{1,60}\/[a-z0-9-]{1,60}\.\d{1,12}\.jpg$/;
     var LOCALMAP = {alpha: 0.92, staleDays: 30};
-    var STATE_NAMES = {travel: 'Travelling', stay: 'Staying', own: 'Own routine'};
+    var STATE_NAMES = {travel: 'Travelling', stay: 'Staying', own: 'Own Routine'};
     var STAY_WORDS = {sleep: 'sleeping at', eat: 'eating at', work: 'working at', socialize: 'with others at', relax: 'staying at'};
 
     // Where Tamriel coordinates fall on the world view's frame, in map pixels.
@@ -708,7 +708,7 @@
                 var at = townScreen(entry.building.x, entry.building.y), count = entry.items.length;
                 entry.items.forEach(function (item, index) {
                     var angle = -Math.PI / 2 + (count > 1 ? index * Math.PI * 2 / count : 0);
-                    var distance = count > 1 ? FAN_PX + Math.max(0, count - 6) * 2 : FAN_PX - 3;
+                    var distance = count > 1 ? FAN_PX + Math.max(0, count - 6) * 2 : FAN_PX;
                     groups.push({x: at.x + Math.cos(angle) * distance, y: at.y + Math.sin(angle) * distance, r: PIN_RADIUS - 1, items: [item], anchor: at});
                 });
             });
@@ -775,11 +775,26 @@
             return group.items.length > 1 ? first + ' +' + (group.items.length - 1) : first;
         }
 
-        // Screen boxes of the NPC pins and of the notes in the corner, which labels keep clear of.
+        // Screen boxes of the NPC pins and of the notes in the corner, which labels keep a few pixels clear of.
         function pinBoxes() {
-            var boxes = groups.map(function (group) { return {x: group.x - group.r - 2, y: group.y - group.r - 2, w: group.r * 2 + 4, h: group.r * 2 + 4}; });
+            var boxes = groups.map(function (group) { return {x: group.x - group.r - 5, y: group.y - group.r - 5, w: group.r * 2 + 10, h: group.r * 2 + 10}; });
             if (layers.offsetWidth > 0) { boxes.push({x: layers.offsetLeft - 4, y: layers.offsetTop - 4, w: layers.offsetWidth + 8, h: layers.offsetHeight + 8}); }
             return boxes;
+        }
+
+        // Moves a pin that would cover a capital or town marker to just above it, tied to it by a thin line,
+        // so the marker's icon stays whole.
+        function clearMarkers(markerSpots) {
+            groups.forEach(function (group) {
+                for (var i = 0; i < markerSpots.length; i++) {
+                    var marker = markerSpots[i];
+                    if (Math.hypot(group.x - marker.x, group.y - marker.y) >= marker.r + group.r + 3) { continue; }
+                    group.x = marker.x;
+                    group.y = marker.y - marker.r - group.r - 6;
+                    group.anchor = {x: marker.x, y: marker.y - marker.r};
+                    return;
+                }
+            });
         }
 
         function drawWorld() {
@@ -806,6 +821,7 @@
             setBuilding(pending > 0);
             spots = [];
             var labels = {capital: [], town: [], place: []};
+            var markerSpots = [];
             var zoom = worldZoom();
             markers.forEach(function (marker) {
                 if (!shown(marker.kind)) { return; }
@@ -826,6 +842,7 @@
                     dot(at.x, at.y, r, marker.kind === 'place' ? palette.place : palette.gold);
                 }
                 context.globalAlpha = 1;
+                if (marker.kind !== 'place') { markerSpots.push({x: at.x, y: at.y, r: r}); }
                 if (marker.kind !== 'place' || zoom >= DETAIL.label) {
                     labels[marker.kind].push({text: marker.name, x: at.x, y: at.y, r: r, color: marker.discovered ? palette.text : palette.place});
                 }
@@ -836,6 +853,7 @@
                 spots.push({x: at.x, y: at.y, r: 10, town: entry});
             });
             buildGroups();
+            clearMarkers(markerSpots);
             groups.forEach(drawPin);
             // NPC names first, then capitals, towns and other places, each clear of the pins and earlier names.
             var taken = pinBoxes();
@@ -933,10 +951,12 @@
                 return {x: spot.x - BUILDING_PX - 1, y: spot.y - BUILDING_PX - 1, w: BUILDING_PX * 2 + 2, h: BUILDING_PX * 2 + 2};
             }));
             var occupied = function (spot) { return townItems.some(function (item) { return item.building === spot.building; }); };
-            // A building with NPCs keeps its name clear of their fanned pins.
+            // A building's name sits beside its own icon on a side its pins leave free; only when every side is
+            // taken does an occupied building's name move out past its fanned pins.
             var buildingLabel = function (spot) {
-                var reach = occupied(spot) ? FAN_PX + PIN_RADIUS : BUILDING_PX;
-                placeLabel(spot.building.name, spot.x, spot.y, reach, '12.5px "Segoe UI", sans-serif', palette.text, taken);
+                var font = '12.5px "Segoe UI", sans-serif';
+                if (placeLabel(spot.building.name, spot.x, spot.y, BUILDING_PX, font, palette.text, taken)) { return; }
+                if (occupied(spot)) { placeLabel(spot.building.name, spot.x, spot.y, FAN_PX + PIN_RADIUS, font, palette.text, taken); }
             };
             spots.filter(occupied).forEach(buildingLabel);
             groups.forEach(function (group) { placeLabel(group.items[0].npc.name, group.x, group.y, group.r, '600 12.5px "Segoe UI", sans-serif', palette.gold, taken); });

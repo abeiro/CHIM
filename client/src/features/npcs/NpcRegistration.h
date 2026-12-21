@@ -78,6 +78,7 @@ namespace chim {
         static constexpr auto KIND_FIELD = "kind";
         static constexpr auto OBJECT_KIND = "object";
         static constexpr auto BIO_FIELD = "bio";
+        static constexpr auto PRIVATE_FIELD = "private";
         // Top-level npc.add fields the server requires and echoes in every npc.add.result, also a
         // rejected or failed one. request_id is a new UUID for each attempt.
         static constexpr auto SESSION_FIELD = "session_id";

@@ -29,7 +29,6 @@
 #include "skyrim/Papyrus.h"
 #include "core/Uuid.h"
 #include "features/rpc/RpcDispatcher.h"
-#include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/npcs/ObjectNpcs.h"
@@ -419,7 +418,7 @@ namespace chim {
             objectNpcChoices.push_back(std::move(selection));
         }
         // Then the named items around, so an item the crosshair will not pick can still be chosen. One already an
-        // object NPC is left out; a talking object is refused when the player presses Create.
+        // object NPC is left out.
         const auto* player = RE::PlayerCharacter::GetSingleton();
         for (auto& nearby : NarratorObject::nearby(OBJECT_NPC_RADIUS, MAX_OBJECT_NPC_CHOICES)) {
             if (objectNpcChoices.size() >= MAX_OBJECT_NPC_CHOICES) {
@@ -545,8 +544,10 @@ namespace chim {
 
     // Send active diagnostics separately from the addresses saved for the next start.
     void MasterMenuView::sendConnection(std::string_view argNotice) {
+        // The header shows this as "Mod {version}", so send the mod version, not the commit.
+        const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"startup", true},
-            {"build", BuildInfo::BUILD_COMMIT}, {"socket", !ServerSocket::get().clientId().empty()},
+            {"build", plugin ? std::format("{}.{}.{}", plugin->GetVersion().major(), plugin->GetVersion().minor(), plugin->GetVersion().patch()) : std::string()}, {"socket", !ServerSocket::get().clientId().empty()},
             {"health", health}, {"version", serverBuild}, {"notice", argNotice},
             {"apiUrl", Papyrus::getConfigText(nullptr, "Connection.ApiUrl")},
             {"socketUrl", Papyrus::getConfigText(nullptr, "Connection.SocketUrl")}}
@@ -1074,7 +1075,9 @@ namespace chim {
             // The list position the page chose; anything but a whole number in the list is refused by createObjectNpc.
             const auto item = command.find("item");
             const auto index = item != command.end() && item->is_number_unsigned() ? item->get<std::size_t>() : objectNpcChoices.size();
-            createObjectNpc(readText("name"), readText("bio"), index);
+            const auto isPrivate = command.find("private");
+            createObjectNpc(readText("name"), readText("bio"), readText("voice"), isPrivate != command.end() && isPrivate->is_boolean() &&
+                isPrivate->get<bool>(), index);
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
@@ -1147,9 +1150,10 @@ namespace chim {
         argOpen();
     }
 
-    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex) {
-        // The item chosen from the list noted at opening is checked again now; a talking object keeps its private
-        // definition. A listed item need not be the one under the crosshair.
+    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio, const std::string& argVoice, bool argPrivate,
+        std::size_t argIndex) {
+        // The item chosen from the list noted at opening is checked again now. A listed item need not be the one under
+        // the crosshair.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session || argIndex >= objectNpcChoices.size()) {
             RE::SendHUDMessage::ShowHUDMessage("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
@@ -1160,15 +1164,7 @@ namespace chim {
             RE::SendHUDMessage::ShowHUDMessage("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
             return;
         }
-        if (const auto view = NarratorCheckpoint::view(*session)) {
-            for (const auto& entry : view->narrators) {
-                if (entry.is_object() && entry.contains("object") && entry["object"] == target.binding) {
-                    RE::SendHUDMessage::ShowHUDMessage("CHIM: this item is a talking object already.", nullptr, false);
-                    return;
-                }
-            }
-        }
-        const auto problem = ObjectNpcs::create(*session, target.binding, argName, argBio);
+        const auto problem = ObjectNpcs::create(*session, target.binding, argName, argBio, argPrivate, argVoice);
         if (!problem.empty()) {
             RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + problem).c_str(), nullptr, false);
             return;

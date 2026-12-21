@@ -213,8 +213,8 @@ namespace chim {
         // Who the chat talks to. The narrator and the assistant each keep their own lane; at most one of them is
         // addressed, and neither while the NPCs are.
         enum class TalkTarget { NPC, NARRATOR, ASSISTANT };
-        // Addresses argTarget in argSession: the NPCs, the private narrator (argObject naming a bound object or
-        // empty; argGroup the whole chorus) or the assistant. A push-to-talk take ends first, and the narrator or
+        // Addresses argTarget in argSession: the NPCs, the private narrator (argObject naming an unselected narrator
+        // or empty; argGroup the whole chorus) or the assistant. A push-to-talk take ends first, and the narrator or
         // assistant lane being left is cancelled.
         static void switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject, bool argGroup = false);
         // Wait Here and Halt AI Actions from the page (game thread), for the game of argOriginEpoch.

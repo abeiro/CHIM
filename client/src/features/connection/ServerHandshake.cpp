@@ -660,7 +660,7 @@ namespace chim {
         const bool incompatible = result.state == State::Mismatch;
         if (incompatible || (result.state == State::Compatible && server && client && *server != *client)) {
             const bool updateMod = incompatible ? result.minClientProtocol > CLIENT_PROTOCOL : *server > *client;
-            warning = updateMod ? "Update your CHIM mod." : "Update CHIM in DwemerDistro.";
+            warning = updateMod ? "Update the CHIM mod." : "Update CHIM in DwemerDistro.";
             if (incompatible) {
                 warning += "\nYour mod and server are incompatible.";
             } else {

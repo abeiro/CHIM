@@ -310,7 +310,7 @@ It writes nothing. `NarratorCheckpoints` calls it only for an ordinary narrator'
 reply to the player or requested scene commentary, never for an automation cue
 (welcome, random, bored or quest comment), with the definition's
 `oghma_knowledge_tags` and `profile_id`, the scene's `name` as the place, and
-on a reply the player's latest private line. A bound object, a book reading
+on a reply the player's latest private line. A book reading
 and a book summary never read it. It is skipped when the tags are absent or blank or the profile's
 `context.prompt_excluded_sections` leaves out `knowledge`, and any failure,
 a catalog never imported included, only leaves the articles out of the reply.

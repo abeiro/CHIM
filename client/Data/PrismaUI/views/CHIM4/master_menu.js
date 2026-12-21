@@ -32,8 +32,10 @@
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   {"action": "objectNpcCreate", "opening", "item", "name", "bio"}  Make this an NPC's button: the item at list
- *                                       position item (a whole number) becomes an NPC; the menu closes once it is queued
+ *   {"action": "objectNpcCreate", "opening", "item", "name", "bio", "voice", "private"}  Make this an NPC's button:
+ *                                       the item at list position item (a whole number) becomes an NPC; voice is a
+ *                                       vanilla voice type, or empty for a random one; private (a boolean) keeps it
+ *                                       heard by the player only. The menu closes once it is queued
  *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
  *     "objectNpc": {"items", "reason", "open"}, "npc", "phantasm"}: the names of the items Make this an NPC offers (the aimed one
  *     first, then nearby ones), or why there is none, and whether the menu opens on that section (the power).
@@ -53,7 +55,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 22;
+    window.chim4MasterMenuVersion = 23;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -79,6 +81,8 @@
     var objectMissing = document.getElementById('object-npc-missing');
     var objectName = document.getElementById('object-npc-name');
     var objectBio = document.getElementById('object-npc-bio');
+    var objectVoice = document.getElementById('object-npc-voice');
+    var objectPrivate = document.getElementById('object-npc-private');
     var objectCreate = document.getElementById('object-npc-create');
     var objectState = {items: [], reason: ''};
     // Most items the list shows, as the plugin sends at most this many.
@@ -134,8 +138,8 @@
     var primarySlot = 'talk';
     var wheelRefresh = document.getElementById('npc-wheel-refresh');
     var WHEEL_HELP = {
-        npcDeactivate: 'Disable CHIM for {name} until you activate them again.',
-        npcActivate: 'Enable CHIM for {name}.',
+        npcDeactivate: 'Turn CHIM off for {name}.',
+        npcActivate: 'Turn CHIM on for {name}.',
         talk: 'Open the chat to talk with {name}.',
         interact: 'Give, show or do something with {name}.',
         roleplay: "Edit {name}'s personality, background and way of speaking.",
@@ -205,9 +209,17 @@
         });
         document.getElementById('npc-wheel-title').textContent = slot.textContent.trim();
         var name = wheelNpc ? wheelNpc.name : '';
-        document.getElementById('npc-wheel-help').textContent = slotDisabled(slot)
-            ? (wheelNpc && wheelNpc.managed ? 'Not available for dead characters.' : 'Activate ' + name + ' first.')
-            : WHEEL_HELP[slot.getAttribute('data-slot')].replace('{name}', name);
+        var help = WHEEL_HELP[slot.getAttribute('data-slot')].replace('{name}', name);
+        if (slotDisabled(slot)) {
+            if (wheelNpc && wheelNpc.dead) {
+                help = 'Not available for dead characters.';
+            } else if (wheelNpc && wheelNpc.managed) {
+                help = 'Not ready yet. Reopen the wheel.';
+            } else {
+                help = 'Activate ' + name + ' first.';
+            }
+        }
+        document.getElementById('npc-wheel-help').textContent = help;
         if (document.activeElement !== slot) { slot.focus(); }
     }
 
@@ -324,7 +336,7 @@
         document.getElementById('npc-wheel-detail').textContent = [npc.race, npc.location].filter(Boolean).join(' \u00b7 ');
         var chips = document.getElementById('npc-wheel-chips');
         chips.textContent = '';
-        [[npc.dead, 'Dead', ''], [npc.active, 'CHIM', 'is-good'], [npc.managed && !npc.active, 'CHIM off', ''],
+        [[npc.dead, 'Dead', ''], [npc.active, 'CHIM On', 'is-good'], [npc.managed && !npc.active, 'CHIM Off', ''],
             [!npc.managed, 'Not in CHIM', ''], [npc.follower, 'Follower', 'is-gold']].forEach(function (chip) {
             if (!chip[0]) { return; }
             var item = document.createElement('span');
@@ -517,6 +529,7 @@
     var apiAddress = document.getElementById('startup-api');
     var socketAddress = document.getElementById('startup-url');
     var check = document.getElementById('startup-check');
+    var startupNotice = '';
     document.getElementById('startup-close').onclick = function () { sendCommand('close'); };
     check.onclick = function () { sendCommand('check'); };
     document.getElementById('startup-save-api').onclick = function () { sendCommand('saveApi', apiAddress.value); };
@@ -530,16 +543,16 @@
             checking: ['Checking…', 'Contacting the current server.'],
             offline: ['Offline', 'Start the CHIM server and check the server address.'],
             compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'Live updates are offline. Check the Live Updates address.'],
-            mismatch: ['Incompatible', 'Update the client and server to compatible versions.'],
-            malformed: ['Unexpected reply', 'Check that the server address points to the CHIM server.'],
-            legacy: ['Older server', 'Update CHIM from the launcher.']
+            mismatch: ['Incompatible', 'Update the CHIM mod and server to match.'],
+            malformed: ['Unexpected Reply', 'Check that the server address points to the CHIM server.'],
+            legacy: ['Older Server', 'Update CHIM in DwemerDistro.']
         };
         var state = states[data.health] || states.offline;
         modal.hidden = true;
         startup.hidden = false;
-        // The client build only matters when the player has to compare it with the server version.
+        // The mod version only matters when the player has to compare it with the server version.
         var showBuild = data.health === 'mismatch' || data.health === 'legacy';
-        document.getElementById('startup-build').textContent = showBuild && data.build ? 'Client ' + data.build : '';
+        document.getElementById('startup-build').textContent = showBuild && data.build ? 'Mod ' + data.build : '';
         document.getElementById('startup-health').textContent = state[0];
         document.getElementById('startup-health').dataset.state = data.health;
         document.getElementById('startup-socket').dataset.state = data.socket ? 'connected' : 'offline';
@@ -555,15 +568,17 @@
             socketAddress.value = data.socketUrl;
             document.getElementById('startup-close').focus();
         }
-        if (fresh || data.notice) {
-            document.getElementById('startup-notice').textContent = data.notice || 'Load a save to manage characters and playthrough settings.';
-        }
+        if (fresh) { startupNotice = ''; }
+        if (data.notice) { startupNotice = data.notice; }
+        // The load-a-save hint only helps once the server is ready; a native notice always shows.
+        document.getElementById('startup-notice').textContent = startupNotice
+            || (data.health === 'compatible' ? 'Load a save to manage characters.' : '');
     }
 
     // The menu and the overlays use the same corner order as chim.ini.
     var corners = document.querySelectorAll('#hud-layout select');
     corners.forEach(function (select) {
-        ['Top left', 'Top right', 'Bottom left', 'Bottom right'].forEach(function (label, index) {
+        ['Top Left', 'Top Right', 'Bottom Left', 'Bottom Right'].forEach(function (label, index) {
             var option = document.createElement('option');
             option.value = String(index);
             option.textContent = label;
@@ -608,6 +623,8 @@
             handedOver = false;
             objectName.value = '';
             objectBio.value = '';
+            objectVoice.value = '';
+            objectPrivate.checked = false;
             chatButton.focus();
             showObjectNpc(data.objectNpc.open);
             showWheel(data.objectNpc.open ? null : npc);
@@ -642,7 +659,7 @@
             return;
         }
         window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening, item: index,
-            name: objectName.value.trim(), bio: objectBio.value.trim()}));
+            name: objectName.value.trim(), bio: objectBio.value.trim(), voice: objectVoice.value, private: objectPrivate.checked}));
     });
 
     chatButton.addEventListener('click', function () {

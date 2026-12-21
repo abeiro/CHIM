@@ -29,7 +29,7 @@
                 <button id="startup-check">Check Again</button>
             </div>
             <p id="startup-guide"></p>
-            <p id="startup-notice" role="status">Load a save to manage characters and playthrough settings.</p>
+            <p id="startup-notice" role="status"></p>
             <h2>Connection Settings</h2>
             <p>Changes apply after restarting the game.</p>
             <label for="startup-api">Server Address</label>
@@ -231,6 +231,55 @@
                 <label class="object-npc-field">Description
                     <textarea id="object-npc-bio" rows="4" maxlength="2000" spellcheck="true"></textarea>
                 </label>
+                <label class="object-npc-field">Voice
+                    <select id="object-npc-voice">
+                        <option value="">Random</option>
+                        <option value="maleargonian">Male Argonian</option>
+                        <option value="malebandit">Male Bandit</option>
+                        <option value="malebrute">Male Brute</option>
+                        <option value="malechild">Male Child</option>
+                        <option value="malecommander">Male Commander</option>
+                        <option value="malecommoner">Male Commoner</option>
+                        <option value="malecommoneraccented">Male Commoner Accented</option>
+                        <option value="malecondescending">Male Condescending</option>
+                        <option value="malecoward">Male Coward</option>
+                        <option value="maledarkelf">Male Dark Elf</option>
+                        <option value="maledrunk">Male Drunk</option>
+                        <option value="maleelfhaughty">Male Elf Haughty</option>
+                        <option value="maleeventoned">Male Even-Toned</option>
+                        <option value="maleeventonedaccented">Male Even-Toned Accented</option>
+                        <option value="maleforsworn">Male Forsworn</option>
+                        <option value="maleguard">Male Guard</option>
+                        <option value="malekhajiit">Male Khajiit</option>
+                        <option value="malenord">Male Nord</option>
+                        <option value="malenordcommander">Male Nord Commander</option>
+                        <option value="maleoldgrumpy">Male Old Grumpy</option>
+                        <option value="maleoldkindly">Male Old Kindly</option>
+                        <option value="maleorc">Male Orc</option>
+                        <option value="maleslycynical">Male Sly Cynical</option>
+                        <option value="malesoldier">Male Soldier</option>
+                        <option value="malewarlock">Male Warlock</option>
+                        <option value="maleyoungeager">Male Young Eager</option>
+                        <option value="femaleargonian">Female Argonian</option>
+                        <option value="femalechild">Female Child</option>
+                        <option value="femalecommander">Female Commander</option>
+                        <option value="femalecommoner">Female Commoner</option>
+                        <option value="femalecondescending">Female Condescending</option>
+                        <option value="femalecoward">Female Coward</option>
+                        <option value="femaledarkelf">Female Dark Elf</option>
+                        <option value="femaleelfhaughty">Female Elf Haughty</option>
+                        <option value="femaleeventoned">Female Even-Toned</option>
+                        <option value="femalekhajiit">Female Khajiit</option>
+                        <option value="femalenord">Female Nord</option>
+                        <option value="femaleoldgrumpy">Female Old Grumpy</option>
+                        <option value="femaleoldkindly">Female Old Kindly</option>
+                        <option value="femaleorc">Female Orc</option>
+                        <option value="femaleshrill">Female Shrill</option>
+                        <option value="femalesultry">Female Sultry</option>
+                        <option value="femaleyoungeager">Female Young Eager</option>
+                    </select>
+                </label>
+                <label class="object-npc-check"><input id="object-npc-private" type="checkbox"> Private: only you hear it, other NPCs never know it exists</label>
                 <div class="object-npc-actions">
                     <button type="button" id="object-npc-create">Create NPC</button>
                 </div>
@@ -251,7 +300,7 @@
             <p id="background-life-help">See Background Life NPCs, where they are and what they're doing</p>
             <p id="browser-home-help">Open the CHIM server home page in your web browser</p>
             <p id="server-plugins-help">Manage server plugins and their settings without leaving the game</p>
-            <p id="creator-help">Create or import a character, choose an outfit and place them in this game</p>
+            <p id="creator-help">Create or import a character for your game</p>
             <p id="custom-location-help">Name, rename or clear the place you're standing in</p>
             <p id="info-hud-help">Show or hide the CHIM Info HUD</p>
             <p id="interact-help">Choose an interaction with what you are looking at</p>
