@@ -1112,17 +1112,18 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
             }
             const dialog = el('dialog',{class:'cw-wizard','aria-labelledby':'cw-wiz-title'});
             dialog.innerHTML = `<form novalidate>
-                <div class="cw-wiz-head"><h2 id="cw-wiz-title">New ${esc(fam.noun)} connector</h2>
-                <ol class="cw-wiz-steps" aria-label="Progress"><li data-step="1"><span aria-hidden="true">1</span>Service</li><li data-step="2"><span aria-hidden="true">2</span>Model</li></ol></div>
+                <div class="cw-wiz-head chim-dialog-head"><h2 id="cw-wiz-title">New ${esc(fam.noun)} connector</h2>
+                <ol class="cw-wiz-steps" aria-label="Progress"><li data-step="1"><span aria-hidden="true">1</span>Service</li><li data-step="2"><span aria-hidden="true">2</span>Model</li></ol>
+                <button type="button" class="chim-dialog-close" aria-label="Close" data-wiz-close>×</button></div>
                 <p class="cw-wiz-progress cw-sr-only" aria-live="polite"></p>
-                <div class="cw-wiz-panel" data-panel="1"><fieldset><legend>Which service runs this connector?</legend>
+                <div class="cw-wiz-panel" data-panel="1"><fieldset><legend class="chim-keep-case">Which service runs this connector?</legend>
                     <div class="cw-wiz-services">${services.map((service) => `<label class="cw-wiz-service" data-service="${esc(service.id)}"${service.icon ? ` data-icon="${esc(service.icon.replace(/^llm-icon-|\..*$/g,''))}"` : ''}>
                         <input type="radio" name="cw-wiz-service" value="${esc(service.id)}"${service.id === state.service ? ' checked' : ''}><span class="cw-wiz-art"></span>
                         <span class="cw-wiz-name">${esc(service.name)}${service.local ? '<small>Local service</small>' : ''}</span></label>`).join('')}</div></fieldset></div>
                 <div class="cw-wiz-panel" data-panel="2" hidden></div>
                 <p class="cw-wiz-error" role="alert"></p>
                 <p class="cw-wiz-guard" hidden></p>
-                <div class="cw-wiz-foot"><button type="button" class="btn-cancel" data-wiz-cancel>Cancel</button>
+                <div class="cw-wiz-foot chim-dialog-foot"><button type="button" class="btn-cancel" data-wiz-cancel>Cancel</button>
                 <span class="cw-wiz-foot-end"><button type="button" class="btn-secondary" data-wiz-back hidden>Back</button><button type="submit" class="btn-save save-button" data-wiz-next>Next: Model</button></span></div></form>`;
             const artSlots = dialog.querySelectorAll('.cw-wiz-service .cw-wiz-art');
             services.forEach((service,index) => artSlots[index].append(art(service,'-w')));
@@ -1263,6 +1264,7 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
             dialog.querySelector('.cw-wiz-services').addEventListener('dblclick',(event) => { if (event.target.closest('.cw-wiz-service') && chosen()) show(2); });
             back.addEventListener('click',() => show(1));
             dialog.querySelector('[data-wiz-cancel]').addEventListener('click',() => dialog.close());
+            dialog.querySelector('[data-wiz-close]').addEventListener('click',() => dialog.close());
             dialog.addEventListener('close',() => { dialog.remove(); if (!continuing && opener?.isConnected) opener.focus(); },{once:true});
             wizardForm.addEventListener('submit',(event) => {
                 event.preventDefault();

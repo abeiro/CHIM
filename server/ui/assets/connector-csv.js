@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /** Transfers donor-format connector CSV without reusing foreign key IDs automatically. */
 window.ChimConnectorCSV = (() => {
     'use strict';
@@ -126,6 +148,7 @@ window.ChimConnectorCSV = (() => {
                     window.addEventListener('beforeunload',beforeUnload); dialog.addEventListener('close',() => { window.removeEventListener('beforeunload',beforeUnload); dialog.remove(); if (importButton.isConnected) importButton.focus(); },{once:true});
                     const close = () => { if (!pending && (!unknown || window.confirm('Import outcome unknown. Check the connector list before another import. Close?'))) dialog.close(); };
                     cancel.addEventListener('click',close); dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
+                    chimFrameDialog(dialog,{foot:form.querySelector('.btn-row'),cancel});
                     form.addEventListener('submit',async event => {
                         event.preventDefault(); if (pending || unknown || !form.reportValidity()) return;
                         pending = true; form.querySelectorAll('input,select,button').forEach(control => { control.disabled = true; });
@@ -144,7 +167,7 @@ window.ChimConnectorCSV = (() => {
                         const count = rows.filter(row => row.created).length;
                         notice.textContent = count + ' of ' + rows.length + ' imported.' + (unknown ? ' Check the saved list before importing again.' : count < rows.length ? ' Failed rows may be corrected and retried.' : '');
                         for (const row of rows) for (const control of [row.name,row.driver,row.key]) control.disabled = Boolean(row.created) || unknown;
-                        cancel.disabled = false; cancel.textContent = 'Close'; apply.disabled = unknown || count === rows.length; apply.textContent = 'Import Remaining';
+                        cancel.disabled = false; form.querySelector('.chim-dialog-close').disabled = false; cancel.textContent = 'Close'; apply.disabled = unknown || count === rows.length; apply.textContent = 'Import Remaining';
                         status.textContent = count + ' of ' + rows.length + ' connectors imported.';
                     });
                     root.append(dialog); dialog.showModal(); cancel.focus();

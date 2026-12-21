@@ -106,7 +106,7 @@
 <button type="button" class="btn-secondary" data-layout="book" aria-pressed="${layout === 'book'}">Book</button><button type="button" class="btn-secondary" data-layout="list" aria-pressed="${layout === 'list'}">List</button></div>
 <button type="button" class="secondary-button" data-memory-export hidden disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button></div>
 <label>Save<select name="playthrough" required>${window.SaveLabel.options(choices, scope)}</select></label>
-<div class="memory-npc" role="group" aria-labelledby="memory-npc-label"><span class="memory-npc-label" id="memory-npc-label">NPC</span><span class="memory-npc-current" data-npc-current>${npcChip()}</span>
+<div class="memory-npc" role="group" aria-labelledby="memory-npc-label"><span class="memory-npc-label" id="memory-npc-label">Showing</span><span class="memory-npc-current" data-npc-current>${npcChip()}</span>
 <div class="memory-npc-search"><input type="search" data-npc-query maxlength="128" autocomplete="off" placeholder="Find an NPC by name" aria-label="Find an NPC by name" aria-controls="memory-npc-results" aria-describedby="memory-npc-hint"><span class="visually-hidden" id="memory-npc-hint">Results appear below as you type. Press Down to move into them.</span>
 <ul class="memory-npc-results" id="memory-npc-results" aria-label="Matching NPCs" hidden></ul></div></div>
 </div>
@@ -115,9 +115,10 @@
 <details class="memory-more-filters"${adminFilterCount ? ' open' : ''}><summary>Filters${adminFilterCount ? ` <span class="memory-filter-count chim-keep-case">(${adminFilterCount} active)</span>` : ''}</summary><div class="memory-more-body">
 <label>Visibility<select name="owner_mode"><option value="all">All, including private</option><option value="public"${filters.owner === 'public' ? ' selected' : ''}>Public records only</option><option value="private"${privateOwner ? ' selected' : ''}>One private owner</option></select></label>
 <label data-owner>Private Owner NPC ID<input name="owner_id" type="number" min="1" max="2147483647" value="${privateOwner ? escape(filters.owner) : ''}"></label>
+<label>Show<select name="status"><option value="active">Remembered</option><option value="forgotten"${filters.status === 'forgotten' ? ' selected' : ''}>Forgotten</option><option value="all"${filters.status === 'all' ? ' selected' : ''}>Remembered and forgotten</option></select></label>
+<details class="memory-advanced-filters"${filters.character || filters.source ? ' open' : ''}><summary>Advanced</summary><div class="memory-more-body">
 <label>Involving NPC ID<input name="character" type="number" min="1" max="2147483647" value="${escape(filters.character)}"></label>
-<label>Source Type<input name="source" maxlength="128" value="${escape(filters.source)}" placeholder="Any source"></label>
-<label>Show<select name="status"><option value="active">Remembered</option><option value="forgotten"${filters.status === 'forgotten' ? ' selected' : ''}>Forgotten</option><option value="all"${filters.status === 'all' ? ' selected' : ''}>Remembered and forgotten</option></select></label></div></details>
+<label>Source Type<input name="source" maxlength="128" value="${escape(filters.source)}" placeholder="Any source"></label></div></details></div></details>
 </div>
 <p role="alert" data-filter-error></p>
 </form></div>
@@ -454,7 +455,7 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
             body.querySelector('[data-text]').textContent = item.text;
             body.querySelector('[data-tags]').textContent = item.tags || '(none)';
             body.querySelector('[data-characters]').textContent = item.character_ids_json ?? '(not recorded)';
-            const facts = [['Memory ID','#' + item.memory_id],['Episode',item.episode],['Source type',item.source_type],['Source key',item.source_key],['Source IDs',item.source_id_from || item.source_id_to ? `${item.source_id_from ?? '?'} – ${item.source_id_to ?? '?'}` : 'not recorded'],['Game time',`${item.gamets} (tick ${item.gametm})`],['Type',item.memory_type],['Emotion',item.emotion || 'none'],['Importance',Number(item.importance).toFixed(2)],['Stored at (UTC)',item.created_at]];
+            const facts = [['Memory ID','#' + item.memory_id],['Episode',item.episode],['Source type',item.source_type],['Source key',item.source_key],['Source IDs',item.source_id_from || item.source_id_to ? `${item.source_id_from ?? '?'} – ${item.source_id_to ?? '?'}` : 'not recorded'],['Game time',`${item.gamets} (tick ${item.gametm})`],['Type',item.memory_type],['Emotion',item.emotion || 'none'],['Importance',Number(item.importance).toFixed(2)],['Stored at',Number.isFinite(Date.parse(item.created_at)) ? new Date(item.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ' ' + new Date(item.created_at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}) : item.created_at]];
             body.querySelector('.memory-facts').replaceChildren(...facts.flatMap(([term,value])=>{ const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = term; dd.textContent = String(value ?? ''); return [dt,dd]; }));
             const {text,tags,character_ids_json,...record} = item; body.querySelector('[data-record]').textContent = JSON.stringify(record,null,2);
             const originBox = body.querySelector('[data-origin]'), recallBox = body.querySelector('[data-recalls]');

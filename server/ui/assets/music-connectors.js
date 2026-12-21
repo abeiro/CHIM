@@ -90,9 +90,6 @@
         title.className = 'group-title cp-title';
         title.id = 'cp-title';
         title.textContent = 'Services';
-        const lead = document.createElement('p');
-        lead.className = 'cp-lead';
-        lead.textContent = 'One preset per service.';
         const ul = document.createElement('ul');
         ul.className = 'list-wrap cp-list';
         ul.setAttribute('aria-label','Music services');
@@ -132,7 +129,7 @@
             li.append(card);
             ul.append(li);
         }
-        box.append(title,lead);
+        box.append(title);
         if (services.length) box.append(ul);
         else {
             const none = document.createElement('p');

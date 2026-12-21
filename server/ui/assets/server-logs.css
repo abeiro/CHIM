@@ -140,10 +140,11 @@
     .slv-bar { position:static; }
     .slv-bar-row:first-child { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:end; }
     .slv-source { grid-column:1 / -1; grid-row:1; }
-    .slv-bar-row:first-child > .slv-field:not(.slv-source) { grid-column:1; grid-row:2; }
-    .slv-actions { grid-column:2; grid-row:2; }
-    .slv-search { grid-column:1 / -1; grid-row:3; }
-    .slv-out { grid-column:1 / -1; grid-row:4; }
+    /* Time gets its own full row so "All retained" is not cut off beside Live, Refresh and Diagnose. */
+    .slv-bar-row:first-child > .slv-field:not(.slv-source) { grid-column:1 / -1; grid-row:2; }
+    .slv-actions { grid-column:1 / -1; grid-row:3; }
+    .slv-search { grid-column:1 / -1; grid-row:4; }
+    .slv-out { grid-column:1 / -1; grid-row:5; }
     .slv-source select, .slv-field select { width:100%; max-width:none; }
     /* Levels, view toggles and error jumps wrap so every control stays visible. */
     .slv-chips, .slv-toggles, .slv-jump { margin-left:0; }

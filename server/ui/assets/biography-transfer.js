@@ -3,7 +3,7 @@ window.ChimBiographyTransfer = (() => {
     'use strict';
     const FORMAT = 'chim-npc-biography-templates-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
     const COLUMNS = ['npc_name','core','oghma_knowledge_tags','npc_static_bio','personality','appearance','relationships','occupation','skills','speechstyle','goals','voiceid','gender','race','refid'];
-    const CSV_WARNING = 'CSV loses some fields, such as bindings, enabled state, voice filters and goal status. Use JSON for a full backup.';
+    const CSV_WARNING = 'CSV leaves out some fields, such as which NPC a biography is set for, whether it is enabled, voice filters and goal status. Use JSON for a full backup.';
     const goalId = () => 'goal-' + [...crypto.getRandomValues(new Uint8Array(16))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
     const size = text => new TextEncoder().encode(text).length;
     const bound = text => { if (size(text) > MAX_BYTES) throw new Error('Transfer exceeds 4 MiB.'); return text; };
@@ -116,7 +116,7 @@ window.ChimBiographyTransfer = (() => {
         const dialog = document.createElement('dialog');
         dialog.className = 'modal-backdrop bio-modal' + (wide ? ' bio-modal-wide' : '');
         dialog.setAttribute('aria-labelledby',id + '-title');
-        dialog.innerHTML = '<div class="modal-container"><div class="modal-header"><h2 class="modal-title" id="' + id + '-title"></h2></div><div class="modal-body"><div data-modal-content></div><div class="modal-footer"></div></div></div>';
+        dialog.innerHTML = '<div class="modal-container"><div class="modal-header chim-dialog-head"><h2 class="modal-title" id="' + id + '-title"></h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><div class="modal-body"><div data-modal-content></div><div class="modal-footer chim-dialog-foot"></div></div></div>';
         const heading = dialog.querySelector('.modal-title'); heading.textContent = title;
         let finished = false;
         const finish = () => {
@@ -131,6 +131,7 @@ window.ChimBiographyTransfer = (() => {
             finish(); return true;
         };
         dialog.addEventListener('cancel',event=>{ event.preventDefault(); close(); });
+        dialog.querySelector('[data-dialog-close]').addEventListener('click',()=>close());
         // The donor closed a modal on a click outside its container.
         dialog.addEventListener('click',event=>{ if (event.target === dialog) close(); });
         // A browser-forced close must still detach the dialog, or reopen it while its work cannot be left.
@@ -181,7 +182,7 @@ window.ChimBiographyTransfer = (() => {
             const {body,footer,cancel} = makeDialog(csv ? 'Export Biographies (CSV)' : 'Export Biographies (JSON)',opener);
             const description = document.createElement('p'); description.textContent = saved.items.length ? saved.items.length + ' Custom and Manual biographies. Search and filters do not limit this export.' : 'There are no Custom or Manual biographies to export.'; body.append(description);
             const info = document.createElement('p');
-            info.textContent = csv ? transfer.warning : 'Native JSON preserves bindings, enabled state, exact text and structured goals. Import creates new biographies.';
+            info.textContent = csv ? transfer.warning : 'JSON keeps everything: which NPC each biography is set for, whether it is enabled, the exact text and goals. Importing it creates new biographies.';
             body.append(info);
             const save = button(csv ? 'Download CSV' : 'Download JSON','btn-secondary');
             save.addEventListener('click',()=>{ download(transfer.text,csv ? 'CHIM-biographies.csv' : 'CHIM-biographies.json',csv ? 'text/csv;charset=utf-8' : 'application/json'); save.disabled = true; cancel.textContent = 'Close'; refocus(cancel); });
@@ -272,7 +273,7 @@ window.ChimBiographyTransfer = (() => {
             setDirty(true);
             const {body,footer,cancel,close} = makeDialog(restore ? 'Restore All Deleted Biographies' : 'Delete All Custom & Manual Biographies',opener,()=>!inFlight,()=>setDirty(false));
             body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><button type="button" class="action-button" data-next>Next</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check chim-keep-case"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
-            footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-refresh>Refresh review</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
+            footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-refresh>Check Again</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
             body.querySelector('[data-scope]').textContent = restore
                 ? 'Restores every deleted Custom and Manual biography under its original ID. If one clashes with a current biography, nothing is restored.'
                 : 'Moves every undeleted Custom and Manual biography to Recently deleted. Saved text, IDs and enabled states remain recoverable. Future registrations stop using these biographies.';
@@ -291,7 +292,8 @@ window.ChimBiographyTransfer = (() => {
             const render = () => {
                 const rows = body.querySelector('[data-rows]'); rows.replaceChildren();
                 const items = preview?.items ?? [];
-                body.querySelector('[data-summary]').textContent = items.length + ' biographies · ' + items.filter(item=>item.enabled).length + ' saved as enabled. Current search and page filters do not limit this action.';
+                // An empty set says so once, in the status line, so the count line stays blank.
+                body.querySelector('[data-summary]').textContent = items.length ? items.length + ' biographies · ' + items.filter(item=>item.enabled).length + ' saved as enabled. Current search and page filters do not limit this action.' : '';
                 body.querySelector('[data-page]').textContent = 'Page ' + (page+1) + ' / ' + Math.max(1,Math.ceil(items.length/50));
                 // Paging shows only past one page, and the review tick only once there is something to review.
                 body.querySelector('.bio-pager').hidden = items.length <= 50;

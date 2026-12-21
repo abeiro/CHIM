@@ -109,6 +109,12 @@
     const state = {roster: [], entries: [], trips: [], tripsAsOf: null, tripsError: '', map: null, maps: [], mapId: null, selected: null, filter: 'all'};
     const summary = document.querySelector('[data-bgl-summary]');
     const refreshButton = document.querySelector('[data-refresh-positions]');
+    // Refresh Positions needs at least one roster NPC; the tooltip says why it is off.
+    const syncRefreshButton = () => {
+        if (!refreshButton) return;
+        refreshButton.disabled = state.roster.length === 0;
+        refreshButton.title = refreshButton.disabled ? 'No NPC is on the roster yet' : "Ask the game for every roster NPC's position now";
+    };
     const refreshStatus = document.querySelector('[data-refresh-status]');
 
     const npcOf = id => state.roster.find(npc => npc.character_id === id);
@@ -149,7 +155,7 @@
             ${tripsSection()}
             <h3>Recent</h3>${feed(state.entries.slice(0, 5), true)}
             <p><a href="${escape(pageUrl(null))}">All history →</a></p>
-            <p class="bgl-muted bgl-panel-foot">Change roster rules in <a href="${escape(root.dataset.uiBase + '/configuration?tab=settings&settings_tab=world')}">Settings → World &amp; Lore</a>.</p>`;
+            <p class="bgl-muted bgl-panel-foot">Background Life settings are in <a href="${escape(root.dataset.uiBase + '/configuration?tab=settings&settings_tab=world')}">Settings → World &amp; Lore</a>.</p>`;
     };
     const npcPanel = npc => {
         const index = state.roster.indexOf(npc);
@@ -430,7 +436,7 @@
         content.innerHTML = '<div class="bgl-board"><section class="bgl-map" aria-label="Background Life map"></section><aside class="bgl-panel" aria-label="Background Life details" aria-live="polite"></aside></div>';
         await showMap(start);
         renderSummary();
-        if (refreshButton) refreshButton.disabled = state.roster.length === 0;
+        syncRefreshButton();
 
         panel().addEventListener('click', event => {
             const target = event.target.closest('[data-npc],[data-trip],[data-place],[data-filter],[data-back],[data-thought-toggle],[data-run],[data-drive]');
@@ -479,7 +485,7 @@
             if (controller.signal.aborted) return;
             refreshStatus.textContent = error.message;
         } finally {
-            refreshButton.disabled = state.roster.length === 0;
+            syncRefreshButton();
         }
     };
 

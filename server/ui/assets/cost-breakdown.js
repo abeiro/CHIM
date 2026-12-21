@@ -81,16 +81,22 @@
         const exactFraction = fraction.replace(/0+$/, '');
         const exact = `${negative ? '−' : ''}$${groupDigits(whole.replace(/^0+(?=\d)/, ''))}${exactFraction ? '.' + exactFraction : ''}`;
         const subcent = nonzero && cents === 0n;
-        return {text: subcent ? (negative ? '> −$0.01' : '< $0.01') : rounded, exact, subcent, precise: exactFraction.length > 2, negative, nonzero, value: Number(value)};
+        // Below a cent the exact amount is the only useful figure ("$0.0004", not "< $0.01").
+        return {text: subcent ? exact : rounded, exact, subcent, precise: exactFraction.length > 2, negative, nonzero, value: Number(value)};
     };
-    // A money cell: the cent amount, plus the exact amount when it is below a cent (and as a tooltip when it has more digits).
+    // A money cell: the cent amount, or the exact amount when it is below a cent (and as a tooltip when it has more digits).
     const amountNode = (amount, extraClass = '') => {
         const m = money(amount);
         return el('span', {class:`cost-amount ${extraClass}`.trim(), title: m.precise ? `Exact: ${m.exact}` : null},
-            m.text, m.subcent ? [' ', el('span', {class:'cost-exact'}, `(${m.exact})`)] : []);
+            m.text);
     };
     const shareText = share => share <= 0 ? '0%' : share < 0.001 ? '< 0.1%' : `${(share * 100).toFixed(1)}%`;
-    const purposeName = purpose => purpose === null ? 'No purpose recorded' : purpose.trim() === '' ? '(blank purpose)' : purpose;
+    // Recorded purposes are stored lowercase ("dialogue"); the first letter is capitalised for display.
+    const purposeName = purpose => {
+        if (purpose === null) return 'No purpose recorded';
+        if (purpose.trim() === '') return '(blank purpose)';
+        return purpose.charAt(0).toUpperCase() + purpose.slice(1);
+    };
 
     const el = (tag, attributes = {}, ...children) => {
         const node = document.createElement(tag);
@@ -125,7 +131,7 @@
         fallbackYear = el('input', {type:'number', name:'week_year', inputmode:'numeric', min:1, max:9999, step:1, required:true, class:'cost-week-year', 'aria-describedby':'cost-week-hint cost-week-error'});
         fallbackWeek = el('input', {type:'number', name:'week_number', inputmode:'numeric', min:1, max:53, step:1, required:true, class:'cost-week-number', 'aria-describedby':'cost-week-hint cost-week-error'});
         const group = el('fieldset', {class:'cost-week-fallback', 'aria-describedby':'cost-week-hint'},
-            el('legend', {}, 'Week (ISO, UTC)'),
+            el('legend', {}, 'Week'),
             el('div', {class:'cost-week-pair'},
                 el('label', {}, 'Week year', fallbackYear),
                 el('label', {}, 'Week', fallbackWeek)),
@@ -232,8 +238,8 @@
         const visibleTotal = () => groups.reduce((sum, group) => shown.has(group.key) ? sum + group.money.value : sum, 0);
         const shareOf = group => { const total = visibleTotal(); return shown.has(group.key) && total > 0 ? group.money.value / total : 0; };
         const describe = group => shown.has(group.key)
-            ? `${group.name}: ${group.money.text}${group.money.subcent ? ` (${group.money.exact})` : ''}, ${shareText(shareOf(group))} of the shown cost, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`
-            : `${group.name}: ${group.money.text}${group.money.subcent ? ` (${group.money.exact})` : ''}, hidden from the chart, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`;
+            ? `${group.name}: ${group.money.text}, ${shareText(shareOf(group))} of the shown cost, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`
+            : `${group.name}: ${group.money.text}, hidden from the chart, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`;
         const summary = () => {
             const visible = groups.filter(group => shown.has(group.key)).length;
             return visible === 0 ? 'All purposes are hidden. Select a purpose below to show it again.'

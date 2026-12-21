@@ -709,7 +709,7 @@ makes a narrator without a pending change mirror that checkpoint.
 The narrator the last reported checkpoint had selected carries "Selected in
 last load" and is named in "Choose who narrates"; selection is saved per save
 and changed in CHIM Chat, never here. Before any load is reported the
-built-in narrator carries "Starting narrator". Retire… (asked first; not for
+built-in narrator carries "Lead Voice". Retire… (asked first; not for
 the built-in narrator) hides a narrator, frees its place in the 32-narrator
 cap, and leaves it out of the branch at the next load; older saves keep it.
 Retired narrators are hidden unless "Show retired" is ticked, and open

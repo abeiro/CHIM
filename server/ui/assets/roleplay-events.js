@@ -167,7 +167,7 @@
         dialog = current;
         current.className = 'event-dialog';
         current.setAttribute('aria-labelledby', 'activity-detail-title');
-        current.innerHTML = '<header><h2 id="activity-detail-title"></h2><div class="event-actions"><button type="button">Close</button></div></header><p role="status"></p><pre></pre>';
+        current.innerHTML = '<header class="chim-dialog-head"><h2 id="activity-detail-title"></h2><div class="event-actions"></div><button type="button" class="chim-dialog-close" aria-label="Close">&times;</button></header><p role="status"></p><pre></pre>';
         const heading = current.querySelector('h2');
         const status = current.querySelector('[role=status]');
         heading.textContent = title;
@@ -179,7 +179,7 @@
             syncRecord(null, scope);
             (opener?.isConnected ? opener : root).focus();
         };
-        current.querySelector('button').addEventListener('click', dismiss);
+        current.querySelector('.chim-dialog-close').addEventListener('click', dismiss);
         current.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
         // Only a pointer press and release that both land outside the dialog box count as a backdrop click, so the
         // dialog's own padding and a text selection dragged past its edge never dismiss it.
@@ -333,16 +333,13 @@
     };
 
     // The readable part of the event dialog: the same facts as its table row, as labelled values.
-    // The UTC date and time in the UI's one format, ["Dec 20, 2026", "11:44 PM"], or the stored value when it does not parse.
-    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const utcParts = value => {
+    // The viewer's local date and time in the UI's one format, ["Dec 20, 2026", "11:44 PM"], or the stored value when it does not parse.
+    const timeParts = value => {
         const date = new Date(Date.parse(value));
         if (!Number.isFinite(date.getTime())) return [value, ''];
-        const hours = date.getUTCHours();
-        return [MONTHS[date.getUTCMonth()] + ' ' + date.getUTCDate() + ', ' + date.getUTCFullYear(),
-            (hours % 12 || 12) + ':' + String(date.getUTCMinutes()).padStart(2, '0') + (hours < 12 ? ' AM' : ' PM')];
+        return [date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}), date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'})];
     };
-    const utcText = value => utcParts(value).filter(Boolean).join(' ');
+    const timeText = value => timeParts(value).filter(Boolean).join(' ');
     const eventSummary = item => {
         const people = [item._display?.people, item.characters_present].find(Array.isArray) ?? [];
         const names = people.map(person => person?.name || (person?.player ? 'Player' : 'NPC #' + person?.character_id)).join(', ');
@@ -352,7 +349,7 @@
             ['Text', payloadPreview(item.payload).text],
             ['People Present', names || 'None'],
             ['Tamrielic Time', clock || 'Not recorded'],
-            ['Time (UTC)', utcText(item.recorded_at)],
+            ['Time', timeText(item.recorded_at)],
             ['Location', item._display?.location || 'Not recorded'],
             ['Prompt Status', [STATUS_LABELS[item._display?.status?.state] ?? 'Unknown', item._display?.status?.reason].filter(Boolean).join(': ')],
         ];
@@ -376,7 +373,7 @@
     const row = (item, fresh, selectable) => {
         const people = [item._display?.people, item.characters_present].find(Array.isArray) ?? [];
         const preview = payloadPreview(item.payload);
-        const [utcDate, utcTime] = utcParts(item.recorded_at);
+        const [utcDate, utcTime] = timeParts(item.recorded_at);
         const select = selectable ? `<td class="event-select">${validId(item.id) ? `<input type="checkbox" data-select="${Number(item.id)}" aria-label="Select event #${Number(item.id)}">` : ''}</td>` : '';
         return `<tr${fresh ? ' class="activity-fresh"' : ''} data-row="${escape(item.id)}">${select}<td>${fresh ? '<strong class="activity-new">New</strong><br>' : ''}<span class="activity-tag">${escape(item.event_type)}</span><br><small class="muted">${escape(item.dialogue_status)}</small></td>
             <td>${preview.json ? `<pre>${escape(preview.text)}</pre>` : `<span class="activity-text">${escape(preview.text)}</span>`}</td>
@@ -384,13 +381,13 @@
             <td>${escape(item._display?.clock?.date)}<br><small class="muted" title="gamets ${escape(item.gamets)}">${escape(item._display?.clock?.time)}</small></td><td class="event-utc" title="${escape(item.recorded_at)}">${escape(utcDate)}${utcTime ? `<br><small class="muted">${escape(utcTime)}</small>` : ''}</td>
             <td>${escape(item._display?.location || (item.location_id === null ? 'Not recorded' : '#' + item.location_id))}</td>
             <td>${statusCell(item)}</td>
-            <td><div class="event-record"><span>#${escape(item.id)}</span>${validId(item.id) ? `<button type="button" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</div></td></tr>`;
+            <td><div class="event-record"><span>#${escape(item.id)}</span>${validId(item.id) ? `<button type="button" class="btn-linklike" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</div></td></tr>`;
     };
 
     // The table of one page of events in the donor's column order; a row the live view sees for the first time is marked New.
     // The paged view adds a selection column for deleting; the live view never offers it.
     const table = (items, emptyText, fresh = () => false, selectable = false) => items.length
-        ? `<div class="table-container" tabindex="0" role="region" aria-label="Events"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Type','Text','People Present','Tamrielic Time','Time (UTC)','Location','Prompt Status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
+        ? `<div class="table-container" tabindex="0" role="region" aria-label="Events"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Type','Text','People Present','Tamrielic Time','Time','Location','Prompt Status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
         : `<p class="activity-empty">${escape(emptyText)}</p>`;
 
     // Replaces only the list, so the controls and the open reference stay as they are. Keyboard focus returns to the
@@ -552,7 +549,9 @@
             : `<a class="button btn-secondary activity-button" href="${escape(url({playthrough:scope, q, event_type:eventType, live:'1'}))}" title="Toggle live monitoring">Auto Refresh</a>`, true);
         const form = document.querySelector('#activity-filters');
         const options = [...(form.elements.event_type.options ?? [])].filter(option => option.value && !hidden.includes(option.value));
-        form.insertAdjacentHTML('beforeend', `
+        // Hide Type sits beside Type, so both type filters stay on the first toolbar row.
+        const typeLabel = form.elements.event_type?.closest('label');
+        (typeLabel ?? form).insertAdjacentHTML(typeLabel ? 'afterend' : 'beforeend', `
             <label>Hide Type<select data-hide-type><option value="">None</option>${options.map(option => `<option>${escape(option.value)}</option>`).join('')}</select></label>
             ${hidden.map(name => `<button type="button" data-show-type="${escape(name)}">Show <span class="chim-keep-case">${escape(name)}</span></button>`).join('')}
             ${hidden.length > 1 ? '<button type="button" data-clear-hidden>Show all types</button>' : ''}

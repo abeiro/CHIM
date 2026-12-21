@@ -71,6 +71,7 @@
     text-overflow: ellipsis;
     color: var(--chim-accent, #f27c11);
     font-family: var(--chim-font-title, serif);
+    word-spacing: 6px;
     font-size: 1.08rem;
     font-weight: normal;
     letter-spacing: 0.5px;
@@ -239,6 +240,7 @@
     box-shadow: none;
     color: var(--chim-accent-bright, #ff9738) !important;
     font-family: MagicCards, serif !important;
+    word-spacing: 5px;
     font-size: 22px;
     letter-spacing: 1.6px;
     line-height: 1;

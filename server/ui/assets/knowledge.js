@@ -146,7 +146,7 @@
             const stockText = supplied && supplied[textName] ? `<div class="chim-edit-stock" aria-label="Stock ${help.legend} (read-only)">${escape(String(supplied[textName]).trim())}</div>` : '';
             const stockTags = supplied && supplied[tagsName] ? ` <span class="chim-edit-stock-tags">${escape(supplied[tagsName])}</span>` : '';
             return `<fieldset class="chim-edit-section"><legend>${help.legend}${key === 'advanced' ? ' <span class="chim-edit-optional">optional</span>' : ''}</legend><small>${help.what}</small>
-                ${stockText ? '<span class="chim-edit-sublabel">Stock text</span>' + stockText : ''}
+                ${stockText ? '<span class="chim-edit-sublabel">Stock Text</span>' + stockText : ''}
                 <label for="oghma_${textName}">${backed ? 'Your text (added after the stock text)' : 'Text'}</label><small>${help.text}</small>
                 <textarea name="${textName}" id="oghma_${textName}" rows="${mode === 'new' ? 4 : 6}" maxlength="40000"${mode === 'new' && key === 'basic' ? ' aria-describedby="oghma_text_rule"' : ''}></textarea>
                 <label for="oghma_${tagsName}">Who knows it</label><small>${backed ? help.backedTags : help.tags}${stockTags}</small>
@@ -164,7 +164,7 @@
             ${level('advanced')}
             ${backed ? `<details class="chim-edit-details"><summary>Stock details (read-only)</summary>${readOnly('Aliases', supplied?.aliases)}${readOnly('Tags', supplied?.keywords)}${readOnly('Category', supplied?.category)}</details>` : ''}
             <p class="oghma-status" role="status"></p>
-            <div class="modal-footer">
+            <div class="modal-footer chim-dialog-foot">
                 ${mode === 'override' || mode === 'custom' ? `<button type="button" class="btn-danger" data-delete>${mode === 'override' ? 'Delete my addition' : 'Delete'}</button>` : ''}
                 <button type="button" class="btn-cancel" data-cancel>Cancel</button>
                 <button type="submit" class="btn-save">${escape(m.save)}</button>
@@ -301,12 +301,13 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'oghma-modal';
         dialog.setAttribute('aria-labelledby', 'oghma-modal-title');
-        dialog.innerHTML = '<div class="modal-container"><div class="modal-header"><h2 class="modal-title" id="oghma-modal-title" tabindex="-1"></h2><p class="modal-subtitle" hidden></p></div><div class="modal-body"><p role="status">Loading entry…</p></div></div>';
+        dialog.innerHTML = '<div class="modal-container"><div class="modal-header"><div class="chim-dialog-head"><h2 class="modal-title" id="oghma-modal-title" tabindex="-1"></h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><p class="modal-subtitle" hidden></p></div><div class="modal-body"><p role="status">Loading entry…</p></div></div>';
         const title = dialog.querySelector('.modal-title');
         title.textContent = request.creating ? MODES.new.title : 'Edit Oghma Entry';
         const current = entry = {dialog, opener, topic: request.topic, changed: false, message: ''};
         window.history.replaceState(null, '', url(request.creating ? {...listState, new: '1', ...(request.topic ? {topic: request.topic} : {})} : {...listState, topic: request.topic}));
         dialog.addEventListener('cancel', event => { event.preventDefault(); closeEntry(); });
+        dialog.querySelector('[data-dialog-close]').addEventListener('click', () => closeEntry());
         // A click on the dimmed frame outside the modal closes it, as the donor's backdrop click did on Descriptions.
         dialog.addEventListener('click', event => { if (event.target === dialog) closeEntry(); });
         // The cleanup runs once, from closeEntry() directly or from the dialog's close event (Escape, backdrop),
@@ -381,16 +382,16 @@
 
     // The controls after "All Categories": donor-style links once the categories are known, the exact-name field when
     // they cannot be listed, and a short notice while the status read is still pending.
-    const categoryOptions = () => {
-        if (categories === undefined) return '<span class="oghma-muted" data-category-pending>Loading categories&hellip;</span>';
-        if (categories === null) return `<input type="text" name="category" value="${escape(filters.category)}" placeholder="Exact category, e.g. whiterun" aria-labelledby="oghma-category-label"><button type="submit" class="alphabet-button"${filters.category ? ' aria-current="page"' : ''}>Filter</button>`;
-        // Category chips read as words ("locationother" as "Other Locations"); the stored key stays in the link and tooltip.
+    // Categories read as words ("locationother" as "Other Locations"); the stored key stays in links and tooltips.
     const categoryLabel = name => {
         const special = {locationother: 'Other Locations', npcs: 'NPCs'};
         if (special[name]) return special[name];
         return String(name).replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
     };
-    // A bookmarked category the catalog no longer lists stays visible as the active choice.
+    const categoryOptions = () => {
+        if (categories === undefined) return '<span class="oghma-muted" data-category-pending>Loading categories&hellip;</span>';
+        if (categories === null) return `<input type="text" name="category" value="${escape(filters.category)}" placeholder="Exact category, e.g. whiterun" aria-labelledby="oghma-category-label"><button type="submit" class="alphabet-button"${filters.category ? ' aria-current="page"' : ''}>Filter</button>`;
+        // A bookmarked category the catalog no longer lists stays visible as the active choice.
         const names = filters.category && !categories.includes(filters.category) ? [filters.category, ...categories] : categories;
         return names.map(name => `<a class="alphabet-button" href="${escape(url({...filters, category: name}) + '#entries')}"${name === filters.category ? ' aria-current="page"' : ''} title="${escape(name)}">${escape(categoryLabel(name))}</a>`).join('');
     };
@@ -405,8 +406,10 @@
 
     // A stock row is a supplied article (Edit saves your addition beside it); a custom or manual row is your entry,
     // either added to a stock article or a topic of its own.
-    const stockRow = row => `<tr><td>${escape(row.topic)}</td><td>${row.aliases ? escape(row.aliases) : '<span class="oghma-none">None</span>'}</td><td>${escape(row.advanced_text)}</td><td class="oghma-class-cell">${chips(row.advanced_tags, false)}</td><td>${escape(row.basic_text)}</td><td class="oghma-class-cell">${chips(row.basic_tags, true)}</td><td>${escape(row.keywords)}</td><td>${escape(row.category)}</td><td>${sources.badgeHtml('stock')}</td><td><button type="button" class="action-button edit" data-entry-topic="${escape(row.topic)}" data-entry-source="catalog" title="Editing this stock article saves your text as a separate Manual entry. The stock article stays unchanged." aria-label="Edit stock article ${escape(row.topic)} and save your addition">Edit</button></td></tr>`;
-    const yourRow = row => `<tr><td>${escape(row.topic)}</td><td><span class="oghma-none">${row.kind === 'addition' ? 'Adds to the stock article' : 'Own topic'}</span></td><td>${escape(row.advanced_text)}</td><td class="oghma-class-cell">${authoredChips(row, 'advanced')}</td><td>${escape(row.basic_text)}</td><td class="oghma-class-cell">${authoredChips(row, 'basic')}</td><td><span class="oghma-none">None</span></td><td>${escape(row.category ?? '')}</td><td>${sources.badgeHtml(row.source, row.kind === 'addition' ? 'adds to stock' : '')}</td><td><button type="button" class="action-button edit" data-entry-topic="${escape(row.topic)}" data-entry-source="custom" aria-label="Edit your entry ${escape(row.topic)}">Edit</button></td></tr>`;
+    // Stock keywords can carry stray spaces before commas ("Sheogorath ,Hircine"), which wrapped a comma onto the next line.
+    const keywordList = value => String(value ?? '').split(',').map(word => word.trim()).filter(Boolean).join(', ');
+    const stockRow = row => `<tr><td>${escape(row.topic)}</td><td>${row.aliases ? escape(row.aliases) : '<span class="oghma-none">None</span>'}</td><td>${escape(row.advanced_text)}</td><td class="oghma-class-cell">${chips(row.advanced_tags, false)}</td><td>${escape(row.basic_text)}</td><td class="oghma-class-cell">${chips(row.basic_tags, true)}</td><td>${escape(keywordList(row.keywords))}</td><td>${escape(row.category ? categoryLabel(row.category) : '')}</td><td>${sources.badgeHtml('stock')}</td><td><button type="button" class="action-button edit" data-entry-topic="${escape(row.topic)}" data-entry-source="catalog" title="Editing this stock article saves your text as a separate Manual entry. The stock article stays unchanged." aria-label="Edit stock article ${escape(row.topic)} and save your addition">Edit</button></td></tr>`;
+    const yourRow = row => `<tr><td>${escape(row.topic)}</td><td><span class="oghma-none">${row.kind === 'addition' ? 'Adds to the stock article' : 'Own topic'}</span></td><td>${escape(row.advanced_text)}</td><td class="oghma-class-cell">${authoredChips(row, 'advanced')}</td><td>${escape(row.basic_text)}</td><td class="oghma-class-cell">${authoredChips(row, 'basic')}</td><td><span class="oghma-none">None</span></td><td>${escape(row.category ? categoryLabel(row.category) : '')}</td><td>${sources.badgeHtml(row.source, row.kind === 'addition' ? 'adds to stock' : '')}</td><td><button type="button" class="action-button edit" data-entry-topic="${escape(row.topic)}" data-entry-source="custom" aria-label="Edit your entry ${escape(row.topic)}">Edit</button></td></tr>`;
 
     const renderList = async () => {
         const read = ++listSequence;

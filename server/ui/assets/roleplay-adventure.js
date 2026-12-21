@@ -80,7 +80,7 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'journal-calendar';
         dialog.setAttribute('aria-labelledby', 'journal-calendar-title');
-        dialog.innerHTML = `<header><h2 id="journal-calendar-title">Choose A Day</h2><button type="button" class="journal-x" data-close aria-label="Close">×</button></header>
+        dialog.innerHTML = `<header class="chim-dialog-head"><h2 id="journal-calendar-title">Choose A Day</h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">×</button></header>
             <div class="journal-switch" role="group" aria-label="Calendar"><button type="button" data-clock="game">Tamrielic</button><button type="button" data-clock="utc">Real Dates</button></div>
             <div class="journal-month" aria-live="polite"><p role="status">Loading the month…</p></div>`;
         document.body.append(dialog);

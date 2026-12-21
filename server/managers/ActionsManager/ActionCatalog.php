@@ -192,9 +192,11 @@ final class ActionCatalog
                 return null;
             }
         };
-        // TravelToAction::available() and ReturnBackHomeAction::available() accept only the NPC's own value.
+        // TravelToAction::available() and ReturnBackHomeAction::available() accept only the NPC's own value
+        // (bgl.dialogue_travel_to, bgl.dialogue_return_home). No page has a switch for them yet, so the text names the
+        // permission instead of a setting label the reader could not find.
         $perNpc = static fn (string $what): array => [
-            'text' => 'Background Life on for the NPC, and that NPC\'s own "' . $what . '" setting on, which is off by default.',
+            'text' => 'Background Life on for the NPC, and that NPC allowed to ' . $what . '. That permission is off by default and is not yet set on any page.',
             'href' => null,
             'link' => '',
             'ready' => null,
@@ -213,8 +215,8 @@ final class ActionCatalog
                 'link' => 'Settings → Models',
                 'ready' => $read(static fn (): bool => PerformSongAction::hasMusicConnector($config)),
             ]],
-            TravelToAction::ACTION => [$perNpc('travel with the player in dialogue')],
-            ReturnBackHomeAction::ACTION => [$perNpc('return home in dialogue')],
+            TravelToAction::ACTION => [$perNpc('lead the player to a place during dialogue')],
+            ReturnBackHomeAction::ACTION => [$perNpc('return home during dialogue')],
             default => [],
         };
     }

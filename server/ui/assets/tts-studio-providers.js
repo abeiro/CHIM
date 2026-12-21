@@ -453,7 +453,7 @@
         if (state.status?.error) parts.push(state.status.error);
         if (state.key === 'pockettts') if (mode) parts.push(`Protocol: ${MODE_LABEL[mode]}${state.status || state.report ? '' : ' (from the saved connector; Check Status confirms it)'}.`);
         if (CATALOG[state.key].family === 'cloud' && state.status && !state.status.error) parts.push(`${CATALOG[state.key].label} is not contacted by Check Status; only the saved connector is read.`);
-        if (!state.status && !state.statusBusy && title && !parts.length) parts.push('Not checked.');
+        if (!state.status && !state.statusBusy && title && !parts.length && chosenConnector(state)) parts.push('Not checked.');
         p.statusText.textContent = parts.join(' ');
         p.statusCheck.disabled = !chosenConnector(state) || state.statusBusy || info(state.key).pending;
         p.statusCheck.textContent = state.statusBusy ? 'Checking…' : 'Check Status';
@@ -489,7 +489,9 @@
             if (on) return ['is-on', '✓', ': supported'];
             return ['is-off', '—', ': not supported'];
         };
-        p.ops.replaceChildren(...Object.keys(OP_LABEL).filter((op) => op !== 'libraries' || state.key === 'omnivoice').map((op) => {
+        // List only the actions some mode of this provider can run, so Higgs never offers Sync or Resync.
+        const offered = Object.values(info(state.key).modes).filter((list) => list && typeof list === 'object');
+        p.ops.replaceChildren(...Object.keys(OP_LABEL).filter((op) => offered.some((list) => Boolean(list[op]))).map((op) => {
             const [cls, glyph, spoken] = opState(ops ? Boolean(ops[op]) : null);
             return make('li', { class: `tts-prov-op ${cls}` },
                 make('span', { 'aria-hidden': 'true', text: glyph }), ` ${CATALOG[state.key].family === 'cloud' && CLOUD_OP_LABEL[op] ? CLOUD_OP_LABEL[op] : OP_LABEL[op]}`,
@@ -638,16 +640,16 @@
         const state = current();
         if (!state) { renderBadges(); return; }
         const label = CATALOG[state.key].label;
-        p.title.textContent = state.key === 'higgs' ? 'Higgs TTS 3 Voices' : state.key === 'pockettts' && modeOf(state) ? `PocketTTS (${MODE_LABEL[modeOf(state)]})` : label;
+        p.title.textContent = state.key === 'pockettts' && modeOf(state) ? `PocketTTS (${MODE_LABEL[modeOf(state)]})` : label;
         showError(p.loadError, shared.loadError);
         p.intro.textContent = textFor(state).intro;
-        p.cacheTitle.textContent = state.key === 'omnivoice' ? 'OmniVoice Voice Library' : state.key === 'higgs' ? 'Higgs Voices' : `${label} Voice Cache`;
-        p.cacheIntro.textContent = `${textFor(state).cache}${state.report ? ` Last refreshed ${state.report.at.toLocaleTimeString()}${state.report.truncated ? '; the provider listed more voices than are shown' : ''}.` : ''}`;
+        p.cacheTitle.textContent = state.key === 'omnivoice' ? 'OmniVoice Voice Library' : state.key === 'higgs' ? 'Higgs TTS 3 Voices' : `${label} Voice Cache`;
+        p.cacheIntro.textContent = `${textFor(state).cache}${state.report ? ` Last refreshed ${state.report.at.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}${state.report.truncated ? '; the provider listed more voices than are shown' : ''}.` : ''}`;
         renderConnector(state);
         renderLibrary(state);
         renderStatus(state);
         renderOps(state);
-        p.refresh.textContent = state.reportBusy ? 'Refreshing…' : state.key === 'higgs' ? 'Refresh Higgs Voices' : CATALOG[state.key].family === 'cloud' ? `Refresh ${label} Voices` : `Refresh ${label} Server Voices`;
+        p.refresh.textContent = state.reportBusy ? 'Refreshing…' : state.key === 'higgs' ? 'Refresh Higgs TTS 3 Voices' : CATALOG[state.key].family === 'cloud' ? `Refresh ${label} Voices` : `Refresh ${label} Server Voices`;
         p.refresh.disabled = !chosenConnector(state) || state.reportBusy || state.batch.running || info(state.key).pending || !supports(state, 'list_speakers') && modeOf(state) !== null;
         p.clearCache.hidden = !(CATALOG[state.key].family === 'cloud');
         p.clearCache.disabled = !chosenConnector(state) || state.busyVoice !== null || state.batch.running || info(state.key).pending || !supports(state, 'clear_cache');

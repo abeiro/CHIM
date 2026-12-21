@@ -372,13 +372,14 @@ window.ChimSettingsConnectors = (() => {
         dialog.className = 'chim-settings cx-picker';
         dialog.setAttribute('aria-labelledby','cx-picker-title');
         dialog.setAttribute('aria-describedby','cx-picker-scope');
-        dialog.innerHTML = '<div class="cx-picker-head"><span class="cx-type-badge"><span data-cx-badge></span></span><h2 id="cx-picker-title"></h2></div>'
+        dialog.innerHTML = '<div class="cx-picker-head chim-dialog-head"><span class="cx-type-badge"><span data-cx-badge></span></span><h2 id="cx-picker-title"></h2>'
+            + '<button type="button" class="chim-dialog-close" aria-label="Close" data-cx-x>×</button></div>'
             + '<p class="cx-picker-scope" id="cx-picker-scope"></p>'
             + '<label class="visually-hidden" for="cx-picker-search">Search by name, model or driver</label>'
             + '<input type="search" id="cx-picker-search" class="cx-picker-search" role="combobox" aria-expanded="true" aria-controls="cx-picker-list" aria-autocomplete="list" aria-describedby="cx-picker-count" autocomplete="off" spellcheck="false" placeholder="Search connectors">'
             + '<p class="cx-picker-count" id="cx-picker-count" role="status"></p>'
             + '<ul class="cx-picker-list" id="cx-picker-list" role="listbox" aria-label="Connectors"></ul>'
-            + '<div class="cx-picker-foot"><span aria-hidden="true">↑ ↓ · Enter · Esc</span><button type="button" data-cx-close>Cancel</button></div>';
+            + '<div class="cx-picker-foot chim-dialog-foot"><span aria-hidden="true">↑ ↓ · Enter · Esc</span><button type="button" data-cx-close>Cancel</button></div>';
         container.append(dialog);
         const search = dialog.querySelector('input'), list = dialog.querySelector('ul'), count = dialog.querySelector('#cx-picker-count');
         let key = null, opener = null, options = [], activeIndex = -1;
@@ -440,16 +441,25 @@ window.ChimSettingsConnectors = (() => {
                 sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isDecisionRoute(key) ? 'Not a decision connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
                 current:true,disabled:true,saved:saved === mine.id},'Current value');
             const records = listOf(key).filter((item) => matches([connectorName(item,spec.type),item.label,item.model,item.driver].filter(Boolean).join(' ')));
+            // Connectors that share a name get "Same name, 1 of 2" so identical rows can be told apart.
+            const nameCounts = new Map();
+            for (const item of records) { const name = connectorName(item,spec.type); nameCounts.set(name,(nameCounts.get(name) || 0) + 1); }
+            const nameSeen = new Map();
             records.forEach((item, index) => {
                 const name = connectorName(item,spec.type);
+                const twins = nameCounts.get(name);
+                nameSeen.set(name,(nameSeen.get(name) || 0) + 1);
+                const twinNote = twins > 1 ? `Same name, ${nameSeen.get(name)} of ${twins}` : '';
                 // The model is left out of the second line when the name already is the model.
-                html += option({kind:'record',name,cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter((part) => part && part !== name).join(' · '),
+                html += option({kind:'record',name,cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,twinNote].filter((part) => part && part !== name).join(' · '),
                     current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isDecisionRoute(key) ? 'Decision connectors' : `${TYPES[spec.type].name} connectors`) : '');
             });
             list.innerHTML = html || '<li class="cx-picker-empty" role="presentation">No match. Clear the search.</li>';
             const usable = options.filter((item) => !item.disabled);
             const extra = spec.type === 'itt' && itt && itt.total > lists.itt.length ? ` First ${lists.itt.length} of ${itt.total} listed.` : '';
-            count.textContent = `${records.length} match${records.length === 1 ? '' : 'es'}.${extra}`;
+            let noun = records.length === 1 ? 'connector' : 'connectors';
+            if (terms.length) noun = records.length === 1 ? 'match' : 'matches';
+            count.textContent = `${records.length} ${noun}.${extra}`;
             const start = keepActive ? options.findIndex((item) => item.current && !item.disabled) : -1;
             setActive(start >= 0 ? start : options.indexOf(usable[0]));
         };
@@ -503,6 +513,7 @@ window.ChimSettingsConnectors = (() => {
             if (item) choose(options.find((entry) => entry.id === item.id));
         });
         dialog.querySelector('[data-cx-close]').addEventListener('click',() => dialog.close());
+        dialog.querySelector('[data-cx-x]').addEventListener('click',() => dialog.close());
         dialog.addEventListener('close',() => {
             const back = opener; opener = null;
             if (back?.isConnected && !back.closest('[hidden]')) back.focus();

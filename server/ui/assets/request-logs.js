@@ -9,6 +9,12 @@
     const value = Number(params.get('offset'));
     const offset = Number.isSafeInteger(value) && value >= 0 ? value : 0;
     const STATUSES = ['completed', 'failed', 'running', 'cancelled'];
+    // Display names for stored values: statuses, and connector drivers when a log has no connector label.
+    const STATUS_LABELS = {completed:'Completed', failed:'Failed', running:'Running', cancelled:'Cancelled'};
+    const DRIVER_LABELS = {openai:'OpenAI', openrouter:'OpenRouter', anthropic:'Anthropic', llamacpp:'llama.cpp', 'llama.cpp':'llama.cpp', nanogpt:'Nano-GPT', 'nano-gpt':'Nano-GPT',
+        pockettts:'PocketTTS', 'xtts-fastapi':'XTTS', chatterbox:'Chatterbox', omnivoice:'OmniVoice', higgs:'Higgs', cartesia:'Cartesia', inworld:'Inworld'};
+    const capitalised = value => { const text = String(value ?? ''); return text.charAt(0).toUpperCase() + text.slice(1); };
+    const driverLabel = driver => DRIVER_LABELS[String(driver ?? '').toLowerCase()] ?? capitalised(driver);
     // Which log is shown: the language-model log, or the speech, transcription or vision log (one kind of media-request-log).
     const LOGS = {'':'Language model', tts:'Speech (TTS)', stt:'Transcription (STT)', vision:'Vision'};
     const log = Object.hasOwn(LOGS, params.get('log') ?? '') ? (params.get('log') ?? '') : '';
@@ -32,8 +38,8 @@
         if (!response.ok || data === null || typeof data !== 'object') throw new Error(data?.error || 'Request logs could not be loaded.');
         return data;
     };
-    // Times in UTC as "Dec 21, 2026 5:58 PM". The full recorded value stays in the cell title and the dialog.
-    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'})}`; };
+    // Times in the viewer's local time as "Dec 21, 2026 5:58 PM". The full recorded value stays in the cell title.
+    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`; };
     // Donor tokens cell: prompt / completion / total with "-" for a missing part, empty when nothing was recorded.
     // The prompt tokens the provider read from its prompt cache follow, when it reported them.
     const cached = item => { const n = item.usage?.prompt_tokens_details?.cached_tokens; return typeof n === 'number' ? ` (${escape(n)} cached)` : ''; };
@@ -60,11 +66,11 @@
     const summaryOf = item => {
         const request = typeof item.correlation_id === 'string' && item.correlation_id !== '' ? item.correlation_id : null;
         const rows = [
-            ['Status', `<span class="${statusClass(item.status)}">${escape(item.status)}</span> HTTP ${escape(item.http_status ?? '—')}`],
-            ['Time (UTC)', escape(time(item.created_at))],
-            ['Connector / Model', log ? `${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''} · <span class="mono">${escape(item.model || '—')}</span>`
-                : `${escape(item.connector_settings?.label || (item.driver ? item.driver : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
-            log ? ['Type', escape(LOGS[item.kind] ?? item.kind)] : ['Purpose', escape(item.purpose ?? '—')],
+            ['Status', `<span class="${statusClass(item.status)}">${escape(STATUS_LABELS[item.status] ?? item.status)}</span> HTTP ${escape(item.http_status ?? '—')}`],
+            ['Time', escape(time(item.created_at))],
+            ['Connector / Model', log ? `${escape(driverLabel(item.driver))}${item.connector_id ? ' #' + escape(item.connector_id) : ''} · <span class="mono">${escape(item.model || '—')}</span>`
+                : `${escape(item.connector_settings?.label || (item.driver ? driverLabel(item.driver) : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
+            log ? ['Type', escape(LOGS[item.kind] ?? item.kind)] : ['Purpose', escape(item.purpose ? capitalised(item.purpose) : '—')],
             ['Duration', item.duration_ms === null || item.duration_ms === undefined ? '—' : escape(item.duration_ms) + ' ms'],
             ['Request ID', request ? `<span class="mono">${escape(request)}</span> <a href="${escape(build('responses', {request}))}">Queued responses</a>` : '—'],
         ];
@@ -81,7 +87,7 @@
         dialog = current;
         current.className = 'control-payload-dialog';
         current.setAttribute('aria-labelledby','log-payload-title');
-        current.innerHTML = `<div class="modal-head"><h2 id="log-payload-title" class="modal-title"></h2><div class="control-dialog-actions"><div class="control-toggle" role="group" aria-label="Payload shown"><button type="button" data-kind="request">Request</button><button type="button" data-kind="result">Result</button></div><button type="button" class="btn-base btn-secondary" data-close>Close</button></div></div><div class="modal-body"><p role="status">Loading payload…</p><dl class="control-record-summary" hidden></dl><pre class="modal-pre"></pre></div>`;
+        current.innerHTML = `<div class="modal-head chim-dialog-head"><h2 id="log-payload-title" class="modal-title"></h2><div class="control-dialog-actions"><div class="control-toggle" role="group" aria-label="Payload shown"><button type="button" data-kind="request">Request</button><button type="button" data-kind="result">Result</button></div><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></div></div><div class="modal-body"><p role="status">Loading payload…</p><dl class="control-record-summary" hidden></dl><pre class="modal-pre"></pre></div>`;
         root.append(current);
         let item = null;
         // Switching between Request and Result reuses the record already read; nothing is sent again.
@@ -118,8 +124,8 @@
     const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-secondary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter request logs">
             <label>Log<select name="log">${Object.entries(LOGS).map(([value, label]) => `<option value="${value}"${value === log ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
-            ${log ? '' : `<label>Purpose<select name="purpose"><option value="">All</option>${filters.purpose ? `<option value="${escape(filters.purpose)}" selected>${escape(filters.purpose)}</option>` : ''}</select></label>`}
-            <label>Status<select name="status"><option value="">All</option>${STATUSES.map(status => `<option value="${status}"${status === filters.status ? ' selected' : ''}>${status}</option>`).join('')}</select></label>
+            ${log ? '' : `<label>Purpose<select name="purpose"><option value="">All</option>${filters.purpose ? `<option value="${escape(filters.purpose)}" selected>${escape(capitalised(filters.purpose))}</option>` : ''}</select></label>`}
+            <label>Status<select name="status"><option value="">All</option>${STATUSES.map(status => `<option value="${status}"${status === filters.status ? ' selected' : ''}>${STATUS_LABELS[status]}</option>`).join('')}</select></label>
             <label>Search<input type="search" name="q" maxlength="200" value="${escape(filters.q)}" placeholder="${log ? 'Model, driver, text or error' : 'Model, driver, purpose, error or reply'}"></label>
             <label>Request ID<input type="text" name="request" maxlength="200" value="${escape(filters.request)}" spellcheck="false" autocomplete="off"></label>
             <button type="submit" class="btn-base btn-secondary">Apply</button>${filtered ? `<a class="btn-base btn-secondary" href="${escape(clearUrl())}">Clear filters</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></form></div>`;
@@ -144,7 +150,7 @@
             const data = await api('/roleplay/purposes');
             if (disposed || !Array.isArray(data.purposes)) return;
             select.insertAdjacentHTML('beforeend', data.purposes.filter(purpose => typeof purpose === 'string' && purpose !== filters.purpose)
-                .map(purpose => `<option value="${escape(purpose)}">${escape(purpose)}</option>`).join(''));
+                .map(purpose => `<option value="${escape(purpose)}">${escape(capitalised(purpose))}</option>`).join(''));
         } catch { /* The list is a convenience; filtering by a typed address still works. */ }
     };
     const listQuery = () => {
@@ -163,16 +169,16 @@
     // URL and Error appear only when a row on the page has one.
     let showUrl = true;
     let showError = true;
-    const columns = () => (log ? ['ID','Time (UTC)','Connector / Model','Status','Duration','Request','Result','Error']
-        : ['ID','Time (UTC)','Connector / Model','Status','Tokens','URL','Request','Result','Error'])
+    const columns = () => (log ? ['ID','Time','Connector / Model','Status','Duration','Request','Result','Error']
+        : ['ID','Time','Connector / Model','Status','Tokens','URL','Request','Result','Error'])
         .filter(label => (label !== 'URL' || showUrl) && (label !== 'Error' || showError));
     const row = item => {
         const errorCell = showError ? `<td class="mono log-error">${escape(item.error_message ?? '')}</td>` : '';
         const urlCell = showUrl ? `<td class="mono cell-url">${escape(item.connector_settings?.url ?? '')}</td>` : '';
         const id = validId(item.id) ? Number(item.id) : null;
         const view = kind => id ? `<button type="button" class="btn-linklike" data-payload="${kind}" data-id="${id}" aria-label="View ${kind} payload for log ${id}">View</button>` : '';
-        if (log) return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${escape(item.duration_ms)} ms</td><td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
-        return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.connector_settings?.label || item.driver)}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${tokens(item)}</td>${urlCell}<td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
+        if (log) return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(driverLabel(item.driver))}${item.connector_id ? ' #' + escape(item.connector_id) : ''}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(STATUS_LABELS[item.status] ?? item.status)}</span></td><td class="mono">${escape(item.duration_ms)} ms</td><td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
+        return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.connector_settings?.label || driverLabel(item.driver))}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(STATUS_LABELS[item.status] ?? item.status)}</span></td><td class="mono">${tokens(item)}</td>${urlCell}<td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
     };
     const render = list => {
         showUrl = !log && list.items.some(item => item.connector_settings?.url);

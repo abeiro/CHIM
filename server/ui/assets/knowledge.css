@@ -149,7 +149,8 @@ dialog.oghma-modal .modal-container {
 /* Phone width: the dialog fills the screen with a small margin, as on Locations. */
 @media (max-width: 600px) { dialog.oghma-modal .modal-container { width: auto; margin: 12px; padding: 14px; } }
 dialog.oghma-modal .modal-header { display: block; padding: 20px 24px; border-bottom: 1px solid rgba(242, 124, 17, 0.2); }
-dialog.oghma-modal .modal-title { color: rgb(242, 124, 17); font-family: 'MagicCards', serif; font-size: 1.4em; word-spacing: 6px; margin: 0; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); }
+/* The title row is the shared .chim-dialog-head (page-shell.css); only its spacing inside this header is set here. */
+dialog.oghma-modal .modal-header .chim-dialog-head { margin: 0; padding: 0; border: 0; }
 dialog.oghma-modal .modal-title:focus { outline: none; }
 dialog.oghma-modal .modal-subtitle { margin: 6px 0 0; color: #b8b8b8; font-size: 12.5px; line-height: 1.4; }
 dialog.oghma-modal .modal-notice {
@@ -200,6 +201,8 @@ dialog.oghma-modal .modal-footer {
     margin: 20px 0 0;
     border-top: 1px solid rgba(242, 124, 17, 0.2);
     border-radius: 0 0 12px 12px;
+    /* Paint over the few pixels the scroll area can show below the stuck footer (section borders peeked out there). */
+    box-shadow: 0 16px 0 rgba(42, 42, 42, 0.98);
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
@@ -292,6 +295,9 @@ dialog.oghma-modal textarea.oghma-dynamic-json { font-family: Consolas, monospac
 dialog.oghma-modal .dyn-form { padding-bottom: 4px; }
 dialog.oghma-modal .dyn-section { margin: 0 0 18px; padding: 14px 16px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, 0.02); }
 dialog.oghma-modal .dyn-section h3 { margin: 0 0 10px; color: rgb(242, 124, 17); font-size: 15px; }
+dialog.oghma-modal .dyn-json-advanced { margin: 12px 0 0; }
+dialog.oghma-modal .dyn-json-advanced > summary { cursor: pointer; color: #bdbdbd; font-size: 13px; }
+dialog.oghma-modal .dyn-json-advanced > button { margin-top: 8px; }
 dialog.oghma-modal .dyn-section > small { margin-bottom: 10px; }
 dialog.oghma-modal .dyn-field label { margin-top: 10px; }
 dialog.oghma-modal .dyn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 14px; }
@@ -497,3 +503,10 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-player { color: rgb(242, 124, 17); font-style: normal; font-weight: 600; }
 .oghma-dynamic-rules-page .oghma-ws-empty { margin: 0; color: #9e9e9e; font-size: .88em; }
 @media (max-width: 900px) { .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Library cards (Batch Upload, Database Management): a tighter gap than the shell's 30px, most of all on a phone. */
+.content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
+@media (max-width: 900px) { .content-grid.chim-library-cards { gap: 12px; } }
+/* Dynamic Oghma has three cards (How It Works, Add Rumor, Settings), so they share one row on desktop. */
+.content-grid.oghma-gp-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 900px) { .content-grid.oghma-gp-cards { grid-template-columns: minmax(0, 1fr); } }

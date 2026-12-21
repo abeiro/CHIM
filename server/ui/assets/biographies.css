@@ -129,8 +129,8 @@
 }
 .bio-modal.bio-modal-wide .modal-container { max-width: 1000px !important; }
 @media (max-width: 600px) { .bio-modal .modal-container { width: auto !important; margin: 12px !important; padding: 14px; } }
+/* The title row and its close button are the shared .chim-dialog-head (page-shell.css). */
 .bio-modal .modal-header { padding-bottom: 10px; margin-bottom: 10px; }
-.bio-modal .modal-title { margin: 0; font-size: 1.5em; color: rgb(242, 124, 17); overflow-wrap: anywhere; font-family: 'MagicCards', serif; word-spacing: 6px; }
 .bio-modal .modal-body { max-height: calc(100vh - 300px); overflow-y: auto; padding-right: 15px; }
 .bio-modal .modal-body label { display: block; margin-top: 15px; color: rgb(242, 124, 17); font-weight: bold; }
 .bio-modal .modal-body small { display: block; color: #888; margin-bottom: 5px; }
@@ -154,6 +154,8 @@
     padding: 15px 0;
     margin-top: 20px;
     border-top: 1px solid #4a4a4a;
+    /* Paint over the few pixels the scroll area can show below the stuck footer. */
+    box-shadow: 0 16px 0 #3a3a3a;
 }
 /* chim: Delete stays apart from Save and Cancel. */
 .bio-modal .modal-footer .bio-delete { margin-left: auto; }
@@ -295,4 +297,9 @@
 @media (max-width: 480px) {
     .biographies-page .button-group { flex-direction: column; }
 }
-.biographies-page .bio-refresh-line { margin: 15px 0 0; font-size: 0.9em; }
+.biographies-page .bio-refresh-line { margin: 15px 0 0; }
+.biographies-page .bio-refresh { color: var(--chim-accent, #f27c11); }
+
+/* Library cards (Batch Upload, Database Management): a tighter gap than the shell's 30px, most of all on a phone. */
+.content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
+@media (max-width: 900px) { .content-grid.chim-library-cards { gap: 12px; } }

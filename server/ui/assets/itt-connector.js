@@ -274,7 +274,7 @@
             // Donor .settings-empty-note when nothing is configured; otherwise the chim catalog prompt.
             if (!list.items.length && !query && !offset) {
                 content.innerHTML = `<div class="settings-empty-note">No ITT connector is configured yet. Choose <a href="${escape(url({new:'1'}))}">New</a> or a service on the left.</div>`;
-            } else placeholder('No connector selected','No ITT connector is open. Select one from the list, or choose New.');
+            } else placeholder('No connector selected','Choose a connector on the left, or New to add one.');
             return;
         }
         // A save before Test keeps the editor open, so refresh the catalog from the returned record.
@@ -331,7 +331,7 @@
                 ${has('label') ? `<div class="field-block"><label for="label">Name</label><input type="text" id="label" name="label" value="${escape(value('label'))}" aria-describedby="help-label"><div class="field-help" id="help-label">This label appears in Settings and profile vision pickers.</div></div>` : ''}
                 ${has('driver') ? `<div class="field-block"><label for="driver">Service</label>${driverSelect()}<div class="field-help" id="help-driver">Choose the image-to-text backend this connector loads.</div></div>` : ''}
                 ${has('url') ? `<div class="field-block" id="url_block"><label for="url">URL</label><input type="url" id="url" name="url" value="${escape(value('url'))}" aria-describedby="help-url url-check"><div class="field-help" id="help-url">Chat-completions URL of the service.</div><div class="field-help itt-check" id="url-check" aria-live="polite"></div></div>` : ''}
-                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API keys</a></div></div>` : ''}
+                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API Keys</a></div></div>` : ''}
             </div>
             ${has('metadata') ? `<div class="meta-group active" data-driver-fields><h3 data-provider-title></h3><div class="inline-two" data-provider-options></div><div class="field-help itt-unused-note">Max Tokens, Detail, Vision Prompt and Prompt from the original page are not offered here: this server's vision driver does not use them.</div></div>
             <details class="collapsible connector-metadata"><summary class="collapsible-header">Metadata (JSON)</summary><div class="collapsible-content"><div class="field-block"><label for="c-metadata">Metadata JSON</label><textarea id="c-metadata" name="metadata" rows="10" aria-describedby="help-metadata">${escape(metaText)}</textarea><div class="field-help" id="help-metadata">Editing this object replaces the saved metadata. Other fields are saved only when changed.</div></div></div></details>` : ''}
@@ -392,7 +392,7 @@
             else { notice.className = 'api-key-notice ok'; notice.textContent = 'Selected API badge is configured.'; }
             const keysLink = form.querySelector('[data-keys-link]');
             keysLink.href = url({tab:'keys',from:tab,...(currentId ? {from_record:String(currentId)} : {})}) + (badge ? '#key-record-' + badge.id : '');
-            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API keys';
+            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API Keys';
         };
 
         // The same draft checks the vision driver applies when it runs (SceneDescription::configuration); they never block Save.

@@ -61,8 +61,8 @@ dialog.desc-modal .modal-container { position: relative; top: auto; left: auto; 
 dialog.desc-modal.desc-modal-wide .modal-container { max-width: 1000px; }
 /* Phone width: the dialog fills the screen with a small margin, as on Locations. */
 @media (max-width: 600px) { dialog.desc-modal .modal-container { width: auto; margin: 12px; padding: 14px; } }
-dialog.desc-modal .modal-header { display: block; background-color: #3a3a3a; padding: 20px; border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom: 2px solid rgb(242, 124, 17); }
-dialog.desc-modal .modal-title { margin: 0; color: rgb(242, 124, 17); font-family: 'MagicCards', serif; word-spacing: 6px; text-shadow: 1px 1px 2px rgba(0,0,0,0.5); }
+/* The title row and its close button are the shared .chim-dialog-head (page-shell.css); this sets only the band. */
+dialog.desc-modal .modal-header { background-color: #3a3a3a; padding: 20px; border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom: 2px solid rgb(242, 124, 17); }
 dialog.desc-modal .modal-title:focus { outline: none; }
 dialog.desc-modal .modal-body { padding: 30px 15px 0 30px; max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 160px; overflow-y: auto; }
 dialog.desc-modal .modal-body label { display: block; margin-top: 15px; color: rgb(242, 124, 17); font-weight: bold; }
@@ -78,7 +78,7 @@ dialog.desc-modal .desc-supplied { margin: 0 0 8px; padding: 8px 12px; border: 1
 dialog.desc-modal .desc-supplied-name { display: block; color: #f0f0f0; }
 dialog.desc-modal .desc-status { margin: 10px 0 0; color: #ddd; }
 dialog.desc-modal .desc-status[role="alert"] { color: #ffb5a5; }
-dialog.desc-modal .modal-footer { position: sticky; bottom: 0; background: #3a3a3a; padding: 15px; margin: 20px 0 0; border-top: 1px solid #4a4a4a; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+dialog.desc-modal .modal-footer { position: sticky; bottom: 0; background: #3a3a3a; box-shadow: 0 16px 0 #3a3a3a; padding: 15px; margin: 20px 0 0; border-top: 1px solid #4a4a4a; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 dialog.desc-modal .modal-footer label.desc-check { margin: 0 auto 0 0; }
 dialog.desc-modal .desc-review-table { overflow-x: auto; max-height: 40vh; margin: 10px 0; }
 dialog.desc-modal .desc-review-table table { width: 100%; table-layout: fixed; border-collapse: collapse; }
@@ -100,3 +100,7 @@ dialog.desc-modal [hidden] { display: none !important; }
     .descriptions-page td, .descriptions-page th { overflow-wrap: anywhere; }
     .descriptions-page td .action-button.edit { margin: 0; min-width: 0 !important; padding: 4px 6px !important; font-size: 0.9em; white-space: nowrap; }
 }
+
+/* Library cards (Batch Upload, Database Management): a tighter gap than the shell's 30px, most of all on a phone. */
+.content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
+@media (max-width: 900px) { .content-grid.chim-library-cards { gap: 12px; } }

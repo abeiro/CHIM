@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * Transfers CHIM settings as files, never with credentials or connector IDs. Profiles: Export, Import, Clone (bind).
  * Global Settings and the Player page: Export and Import of saved values, staged as unsaved edits (bindValues).
@@ -391,6 +413,7 @@ window.ChimSettingsTransfer = (() => {
                 dialog.close();
             };
             dialog.querySelector('[data-cancel]').addEventListener('click', requestClose);
+            chimFrameDialog(dialog, {foot: form.querySelector(':scope > .transfer-actions'), cancel: dialog.querySelector('[data-cancel]')});
             dialog.addEventListener('cancel', (event) => { event.preventDefault(); requestClose(); });
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();

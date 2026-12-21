@@ -160,10 +160,10 @@
     const timeText = value => {
         const match = UTC_TIME.exec(value);
         if (!match) return value;
-        // A value with a zone is shown in UTC; one without is shown as the wall-clock time it records.
+        // A value with a zone is shown in the viewer's local time; one without is shown as the wall-clock time it records.
         const date = new Date(`${match[1]}T${match[2]}Z`);
-        const parts = {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'};
-        return `${date.toLocaleDateString('en-US', parts)} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'})}${match[3] ? ' UTC' : ''}`;
+        const zone = match[3] ? {} : {timeZone: 'UTC'};
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', ...zone})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', ...zone})}`;
     };
     const timeCell = value => {
         if (!value) return el('span', {className: 'pt-copy-muted', text: 'Unknown'});
@@ -527,13 +527,16 @@
         dialog = current;
         const cancel = actionButton('Cancel', {'data-pt-cancel': true});
         const confirm = actionButton(confirmText, {className: 'btn-base ' + confirmClass + ' pt-copy-confirm', 'data-pt-confirm': true});
+        const close = el('button', {type: 'button', className: 'chim-dialog-close', 'aria-label': 'Close', text: '×'});
+        // Every title here is a question, so it keeps sentence case.
         current.append(
-            el('div', {className: 'modal-head'}, el('h2', {id: 'pt-copy-dialog-title', className: 'modal-title', text: title})),
+            el('div', {className: 'modal-head chim-dialog-head'}, el('h2', {id: 'pt-copy-dialog-title', className: 'modal-title chim-keep-case', text: title}), close),
             el('div', {className: 'modal-body'},
                 el('div', {id: 'pt-copy-dialog-body'}, body),
-                el('div', {className: 'log-actions pt-copy-dialog-actions'}, cancel, confirm)));
+                el('div', {className: 'log-actions pt-copy-dialog-actions chim-dialog-foot'}, cancel, confirm)));
         const dismiss = () => closeDialog(opener);
         cancel.addEventListener('click', dismiss);
+        close.addEventListener('click', dismiss);
         current.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
         current.addEventListener('click', event => { if (event.target === current) dismiss(); });
         confirm.addEventListener('click', () => {
@@ -548,7 +551,7 @@
     }
 
     function confirmRestore(copy, label, opener) {
-        openDialog('Restore This Copy?', [
+        openDialog('Restore this copy?', [
             el('p', {}, 'Save ', el('strong', {text: saveName(copy.playthrough_id)}), ' will go back to everything saved in copy ',
                 el('strong', {text: `“${label}”`}), copy.created_at ? ` (made ${timeText(copy.created_at)})` : '', '.'),
             el('p', {text: 'Restoring replaces that save’s NPC states, save points, events, memories, diaries, relationships, quests and the rest of the copy with the copied versions. What happened after the copy is lost. Do not play that save while you restore.'}),

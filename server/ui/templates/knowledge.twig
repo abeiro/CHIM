@@ -47,7 +47,7 @@
 {% block library_title %}{{ oghma_title }}{% endblock %}
 {% block library_intro %}{% if knowledge_gameplay_page %}What NPCs learn from play: who they've met, what they witnessed and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}What has happened in this save's world, and the lore it adds: quest stages, deaths and Civil War holds append to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change{% else %}Lore NPCs can draw on, from the stock catalog and your own entries{% endif %}{% endblock %}
 {% block library_head_actions %}{% if knowledge_authored_page %}
-        <div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">Back To Oghma Infinium</a></div>{% endif %}{% endblock %}
+        <div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">&larr; Back To Oghma Infinium</a></div>{% endif %}{% endblock %}
 {% block library_notices %}{% if not knowledge_authored_page %}{% include 'oghma-tabs.twig' with {oghma_tab: knowledge_gameplay_page ? 'gameplay' : (knowledge_dynamic_page ? 'dynamic' : 'articles')} %}{% endif %}{% if knowledge_gameplay_page %}
     <p data-gp-alert class="oghma-alert" role="alert" hidden></p>
     {% endif %}{% if knowledge_dynamic_page %}
@@ -148,7 +148,7 @@
    Settings disclosure cards, then the entries table with the library toolbar. #}
 {% block library_cards %}{% if knowledge_gameplay_page %}
     <section class="oghma-gp-summary" data-gp-summary aria-label="Dynamic Oghma summary"><p role="status">Loading…</p></section>
-    <div class="content-grid chim-library-cards">
+    <div class="content-grid chim-library-cards oghma-gp-cards">
         <section class="content-section chim-library-card" aria-labelledby="gp-how-title">
             <details class="batch-upload">
             <summary><h2 id="gp-how-title">How It Works</h2></summary>

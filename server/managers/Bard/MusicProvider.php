@@ -76,7 +76,8 @@ final class MusicProvider {
                 return $check->key === '' ? 'Anonymous access' : 'Global key linked';
             });
         } catch (\Throwable) {
-            return 'Check global key';
+            // The constructor throws when no matching key is saved.
+            return 'No key saved';
         }
     }
 

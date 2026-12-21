@@ -30,7 +30,7 @@
     const fields = ['core','npc_static_bio','appearance','personality','relationships','occupation','skills','speechstyle','voiceid','oghma_knowledge_tags','gender','race','refid'];
     // Editor labels and help text, in plain words. Only the summary is required; everything else is optional.
     const formFields = {
-        oghma_knowledge_tags:['Knowledge tags','What this NPC knows from the Oghma, as knowledge classes separated by commas, for example <code>nord, whiterun, scholar</code>.','input'],
+        oghma_knowledge_tags:['Oghma Tags','What this NPC knows from the Oghma, as knowledge classes separated by commas, for example <code>nord, whiterun, scholar</code>.','input'],
         core:['Summary','One or two sentences: who they are and what they do. Required.','textarea',3],
         npc_static_bio:['Background','Where they come from and what shaped them.','textarea',4],
         appearance:['Appearance','How they look: build, face, clothing, anything distinctive.','textarea',3],
@@ -704,8 +704,8 @@
                 + `<td>${sources.badgeHtml(stock ? 'stock' : item.source)}</td>`
                 + `<td><div class="button-group bio-row-actions"><button type="button" class="action-button edit" data-action="edit" data-index="${index}" data-focus="edit:${escape(key)}" aria-label="${escape(actionLabel + ' ' + name)}">${actionLabel}</button></div></td></tr>`;
         }).join('');
-        content.innerHTML = (list.items.length ? count : `<p class="bio-refresh-line">${refresh}</p>`)
-            + (list.items.length ? `<div id="npc-table-container" class="table-container" role="region" aria-label="NPC biographies" tabindex="0"><table><caption class="visually-hidden">${escape(list.total + ' ' + nouns[view])}</caption><thead><tr><th scope="col">Name</th><th scope="col">Summary Bio</th><th scope="col">Details</th><th scope="col">Oghma Tags</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>${body}</tbody></table></div>` : `<p>No biographies found.</p>${q || prefix || source ? `<p><a href="${escape(url(view === 'deleted' ? {view,order} : {order}))}">Clear search and show all</a></p>` : ''}`)
+        content.innerHTML = (list.items.length ? count : `<p class="bio-refresh-line">No ${escape(nouns[view])} found. ${refresh}</p>`)
+            + (list.items.length ? `<div id="npc-table-container" class="table-container" role="region" aria-label="NPC biographies" tabindex="0"><table><caption class="visually-hidden">${escape(list.total + ' ' + nouns[view])}</caption><thead><tr><th scope="col">Name</th><th scope="col">Summary Bio</th><th scope="col">Details</th><th scope="col">Oghma Tags</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>${body}</tbody></table></div>` : `${q || prefix || source ? `<p><a href="${escape(url(view === 'deleted' ? {view,order} : {order}))}">Clear search and show all</a></p>` : ''}`)
             + pager;
         for (const [index,item] of rows) {
             const row = content.querySelector(`[data-index="${index}"]`).closest('tr');

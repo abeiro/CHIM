@@ -12,9 +12,18 @@
     const validId = id => typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id);
     const recorded = value => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
     const pretty = value => JSON.stringify(value, null, 2) ?? String(value);
-    // Splits a recorded UTC timestamp into its date and clock time; null when it is not in the recorded format.
-    const stamp = value => /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(String(value ?? ''));
-    const shortTime = value => { const match = stamp(value); return match ? match[2] + ' · ' + match[1] : value; };
+    // A recorded timestamp as the viewer's local [date, time] in the UI's one format; null when it does not parse.
+    // Stored values may be PostgreSQL text ("2026-12-21 02:58:00.123456+00"); a value without a zone is UTC.
+    const stamp = value => {
+        let text = String(value ?? '').trim().replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+        if (/T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) text += 'Z';
+        const date = new Date(text);
+        if (value === null || value === undefined || value === '' || !Number.isFinite(date.getTime())) return null;
+        return [date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}), date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'})];
+    };
+    const shortTime = value => { const parts = stamp(value); return parts ? parts.join(' ') : value; };
+    // Stored lowercase states and purposes ("completed", "dialogue") read as labels.
+    const label = value => { const text = String(value ?? ''); return text ? text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, ' ') : text; };
     // Builds an element from a tag, a class name and children (nodes or text); empty children are skipped.
     const node = (tag, className = '', ...children) => {
         const element = document.createElement(tag);
@@ -103,13 +112,13 @@
                 throw new Error('The returned response does not match this timeline and log.');
             }
             const facts = [
-                ['Generation', item.status],
-                ...(global ? [] : [['Dialogue request', dialogueStatus(detail.dialogue?.dialogue_status) ?? 'none']]),
+                ['Generation', label(item.status)],
+                ...(global ? [] : [['Dialogue request', label(dialogueStatus(detail.dialogue?.dialogue_status) ?? 'none')]]),
                 ['Model', item.model],
                 ['LLM time', recorded(item.duration_ms) ? item.duration_ms + ' ms' : 'Not recorded'],
                 ['HTTP status', item.http_status],
-                ['Started (UTC)', shortTime(item.created_at)],
-                ['Finished (UTC)', shortTime(item.finished_at)],
+                ['Started', shortTime(item.created_at)],
+                ['Finished', shortTime(item.finished_at)],
                 ...(validId(item.replay_of_id) ? [['Replay of', '#' + item.replay_of_id]] : []),
             ].filter(([, value]) => recorded(value));
             const answer = typeof item.response_data?.message === 'string' && item.response_data.message
@@ -172,12 +181,12 @@
             return list;
         }, offset => pageUrl(offset, incoming));
         if (signal.aborted) return;
-        // Rows show the UTC clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
+        // Rows show the local clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
         const when = item => {
-            const match = stamp(item.created_at);
-            const time = match ? match[2] : String(item.created_at ?? '');
+            const parts = stamp(item.created_at);
+            const time = parts ? parts[1] : String(item.created_at ?? '');
             return `<span class="response-time" title="${escape(item.created_at)}">${escape(time)}</span>`
-                + `<small>${match ? escape(match[1]) + ' · ' : ''}#${escape(item.log_id)}</small>`
+                + `<small>${parts ? escape(parts[0]) + ' · ' : ''}#${escape(item.log_id)}</small>`
                 + (validId(item.replay_of_id) ? `<small class="reply-replay-mark">Replay of #${escape(item.replay_of_id)}</small>` : '');
         };
         // A coloured pill for the generation status; the dialogue request status is listed only when it says something else.
@@ -186,16 +195,16 @@
             const dialogue = global ? null : dialogueStatus(item.dialogue_status);
             const tone = generation === 'completed' ? 'ok' : generation === 'failed' ? 'bad' : 'other';
             const title = 'Generation: ' + generation + (global ? '' : ' · Dialogue request: ' + (dialogue ?? 'none') + '. Neither confirms speech.');
-            return `<span class="response-status response-status-${tone}" title="${escape(title)}">${escape(generation || 'unknown')}</span>`
+            return `<span class="response-status response-status-${tone}" title="${escape(title)}">${escape(label(generation || 'unknown'))}</span>`
                 + `<small>${item.duration_ms === null ? 'Time not recorded' : escape(item.duration_ms) + ' ms'}</small>`
-                + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(dialogue ?? 'none')}</small>` : '');
+                + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(label(dialogue ?? 'none'))}</small>` : '');
         };
-        const headings = ['Time (UTC)', 'Reply', 'Model', 'Status'];
+        const headings = ['Time', 'Reply', 'Model', 'Status'];
         // The whole row opens the attempt's popup.
         const row = (item, index) => `<tr class="response-row" tabindex="0" data-response-index="${index}" title="Open the response, prompt and details">
             <td class="response-when">${when(item)}</td>
             <td class="response-reply"><span class="response-preview">${escape(item.response_preview) || '<span class="muted">No reply text</span>'}</span></td>
-            <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(item.purpose ?? 'no purpose')}</small></td>
+            <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(label(item.purpose ?? 'no purpose'))}</small></td>
             <td class="response-state">${status(item)}</td>
         </tr>`;
         const summary = `${list.items.length} of ${list.total} ${global ? 'requests from every save and background task' : 'replies'} · newest first`;

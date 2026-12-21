@@ -46,9 +46,11 @@
     /* 1440x900: 100dvh - 456px keeps the card's bottom edge and footer inside the shared frame, as in the donor; the panel alone scrolls. */
     .control-page:is([data-control-tab="requests"], [data-control-tab="responses"]) .table-container { max-height:max(320px, calc(100dvh - 456px)); }
 }
-/* Apply is chim-only and keeps the theme green; on desktop it matches the 30px .btn-base controls beside it (the shared button rule is !important). */
+/* Apply (a button) and Refresh or Clear filters (links) end the filter row on one baseline: the theme gives buttons a margin
+   with !important, so every control in the row drops it. On desktop they match the 30px .btn-base controls beside them. */
+.control-page .control-filters > :is(button, a.btn-base) { margin:0 !important; }
 @media (min-width: 601px) {
-    .control-page .control-filters button[type="submit"] { min-height:var(--chim-control-sm) !important; padding:7px 12px !important; margin:0 !important; font-size:12px !important; line-height:1.2; }
+    .control-page .control-filters > :is(button[type="submit"], a.btn-base) { min-height:var(--chim-control-sm) !important; padding:7px 12px !important; font-size:12px !important; line-height:1.2; }
 }
 .request-log-table .col-id { width:5%; } .request-log-table .col-time { width:11%; } .request-log-table .col-connector { width:14%; }
 .request-log-table .col-status { width:9%; } .request-log-table .col-tokens { width:10%; } .request-log-table .col-url { width:15%; }
@@ -77,8 +79,7 @@
 /* Donor .modal-backdrop-lite and .modal-panel: centred 1100px panel, orange MagicCards title and Close in the head, scrolling body. */
 .control-page .control-payload-dialog { width:min(1100px, calc(100vw - 48px)); max-width:none; max-height:calc(100vh - 48px); padding:0; overflow:hidden; color:#f8f9fa; background:#212121; border:1px solid #464646; border-radius:12px; box-shadow:0 14px 48px rgba(0,0,0,.45); }
 .control-page .control-payload-dialog::backdrop { background:rgba(0,0,0,.7); }
-.control-page .control-payload-dialog .modal-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px 16px; padding:16px 18px; border-bottom:1px solid rgba(242,124,17,.25); background:rgba(0,0,0,.18); }
-.control-page .control-payload-dialog .modal-title { margin:0; min-width:0; color:#f27c11; font:normal 18px/1.25 MagicCards,serif; word-spacing:6px; overflow-wrap:anywhere; }
+.control-page .control-payload-dialog .modal-head { flex-wrap:wrap; gap:12px 16px; margin:0; padding:16px 18px; background:rgba(0,0,0,.18); }
 .control-page .control-payload-dialog .modal-body { max-height:calc(100vh - 160px); padding:18px; overflow:auto; }
 .control-page .control-payload-dialog [role="status"] { margin:0 0 10px; color:#aaa; font-size:.9em; }
 .control-page .control-payload-dialog .modal-pre { margin:0; color:#f8f9fa; font:12px/1.4 Consolas,"Courier New",monospace; white-space:pre-wrap; word-break:break-word; }
@@ -193,7 +194,7 @@
 .control-page[data-control-tab="storage"] .pt-copy-heading { margin:0 0 8px; color:#f27c11; font-size:1.15em; font-weight:700; }
 .control-page[data-control-tab="storage"] .pt-copy-form { align-items:flex-end; }
 .control-page[data-control-tab="storage"] .pt-copy-form input[name="label"] { width:18rem; }
-.control-page[data-control-tab="storage"] .pt-copy-form select { max-width:22rem; }
+.control-page[data-control-tab="storage"] .pt-copy-form select { max-width:34rem; }
 .control-page[data-control-tab="storage"] .pt-copy-form input[aria-invalid="true"] { border-color:#ab3a3a; box-shadow:0 0 0 1px #ab3a3a; }
 .control-page[data-control-tab="storage"] .pt-copy-help { flex:1 1 100%; margin:0; color:#aaa; font-size:11px; }
 .control-page[data-control-tab="storage"] .pt-copy-table-container { margin-top:10px; }
@@ -235,6 +236,8 @@
 @media (max-width: 600px) {
     .control-page[data-control-tab="storage"] .btn-base { min-height:44px !important; padding-inline:14px !important; }
     .control-page[data-control-tab="storage"] .pt-copy-form :is(input[name="label"], select) { width:100%; max-width:100%; }
+    /* The name hint sits under its field, above Make Copy. */
+    .control-page[data-control-tab="storage"] .pt-copy-form [data-pt-submit] { order:1; }
     .control-page[data-control-tab="storage"] .pt-copy-table input[type="checkbox"] { width:24px; height:24px; }
 }
 
@@ -282,7 +285,8 @@
 .control-page[data-control-tab="database"] .db-kept-list li { margin-bottom:6px; }
 .control-page[data-control-tab="database"] .db-restore-dialog { max-width:min(560px, 92vw); padding:16px 18px; border:1px solid #4a4a4a; border-radius:12px; background:#232323; color:#e8e8e8; }
 .control-page[data-control-tab="database"] .db-restore-dialog::backdrop { background:rgba(0,0,0,.7); }
-.control-page[data-control-tab="database"] .db-restore-dialog ul { padding-left:18px; }
+.control-page[data-control-tab="database"] .db-restore-dialog ul { margin:0 0 10px; padding-left:18px; }
+.control-page[data-control-tab="database"] .db-restore-reason { margin:0 0 4px; font-size:11px; line-height:1.3; }
 .control-page[data-control-tab="database"] .db-restore-dialog input[name="confirm"] { width:10rem; }
 .control-page[data-control-tab="database"] .db-maintenance { margin-top:22px; padding-top:14px; border-top:1px solid #3a3a3a; }
 .control-page[data-control-tab="database"] .db-maintenance .btn-row { margin-top:8px; }

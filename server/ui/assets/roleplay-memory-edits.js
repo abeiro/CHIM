@@ -91,9 +91,10 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'event-dialog event-edit-dialog memory-edit-dialog';
         dialog.setAttribute('aria-labelledby', 'memory-edit-title');
-        dialog.innerHTML = `<header><h2 id="memory-edit-title">${escape(title)}</h2></header><div class="event-edit-body"></div><p role="status" data-result></p><footer class="event-actions"><button type="button" data-cancel>${escape(closeLabel)}</button></footer>`;
+        dialog.innerHTML = `<header class="chim-dialog-head"><h2 id="memory-edit-title">${escape(title)}</h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></header><div class="event-edit-body"></div><p role="status" data-result></p><footer class="event-actions chim-dialog-foot"><button type="button" data-cancel>${escape(closeLabel)}</button></footer>`;
         const close = () => { dialog.close(); dialog.remove(); (opener?.isConnected ? opener : root).focus(); };
         dialog.querySelector('[data-cancel]').addEventListener('click', close);
+        dialog.querySelector('[data-close]').addEventListener('click', close);
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
         root.append(dialog);
         dialog.showModal();
@@ -256,7 +257,7 @@
             const view = modal('Forget All Memories', event.currentTarget);
             try {
                 const preview = await edits(scope, 'forget-all/preview', 'POST', {});
-                view.body.innerHTML = `<p>Every NPC forgets all ${preview.active} memor${preview.active === 1 ? 'y' : 'ies'} of this playthrough. History can undo this while none of them has changed.</p>
+                view.body.innerHTML = `<p>Every NPC forgets all ${preview.active} memor${preview.active === 1 ? 'y' : 'ies'} of this playthrough. You can undo this from History until a memory changes.</p>
                     <label class="event-edit-check">Type <strong>forget all</strong> to confirm <input type="text" data-typed autocomplete="off" spellcheck="false"></label>`;
                 const go = dangerButton(`Forget ${preview.active} Memor${preview.active === 1 ? 'y' : 'ies'}`);
                 go.disabled = true;

@@ -344,7 +344,7 @@
         let generation = 0;
         const describe = () => {
             const driver = saved('driver');
-            host.querySelector('[data-fact-connector]').textContent = `${saved('label') || 'Connector'} (#${id})`;
+            host.querySelector('[data-fact-connector]').textContent = saved('label') || `Connector #${id}`;
             host.querySelector('[data-fact-service]').textContent = names[driver] || driver || 'Not set';
         };
         const idle = (text) => { result.replaceChildren(el('p', {class: 'cw-run-empty'}, text)); };

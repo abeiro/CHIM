@@ -77,7 +77,7 @@
         const dialog = document.createElement('dialog'), controller = new AbortController();
         dialog.className = 'desc-modal' + (wide ? ' desc-modal-wide' : '');
         dialog.setAttribute('aria-labelledby', 'desc-modal-title');
-        dialog.innerHTML = '<div class="modal-container"><div class="modal-header"><h2 class="modal-title" id="desc-modal-title" tabindex="-1">' + escape(title) + '</h2></div><div class="modal-body"><p class="desc-status" role="status">Loading…</p></div></div>';
+        dialog.innerHTML = '<div class="modal-container"><div class="modal-header chim-dialog-head"><h2 class="modal-title" id="desc-modal-title" tabindex="-1">' + escape(title) + '</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><div class="modal-body"><p class="desc-status" role="status">Loading…</p></div></div>';
         let alive = true;
         const m = {dialog, body: dialog.querySelector('.modal-body'), controller, live: () => alive && !disposed, returnTo: opener};
         m.status = (text, alert = false) => {
@@ -88,6 +88,7 @@
         };
         m.close = () => { if (!pending && (!dirty || window.confirm('Discard unsaved item changes?'))) { dirty = false; dialog.close(); } };
         dialog.addEventListener('cancel', event => { event.preventDefault(); m.close(); });
+        dialog.querySelector('[data-dialog-close]').addEventListener('click', () => m.close());
         dialog.addEventListener('click', event => { if (event.target === dialog) m.close(); });
         dialog.addEventListener('close', () => {
             alive = false; controller.abort(); dialog.remove(); openModal = null;
@@ -169,7 +170,7 @@
     }
 
     // Same button order as the other library editors: any remove button, then Cancel, then the save button last.
-    const footer = (save, extra = '') => '<p class="desc-status" role="status"></p><div class="modal-footer">' + extra + '<button type="button" class="btn-cancel" data-cancel>Cancel</button><button type="submit" class="btn-save">' + save + '</button></div>';
+    const footer = (save, extra = '') => '<p class="desc-status" role="status"></p><div class="modal-footer chim-dialog-foot">' + extra + '<button type="button" class="btn-cancel" data-cancel>Cancel</button><button type="submit" class="btn-save">' + save + '</button></div>';
 
     // Edit Item (key fixed, current revision read first) or Add New Item (key typed, then checked).
     async function openEditor(opener, key = null) {
@@ -364,18 +365,21 @@
             const old = new Map(preview.backup.rows.map(row => [row.plugin + '|' + row.baseid, row]));
             const kept = new Set((Array.isArray(preview.protected_keys) ? preview.protected_keys : []).map(key => key.plugin + '|' + key.baseid));
             m.body.innerHTML = (input ? '<p>' + escape(input.kind) + ' upload. ' + escape(input.warnings.join(' ')) + '</p>' : '<p>This permanently removes all your Custom and Manual items. Stock descriptions remain. Download the JSON backup before applying.</p>')
-                + (reset ? '<p>' + preview.removed + ' to remove.</p>' : '<p>' + preview.inserted + ' new · ' + preview.updated + ' replaced · ' + preview.unchanged + ' unchanged · ' + preview.removed + ' removed · ' + preview.kept + ' other overrides kept.</p>')
+                + (reset ? (rows.length ? '<p>' + preview.removed + ' to remove.</p>' : '') : '<p>' + preview.inserted + ' new · ' + preview.updated + ' replaced · ' + preview.unchanged + ' unchanged · ' + preview.removed + ' removed · ' + preview.kept + ' other overrides kept.</p>')
                 + (!reset && preview.protected > 0 ? '<p>' + preview.protected + ' of your Manual items differ from this upload and are kept as you typed them (marked below).</p>' : '')
                 + (!reset && (preview.protected > 0 || preview.replace_manual === true) ? '<label class="desc-check"><input type="checkbox" data-replace-manual' + (preview.replace_manual === true ? ' checked' : '') + '> Also replace my Manual items with the uploaded values (reviews again)</label>' : '')
                 + '<div data-review></div><div class="desc-review-pages"><button type="button" data-prev>Previous</button><span data-page></span><button type="button" data-next>Next</button></div>'
                 + '<p class="desc-status" role="status"></p>'
-                + '<div class="modal-footer"><label class="desc-check"><input type="checkbox" data-confirm> I reviewed the affected rows' + (reset ? ' and want to remove all custom items.' : ' and want to apply this upload.') + '</label>'
+                + '<div class="modal-footer chim-dialog-foot"><label class="desc-check"' + (reset && !rows.length ? ' hidden' : '') + '><input type="checkbox" data-confirm> I reviewed the affected rows' + (reset ? ' and want to remove all custom items.' : ' and want to apply this upload.') + '</label>'
                 + '<button type="button" class="btn-cancel" data-cancel>Cancel</button><button type="button" data-backup>Download JSON Backup</button><button type="button" data-again hidden>Review Again</button><button type="button" class="' + (reset ? 'btn-danger' : 'btn-save') + '" data-apply disabled>' + (reset ? 'Remove All' : 'Apply Upload') + '</button></div>';
             let offset = 0, backupRequested = false, expired = false;
             const apply = m.body.querySelector('[data-apply]'), confirm = m.body.querySelector('[data-confirm]');
             const page = () => {
                 m.body.querySelector('[data-review]').innerHTML = '<div class="desc-review-table" tabindex="0" role="region" aria-label="Reviewed rows"><table><thead><tr><th scope="col">Plugin / Form ID</th><th scope="col">Reviewed Text</th></tr></thead><tbody>' + rows.slice(offset, offset + 50).map(row => '<tr><td>' + escape(row.plugin) + '<br>' + escape(row.baseid) + (kept.has(row.plugin + '|' + row.baseid) ? '<br><span class="library-source library-source--manual" title="Typed in the editor">Manual</span> <small>kept, not replaced</small>' : '') + '</td><td><details><summary>' + escape(row.name ?? '(null name)') + '</summary><p>Name: ' + escape(JSON.stringify(row.name)) + '</p><p>Tags: ' + escape(JSON.stringify(row.tags)) + '</p><pre>' + escape(JSON.stringify(row.description)) + '</pre>' + (!reset && old.has(row.plugin + '|' + row.baseid) ? '<strong>Current saved item</strong><p>' + escape(JSON.stringify(old.get(row.plugin + '|' + row.baseid).name)) + '</p><p>Tags: ' + escape(JSON.stringify(old.get(row.plugin + '|' + row.baseid).tags)) + '</p><pre>' + escape(JSON.stringify(old.get(row.plugin + '|' + row.baseid).description)) + '</pre>' : '') + '</details></td></tr>').join('') + '</tbody></table></div>';
-                m.body.querySelector('[data-page]').textContent = rows.length ? (offset + 1) + '–' + Math.min(offset + 50, rows.length) + ' of ' + rows.length : 'No custom rows';
+                m.body.querySelector('[data-page]').textContent = rows.length ? (offset + 1) + '–' + Math.min(offset + 50, rows.length) + ' of ' + rows.length : '';
+                // Nothing to review: the status line says so once, without an empty table and pager.
+                m.body.querySelector('[data-review]').hidden = !rows.length;
+                m.body.querySelector('.desc-review-pages').hidden = !rows.length;
                 m.body.querySelector('[data-prev]').disabled = pending || offset === 0; m.body.querySelector('[data-next]').disabled = pending || offset + 50 >= rows.length;
             };
             const ready = () => { apply.disabled = blocked() || expired || !confirm.checked || (reset && (!backupRequested || !rows.length)); };

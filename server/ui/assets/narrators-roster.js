@@ -251,7 +251,7 @@
         return out;
     };
     const playthroughName = (data = state.data) => data?.playthroughs.find((p) => p.id === data.playthroughId)?.name || 'this save';
-    const builtInChip = (item) => item.builtIn ? chip('is-builtin', 'Built-in', 'Ships with CHIM.') : null;
+    const builtInChip = (item) => item.builtIn ? chip('is-builtin', 'Built-In', 'Ships with CHIM.') : null;
     const profileLabel = (id) => {
         if (id === null) return 'Global';
         if (state.profiles === null) return state.profileError ? 'Profile ' + id : 'Loading…';
@@ -720,7 +720,7 @@
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Profile: '}), el('span', {'data-profile-id': s.profile_id ?? '', text: profileLabel(s.profile_id)})),
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Voice: '}), s.voice || 'Connector default'),
                             item.builtIn || sync || item === queued ? el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Status: '}),
-                                [item.builtIn ? 'Built-in' : '', item === queued ? (prefs.pending_elsewhere ? 'Pending on another save' : 'Switching at next load') : '', sync].filter(Boolean).join(' · ')) : null,
+                                [item.builtIn ? 'Built-In' : '', item === queued ? (prefs.pending_elsewhere ? 'Pending on another save' : 'Switching at next load') : '', sync].filter(Boolean).join(' · ')) : null,
                             excerpt ? el('p', {class: 'npc-line narrators-excerpt', text: excerpt}) : null),
                         el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
                     foot), url));
@@ -1423,7 +1423,7 @@
             el('div', {class: 'npc-sec-col'},
                 section('Identity', text('name'),
                     el('div', {class: 'npc-field-cell', 'data-field': 'profile'},
-                        el('label', {class: 'npc-row', for: 'narrators-f-profile'}, el('span', {class: 'npc-row-name', text: 'AI profile'}), profile.select, profile.number), profile.hint),
+                        el('label', {class: 'npc-row', for: 'narrators-f-profile'}, el('span', {class: 'npc-row-name', text: 'Profile'}), profile.select, profile.number), profile.hint),
                     text('voice')),
                 voice?.section ?? section('Voice preview', voiceLater)),
             el('div', {class: 'npc-sec-col'},
@@ -1480,9 +1480,9 @@
             saveState.textContent = isDirty ? 'Unsaved changes' + (dirtyTabs.size ? ' · ' + dirtyTabs.size + (dirtyTabs.size === 1 ? ' tab' : ' tabs') : '') : item ? 'No unsaved changes' : 'Not created yet';
             saveState.classList.toggle('is-dirty', isDirty);
             const status = item ? [
-                item.builtIn ? 'Built-in' : item.origin === 'created' ? 'Created here' : item.origin === 'discovered' ? 'Found in save' : '',
+                item.builtIn ? 'Built-In' : item.origin === 'created' ? 'Created here' : item.origin === 'discovered' ? 'Found in save' : '',
                 item.retired ? 'Retired' : '',
-                state.data?.selectedId === item.id ? 'Selected in last load' : item.builtIn && !state.data?.observed ? 'Starting narrator' : '',
+                state.data?.selectedId === item.id ? 'Selected in last load' : item.builtIn && !state.data?.observed ? 'Lead Voice' : '',
                 item.retired ? '' : syncText({...item, draftStatus: ed.status}),
             ] : [];
             meta.textContent = status.filter(Boolean).join(' · ');

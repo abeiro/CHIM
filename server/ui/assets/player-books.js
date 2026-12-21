@@ -70,7 +70,11 @@
         const bits = [clock?.date && clock?.time ? `${clock.date}, ${clock.time}` : clock?.date, item.payload?.read_from ? `from ${item.payload.read_from}` : null,
             BOOK_ID.test(String(item.payload?.book_id ?? '')) ? `Book #${item.payload.book_id}` : null].filter(Boolean);
         meta.textContent = bits.join(' · ');
-        if (item.recorded_at) meta.title = `Recorded ${item.recorded_at} (UTC), event #${item.id}`;
+        if (item.recorded_at) {
+            const at = new Date(item.recorded_at);
+            const when = Number.isFinite(at.getTime()) ? at.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + at.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) : item.recorded_at;
+            meta.title = `Recorded ${when}, event #${item.id}`;
+        }
         summary.append(title, meta);
         const box = element('div', undefined, 'player-books-body');
         details.append(summary, box);

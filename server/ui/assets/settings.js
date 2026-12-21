@@ -1,5 +1,27 @@
 /** Presents CHIM profiles and global settings through the existing guarded edit API. */
 
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * The original Profiles page's "Profile Preset" row over native presets of saved profile settings.
  *
@@ -108,6 +130,7 @@ window.ChimProfilePresets = (() => {
             };
             element.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
             element.querySelector('[data-cancel]').addEventListener('click', () => close());
+            chimFrameDialog(element, {foot: element.querySelector('.transfer-actions'), cancel: element.querySelector('[data-cancel]')});
             (root.closest('.chim-settings') || document.body).append(element);
             dialog = {element, close, setBusy: (state) => { busy = state; }};
             element.showModal();
@@ -2576,6 +2599,7 @@ window.ChimSettings = (() => {
                 const dialog = document.createElement('dialog'); dialog.className = 'chim-settings transfer-dialog profile-copy-dialog'; dialog.setAttribute('aria-labelledby','chim-copy-setting-title');
                 dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>Copies the saved value of this profile. Unsaved edits are not copied.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label class="chim-keep-case"><input type="checkbox" data-confirm> I checked every profile above. Replace this setting in all of them.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-close>Cancel</button><button type="button" data-refresh>Refresh review</button><button type="button" class="btn-save" data-apply>Copy Setting</button></div>';
                 dialog.querySelector('[data-key]').textContent = settingLabel(entry.key);
+                chimFrameDialog(dialog, {foot: dialog.querySelector('div.transfer-actions'), cancel: dialog.querySelector('[data-close]')});
                 let preview = null, page = 0, pending = false, reading = false, applied = false, unknown = false, closed = false, sequence = 0, controller = null;
                 const status = dialog.querySelector('[data-status]'), confirm = dialog.querySelector('[data-confirm]');
                 const retire = () => { closed = true; sequence++; controller?.abort(); dialog.remove(); copyDialog = null; };
@@ -2591,6 +2615,8 @@ window.ChimSettings = (() => {
                     dialog.querySelector('[data-previous]').disabled = pending || reading || !preview || page === 0;
                     dialog.querySelector('[data-next]').disabled = pending || reading || !preview || (page+1)*50 >= preview.items.length;
                 };
+                // Plain values read as themselves; only a list or object keeps its JSON form.
+                const shownValue = (value) => value !== null && typeof value === 'object' ? JSON.stringify(value,null,2) : String(value);
                 const render = () => {
                     const rows = dialog.querySelector('[data-items]'); rows.replaceChildren();
                     const items = preview?.items ?? [];
@@ -2602,7 +2628,7 @@ window.ChimSettings = (() => {
                     for (const item of items.slice(page*50,(page+1)*50)) {
                         const row = document.createElement('li'), link = document.createElement('a'), value = document.createElement('pre');
                         link.href = uiBase + '/configuration?' + new URLSearchParams({tab:'profiles',profile:String(item.id)}); link.target = '_blank'; link.rel = 'noopener'; link.className = 'chim-keep-case'; link.textContent = profileTitle(item);
-                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? JSON.stringify(item.override.value,null,2) : 'Global'; row.append(link,document.createTextNode(' (opens in a new tab)'),value); rows.append(row);
+                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? shownValue(item.override.value) : 'Global'; row.append(link,document.createTextNode(' (opens in a new tab)'),value); rows.append(row);
                     }
                     controls();
                 };
@@ -2622,7 +2648,7 @@ window.ChimSettings = (() => {
                         }
                         preview = result;
                         dialog.querySelector('[data-source]').textContent = 'From: ' + profileTitle(result.source);
-                        dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Value: ' + JSON.stringify(result.copy.value,null,2) : 'Value: Global. Each profile goes back to Global.';
+                        dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Value: ' + shownValue(result.copy.value) : 'Value: Global. Each profile goes back to Global.';
                         status.textContent = result.items.length ? 'Check each profile above, then confirm.' : 'There are no other profiles to copy to.';
                     } catch (error) { if (!disposed && !closed && token === sequence) status.textContent = error.message + ' No copy was attempted.'; }
                     finally { if (!disposed && !closed && token === sequence) { reading = false; render(); } }
@@ -3173,6 +3199,7 @@ window.ChimSettings = (() => {
                 window.location.assign(destination);
             };
             cancel.addEventListener('click', () => dialog.close());
+            chimFrameDialog(dialog, {foot: dialog.querySelector('.transfer-actions'), cancel});
             discard.addEventListener('click', () => {
                 discarded = true;
                 leave();
@@ -3977,7 +4004,7 @@ window.ChimSettings = (() => {
             container.innerHTML = `
                 <div class="llm-layout">
                     <details class="llm-left profile-picker" open>
-                        <summary>Profile: ${escape(record ? profileTitle(record) : 'Choose a profile')}</summary>
+                        <summary>Switch Profile</summary>
                         <div class="profile-picker-content">
                         <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-secondary" data-profile-rules>Assignment rules</button><button type="button" class="btn-secondary" data-profile-starters>Starter profiles</button></div>
                         <form data-profile-search class="profile-search list-filters"><label for="profile-search-input">Find a profile</label><div class="profile-search-row"><input type="search" id="profile-search-input" name="q" value="${escape(search)}" placeholder="Name"><button type="submit" class="btn-secondary">Search</button></div></form>
@@ -3995,14 +4022,13 @@ window.ChimSettings = (() => {
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-slot" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Slot</label><select id="profile-core-slot" name="slot"><option value="">—</option>${[1,2,3,4].map((slot) => `<option value="${slot}"${record.slot === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></div>
                                 </div>
                                 <div class="setting-row profile-prompt-field"><label class="setting-label" for="profile-core-prompt">Profile Prompt</label>
-                                    <label class="profile-prompt-unset chim-keep-case"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No prompt saved</label>
+                                    <label class="profile-prompt-unset chim-keep-case"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No Profile Prompt</label>
                                     <textarea id="profile-core-prompt" name="prompt" rows="4" aria-describedby="profile-core-prompt-source profile-core-status"${record.prompt === null ? ' disabled' : ''}>${escape(record.prompt)}</textarea>
                                     <small class="hint" id="profile-core-prompt-source" data-prompt-source></small><p class="setting-status" id="profile-core-status" data-status role="status"></p></div>
                             </form></section>
                         <section class="connector-card profile-connectors-card" aria-labelledby="group-profile-connectors"><h2 class="connector-title" id="group-profile-connectors">Connector Selection</h2>
                             <div class="connector-selection-grid">${connectorGroups.map(([title,description,fields]) => `<section class="connector-group-card"><h3 class="connector-group-title">${title}</h3><div class="connector-group-subtitle">${description}</div><div class="connector-group-fields">${fields.map(connectorCard).join('')}</div></section>`).join('')}</div>
-                            <h3 class="provider-subsection-title">Stored inactive connectors</h3><p class="settings-note">This selection is stored and inactive in native dialogue.</p>${[['llm_formatter_id','Formatter Connector']].map(([field,title]) => readonlyRow(title,record[field] == null ? 'Not selected' : escape((() => { const item = (data?.choices?.diary_connector_id || []).find((choice) => Number(choice.id) === Number(record[field])); return item ? connectorTitle(item) : 'Stored connector (not listed)'; })()),` data-inactive-profile-connector="${field}"`)).join('')}
-                            <h3 class="provider-subsection-title">Effective connectors</h3>${Object.entries(data.connectors).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('')}</section>
+                            <h3 class="provider-subsection-title">Effective Connectors</h3>${Object.entries(data.connectors).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('')}</section>
                         ${overridesSection('Differences from Global',overridesHint)}` : protectedPlaceholder || '<div class="connector-placeholder"><div class="connector-placeholder-title">No profile selected</div><div>Create a profile to add overrides.</div></div>'}
                     </div>
                 </div>`;
@@ -4177,6 +4203,7 @@ window.ChimSettings = (() => {
                 let deleted = false;
                 const close = () => { if (!pending) dialog.close(); };
                 cancel.addEventListener('click', close);
+                chimFrameDialog(dialog, {foot: dialog.querySelector('.transfer-actions'), cancel});
                 dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
                 dialog.addEventListener('close', () => dialog.remove(), {once:true});
                 dialog.querySelector('form').addEventListener('submit', async (event) => {
@@ -4248,7 +4275,6 @@ window.ChimSettings = (() => {
                 for (const field of Object.keys(body)) original[field] = field === 'prompt' ? result.item.prompt : String(result.item[field] ?? '');
                 const label = profileTitle(result.item);
                 container.querySelector('.profile-editor-toolbar-name').textContent = label;
-                picker.querySelector('summary').textContent = 'Profile: ' + label;
                 const sidebarTitle = container.querySelector('.conn-li.active .title');
                 if (sidebarTitle) sidebarTitle.textContent = profileTitle(result.item);
                 Object.assign(record,result.item);
