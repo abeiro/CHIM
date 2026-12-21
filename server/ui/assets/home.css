@@ -100,7 +100,8 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .hd-status-icon { display: none; }
 .home-health-name { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 .home-health-value { max-width: 220px; overflow: hidden; color: var(--chim-text); font: 700 13px/1.3 Arial, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
-.home-health-sub { max-width: 200px; overflow: hidden; color: #8c9096; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+/* The detail wraps instead of being cut off, so the Turbo note after the request count stays readable. */
+.home-health-sub { max-width: 340px; color: #8c9096; font-size: .76rem; white-space: normal; overflow-wrap: anywhere; }
 .home-health-sub:empty { display: none; }
 .home-health-tile[data-state=off] .home-health-value { color: #9a9a9a; font-weight: 400; }
 .home-health-tile[data-state=pending] .home-health-value { color: #777; font-weight: 400; }

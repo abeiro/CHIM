@@ -224,13 +224,13 @@
     const statusDetail = el('span');
     const editorMount = el('div');
     const saveButton = el('button', {type: 'submit', class: 'btn-save', text: 'Save Draft'});
-    const activateButton = el('button', {type: 'button', class: 'primary', text: 'Activate', 'aria-describedby': 'qa-activate-help'});
+    const activateButton = el('button', {type: 'button', class: 'secondary', text: 'Activate', 'aria-describedby': 'qa-activate-help'});
     const activateHelp = el('p', {id: 'qa-activate-help', class: 'muted'});
     const discardButton = el('button', {type: 'button', class: 'secondary', text: 'Discard changes'});
     const savedList = el('ul', {class: 'quest-saved', 'aria-label': 'Saved quests'});
     const newButton = el('button', {type: 'button', class: 'secondary', text: 'New quest'});
     const progressButton = el('button', {type: 'button', class: 'secondary', text: 'Check progress'});
-    const progressStatus = el('p', {role: 'status', class: 'muted', text: 'Not checked yet. Check progress asks the game for the current step of each active quest; nothing is changed.'});
+    const progressStatus = el('p', {role: 'status', class: 'muted', text: 'Not checked yet. Check Progress asks the game for the current step of each active quest.'});
     const progressList = el('ul', {class: 'quest-progress-list', 'aria-label': 'Active quest progress'});
 
     const updateStatus = () => {
@@ -679,19 +679,23 @@
         };
         progressList.replaceChildren();
         progressStatus.className = 'muted';
-        progressStatus.textContent = 'Not checked yet. Check progress asks the game for the current step of each active quest; nothing is changed.';
+        progressStatus.textContent = 'Not checked yet. Check Progress asks the game for the current step of each active quest.';
         renderAside(true);
+        // How quests work, and why there is no generator, sit under the editor title rather than above it.
+        const notes = [el('p', {class: 'muted', text: 'Save a draft, then Activate it. Each step completes when its NPC hears the matching line; these are not Skyrim journal quests.'})];
+        if (data.can_generate !== true) {
+            const drafting = data.enabled ? 'Choose a Quest Creation connector in Global Connectors to generate drafts.' : 'AI drafting is off. You can still write quests.';
+            notes.push(el('p', {class: 'muted', text: drafting}));
+        }
         form.append(
             el('h2', {id: 'qa-editor-title', text: 'Quest Editor'}),
+            ...notes,
             el('p', {}, statusBadge, statusDetail),
             el('div', {class: 'form-actions'}, saveButton, activateButton, discardButton),
             activateHelp,
             editorMount);
-        body.replaceChildren(
-            data.can_generate === true ? renderGenerator() : el('p', {class: 'muted', text: data.enabled
-                ? 'Choose a Quest Creation connector in Global Connectors to generate drafts.'
-                : 'AI drafting is off. You can still write quests.'}),
-            alertBox, statusLine, form);
+        if (data.can_generate === true) body.replaceChildren(renderGenerator(), alertBox, statusLine, form);
+        else body.replaceChildren(alertBox, statusLine, form);
         const active = state.drafts.find(draft => draft.active);
         openQuest(active || null);
     };

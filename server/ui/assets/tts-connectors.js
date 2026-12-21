@@ -293,7 +293,7 @@
             const stored = String(value('api_badge_id'));
             const option = (badge) => `<option value="${badge.id}" data-empty="${badge.configured ? 0 : 1}"${String(badge.id) === stored ? ' selected' : ''}>${badge.configured ? '🟢 ' + escape(badge.label) : '🔴 ' + escape(badge.label) + ' — No key'}</option>`;
             const empty = badges.filter((badge) => !badge.configured);
-            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice help-api_badge_id"><option value="">Global default (no badge)</option>`
+            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice help-api_badge_id"><option value="">Global default</option>`
                 + (stored !== '' && !badges.some((badge) => String(badge.id) === stored) ? `<option value="${escape(stored)}" selected>Missing shared key</option>` : '')
                 + badges.filter((badge) => badge.configured).map(option).join('')
                 + (empty.length ? '<option value="" disabled>— Missing Key —</option>' + empty.map(option).join('') : '') + '</select>';

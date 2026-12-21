@@ -1010,6 +1010,7 @@
 .npc-versions-dialog.is-empty { height:auto; }
 .npc-versions-dialog.is-empty .npc-versions-detail { display:none; }
 .npc-versions-dialog.is-empty .npc-versions-list { flex:1 1 auto; max-width:none; border-right:0; }
+.npc-versions-dialog.is-empty .npc-versions-list { padding:10px 16px 14px; }
 .npc-versions-head h2:focus-visible, .npc-versions-outcome h3:focus-visible, .npc-version-confirm h4:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 .npc-versions-head h2:focus:not(:focus-visible) { outline:none; }
 .npc-versions-sub { margin:2px 0 0; color:#9fb1c9; font-size:.85rem; overflow-wrap:anywhere; }
@@ -1092,6 +1093,7 @@
 .npc-version-goal-status { margin-right:6px; padding:0 4px; border:1px solid #555; border-radius:4px; color:#cfd9ea; font-size:.7rem; }
 @media (max-width: 760px) {
     .npc-versions-dialog { width:calc(100vw - 1rem); height:calc(100vh - 1rem); height:calc(100dvh - 1rem); max-height:calc(100vh - 1rem); max-height:calc(100dvh - 1rem); }
+    .npc-versions-dialog.is-empty { height:auto; }
     .npc-versions-body { flex-direction:column; overflow:auto; }
     .npc-versions-list { flex:0 0 auto; max-width:none; max-height:34vh; max-height:34dvh; border-right:0; border-bottom:1px solid #4a4a4a; }
     .npc-versions-detail { flex:0 0 auto; overflow:visible; }

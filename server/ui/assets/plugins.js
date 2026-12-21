@@ -88,6 +88,7 @@ ChimUi.page('plugins', ctx => {
             + (option2 ? '<label class="plugins-option"><input type="checkbox" data-option2 disabled> <span></span></label>' : '')
             + '<div class="plugins-dialog-actions"><button type="button" class="btn-base btn-secondary" data-cancel>Cancel</button><button type="button" class="btn-base" data-confirm></button></div>';
         box.querySelector('h2').textContent = title;
+        box.querySelector('h2').classList.toggle('chim-keep-case',title.endsWith('?'));
         box.querySelector('#plugins-confirm-body').innerHTML = body;
         if (option) box.querySelector('.plugins-option span').textContent = option;
         if (option2) {

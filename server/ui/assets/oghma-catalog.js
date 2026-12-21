@@ -10,6 +10,8 @@
     const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const count = value => Number.isSafeInteger(value) && value >= 0;
     const hash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+    // Counts read as on the article list (2,673).
+    const shownCount = value => Number.isFinite(Number(value ?? 0)) ? Number(value ?? 0).toLocaleString('en-US') : String(value);
     const pairs = values => '<dl>'+values.map(([label,value])=>'<dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd>').join('')+'</dl>';
     let disposed = false, writing = false, uncertain = false, reading = false, controller = null, sequence = 0, status = null, review = null;
     const selected = document.querySelector('.config-navigation [data-entity="oghma-custom"]');
@@ -55,9 +57,9 @@
     }
     function renderStatus(value) {
         statusBox.innerHTML='<h2>Installed Catalog</h2>'+pairs([
-            ['Version',value.catalog_version ?? 'Not imported'],['Stored stock topics',value.stored_articles],
-            ['Topics with additions',value.custom_rows.addition ?? 0],['Custom-only topics',value.custom_rows.custom_only ?? 0],
-            ['Last imported',value.imported_at ? localTime(value.imported_at) : 'Never']
+            ['Version',value.catalog_version ?? 'Not imported'],['Stored Stock Topics',shownCount(value.stored_articles)],
+            ['Topics With Additions',shownCount(value.custom_rows.addition)],['Custom-Only Topics',shownCount(value.custom_rows.custom_only)],
+            ['Last Imported',value.imported_at ? localTime(value.imported_at) : 'Never']
         ]);
     }
     // Import times show in the viewer's zone; an unreadable value is shown as stored.

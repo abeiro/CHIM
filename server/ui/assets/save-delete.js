@@ -83,9 +83,10 @@
     const when = value => {
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return String(value);
-        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`;
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0')} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0')}`;
     };
-    const day = gamets => (Number.isFinite(gamets) && gamets >= 0 ? `Day ${Math.floor(gamets / GAMETS_PER_DAY) + 1}` : '—');
+    // Same wording as the Saves table in Manage Saves when nothing has been saved yet.
+    const day = gamets => (Number.isFinite(gamets) && gamets >= 0 ? `Day ${Math.floor(gamets / GAMETS_PER_DAY) + 1}` : 'Not saved yet');
     const loses = save => `${plural(save.events, 'event', 'events')}, ${plural(save.memories, 'memory', 'memories')}, ${plural(save.diaries, 'diary entry', 'diary entries')}`;
     const text = value => (typeof value === 'string' ? value.trim() : '');
     // A save has a name to type only once the game reported a character or the player named the save.
@@ -177,10 +178,10 @@
             el('div', {className: 'modal-head chim-dialog-head'}, el('h2', {id: 'sd-dialog-title', className: 'modal-title chim-keep-case', text: 'Delete this save for good?'}), close),
             el('div', {className: 'modal-body'},
                 el('div', {id: 'sd-dialog-body'},
-                    el('p', {}, 'Deleting ', el('strong', {text: title}), ' removes ', el('strong', {text: loses(save)}),
-                        `, ${plural(save.save_points, 'save point', 'save points')} and everything else stored for it: NPC states, timelines, relationships, quests and Background Life.`),
+                    el('p', {}, 'Deleting ', el('strong', {text: title}), ' removes ', el('strong', {text: `${loses(save)}, ${plural(save.save_points, 'save point', 'save points')}`}),
+                        ' and everything else stored for it: NPC states, timelines, relationships, quests and Background Life.'),
                     el('p', {className: 'pt-copy-warning', text: 'A database backup is made first. Restoring it from Control Panel › Database brings back the whole database as it was, not only this save. The save you are playing now is not changed.'}),
-                    el('p', {}, el('label', {for: inputId, className: 'sd-confirm-label'}, 'Type ', el('strong', {className: named(save) ? null : 'mono', text: confirmText}), ' to confirm.')),
+                    el('p', {}, el('label', {for: inputId, className: 'sd-confirm-label'}, 'Type ', el('strong', {className: named(save) ? null : 'mono', text: confirmText}), ' to confirm')),
                     input),
                 el('div', {className: 'log-actions pt-copy-dialog-actions chim-dialog-foot'}, cancel, confirm)));
         const dismiss = () => closeDialog(opener);

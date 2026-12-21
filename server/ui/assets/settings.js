@@ -150,6 +150,8 @@ window.ChimProfilePresets = (() => {
             element.setAttribute('aria-labelledby', 'profile_preset_modal_title');
             element.setAttribute('aria-describedby', 'profile_preset_modal_desc');
             element.querySelector('h2').textContent = title;
+            // A question title stays sentence case.
+            element.querySelector('h2').classList.toggle('chim-keep-case', title.endsWith('?'));
             element.querySelector('#profile_preset_modal_desc').textContent = description;
             const confirm = element.querySelector('[data-confirm]'), cancel = element.querySelector('[data-cancel]');
             confirm.textContent = confirmLabel;
@@ -907,7 +909,7 @@ window.ChimSettings = (() => {
         'quest.npc_comments.chance':'Chance an NPC comments when your quests change. 0 is off.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
         'actions.use_soulgaze.authorized':'NPCs can look at your screen when you ask them to. Needs a vision model; each look is one vision call.',
-        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks one In Rotation mode at random for each exchange; a profile or NPC can opt out in game with Random LLM.',
+        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks one In Rotation mode at random for each exchange; a profile or NPC can opt out with Include In Rotation (Random Model in game).',
         'dialogue.connector.rotate':'In Rotate mode, this NPC gets a random In Rotation mode. Off keeps it on Standard.',
         'llm.background.small_connector_id':'Fast model for small jobs such as rewording your lines and Auto Chat.',
         'llm.background.large_connector_id':'Stronger model for heavy jobs: memory summaries, biographies, Background Life, rumors and quest drafts.',
@@ -2648,7 +2650,7 @@ window.ChimSettings = (() => {
                         }
                         preview = result;
                         dialog.querySelector('[data-source]').textContent = 'From: ' + profileTitle(result.source);
-                        dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Value: ' + shownValue(result.copy.value) : 'Value: Global. Each profile goes back to Global.';
+                        dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Value: ' + shownValue(result.copy.value) : 'Value: Global (each profile goes back to Global).';
                         status.textContent = result.items.length ? 'Check each profile above, then confirm.' : 'There are no other profiles to copy to.';
                     } catch (error) { if (!disposed && !closed && token === sequence) status.textContent = error.message + ' No copy was attempted.'; }
                     finally { if (!disposed && !closed && token === sequence) { reading = false; render(); } }
@@ -3181,7 +3183,7 @@ window.ChimSettings = (() => {
             const dialog = document.createElement('dialog');
             dialog.className = 'chim-settings transfer-dialog';
             dialog.setAttribute('aria-labelledby','settings-leave-title');
-            dialog.innerHTML = '<h2 id="settings-leave-title">Leave these settings?</h2><p data-notice role="status"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="button" data-discard>Discard</button><button type="button" class="btn-save" data-save>Save All</button></div>';
+            dialog.innerHTML = '<h2 id="settings-leave-title" class="chim-keep-case">Leave these settings?</h2><p data-notice role="status"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="button" data-discard>Discard</button><button type="button" class="btn-save" data-save>Save All</button></div>';
             const notice = dialog.querySelector('[data-notice]');
             const cancel = dialog.querySelector('[data-cancel]');
             const discard = dialog.querySelector('[data-discard]');
@@ -4019,7 +4021,7 @@ window.ChimSettings = (() => {
                             <form data-core>
                                 <div class="profile-core-grid">
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-label">Name</label><input type="text" id="profile-core-label" name="label" value="${escape(record.label)}"><small class="hint">Name shown when assigning this profile.</small></div>
-                                <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-slot" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Slot</label><select id="profile-core-slot" name="slot"><option value="">—</option>${[1,2,3,4].map((slot) => `<option value="${slot}"${record.slot === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></div>
+                                <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-slot" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Slot</label><select id="profile-core-slot" name="slot"><option value="">None</option>${[1,2,3,4].map((slot) => `<option value="${slot}"${record.slot === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></div>
                                 </div>
                                 <div class="setting-row profile-prompt-field"><label class="setting-label" for="profile-core-prompt">Profile Prompt</label>
                                     <label class="profile-prompt-unset chim-keep-case"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No Profile Prompt</label>

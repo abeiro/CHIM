@@ -3,10 +3,12 @@
    The theme gives every <button> !important sizes and colours, so the legend buttons restate theirs with !important. */
 .control-page[data-control-tab="audit"] .cost-toolbar { align-items:flex-end; gap:8px 18px; }
 .control-page[data-control-tab="audit"] .cost-today { align-self:flex-end; }
+/* The theme gives buttons and links styled as buttons an !important margin; drop it so they line up with the fields. */
+.control-page[data-control-tab="audit"] :is(.cost-today, .cost-steps .btn-base) { margin:0 !important; }
 .control-page[data-control-tab="audit"] .cost-today[aria-current="date"] { border-color:rgba(242,124,17,.7); background:#49301e; color:#ffc28b; }
 .control-page[data-control-tab="audit"] .cost-filter { position:relative; flex-wrap:wrap; }
 .control-page[data-control-tab="audit"] .cost-filter input[type="date"] { width:10.5rem; }
-.control-page[data-control-tab="audit"] .cost-filter input[type="week"] { width:11.5rem; }
+.control-page[data-control-tab="audit"] .cost-filter input[type="week"] { width:11.5rem; border:1px solid #494949 !important; border-radius:var(--chim-radius-sm) !important; background:#181818 !important; color:var(--chim-text) !important; box-shadow:none !important; }
 .control-page[data-control-tab="audit"] .cost-week-error { flex:1 1 100%; margin:2px 0 0; font-size:12px; }
 .control-page[data-control-tab="audit"] .cost-week-fallback { display:grid; gap:2px; min-width:0; margin:0 !important; padding:0 !important; border:0 !important; background:none !important; box-shadow:none !important; }
 .control-page[data-control-tab="audit"] .cost-week-fallback legend { float:left; width:100%; margin:0 0 2px; padding:0; color:#d5a56f; font-size:11px; font-weight:600; }
@@ -23,7 +25,7 @@
 .control-page[data-control-tab="audit"] :is(.cost-total-label, .cost-facts dt) { color:#aaa; font-size:12px; font-weight:400; }
 .control-page[data-control-tab="audit"] .cost-total-value { color:#f27c11; font-size:1.6em; font-weight:700; line-height:1.15; overflow-wrap:anywhere; }
 .control-page[data-control-tab="audit"] .cost-total-value.is-missing { color:#bbb; font-size:1.15em; font-weight:600; }
-.control-page[data-control-tab="audit"] .cost-facts { flex:1 1 420px; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); margin:0; padding:0; border:0; }
+.control-page[data-control-tab="audit"] .cost-facts { flex:0 1 auto; grid-template-columns:repeat(auto-fit, minmax(110px, max-content)); column-gap:28px; margin:0; padding:0; border:0; }
 .control-page[data-control-tab="audit"] .cost-section-title { margin:14px 0 8px; color:#f27c11; font-size:1.05em; font-weight:700; }
 
 /* Pie and legend: side by side on desktop, stacked on narrow frames. */

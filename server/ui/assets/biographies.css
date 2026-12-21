@@ -130,7 +130,8 @@
 .bio-modal.bio-modal-wide .modal-container { max-width: 1000px !important; }
 @media (max-width: 600px) { .bio-modal .modal-container { width: auto !important; margin: 12px !important; padding: 14px; } }
 /* The title row and its close button are the shared .chim-dialog-head (page-shell.css). */
-.bio-modal .modal-header { padding-bottom: 10px; margin-bottom: 10px; }
+.bio-modal .modal-header { padding-bottom: 10px; margin-bottom: 10px; background: transparent !important; }
+.bio-modal .chim-dialog-head .modal-title { color: var(--chim-accent, #f27c11) !important; }
 .bio-modal .modal-body { max-height: calc(100vh - 300px); overflow-y: auto; padding-right: 15px; }
 .bio-modal .modal-body label { display: block; margin-top: 15px; color: rgb(242, 124, 17); font-weight: bold; }
 .bio-modal .modal-body small { display: block; color: #888; margin-bottom: 5px; }
@@ -150,12 +151,14 @@
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
-    background: #3a3a3a;
-    padding: 15px 0;
-    margin-top: 20px;
-    border-top: 1px solid #4a4a4a;
+    justify-content: flex-end;
+    /* The shared .chim-dialog-foot: the dialog's own surface, no band, only the rule above it. */
+    background: var(--chim-surface-1, #232323) !important;
+    padding: 12px 0 0;
+    margin-top: 14px;
+    border-top: 1px solid var(--chim-border-soft, #343434);
     /* Paint over the few pixels the scroll area can show below the stuck footer. */
-    box-shadow: 0 16px 0 #3a3a3a;
+    box-shadow: 0 16px 0 var(--chim-surface-1, #232323);
 }
 /* chim: Delete stays apart from Save and Cancel. */
 .bio-modal .modal-footer .bio-delete { margin-left: auto; }
@@ -301,5 +304,7 @@
 .biographies-page .bio-refresh { color: var(--chim-accent, #f27c11); }
 
 /* Library cards (Batch Upload, Database Management): a tighter gap than the shell's 30px, most of all on a phone. */
-.content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
-@media (max-width: 900px) { .content-grid.chim-library-cards { gap: 12px; } }
+body.herika-pilot .content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
+@media (max-width: 900px) { body.herika-pilot .content-grid.chim-library-cards { gap: 12px; } }
+/* The Source filter is hidden in Recently Deleted (biographies.js). */
+.biographies-page .chim-library-filter[hidden] { display: none !important; }

@@ -1,6 +1,6 @@
 /**
  * Home service status, alerts and the overall status pill. Reads cheap server checks and saved settings only: it
- * never calls an AI provider, the game or a worker on load. Test LLM is the one live check and runs only when pressed.
+ * never calls an AI provider, the game or a worker on load. Test Reply Models is the one live check and runs only when pressed.
  * Optional services that are not set up show as "Not set up" or "Off", never as errors.
  */
 (() => {

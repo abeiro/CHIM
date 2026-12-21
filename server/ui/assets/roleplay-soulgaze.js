@@ -223,7 +223,7 @@
         list.hidden = shown.length === 0;
         empty.hidden = shown.length !== 0;
         empty.textContent = items.length === 0
-            ? 'No descriptions are stored yet. Use Soulgaze in game, or turn on background vision.'
+            ? 'No descriptions are stored yet. Use Soulgaze in game, or turn on Background Vision in Settings → World & Lore.'
             : 'No descriptions match.';
     }
 

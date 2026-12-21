@@ -48,7 +48,7 @@
                 <input type="search" id="ac-search-input" placeholder="Search by name, ID or owner" autocomplete="off" spellcheck="false" aria-describedby="ac-summary">
             </div>
             <div class="ac-chips" role="radiogroup" aria-label="Show">
-                {% for value, label in {all: 'All', on: 'On', off: 'Off', changed: 'Changed', builtin: 'Built-in', plugin: 'Plugin'} %}
+                {% for value, label in {all: 'All', on: 'On', off: 'Off', changed: 'Changed', builtin: 'Built-In', plugin: 'Plugin'} %}
                 <input type="radio" name="ac-status" id="ac-status-{{ value }}" value="{{ value }}"{{ value == 'all' ? ' checked' : '' }}>
                 <label for="ac-status-{{ value }}">{{ label }}</label>
                 {% endfor %}
@@ -151,7 +151,7 @@
 
     {# Read-only Advanced details per action; the editor reads its projections from the attributes. #}
     {% for action in builtins %}
-    <template data-ac-detail="b-{{ action.id|e('html_attr') }}" data-title="{{ action.label|e('html_attr') }}" data-subtitle="Built-in{% if action.family_label|lower != action.label|lower %} · {{ action.family_label|e('html_attr') }}{% endif %}"{% if action.metadata is defined %} data-ac-meta="{{ action.metadata|json_encode|e('html_attr') }}"{% endif %}{% if action.policy is defined %} data-ac-policy="{{ action.policy|json_encode|e('html_attr') }}"{% endif %}{% if action.policy_unreadable is defined %} data-ac-policy-unreadable{% endif %}>
+    <template data-ac-detail="b-{{ action.id|e('html_attr') }}" data-title="{{ action.label|e('html_attr') }}" data-subtitle="Built-In{% if action.family_label|lower != action.label|lower %} · {{ action.family_label|e('html_attr') }}{% endif %}"{% if action.metadata is defined %} data-ac-meta="{{ action.metadata|json_encode|e('html_attr') }}"{% endif %}{% if action.policy is defined %} data-ac-policy="{{ action.policy|json_encode|e('html_attr') }}"{% endif %}{% if action.policy_unreadable is defined %} data-ac-policy-unreadable{% endif %}>
         <dl class="ac-facts">
             <dt>ID</dt><dd><code>{{ action.id }}</code> <span class="helper-text">The model and the game use this ID. The label is the name people see.</span></dd>
             <dt>Owner</dt><dd>{{ action.owner_label|default('Core') }} · built into CHIM</dd>

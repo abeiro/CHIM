@@ -237,8 +237,8 @@ ChimUi.page('automations', ctx => {
             <ul class="auto-grid" data-script-list></ul></section>
         <p class="auto-nomatch" data-nomatch hidden>Nothing matches. <button type="button" class="btn-linklike" data-clear>Show everything</button></p>
         <section class="auto-empty" data-empty hidden aria-labelledby="auto-empty-title">
-            <h2 id="auto-empty-title">No Automations Yet</h2>
-            <p>Automations let your game react on its own: when something happens, an NPC does what you set up. For example: ${EXAMPLES.map(text => `“${escape(text)}”`).join(', ')}.</p>
+            <h2 id="auto-empty-title" class="chim-keep-case">No automations yet</h2>
+            <p>Choose New Automation to add one. For example: ${EXAMPLES.map(text => `“${escape(text)}”`).join(', ')}.</p>
         </section>
         <p class="error" data-error role="alert" hidden></p>`;
     const $ = selector => box.querySelector(selector);
@@ -573,7 +573,7 @@ ChimUi.page('automations', ctx => {
 
     // A small confirm: resolves true only when the named red button is pressed.
     const confirmAction = ({title, text, confirm}, opener) => new Promise(resolve => {
-        const {dialog, close} = openDialog(`<div class="auto-confirm"><h2 id="auto-confirm-title">${escape(title)}</h2><p>${text}</p>
+        const {dialog, close} = openDialog(`<div class="auto-confirm"><h2 id="auto-confirm-title"${title.endsWith('?') ? ' class="chim-keep-case"' : ''}>${escape(title)}</h2><p>${text}</p>
             <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="button" class="btn-base btn-danger" data-yes>${escape(confirm)}</button></div></div>`, 'auto-confirm-title', opener);
         dialog.addEventListener('close', () => resolve(false));
         dialog.querySelector('[data-yes]').addEventListener('click', () => { resolve(true); close(); });

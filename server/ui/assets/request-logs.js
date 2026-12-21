@@ -39,7 +39,7 @@
         return data;
     };
     // Times in the viewer's local time as "Dec 21, 2026 5:58 PM". The full recorded value stays in the cell title.
-    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`; };
+    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0')} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0')}`; };
     // Donor tokens cell: prompt / completion / total with "-" for a missing part, empty when nothing was recorded.
     // The prompt tokens the provider read from its prompt cache follow, when it reported them.
     const cached = item => { const n = item.usage?.prompt_tokens_details?.cached_tokens; return typeof n === 'number' ? ` (${escape(n)} cached)` : ''; };
@@ -87,20 +87,22 @@
         dialog = current;
         current.className = 'control-payload-dialog';
         current.setAttribute('aria-labelledby','log-payload-title');
-        current.innerHTML = `<div class="modal-head chim-dialog-head"><h2 id="log-payload-title" class="modal-title"></h2><div class="control-dialog-actions"><div class="control-toggle" role="group" aria-label="Payload shown"><button type="button" data-kind="request">Request</button><button type="button" data-kind="result">Result</button></div><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></div></div><div class="modal-body"><p role="status">Loading payload…</p><dl class="control-record-summary" hidden></dl><pre class="modal-pre"></pre></div>`;
+        current.innerHTML = `<div class="modal-head chim-dialog-head"><h2 id="log-payload-title" class="modal-title"></h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></div><div class="modal-body"><p role="status">Loading payload…</p><dl class="control-record-summary" hidden></dl><div class="control-toggle" role="group" aria-label="Payload shown"><button type="button" data-kind="request">Request</button><button type="button" data-kind="result">Result</button></div><pre class="modal-pre"></pre></div><div class="chim-dialog-foot"><button type="button" class="btn-base" data-close>Close</button></div>`;
         root.append(current);
         let item = null;
         // Switching between Request and Result reuses the record already read; nothing is sent again.
         const show = shown => {
             kind = shown;
-            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' Payload (ID ' + Number(id) + ')';
+            const title = current.querySelector('h2');
+            title.textContent = (kind === 'request' ? 'Request' : 'Result') + ' Payload';
+            title.title = 'Log ID ' + Number(id);
             current.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
             if (item) current.querySelector('pre').textContent = JSON.stringify(payloadOf(item, kind),null,2);
             remember(id, kind);
         };
         const close = () => { closeDialog(); remember(null); (opener?.isConnected ? opener : root).focus(); };
         current.querySelectorAll('[data-kind]').forEach(button => button.addEventListener('click',() => show(button.dataset.kind)));
-        current.querySelector('[data-close]').addEventListener('click',close);
+        current.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click',close));
         current.addEventListener('cancel',event => { event.preventDefault(); close(); });
         current.addEventListener('click',event => { if (event.target === current) close(); });
         markSelected(id);

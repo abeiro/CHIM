@@ -721,6 +721,8 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot) dialog.chim-settings.profile-copy-dialog li { overflow-wrap: anywhere; }
 :where(.herika-pilot) dialog.chim-settings.profile-copy-dialog label { display: flex; align-items: center; gap: 8px; }
 :where(.herika-pilot) dialog.chim-settings.profile-copy-dialog [data-confirm] { width: auto; margin: 0; }
+/* The numbered profile list stays inside the dialog's content edge. */
+dialog.chim-settings.profile-copy-dialog ol[data-items] { margin: 0; padding-left: 1.6em; }
 :where(.herika-pilot) dialog.chim-settings .pf-lines { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 :where(.herika-pilot) dialog.chim-settings .pf-line { display: grid; grid-template-columns: 180px 1fr; gap: 8px; font-size: 12px; color: #cfd9ea; }
 :where(.herika-pilot) dialog.chim-settings .pf-key { color: #9fb1c9; font-weight: 600; }
@@ -965,6 +967,9 @@ dialog.profile-starters-dialog .ps-result :is(h3, p) { margin: 0; }
 /* Route icons are decorative (aria-hidden); a row without one (a switch or threshold) keeps its label aligned. */
 .chim-settings .cx-root .provider-title { display: flex; align-items: center; gap: 8px; min-width: 0; width: auto; }
 .chim-settings .cx-root .provider-title:not(:has(> .cx-icon)) { padding-left: 30px; }
+/* A list with no route icons (Model Scheduling) has nothing to align with, so its label and note share the row's edge. */
+.chim-settings .cx-root .cx-rows:not(:has(.cx-icon)) .provider-title { padding-left: 0; }
+.chim-settings .cx-root .cx-rows > .cx-note:not(.cx-more-note) { padding: 0 10px 6px; }
 .chim-settings .cx-root .cx-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, rgba(58, 58, 58, 0.9), rgba(48, 48, 48, 0.9)); font-size: 12.5px; line-height: 1; }
 .chim-settings .cx-root .setting-label { color: #e0e0e0; font-size: 13.5px; font-weight: 700; }
 .chim-settings .cx-root .setting-control { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; }
@@ -1127,6 +1132,10 @@ body .chim-settings .settings-jump button.settings-jump-top { margin-left: auto;
 
 /* Reset to default shows only when the row differs from its default; the space stays so rows do not shift. */
 [data-settings-page="globals"] .setting-row button.setting-action[data-reset]:disabled { visibility: hidden; }
+/* Narrower, the reset wraps under the control, so its kept space would be a blank line in the card: remove it there. */
+@media (max-width: 1199px) {
+    [data-settings-page="globals"] .setting-row button.setting-action[data-reset]:disabled { display: none; }
+}
 
 /* Models: the short "What each model does" guide above the model sections. */
 .chim-settings .cx-guide-list { margin: 0; padding: 0 0 0 18px; display: grid; gap: 3px; color: #cfc9bd; font-size: 13px; }

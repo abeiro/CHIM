@@ -481,7 +481,7 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
             {id:'openai',driver:'openai',url:OPENAI_CHAT_URL,name:'OpenAI',icon:'llm-icon-openai.jpg'},
             {id:'nanogpt',driver:'openai',url:NANO_URL,name:'Nano-GPT',icon:'llm-icon-nanogpt.jpg'},
             {id:'custom',driver:'local',url:'',name:'Custom',icon:'llm-icon-custom.jpg'},
-            {id:'llamacpp',driver:'llamacpp',name:'llama.cpp',mono:'Ll',hue:220,sat:12,local:true},
+            {id:'llamacpp',driver:'llamacpp',name:'llama.cpp',mono:'Ll',hue:220,sat:12,local:true,localMark:true,icon:'llm-icon-custom.jpg'},
         ],
     };
     // keyless: a local service that needs no API key (the key choice stays available for a server that asks for one).
@@ -958,7 +958,9 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
         const describe = () => {
             const presets = root.classList.contains('cp-on');
             const label = presets ? 'Services' : 'Connectors';
-            const active = listPanel.querySelector(':is(.conn-li, .conn-card).active :is(.conn-name, .title)');
+            // ITT also marks its service tiles active, so a saved connector card wins over a service tile.
+            const active = listPanel.querySelector(':is(.conn-li, .conn-card):not([data-driver-card]).active :is(.conn-name, .title)')
+                || listPanel.querySelector(':is(.conn-li, .conn-card).active :is(.conn-name, .title)');
             const name = (active?.textContent || content.querySelector('#cw-title')?.textContent || '').trim() || (presets ? 'Choose a service' : 'Choose a connector');
             if (toggleLabel.textContent !== label) toggleLabel.textContent = label;
             if (toggleCurrent.textContent !== name) toggleCurrent.textContent = name;

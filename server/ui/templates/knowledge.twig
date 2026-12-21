@@ -120,9 +120,9 @@
             <p data-dyn-counts>Counting rules…</p>
             <div class="button-group">
                 <button type="button" class="action-button" data-dyn-fact>Add A Fact To This Save</button>
-                <a class="action-button" href="{{ ui_base_path|e }}/?section=control&amp;tab=oghmadynamic">What This Save Has Learned</a>
+                <a class="action-button" href="{{ ui_base_path|e }}/?section=control&amp;tab=oghmadynamic">Playthrough Oghma</a>
             </div>
-            <p>A fact you add here belongs to the active save only, at its current game time. It stays if you load an earlier save; you can hide it under What This Save Has Learned.</p>
+            <p>A fact you add here belongs to the active save only, at its current game time. Loading an earlier save removes what NPCs learned in play after that point but keeps facts you added by hand. Hide one on Playthrough Oghma.</p>
             {% elseif knowledge_authored_page %}
             <form data-authored-one>
                 <label for="oghma-remove-topic">Exact topic of your entry:</label>
@@ -161,7 +161,7 @@
                 <li><strong>Rumor judge.</strong> The Decisions model checks each new rumor: whether people would pass it on, and how big it is. Witnesses know at once; the rumor spreads after the verdict. Without a Decisions model, rumors spread by their severity.</li>
                 <li><strong>Rumors by hand.</strong> Add Rumor writes a rumor heard at once in one hold, or everywhere, for the game days you choose.</li>
             </ul>
-            <p class="oghma-muted">Loading an earlier save removes everything learned after it, except rumors written by hand. Suppressing an entry takes it out of NPC prompts; it is never edited.</p>
+            <p class="oghma-muted">Loading an earlier save removes everything learned in play after it. Facts and rumors you added by hand stay. Suppressing an entry takes it out of NPC prompts; it is never edited.</p>
             </details>
         </section>
         <section class="content-section chim-library-card" aria-labelledby="gp-rumor-title">

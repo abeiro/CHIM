@@ -660,13 +660,15 @@
     };
 
     // The ordinary browse page is the bundled list; the other stores stay one disclosure away, open while in use.
-    root.querySelector('[data-bio-stores]').innerHTML = [['library','Browse biographies'],['deleted','Recently deleted']].map(([key,label]) =>
+    root.querySelector('[data-bio-stores]').innerHTML = [['library','Browse Biographies'],['deleted','Recently Deleted']].map(([key,label]) =>
         '<a href="' + escape(url(key === 'deleted' ? {view:key,order} : {order})) + '"' + (key === view ? ' aria-current="page"' : '') + '>' + label + '</a>'
     ).join('');
     root.querySelector('[data-bio-manage]').open = view === 'deleted';
     // Source, as on every library page: Stock (bundled), Custom (from an upload) or Manual (typed or copied here).
     const sourceFilter = root.querySelector('[data-library-source]');
     sourceFilter.innerHTML = sources.filterHtml(view === 'deleted' ? null : source, value => url({order,...(value ? {source:value} : {})}) + '#table');
+    // Recently Deleted lists every deleted biography whatever its source, so the Source filter is hidden there.
+    sourceFilter.closest('.chim-library-filter').hidden = view === 'deleted';
     const renderList = async () => {
         const value = Number(params.get('offset')); const offset = Number.isSafeInteger(value) && value >= 0 ? value : 0;
         const q = params.get('q') ?? ''; const prefix = params.get('prefix') ?? '';

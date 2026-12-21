@@ -546,6 +546,7 @@
 .player-page .saves-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .player-page .saves-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid #3a3a3a; border-radius: 6px; }
 .player-page .saves-card.is-active { border-color: #4c996b; }
+.player-page .saves-card[hidden], .player-page .save-scope-empty[hidden] { display: none; }
 .player-page .saves-card-main { flex: 1 1 14rem; min-width: 0; }
 .player-page .saves-card p { margin: 0; overflow-wrap: anywhere; }
 .player-page .saves-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }

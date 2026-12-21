@@ -66,7 +66,7 @@
     // The date part of a recorded boundary ("2026-11-23", "2026-11-23T00:00:00Z" or "2026-11-23 00:00:00+00:00").
     const boundaryDate = value => typeof value === 'string' ? parseDate(value.slice(0, 10)) : null;
     const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const dayText = date => `${WEEKDAYS[date.getUTCDay()]} ${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})}`;
+    const dayText = date => `${WEEKDAYS[date.getUTCDay()]}, ${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'}).replace(/\s/g, '\u00a0')}`;
     const todayUtc = () => parseDate(new Date().toISOString().slice(0, 10));
 
     // ---- Money: decimal strings rounded half away from zero to cents, as text. ----
@@ -328,7 +328,7 @@
 
         // The period's one USD total; "no cost recorded" is not $0.00.
         const total = el('div', {class:'cost-total'},
-            el('span', {class:'cost-total-label'}, `Total Cost (${data.currency})`),
+            el('span', {class:'cost-total-label'}, 'Total Cost'),
             data.total_amount === null
                 ? el('span', {class:'cost-total-value is-missing'}, 'No cost recorded')
                 : amountNode(data.total_amount, 'cost-total-value'));

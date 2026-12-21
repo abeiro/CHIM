@@ -125,8 +125,6 @@ window.ChimProfileStarters = (() => {
 
             const render = () => {
                 if (!live()) return;
-                // The footer carries Cancel or Done once the preview or a result shows; the header Close is only for loading and errors.
-                dialog.querySelector('.pr-head [data-close]').hidden = Boolean(result || preview);
                 if (result) { root.innerHTML = resultHtml(); return; }
                 if (!preview) { root.innerHTML = `<p class="pr-error" role="alert">${escape(error)} Close and open Starter Profiles again to retry.</p>`; return; }
                 const n = work();
