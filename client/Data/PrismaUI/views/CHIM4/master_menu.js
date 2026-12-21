@@ -120,7 +120,7 @@
             button: document.getElementById('info-hud-button'),
             state: document.getElementById('info-hud-state'),
             help: document.getElementById('info-hud-help'),
-            name: 'CHIM Info HUD'
+            name: 'Info HUD'
         }
     };
 
@@ -500,7 +500,7 @@
     function showDisplayVisible(display, visible) {
         display.button.setAttribute('aria-pressed', visible ? 'true' : 'false');
         display.state.textContent = visible ? 'On' : 'Off';
-        display.help.textContent = (visible ? 'Hide' : 'Show') + ' the ' + display.name;
+        display.help.textContent = (visible ? 'Hide' : 'Show') + ' ' + display.name;
     }
 
     // Finds the element that owns the help of an element: itself, or the nearest element around it.

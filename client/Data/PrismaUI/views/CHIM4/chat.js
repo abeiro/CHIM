@@ -1320,10 +1320,10 @@
         var chipText = '';
         var stateClass = 'is-pending';
         if (vanillaEnabled === true) {
-            chipText = 'ON';
+            chipText = 'On';
             stateClass = 'is-on';
         } else if (vanillaEnabled === false) {
-            chipText = 'OFF';
+            chipText = 'Off';
             stateClass = 'is-off';
         }
         vanillaStateChip.textContent = chipText;
@@ -1356,7 +1356,13 @@
         var pending = spectating === null;
         var description = pending ? 'Waiting for the current setting.' : spectating ?
             'On. NPCs act as if you were not there and do not hear your lines.' : 'Off. NPCs see and hear you as usual.';
-        spectatorStateChip.textContent = pending ? '' : (spectating ? 'ON' : 'OFF');
+        var spectatorChipText = '';
+        if (spectating === true) {
+            spectatorChipText = 'On';
+        } else if (spectating === false) {
+            spectatorChipText = 'Off';
+        }
+        spectatorStateChip.textContent = spectatorChipText;
         spectatorButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (spectating ? 'is-on' : 'is-off'));
         spectatorButton.setAttribute('aria-pressed', pending ? 'mixed' : String(spectating));
         spectatorButton.disabled = pending;

@@ -125,12 +125,12 @@
                                     <label class="profile-menu-label">Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256"></label>
                                     <label class="profile-menu-label">Profile <select id="narrator-profile" class="profile-menu-select"><option value="">Server Default</option></select></label>
-                                    <p class="narrator-web-note">More settings are on the server's Narrators page.</p>
                                     <div class="narrator-actions">
                                         <button type="submit" class="focus-btn focus-btn-compact focus-btn-primary">Save</button>
                                         <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Make Active</button>
                                         <button type="button" id="narrator-retire" class="focus-btn focus-btn-compact focus-btn-danger" hidden>Retire</button>
                                     </div>
+                                    <p class="narrator-web-note">More settings are on the server's Narrators page.</p>
                                     <!-- Retire asks here, never in a browser dialog. Its history stays on the server and older saves keep it. -->
                                     <div id="narrator-retire-confirm" class="narrator-web-review" role="group" aria-labelledby="narrator-retire-question" hidden>
                                         <p id="narrator-retire-question" class="narrator-web-note"></p>
@@ -388,6 +388,7 @@
                                     <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe Scene</button>
                                 </div>
                             </div>
+                            <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                             <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
                                 <span class="chat-delete-label chatbox-control-label" id="chat-delete-label">Delete Events</span>
                                 <div class="chatbox-tile-selector chat-delete-selector">
@@ -405,7 +406,6 @@
                                 </div>
                                 <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
                             </div>
-                            <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                         </div>
                     </details>
                 </div>

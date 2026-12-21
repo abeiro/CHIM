@@ -1079,7 +1079,7 @@ body {
     background: var(--chim-frame-dim, rgba(242, 124, 17, 0.25));
 }
 
-/* Halt is set apart at the right of its row; armed, it is drawn as the stronger stop and says so. */
+/* Armed, Halt is drawn as the stronger stop and says so. */
 .chat-halt {
     margin-left: auto;
 }
@@ -1090,17 +1090,12 @@ body {
     background: var(--chim-stop-fill-hover, rgba(184, 34, 34, 0.6));
 }
 
-/* Delete Events sits before Halt, which keeps the right end. Its tiles open upwards, since the row is at the
-   bottom of the window, and the armed Delete is drawn like the armed Halt. */
+/* Its tiles open upwards, since the row is at the bottom of the window, and the armed Delete is drawn like the armed Halt. */
 .chat-delete-events {
     display: flex;
     gap: 8px;
     align-items: center;
     margin-left: auto;
-}
-
-.chat-delete-events + .chat-halt {
-    margin-left: 0;
 }
 
 .chat-delete-label {
@@ -1771,7 +1766,7 @@ body {
     white-space: nowrap;
 }
 
-/* ON/OFF is spelled out rather than carried by hue alone, so the state still reads for colour-blind players. */
+/* On/Off is spelled out rather than carried by hue alone, so the state still reads for colour-blind players. */
 .capture-background-chat-state {
     min-width: 26px;
     padding: 1px 5px;
@@ -1818,7 +1813,7 @@ body {
     color: #f6b3ac;
 }
 
-/* Waiting on the plugin: no guessed ON/OFF, and the button is not clickable. */
+/* Waiting on the plugin: no guessed On/Off, and the button is not clickable. */
 .focus-btn-capture.is-pending,
 .focus-btn-capture[disabled] {
     opacity: 0.55;
@@ -2612,8 +2607,11 @@ body {
     margin-right: 0;
 }
 
+/* Halt spans the fold like the other actions and sits above Delete Events, so it does not read as a delete choice. */
 .chat-fold-body .chat-halt {
-    align-self: flex-start;
+    align-self: stretch;
+    width: 100%;
+    margin-left: 0;
 }
 
 /* The profile menu and the private narrator open inside their drawer instead of floating over the chat. */
@@ -2916,7 +2914,7 @@ body {
     color: var(--chim-good-text, #a6e3b6);
 }
 
-/* Vanilla Dialogue: a toggle of the control height; its ON/OFF chip fits inside it. */
+/* Vanilla Dialogue: a toggle of the control height; its On/Off chip fits inside it. */
 #focus-chatbox-shell .focus-btn-capture .capture-background-chat-state {
     min-width: 24px;
     padding: 0 4px;
@@ -3164,7 +3162,7 @@ body {
 /* Tighter folds, so Halt AI Actions clears the Position footer at the default height. */
 .chat-fold { padding: 6px 0 8px; }
 .chat-fold-body { gap: 8px; padding-top: 6px; }
-/* No guessed ON/OFF chip while the plugin has not reported the setting. */
+/* No guessed On/Off chip while the plugin has not reported the setting. */
 .capture-background-chat-state:empty { display: none; }
 
 /* The message box and its placeholder use the page font, not the browser's monospace textarea default that the
