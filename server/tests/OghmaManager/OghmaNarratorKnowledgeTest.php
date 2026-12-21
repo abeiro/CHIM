@@ -60,14 +60,16 @@ final class OghmaNarratorKnowledgeTest extends TestCase
     }
 
     /**
-     * Without a positive tag a narrator knows nothing, even common articles an NPC without tags gets.
+     * Without a positive tag a narrator knows all: the advanced and tagged levels an NPC without tags never gets.
      */
-    public function testNoPositiveTagGivesNothing(): void
+    public function testNoPositiveTagKnowsAll(): void
     {
-        $line = 'Tell me of the dwarves.';
+        $line = 'Tell me of the dwarves and the Aedra.';
         foreach ([null, '', '  ', 'common', 'esoteric', '!scholar', 'common, !priest'] as $tags) {
-            self::assertSame([], OghmaNarratorKnowledge::knowledgeFor($tags, null, 'Whiterun', $line), var_export($tags, true));
+            self::assertSame(['dwemer' => 'advanced', 'aedra' => 'basic', 'whiterun' => 'basic'],
+                array_column(OghmaNarratorKnowledge::knowledgeFor($tags, null, 'Whiterun', $line), 'access', 'topic'), var_export($tags, true));
         }
+        $line = 'Tell me of the dwarves.';
         self::assertSame(['dwemer', 'whiterun'], array_column((new OghmaManager())->knowledgeFor($this->nord, null, 'Whiterun', $line), 'topic'));
     }
 

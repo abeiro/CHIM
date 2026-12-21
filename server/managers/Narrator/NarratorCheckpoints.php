@@ -1007,11 +1007,12 @@ final class NarratorCheckpoints
     }
 
     /**
-     * The Skyrim knowledge articles, as {topic, content}, an ordinary narrator's oghma_knowledge_tags allow for this turn.
+     * The Skyrim knowledge articles, as {topic, content}, an ordinary narrator's oghma_knowledge_tags allow for this turn;
+     * without tags it knows all.
      *
      * Only for a reply or a requested commentary, never a cue. Topics come only from the scene's place and, on a reply,
      * the player's own latest private line; no model is
-     * asked. Nothing is read when the tags are absent or blank, or the profile leaves out the knowledge section, and
+     * asked. Nothing is read when the profile leaves out the knowledge section, and
      * a lookup that fails, a catalog never imported included, gives no articles rather than stopping the reply.
      *
      * @param list<array{role: string, body: string}> $history The narrator's private history, oldest first.
@@ -1020,13 +1021,13 @@ final class NarratorCheckpoints
     private static function knowledge(array $settings, array $history, ?array $scene, bool $withoutPlayerLine): array
     {
         $tags = $settings['oghma_knowledge_tags'] ?? null;
-        if (!is_string($tags) || trim($tags) === '' || self::promptSelection($settings)->excludes('knowledge')) {
+        if (self::promptSelection($settings)->excludes('knowledge')) {
             return [];
         }
         $last = $history === [] ? null : $history[array_key_last($history)];
         $line = !$withoutPlayerLine && ($last['role'] ?? null) === 'player' ? $last['body'] : null;
         try {
-            $articles = OghmaNarratorKnowledge::knowledgeFor($tags, $settings['profile_id'], $scene['name'] ?? null, $line);
+            $articles = OghmaNarratorKnowledge::knowledgeFor(is_string($tags) ? $tags : null, $settings['profile_id'], $scene['name'] ?? null, $line);
         } catch (\Throwable $failure) {
             \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', 'Reply sent without knowledge: ' . $failure::class);
             return [];
