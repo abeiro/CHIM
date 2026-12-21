@@ -103,7 +103,7 @@ ChimUi.page('oghma-audit', ctx => {
         const select = h('select', {name: 'outcome'}, h('option', {value: '', text: 'All'}),
             Object.entries(CONTRACT.outcomes).map(([value, text]) => h('option', {value, selected: value === filters.outcome, text})));
         form.append(h('label', {}, 'Routing', select),
-            h('label', {}, 'Full request ID', h('input', {type: 'text', name: 'request', maxlength: 36, value: filters.request,
+            h('label', {}, 'Request ID', h('input', {type: 'text', name: 'request', maxlength: 36, value: filters.request,
                 spellcheck: 'false', autocomplete: 'off'})),
             h('button', {type: 'submit', class: 'btn-base btn-secondary', text: 'Apply'}));
         if (filtered) form.append(h('a', {class: 'btn-base btn-secondary', href: clearUrl(), text: 'Clear filters'}));
@@ -169,12 +169,12 @@ ChimUi.page('oghma-audit', ctx => {
         const count = page.items.length;
         const first = count ? offset + 1 : 0;
         const range = count ? `${first}–${offset + count}` : '0';
-        area.append(h('p', {class: 'meta-line', role: 'status', text: `Showing ${range} ${filtered ? 'matching ' : ''}decisions, newest first.`}));
         if (!count) {
             const text = offset > 0 ? 'No decisions on this page. Use Newer to return.' : filtered ? 'No decisions match these filters. ' : 'No Oghma decisions have been recorded yet.';
-            area.append(h('div', {class: 'empty-state'}, text, filtered && offset === 0 ? h('a', {href: clearUrl(), text: 'Clear filters'}) : null));
+            area.append(h('div', {class: 'empty-state', role: 'status'}, text, filtered && offset === 0 ? h('a', {href: clearUrl(), text: 'Clear Filters'}) : null));
             return;
         }
+        area.append(h('p', {class: 'meta-line', role: 'status', text: `Showing ${range} ${filtered ? 'matching ' : ''}decisions, newest first.`}));
         const table = h('table', {class: 'oghma-audit-table'},
             h('colgroup', {}, ['time', 'status', 'routing', 'topics', 'request'].map(name => h('col', {class: `col-${name}`}))),
             h('thead', {}, h('tr', {}, COLUMNS.map(text => h('th', {scope: 'col', text})))),

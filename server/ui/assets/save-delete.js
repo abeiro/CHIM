@@ -72,7 +72,7 @@
         const value = await reply.json().catch(() => null);
         if (!reply.ok) {
             const code = isObject(value) && typeof value.error === 'string' ? value.error : '';
-            if (reply.status === 403) throw new Error('This server deletes saves only from a browser on its own machine.');
+            if (reply.status === 403) throw new Error('The server refused this request. Reload the page and try again.');
             if (ERRORS[code]) throw new Error(ERRORS[code]);
             throw new Error('The server answered HTTP ' + reply.status + '. Nothing was deleted unless the list says so.');
         }
@@ -82,7 +82,9 @@
 
     const when = value => {
         const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+        if (Number.isNaN(date.getTime())) return String(value);
+        const pad = number => String(number).padStart(2, '0');
+        return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
     };
     const day = gamets => (Number.isFinite(gamets) && gamets >= 0 ? `Day ${Math.floor(gamets / GAMETS_PER_DAY) + 1}` : '—');
     const loses = save => `${plural(save.events, 'event', 'events')}, ${plural(save.memories, 'memory', 'memories')}, ${plural(save.diaries, 'diary entry', 'diary entries')}`;
@@ -126,10 +128,10 @@
                 el('caption', {className: 'visually-hidden', text: 'Saves that can be deleted'}),
                 el('thead', {}, el('tr', {},
                     el('th', {scope: 'col', text: 'Save'}),
-                    el('th', {scope: 'col', text: 'Last played'}),
+                    el('th', {scope: 'col', text: 'Last Played'}),
                     el('th', {scope: 'col', text: 'Reached'}),
-                    el('th', {scope: 'col', text: 'Would lose'}),
-                    el('th', {scope: 'col', text: 'Save points'}),
+                    el('th', {scope: 'col', text: 'Would Lose'}),
+                    el('th', {scope: 'col', text: 'Save Points'}),
                     el('th', {scope: 'col', text: 'Delete'}))),
                 el('tbody', {}, rows))));
     }
@@ -166,16 +168,16 @@
         const inputId = 'sd-confirm-input';
         const input = el('input', {type: 'text', id: inputId, autocomplete: 'off', spellcheck: 'false', maxlength: '200', className: 'sd-confirm-input'});
         const cancel = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
-        const confirm = el('button', {type: 'button', className: 'btn-base pt-copy-danger', text: 'Delete save', disabled: true});
+        const confirm = el('button', {type: 'button', className: 'btn-base btn-danger', text: 'Delete Save', disabled: true});
         const title = named(save) ? `${save.label} (${save.short_id})` : `this save (${save.short_id})`;
         current.append(
-            el('div', {className: 'modal-head'}, el('h2', {id: 'sd-dialog-title', className: 'modal-title', text: 'Delete this save for good?'})),
+            el('div', {className: 'modal-head'}, el('h2', {id: 'sd-dialog-title', className: 'modal-title', text: 'Delete This Save For Good?'})),
             el('div', {className: 'modal-body'},
                 el('div', {id: 'sd-dialog-body'},
                     el('p', {}, 'Deleting ', el('strong', {text: title}), ' removes ', el('strong', {text: loses(save)}),
                         `, ${plural(save.save_points, 'save point', 'save points')} and everything else stored for it: NPC states, timelines, relationships, quests and Background Life.`),
                     el('p', {className: 'pt-copy-warning', text: 'A database backup is made first. Restoring it from Control Panel › Database brings back the whole database as it was, not only this save. The save you are playing now is not changed.'}),
-                    el('p', {}, el('label', {for: inputId}, 'Type ', el('strong', {className: 'mono', text: save.short_id}),
+                    el('p', {}, el('label', {for: inputId, className: 'sd-confirm-label'}, 'Type ', el('strong', {className: 'mono', text: save.short_id}),
                         named(save) ? [' or ', el('strong', {text: save.label})] : '', ' to confirm.')),
                     input),
                 el('div', {className: 'log-actions pt-copy-dialog-actions'}, cancel, confirm)));

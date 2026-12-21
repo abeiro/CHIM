@@ -155,7 +155,8 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
 @media (max-width: 720px) {
     .narrators-head-tools { width: 100%; margin-left: 0; }
     .narrators-head-tools select { flex: 1 1 10em; }
-    .narrators-head-tools .narrators-new { flex: 1 1 100%; }
+    /* Import and New Narrator share one row as an even pair. */
+    .narrators-head-tools :is(button, .narrators-new) { flex: 1 1 0; }
     .narrators-page .narrators-card { min-height: 0; }
     .narrators-portrait { width: min(168px, 42%); font-size: 2rem; }
     .narrators-bulk .narrators-bulk-clear { margin-left: 0; }

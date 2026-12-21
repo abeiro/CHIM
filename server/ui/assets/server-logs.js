@@ -41,7 +41,7 @@
     const MIX_SOURCES = ['server', 'application', 'php', 'php-fpm', 'apache-error', 'notify-server', 'worker-supervisor', 'apache-access'];
     const MIX_DEFAULT = ['server', 'application', 'php', 'php-fpm', 'apache-error'];
     const MIX_SHORT = {server:'CHIM', application:'App', php:'PHP', 'php-fpm':'FPM', 'apache-error':'Apache', 'apache-access':'Access', 'notify-server':'Notify', 'worker-supervisor':'Workers'};
-    const MIX_LABELS = {server:'Server events', application:'Application', php:'PHP errors', 'php-fpm':'PHP-FPM', 'apache-error':'Apache errors', 'apache-access':'Apache access', 'notify-server':'Notification server', 'worker-supervisor':'Worker supervisor'};
+    const MIX_LABELS = {server:'Server Events', application:'Application', php:'PHP Errors', 'php-fpm':'PHP-FPM', 'apache-error':'Apache Errors', 'apache-access':'Apache Access', 'notify-server':'Notification Server', 'worker-supervisor':'Worker Supervisor'};
     const SOURCE_NOTES = {
         server: 'Every diagnostic event CHIM recorded, from all of the views below.',
         application: 'CHIM application log lines (component, file:line and message). Credentials are redacted.',
@@ -147,13 +147,13 @@
             <div class="slv-bar-row slv-bar-row-2">
                 <div class="slv-chips" role="group" aria-label="Levels">${SEVERITIES.map(chip).join('')}</div>
                 <div class="slv-toggles">
-                    <button type="button" class="slv-btn slv-toggle" data-collapse aria-pressed="true" title="Fold identical consecutive lines into one row with a count">Collapse repeats</button>
+                    <button type="button" class="slv-btn slv-toggle" data-collapse aria-pressed="true" title="Fold identical consecutive lines into one row with a count">Collapse Repeats</button>
                     <button type="button" class="slv-btn slv-toggle" data-wrap aria-pressed="true" title="Wrap long lines">Wrap</button>
                     <button type="button" class="slv-btn" data-timezone title="Switch between UTC and local browser time"></button>
                 </div>
                 <div class="slv-jump" role="group" aria-label="Errors">
-                    <button type="button" class="slv-btn" data-jump="-1" title="Previous error (Shift+N)">&#8593; Prev error</button>
-                    <button type="button" class="slv-btn" data-jump="1" title="Next error (N)">&#8595; Next error</button>
+                    <button type="button" class="slv-btn" data-jump="-1" title="Previous error (Shift+N)">&#8593; Previous Error</button>
+                    <button type="button" class="slv-btn" data-jump="1" title="Next error (N)">&#8595; Next Error</button>
                 </div>
                 <div class="slv-out">
                     <button type="button" class="slv-btn" data-download aria-describedby="slv-download-help">Download .txt</button>
@@ -703,7 +703,7 @@
         const source = sources.find(item => item.id === id);
         const file = source?.filename || SOURCE_FILES[id] || '';
         if (tracing()) note.textContent = 'Every event in the server journal with this exact ID, newest first.';
-        else if (allMode()) note.textContent = 'Every chosen log in one timeline, newest first. Each line is tagged with its log. Credentials are redacted.';
+        else if (allMode()) note.textContent = 'Credentials are redacted.';
         else note.innerHTML = `<span class="slv-file mono">${escape(file)}</span> ${escape(SOURCE_NOTES[id] ?? 'Diagnostic events recorded by CHIM for this view.')}`;
         mixRow.hidden = !allMode();
         traceBanner.hidden = !tracing();
@@ -809,7 +809,7 @@
     wrapButton.addEventListener('click', () => { wrap = !wrap; savePref(PREFS.wrap, wrap ? 'on' : 'off'); wrapButton.setAttribute('aria-pressed', String(wrap)); list.classList.toggle('is-nowrap', !wrap); });
     collapseButton.setAttribute('aria-pressed', String(collapse));
     wrapButton.setAttribute('aria-pressed', String(wrap));
-    const updateTimezone = () => { timezoneButton.textContent = useLocalTime ? 'Time: Local' : 'Time: UTC'; };
+    const updateTimezone = () => { timezoneButton.textContent = useLocalTime ? 'Local Time' : 'UTC Time'; };
     updateTimezone();
     timezoneButton.addEventListener('click', () => {
         useLocalTime = !useLocalTime;
@@ -1001,7 +1001,8 @@
                 const response = await fetch(url, {cache:'no-store', headers:{Accept:'application/json'}});
                 const data = await response.json();
                 if (data && data.available && data.connector) {
-                    model.textContent = `${data.connector.label}${data.connector.model ? ` · ${data.connector.model}` : ''}`;
+                    const showModel = data.connector.model && data.connector.model !== data.connector.label;
+                    model.textContent = showModel ? `${data.connector.label} · ${data.connector.model}` : data.connector.label;
                     model.title = 'The background model set in Models. Change it there.';
                 } else {
                     model.innerHTML = `No model set. <a href="${escape(configUrl)}">Choose a background model</a>`;

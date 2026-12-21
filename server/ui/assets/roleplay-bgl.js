@@ -142,13 +142,13 @@
         const list = state.roster.filter(npc => state.filter === 'all' || stateOf(npc) === state.filter);
         const filters = [['all', 'All'], ['travel', 'Travelling'], ['stay', 'Kept'], ['own', 'Own routine']];
         return `<h2>Roster</h2>
-            ${state.roster.length === 0 ? '<p class="bgl-muted">No NPC is on the Background Life roster in this playthrough, or no playthrough is active. An NPC joins when its own Background Life setting is on in the NPC editor.</p>'
+            ${state.roster.length === 0 ? '<p class="bgl-muted">No NPC is on the Background Life roster in this playthrough. An NPC joins when its own Background Life setting is on in the NPC editor.</p>'
                 : `<div class="bgl-state-filter" role="group" aria-label="Show NPCs">${filters.map(([key, label]) => `<button type="button" data-filter="${key}" aria-pressed="${state.filter === key}">${label}</button>`).join('')}</div>
                 <ul class="bgl-roster">${list.map(npcRow).join('') || '<li class="bgl-muted">No NPC matches.</li>'}</ul>`}
             ${tripsSection()}
             <h3>Recent</h3>${feed(state.entries.slice(0, 5), true)}
             <p><a href="${escape(pageUrl(null))}">All history →</a></p>
-            <p class="bgl-muted bgl-panel-foot">Who is on the roster and how they live are settings. <a href="${escape(root.dataset.uiBase + '/configuration?tab=settings&settings_tab=world')}">Settings → World</a></p>`;
+            <p class="bgl-muted bgl-panel-foot">Change roster rules in <a href="${escape(root.dataset.uiBase + '/configuration?tab=settings&settings_tab=world')}">Settings → World &amp; Lore</a>.</p>`;
     };
     const npcPanel = npc => {
         const index = state.roster.indexOf(npc);

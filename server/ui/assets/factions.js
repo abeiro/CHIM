@@ -52,6 +52,9 @@ ChimUi.page('factions', ctx => {
     const paint = (plugins, counts) => {
         el.list.innerHTML = state.items.map(row).join('');
         el.range.textContent = state.items.length ? (state.offset + 1) + '–' + (state.offset + state.items.length) + ' of ' + state.total : '';
+        // With no rows, the empty table head and the pager are hidden; the status line says why.
+        el.list.closest('.factions-table').hidden = state.items.length === 0;
+        el.range.closest('.factions-pages').hidden = state.total <= PAGE;
         const select = el.filters.elements.plugin;
         const names = plugins.includes(state.filters.plugin) || !state.filters.plugin ? plugins : [...plugins, state.filters.plugin];
         select.innerHTML = '<option value="">Any plugin</option>' + names.map(name => `<option value="${escape(name)}">${escape(name)}</option>`).join('');

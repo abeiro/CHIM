@@ -69,7 +69,7 @@ window.ChimProfileStarters = (() => {
                     ${p.status === 'edited' ? '<p class="pr-dim pr-small">Your changes are kept. Starter updates never overwrite an edited profile.</p>' : ''}</li>`;
             };
             const rulesHtml = () => `<div class="pr-plan-wrap"><table class="pr-plan"><thead><tr><th>Rule</th><th>Caught now</th><th>Status</th></tr></thead><tbody>${preview.rules.map(r => `<tr>
-                    <td><b>${escape(r.label)}</b><br>${ruleWords(r)}<br><span class="pr-dim pr-small">Faction ${escape(r.faction)} · priority ${r.priority}</span></td>
+                    <td><b>${escape(r.label)}</b><br>${ruleWords(r)}<details class="pr-small"><summary>Advanced</summary><span class="pr-dim">Faction ${escape(r.faction)} · priority ${r.priority}</span></details></td>
                     <td>${r.matches === null ? '<span class="pr-dim">not counted</span>' : `${r.matches} of ${preview.known ?? 0} NPCs met`}</td>
                     <td>${r.status === 'present' ? 'Added' : 'Will be added'}</td></tr>`).join('')}</tbody></table></div>
                 ${preview.counts_note ? `<p class="pr-dim pr-small">${escape(preview.counts_note)}</p>` : ''}`;

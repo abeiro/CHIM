@@ -102,6 +102,7 @@ button:not(:has(*)):not([data-id], [data-key], [data-value], [role="option"], .b
 }
 
 :is(label, summary, button, legend, th, h1, h2, h3, h4) :where(input, textarea, select, code, kbd, small, p, .muted, .hint, .help, [contenteditable]),
-:is(.npc-name, .npc-editor-name, .npc-card-name, .hd-npc-diary-name, .npc-context-desc, .npc-save-state, .save-scope-chip, .setting-desc, .sg-name) {
+:is(.npc-name, .npc-editor-name, .npc-card-name, .hd-npc-diary-name, .npc-context-desc, .npc-save-state, .save-scope-chip, .setting-desc, .sg-name,
+    .prompt-context-desc, .filler-line-text, .cw-wiz-name) {
     text-transform: none;
 }

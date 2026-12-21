@@ -44,6 +44,8 @@
 .keys-page .key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: var(--chim-control-sm); }
 .keys-page .key-status { flex: 1 1 140px; min-width: 0; color: #cfcac0; font-size: 12px; }
 .keys-page .key-status.key-dirty { color: var(--chim-warning); }
+.keys-page .key-status.key-none { color: var(--chim-text-muted); }
+.keys-page .key-status.key-none[hidden] { display: none; }
 .keys-page .key-attention .key-status { color: var(--chim-warning); }
 .keys-page .key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 

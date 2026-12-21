@@ -43,7 +43,7 @@
         manifestSequence++;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-mods-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-mods-heading');
-        dialog.innerHTML = '<header><h2 id="home-mods-heading">Detected mods</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Latest server-wide plugin report; older plugins absent from it are excluded. Recorded state, not proof the game is running.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">FormID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header><h2 id="home-mods-heading">Detected mods</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Plugins the game last reported.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">FormID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null;
         const previous = dialog.querySelector('[data-prev]'), next = dialog.querySelector('[data-next]'), refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
@@ -132,7 +132,7 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'home-saves-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-saves-heading'); dialog.setAttribute('aria-describedby','home-saves-help');
         dialog.innerHTML = '<header><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header>'
-            + '<p id="home-saves-help">Newest update first. Open a save to rename it or edit its player biography in Player. The game decides which save is playing; this list cannot switch it.</p>'
+            + '<p id="home-saves-help">Newest update first. Open a save to rename it or edit its player biography in Player. Load a save in Skyrim to switch.</p>'
             + '<nav class="home-pager" aria-label="Save pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button><label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label></nav>'
             + '<div class="home-saves-table" tabindex="0" role="region" aria-label="Saves"><table><caption class="visually-hidden">Saves, newest update first</caption><thead><tr><th scope="col">Save</th><th scope="col">Status</th><th scope="col">Created (UTC)</th><th scope="col">Updated (UTC)</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead><tbody></tbody></table></div>';
         document.body.append(dialog);
@@ -326,9 +326,10 @@
         // The quests the loaded save tracks: a live journal read, shown only while a playthrough is active.
         const quests = root.querySelector('[data-home-quests]');
         if (quests) window.ChimActiveQuests?.mount(quests, {apiRoot: root.dataset.apiRoot, uiBase: root.dataset.uiBase, compact: true, limit: 3});
-        status.innerHTML = `<img alt="" class="home-player-photo" data-fallback="${escape(root.dataset.uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" width="42" height="56" style="object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(scope)}?thumbnail=1"><span class="save-scope-chip" title="Save ID ${escape(scope)}">${escape(window.SaveLabel.chip(current))}</span>`;
-        const detail = window.SaveLabel.detail(current);
-        if (detail) status.insertAdjacentHTML('beforeend', ` <small>${escape(detail)}</small>`);
+        status.innerHTML = `<img alt="" class="home-player-photo" data-fallback="${escape(root.dataset.uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" width="42" height="56" style="object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(scope)}?thumbnail=1">`;
+        // The big name and the activity badge (Playing now / Last played) sit below, so the eyebrow carries only race, level and day.
+        const detail = typeof current?.label_detail === 'string' ? current.label_detail.trim() : '';
+        if (detail) status.insertAdjacentHTML('beforeend', `<small title="Save ID ${escape(scope)}">${escape(detail)}</small>`);
         character.textContent = 'Player name not recorded'; character.dataset.source = 'none';
         const eventLog = root.querySelector('[data-event-log]');
         eventLog.href = root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'events',playthrough:scope});

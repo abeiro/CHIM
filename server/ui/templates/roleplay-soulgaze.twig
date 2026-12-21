@@ -19,7 +19,14 @@
     <button type="button" class="sg-view" data-sg-view="gallery" aria-pressed="true">Gallery</button>
     <button type="button" class="sg-view" data-sg-view="looks" aria-pressed="false">Descriptions</button>
 </nav>
-<p class="sg-help">In game, the <b>Soulgaze key</b> (tap: capture this place, double-tap: the NPC under your crosshair, which also becomes their portrait, hold: the NPC comments) or the chat window's Soulgaze menu capture what you see. Descriptions use the <a href="{{ ui_base_path|e }}/configuration?tab=ittcfg">ITT connector</a>; keeping frames, gallery space and background vision are in <a href="{{ ui_base_path|e }}/configuration?tab=settings&amp;settings_tab=world">World rules</a>.</p>
+<details class="sg-help"><summary>How To Capture</summary>
+<ul>
+    <li>Tap the <b>Soulgaze key</b> to capture this place.</li>
+    <li>Double-tap it to capture the NPC under your crosshair; the picture also becomes their portrait.</li>
+    <li>Hold it to have the NPC comment, or use the chat window's Soulgaze menu.</li>
+</ul>
+<p>Descriptions use the <a href="{{ ui_base_path|e }}/configuration?tab=ittcfg">ITT connector</a>. Kept frames, gallery space and background vision are in <a href="{{ ui_base_path|e }}/configuration?tab=settings&amp;settings_tab=world">Settings → World &amp; Lore</a>.</p>
+</details>
 
 <section class="sg-gallery" aria-label="Gallery" data-sg-gallery data-sg-panel="gallery"
     data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}"
@@ -29,9 +36,9 @@
     <div class="sg-filters" role="group" aria-label="Show">
         <button type="button" class="sg-filter" data-sg-source="" aria-pressed="true">All</button>
         <button type="button" class="sg-filter" data-sg-source="captures" aria-pressed="false">Captures</button>
-        <button type="button" class="sg-filter" data-sg-source="player" aria-pressed="false">Player portraits</button>
+        <button type="button" class="sg-filter" data-sg-source="player" aria-pressed="false">Player Portraits</button>
         <button type="button" class="sg-filter" data-sg-source="upload" aria-pressed="false">Uploads</button>
-        <button type="button" class="sg-filter" data-sg-source="tools" aria-pressed="false">Tool results</button>
+        <button type="button" class="sg-filter" data-sg-source="tools" aria-pressed="false">Tool Results</button>
         <button type="button" class="sg-filter" data-sg-source="video" aria-pressed="false">Videos</button>
     </div>
     <input type="search" class="sg-search" placeholder="Search descriptions, names, places" aria-label="Search the gallery" data-sg-search>
@@ -96,8 +103,8 @@
 <p class="sg-empty" data-sg-loading>Loading descriptions…</p>
 <ul class="sg-list" data-sg-list hidden></ul>
 <p class="sg-empty" data-sg-empty hidden>No descriptions are stored yet. Use Soulgaze in game, or turn on background vision.</p>
-<h2 class="sg-subhead">What NPCs see</h2>
-<p class="sg-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. That reply reads the scan (World rules › NPC perception).</p>
+<h2 class="sg-subhead">What NPCs See</h2>
+<p class="sg-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. That reply reads the scan (Settings → World &amp; Lore › NPC perception).</p>
 <ul class="sg-list" data-sg-perception hidden></ul>
 <p class="sg-empty" data-sg-perception-empty>No scans yet.</p>
 </section>

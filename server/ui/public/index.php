@@ -223,7 +223,7 @@ $configurationPages = [
     'keys' => ['template' => 'keys.twig', 'no_store' => true],
     'serverplugins' => ['template' => 'plugins.twig'],
     'automations' => ['template' => 'automations.twig'],
-    'llm' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'llm-connector', 'title' => 'LLM Connectors', 'description' => 'Configure Language Model connectors for AI dialogue generation']],
+    'llm' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'llm-connector', 'title' => 'LLM Connectors', 'description' => 'Language model connectors for NPC replies and tasks']],
     'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-speech connectors for NPC voices']],
     'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connectors', 'description' => 'Speech-to-text connectors for the player\'s microphone']],
     'ittcfg' => ['template' => 'itt-connector.twig', 'connector' => ['entity' => 'itt-connector', 'title' => 'ITT Connectors', 'description' => 'Image-to-text connectors for Soulgaze and vision']],

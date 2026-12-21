@@ -41,7 +41,7 @@
 .action-catalog-page .ac-search input:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 1px; border-color: rgba(242, 124, 17, 0.45); }
 .action-catalog-page .ac-toolbar-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .action-catalog-page .ac-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.action-catalog-page .ac-chips input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.action-catalog-page .ac-chips input[type="radio"] { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; clip-path: inset(50%); pointer-events: none; }
 .action-catalog-page .ac-chips label {
     display: inline-flex;
     align-items: center;
@@ -283,6 +283,11 @@
 .action-catalog-page .ac-preview-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; align-items: start; }
 .action-catalog-page .ac-preview-form > .ac-meta-error, .action-catalog-page .ac-preview-form > .ac-meta-buttons, .action-catalog-page .ac-preview-form > [data-ac-preview-results] { grid-column: 1 / -1; }
 .action-catalog-page .ac-preview-form > .ac-meta-error { margin: 0; }
+/* Advanced (Character ID, Request ID) spans the form under Find, its two fields side by side when open. */
+.action-catalog-page .ac-preview-form > .ac-preview-advanced { grid-column: 1 / -1; display: block; }
+.action-catalog-page .ac-preview-advanced > summary { cursor: pointer; color: #c9d3e5; font-size: 0.9em; }
+.action-catalog-page .ac-preview-advanced[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.action-catalog-page .ac-preview-advanced[open] > summary { grid-column: 1 / -1; }
 .action-catalog-page .ac-preview-form > .ac-meta-error:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 2px; }
 .action-catalog-page .ac-preview-row { display: grid; gap: 4px; min-width: 0; }
 .action-catalog-page .ac-preview-row > label { color: #c9d3e5; font-size: 0.9em; }

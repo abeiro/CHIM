@@ -19,7 +19,7 @@
     {% set actions %}<div class="chim-page-head-actions" data-plugins-actions><button type="button" class="btn-base btn-secondary" data-plugins-refresh>Refresh</button></div>{% endset %}
     {{ ui.page_head('Server Plugins', 'Plugins install automatically when you launch Skyrim with the plugin\'s mod enabled', {actions_html: actions}) }}
     <p class="plugin-discovery-status plugins-notice" data-plugins-notice role="status" aria-live="polite" tabindex="-1"></p>
-    <div class="plugins-guard" data-plugins-guard role="note" hidden><strong>Plugin SQL is not guarded.</strong> <span data-plugins-guard-text></span></div>
+    <div class="plugins-guard" data-plugins-guard role="note" hidden><strong>Plugin database access is not limited.</strong> <span data-plugins-guard-text></span><details data-plugins-guard-fix hidden><summary>Show Fix</summary><pre><code data-plugins-guard-sql></code></pre></details></div>
     <div class="plugins-guard" data-plugins-game role="note" hidden><strong>Wrong game setting.</strong> <span data-plugins-game-text></span></div>
 
     <section class="plugins-section" data-plugins-installed aria-labelledby="plugins-installed-title">

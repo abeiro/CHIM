@@ -751,7 +751,7 @@
             const voices = (Array.isArray(body?.samples) ? body.samples : []).map((entry) => entry?.voice_id).filter((id) => typeof id === 'string' && id !== '')
                 .sort((a, b) => a.localeCompare(b, undefined, {sensitivity: 'base', numeric: true}));
             connectorSelect.replaceChildren(...(connectors.length ? connectors.map((entry) => option(String(entry.id),
-                `${String(entry.label ?? '').trim() || 'Unnamed'}${entry.driver ? ` (${entry.driver})` : ''}`)) : [option('', 'No TTS connector')]));
+                String(entry.label ?? '').trim() || String(entry.driver ?? '').trim() || 'Unnamed')) : [option('', 'No TTS connector')]));
             voiceSelect.replaceChildren(...(voices.length ? voices.map((id) => option(id, id)) : [option('', 'No voice sample')]));
             ready = true;
             status.textContent = connectors.length && voices.length ? 'Pick a connector and voice, then press Speak.'

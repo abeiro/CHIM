@@ -81,7 +81,7 @@
             groups:[['Recommended',['openrouter']],['Local / Self-Hosted',['local']],['Other Services',null]],
             keyDrivers:['openrouter','openai'],
             help:{label:'This label appears in Settings and profile vision pickers.',driver:'Choose the image-to-text backend this connector loads.',
-                url:'Endpoint used for ITT providers with configurable HTTP URLs.',api_badge_id:'Cloud ITT services require an API key from the API Keys page.'},
+                url:'Chat-completions URL of the service.',api_badge_id:'Cloud ITT services require an API key from the API Keys page.'},
             noKey:'No API key selected. Some ITT services require one.',empty:'This ITT provider does not have connector-level settings to configure here.'},
     };
     const fam = families[entity];
@@ -157,7 +157,7 @@
         enforce_json:'Force responses to be strict JSON. Non‑JSON output may be rejected or auto‑retried.',
         json_schema:'Guide/validate the JSON structure with a schema. Best used with Enforce JSON.',
         prefill_json:'Send a starter JSON object to steer field names/shape in the response.',
-        turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On NanoGPT, choosing providers bills pay-as-you-go, outside a subscription.'};
+        turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On Nano-GPT, choosing providers bills pay-as-you-go, outside a subscription.'};
     const flagLabels = {reasoning_model:'Reasoning Model Fix',enforce_json:'Enforce JSON',json_schema:'JSON Schema',prefill_json:'Prefill JSON',turbo:'Turbo'};
     const advancedNames = ['presence_penalty','frequency_penalty','repetition_penalty','top_p','top_k','min_p','top_a'];
     // Known decision models from the server (DecisionModelCatalog) and the legacy alias, filled by render() from /_setup.
@@ -197,7 +197,7 @@
     // Decision services with a known decisions URL; the key is the badge chosen on the connector.
     const decisionPresets = [
         {id:'openrouter',name:'OpenRouter',values:{label:'OpenRouter decisions',url:'https://openrouter.ai/api/alpha/decisions',driver:'openrouterjson',service:'openrouter'}},
-        {id:'nanogpt',name:'NanoGPT',values:{label:'NanoGPT decisions',url:'https://api.nano-gpt.com/api/v1/decisions',driver:'openaijson',service:'nanogpt'}},
+        {id:'nanogpt',name:'Nano-GPT',values:{label:'Nano-GPT decisions',url:'https://api.nano-gpt.com/api/v1/decisions',driver:'openaijson',service:'nanogpt'}},
         {id:'other',name:'Other service',values:{label:'Decisions',url:'https://',driver:'openaijson',service:'custom'}},
     ];
     // The donor dwemerdistro_connector.js "Open LLM Studio" link: the DwemerDistro dashboard on port 8081 of this host.
@@ -594,15 +594,15 @@
                     <div id="service_tos_warning" class="orm-note" hidden>Please be warned that OpenAI, Anthropic and Google have started to enforce stricter terms of service regarding NSFW activities. <a href="https://openrouter.ai/terms#_6_-prohibited-conduct_" target="_blank" rel="noopener noreferrer">More info here</a>.</div>
                     <div class="orm-note" data-service-note hidden><span data-service-note-text></span><a data-studio-link href="${escape(studioUrl())}" target="_blank" rel="noopener noreferrer" hidden> Open LLM Studio</a></div>
                     <div id="custom_note" class="orm-muted" style="font-size:12px;margin:-6px 0 8px 0;" hidden>Custom allows you to build your own connector setting using one of our API drivers to use non-supported services with CHIM. Depending on the service you may not need to fill out all fields. For advanced users only</div>
-                    ${!id && has('url') && has('model') ? `<div class="decision-presets btn-row" role="group" aria-labelledby="decision-presets-label"><span id="decision-presets-label">Decision connector:</span>${decisionPresets.map((preset) => `<button type="button" class="btn-secondary" data-decision-preset="${preset.id}">${escape(preset.name)}</button>`).join('')}</div>` : ''}
+                    ${!id && has('url') && has('model') ? `<div class="decision-presets btn-row" role="group" aria-labelledby="decision-presets-label"><span id="decision-presets-label">Decision Presets</span>${decisionPresets.map((preset) => `<button type="button" class="btn-secondary" data-decision-preset="${preset.id}">${escape(preset.name)}</button>`).join('')}</div>` : ''}
                     ${has('url') ? `<div id="url_row"><label for="c-url">URL</label>${text('url')}</div>` : ''}
                     ${has('model') ? `<div id="model_row"><label for="c-model">Model</label>${text('model','text',' autocomplete="off"')}
                         <datalist id="decision-models">${decisionModels.map((entry) => `<option value="${escape(entry.id)}">${escape(entry.label)}</option>`).join('')}</datalist>
                         <div id="orm_model_info" class="orm-info-box" hidden></div>
                         <div class="orm-muted decision-note" data-decision-note hidden>Decision model: used only by the Decision Connector setting. It answers fixed choices and cannot generate dialogue, so do not assign it to profiles. Max tokens, temperature and JSON options are ignored.
-                            <span data-decision-model-note></span> The key is the API badge chosen below; a global key is used only on OpenRouter’s and NanoGPT’s own decisions URLs.</div>
+                            <span data-decision-model-note></span> The key is the API badge chosen below; a global key is used only on OpenRouter’s and Nano-GPT’s own decisions URLs.</div>
                         <div class="api-key-notice warn" data-decision-problem role="alert" hidden></div></div>` : ''}
-                    ${has('provider') ? `<div id="provider_row"><label for="c-provider">Provider</label>${text('provider','text',' placeholder="(Optional) leave empty to use recommended provider" autocomplete="off"')}</div>` : ''}
+                    ${has('provider') ? `<div id="provider_row"><label for="c-provider">Provider</label>${text('provider','text',' placeholder="Optional" autocomplete="off"')}</div>` : ''}
                     ${has('driver') ? `<div id="driver_row"><label for="c-driver">Driver</label>${driverSelect(false)}</div>` : ''}
                     ${has('api_badge_id') ? `<div id="api_key_row"><label for="api_badge_id">API Key</label>${keySelect()}</div>` : ''}
                     <div id="turbo_row" style="margin-top:12px;">${flag('turbo')}</div>
@@ -626,7 +626,7 @@
                 ${readinessNote}<p class="connector-save-status" data-save-status role="status"></p>
                 ${isItt ? '<div id="custom_note" class="orm-note" hidden>Custom is for local or unsupported OpenAI-compatible vision services. Set the service URL directly and only choose an API badge if that backend requires authentication.</div>' : ''}
                 <div class="editor-grid">
-                    ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider. Nothing is saved until you choose Create.</div></div>` : ''}
+                    ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider.</div></div>` : ''}
                     ${has('label') ? `<div class="field-block"><label for="c-label">Name</label>${text('label')}${help('label')}</div>` : ''}
                     ${has('driver') ? `<div class="field-block"><label for="c-driver">Service</label>${driverSelect(true)}${help('driver')}</div>` : ''}
                     ${urlBlock}${keyBlock}
@@ -670,7 +670,7 @@
             // A decision connector takes a global key only on OpenRouter's and NanoGPT's decisions URLs (ApiKeyPolicy).
             const decision = isLlm && (decisionIntent || decisionOnly(form.elements.namedItem('model')?.value,form.elements.namedItem('url')?.value));
             if (key.value === '') { notice.className = 'api-key-notice'; notice.textContent = decision
-                ? 'Global keys reach only OpenRouter’s and NanoGPT’s decisions URLs. Any other service needs a badge with its own key.'
+                ? 'Global keys reach only OpenRouter’s and Nano-GPT’s decisions URLs. Any other service needs a badge with its own key.'
                 : 'Uses the matching Global key when available.'; }
             else if (!badge) { notice.className = 'api-key-notice warn'; notice.textContent = 'This key record is missing. Choose another key to replace it.'; }
             else if (!badge.configured) { notice.className = 'api-key-notice warn'; notice.textContent = 'Selected API badge does not have a configured key yet.'; }
@@ -966,7 +966,7 @@
                     metadata.dispatchEvent(new Event('change',{bubbles:true}));
                 } catch { note += ' Metadata JSON is invalid, so its provider values were not filled.'; }
             }
-            presetNote.textContent = note + ' Nothing is saved until you choose Create.';
+            presetNote.textContent = note;
         });
 
         // Clone and Delete act on the open saved connector (the workbench header shows them).

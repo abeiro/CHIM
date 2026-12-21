@@ -923,7 +923,7 @@ window.ChimSettings = (() => {
         'speech.open_mic.max_per_minute':'Most open mic lines sent for recognition each minute, so a noisy room can\'t run up costs.',
         'speech.echo_guard':'Drops what the mic hears when it picks up an NPC\'s line from your speakers.',
         'speech.filler_filter':'Drops lines like "Thank you." that some speech services invent from silence.',
-        'tts.filler_voices':'Short sounds, such as a laugh or a breath, made in the background for each voice. Paid voice services charge for them.',
+        'tts.filler_voices':'Short lines such as "Hmm..." spoken while a reply is pending. Edit them in TTS Studio under Filler Lines. Paid voice services charge per clip.',
         'tts.pronunciation.rules':'Words NPC voices say differently, such as Jarl as Yarl. Subtitles keep the written word.',
         'tts.pronunciation.defaults':'Also apply the built-in Skyrim name pronunciations after your own rules.',
         'tts.npc_connector_id':'Voice service for NPCs whose profile doesn\'t choose one. Empty leaves them silent.',
@@ -1448,7 +1448,7 @@ window.ChimSettings = (() => {
         'llm.player_auto_chat_connector_id':'Not selected',
         'speech.target_connector_id':'Use decision model',
         'llm.action_fallback_connector_id':'Use Small background',
-        'llm.dialogue_fallback_connector_id':'Not selected: profile fallbacks only',
+        'llm.dialogue_fallback_connector_id':'Not set: profiles use their own backup',
         'oghma.routing_connector_id':'Use decision model',
         'scene.classifier.connector_id':'Use decision model',
         'conversations.connector_id':'Use decision model',
@@ -1464,44 +1464,7 @@ window.ChimSettings = (() => {
         'speech.open_mic.noise_floor_dbfs':'Not calibrated',
         'speech.open_mic.speech_level_dbfs':'Not calibrated',
     };
-    // Row icons from HerikaServer 47eaae92 ui/global_settings.php icon_for_field(): the donor icon of each chim setting
-    // that has a donor counterpart, then the donor's own keyword fallbacks, applied to the chim key.
-    const donorIcons = {
-        'dialogue.roleplay_guidance':'🔝','dialogue.emotions':'🎭','conversations.enabled':'🔁',
-        'dialogue.rechat.strict_reply':'🎯','oghma.enabled':'📚','oghma.max_articles':'🔢',
-        'oghma.force_race':'🧬','oghma.force_location':'📍','oghma.updates.enabled':'🌍','oghma.updates.shadow':'👁️',
-        'biography.autofill.enabled':'✨','biography.autofill.min_lines':'🎯','bgl.standard.period_hours':'🌍',
-        'bgl.auto_drive.enabled':'⚠️','bgl.auto_drive.min_events':'🔢',
-        'bgl.auto_enroll.enabled':'🌍','bgl.auto_enroll.min_events':'🔢','bgl.map_reveal_all':'🗺️','context.skyrim_start_date':'📅','quest.ai_progression.enabled':'🗺️',
-        'quest.player_only_advancement':'🧍','quest.vanilla.enabled':'📜','quest.vanilla.shadow':'👁️','quest.vanilla.scope':'✅','quest.vanilla.confirm':'🙋','quest.vanilla.max_runs_per_hour':'⏱️','npc.silent_voice':'🗣️','npc.silent_voice_scope':'🎬','npc.silent_voice_cold_wait_ms':'⏳','npc.silent_voice_hold_next_choice':'✋','quest.npc_comments.chance':'💬','quest.npc_comments.cooldown_minutes':'⏳','scene.classifier.enabled':'🎭','relationship.evaluation.enabled':'💞',
-        'relationship.evaluation.connector_id':'🔗','relationships.update_chance':'🎲','relationships.never_clear_data':'🕰️','timeline.rollback_prompt_days':'⏪','timeline.kept_branches':'🗂️','context.hide_ambient_combat':'🕊️',
-        'context.include.nearby_items_descriptions_only':'🪨','context.include.inventory_items_descriptions_only':'🎒','context.include.transformation_state':'🐺',
-        'npc.drunk.enabled':'🍺','npc.drunk.drinks':'🔢','npc.drunk.window_hours':'⏳','npc.drunk.duration_hours':'⏱️',
-        'context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
-        'context.record.ignored_spells':'🪄','context.prompt_excluded_locations':'📍','context.prompt_excluded_items':'📦','context.history_excluded_event_types':'🔍',
-        'context.detail_events.enabled':'🧩','context.detail_events.furniture':'🪑','context.detail_events.pull_lever':'🕹️','context.detail_events.rotate_pillar':'🗿','context.detail_events.use_claw_door':'🐉','context.detail_events.pray_shrine':'🙏','context.detail_events.standing_stone':'🪨','context.detail_events.press_button':'🔘','context.detail_events.unlock_with_key':'🔑','context.detail_events.location_discovered':'🗺️','context.detail_events.spell_learned':'📘','context.detail_events.disease_contracted':'🤒','context.detail_events.soul_trapped':'💎','context.detail_events.craft_items':'⚒️','context.detail_events.skill_increase':'📈','context.detail_events.consume_item':'🍖','context.detail_events.harvest':'🌿','context.detail_events.speech':'🗣️','context.detail_events.jail':'⛓️','context.detail_events.skill_step':'🔢','context.detail_events.consume_repeat_seconds':'⏱️','context.detail_events.harvest_repeat_seconds':'⏱️',
-        'memory.middle_term.llm_connector_id':'🧠','llm.decisions_connector_id':'⚖️','scene.classifier.connector_id':'🎭','llm.director_connector_id':'🎬',
-        'bgl.llm_connector_id':'⏱️','oghma.routing_connector_id':'📖','llm.character_connector_id':'👥',
-        // Not a donor setting: the Edit NPC toggle's icon.
-        'dialogue.private_thoughts.enabled':'💭',
-        // Connector rows: the donor Profiles connector icons (core_profiles.php $connectorGroups).
-        'dialogue.connector.rotate':'🔁','tts_connector_id':'🔊','tts.npc_connector_id':'🔊',
-        'diary_connector_id':'📓',
-        'diary.auto.enabled':'📙','diary.auto.wait':'⏳','diary.auto.nearby':'🧭',
-    };
-    const iconFor = (key) => {
-        if (donorIcons[key]) return donorIcons[key];
-        const u = key.toUpperCase();
-        if (u.endsWith('CONNECTOR_ID')) return '🔌';
-        if (u.includes('RESPEECH')) return '🦜';
-        if (u.includes('DIARY')) return '📙';
-        if (u.includes('NARRATOR')) return '🗣️';
-        if (u.includes('MEMORY')) return '🧠';
-        if (u.includes('COOLDOWN') || u.includes('INTERVAL')) return '⏱️';
-        return '🧩';
-    };
-    // The donor title row: icon, then the row's own label element (kept bare so the finder reads only its text).
-    const providerTitle = (key, labelHtml) => `<div class="provider-head provider-title"><span class="provider-icon" aria-hidden="true">${iconFor(key)}</span>${labelHtml}</div>`;
+    const providerTitle = (key, labelHtml) => `<div class="provider-head provider-title">${labelHtml}</div>`;
     const labels = {
         'llm.single_model_mode': 'Single Model Mode',
         'llm.conversation_mode': 'Chat mode',
@@ -1727,7 +1690,7 @@ window.ChimSettings = (() => {
         'player.respeech_stage_directions': 'Keep actions in your rewritten lines',
         'stt.connector_id': 'Speech recognition',
         'tts.pronunciation.rules': 'Pronunciation rules',
-        'tts.filler_voices': 'Filler sounds',
+        'tts.filler_voices': 'Filler Lines',
         'tts.pronunciation.defaults': 'Skyrim pronunciations',
         'tts.npc_connector_id': 'NPC voice',
         'speech.target_connector_id': 'Voice targeting model',
@@ -2445,7 +2408,7 @@ window.ChimSettings = (() => {
             box.className = 'settings-find';
             box.setAttribute('role','search');
             box.innerHTML = '<label class="settings-find-label" for="settings-find-input">Find a setting</label>'
-                + '<div class="settings-find-field"><input type="search" id="settings-find-input" role="combobox" autocomplete="off" spellcheck="false" placeholder="Name, key or description"'
+                + '<div class="settings-find-field"><input type="search" id="settings-find-input" role="combobox" autocomplete="off" spellcheck="false" placeholder="Name or description"'
                 + ' aria-autocomplete="list" aria-expanded="false" aria-describedby="settings-find-status" aria-controls="settings-find-results">'
                 + '<ul class="settings-find-results" id="settings-find-results" role="listbox" aria-label="Matching settings" hidden></ul></div>'
                 + '<p class="settings-find-status" id="settings-find-status" role="status"></p>';
@@ -2633,11 +2596,13 @@ window.ChimSettings = (() => {
                     const items = preview?.items ?? [];
                     dialog.querySelector('[data-count]').textContent = items.length + ' destination profiles. Current list filters and page limits do not restrict this action.';
                     dialog.querySelector('[data-page]').textContent = 'Page ' + (page+1) + ' / ' + Math.max(1,Math.ceil(items.length/50));
+                    // Paging only matters past one page of destinations.
+                    dialog.querySelector('nav.transfer-actions').hidden = items.length <= 50;
                     rows.start = page*50+1;
                     for (const item of items.slice(page*50,(page+1)*50)) {
                         const row = document.createElement('li'), link = document.createElement('a'), value = document.createElement('pre');
-                        link.href = uiBase + '/configuration?' + new URLSearchParams({tab:'profiles',profile:String(item.id)}); link.target = '_blank'; link.rel = 'noopener'; link.textContent = profileTitle(item) + ' (opens in a new tab)';
-                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? JSON.stringify(item.override.value,null,2) : 'Inherit'; row.append(link,value); rows.append(row);
+                        link.href = uiBase + '/configuration?' + new URLSearchParams({tab:'profiles',profile:String(item.id)}); link.target = '_blank'; link.rel = 'noopener'; link.textContent = profileTitle(item);
+                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? JSON.stringify(item.override.value,null,2) : 'Inherit'; row.append(link,document.createTextNode(' (opens in a new tab)'),value); rows.append(row);
                     }
                     controls();
                 };
@@ -2656,7 +2621,7 @@ window.ChimSettings = (() => {
                             ids.add(item.id);
                         }
                         preview = result;
-                        dialog.querySelector('[data-source]').textContent = 'Saved source: ' + profileTitle(result.source) + ' · ' + entry.key;
+                        dialog.querySelector('[data-source]').textContent = 'Saved source: ' + profileTitle(result.source);
                         dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Copy explicit value: ' + JSON.stringify(result.copy.value,null,2) : 'Copy inheritance: remove this override from every destination. Each profile then inherits normally.';
                         status.textContent = result.items.length ? 'Review every destination and confirm. Changes to the reviewed settings or profile set require a fresh review.' : 'There are no other profiles to copy to.';
                     } catch (error) { if (!disposed && !closed && token === sequence) status.textContent = error.message + ' No copy was attempted.'; }
@@ -3242,8 +3207,8 @@ window.ChimSettings = (() => {
         // It sticks to the top while the page scrolls, marks the section on screen and keeps Top in reach.
         let jumpSpy = null, panelWatch = null;
         const smooth = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-        // Global headings in Title Case (keys and fragments keep their own spelling), and an emoji before each
-        // section heading that the Jump to chip repeats.
+        // Global headings in Title Case (keys and fragments keep their own spelling). Each section's emoji shows only
+        // on its Jump To chip (navigation), never on the heading.
         const smallWords = new Set(['a','an','and','or','the','of','in','on','to','for','at','by','per','with']);
         const titleCase = (words) => words.replace(/\S+/g,(word, offset) => offset > 0 && smallWords.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1));
         const titleIcons = {'NPC Conversations':'💬','How NPCs Reply':'🗨️','Unprompted Speech':'📢','NPC Voice':'🔊','Player Voice':'🎙️',
@@ -3256,9 +3221,6 @@ window.ChimSettings = (() => {
                 if (heading.dataset.tidy !== undefined) continue;
                 heading.dataset.tidy = '';
                 for (const node of heading.childNodes) if (node.nodeType === Node.TEXT_NODE) node.textContent = titleCase(node.textContent);
-                const words = [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim();
-                const outer = heading.matches('.settings-section-title') || heading.tagName === 'H2';
-                if (outer && titleIcons[words]) heading.insertAdjacentHTML('afterbegin',`<span class="settings-title-icon" aria-hidden="true">${titleIcons[words]}</span>`);
             }
         };
         const paintJump = () => {
@@ -3271,11 +3233,11 @@ window.ChimSettings = (() => {
             const targets = [...panel.querySelectorAll(stops)].filter((item) => !item.parentElement.closest(stops) && item.getClientRects().length);
             jumpSpy?.disconnect();
             bar.hidden = targets.length < 2;
-            bar.innerHTML = '<span class="settings-jump-label">Jump to</span>' + targets.map((target, index) => {
+            bar.innerHTML = '<span class="settings-jump-label">Jump To</span>' + targets.map((target, index) => {
                 // The heading's own words, without a token note or other badge inside it.
                 const heading = target.querySelector('.settings-section-title, .settings-group-title');
                 const name = heading ? [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim() : '';
-                const icon = heading?.querySelector(':scope > .settings-title-icon')?.textContent ?? '';
+                const icon = titleIcons[name] ?? '';
                 return `<button type="button" class="settings-jump-chip" data-jump="${index}"${index ? '' : ' aria-current="true"'}>${icon ? `<span aria-hidden="true">${icon}</span> ` : ''}${escape(name)}</button>`;
             }).join('') + '<button type="button" class="settings-jump-top" data-jump-top>↑ Top</button>';
             const chips = [...bar.querySelectorAll('[data-jump]')];
@@ -3986,8 +3948,8 @@ window.ChimSettings = (() => {
             // Donor connector rows (core_profiles.php $connectorGroups): icon, title, description, select. Empty means inherit here.
             // Chat: one row per chat mode (Settings → Models); empty uses that mode's own connector. Each saves through
             // /profile/{id}/chat-mode/{key}. The Dialogue Fallback is not edited here and its saved value is left untouched.
-            const llmChoices = data.choices.diary_connector_id || [];
-            const chatModeRows = (data.chat_modes || []).map((mode) => {
+            const llmChoices = data?.choices?.diary_connector_id || [];
+            const chatModeRows = (data?.chat_modes || []).map((mode) => {
                 const modeConnector = llmChoices.find((choice) => Number(choice.id) === Number(mode.mode_connector_id));
                 return ['chat_mode_' + mode.mode_key,mode.name,'Chat connector NPCs on this profile use in the ' + escape(mode.name) + ' chat mode.',
                     {choices:'diary_connector_id',value:mode.connector_id,chatMode:mode.mode_key,
@@ -4008,9 +3970,9 @@ window.ChimSettings = (() => {
             const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = '',value = record[field],chatMode = ''} = {}]) => {
                 const id = 'profile-connector-' + field.replaceAll('_','-');
                 const describedBy = (warning ? id + '-warning ' : '') + id + '-status';
-                return `<form class="setting-row connector-option-card" data-connector="${escape(field)}"${chatMode ? ` data-chat-mode="${escape(chatMode)}"` : ''}><div class="setting-key"><span class="setting-icon" aria-hidden="true">${chatMode ? '💬' : iconFor(field)}</span><label class="setting-label" for="${escape(id)}">${escape(title)}</label></div>`
+                return `<form class="setting-row connector-option-card" data-connector="${escape(field)}"${chatMode ? ` data-chat-mode="${escape(chatMode)}"` : ''}><div class="setting-key"><label class="setting-label" for="${escape(id)}">${escape(title)}</label></div>`
                     + `<div class="setting-desc">${description}</div><div class="setting-control"><select id="${escape(id)}" name="value" aria-describedby="${escape(describedBy)}">${options(data.choices[choices] || [],value,escape(empty))}</select></div>`
-                    + (warning ? `<small class="hint" id="${id}-warning">⚠️ ${warning}</small>` : '')
+                    + (warning ? `<small class="hint" id="${id}-warning">${warning}</small>` : '')
                     + `<p class="setting-status" id="${id}-status" data-status role="status"></p></form>`;
             };
             container.innerHTML = `
@@ -4066,11 +4028,11 @@ window.ChimSettings = (() => {
                     const lines = Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
                         const set = saved[field] !== null && saved[field] !== undefined;
                         const value = set ? escape((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field])) ? connectorTitle((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field]))) : 'Missing connector') : 'Inherit';
-                        return `<div class="pf-line${set ? '' : ' is-inherit'}"><span class="pf-icon" aria-hidden="true">${iconFor(field)}</span><span class="pf-key">${label}</span><span class="pf-val">${value}</span></div>`;
+                        return `<div class="pf-line${set ? '' : ' is-inherit'}"><span class="pf-key">${label}</span><span class="pf-val">${value}</span></div>`;
                     }).join('');
                     // The protected record is not a named profile, so it is not listed; its prompt and exceptions are in Settings.
                     if (saved.id === defaultsId) return '';
-                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div>${flag ? `<div class="pf-badges"><div class="pf-badges-row"></div></div>` : ''}</div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
+                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div></div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
                 }).join('') || '<p>No profiles.</p>';
                 pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : (search ? 'No matching profiles.' : ''))
                     + (selected && !profiles.items.some(item=>item.id===selected) ? ' Editing ' + (record ? '“' + profileTitle(record) + '”' : 'a profile') + ' from another list page.' : '');

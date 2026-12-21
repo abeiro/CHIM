@@ -237,7 +237,7 @@
         const summary = () => {
             const visible = groups.filter(group => shown.has(group.key)).length;
             return visible === 0 ? 'All purposes are hidden. Select a purpose below to show it again.'
-                : `Showing ${visible} of ${groups.length} ${groups.length === 1 ? 'purpose' : 'purposes'}. Hover a slice or focus a purpose for its share.`;
+                : `Showing ${visible} of ${groups.length} ${groups.length === 1 ? 'purpose' : 'purposes'}.`;
         };
         const setReadout = group => {
             active = group;
@@ -312,23 +312,24 @@
 
         const step = period === 'week' ? 7 : 1;
         const unit = period === 'week' ? 'week' : 'day';
+        const unitLabel = period === 'week' ? 'Week' : 'Day';
         const weekLabel = period === 'week' ? ` · ISO week ${weekValue(start)}` : '';
         const range = period === 'week' && last > start ? `${dayText(start)} to ${dayText(last)}` : dayText(start);
         const navigation = el('nav', {class:'btn-row cost-steps', 'aria-label':'Previous or next period'},
-            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, -step))})}, `‹ Previous ${unit}`),
-            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, step))})}, `Next ${unit} ›`));
+            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, -step))})}, `‹ Previous ${unitLabel}`),
+            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, step))})}, `Next ${unitLabel} ›`));
         const heading = el('h2', {class:'server-log-correlation-title cost-range', id:'cost-range', tabindex:'-1'}, `${PERIOD_NAMES[period]}: ${range} (UTC)${weekLabel}`);
 
         // The period's one USD total; "no cost recorded" is not $0.00.
         const total = el('div', {class:'cost-total'},
-            el('span', {class:'cost-total-label'}, `Total cost (${data.currency})`),
+            el('span', {class:'cost-total-label'}, `Total Cost (${data.currency})`),
             data.total_amount === null
                 ? el('span', {class:'cost-total-value is-missing'}, 'No cost recorded')
                 : amountNode(data.total_amount, 'cost-total-value'));
         const facts = el('dl', {class:'control-record-summary cost-facts', 'aria-label':'Recorded requests'},
             summaryItem('Requests', String(data.request_count)),
-            summaryItem('Recorded zero cost', String(data.zero_cost_count)),
-            summaryItem('Requests without a cost', String(data.missing_cost_count), data.missing_cost_count ? 'not in the total' : null));
+            summaryItem('Free Requests', String(data.zero_cost_count)),
+            summaryItem('Unpriced Requests', String(data.missing_cost_count), data.missing_cost_count ? 'not in the total' : null));
 
         const parts = [navigation, heading, el('div', {class:'cost-overview'}, total, facts)];
 
@@ -345,7 +346,7 @@
             const positive = groups.filter(group => group.money.value > 0);
             positive.forEach((group, index) => { group.colour = COLOURS[index % COLOURS.length]; });
 
-            const chartTitle = el('h3', {class:'cost-section-title', id:'cost-chart-title'}, 'Cost by purpose');
+            const chartTitle = el('h3', {class:'cost-section-title', id:'cost-chart-title'}, 'Cost By Purpose');
             if (positive.length) {
                 const chart = pie(positive, 'cost-chart-title');
                 parts.push(el('section', {class:'cost-chart', 'aria-labelledby':'cost-chart-title'},

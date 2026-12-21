@@ -194,9 +194,9 @@ final class ActionCatalog
         };
         // TravelToAction::available() and ReturnBackHomeAction::available() accept only the NPC's own value.
         $perNpc = static fn (string $what): array => [
-            'text' => 'Background Life on for the NPC, and that NPC\'s own "' . $what . '" setting on. It is off for every NPC by default, and no page sets it yet.',
-            'href' => '/configuration?tab=npc#entity/npc',
-            'link' => 'CHIM NPCs',
+            'text' => 'Background Life on for the NPC, and that NPC\'s own "' . $what . '" setting on, which is off by default.',
+            'href' => null,
+            'link' => '',
             'ready' => null,
         ];
 

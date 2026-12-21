@@ -111,7 +111,7 @@
             el('section', {class: 'npc-tab-section oghma-map', 'aria-labelledby': 'npc-oghma-map-title'},
                 el('h3', {id: 'npc-oghma-map-title', class: 'visually-hidden', text: 'Oghma Map'}),
                 notices,
-                el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active playthrough, grouped by why.'},
+                el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active save, grouped by why.'},
                     search,
                     el('span', {class: 'oghma-map-filters'},
                         el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned In Play Only'),
@@ -179,7 +179,7 @@
         const showNotices = () => {
             const lines = [];
             if (!data.oghma_enabled) lines.push('Oghma is off for this NPC, so none of this reaches its prompts.');
-            if (!data.own_topics.length) lines.push('This NPC has no Oghma article of its own, so it has no name tag: it is not listed among the people who know someone, and learns no names in play.');
+            if (!data.own_topics.length) lines.push('This NPC has no Oghma article, so others cannot learn their name.');
             if (!data.gameplay) lines.push('Gameplay Dynamic Oghma is off or in shadow mode, so nothing learned in play is shown.');
             else if (!data.learns) lines.push('This NPC does not learn from play, so gameplay facts are left out.');
             notices.replaceChildren(...lines.map(text => el('li', {text})));
@@ -745,7 +745,7 @@
                 heading = `Search · ${number(items.length)}`;
                 rows = items.map(articleRow);
             } else {
-                heading = strands.length ? `${data.name} · ${number(strands.length)} groups` : '';
+                heading = strands.length ? `${data.name} · ${number(strands.length)} ${strands.length === 1 ? 'group' : 'groups'}` : '';
                 rows = strands.map(group => row({id: 'g:' + group.key, kind: group.kind, hub: true, gain: group.gain, recent: group.recent,
                     name: group.label, meta: number(group.count), open: () => activate('g:' + group.key)}));
             }

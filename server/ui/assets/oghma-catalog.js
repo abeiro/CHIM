@@ -54,11 +54,16 @@
         return value;
     }
     function renderStatus(value) {
-        statusBox.innerHTML='<h2>Installed catalog</h2>'+pairs([
+        statusBox.innerHTML='<h2>Installed Catalog</h2>'+pairs([
             ['Version',value.catalog_version ?? 'Not imported'],['Stored stock topics',value.stored_articles],
             ['Topics with additions',value.custom_rows.addition ?? 0],['Custom-only topics',value.custom_rows.custom_only ?? 0],
-            ['Last imported',value.imported_at ?? 'Never']
+            ['Last imported',value.imported_at ? localTime(value.imported_at) : 'Never']
         ]);
+    }
+    // Import times show in the viewer's zone; an unreadable value is shown as stored.
+    function localTime(value) {
+        const date=new Date(value);
+        return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
     }
     // Controls disabled during a request drop keyboard focus; return it to the opener or the page.
     function refocus(target = null) {
@@ -79,10 +84,10 @@
             if(disposed || generation !== sequence)return;
             if(kind === 'status'){
                 if(!validStatus(value))throw new Error('Catalog status is incomplete. Refresh before reviewing a sync.');
-                status=value;renderStatus(status);notice.textContent='Status loaded. Reviewing the bundle does not import it.';
+                status=value;renderStatus(status);notice.textContent='Reviewing the catalog does not install it.';
             }else{
                 if(!validReview(value))throw new Error('The complete catalog review could not be verified. No sync is available.');
-                status=value.status;review=value;renderStatus(status);renderReview(value);notice.textContent='Bundle validation passed. No changes have been applied.';
+                status=value.status;review=value;renderStatus(status);renderReview(value);notice.textContent='The catalog checked out. Nothing has changed yet.';
             }
         }catch(error){if(!disposed && generation === sequence && error.name !== 'AbortError'){notice.setAttribute('role','alert');notice.textContent=error.message;}}
         finally{if(!disposed && generation === sequence){reading=false;controls();refocus(opener);}}

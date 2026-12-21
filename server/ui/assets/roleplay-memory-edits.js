@@ -150,9 +150,9 @@
                 <label>Importance<input data-field="importance" type="number" min="0" max="1" step="0.05" value="${escape(Number(item.importance).toFixed(2))}"></label></div>`;
             const save = document.createElement('button');
             save.type = 'button';
-            save.className = 'btn-primary';
+            save.className = 'btn-save';
             save.textContent = 'Save';
-            view.footer.prepend(save);
+            view.footer.append(save);
             save.addEventListener('click', async () => {
                 const field = name => view.body.querySelector(`[data-field="${name}"]`).value;
                 const changes = {};
@@ -190,9 +190,9 @@
         bar.innerHTML = `<button type="button" data-forget-selected disabled>Forget selected</button>
             <button type="button" data-restore-selected disabled>Restore selected</button>
             ${knownBy ? `<button type="button" data-clear-npc>Make ${escape(npcName || 'this NPC')} forget everything…</button>` : ''}
-            <button type="button" data-forget-all>Forget all…</button>
+            <button type="button" data-forget-all>Forget All…</button>
             <button type="button" data-history>History</button>
-            <button type="button" data-sync>Sync now…</button>`;
+            <button type="button" data-sync>Sync Now…</button>`;
         const manage = document.createElement('details');
         manage.className = 'memory-manage';
         manage.innerHTML = '<summary>Manage memories</summary>';
@@ -231,7 +231,7 @@
                     <label class="event-edit-check">Type <strong>${escape(preview.name)}</strong> to confirm <input type="text" data-typed autocomplete="off" spellcheck="false"></label>`;
                 const go = dangerButton('Forget everything');
                 go.disabled = true;
-                view.footer.prepend(go);
+                view.footer.append(go);
                 const typed = view.body.querySelector('[data-typed]');
                 typed.addEventListener('input', () => { go.disabled = typed.value.trim().toLowerCase() !== preview.name.trim().toLowerCase(); });
                 go.addEventListener('click', async () => {
@@ -251,14 +251,14 @@
             }
         });
         bar.querySelector('[data-forget-all]').addEventListener('click', async event => {
-            const view = modal('Forget all memories', event.currentTarget);
+            const view = modal('Forget All Memories', event.currentTarget);
             try {
                 const preview = await edits(scope, 'forget-all/preview', 'POST', {});
-                view.body.innerHTML = `<p>Every NPC forgets all ${preview.active} remembered memor${preview.active === 1 ? 'y' : 'ies'} of this playthrough. The rows are kept, so nothing is summarized again; History can undo this while none of them has changed.</p>
+                view.body.innerHTML = `<p>Every NPC forgets all ${preview.active} remembered memor${preview.active === 1 ? 'y' : 'ies'} of this playthrough. History can undo this while none of them has changed.</p>
                     <label class="event-edit-check">Type <strong>forget all</strong> to confirm <input type="text" data-typed autocomplete="off" spellcheck="false"></label>`;
                 const go = dangerButton(`Forget ${preview.active}`);
                 go.disabled = true;
-                view.footer.prepend(go);
+                view.footer.append(go);
                 const typed = view.body.querySelector('[data-typed]');
                 typed.addEventListener('input', () => { go.disabled = preview.active === 0 || typed.value.trim().toLowerCase() !== 'forget all'; });
                 go.addEventListener('click', async () => {
@@ -278,30 +278,30 @@
             }
         });
         bar.querySelector('[data-sync]').addEventListener('click', async event => {
-            const view = modal('Sync memories now', event.currentTarget);
+            const view = modal('Sync Memories Now', event.currentTarget);
             view.body.innerHTML = '<p role="status">Reading what is waiting…</p>';
             try {
                 const status = await edits(scope, 'sync', 'GET');
-                const supervisor = {running: 'The worker supervisor is running.', stopped: 'The worker supervisor has stopped, so nothing will run until it is started again.',
-                    not_running: 'The worker supervisor is not running, so nothing will run until it is started.'}[status.supervisor] ?? '';
+                const supervisor = {running: '', stopped: 'Background processing has stopped, so nothing runs until it is started again.',
+                    not_running: 'Background processing is not running, so nothing runs until it is started.'}[status.supervisor] ?? '';
                 if (!status.active) {
                     view.body.innerHTML = '<p>Memories are written for the playthrough the game has loaded. Load this playthrough in game to sync it.</p>';
                     return;
                 }
-                view.body.innerHTML = `<p>The memory workers run now instead of at their next turn: they summarize new events, copy diaries and letters, embed memories and update recollections. They only do what is missing, so pressing this twice costs nothing extra. Summaries and recollections use your memory connectors.</p>
+                view.body.innerHTML = `<p>Processes new events, diaries and memories now instead of waiting for the next run. Only missing work is done, so pressing it twice costs nothing extra.</p>
                     <ul class="event-edit-list">${status.workers.map(w => `<li>${escape(w.label)}: ${w.pending === null ? 'unknown' : escape(w.pending)} waiting</li>`).join('')}</ul>
-                    <p class="${status.supervisor === 'running' ? 'muted' : 'error'}">${escape(supervisor)}</p>`;
+                    ${supervisor ? `<p class="error">${escape(supervisor)}</p>` : ''}`;
                 const go = document.createElement('button');
                 go.type = 'button';
-                go.className = 'btn-primary';
-                go.textContent = 'Sync now';
-                view.footer.prepend(go);
+                go.className = 'btn-secondary';
+                go.textContent = 'Sync Now';
+                view.footer.append(go);
                 go.addEventListener('click', async () => {
                     go.disabled = true;
                     try {
                         await edits(scope, 'sync', 'POST', {});
                         view.close();
-                        toast('The memory workers will run on the supervisor\'s next check. Refresh in a minute to see new memories.');
+                        toast('Sync started. Refresh in a minute to see new memories.');
                     } catch (error) {
                         view.result.className = 'error';
                         view.result.textContent = error.message === 'not_active' ? 'This playthrough is no longer the loaded one.' : message(error);
@@ -313,7 +313,7 @@
             }
         });
         bar.querySelector('[data-history]').addEventListener('click', async event => {
-            const view = modal('Memory history', event.currentTarget, 'Close');
+            const view = modal('Memory History', event.currentTarget, 'Close');
             try {
                 const {items} = await edits(scope, 'history?limit=50', 'GET');
                 const undone = new Set(items.filter(item => item.action === 'memory.undo').map(item => String(item.after?.undoes ?? '')));
@@ -352,9 +352,9 @@
             view.body.innerHTML = `<label class="memory-edit-field">Recollections<textarea data-text rows="10">${escape(text)}</textarea></label>`;
             const save = document.createElement('button');
             save.type = 'button';
-            save.className = 'btn-primary';
+            save.className = 'btn-save';
             save.textContent = 'Save';
-            view.footer.prepend(save);
+            view.footer.append(save);
             save.addEventListener('click', async () => {
                 save.disabled = true;
                 try {
@@ -378,7 +378,7 @@
             view.body.innerHTML = `<p>All ${digests.length} stored version${digests.length === 1 ? '' : 's'} of this NPC’s recollections will be removed, and the Recollections worker writes a new one on its next run, as for an NPC that never had one. It reads at most 100 memories per version and leaves forgotten memories out. This uses the Recollections connector.</p>
                 <p class="muted">The removed texts are kept in the edit audit, not in the NPC.</p>`;
             const go = dangerButton('Remove all and rebuild');
-            view.footer.prepend(go);
+            view.footer.append(go);
             go.addEventListener('click', async () => {
                 go.disabled = true;
                 try {
@@ -398,7 +398,7 @@
             view.body.innerHTML = `<p>The latest version of this NPC’s recollections is removed. The Recollections worker then writes it again on its next run from the memories after the previous version, leaving out forgotten memories. This uses the Recollections connector.</p>
                 <p class="muted">The removed text is not kept; copy it first if you may want it back.</p>`;
             const go = dangerButton('Remove and regenerate');
-            view.footer.prepend(go);
+            view.footer.append(go);
             go.addEventListener('click', async () => {
                 go.disabled = true;
                 try {

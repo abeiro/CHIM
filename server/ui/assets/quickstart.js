@@ -315,7 +315,7 @@
                 key.focus(); find('[data-test-result]').textContent = 'Enter an API key.'; return;
             }
             if (action !== 'models' && !find('[data-custom]').hidden && !model.value.trim()) {
-                model.focus(); find('[data-test-result]').textContent = 'Enter a model ID.'; return;
+                model.focus(); find('[data-test-result]').textContent = 'Enter a model.'; return;
             }
             if (action === 'apply' && provider() === 'local' && ['', 'under8k'].includes(context.value)) {
                 context.focus();

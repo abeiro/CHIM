@@ -197,7 +197,7 @@ window.ChimProfileRules = (() => {
                 const list = ordered();
                 const ties = id => mode === 'advanced' && list.some(o => o.id !== id && o.enabled && o.priority === list.find(r => r.id === id).priority);
                 return `<aside class="pb-ladder" aria-label="The order new NPCs are checked in">
-                    <div class="pr-fixed"><span class="pr-fixed-icon" aria-hidden="true">🤝</span><div class="pr-fixed-main"><p>While following you</p><p class="pr-dim">They use this profile until they leave your party. Works for any follower the game counts as your teammate, mod followers included</p></div>
+                    <div class="pr-fixed"><div class="pr-fixed-main"><p>While following you</p><p class="pr-dim">They use this profile until they leave your party. Works for any follower the game counts as your teammate, mod followers included</p></div>
                         <select data-follower aria-label="Follower profile"${busy ? ' disabled' : ''}><option value="">Their own profile</option>${profiles.map(p => `<option value="${p.id}"${p.id === follower.value ? ' selected' : ''}>${escape(p.label)}</option>`).join('')}</select></div>
                     <p class="pr-once">Rules run once, when you first meet an NPC.</p>
                     <p class="pb-node pb-start">A new NPC appears</p>
@@ -278,7 +278,7 @@ window.ChimProfileRules = (() => {
                 const names = p.sample.map(escape).join(', ') + (p.matches > p.sample.length ? ` and ${p.matches - p.sample.length} more` : '');
                 return `<p class="pr-count"${p.matches ? '' : ' data-zero'}>This catches <b>${p.matches}</b> of the ${known} NPCs you have met${p.matches ? '' : '. New NPCs can still match'}</p>
                     ${p.matches ? `<p class="pr-who">${names}</p>` : ''}
-                    ${p.taken_by.length ? `<p class="pr-lost">⚠ A rule above takes ${p.matches - p.decides} of them: ${p.taken_by.map(t => `${escape(t.label)} (${t.count})`).join(', ')}. ${mode === 'basic' ? 'Move this rule up to give them this profile.' : 'Raise the priority to give them this profile.'}</p>` : p.matches ? '<p class="pr-who">No rule above takes any of them.</p>' : ''}
+                    ${p.taken_by.length ? `<p class="pr-lost">A rule above takes ${p.matches - p.decides} of them: ${p.taken_by.map(t => `${escape(t.label)} (${t.count})`).join(', ')}. ${mode === 'basic' ? 'Move this rule up to give them this profile.' : 'Raise the priority to give them this profile.'}</p>` : p.matches ? '<p class="pr-who">No rule above takes any of them.</p>' : ''}
                     <p class="pr-dim pr-small">Only NPCs you meet from now on get it. NPCs you already met keep their profile unless you use <i>Apply to existing NPCs</i>.</p>`;
             };
 

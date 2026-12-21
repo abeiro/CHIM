@@ -1661,11 +1661,9 @@
         const r = role(entry);
         const k = kind(entry);
         el.title.textContent = str(entry.label) || entry.id;
-        el.context.replaceChildren(document.createTextNode([featureLabel(entry), partLabel(entry)].filter(Boolean).join(' · ') + ' · '));
-        const key = document.createElement('code');
-        key.className = 'pm-key';
-        key.textContent = entry.id;
-        el.context.append(key);
+        el.context.replaceChildren(document.createTextNode([featureLabel(entry), partLabel(entry)].filter(Boolean).join(' · ')));
+        // The prompt ID is for modders: one hover away, not in the normal reading line.
+        el.context.title = 'Prompt ID: ' + entry.id;
         el.use.textContent = str(entry.use);
 
         // A server owner link wins; otherwise a prompt with known settings in this UI links to them.

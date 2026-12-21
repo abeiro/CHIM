@@ -48,7 +48,7 @@ ChimUi.page('oghma-dynamic', ctx => {
         const response = await ctx.api.send(ctx.url.edit((view === 'milestones' ? CONTRACT.milestones : CONTRACT.appends) + '?' + query), {signal: controller.signal})
             .catch(error => { throw error.cause || error; });
         const data = response.data;
-        if (response.status === 403) throw new Error('Open Playthrough Oghma from this server or sign in to view it.');
+        if (response.status === 403) throw new Error('The server refused this request. Reload the page or sign in, then try again.');
         if (!response.ok || data === null || typeof data !== 'object' || !Array.isArray(data.items)) {
             throw new Error(typeof data?.error === 'string' && data.error ? data.error : 'Playthrough Oghma could not be loaded.');
         }
@@ -60,7 +60,7 @@ ChimUi.page('oghma-dynamic', ctx => {
             h('a', {class: 'btn-base btn-secondary', href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic'}),
                 'aria-current': view === 'appends' ? 'true' : null, text: 'Appends'}),
             h('a', {class: 'btn-base btn-secondary', href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic', view: 'milestones'}),
-                'aria-current': view === 'milestones' ? 'true' : null, text: 'Quest milestones'}),
+                'aria-current': view === 'milestones' ? 'true' : null, text: 'Quest Milestones'}),
             offset > 0 ? h('a', {class: 'btn-base btn-secondary', 'data-page': 'previous', href: url({offset: Math.max(0, offset - CONTRACT.limit) || ''}), text: 'Newer'}) : null,
             h('a', {class: 'btn-base btn-secondary', href: url({offset: offset || ''}), text: 'Refresh'}));
         if (view !== 'appends') return h('div', {class: 'control-toolbar'}, views);
@@ -70,7 +70,7 @@ ChimUi.page('oghma-dynamic', ctx => {
         const choose = (name, table, current) => h('select', {name}, h('option', {value: '', text: 'All'}),
             Object.entries(table).map(([value, text]) => h('option', {value, selected: value === current, text})));
         form.append(h('label', {}, 'Status', select), h('label', {}, 'System', choose('system', CONTRACT.systems, system)),
-            h('label', {}, 'Gameplay kind', choose('kind', CONTRACT.kinds, kind)),
+            h('label', {}, 'Gameplay Kind', choose('kind', CONTRACT.kinds, kind)),
             h('button', {type: 'submit', class: 'btn-base btn-secondary', text: 'Apply'}));
         form.addEventListener('submit', event => {
             event.preventDefault();
@@ -168,14 +168,14 @@ ChimUi.page('oghma-dynamic', ctx => {
         area.replaceChildren();
         const noun = view === 'milestones' ? 'milestones' : 'appends';
         if (!page.playthrough) {
-            area.append(h('div', {class: 'empty-state', text: 'No playthrough is active yet. Load a save in the game first.'}));
+            area.append(h('div', {class: 'empty-state', text: 'No save is active yet. Load a save in the game first.'}));
             return;
         }
         const count = page.items.length;
-        area.append(h('p', {class: 'meta-line', role: 'status', text: count ? `Showing ${offset + 1}–${offset + count} ${noun} of the active playthrough, newest first.` : ''}));
+        area.append(h('p', {class: 'meta-line', role: 'status', text: count ? `Showing ${offset + 1}–${offset + count} ${noun} of the active save, newest first.` : ''}));
         if (!count) {
             area.append(h('div', {class: 'empty-state', text: offset > 0 ? 'Nothing on this page. Use Newer to return.'
-                : view === 'milestones' ? 'No watched quest stage has been reached in this playthrough yet.' : 'No dynamic Oghma appends in this playthrough yet.'}));
+                : view === 'milestones' ? 'No watched quest stage has been reached in this save yet.' : 'No dynamic Oghma appends in this save yet.'}));
             return;
         }
         const columns = view === 'milestones'

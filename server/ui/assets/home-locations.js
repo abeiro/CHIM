@@ -16,7 +16,7 @@
         const value=await response.json();
         if(!response.ok)throw new Error(value.error || 'Locations could not be loaded.');return value;
     };
-    const countText=(value,scope)=>value.total+' recorded locations · '+(scope===null?'shared catalog only':'shared catalog and selected playthrough’s player locations');
+    const countText=value=>value.total+' recorded locations';
     // The donor card shows the count with its scope beneath; a problem keeps the card usable as the retry path.
     const showCount=(value,scope)=>{button.removeAttribute('data-state');count.textContent=String(value.total);notice.textContent=scope===null?'Shared catalog only':'Shared catalog and this playthrough’s player locations';};
     const showProblem=text=>{button.dataset.state='error';count.textContent='–';notice.textContent=text;};
@@ -38,8 +38,8 @@
         if(disposed || selected===undefined || retire)return;
         const scope=selected, token=++epoch;controller?.abort();
         const dialog=document.createElement('dialog');dialog.className='home-locations-dialog home-catalog-dialog';dialog.setAttribute('aria-labelledby','home-locations-heading');
-        dialog.innerHTML='<header><h2 id="home-locations-heading">Recorded locations</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p>Game locations show plugin and local FormID; others show catalog IDs. These are not validated travel targets.</p><p data-counts></p><nav class="home-pager" aria-label="Location pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded locations"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">FormID or catalog ID</th></tr></thead><tbody></tbody></table></div>';
-        dialog.querySelector('[data-scope]').textContent=scope===null?'Shared game and curated locations. No active playthrough was selected; player-created locations are excluded.':'Shared game/curated locations and player locations owned by playthrough '+scope+'. Other playthroughs are excluded.';
+        dialog.innerHTML='<header><h2 id="home-locations-heading">Recorded locations</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p data-counts></p><nav class="home-pager" aria-label="Location pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded locations"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">FormID or catalog ID</th></tr></thead><tbody></tbody></table></div>';
+        dialog.querySelector('[data-scope]').textContent=scope===null?'Game locations. No save is playing, so locations you made are not listed.':'Game locations and the locations you made in this playthrough.';
         document.body.append(dialog);
         let closed=false, reading=false, offset=0, total=0, sequence=0, readController=null;
         const previous=dialog.querySelector('[data-prev]'),next=dialog.querySelector('[data-next]'),refresh=dialog.querySelector('[data-refresh]'),status=dialog.querySelector('[data-status]');
@@ -72,7 +72,7 @@
                     }
                     dialog.querySelector('tbody').innerHTML=value.items.map(item=>'<tr><td>'+escape(item.name)+'</td><td>'+escape({game:'Game',curated:'Curated',player:'Player'}[item.kind])+'</td><td>'+escape(item.kind==='game'?item.plugin+' / '+item.baseid:'Catalog #'+item.location_id)+'</td></tr>').join('');
                     offset=value.total?requested:0;total=value.total;countKnown=true;dialog.querySelector('[data-counts]').textContent=countText(value,scope);showCount(value,scope);
-                    status.textContent=total?(offset+1)+'–'+(offset+value.items.length)+' of '+total:'No recorded locations in this scope.';return;
+                    status.textContent=total?(offset+1)+'–'+(offset+value.items.length)+' of '+total:'No recorded locations yet.';return;
                 }
             }catch(error){if(current() && generation===sequence && error.name!=='AbortError')status.textContent=error.message+' Previous results are kept. Refresh to retry.';}
             finally{if(current() && generation===sequence){reading=false;controls();}}

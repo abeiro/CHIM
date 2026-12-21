@@ -206,7 +206,7 @@
         renderedFor = current;
         const lead = 'One preset per service. Choose a service to set it up or change it.';
         const notes = [];
-        if (plainNewRefused) notes.push('New connectors start from a service below; nothing was created.');
+        if (plainNewRefused) notes.push('Pick a service below to set up a new connector.');
         if (!state.complete) notes.push('Not every saved connector could be read, so services without a preset cannot be set up now. Reload to try again.');
         const cards = state.services.map((service,index) => {
             const primary = state.groups.get(service.id)[0] || null;

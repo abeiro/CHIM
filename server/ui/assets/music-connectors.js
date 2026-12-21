@@ -92,7 +92,7 @@
         title.textContent = 'Services';
         const lead = document.createElement('p');
         lead.className = 'cp-lead';
-        lead.textContent = 'One preset per service. Choose a service to change it.';
+        lead.textContent = 'One preset per service. Choose a service to set it up or change it.';
         const ul = document.createElement('ul');
         ul.className = 'list-wrap cp-list';
         ul.setAttribute('aria-label','Music services');

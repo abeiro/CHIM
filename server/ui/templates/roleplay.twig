@@ -33,13 +33,13 @@
 {% import 'components/ui.twig' as ui %}
 {# The page header bar (page-shell.css): the tab title and a one-line purpose. #}
 {% set roleplay_notes = {
-    events: 'What happened in the selected playthrough: inspect every recorded event, or read it day by day',
-    responselog: 'Every AI reply in the selected playthrough: click one to read its response, prompt and timing',
+    events: 'What happened in the selected playthrough, event by event or day by day',
+    responselog: 'Every AI reply in the selected playthrough, with its prompt and timing',
     memory: 'What NPCs remember in the selected playthrough, with the evidence behind each memory',
     diaries: 'Diary entries NPCs write in the active playthrough',
-    bardsongs: 'Songs bards performed in this playthrough, with lyrics and audio',
-    soulgaze: 'What Soulgaze saw: the gallery of captured, uploaded and reimagined pictures, and the stored description of each NPC and place',
-    questgen: 'Write, generate, save and activate CHIM dialogue quests for the current playthrough',
+    bardsongs: 'Songs bards performed, with lyrics and audio',
+    soulgaze: 'Pictures and descriptions Soulgaze captured of NPCs and places',
+    questgen: 'Write and activate dialogue quests for the selected playthrough',
     backgroundlife: 'Where your roster NPCs are and what they do while you are away',
 } %}
 {% if page_tab == 'events' %}{% include 'components/portrait-matte.twig' %}{% endif %}
@@ -47,20 +47,20 @@
 {% set head_actions = '' %}
 {% if roleplay_tab == 'backgroundlife' %}
 {# The roster count and Refresh positions sit in the header bar; roleplay-bgl.js fills the count and hides both on History. #}
-{% set head_actions %}<div class="chim-page-head-actions bgl-head-actions"><span class="bgl-summary" data-bgl-summary></span><button type="button" class="secondary" data-refresh-positions disabled title="Ask the game for every roster NPC's position now">Refresh positions</button><span class="bgl-refresh-status" role="status" data-refresh-status></span></div>{% endset %}
+{% set head_actions %}<div class="chim-page-head-actions bgl-head-actions"><span class="bgl-summary" data-bgl-summary></span><button type="button" class="secondary" data-refresh-positions disabled title="Ask the game for every roster NPC's position now">Refresh Positions</button><span class="bgl-refresh-status" role="status" data-refresh-status></span></div>{% endset %}
 {% endif %}
         {{ ui.page_head(roleplay_title, roleplay_notes[roleplay_tab]|default(null), {actions_html: head_actions}) }}
 {% if roleplay_tab == 'events' %}
-        {# The playthrough bar sits above both subtabs; each subtab link keeps the selected playthrough. #}
-        <form id="activity-filters" class="event-log-toolbar{{ page_tab == 'adventure' ? ' roleplay-scope-bar' : '' }}" aria-label="{{ page_tab == 'adventure' ? 'Adventure playthrough' : 'Event filters' }}" method="get" action="{{ ui_base_path|e }}/" hidden></form>
         <nav class="event-log-views" aria-label="Events views">
             <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=events{{ scope_query|e }}"{% if page_tab == 'events' %} aria-current="page"{% endif %}><b>Events</b><small>Every recorded event, for inspection</small></a>
             <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=events&amp;view=adventure{{ scope_query|e }}"{% if page_tab == 'adventure' %} aria-current="page"{% endif %}><b>Adventure</b><small>The playthrough day by day</small></a>
         </nav>
+        {# The subtabs come first; the playthrough bar and filters below them apply to the subtab shown. #}
+        <form id="activity-filters" class="event-log-toolbar{{ page_tab == 'adventure' ? ' roleplay-scope-bar' : '' }}" aria-label="{{ page_tab == 'adventure' ? 'Adventure playthrough' : 'Event filters' }}" method="get" action="{{ ui_base_path|e }}/" hidden></form>
 {% if page_tab == 'adventure' %}
         <div id="roleplay-content"><p role="status">Loading the journal…</p></div>
 {% else %}
-        <div class="event-log-note"><strong>Note:</strong> Not every event reaches AI context. Prompt status follows the global settings and is not exactly what the AI received. People and location labels are current catalog names; search covers recorded text fields, not payload JSON.</div>
+        <div class="event-log-note">Not every event reaches the AI. Prompt status shows what the current settings would send.</div>
         <div id="roleplay-content"><p role="status">Loading events…</p></div>
 {% endif %}
 {% elseif roleplay_tab == 'responselog' %}

@@ -20,7 +20,7 @@
     const STEP_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
     const ERRORS = {
         no_playthrough: 'There is no active playthrough. Load a save in the game first.',
-        creation_disabled: 'Draft generation is paused in Global Connectors.',
+        creation_disabled: 'AI drafting is off in Global Connectors.',
         no_connector: 'Choose a Quest Creation connector in Global Connectors.',
         inactive_playthrough: 'The active playthrough changed. Reload before saving or activating a quest.',
         stale_load: 'The game saved or loaded during generation. Try again.',
@@ -223,7 +223,7 @@
     const statusBadge = el('span', {class: 'badge'});
     const statusDetail = el('span');
     const editorMount = el('div');
-    const saveButton = el('button', {type: 'submit', class: 'btn-save', text: 'Save draft'});
+    const saveButton = el('button', {type: 'submit', class: 'btn-save', text: 'Save Draft'});
     const activateButton = el('button', {type: 'button', class: 'primary', text: 'Activate', 'aria-describedby': 'qa-activate-help'});
     const activateHelp = el('p', {id: 'qa-activate-help', class: 'muted'});
     const discardButton = el('button', {type: 'button', class: 'secondary', text: 'Discard changes'});
@@ -690,7 +690,7 @@
         body.replaceChildren(
             data.can_generate === true ? renderGenerator() : el('p', {class: 'muted', text: data.enabled
                 ? 'Choose a Quest Creation connector in Global Connectors to generate drafts.'
-                : 'Draft generation is paused in Global Connectors. You can still write and save quests.'}),
+                : 'AI drafting is off. You can still write quests.'}),
             alertBox, statusLine, form);
         const active = state.drafts.find(draft => draft.active);
         openQuest(active || null);

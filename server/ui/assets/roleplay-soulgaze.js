@@ -296,7 +296,7 @@
             });
             list.hidden = rows.length === 0;
             none.hidden = rows.length !== 0;
-            none.textContent = data.enabled === false ? 'NPC perception is turned off in World rules.' : 'No scans yet.';
+            none.textContent = data.enabled === false ? 'NPC perception is turned off in Settings → World & Lore.' : 'No scans yet.';
         }).catch(function () {
             none.textContent = 'Scans could not be read.';
         });

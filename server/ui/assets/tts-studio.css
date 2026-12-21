@@ -53,12 +53,11 @@
     /* Content Section Headers */
     .content-section h1, .indent5 h1, .content-section h2.tts-section-title {
         font-family: 'MagicCards', serif;
-        font-size: 1.8em;
+        font-size: 1.3em;
         color: rgb(242, 124, 17);
-        text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
         word-spacing: 8px;
-        text-align: center;
-        margin-bottom: 20px;
+        text-align: left;
+        margin: 0 0 12px;
     }
 
     /* Form Container Styling */
@@ -285,7 +284,7 @@
         }
 
         .content-section h1, .indent5 h1, .content-section h2.tts-section-title {
-            font-size: 1.6em;
+            font-size: 1.25em;
         }
     }
 
@@ -295,7 +294,7 @@
         }
 
         .content-section h1, .indent5 h1, .content-section h2.tts-section-title {
-            font-size: 1.3em;
+            font-size: 1.2em;
         }
 
         .button-group {
@@ -395,7 +394,7 @@
 .voice-management .tts-player .button-group { margin-top: 8px; }
 .voice-management .tts-player > .tts-hint:first-child { margin-top: 0; }
 
-/* Filler Voices uses the same Studio controls for custom and built-in lines. */
+/* Filler Lines uses the same Studio controls for custom and built-in lines. */
 #tts-fillers .filler-row {
     display: flex;
     align-items: center;

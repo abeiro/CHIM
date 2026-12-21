@@ -68,7 +68,7 @@
     const FIELDS = [
         { name: 'enabled', label: 'Offer this action', type: 'boolean' },
         // DialogueActions::askFirst sends the label as the Allow or Cancel prompt; NpcActionOutcomes names a plugin result by it.
-        { name: 'label', label: 'Label', type: 'string', note: 'The name on this page, and on the in-game Allow or Cancel prompt when Ask before doing this is on. The model uses the ID, not the label.' },
+        { name: 'label', label: 'Label', type: 'string', note: 'The name on this page, and on the in-game Allow or Cancel prompt when Ask Before Doing This is on.' },
         { name: 'description', label: 'Description', type: 'string', rows: 3, note: 'What the model is told this action does and when to use it.' },
         // ActionMetadata::applyToRows puts the summary in the prompt row the model reads.
         { name: 'summary', label: 'Summary', type: 'string', rows: 1, note: 'The one line the model sees in its list of actions. This page shows it too.' },
@@ -1357,7 +1357,7 @@
             const states = make('div', { class: 'ac-rule-pair' });
             RULE_ACTOR_STATES.forEach((spec) => states.append(textArea(spec.name, spec.label, 2)));
             panels.offered.append(group('Plugin state', [states],
-                'One key per line, such as my-mod.follower: a short fact a plugin set on this NPC. A key that is not set fails "Only when" and is ignored for "Hide when".'));
+                'One key per line: a short fact a plugin set on this NPC, such as my-mod.follower. A key that is not set fails "Only when" and is ignored for "Hide when".'));
         }
         if (RULE_FACTIONS.every((spec) => saved.fields.includes(spec.name))) {
             const factions = make('div', { class: 'ac-rule-pair' });
@@ -1643,7 +1643,9 @@
         confirmReset = false;
         dialogTitle.textContent = rowByKey(key)?.querySelector('.action-name-text')?.textContent || source.dataset.title || 'Action';
         const sourceId = rowByKey(key)?.dataset.id || source.dataset.acRemoteId || '';
-        dialogSubtitle.textContent = (source.dataset.subtitle || '') + (sourceId ? ' · ' + sourceId : '');
+        // The action's ID stays in the subtitle's tooltip; the subtitle itself reads as words.
+        dialogSubtitle.textContent = source.dataset.subtitle || '';
+        dialogSubtitle.title = sourceId ? 'ID: ' + sourceId : '';
         topHost.replaceChildren(topMeta, confirmBox);
         topMeta.replaceChildren();
         panels.text.replaceChildren();
@@ -2151,7 +2153,7 @@
             }
             if (turn.status === 'mismatch') {
                 box.append(notice('error', 'Does not match this NPC.',
-                    'Turn ' + requestId + ' was recorded, but not for this NPC in this playthrough, session and runtime ID, or its capture is ambiguous. '
+                    'Turn ' + requestId + ' was recorded, but not for this NPC in this save, session and runtime ID, or its capture is ambiguous. '
                     + 'Its offer list is not shown, so it cannot be mistaken for this NPC\'s.'));
                 return box;
             }

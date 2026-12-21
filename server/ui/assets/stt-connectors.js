@@ -36,7 +36,7 @@
             help: {language: 'Language to detect for STT. Optional code such as en; blank lets Whisper detect it.', model: 'Required. The Whisper model, such as whisper-1.'},
             note: 'Speech is transcribed in the language spoken; translation to English is not supported.'},
         parakeet: {title: 'parakeet-api-server', order: ['model', 'language', 'vocabulary'], quiet: ['language', 'vocabulary'],
-            help: {model: 'Required by the driver, which always sends one; Parakeet runs its loaded model. parakeet-tdt-0.6b-v3 keeps it readable.',
+            help: {model: 'Parakeet uses whatever model it has loaded; this name is only a label.',
                 language: 'Parakeet detects the language itself and ignores this.', vocabulary: 'Parakeet ignores this.'},
             note: 'Uses the OpenAI-compatible driver with the DwemerDistro Parakeet endpoint. No API key is needed.'},
         localwhisper: {title: 'Local Whisper', order: [], refused: ['model', 'language', 'vocabulary'],

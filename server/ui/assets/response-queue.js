@@ -8,7 +8,7 @@
     const limit = params.get('limit') === '200' ? 200 : 100;
     const number = Number(params.get('offset'));
     const offset = Number.isSafeInteger(number) && number >= 0 ? number : 0;
-    const meanings = {pending:'Work is pending.',completed:'Work is complete and awaiting game retrieval.',delivered:'Retrieved by the game. This does not prove speech finished.',cancelled:'Cancelled; no longer available for delivery.',expired:'Expired; no longer available for delivery.'};
+    const meanings = {pending:'Work is pending.',completed:'Ready and waiting for the game to collect it.',delivered:'Retrieved by the game. This does not prove speech finished.',cancelled:'Cancelled; no longer available for delivery.',expired:'Expired; no longer available for delivery.'};
     const textParam = name => (params.get(name) ?? '').trim().slice(0, 200);
     // Filters the edit API accepts here: exact state and request ID, text search and ID order (the donor lists oldest first).
     const filters = {status: Object.hasOwn(meanings, params.get('status') ?? '') ? params.get('status') : '', q: textParam('q'), request: textParam('request'), order: params.get('order') === 'newest' ? 'newest' : ''};
@@ -43,15 +43,15 @@
     const summaryOf = item => {
         const request = typeof item.request_id === 'string' && item.request_id !== '' ? item.request_id : null;
         const rows = [
-            ['State', `${escape(item.status)} <span class="muted">${escape(meanings[item.status] || 'Unknown recorded state.')}</span>`],
+            ['State', `${escape(item.status)} — <span class="muted">${escape(meanings[item.status] || 'Unknown recorded state.')}</span>`],
             ['Type', escape(item.message_type)],
-            ['Created (UTC)', escape(item.created_at ?? '—')],
-            ['Completed', escape(item.completed_at ?? '—')],
-            ['Delivered', escape(item.delivered_at ?? '—')],
-            ['Cancelled', escape(item.cancelled_at ?? '—')],
-            ['Expires', escape(item.expires_at ?? '—')],
-            ['Notification attempts', escape(item.notify_attempts ?? '—')],
-            ['Request ID', request ? `<span class="mono">${escape(request)}</span> <a href="${escape(build('requests', {request}))}">Request logs</a>` : '—'],
+            ['Created (UTC)', escape(item.created_at ? time(item.created_at) : '—')],
+            ['Completed', escape(item.completed_at ? time(item.completed_at) : '—')],
+            ['Delivered', escape(item.delivered_at ? time(item.delivered_at) : '—')],
+            ['Cancelled', escape(item.cancelled_at ? time(item.cancelled_at) : '—')],
+            ['Expires', escape(item.expires_at ? time(item.expires_at) : '—')],
+            ['Notification Attempts', escape(item.notify_attempts ?? '—')],
+            ['Request ID', request ? `<span class="mono">${escape(request)}</span> <a href="${escape(build('requests', {request}))}">Request Logs</a>` : '—'],
             ['Scope', escape(item.request_scope ?? '—')],
         ];
         return rows.map(([label, html]) => `<div><dt>${label}</dt><dd>${html}</dd></div>`).join('');
@@ -67,7 +67,7 @@
         dialog = current;
         current.className = 'control-payload-dialog';
         current.setAttribute('aria-labelledby','queue-message-title');
-        current.innerHTML = `<div class="modal-head"><h2 id="queue-message-title" class="modal-title">Stored message (ID ${Number(id)})</h2><div class="control-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Close</button></div></div><div class="modal-body"><p role="status">Loading message…</p><dl class="control-record-summary" hidden></dl><pre class="modal-pre"></pre></div>`;
+        current.innerHTML = `<div class="modal-head"><h2 id="queue-message-title" class="modal-title">Stored Message (ID ${Number(id)})</h2><div class="control-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Close</button></div></div><div class="modal-body"><p role="status">Loading message…</p><dl class="control-record-summary" hidden></dl><details class="control-raw-data"><summary>Raw Data</summary><pre class="modal-pre"></pre></details></div>`;
         root.append(current);
         const close = () => { closeDialog(); remember(null); (opener?.isConnected ? opener : root).focus(); };
         current.querySelector('[data-close]').addEventListener('click',close);
@@ -124,8 +124,8 @@
     const render = list => {
         const empty = offset > 0 ? '<div class="empty-state">No messages on this page. Use Previous to return.</div>'
             : filtered ? `<div class="empty-state">No messages match these filters. <a href="${escape(clearUrl())}">Clear filters</a></div>` : '<div class="empty-state">No queued responses yet.</div>';
-        results().innerHTML = `<div class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}messages. Page ${Math.floor(offset / limit) + 1} / ${Math.max(1,Math.ceil(list.total / limit))}. ${filters.order ? 'Highest' : 'Lowest'} ID first.
-            <details class="control-states"><summary>Message states</summary><dl>${Object.entries(meanings).map(([state,meaning]) => `<dt>${state}</dt><dd>${meaning}</dd>`).join('')}</dl></details></div>
+        results().innerHTML = `<div class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}messages.${Math.ceil(list.total / limit) > 1 ? ` Page ${Math.floor(offset / limit) + 1} / ${Math.ceil(list.total / limit)}.` : ''}
+            <details class="control-states"><summary>Message States</summary><dl>${Object.entries(meanings).map(([state,meaning]) => `<dt>${state}</dt><dd>${meaning}</dd>`).join('')}</dl></details></div>
             <div class="table-container" role="region" tabindex="0" aria-label="Response Queue">${list.items.length ? `<table class="queue-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-type"><col class="col-state"><col class="col-request"><col class="col-scope"><col class="col-attempts"><col class="col-error"><col class="col-view"></colgroup><thead><tr>${COLUMNS.map(label => label ? `<th scope="col">${label}</th>` : '<th scope="col"><span class="visually-hidden">Record</span></th>').join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
         // Next joins the button row in the donor position (after Previous); the rest of the toolbar is left as it was.
         if (offset + list.items.length < list.total) {

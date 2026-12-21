@@ -200,7 +200,6 @@
     background:#141414; color:#f0f0f0; font:13px/1.4 inherit; }
 .slv-assist-form textarea:focus-visible { outline:2px solid var(--slv-accent); outline-offset:0; }
 .slv-assist-actions { display:flex; gap:6px; justify-content:flex-end; }
-.control-page .slv .slv-assist-actions button.slv-assist-send { border-color:rgba(242,124,17,.8) !important; background:#8a4a10 !important; color:#fff !important; }
 .slv-assist-note { margin:0; padding:0 12px 10px; color:#8a8a8a; font-size:11px; }
 .slv-row-tools { display:inline-flex; gap:4px; align-self:start; }
 @container (max-width: 760px) { .slv-row-tools { grid-column:4; grid-row:1; } }

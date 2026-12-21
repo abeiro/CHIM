@@ -95,10 +95,10 @@
                 <span class="ac-row-summary"{% if action.metadata is defined %} data-ac-row-text{% endif %}>{{ action.summary ?: action.instruction }}</span>
             </button>
             <span class="ac-badges">
-                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if needs is not empty %}{% set waiting = needs|filter(need => need.ready is same as(false)) is not empty %}<span class="ac-badge ac-badge-warn" data-ac-badge="needs" title="{{ waiting ? 'On, but not offered until the setting below is on' : 'On, but offered only to NPCs that have the setting below' }}">{{ waiting ? 'Not offered yet' : 'Needs an NPC setting' }}</span>{% endif %}{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}{% if action.replaced_by %}<span class="ac-badge ac-badge-source" title="A plugin action hides this one while it is offered">Replaced by plugin</span>{% endif %}
+                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not Offered</span>{% if needs is not empty %}{% set waiting = needs|filter(need => need.ready is same as(false)) is not empty %}<span class="ac-badge ac-badge-warn" data-ac-badge="needs" title="{{ waiting ? 'On, but not offered until the setting below is on' : 'On, but offered only to NPCs that have the setting below' }}">{{ waiting ? 'Not Offered Yet' : 'Needs NPC Setting' }}</span>{% endif %}{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}{% if action.replaced_by %}<span class="ac-badge ac-badge-source" title="A plugin action hides this one while it is offered">Replaced by plugin</span>{% endif %}
             </span>
             <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ action.label|e('html_attr') }}">Edit</button>
-            {% for need in needs %}<p class="ac-row-needs">Also needs: {{ need.text }} <a href="{{ (ui_base_path ~ need.href)|e('html_attr') }}">{{ need.link }}</a></p>{% endfor %}
+            {% for need in needs %}<p class="ac-row-needs">Also needs: {{ need.text }}{% if need.href %} <a href="{{ (ui_base_path ~ need.href)|e('html_attr') }}">{{ need.link }}</a>{% endif %}</p>{% endfor %}
         </div>
         {% endfor %}
         {% for item in declarations %}
@@ -110,7 +110,7 @@
                 <span class="ac-row-summary">{{ item.registration_text }}</span>
             </button>
             <span class="ac-badges">
-                <span class="ac-badge ac-badge-source">{{ item.plugin_name }}</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if item.registration != 'manifest_allows' %}<span class="ac-badge ac-badge-bad">{{ item.registration_label }}</span>{% endif %}{% if item.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}
+                <span class="ac-badge ac-badge-source">{{ item.plugin_name }}</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not Offered</span>{% if item.registration != 'manifest_allows' %}<span class="ac-badge ac-badge-bad">{{ item.registration_label }}</span>{% endif %}{% if item.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}
             </span>
             <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.label|e('html_attr') }}">Edit</button>
         </div>
@@ -124,7 +124,7 @@
                 <span class="ac-row-summary" data-ac-row-text>{{ item.effective_summary }}</span>
             </button>
             <span class="ac-badges">
-                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span><span class="ac-badge ac-badge-source">{{ item.owner }}</span>
+                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not Offered</span><span class="ac-badge ac-badge-source">{{ item.owner }}</span>
             </span>
             <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.effective_label|e('html_attr') }}">Edit</button>
         </div>
@@ -161,7 +161,7 @@
             <dt>Confirmation</dt><dd>{{ action.definition.confirmation }}</dd>
             {% if action.definition.cooldown %}<dt>Cooldown</dt><dd>{{ action.definition.cooldown }}</dd>{% endif %}
             {% endif %}
-            {% for need in action.needs|default([]) %}<dt>Also needs</dt><dd>{{ need.text }} <a href="{{ (ui_base_path ~ need.href)|e('html_attr') }}">{{ need.link }}</a>{% if need.ready is same as(true) %} (set){% endif %}</dd>{% endfor %}
+            {% for need in action.needs|default([]) %}<dt>Also needs</dt><dd>{{ need.text }}{% if need.href %} <a href="{{ (ui_base_path ~ need.href)|e('html_attr') }}">{{ need.link }}</a>{% endif %}{% if need.ready is same as(true) %} (set){% endif %}</dd>{% endfor %}
         </dl>
         {# The code's own names: owner call site, game flag, source file, migrations and wire fields. #}
         <details class="ac-technical">
@@ -239,14 +239,14 @@
             <div class="ac-close-guard" data-ac-guard role="group" aria-labelledby="ac-guard-text" hidden>
                 <p id="ac-guard-text">This action has unsaved changes.</p>
                 <div class="ac-meta-buttons">
-                    <button type="button" class="action-button secondary" data-ac-guard-stay>Keep editing</button>
-                    <button type="button" class="action-button secondary ac-danger-button" data-ac-guard-discard>Discard and close</button>
+                    <button type="button" class="action-button secondary" data-ac-guard-stay>Keep Editing</button>
+                    <button type="button" class="action-button secondary ac-danger-button" data-ac-guard-discard>Discard And Close</button>
                 </div>
             </div>
             <div class="ac-tabs" role="tablist" aria-label="Edit action">
                 <button type="button" role="tab" id="ac-tab-text" aria-controls="ac-panel-text" aria-selected="true" data-ac-tab="text">Text</button>
                 <button type="button" role="tab" id="ac-tab-behaviour" aria-controls="ac-panel-behaviour" aria-selected="false" tabindex="-1" data-ac-tab="behaviour">Behaviour</button>
-                <button type="button" role="tab" id="ac-tab-offered" aria-controls="ac-panel-offered" aria-selected="false" tabindex="-1" data-ac-tab="offered">When offered</button>
+                <button type="button" role="tab" id="ac-tab-offered" aria-controls="ac-panel-offered" aria-selected="false" tabindex="-1" data-ac-tab="offered">When Offered</button>
             </div>
             <div class="action-modal-body" id="ac-detail-body">
                 <div class="ac-editor-top" data-ac-top></div>
@@ -261,7 +261,8 @@
             <div class="ac-editor-bar">
                 <span class="ac-meta-status" data-ac-status role="status" tabindex="-1"></span>
                 <div class="ac-meta-buttons">
-                    <button type="button" class="action-button secondary ac-danger-button" data-ac-reset-all>Reset to default</button>
+                    <button type="button" class="action-button secondary" data-ac-close>Cancel</button>
+                    <button type="button" class="action-button secondary ac-danger-button" data-ac-reset-all>Reset To Default</button>
                     <button type="submit" class="action-button save-button" data-ac-save>Save</button>
                 </div>
             </div>
@@ -291,18 +292,21 @@
                         <button type="button" class="action-button secondary" data-ac-preview-next disabled>Next</button>
                     </div>
                 </div>
-                <div class="ac-preview-row">
-                    <label for="ac-preview-id">Character ID</label>
-                    <input type="text" id="ac-preview-id" inputmode="numeric" autocomplete="off" spellcheck="false">
-                </div>
-                <div class="ac-preview-row">
-                    <label for="ac-preview-request">Request ID <span class="helper-text">(optional)</span></label>
-                    <input type="text" id="ac-preview-request" autocomplete="off" spellcheck="false" placeholder="Latest turn" aria-describedby="ac-preview-request-help">
-                    <p class="helper-text" id="ac-preview-request-help">One turn's ID from Request Logs.</p>
-                </div>
+                <details class="ac-preview-row ac-preview-advanced">
+                    <summary>Advanced</summary>
+                    <div class="ac-preview-row">
+                        <label for="ac-preview-id">Character ID</label>
+                        <input type="text" id="ac-preview-id" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="ac-preview-row">
+                        <label for="ac-preview-request">Request ID <span class="helper-text">(optional)</span></label>
+                        <input type="text" id="ac-preview-request" autocomplete="off" spellcheck="false" placeholder="Latest turn" aria-describedby="ac-preview-request-help">
+                        <p class="helper-text" id="ac-preview-request-help">One turn's ID from Request Logs.</p>
+                    </div>
+                </details>
                 <p class="ac-meta-error" id="ac-preview-error" role="alert" tabindex="-1" hidden></p>
                 <div class="ac-meta-buttons">
-                    <button type="submit" class="action-button secondary" data-ac-preview-show>Show preview</button>
+                    <button type="submit" class="action-button secondary" data-ac-preview-show>Show Preview</button>
                     <button type="button" class="action-button secondary" data-ac-preview-clear>Clear</button>
                 </div>
             </form>
@@ -313,6 +317,6 @@
             </div>
         </div>
     {% endset %}
-    {{ ui.modal('ac-test-dialog', 'Test an NPC', {class: 'ac-wide-dialog', subtitle: 'Which actions one NPC was offered on a recorded turn, and why. Reads saved data only.', subtitle_id: 'ac-test-subtitle', close_attrs_html: 'data-ac-dialog-close', content_html: test_content}) }}
+    {{ ui.modal('ac-test-dialog', 'Test An NPC', {class: 'ac-wide-dialog', subtitle: 'Which actions one NPC was offered on a recorded turn, and why.', subtitle_id: 'ac-test-subtitle', close_attrs_html: 'data-ac-dialog-close', content_html: test_content}) }}
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path|e }}/assets/action-catalog.js"></script>{% endblock %}

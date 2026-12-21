@@ -94,13 +94,13 @@
         return value;
     }
 
-    const FORBIDDEN = 'This server manages playthrough copies only from a browser on its own machine.';
+    const FORBIDDEN = 'The server refused this request. Reload the page and try again.';
     // A review only reads, so its failures never leave a deletion half-done; every other write may have run when unanswered.
     const WORDS = {
-        copy: {unknown: 'The copy may or may not have been made. ', missing: 'That playthrough no longer exists.',
+        copy: {unknown: 'The copy may or may not have been made. ', missing: 'That save no longer exists.',
             refused: 'The copy was refused.', said: 'The copy was refused. ', failed: 'The copy failed. '},
         restore: {unknown: 'The restore may or may not have run. ', missing: 'That copy no longer exists.',
-            refused: 'The original playthrough must be inactive, an older copy’s save points must still match, and every NPC the copy names must still exist.',
+            refused: 'The original save must not be the one you are playing, an older copy’s save points must still match, and every NPC the copy names must still exist.',
             said: 'The restore was refused. ', failed: 'The restore failed. '},
         preview: {unknown: 'The deletion could not be reviewed, so nothing was deleted. ',
             missing: 'The deletion could not be reviewed, so nothing was deleted. One or more of those copies may no longer exist.',
@@ -151,9 +151,10 @@
         return true;
     }
 
+    // Game time is stored in game-timestamp units; one in-game day is 10,000,000 (as in save-delete.js).
     const formatGameTime = value => {
         if (value === null || value === undefined || value === '') return null;
-        return typeof value === 'number' ? value.toLocaleString('en-US') : value;
+        return typeof value === 'number' && value >= 0 ? `Day ${Math.floor(value / 10000000) + 1}` : String(value);
     };
     const UTC_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]00:?00)?$/;
     const timeText = value => {
@@ -188,7 +189,7 @@
 
     function renderCopyForm() {
         const section = el('section', {className: 'pt-copy-section', 'aria-labelledby': 'pt-copy-make-title'},
-            el('h2', {id: 'pt-copy-make-title', className: 'pt-copy-heading', text: 'Make a copy'}));
+            el('h2', {id: 'pt-copy-make-title', className: 'pt-copy-heading', text: 'Make A Copy'}));
         if (data.playthroughs.length === 0) {
             section.append(el('p', {className: 'empty-state', text: 'No saves are recorded yet. Load a save in the game to start one.'}));
             return section;
@@ -207,7 +208,7 @@
             }));
         const input = el('input', {type: 'text', name: 'label', required: true, maxlength: LABEL_MAX, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'pt-copy-label-help'});
         input.value = draft.label;
-        const submit = el('button', {type: 'submit', className: 'btn-base btn-primary', 'data-pt-submit': true, text: 'Make copy'});
+        const submit = el('button', {type: 'submit', className: 'btn-base btn-primary', 'data-pt-submit': true, text: 'Make Copy'});
         const help = el('p', {id: 'pt-copy-label-help', className: 'pt-copy-help', text: `A name to recognise the copy by, up to ${LABEL_MAX} characters on one line.`});
         const form = el('form', {className: 'control-filters pt-copy-form', novalidate: true},
             el('label', {}, 'Save', select),
@@ -248,13 +249,13 @@
                 el('caption', {className: 'visually-hidden', text: 'Saves'}),
                 el('thead', {}, el('tr', {},
                     el('th', {scope: 'col', text: 'Save'}), el('th', {scope: 'col', text: 'Status'}),
-                    el('th', {scope: 'col', text: 'Last saved (game time)'}), el('th', {scope: 'col', text: 'Copies'}))),
+                    el('th', {scope: 'col', text: 'Last Saved'}), el('th', {scope: 'col', text: 'Copies'}))),
                 el('tbody', {}, data.playthroughs.map(item => {
                     const saved = formatGameTime(item.last_saved_gamets);
                     return el('tr', {},
                         el('th', {scope: 'row', title: 'Save ID ' + item.playthrough_id, text: saveName(item.playthrough_id)}),
                         el('td', {}, pill(item.active)),
-                        el('td', {className: saved === null ? 'pt-copy-muted' : 'mono', text: saved ?? 'Not saved yet'}),
+                        el('td', {className: saved === null ? 'pt-copy-muted' : null, title: saved === null ? null : String(item.last_saved_gamets), text: saved ?? 'Not saved yet'}),
                         el('td', {text: String(counts.get(String(item.playthrough_id)) ?? 0)}));
                 })))));
         return section;
@@ -268,8 +269,8 @@
             return section;
         }
         const ordered = newestFirst(data.copies, 'created_at');
-        const review = actionButton('Delete selected…', {className: 'btn-base pt-copy-danger', 'data-pt-review': true, 'aria-describedby': 'pt-copy-selected-count'});
-        const clear = actionButton('Clear selection', {'data-pt-clear': true});
+        const review = actionButton('Delete Selected…', {className: 'btn-base pt-copy-danger', 'data-pt-review': true, 'aria-describedby': 'pt-copy-selected-count'});
+        const clear = actionButton('Clear Selection', {'data-pt-clear': true});
         review.addEventListener('click', () => {
             if (busy || selected.size === 0) return;
             const ids = ordered.map(copy => String(copy.copy_id)).filter(id => selected.has(id));
@@ -290,7 +291,7 @@
             if (selected.size > 0 && ordered.length > CLEANUP_MAX) announce(`Selected the newest ${CLEANUP_MAX} copies. Up to ${CLEANUP_MAX} can be deleted at once.`);
         });
         section.append(
-            el('p', {className: 'pt-copy-help pt-copy-bulk-help', text: `Delete one copy from its row, or tick up to ${CLEANUP_MAX} and use Delete selected. You review the exact copies before anything moves, and deleted copies can be recovered below.`}),
+            el('p', {className: 'pt-copy-help pt-copy-bulk-help', text: `Delete one copy from its row, or tick up to ${CLEANUP_MAX} and use Delete Selected. You review the exact copies before anything moves, and deleted copies can be recovered below.`}),
             el('div', {className: 'pt-copy-bulk', role: 'group', 'aria-label': 'Selected copies'},
                 el('span', {id: 'pt-copy-selected-count', className: 'pt-copy-bulk-count', 'aria-live': 'polite', 'data-pt-count': true}),
                 review, clear),
@@ -299,7 +300,7 @@
                     el('caption', {className: 'visually-hidden', text: 'Copies'}),
                     el('thead', {}, el('tr', {},
                         el('th', {scope: 'col', className: 'pt-copy-select-col'}, all),
-                        el('th', {scope: 'col', text: 'Name'}), el('th', {scope: 'col', text: 'Original playthrough'}),
+                        el('th', {scope: 'col', text: 'Name'}), el('th', {scope: 'col', text: 'Original Save'}),
                         el('th', {scope: 'col', text: 'Created'}), el('th', {scope: 'col', text: 'Actions'}))),
                     el('tbody', {}, ordered.map(copy => {
                         const id = String(copy.copy_id);
@@ -355,12 +356,12 @@
             el('table', {className: 'pt-copy-table pt-recovery-table'},
                 el('caption', {className: 'visually-hidden', text: 'Deleted copies'}),
                 el('thead', {}, el('tr', {},
-                    el('th', {scope: 'col', text: 'Name'}), el('th', {scope: 'col', text: 'Original playthrough'}),
+                    el('th', {scope: 'col', text: 'Name'}), el('th', {scope: 'col', text: 'Original Save'}),
                     el('th', {scope: 'col', text: 'Created'}), el('th', {scope: 'col', text: 'Deleted'}), el('th', {scope: 'col', text: 'Recover'}))),
                 el('tbody', {}, newestFirst(data.deleted_copies, 'deleted_at').map(copy => {
                     const label = copyLabel(copy);
                     // An orphan has no original to return to, so Recover is held with its reason beside it.
-                    const blocker = originalOf(copy) ? null : 'Original playthrough not found.';
+                    const blocker = originalOf(copy) ? null : 'Original save not found.';
                     const reasonId = 'pt-recover-reason-' + idSafe(String(copy.copy_id));
                     const recover = actionButton('Recover', {
                         'data-pt-recover': String(copy.copy_id),
@@ -398,7 +399,7 @@
 
     function render() {
         if (loadFailed && !data) {
-            const retry = actionButton('Try again', {className: 'btn-base btn-secondary'});
+            const retry = actionButton('Try Again', {className: 'btn-base btn-secondary'});
             retry.addEventListener('click', () => { content.replaceChildren(el('p', {role: 'status', text: 'Loading saves…'})); refresh(); });
             content.replaceChildren(el('p', {className: 'error', role: 'alert', text: loadFailed === FORBIDDEN ? READ_FAILED + ' ' + FORBIDDEN : READ_FAILED}), el('div', {className: 'btn-row'}, retry));
             return;
@@ -454,7 +455,7 @@
         });
         content.querySelectorAll('.pt-copy-form input').forEach(node => { node.readOnly = Boolean(busy); });
         const submit = content.querySelector('[data-pt-submit]');
-        if (submit) submit.textContent = busy === 'copy' ? 'Making copy…' : 'Make copy';
+        if (submit) submit.textContent = busy === 'copy' ? 'Making Copy…' : 'Make Copy';
         if (busy) refreshButton.setAttribute('aria-disabled', 'true'); else refreshButton.removeAttribute('aria-disabled');
     }
 
@@ -543,11 +544,11 @@
     }
 
     function confirmRestore(copy, label, opener) {
-        openDialog('Restore this copy?', [
+        openDialog('Restore This Copy?', [
             el('p', {}, 'Save ', el('strong', {text: saveName(copy.playthrough_id)}), ' will go back to everything saved in copy ',
                 el('strong', {text: `“${label}”`}), copy.created_at ? ` (made ${timeText(copy.created_at)})` : '', '.'),
-            el('p', {text: 'Restoring replaces that playthrough’s NPC states, save points, events, memories, diaries, relationships, quests and the rest of the copy with the copied versions. What happened after the copy is lost. Keep that playthrough inactive while you restore.'}),
-        ], 'Restore copy', 'btn-primary', opener, () => {
+            el('p', {text: 'Restoring replaces that save’s NPC states, save points, events, memories, diaries, relationships, quests and the rest of the copy with the copied versions. What happened after the copy is lost. Do not play that save while you restore.'}),
+        ], 'Restore Copy', 'btn-primary', opener, () => {
             write('restore', PATH + '/' + encodeURIComponent(String(copy.copy_id)) + '/restore', {}, `Copy “${label}” was restored to save ${saveName(copy.playthrough_id)}.`);
         });
     }
@@ -569,12 +570,12 @@
                         original?.active ? ' (active)' : original ? '' : ' (missing)',
                         ' · made ', copy.created_at ? timeText(copy.created_at) : 'at an unknown time'));
             })),
-            ofActive ? el('p', {text: 'Deleting a copy of the active playthrough moves only the stored copy. The playthrough itself is not changed.'}) : null,
+            ofActive ? el('p', {text: 'Deleting a copy of the save you are playing moves only the stored copy. The save itself is not changed.'}) : null,
             el('p', {className: 'pt-copy-preview-meta', 'data-pt-expiry': true}, 'This review expires at ', expires, '. After that nothing is deleted, and you can review again.'),
         ];
         const ids = copies.map(copy => String(copy.copy_id));
         openDialog(count === 1 ? 'Delete this copy?' : `Delete ${count} copies?`, body,
-            count === 1 ? 'Delete copy' : `Delete ${count} copies`, 'pt-copy-danger', opener, () => {
+            count === 1 ? 'Delete Copy' : `Delete ${count} Copies`, 'pt-copy-danger', opener, () => {
                 write('cleanup', PATH + '/cleanup', {preview_token: preview.preview_token},
                     `${count === 1 ? `Copy “${copyLabel(copies[0])}” was` : `${count} copies were`} moved to Recovery.`,
                     () => ids.forEach(id => selected.delete(id)),

@@ -779,7 +779,11 @@
             const units =[500, 1000, 5000, 10000, 50000].find(u => u * view.s > 60) || 50000, px = units * view.s;
             ctx.fillStyle = 'rgba(232, 228, 218, 0.8)'; ctx.fillRect(width - 20 - px, height - 40, px, 2);
             label(units >= 1000 ? `${units / 1000}k units` : `${units} units`, width - 20 - px / 2, height - 50, {font: font(10), align: 'center', colour: '#aaa69e'});
-            if (!places.length) label('The location catalog is empty. The map fills once the game sends its locations.', width / 2, height / 2, {align: 'center', colour: '#aaa69e'});
+            // Two short lines so the empty-map note fits a phone-width canvas.
+            if (!places.length) {
+                label('No places yet.', width / 2, height / 2 - 9, {align: 'center', colour: '#aaa69e'});
+                label('The map fills as you explore.', width / 2, height / 2 + 9, {align: 'center', colour: '#aaa69e'});
+            }
         };
         const drawTown = town => {
             const layout = layoutOf(town), c = layout.centre, [cx, cy] = toScreen(c.x, c.y);

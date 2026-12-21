@@ -513,7 +513,7 @@ final class DatabaseBackupEditor
     /** What a factory reset keeps, shown in the preview. */
     private const RESET_KEPT = [
         'Settings, profiles and presets', 'LLM, TTS, STT and ITT connectors and API key references', 'Registered NPCs and their biographies',
-        'Character Creator recipes', 'Oghma articles and custom knowledge', 'The location catalog, item descriptions and actions', 'Prompts, plugins and plugins',
+        'Character Creator recipes', 'Oghma articles and custom knowledge', 'The location catalog, item descriptions and actions', 'Prompts and plugins',
         'Backups on this server',
     ];
 

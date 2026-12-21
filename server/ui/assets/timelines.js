@@ -56,7 +56,7 @@
         const value = await reply.json().catch(() => null);
         if (!reply.ok) {
             const code = isObject(value) && typeof value.error === 'string' ? value.error : '';
-            if (reply.status === 403) throw new Error('This server manages timelines only from a browser on its own machine.');
+            if (reply.status === 403) throw new Error('The server refused this request. Reload the page and try again.');
             if (code === 'discarded') throw new Error('That timeline was already deleted, so it cannot be kept.');
             if (code === 'restored') throw new Error('You loaded a save from that timeline, so it is in play again.');
             if (code === 'not_found') throw new Error('That timeline no longer exists.');
@@ -76,7 +76,7 @@
         content.setAttribute('aria-busy', 'false');
         const branches = data.branches;
         const threshold = data.threshold_days > 0
-            ? `Rollbacks of ${data.threshold_days} in-game day${data.threshold_days === 1 ? '' : 's'} or more are kept here.`
+            ? `Rollbacks of ${data.threshold_days} in-game day${data.threshold_days === 1 ? '' : 's'} or more are kept here until you answer them (Memory setting “Keep Rollbacks Of At Least”).`
             : 'Rollbacks are deleted without asking (threshold 0).';
         content.append(el('p', {className: 'pt-copy-help', text: threshold}));
         if (branches.length === 0) {
@@ -112,7 +112,7 @@
                 el('thead', {}, el('tr', {},
                     el('th', {scope: 'col', text: 'Made'}),
                     el('th', {scope: 'col', text: 'Save'}),
-                    el('th', {scope: 'col', text: 'Went back'}),
+                    el('th', {scope: 'col', text: 'Went Back'}),
                     el('th', {scope: 'col', text: 'Holds'}),
                     el('th', {scope: 'col', text: 'Status'}),
                     el('th', {scope: 'col', text: 'Answer'}))),

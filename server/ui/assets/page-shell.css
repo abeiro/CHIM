@@ -4,8 +4,8 @@
   Both shells load this file last, after the page's own styles, so it owns two things and nothing else:
 
   1. The page gutters and top spacing. The scrolling frame (.herika-embed in herika-shell.twig, main.content in
-     shell.twig) carries them, so every page's content starts at the same place: 3% from each side on desktop,
-     10px on narrow screens, and 10px below the frame top. Page roots add no horizontal padding, side margin or
+     shell.twig) carries them, so every page's content starts at the same place: 10% from each side on desktop,
+     4% below 1200px, 10px on narrow screens, and 10px below the frame top. Page roots add no horizontal padding, side margin or
      max-width of their own; the scrollbar stays at the frame edge.
   2. The page header: the one slim bar (components/ui.twig page_head, .chim-page-head) with the page name in the
      title font and a one-line purpose beside it, and optional actions at the right end. The LLM Connectors header is
@@ -14,10 +14,11 @@
   Navigation, the frame border and background, and everything inside a page are left to their own files.
 */
 :root {
-    --chim-page-gutter: 3%;
+    --chim-page-gutter: 10%;
     --chim-page-top: 10px;
     --chim-page-bottom: 24px;
 }
+@media (max-width: 1199px) { :root { --chim-page-gutter: 4%; } }
 @media (max-width: 760px) { :root { --chim-page-gutter: 10px; --chim-page-bottom: 16px; } }
 
 /* The frame owns the gutters (percentages resolve against the frame width). */

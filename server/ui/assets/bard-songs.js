@@ -83,8 +83,8 @@
             bard.replaceChildren(new Option('All bards',''),...data.performers.map(name => new Option(name,name)));
             if (who && !data.performers.includes(who)) bard.add(new Option(who,who));
             bard.value = who;
-            run.replaceChildren(new Option('All playthroughs',''),...data.playthroughs.map(row => new Option(runName(row),row.playthrough_id)));
-            if (selection && !data.playthroughs.some(row => row.playthrough_id === selection)) run.add(new Option('Selected playthrough',selection));
+            run.replaceChildren(new Option('All Saves',''),...data.playthroughs.map(row => new Option(runName(row),row.playthrough_id)));
+            if (selection && !data.playthroughs.some(row => row.playthrough_id === selection)) run.add(new Option('Selected Save',selection));
             run.value = selection;
             get('[data-count]').textContent = data.total + (data.total === 1 ? ' song' : ' songs');
             get('.bard-pages').hidden = data.total <= 50;

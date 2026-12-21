@@ -247,7 +247,8 @@ window.ChimSettingsTransfer = (() => {
             dialog.innerHTML = '<form><h2 id="chim-transfer-title"></h2><p data-description></p><div data-preview></div><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-save" data-apply></button></div></form>';
             const form = dialog.querySelector('form');
             dialog.querySelector('h2').textContent = cloning ? 'Clone profile' : 'Import profile';
-            dialog.querySelector('[data-description]').textContent = 'Creates a new profile from saved name, prompt, active connector selections and behavior overrides. Slot, default flags and other metadata stay local.';
+            dialog.querySelector('[data-description]').textContent = cloning ? 'Copies the name, prompt, connectors and behaviour settings.'
+                : 'Creates a new profile from saved name, prompt, active connector selections and behavior overrides. Slot, default flags and other metadata stay local.';
             const preview = dialog.querySelector('[data-preview]');
             const error = dialog.querySelector('[data-error]');
             const apply = dialog.querySelector('[data-apply]');

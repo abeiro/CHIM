@@ -373,7 +373,7 @@
         cloud: (label) => ({
             intro: `Sync clones a local sample as a ${label} voice and caches its voice ID on this server, or links an account voice that already has the name. Forget drops only the cached ID. Delete removes a cloud voice only when this server created it. The local sample always stays.`,
             cache: `Each local sample, and whether ${label} has a voice for it. Voices in the ${label} account without a local sample are listed too.`,
-            batch: `Clone the local samples that have no ${label} voice yet, one at a time with a 2 second pause, as the donor does.`,
+            batch: `Clone the local samples that have no ${label} voice yet, one at a time with a 2 second pause.`,
             test: `Speaks the test sentence with the voice's cached ${label} ID. A voice without one is cloned or linked first. Saved pronunciations are not applied.`,
             cost: `Every clone, rebuild and test is a ${label} API request on your account and may be billed.`,
         }),
@@ -431,7 +431,7 @@
         p.connector.disabled = choices.length < 2 || state.batch.running;
         p.connectorHelp.replaceChildren();
         if (shared.loaded && choices.length === 0) {
-            p.connectorHelp.append(`No saved TTS connector uses the ${label} driver (${CATALOG[state.key].driver}), so nothing here can reach ${label}. `,
+            p.connectorHelp.append(`No ${label} connector yet. `,
                 make('a', { href: panel.dataset.connectorsUrl, text: 'Add one in Connectors' }), '.');
         } else if (choices.length > 0) {
             const connector = chosenConnector(state);
@@ -451,7 +451,7 @@
         const parts = [];
         if (state.status && !state.status.error && state.status.message) parts.push(state.status.message);
         if (state.status?.error) parts.push(state.status.error);
-        if (state.key === 'pockettts') parts.push(mode ? `Protocol: ${MODE_LABEL[mode]}${state.status || state.report ? '' : ' (from the saved connector; Check Status confirms it)'}.` : 'Protocol not known yet: Check Status or Refresh detects audio.cpp or the standard API.');
+        if (state.key === 'pockettts') parts.push(mode ? `Protocol: ${MODE_LABEL[mode]}${state.status || state.report ? '' : ' (from the saved connector; Check Status confirms it)'}.` : 'Not checked yet.');
         if (CATALOG[state.key].family === 'cloud' && state.status && !state.status.error) parts.push(`${CATALOG[state.key].label} is not contacted by Check Status; only the saved connector is read.`);
         if (!state.status && !state.statusBusy && title && !parts.length) parts.push('Not checked. Check Status asks the service whether it answers.');
         p.statusText.textContent = parts.join(' ');
@@ -949,7 +949,8 @@
     const renderFallbacks = () => {
         f.loadStatus.textContent = fallback.loading ? 'Loading fallback voices…' : '';
         f.form.hidden = !fallback.loaded;
-        f.runtime.hidden = fallback.consumed === null || !fallback.loaded;
+        // The normal case repeats the card's own text, so only the not-yet-used warning shows.
+        f.runtime.hidden = fallback.consumed !== false || !fallback.loaded;
         f.runtime.textContent = fallback.consumed === false
             ? 'Saved overrides are kept on this server, but runtime speech does not read them yet; NPCs still use the built-in race voices.'
             : 'Saved overrides apply to NPC speech on every TTS connector at once.';

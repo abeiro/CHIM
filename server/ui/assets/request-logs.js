@@ -61,9 +61,9 @@
         const request = typeof item.correlation_id === 'string' && item.correlation_id !== '' ? item.correlation_id : null;
         const rows = [
             ['Status', `<span class="${statusClass(item.status)}">${escape(item.status)}</span> HTTP ${escape(item.http_status ?? '—')}`],
-            ['Time (UTC)', escape(item.created_at)],
+            ['Time (UTC)', escape(time(item.created_at))],
             ['Connector / Model', log ? `${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''} · <span class="mono">${escape(item.model || '—')}</span>`
-                : `${escape(item.connector_settings?.label || (item.driver ? 'Unnamed · ' + item.driver : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
+                : `${escape(item.connector_settings?.label || (item.driver ? item.driver : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
             log ? ['Type', escape(LOGS[item.kind] ?? item.kind)] : ['Purpose', escape(item.purpose ?? '—')],
             ['Duration', item.duration_ms === null || item.duration_ms === undefined ? '—' : escape(item.duration_ms) + ' ms'],
             ['Request ID', request ? `<span class="mono">${escape(request)}</span> <a href="${escape(build('responses', {request}))}">Queued responses</a>` : '—'],
@@ -87,7 +87,7 @@
         // Switching between Request and Result reuses the record already read; nothing is sent again.
         const show = shown => {
             kind = shown;
-            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' payload (ID ' + Number(id) + ')';
+            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' Payload (ID ' + Number(id) + ')';
             current.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
             if (item) current.querySelector('pre').textContent = JSON.stringify(payloadOf(item, kind),null,2);
             remember(id, kind);
@@ -160,19 +160,30 @@
     // Donor columns and order. Prompts and replies are private playthrough text, so Request and Result show only their View
     // control here (the donor's 140-character previews are left out); the payload opens in the dialog.
     // The speech, transcription and vision log has no tokens or URL; its duration takes their place.
-    const COLUMNS = log ? ['ID','Time (UTC)','Connector / Model','Status','Duration','Request','Result','Error']
-        : ['ID','Time (UTC)','Connector / Model','Status','Tokens','URL','Request','Result','Error'];
+    // URL and Error appear only when a row on the page has one.
+    let showUrl = true;
+    let showError = true;
+    const columns = () => (log ? ['ID','Time (UTC)','Connector / Model','Status','Duration','Request','Result','Error']
+        : ['ID','Time (UTC)','Connector / Model','Status','Tokens','URL','Request','Result','Error'])
+        .filter(label => (label !== 'URL' || showUrl) && (label !== 'Error' || showError));
     const row = item => {
+        const errorCell = showError ? `<td class="mono log-error">${escape(item.error_message ?? '')}</td>` : '';
+        const urlCell = showUrl ? `<td class="mono cell-url">${escape(item.connector_settings?.url ?? '')}</td>` : '';
         const id = validId(item.id) ? Number(item.id) : null;
         const view = kind => id ? `<button type="button" class="btn-linklike" data-payload="${kind}" data-id="${id}" aria-label="View ${kind} payload for log ${id}">View</button>` : '';
-        if (log) return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${escape(item.duration_ms)} ms</td><td>${view('request')}</td><td>${view('result')}</td><td class="mono log-error">${escape(item.error_message ?? '')}</td></tr>`;
-        return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.connector_settings?.label || item.driver)}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${tokens(item)}</td><td class="mono cell-url">${escape(item.connector_settings?.url ?? '')}</td><td>${view('request')}</td><td>${view('result')}</td><td class="mono log-error">${escape(item.error_message ?? '')}</td></tr>`;
+        if (log) return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${escape(item.duration_ms)} ms</td><td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
+        return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.connector_settings?.label || item.driver)}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${tokens(item)}</td>${urlCell}<td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
     };
     const render = list => {
+        showUrl = !log && list.items.some(item => item.connector_settings?.url);
+        showError = list.items.some(item => item.error_message);
+        const pageCount = Math.max(1, Math.ceil(list.total / limit));
+        const pageText = pageCount > 1 ? ` Page ${Math.floor(offset / limit) + 1} / ${pageCount}.` : '';
         const empty = offset > 0 ? '<div class="empty-state">No records on this page. Use Previous to return.</div>'
             : filtered ? `<div class="empty-state">No request logs match these filters. <a href="${escape(clearUrl())}">Clear filters</a></div>` : `<div class="empty-state">No ${log ? escape(LOGS[log].toLowerCase()) : 'language-model request'} logs yet.</div>`;
-        results().innerHTML = `<p class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}records. Page ${Math.floor(offset / limit) + 1} / ${Math.max(1,Math.ceil(list.total / limit))}.</p>
-            <div class="table-container" role="region" tabindex="0" aria-label="${escape(LOGS[log])} request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens">${log ? '' : '<col class="col-url">'}<col class="col-view"><col class="col-view"><col class="col-error"></colgroup><thead><tr>${COLUMNS.map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total (cached prompt tokens)"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
+        const meta = list.items.length ? `<p class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}records.${pageText}</p>` : '';
+        results().innerHTML = `${meta}
+            <div class="table-container" role="region" tabindex="0" aria-label="${escape(LOGS[log])} request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens">${showUrl ? '<col class="col-url">' : ''}<col class="col-view"><col class="col-view">${showError ? '<col class="col-error">' : ''}</colgroup><thead><tr>${columns().map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total (cached prompt tokens)"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
         // Next joins the button row in the donor position (after Previous); the rest of the toolbar is left as it was.
         if (offset + list.items.length < list.total) {
             const pages = content.querySelector('.control-toolbar .btn-row');

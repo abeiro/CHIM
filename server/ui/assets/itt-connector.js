@@ -56,9 +56,9 @@
     // Donor ITTConnector maps and conf_schema.json ITT titles, limited to the drivers chim runs.
     // Chim's "local" driver is the donor's "custom" (any OpenAI-compatible vision endpoint).
     const services = {
-        openrouter:{name:'OpenRouter',title:'OpenRouter API',model:'Model to use'},
+        openrouter:{name:'OpenRouter',title:'OpenRouter API',model:''},
         local:{name:'Custom',title:'Custom OpenAI-Compatible Service',model:'Model to use for image analysis.'},
-        openai:{name:'OpenAI',title:'OpenAI/OpenRouter',model:'Model to use'},
+        openai:{name:'OpenAI',title:'OpenAI/OpenRouter',model:''},
         llamacpp:{name:'llama.cpp',title:'llama.cpp server (multimodal /completion)',model:'Not used by llama.cpp; leave empty.'},
     };
     const groups = [['Recommended',['openrouter']],['Local / Self-Hosted',['local','llamacpp']],['Other Services',null]];
@@ -327,10 +327,10 @@
             <p class="connector-save-status" data-save-status role="status"></p>
             <div id="custom_note" class="orm-note" hidden>Custom is for local or unsupported OpenAI-compatible vision services. Set the service URL directly and only choose an API badge if that backend requires authentication.</div>
             <div class="editor-grid">
-                ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider. Nothing is saved until you choose Create.</div></div>` : ''}
+                ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider.</div></div>` : ''}
                 ${has('label') ? `<div class="field-block"><label for="label">Name</label><input type="text" id="label" name="label" value="${escape(value('label'))}" aria-describedby="help-label"><div class="field-help" id="help-label">This label appears in Settings and profile vision pickers.</div></div>` : ''}
                 ${has('driver') ? `<div class="field-block"><label for="driver">Service</label>${driverSelect()}<div class="field-help" id="help-driver">Choose the image-to-text backend this connector loads.</div></div>` : ''}
-                ${has('url') ? `<div class="field-block" id="url_block"><label for="url">URL</label><input type="url" id="url" name="url" value="${escape(value('url'))}" aria-describedby="help-url url-check"><div class="field-help" id="help-url">Endpoint used for ITT providers with configurable HTTP URLs.</div><div class="field-help itt-check" id="url-check" aria-live="polite"></div></div>` : ''}
+                ${has('url') ? `<div class="field-block" id="url_block"><label for="url">URL</label><input type="url" id="url" name="url" value="${escape(value('url'))}" aria-describedby="help-url url-check"><div class="field-help" id="help-url">Chat-completions URL of the service.</div><div class="field-help itt-check" id="url-check" aria-live="polite"></div></div>` : ''}
                 ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="field-help" id="help-api_badge_id">Cloud ITT services require an API key from the API Keys page.</div><div class="key-return"><a data-keys-link href="#">Manage API keys</a></div></div>` : ''}
             </div>
             ${has('metadata') ? `<div class="meta-group active" data-driver-fields><h3 data-provider-title></h3><div class="inline-two" data-provider-options></div><div class="field-help itt-unused-note">Max Tokens, Detail, Vision Prompt and Prompt from the original page are not offered here: this server's vision driver does not use them.</div></div>
@@ -435,7 +435,7 @@
             if (title) title.textContent = (current ? providerTitle(current) : 'ITT') + ' Settings';
             form.querySelector('#custom_note').hidden = current !== 'local';
             const modelHelp = form.querySelector('#meta-model-help');
-            if (modelHelp) modelHelp.textContent = services[current]?.model || 'Model to use';
+            if (modelHelp) modelHelp.textContent = services[current]?.model || '';
             checkDraft();
         };
         pickService = (next) => {
@@ -490,7 +490,7 @@
                 input.id = controlId;
                 input.value = stored === undefined || stored === null ? '' : typeof stored === 'object' ? JSON.stringify(stored,null,2) : String(stored);
                 block.append(label,input);
-                const helpText = descriptor?.description || (name === 'model' ? services[driver?.value]?.model || 'Model to use' : donorOnly[name] || '');
+                const helpText = descriptor?.description || (name === 'model' ? services[driver?.value]?.model || '' : donorOnly[name] || '');
                 if (helpText) {
                     const note = document.createElement('div');
                     note.className = 'field-help';
@@ -587,7 +587,7 @@
                 setControl(name,next);
             }
             presetLabel = preset.values.label;
-            presetNote.textContent = preset.note + (keyCleared ? ' The API badge was cleared because the endpoint changed.' : '') + ' Nothing is saved until you choose Create.';
+            presetNote.textContent = preset.note + (keyCleared ? ' The API badge was cleared because the endpoint changed.' : '');
         });
 
         key?.addEventListener('change',updateKeyState);

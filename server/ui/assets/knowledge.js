@@ -156,7 +156,7 @@
             <p class="chim-edit-intro">${m.note}</p>
             <fieldset class="chim-edit-section"><legend>Topic</legend>
                 <label for="oghma_topic" class="visually-hidden">Topic</label>
-                <small id="oghma_topic_hint">${mode === 'new' ? 'The name NPCs look it up by, such as <code>whiterun</code> or <code>dragon_priests</code>. Saved in lowercase with underscores.' : 'Topics cannot be renamed.'}</small>
+                <small id="oghma_topic_hint">${mode === 'new' ? 'The name NPCs look it up by, such as <code>whiterun</code> or <code>dragon_priests</code>.' : 'Topics cannot be renamed.'}</small>
                 <input type="text" name="topic" id="oghma_topic" maxlength="256" aria-describedby="oghma_topic_hint" value="${escape(item.topic)}"${mode === 'new' ? ' required' : ' readonly aria-readonly="true" class="is-readonly"'}>
                 ${mode === 'new' ? '<small id="oghma_text_rule">A new topic needs basic or advanced text.</small>' : ''}
             </fieldset>
@@ -384,9 +384,15 @@
     const categoryOptions = () => {
         if (categories === undefined) return '<span class="oghma-muted" data-category-pending>Loading categories&hellip;</span>';
         if (categories === null) return `<input type="text" name="category" value="${escape(filters.category)}" placeholder="Exact category, e.g. whiterun" aria-labelledby="oghma-category-label"><button type="submit" class="alphabet-button"${filters.category ? ' aria-current="page"' : ''}>Filter</button>`;
-        // A bookmarked category the catalog no longer lists stays visible as the active choice.
+        // Category chips read as words ("locationother" as "Other Locations"); the stored key stays in the link and tooltip.
+    const categoryLabel = name => {
+        const special = {locationother: 'Other Locations', npcs: 'NPCs'};
+        if (special[name]) return special[name];
+        return String(name).replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+    };
+    // A bookmarked category the catalog no longer lists stays visible as the active choice.
         const names = filters.category && !categories.includes(filters.category) ? [filters.category, ...categories] : categories;
-        return names.map(name => `<a class="alphabet-button" href="${escape(url({...filters, category: name}) + '#entries')}"${name === filters.category ? ' aria-current="page"' : ''}>${escape(name)}</a>`).join('');
+        return names.map(name => `<a class="alphabet-button" href="${escape(url({...filters, category: name}) + '#entries')}"${name === filters.category ? ' aria-current="page"' : ''} title="${escape(name)}">${escape(categoryLabel(name))}</a>`).join('');
     };
     // The status read can settle before or after the list is drawn; a drawn list swaps only the pending notice, so the
     // focusable "All Categories" link before it is never replaced. A later redraw reads the settled value directly.
@@ -413,13 +419,13 @@
         const filtered = Boolean(filters.q || filters.category || filters.source || offset);
         const empty = filtered ? 'No entries found.' : 'No articles are stored. Use Sync Stock Catalog to review and import the stock catalog.';
         const sortLink = order => escape(url({...filters, order}) + '#entries');
-        content.innerHTML = `<h2 id="entries" class="chim-library-database-title" tabindex="-1">Oghma Infinium Entries</h2>
+        content.innerHTML = `<h2 id="entries" class="chim-library-database-title visually-hidden" tabindex="-1">Oghma Infinium Entries</h2>
             <div class="chim-library-toolbar">
                 <div class="chim-library-filters">
-                    <div class="chim-library-filter"><strong class="chim-library-filter-label" id="oghma-category-label">Filter by Category:</strong>
+                    <div class="chim-library-filter"><strong class="chim-library-filter-label" id="oghma-category-label">Filter By Category:</strong>
                         <form class="filter-buttons" role="group" aria-labelledby="oghma-category-label" data-category><a class="alphabet-button" href="${escape(url({...filters, category: ''}) + '#entries')}"${filters.category ? '' : ' aria-current="page"'}>All Categories</a>${categoryOptions()}</form></div>
                     <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-source-label">Source:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-source-label">${sources.filterHtml(filters.source, value => url({...filters, source: value}) + '#entries')}</div></div>
-                    <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
+                    <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort Order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
                 </div>
                 <div class="action-container">
                     <button type="button" class="action-button add-new" data-entry-new>Add new entry</button>

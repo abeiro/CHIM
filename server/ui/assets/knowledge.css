@@ -228,6 +228,11 @@ dialog.oghma-modal [hidden] { display: none !important; }
 
 /* Authored transfers: the shared library card grid, with the reviewed write below it. */
 .oghma-authored-page .oghma-notice, .oghma-authored-page .oghma-alert { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(26, 26, 26, 0.6); }
+.oghma-authored-page .oghma-notice:empty { display: none; }
+/* The list heading takes focus from an #entries link; only keyboard focus draws the ring. */
+.knowledge-page .chim-library-database-title:focus:not(:focus-visible) { outline: none; }
+/* The sync confirmation is a sentence, not a label. */
+.oghma-catalog-page [data-sync] label { text-transform: none; }
 .oghma-authored-page .oghma-notice[role="alert"], .oghma-authored-page .oghma-alert { border-color: rgba(255, 107, 107, 0.55); color: #ffb5a5; }
 .oghma-authored-page .header-note { max-width: none; margin-top: 14px; }
 .oghma-authored-page .header-note label { margin-top: 12px; }
@@ -463,7 +468,7 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-events > summary:hover, .oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { background: rgba(242, 124, 17, .08); color: #eee; }
 .oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 1px; }
 .oghma-dynamic-rules-page .oghma-ws-events-title { font-weight: 600; letter-spacing: .02em; }
-.oghma-dynamic-rules-page .oghma-ws-events-count { color: #9a9a9a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-events-count { color: #9a9a9a; font-variant-numeric: tabular-nums; white-space: nowrap; text-transform: none; }
 .oghma-dynamic-rules-page .oghma-ws-progress { position: relative; flex: 0 1 160px; height: 4px; overflow: hidden; border-radius: 2px; background: #2c2c2c; }
 .oghma-dynamic-rules-page .oghma-ws-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: #8fcf8f; }
 .oghma-dynamic-rules-page .oghma-ws-cards { margin-top: 8px; column-width: 280px; column-gap: 8px; }

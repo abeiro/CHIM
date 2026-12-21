@@ -124,7 +124,7 @@
 
     /** Previews a delete, then deletes the confirmed events. */
     const confirmDelete = async (scope, request, opener, onDeleted) => {
-        const view = modal('Delete events', opener);
+        const view = modal('Delete Events', opener);
         let preview;
         try {
             preview = await call(scope, 'preview', request);
@@ -136,7 +136,7 @@
         const diaryCount = preview.diaries.length;
         const typed = ids.length >= TYPED_FROM;
         view.body.innerHTML = `
-            <p>${ids.length} event${ids.length === 1 ? '' : 's'} selected in this playthrough. A delete can be undone for 30 days from Recently deleted.</p>
+            <p>${ids.length} event${ids.length === 1 ? '' : 's'} selected in this playthrough. A delete can be undone for 30 days from Recently Deleted.</p>
             <div data-events>${eventList(preview.events, false)}</div>
             ${preview.memories.length ? `<details><summary>${preview.memories.length} memor${preview.memories.length === 1 ? 'y was' : 'ies were'} made from these events. They stay.</summary>
                 <ul class="event-edit-list">${preview.memories.map(m => `<li>${m.private ? '<span class="activity-tag">private</span> ' : ''}#${escape(m.id)} ${escape(m.text)}</li>`).join('')}</ul>
@@ -144,7 +144,6 @@
             ${diaryCount ? `<label class="event-edit-check"><input type="checkbox" data-diaries> Also delete ${diaryCount} diary entr${diaryCount === 1 ? 'y' : 'ies'} written from these events</label>
                 <ul class="event-edit-list">${preview.diaries.map(d => `<li><span class="activity-tag">${escape(d.kind === 'npc' ? 'NPC diary' : 'Player diary')}</span> #${escape(d.id)} ${escape(d.text)}</li>`).join('')}</ul>` : ''}
             ${preview.private_thoughts || preview.observations ? `<p class="muted">${preview.private_thoughts} private thought(s) and ${preview.observations} observation(s) of these events go with them and come back on Undo.</p>` : ''}
-            <p class="muted">Deleted events also leave the request replays. Recorded requests are kept.</p>
             ${typed ? `<label class="event-edit-check">Type <strong>delete</strong> to confirm <input type="text" data-typed autocomplete="off" spellcheck="false"></label>` : ''}
             <p role="status" data-result></p>`;
         if (!ids.length) return;
@@ -163,7 +162,7 @@
         diaries?.addEventListener('change', refresh);
         typedInput?.addEventListener('input', refresh);
         refresh();
-        view.footer.prepend(go);
+        view.footer.append(go);
         go.addEventListener('click', async () => {
             go.disabled = true;
             const status = view.body.querySelector('[data-result]');
@@ -185,7 +184,7 @@
 
     const CHANNEL = {web: 'Events', game: 'In game', mcp: 'MCP'};
     const showRecent = async (scope, opener) => {
-        const view = modal('Recently deleted', opener, 'Close');
+        const view = modal('Recently Deleted', opener, 'Close');
         try {
             const {items} = await call(scope, 'recent');
             if (!items.length) {
@@ -214,17 +213,17 @@
         if (!pager || !scope) return;
         const bar = document.createElement('div');
         bar.className = 'event-actions event-edit-bar';
-        bar.innerHTML = `<button type="button" data-delete-selected disabled>Delete selected</button>
-            <label class="event-edit-latest">Delete latest <select data-latest aria-label="How many of the newest events">${LATEST.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>
+        bar.innerHTML = `<button type="button" data-delete-selected disabled>Delete Selected</button>
+            <label class="event-edit-latest">Delete Latest <select data-latest aria-label="How many of the newest events">${LATEST.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>
             <button type="button" data-delete-latest>Preview…</button>
-            <button type="button" data-recent>Recently deleted</button>`;
+            <button type="button" data-recent>Recently Deleted</button>`;
         pager.prepend(bar);
         const selected = () => [...list.querySelectorAll('[data-select]:checked')].map(box => box.dataset.select);
         const deleteSelected = bar.querySelector('[data-delete-selected]');
         const sync = () => {
             const n = selected().length;
             deleteSelected.disabled = n === 0;
-            deleteSelected.textContent = n ? `Delete selected (${n})` : 'Delete selected';
+            deleteSelected.textContent = n ? `Delete Selected (${n})` : 'Delete Selected';
             const all = list.querySelector('[data-select-all]');
             const boxes = list.querySelectorAll('[data-select]');
             if (all) { all.checked = n > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
@@ -244,7 +243,7 @@
             const id = view.dataset.event;
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'danger';
+            button.className = 'btn-linklike';
             button.textContent = 'Delete';
             button.setAttribute('aria-label', 'Delete event #' + id);
             button.addEventListener('click', () => confirmDelete(scope, {event_ids: [id]}, button, removeRows));

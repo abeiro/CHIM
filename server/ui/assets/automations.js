@@ -713,7 +713,7 @@ ChimUi.page('automations', ctx => {
                 <label class="auto-field"><span>What should happen</span><textarea data-new-what rows="3" required maxlength="600" placeholder="Hulda raises a toast to me and tells the room about my last adventure."></textarea></label>
                 <div class="auto-new-options">
                     <label class="auto-check"><input type="checkbox" data-new-once> Only once</label>
-                    <label class="auto-field auto-rest"><span>Rest between runs</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"> game minutes</span></label>
+                    <label class="auto-field auto-rest"><span>Rest Between Runs (Game Minutes)</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"></span></label>
                 </div>
                 <h3>The assistant will get</h3>
                 <p class="auto-new-preview" data-new-preview></p>

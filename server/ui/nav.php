@@ -82,8 +82,8 @@ $navigation = [
             ['key' => 'responses', 'icon' => '💬', 'label' => 'Response Queue', 'href' => '/?section=control&tab=responses'],
         ]],
         ['key' => 'data-tools', 'label' => 'Data & Tools', 'items' => [
-            ['key' => 'storage', 'icon' => '🗄️', 'label' => 'Playthrough Management', 'href' => '/?section=control&tab=storage'],
-            ['key' => 'cache', 'icon' => '🎼', 'label' => 'Audio & Image Cache', 'href' => '/?section=control&tab=cache'],
+            ['key' => 'storage', 'icon' => '🗄️', 'label' => 'Manage Saves', 'href' => '/?section=control&tab=storage'],
+            ['key' => 'cache', 'icon' => '🎼', 'label' => 'Audio Cache', 'href' => '/?section=control&tab=cache'],
             ['key' => 'database', 'icon' => '💾', 'label' => 'Database', 'href' => '/?section=control&tab=database'],
         ]],
     ],
@@ -97,7 +97,7 @@ $navigation = [
         ]],
         ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
             ['key' => 'memory', 'icon' => '🧠', 'label' => 'Memories', 'href' => '/?section=roleplay&tab=memory'],
-            ['key' => 'diaries', 'icon' => '📔', 'label' => 'CHIM Diaries', 'href' => '/?section=roleplay&tab=diaries'],
+            ['key' => 'diaries', 'icon' => '📔', 'label' => 'Diaries', 'href' => '/?section=roleplay&tab=diaries'],
             ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Songs', 'href' => '/?section=roleplay&tab=bardsongs'],
             ['key' => 'soulgaze', 'icon' => '🖼️', 'label' => 'Soulgaze', 'href' => '/?section=roleplay&tab=soulgaze'],
         ]],
@@ -125,7 +125,7 @@ $navigation = [
         ['key' => 'cartesia', 'label' => 'Cartesia', 'href' => '/tts-studio?tab=cartesia', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'Cartesia cloned voices', 'provider' => true],
         ['key' => 'inworld', 'label' => 'Inworld', 'href' => '/tts-studio?tab=inworld', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'Inworld cloned voices', 'provider' => true],
         ['key' => 'fallbacks', 'label' => 'Fallback Voices', 'href' => '/tts-studio?tab=fallbacks', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global race and gender voice fallbacks used by every TTS connector'],
-        ['key' => 'fillers', 'label' => 'Filler Voices', 'href' => '/tts-studio/fillers', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Manage short hesitations while waiting for NPC replies', 'own_page' => true],
+        ['key' => 'fillers', 'label' => 'Filler Lines', 'href' => '/tts-studio/fillers', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Manage short hesitations while waiting for NPC replies', 'own_page' => true],
         ['key' => 'pronunciations', 'label' => 'Pronunciations', 'href' => '/tts-studio/pronunciations', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global pronunciation dictionary applied to spoken audio for every TTS connector', 'own_page' => true],
     ],
 ];
