@@ -180,7 +180,7 @@
             const lines = [];
             if (!data.oghma_enabled) lines.push('Oghma is off for this NPC, so none of this reaches its prompts.');
             if (!data.own_topics.length) lines.push('This NPC has no Oghma article, so others cannot learn their name.');
-            if (!data.gameplay) lines.push('Gameplay Dynamic Oghma is off or in shadow mode, so nothing learned in play is shown.');
+            if (!data.gameplay) lines.push('Dynamic Oghma is off or not used in NPC prompts, so nothing learned in play is shown.');
             else if (!data.learns) lines.push('This NPC does not learn from play, so gameplay facts are left out.');
             notices.replaceChildren(...lines.map(text => el('li', {text})));
             notices.hidden = lines.length === 0;

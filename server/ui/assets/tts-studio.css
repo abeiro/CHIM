@@ -334,7 +334,7 @@
 
 /* Several New Voices: a second upload form under the single one, with one result line per file. */
 .voice-management .tts-batch-form { padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
-.voice-management .tts-batch-form h3 { margin: 0 0 10px; font-family: var(--chim-font-title, 'MagicCards', serif); font-size: 1.15em; font-weight: normal; letter-spacing: 0.02em; }
+.voice-management .tts-batch-form h3 { margin: 0 0 10px; font-family: var(--chim-font-title, 'MagicCards', serif); font-size: 1.15em; font-weight: normal; letter-spacing: 0.02em; word-spacing: 6px; }
 .voice-management .tts-batch-results { margin: 8px 0 0; padding-left: 20px; max-height: 240px; overflow-y: auto; font-size: 0.85rem; overflow-wrap: anywhere; }
 .voice-management .tts-batch-results li { margin: 2px 0; color: #ccc; }
 .voice-management .tts-batch-results li[data-result="saved"] { color: #8fd694; }
@@ -422,5 +422,5 @@
 #tts-fillers #filler-text { padding: 8px; }
 
 /* Filler Lines and Pronunciations do not read the TTS connectors, so their provider tabs show no status rather than a
-   wrong "Not checked" for services that have no connector. */
-.studio-static [data-provider-status] { display: none; }
+   wrong "Not checked" for services that have no connector. The chip keeps its space so the tab row keeps its height. */
+.studio-static [data-provider-status] { visibility: hidden; }

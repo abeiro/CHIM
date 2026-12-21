@@ -40,7 +40,7 @@
     </nav>
     <dialog class="factions-dialog" data-faction-dialog aria-labelledby="faction-dialog-title">
         <form data-faction-form>
-            <h2 id="faction-dialog-title" data-faction-title></h2>
+            <div class="chim-dialog-head"><h2 id="faction-dialog-title" data-faction-title></h2><button type="button" class="chim-dialog-close" aria-label="Close" data-faction-x>&times;</button></div>
             <p class="factions-muted" data-faction-record></p>
             <label for="faction-name">Name in prompts</label>
             <input id="faction-name" name="name" type="text" maxlength="128" autocomplete="off">
@@ -49,7 +49,7 @@
             <textarea id="faction-description" name="description" rows="4" maxlength="480"></textarea>
             <small>One line told with the name. Leave empty to use the default, if CHIM ships one.</small>
             <p data-faction-form-status role="status"></p>
-            <div class="factions-dialog-buttons"><button type="button" data-faction-close>Cancel</button><button type="submit" class="btn-save">Save</button></div>
+            <div class="factions-dialog-buttons chim-dialog-foot"><button type="button" data-faction-close>Cancel</button><button type="submit" class="btn-save">Save</button></div>
         </form>
     </dialog>
 </div>

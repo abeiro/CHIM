@@ -68,8 +68,8 @@ ChimUi.page('oghma-audit', ctx => {
     const url = (values = {}) => build('oghmaaudit', {...filters, ...values});
     const clearUrl = () => url({outcome: '', request: ''});
     const label = (table, value) => (value !== '' && Object.hasOwn(table, value) ? table[value] : value) || '—';
-    // Same UTC text as Request Logs ("Dec 21, 2026 5:58 PM"); the full recorded value stays in the cell title.
-    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(value); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'})}`; };
+    // Same local time text as Request Logs ("Dec 21, 2026 5:58 PM"); the full recorded value stays in the cell title.
+    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(value); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`; };
 
     // Safe DOM (ChimUi.h): every recorded value enters the page as a text node or an attribute value, never as markup.
     const h = ctx.h;
@@ -120,7 +120,7 @@ ChimUi.page('oghma-audit', ctx => {
     };
 
     // One decision row plus its hidden detail row; the toggle is a real button with aria-expanded/aria-controls.
-    const COLUMNS = ['Time (UTC)', 'Status', 'Routing', 'Topics', 'Request ID'];
+    const COLUMNS = ['Time', 'Status', 'Routing', 'Topics', 'Request ID'];
     let rowSequence = 0;
     const rows = raw => {
         const item = CONTRACT.record(raw);

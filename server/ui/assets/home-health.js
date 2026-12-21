@@ -92,13 +92,20 @@
         const result = await quiet(read(apiEdit + '/' + entity + '/' + encodeURIComponent(String(id))));
         return result?.ok && result.data?.item ? result.data.item : false;
     };
+    // Voice and microphone drivers are stored as lowercase ids; the tiles show the product name instead.
+    const DRIVER_NAMES = {pockettts: 'PocketTTS', 'xtts-fastapi': 'XTTS', omnivoice: 'OmniVoice', chatterbox: 'Chatterbox', higgs: 'Higgs', cartesia: 'Cartesia',
+        inworld: 'Inworld', openai: 'OpenAI', openaijson: 'OpenAI', deepgram: 'Deepgram', localwhisper: 'Local Whisper', local: 'Local', llamacpp: 'llama.cpp'};
+    const driverName = driver => {
+        const text = String(driver ?? '');
+        return DRIVER_NAMES[text] ?? (text.charAt(0).toUpperCase() + text.slice(1));
+    };
     let llmSelected = null, outcomes = null, turboNote = '';
     const paintLlm = () => {
         if (!llmSelected || !outcomes) return;
         const day = outcomes.periods?.['24h'];
         if (!day || !Number.isSafeInteger(day.total)) return;
         if (day.total === 0) { set('llm', 'set', llmSelected, 'No requests today' + turboNote); clear('llm-failures'); return; }
-        const sub = Math.round(day.completed / day.total * 100) + '% ok · ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' today' + turboNote;
+        const sub = (Number(day.completed) || 0) + ' of ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' completed today' + turboNote;
         // A few failures are normal; a high share that did not complete (failed, cancelled or unknown, not still
         // running) means the model or its key is not working, so the tile never shows green at 0% ok.
         const unfinished = day.total - (Number(day.completed) || 0) - (Number(day.running) || 0);
@@ -145,12 +152,12 @@
             set('llm', 'warn', 'Not set up', 'NPCs cannot reply');
             action('llm', 'warn', 'Choose an AI model', 'NPCs cannot answer until a dialogue model is selected.', '/configuration?tab=settings&settings_tab=global-connectors', 'AI Models');
         }
-        if (tts) set('tts', 'set', tts.label || tts.driver, tts.driver);
+        if (tts) set('tts', 'set', tts.label || driverName(tts.driver), driverName(tts.driver));
         else {
             set('tts', 'off', 'Not set up', 'Text only');
             action('tts', 'info', 'Give your NPCs a voice', 'No voice service is selected, so NPC lines are text only. PocketTTS is recommended.', '/configuration?tab=ttscfg', 'Voices');
         }
-        if (stt) set('stt', 'set', stt.label || stt.driver, stt.driver);
+        if (stt) set('stt', 'set', stt.label || driverName(stt.driver), driverName(stt.driver));
         else set('stt', 'off', 'Not set up', 'Optional');
         const bglOn = settings.get('bgl.enabled') === true || settings.get('bgl.enabled') === 'true';
         set('bgl', bglOn ? 'ok' : 'off', bglOn ? 'On' : 'Off', bglOn ? 'NPCs live between visits' : 'Optional');

@@ -289,22 +289,24 @@ ChimUi.page('locations', ctx => {
             <div class="locations-parent-row"><input type="search" data-parent-search aria-label="Find a parent location by name" placeholder="Find a game location…" maxlength="80"><button type="button" data-parent-find>Find</button></div>
             <select id="location-parent" name="parent" aria-describedby="location-parent-hint"><option value=""${current ? '' : ' selected'}>${item ? 'No parent' : 'Nearest game location'}</option>${current}</select>`;
     };
+    // The shared dialog title row: the heading the dialog is labelled by, and one × that closes like Cancel.
+    const editorHead = html => `<div class="chim-dialog-head"><h3 id="locations-editor-heading" tabindex="-1">${html}</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-location-cancel>&times;</button></div>`;
     const footer = buttons => `<div class="locations-block" data-location-block hidden><p role="alert" data-location-block-text></p><button type="button" data-location-reload>Reload saved values</button></div>
-        <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button>${buttons}</div>`;
+        <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer chim-dialog-foot"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button>${buttons}</div>`;
     const factsTable = facts => '<table class="locations-facts"><tbody>' + facts.map(([key, value]) => `<tr><th scope="row">${escape(key)}</th><td>${escape(value)}</td></tr>`).join('') + '</tbody></table>';
     const positionText = item => item.position ? `${item.position.x}, ${item.position.y} (${item.position.source === 'manual' ? 'placed by hand' : item.position.source.replace(/_/g, ' ')})` : 'none';
 
     const renderEditor = () => {
         if (record === null) {
-            el.editor.innerHTML = '<h3 id="locations-editor-heading" tabindex="-1">No location selected</h3><p data-location-editor-status role="status" tabindex="-1"></p>';
+            el.editor.innerHTML = editorHead('No location selected') + '<p data-location-editor-status role="status" tabindex="-1"></p>';
             return;
         }
         if (record.creating) { renderCreate(); return; }
         const item = record.item;
         if (item === null) {
-            el.editor.innerHTML = `<h3 id="locations-editor-heading" tabindex="-1">Location ID ${escape(record.id)}</h3>
+            el.editor.innerHTML = `${editorHead('Location ID ' + escape(record.id))}
                 <p data-location-editor-status role="status" tabindex="-1">${escape(record.loading ? 'Opening location ' + record.id + '…' : record.loadError)}</p>
-                <div class="modal-footer"><button type="button" data-location-open-again${record.loading ? ' hidden' : ''}>Retry opening this location</button><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
+                <div class="modal-footer chim-dialog-foot"><button type="button" data-location-open-again${record.loading ? ' hidden' : ''}>Retry opening this location</button><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
             record.form = null;
             return;
         }
@@ -312,10 +314,10 @@ ChimUi.page('locations', ctx => {
         if (item.kind === 'game') facts.push(['Game name', item.game_name], ['Plugin', item.plugin], ['Local FormID', item.baseid], ['Editor ID', item.editor_id || '—'], ['Game types', tagsText(item.game_tags || [])]);
         else facts.push(['Radius', item.radius + ' game units']);
         facts.push(['Parent', item.parent ? item.parent.name : '—'], ['Hold', item.hold ? item.hold.name : '—'], ['Cleared', item.cleared === null ? 'not observed' : (item.cleared ? 'yes' : 'no')], ['Map position', positionText(item)]);
-        const head = `<h3 id="locations-editor-heading" tabindex="-1">${escape(item.name)}</h3><p><span class="locations-badge locations-badge-${escape(item.kind)}">${escape(KIND_LABEL[item.kind] || item.kind)}</span>${badges(item)}</p>`;
+        const head = `${editorHead(escape(item.name))}<p><span class="locations-badge locations-badge-${escape(item.kind)}">${escape(KIND_LABEL[item.kind] || item.kind)}</span>${badges(item)}</p>`;
         if (!editable(item)) {
             el.editor.innerHTML = head + factsTable(facts) + `<p class="hint">No save is active, so custom locations are read-only. Load a save to edit this location.</p>
-                <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
+                <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer chim-dialog-foot"><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
             record.form = null;
             return;
         }
@@ -360,7 +362,7 @@ ChimUi.page('locations', ctx => {
 
     const renderCreate = () => {
         const shared = record.draftKind === 'curated';
-        el.editor.innerHTML = `<h3 id="locations-editor-heading" tabindex="-1">Add custom location</h3>
+        el.editor.innerHTML = `${editorHead('Add Custom Location')}
             <form class="locations-form" data-location-form novalidate aria-labelledby="locations-editor-heading">
             <fieldset class="locations-choice"><legend>Who Sees It</legend>
                 <label><input type="radio" name="kind" value="player"${shared ? '' : ' checked'}> This save only</label>
@@ -394,7 +396,7 @@ ChimUi.page('locations', ctx => {
             ${tagChoices([])}
             ${parentField(null)}
             <p data-location-editor-status role="status" tabindex="-1"></p>
-            <div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button><button type="submit" class="btn-save" data-location-save>Add location</button></div>
+            <div class="modal-footer chim-dialog-foot"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button><button type="submit" class="btn-save" data-location-save>Add location</button></div>
             </form>`;
         record.form = true;
         refreshEditor();

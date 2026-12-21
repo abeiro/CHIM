@@ -20,7 +20,7 @@
     {% import 'components/ui.twig' as ui %}
     {# The Connectors / Studio sub-tabs sit in the header bar, as on the TTS connectors page. #}
     {% set sections %}{% include 'tts-sections.twig' with {tts_section: 'studio', tts_exact: true} %}{% endset %}
-    {{ ui.page_head('TTS Studio', 'Voice samples, provider voices, global fallback voices and pronunciations for every TTS provider', {actions_html: sections, focusable: true}) }}
+    {{ ui.page_head('TTS Studio', 'Voice samples, fallback voices, filler lines and pronunciations for every TTS service', {actions_html: sections, focusable: true}) }}
 
     {% include 'tts-studio-tabs.twig' with {studio_tab: studio_tab|default('samples')} %}
 

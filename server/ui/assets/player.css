@@ -26,15 +26,11 @@
     display: none;
 }
 
-/* The heading takes focus when a Player state is painted. Its ring follows :focus-visible, so it shows after keyboard use
-   (including that programmatic focus) and is hidden after pointer use. */
-#page-content.player-page h1[tabindex="-1"]:focus {
-    outline: none;
-}
-
+/* The heading takes focus when a Player state is painted, so screen readers start there. It is not a control (tabindex
+   -1), so that programmatic focus draws no ring, even on first load when the browser would treat it as keyboard focus. */
+#page-content.player-page h1[tabindex="-1"]:focus,
 #page-content.player-page h1[tabindex="-1"]:focus-visible {
-    outline: 2px solid var(--chim-accent-bright);
-    outline-offset: 2px;
+    outline: none;
 }
 
 /* Cards */
@@ -553,6 +549,9 @@
 .player-page .saves-card-main { flex: 1 1 14rem; min-width: 0; }
 .player-page .saves-card p { margin: 0; overflow-wrap: anywhere; }
 .player-page .saves-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* The save portrait follows the README portrait standard: the card portrait's 21:22 frame at list scale, corners about one
+   seventh of the shorter side, image and background clipped to the frame, and the card portrait ring. */
+.player-page .saves-card-title .player-thumbnail { float: none; flex: none; width: 42px; height: 44px; margin: 0; border-radius: 6px; object-fit: cover; object-position: 50% 20%; background: #1e1e1e; box-shadow: 0 0 0 1px #1a1a1a, 0 0 0 2px rgba(242, 124, 17, .55); }
 .player-page .saves-card-detail { font-size: .9rem; }
 .player-page .saves-card-facts { font-size: .82rem; }
 .player-page .saves-open { flex: none; width: auto !important; text-decoration: none; }
@@ -568,6 +567,7 @@
 .player-photo-actions,.player-profile-tabs { display:flex; flex-wrap:wrap; gap:.45rem; margin-bottom:.65rem; }
 .player-profile-tabs button[aria-pressed=true] { box-shadow:inset 0 -3px #c5a774; }
 .player-picture [role=status] { font-size:.9em; margin:.65rem 0; }
+.player-photo-hint { font-size:.85em; margin:-.3rem 0 .65rem; }
 .player-photo-picker:not([hidden]) { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; max-height:16rem; overflow:auto; }
 .player-photo-picker button { min-width:0; padding:.15rem!important; }
 .player-photo-picker img { border-radius:14% / 10.5%; width:100%; aspect-ratio:3/4; object-fit:cover; }

@@ -131,7 +131,7 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 
 /* Chronicle: this playthrough in numbers. Gold title-face figures over small caps labels, each opening its page or
    detail; the four detail counts (.hd-number) take the same figures and labels. */
-.hd-chronicle-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; }
+.hd-chronicle-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; word-spacing: 6px; }
 .hd-chronicle-label { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 
 /* Two even columns: Skyrim stats beside the most used words. */
@@ -217,7 +217,7 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 .home-page .hd-number { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; min-width: 0; min-height: 0 !important; margin: 0 !important; padding: 12px 14px !important; border: 1px solid var(--hd-line) !important; border-radius: 8px !important; background: #191919 !important; color: #d4d4d4 !important; font: 400 13px/1.35 Arial, sans-serif !important; text-align: left; }
 .home-page button.hd-number:hover:not(:disabled) { border-color: var(--chim-accent) !important; background: #1d1a16 !important; filter: none; }
 .home-page button.hd-number:disabled { cursor: default !important; opacity: 1 !important; filter: none; }
-.hd-number-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; overflow-wrap: anywhere; }
+.hd-number-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; word-spacing: 6px; overflow-wrap: anywhere; }
 .hd-number-label { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 .hd-number-note { display: -webkit-box; overflow: hidden; color: #858585; font-size: 11px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .hd-number[data-state=error] .hd-number-value { color: #ffb8aa; }
@@ -237,8 +237,6 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 /* Saved Playthroughs: donor .pth-picker (1060px, #242424 panel, text Close, sticky #303030 header, ruled rows,
    active row raised). The theme's table rules are !important, so the picker restates its own. */
 .home-catalog-dialog.home-saves-dialog { width: min(1060px, calc(100vw - 32px)); padding: 18px; border-color: #888; background: #242424; color: #eee; }
-.home-saves-dialog header { align-items: center; }
-.home-saves-dialog h2 { margin: 0; color: #fff; font-size: 1.35rem; }
 .home-saves-dialog #home-saves-help { margin: 10px 0 12px; color: #ccc; }
 .home-saves-dialog .home-saves-table { max-height: min(60vh, calc(100dvh - 300px)); min-height: 160px; overflow: auto; }
 .home-saves-dialog table { table-layout: fixed; border: 0 !important; border-radius: 0; border-collapse: collapse; background: transparent !important; }
@@ -345,10 +343,6 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
    They open in the top layer, so the donor shell's sticky navbar never covers their heading or close control. */
 .home-catalog-dialog { box-sizing: border-box; width: min(640px, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: calc(100dvh - 120px); margin: 10vh auto auto; padding: 20px; overflow: auto; border: 1px solid var(--chim-border); border-radius: 12px; background: #2d2d2d; color: var(--chim-text); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); font: 15px/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
 .home-catalog-dialog::backdrop { background: rgba(0, 0, 0, .72); }
-.home-catalog-dialog header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.home-catalog-dialog h2 { margin: 0 0 10px; color: var(--chim-text); font: 400 22px/1.2 Arial, sans-serif; }
-.home-catalog-dialog .home-close { min-height: 0 !important; margin: -6px -4px 0 0 !important; padding: 0 8px !important; border: 0 !important; background: none !important; color: #aaa !important; font: 700 28px/1 Arial, sans-serif; font-size: 28px !important; }
-.home-catalog-dialog .home-close:hover:not(:disabled) { color: #fff !important; filter: none; }
 .home-catalog-dialog p { margin: 0 0 8px; color: var(--chim-text-muted); font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
 .home-catalog-dialog [data-counts] { color: #e0e0e0; }
 .home-catalog-dialog [data-counts]:empty { display: none; }
@@ -389,7 +383,6 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
     .hd-bubble { max-width: 88%; }
     .home-saves-dialog td a { display: inline-flex; align-items: center; min-height: 44px; }
     .home-catalog-dialog button:not(.home-close) { min-height: 44px !important; }
-    .home-catalog-dialog .home-close { min-width: 44px; min-height: 44px !important; }
     .home-social a:not(.button) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
     .home-page summary { padding: 10px 0; }
     .home-word-cloud { height: 240px; }

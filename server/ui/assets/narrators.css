@@ -67,7 +67,7 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
 
 /* One empty state with one action. */
 .narrators-page .narrators-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 18px; text-align: center; }
-.narrators-page .narrators-empty > .connector-title { margin: 0; padding: 0; border: 0; font-family: MagicCards, serif; font-size: 1.25rem; }
+.narrators-page .narrators-empty > .connector-title { margin: 0; padding: 0; border: 0; font-family: MagicCards, serif; font-size: 1.25rem; word-spacing: 6px; }
 .narrators-page .narrators-empty p { max-width: 36em; margin: 0; color: #c8c8c8; }
 .narrators-page .narrators-empty.is-error { border-color: #c6535380; }
 .narrators-empty-icon { font-size: 2rem; line-height: 1; }
@@ -88,13 +88,15 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
 .narrators-dialog .page-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .narrators-dialog .npc-editor-heading h1 { color: #f5f1e8; font-weight: normal; word-spacing: .16em; }
 .narrators-dialog .npc-sec-head h3 { color: #ddb574 !important; font-family: inherit; letter-spacing: 0; word-spacing: normal; }
-.narrators-dialog .npc-editor-name { font-family: MagicCards, serif; }
+.narrators-dialog .npc-editor-name { font-family: MagicCards, serif; word-spacing: 6px; }
 .narrators-dialog .narrators-editor-head { margin: 0 -18px 10px; }
 .narrators-editor-meta { min-height: 1.2em; margin: 2px 0 0; color: #ff9738; font-size: 12.5px; }
 .narrators-editor-meta:empty { display: none; }
 .narrators-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: auto; }
 .narrators-editor-actions > button { min-width: 6rem; margin: 0; }
 .narrators-editor .npc-editor-tabs { display: flex; gap: 2px; margin: 0 0 4px; border-bottom: 1px solid #3a3a3a; }
+/* The narration page's theme drops button shadows, which hid the selected tab's underline; keep it as in the NPC editor. */
+.narrators-editor .npc-editor-tabs [aria-selected="true"] { box-shadow: inset 0 -2px 0 #f27c11 !important; color: #fff !important; }
 .narrators-editor [role="tabpanel"][hidden] { display: none; }
 .narrators-dialog .npc-sec .npc-field-cell + .npc-field-cell { margin-top: 4px; }
 .narrators-dialog .npc-sec label.npc-row :is(input:not([type="checkbox"]), select, textarea) { width: 100%; max-width: none; }

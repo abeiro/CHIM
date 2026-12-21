@@ -549,7 +549,7 @@ final class DatabaseBackupEditor
         return ['status' => 200, 'body' => $deleted + [
             'safety_backup_id' => $safety['id'],
             'include_logs' => $includeLogs,
-            'message' => 'Game data cleared: ' . $deleted['total'] . ' rows deleted. The safety backup ' . $safety['id'] . ' can restore it.',
+            'message' => 'Game data cleared: ' . $deleted['total'] . ' rows deleted. The safety backup made just before it, in Database, can restore it.',
         ]];
     }
 

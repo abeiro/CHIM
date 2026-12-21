@@ -204,7 +204,6 @@
     const renderPanel = () => {
         const current = currentRecord();
         renderedFor = current;
-        const lead = 'One preset per service.';
         const notes = [];
         if (!state.complete) notes.push('Not every saved connector could be read, so services without a preset cannot be set up now. Reload to try again.');
         const cards = state.services.map((service,index) => {
@@ -222,7 +221,6 @@
             </div></li>`;
         }).join('');
         box.innerHTML = `<h2 class="group-title cp-title" id="cp-title">Services</h2>
-            <p class="cp-lead">${escape(lead)}</p>
             ${notes.map((note) => `<p class="cp-note" role="${note === notes[0] && !state.complete ? 'alert' : 'note'}">${escape(note)}</p>`).join('')}
             ${state.services.length ? `<ul class="list-wrap cp-list" aria-label="${noun} services">${cards}</ul>` : `<p class="cp-note" role="alert">This server reports no ${noun} services.</p>`}`;
         root.classList.add('cp-on');

@@ -99,7 +99,6 @@
 /* Dialogs: steps and confirmations, in the Server Plugins dialog look. */
 .automations-page .auto-dialog { width: min(720px, 94vw); max-height: min(88vh, 900px); padding: 0; border: 1px solid #3a3a3a; border-radius: 10px; background: #1c1c1c; color: #f2f2f2; box-shadow: 0 20px 50px rgba(0, 0, 0, .45); }
 .automations-page .auto-dialog::backdrop { background: rgba(0, 0, 0, .7); }
-.automations-page .auto-dialog h2 { margin: 0; color: var(--chim-accent, #f27c11); font-family: 'MagicCards', serif; font-size: 1.3rem; word-spacing: 6px; overflow-wrap: anywhere; }
 .automations-page .auto-dialog h3 { margin: 14px 0 6px; color: #ddd; font-size: .95em; }
 .automations-page .auto-dialog-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #333; background: #1c1c1c; }
 .automations-page .auto-dialog-head .btn-base { margin: 0 !important; }

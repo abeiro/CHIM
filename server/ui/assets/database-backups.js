@@ -124,13 +124,13 @@
         render(failure);
     }
 
-    // Shown as "Dec 21, 2026 5:58 PM UTC"; anything unparseable is shown as recorded.
-    const utcText = value => {
+    // Shown in the viewer's local time as "Dec 21, 2026 5:58 PM"; anything unparseable is shown as recorded.
+    const timeText = value => {
         const date = new Date(value ?? '');
         if (!value || Number.isNaN(date.getTime())) return value || 'Unknown';
-        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'})} UTC`;
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`;
     };
-    const timeCell = value => el('time', {datetime: value ?? '', text: utcText(value)});
+    const timeCell = value => el('time', {datetime: value ?? '', text: timeText(value)});
     const sizeText = bytes => {
         if (bytes < 1024) return `${bytes} B`;
         const units = ['KB', 'MB', 'GB', 'TB'];
@@ -178,6 +178,8 @@
             else if (isNewer(backup)) blocked = 'This backup is from a newer CHIM than this server.';
             else if (activeJob()) blocked = 'Wait for the running job to finish.';
             cell.append(button('Restore…', previewRestore, {className: 'btn-base btn-secondary', disabled: busy || Boolean(blocked), title: blocked}));
+            // A newer backup can never be restored here, so the reason is shown, not only kept in the tooltip.
+            if (isNewer(backup)) cell.append(el('p', {className: 'db-backup-muted db-restore-reason', text: 'Made by a newer CHIM'}));
             cell.append(button('Download', download));
             cell.append(button(backup.protected ? 'Unprotect' : 'Protect', protect, {'aria-pressed': backup.protected ? 'true' : 'false'}));
         }
@@ -237,7 +239,7 @@
                     schemaPill(backup.schema_version)),
                 el('td', {className: 'db-backup-size', text: sizeText(backup.bytes)}),
                 el('td', {className: 'db-backup-contents'}, el('div', {text: contents(backup)}),
-                    backup.uploaded_at ? el('div', {className: 'db-backup-muted', text: 'Uploaded ' + utcText(backup.uploaded_at)}) : null,
+                    backup.uploaded_at ? el('div', {className: 'db-backup-muted', text: 'Uploaded ' + timeText(backup.uploaded_at)}) : null,
                     advanced('Backup ID', el('span', {className: 'mono db-backup-id', title: 'SHA-256 ' + (backup.sha256 ?? ''), text: backup.id}))),
                 actions(backup));
         });
@@ -340,9 +342,10 @@
         const confirmButton = el('button', {type: 'submit', className: 'btn-base btn-danger', disabled: true, text: 'Restore'});
         const cancelButton = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
         input.addEventListener('input', () => { confirmButton.disabled = input.value !== 'RESTORE'; });
+        const closeButton = el('button', {type: 'button', className: 'chim-dialog-close', 'aria-label': 'Close', text: '×'});
         const dialogForm = el('form', {method: 'dialog'},
-            el('h2', {id: 'db-restore-title', className: 'db-backup-heading', text: 'Restore this backup?'}),
-            el('p', {className: 'chim-keep-case'}, el('strong', {text: utcText(backup.created_at)}), backup.label ? ` · ${backup.label}` : '', ` · ${sizeText(backup.bytes)}`),
+            el('div', {className: 'chim-dialog-head'}, el('h2', {id: 'db-restore-title', className: 'chim-keep-case', text: 'Restore this backup?'}), closeButton),
+            el('p', {className: 'chim-keep-case'}, el('strong', {text: timeText(backup.created_at)}), backup.label ? ` · ${backup.label}` : '', ` · ${sizeText(backup.bytes)}`),
             el('p', {text: contents(backup)}),
             el('p', {text: relation}),
             el('ul', {},
@@ -352,8 +355,9 @@
                 el('li', {text: 'Stop playing first. Requests from the game fail for a few seconds while the database is switched.'})),
             canRestore ? el('label', {className: 'db-confirm-label chim-keep-case'}, 'Type RESTORE to confirm ', input) : el('p', {className: 'db-backup-muted', text: value.restore_ready ? '' : 'The database helper is not installed on this server.'}),
             el('p', {id: 'db-restore-help', className: 'db-backup-muted', text: ''}),
-            el('div', {className: 'btn-row db-dialog-footer'}, cancelButton, canRestore ? confirmButton : null));
+            el('div', {className: 'btn-row db-dialog-footer chim-dialog-foot'}, cancelButton, canRestore ? confirmButton : null));
         cancelButton.addEventListener('click', () => restoreDialog.close());
+        closeButton.addEventListener('click', () => restoreDialog.close());
         dialogForm.addEventListener('submit', event => {
             event.preventDefault();
             if (input.value !== 'RESTORE') return;
@@ -436,7 +440,7 @@
         announce(backup.protected ? `Backup ${backup.id} is no longer protected.` : `Backup ${backup.id} is protected: retention keeps it and it cannot be deleted until unprotected.`);
     });
     const remove = backup => act(async () => {
-        const what = backup.readable ? `the backup made ${utcText(backup.created_at)}${backup.label ? ` (${backup.label})` : ''}` : `the unreadable backup ${backup.id}`;
+        const what = backup.readable ? `the backup made ${timeText(backup.created_at)}${backup.label ? ` (${backup.label})` : ''}` : `the unreadable backup ${backup.id}`;
         if (!window.confirm(`Delete ${what}? This removes its files from the server and cannot be undone.`)) {
             announce('Nothing was deleted.');
             return;
@@ -496,7 +500,7 @@
         if (!report) return;
         const catalogHeavy = report.catalog_bytes > Math.max(report.public_bytes * 2, 50 * 1024 * 1024);
         reportBox.append(el('p', {className: 'control-meta', text:
-            `Database ${sizeText(report.database_bytes)} · your data ${sizeText(report.public_bytes)} · system catalogs ${sizeText(report.catalog_bytes)} · checked ${report.checked_at.replace('T', ' ').replace('Z', ' UTC')}`}));
+            `Database ${sizeText(report.database_bytes)} · your data ${sizeText(report.public_bytes)} · system catalogs ${sizeText(report.catalog_bytes)} · checked ${timeText(report.checked_at)}`}));
         if (catalogHeavy) {
             reportBox.append(el('p', {className: 'db-backup-warning', text: 'The system catalogs are much larger than your data. This usually comes from test runs that create and drop schemas in this database. Compacting the system catalogs gives that space back.'}));
         }
@@ -509,7 +513,7 @@
                     el('td', {text: row.live_rows.toLocaleString('en-US')}),
                     el('td', {text: row.dead_rows.toLocaleString('en-US')}),
                     el('td', {text: sizeText(row.bytes)}),
-                    el('td', {text: row.last_vacuum ? row.last_vacuum.replace('T', ' ').replace('Z', ' UTC') : 'Never'})))))));
+                    el('td', {text: row.last_vacuum ? timeText(row.last_vacuum) : 'Never'})))))));
         const droppable = report.schemas.filter(schema => schema.droppable);
         if (droppable.length > 0) {
             const total = droppable.reduce((sum, schema) => sum + schema.bytes, 0);
@@ -554,8 +558,9 @@
         const cancelButton = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
         input.addEventListener('input', () => { confirmButton.disabled = input.value !== 'RESET'; });
         const rows = Object.entries(value.tables ?? {});
+        const closeButton = el('button', {type: 'button', className: 'chim-dialog-close', 'aria-label': 'Close', text: '×'});
         const dialogForm = el('form', {method: 'dialog'},
-            el('h2', {id: 'db-restore-title', className: 'db-backup-heading', text: 'Reset Game Data?'}),
+            el('div', {className: 'chim-dialog-head'}, el('h2', {id: 'db-restore-title', text: 'Reset Game Data?'}), closeButton),
             el('p', {text: `This deletes ${Number(value.total ?? 0).toLocaleString('en-US')} rows from ${rows.length} table${rows.length === 1 ? '' : 's'}${value.include_logs ? ', including the request log and queues' : ''}. A verified safety backup is made first and can restore everything.`}),
             rows.length > 0 ? advanced('Rows By Table', el('div', {className: 'table-container db-maintenance-table db-reset-rows', tabindex: '0', role: 'region', 'aria-label': 'Rows to delete'},
                 el('table', {}, el('tbody', {}, rows.slice(0, 40).map(([table, count]) => el('tr', {},
@@ -564,8 +569,9 @@
             el('ul', {}, (value.kept ?? []).map(item => el('li', {text: item}))),
             el('p', {text: 'Stop playing first. CHIM starts fresh the next time a save is loaded.'}),
             el('label', {className: 'db-confirm-label chim-keep-case'}, 'Type RESET to confirm ', input),
-            el('div', {className: 'btn-row db-dialog-footer'}, cancelButton, confirmButton));
+            el('div', {className: 'btn-row db-dialog-footer chim-dialog-foot'}, cancelButton, confirmButton));
         cancelButton.addEventListener('click', () => restoreDialog.close());
+        closeButton.addEventListener('click', () => restoreDialog.close());
         dialogForm.addEventListener('submit', event => {
             event.preventDefault();
             if (input.value !== 'RESET') return;

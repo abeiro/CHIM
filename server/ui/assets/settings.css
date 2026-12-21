@@ -3,7 +3,7 @@
 /* CHIM profile and global-settings layouts, adapted from their original page styles. */
 :where(body:not(.herika-pilot)) .chim-settings { color: #e9efff; font: 14px Arial, sans-serif; }
 :where(body:not(.herika-pilot)) .chim-settings * { box-sizing: border-box; }
-:where(body:not(.herika-pilot)) .chim-settings h1 { font-family: MagicCards, serif; margin: 0; }
+:where(body:not(.herika-pilot)) .chim-settings h1 { font-family: MagicCards, serif; margin: 0; word-spacing: 6px; }
 :where(body:not(.herika-pilot)) .chim-settings h2 { font-size: 19px; }
 :where(body:not(.herika-pilot)) .chim-settings h3 { font-size: 15px; }
 :where(body:not(.herika-pilot)) .chim-settings p { line-height: 1.4; overflow-wrap: anywhere; }
@@ -17,7 +17,7 @@
 :where(body:not(.herika-pilot)) .chim-settings .llm-right { min-width: 0; }
 :where(body:not(.herika-pilot)) .chim-settings .sidebar-action-grid, :where(body:not(.herika-pilot)) .chim-settings .connector-selection-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 :where(body:not(.herika-pilot)) .chim-settings .connector-card { background: linear-gradient(180deg,rgba(42,42,42,.95),rgba(34,34,34,.98)); border: 1px solid #3a3a3a; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
-:where(body:not(.herika-pilot)) .chim-settings .connector-title { font-family: MagicCards, serif; color: #fff; margin: 0 0 12px; font-size: 1.2em; letter-spacing: .6px; font-weight: 600; }
+:where(body:not(.herika-pilot)) .chim-settings .connector-title { font-family: MagicCards, serif; color: #fff; margin: 0 0 12px; font-size: 1.2em; letter-spacing: .6px; font-weight: 600; word-spacing: 6px; }
 :where(body:not(.herika-pilot)) .chim-settings .conn-list { display: flex; flex-direction: column; gap: 8px; }
 :where(body:not(.herika-pilot)) .chim-settings .conn-li { text-align: left; border: 1px solid #3a3a3a; background: #242424; border-radius: 10px; padding: 12px; cursor: pointer; }
 :where(body:not(.herika-pilot)) .chim-settings .conn-li.active { border-color: #f27c11; }
@@ -731,7 +731,6 @@ dialog.chim-settings.profile-rules-dialog { width: min(1240px, 96vw); max-height
 dialog.profile-rules-dialog [hidden] { display: none !important; }
 dialog.profile-rules-dialog .pr-head { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; border-bottom: 1px solid #333; background: #1e1e1e; }
 dialog.profile-rules-dialog .pr-head-text { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-width: 0; }
-dialog.profile-rules-dialog .pr-head h2 { margin: 0; color: var(--chim-accent, #f27c11); font-family: 'MagicCards', serif; font-size: 1.35rem; font-weight: 400; word-spacing: 6px; }
 dialog.profile-rules-dialog .pr-head p { margin: 0; color: #aaa; font-size: .92em; }
 dialog.profile-rules-dialog .pr-head .btn-base { margin: 0 !important; }
 dialog.profile-rules-dialog .pr-body { padding: 14px 18px 18px; }
@@ -849,7 +848,6 @@ dialog.profile-rules-dialog .pr-plan .pr-from { color: #999; }
 dialog.profile-rules-dialog .pr-plan .pr-to { color: #f5b877; }
 dialog.profile-rules-dialog .pr-confirm { width: min(520px, 94vw); max-height: 86vh; padding: 18px 20px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1c1c1c; color: #f2f2f2; box-shadow: 0 20px 50px rgba(0, 0, 0, .45); }
 dialog.profile-rules-dialog .pr-confirm::backdrop { background: rgba(0, 0, 0, .6); }
-dialog.profile-rules-dialog .pr-confirm h3 { margin: 0; font-size: 1.1em; }
 dialog.profile-rules-dialog .pr-confirm p { margin: 10px 0 0; color: #ddd; overflow-wrap: anywhere; }
 dialog.profile-rules-dialog .pr-confirm-list { max-height: 34vh; margin: 10px 0 0; padding: 6px 8px 6px 24px; overflow: auto; border: 1px solid #333; border-radius: 6px; background: #141414; font-size: .9em; overflow-wrap: anywhere; }
 dialog.profile-rules-dialog .pr-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -888,7 +886,7 @@ dialog.profile-starters-dialog .ps-result :is(h3, p) { margin: 0; }
 /* chim: Context & Knowledge > Context selections, the donor's grouped prompt-context cards (HerikaServer
    ui/global_settings.php .prompt-context-*). The cards take the row's full width under its title and help, on
    Global, profile and NPC Defaults rows alike; the tag and actions stay on one line above the cards. */
-.chim-settings .setting-row.is-section-list { grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); grid-template-areas: "title help" "control control"; align-items: start; }
+.chim-settings .setting-row.is-section-list { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "help" "control"; align-items: start; }
 .chim-settings .setting-row.is-section-list > .provider-title { grid-area: title; }
 .chim-settings .setting-row.is-section-list > .setting-help { grid-area: help; }
 .chim-settings .setting-row.is-section-list > .setting-control { grid-area: control; max-width: none; }
@@ -911,6 +909,8 @@ dialog.profile-starters-dialog .ps-result :is(h3, p) { margin: 0; }
 .chim-settings .prompt-context-desc { color: #b7c2d2; font-size: 12px; line-height: 1.45; }
 /* chim: the Global Context Selections card's jump past the checkbox grid and the Context options heading it lands on. */
 .chim-settings .settings-skip-link { justify-self: start; color: #8fb8ff; font-size: 12px; text-decoration: underline; }
+/* Shown only while a keyboard user focuses it. */
+.chim-settings .settings-skip-link:not(:focus):not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .chim-settings .settings-skip-link:focus-visible,
 .chim-settings .settings-subgroup-title:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
 .chim-settings .settings-subgroup-title { margin: 10px 2px 2px; color: #e6e6e6; font-size: 14px; font-weight: 700; }
@@ -1034,7 +1034,6 @@ dialog.profile-starters-dialog .ps-result :is(h3, p) { margin: 0; }
 dialog.chim-settings.cx-picker { width: min(640px, 95vw); max-height: min(720px, 90vh); padding: 18px 20px; color: #e9efff; }
 dialog.chim-settings.cx-picker[open] { display: flex; flex-direction: column; gap: 8px; }
 .cx-picker .cx-picker-head { display: flex; align-items: center; gap: 10px; }
-.cx-picker .cx-picker-head h2 { margin: 0; font-size: 1.1em; overflow-wrap: anywhere; }
 .cx-picker .cx-type-badge { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 2px 8px; border: 1px solid rgba(242, 124, 17, 0.6); border-radius: 6px; color: #f3b37a; font-size: 12px; font-weight: 800; }
 .cx-picker .cx-picker-scope, .cx-picker .cx-picker-count { margin: 0; color: #9fb1c9; font-size: 12px; }
 .cx-picker .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -1057,7 +1056,7 @@ dialog.chim-settings.cx-picker[open] { display: flex; flex-direction: column; ga
 .cx-picker .cx-tag { padding: 0 6px; border: 1px solid #4a4a4a; border-radius: 999px; color: #9fb1c9; font-size: 11px; font-style: normal; font-weight: 600; }
 .cx-picker .cx-tag.is-current { border-color: rgba(72, 187, 120, 0.6); color: #8fe0b0; }
 .cx-picker .cx-picker-empty { padding: 10px; color: #9fb1c9; }
-.cx-picker .cx-picker-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: #8d9cb2; font-size: 12px; }
+.cx-picker .cx-picker-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; color: #8d9cb2; font-size: 12px; }
 @media (max-width: 640px) {
     dialog.chim-settings.cx-picker { padding: 14px; }
 }

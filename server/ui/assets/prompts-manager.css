@@ -23,7 +23,7 @@
 }
 .prompts-page .info-box { background: linear-gradient(135deg, rgba(100, 149, 237, 0.1), rgba(100, 149, 237, 0.05)); border-color: rgba(100, 149, 237, 0.3); }
 .prompts-page .warning-box { background: linear-gradient(135deg, rgba(242, 124, 17, 0.1), rgba(242, 124, 17, 0.05)); border-color: rgba(242, 124, 17, 0.3); }
-.prompts-page .info-box h3, .prompts-page .warning-box h3 { margin-top: 0; color: rgb(242, 124, 17); font-family: 'MagicCards', serif; }
+.prompts-page .info-box h3, .prompts-page .warning-box h3 { margin-top: 0; color: rgb(242, 124, 17); font-family: 'MagicCards', serif; word-spacing: 6px; }
 .prompts-page .info-box p, .prompts-page .warning-box p { margin: 8px 0; color: #d0d0d0; }
 
 /* Two panes. */

@@ -53,7 +53,7 @@ final class ProfileStarters
             ],
             'changes' => [
                 'Longer history: 120 events and 3 gap memories',
-                'Comments more: after fights 20%, on overheard talk 15%, on quests 25%, on game events 60 (was 50)',
+                'Comments more: after fights 20%, on overheard talk 15%, on quests 25%, on game events 60%',
                 'Greets you after two game days apart',
                 'May sleep, toast or play a song in a Rechat follow-up',
                 'Background Life treats them as a companion',

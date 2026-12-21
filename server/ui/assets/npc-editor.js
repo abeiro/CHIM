@@ -1928,7 +1928,7 @@
                 parts.push(state.updated_game_time ? 'Last updated on '+state.updated_game_time+' (game time).' : 'Not updated yet in this save.');
                 if (state.queued_at) {
                     const queued = new Date(state.queued_at);
-                    parts.push((state.queued_forced ? 'Forced update queued since ' : 'Queued since ')+(Number.isNaN(queued.getTime()) ? state.queued_at : queued.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+'.');
+                    parts.push((state.queued_forced ? 'Forced update queued since ' : 'Queued since ')+(Number.isNaN(queued.getTime()) ? state.queued_at : queued.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}))+'.');
                 }
                 summary.textContent = parts.join(' ');
                 for (const [key,value] of Object.entries(state.profile || {})) {
@@ -2095,12 +2095,12 @@
                 delete status.dataset.blocked;
                 dialog = document.createElement('dialog'); dialog.className = 'npc-bio-generate-dialog'; dialog.dataset.npcBiographyGenerateDialog = '';
                 dialog.setAttribute('aria-labelledby','npc-bio-generate-title'); dialog.setAttribute('aria-describedby','npc-bio-generate-note');
-                dialog.innerHTML = '<form method="dialog"><h2 id="npc-bio-generate-title">Generate biography</h2><p class="muted" data-name></p>'
+                dialog.innerHTML = '<form method="dialog"><div class="chim-dialog-head"><h2 id="npc-bio-generate-title">Generate Biography</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><p class="muted" data-name></p>'
                     +'<label for="npc-bio-generate-instructions">Custom instructions (optional)</label>'
                     +'<textarea id="npc-bio-generate-instructions" rows="5" maxlength="'+INSTRUCTIONS_MAX+'" aria-describedby="npc-bio-generate-count" placeholder="For example: a former Thalmor spy who hates magic"></textarea>'
                     +'<p class="muted npc-bio-generate-count" id="npc-bio-generate-count"></p>'
                     +'<p class="muted" id="npc-bio-generate-note">Uses one AI request. It only fills an empty biography.</p>'
-                    +'<div class="npc-bio-generate-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
+                    +'<div class="npc-bio-generate-actions chim-dialog-foot"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
                 dialog.querySelector('[data-name]').textContent = 'For '+literal(saved.canonical_name)+'.';
                 const text = dialog.querySelector('textarea'), counter = dialog.querySelector('#npc-bio-generate-count');
                 const count = () => { counter.textContent = [...text.value].length.toLocaleString('en-US')+' / '+INSTRUCTIONS_MAX.toLocaleString('en-US')+' characters'; };
@@ -2117,6 +2117,7 @@
                 observer.observe(document.body,{childList:true,subtree:true});
                 window.addEventListener('pagehide',close);
                 dialog.querySelector('[data-cancel]').addEventListener('click',close);
+                dialog.querySelector('[data-dialog-close]').addEventListener('click',close);
                 dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
                 // Escape closes only this dialog, never the editor around it.
                 dialog.addEventListener('keydown',event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
@@ -2940,9 +2941,9 @@
                 const openVersions = ({check = false} = {}) => {
                     if (open || !page.isConnected || !form.isConnected) return;
                     if (!restoreState) versionsStatus.textContent = '';
-                    const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC profile versions'});
+                    const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC Profile Versions'});
                     const subtitle = make('p',{class:'npc-versions-sub',text:typeof saved.canonical_name === 'string' ? saved.canonical_name : ''});
-                    const closeButton = make('button',{type:'button',class:'secondary','data-versions-close':'',text:'Close'});
+                    const closeButton = make('button',{type:'button',class:'chim-dialog-close','data-versions-close':'','aria-label':'Close',text:'×'});
                     const reportButton = make('button',{type:'button',class:'secondary','data-versions-report':'','aria-describedby':'npc-versions-report-cost',
                         title:'Note: this sends one AI request.',text:'Evolution Report'});
                     const status = make('p',{class:'npc-versions-status-line',role:'status','aria-live':'polite','data-versions-status':''});
@@ -2954,8 +2955,8 @@
                     const detail = make('section',{class:'npc-versions-detail','aria-labelledby':'npc-version-detail-title','data-versions-detail':''},
                         make('p',{class:'npc-version-empty',id:'npc-version-detail-title',text:'Select a version to view details.'}));
                     const dialog = make('dialog',{class:'npc-versions-dialog','aria-labelledby':'npc-versions-title','aria-describedby':'npc-versions-note','data-npc-versions-dialog':''},
-                        make('div',{class:'npc-versions-head'},make('div',{},title,subtitle),
-                            make('div',{class:'npc-versions-head-actions'},closeButton,reportButton,make('span',{class:'visually-hidden',id:'npc-versions-report-cost',text:REPORT_COST}))),
+                        make('div',{class:'npc-versions-head chim-dialog-head'},make('div',{class:'npc-versions-titles'},title,subtitle),
+                            make('div',{class:'npc-versions-head-actions'},reportButton,make('span',{class:'visually-hidden',id:'npc-versions-report-cost',text:REPORT_COST})),closeButton),
                         make('p',{class:'npc-versions-note',id:'npc-versions-note',text:'Each change to this NPC\'s biography, profile text or goals keeps the previous values here. Restoring keeps the current profile as a new version first.'}),
                         status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail));
                     page.append(dialog);
@@ -3193,8 +3194,10 @@
                         const data = view.data;
                         list.replaceChildren();
                         const count = listBox.querySelector('[data-versions-count]');
+                        // With no versions there is nothing to select, so the empty detail pane is left out.
+                        dialog.classList.toggle('is-empty',!data.versions.length);
                         if (!data.versions.length) {
-                            count.textContent = 'No previous versions yet. A version is kept each time this NPC\'s biography, profile text or goals change.';
+                            count.textContent = 'No previous versions yet.';
                             return;
                         }
                         count.textContent = data.count+' kept'+(data.retention ? ', up to '+data.retention : '')+(data.count > data.versions.length ? '; showing the newest '+data.versions.length : '')+'. Newest first.';
@@ -4806,14 +4809,14 @@
                 const findPages = make('div',{class:'npc-history-find-pages',hidden:true},findPrevious,findRange,findNext);
                 const eventText = make('textarea',{id:'npc-history-event-text',rows:'3',maxlength:String(EVENT_MAX),placeholder:'A gave B a sweetroll.',
                     'aria-describedby':'npc-history-event-help','data-history-event-text':''});
-                const injectButton = make('button',{type:'button',class:'secondary npc-history-inject-button',text:'Add Event','data-history-inject':''});
+                const injectButton = make('button',{type:'button',class:'btn-save npc-history-inject-button',text:'Add Event','data-history-inject':''});
                 const injectStatus = make('p',{class:'npc-history-status',role:'status','aria-live':'polite','data-history-inject-status':''});
                 const injectScope = make('p',{class:'muted npc-history-help','data-history-inject-scope':''});
                 const injectBox = make('div',{class:'npc-history-inject',hidden:true,'data-history-inject-form':''},
                     chips,
                     make('label',{class:'npc-history-label',for:'npc-history-recipient-search',text:'Also include another NPC'}),findInput,findHelp,results,findPages,
                     make('label',{class:'npc-history-label',for:'npc-history-event-text',text:'Event'}),eventText,
-                    make('p',{class:'muted npc-history-help',id:'npc-history-event-help',text:'Up to '+EVENT_MAX+' characters. Every NPC listed above gets the same event.'}),
+                    make('p',{class:'muted npc-history-help',id:'npc-history-event-help',text:'Up to '+EVENT_MAX.toLocaleString('en-US')+' characters. Every NPC listed above gets the same event.'}),
                     injectScope,
                     make('div',{class:'npc-history-inject-actions'},injectStatus,injectButton));
                 inject.append(injectNote,injectBox);
@@ -4979,8 +4982,8 @@
                     }));
                     const full = recipients.size >= RECIPIENTS_MAX;
                     findInput.disabled = full;
-                    findHelp.textContent = full ? recipients.size+' of '+RECIPIENTS_MAX+' NPCs: the most one event can have. Remove one to add another.'
-                        : recipients.size+' of '+RECIPIENTS_MAX+' NPCs. Type at least 2 letters of a name.';
+                    findHelp.textContent = full ? recipients.size+' NPCs chosen: the most one event can have. Remove one to add another.'
+                        : recipients.size+' chosen (up to '+RECIPIENTS_MAX+'). Type at least 2 letters of a name.';
                     if (full) closeResults();
                     else for (const button of results.querySelectorAll('[data-history-pick]')) {
                         const added = recipients.has(Number(button.dataset.historyPick));
@@ -5427,7 +5430,7 @@
                         placeholder:latest ? 'The latest stored version is blank.' : 'Write the first summary of this NPC\'s recollections here.','aria-labelledby':'npc-mtm-title npc-mtm-meta','aria-describedby':'npc-mtm-hint'});
                     // The textarea shows LF line ends; base keeps the raw stored text for expected_text.
                     draft.value = keep ?? (latest ? lines(latest.text) : '');
-                    const save = make('button',{type:'button',class:'npc-mtm-primary','data-npc-mtm-save':'',text:'Save Memory'});
+                    const save = make('button',{type:'button',class:'npc-mtm-primary btn-save','data-npc-mtm-save':'',text:'Save Memory'});
                     const discard = make('button',{type:'button',class:'secondary','data-npc-mtm-discard':'',text:'Discard changes'});
                     const state = make('span',{class:'npc-mtm-state','data-npc-mtm-state':''});
                     // An exactly empty stored latest has no edit to save, so clearing it is its own explicit action (asks first).
@@ -6024,7 +6027,7 @@
                         const next = status === 200 ? parse(data) : null;
                         if (next) {
                             reading = next;
-                            readAt = new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+                            readAt = new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
                             draw(); paint('ready','Read from the game at '+readAt+'. Not saved on this NPC.');
                             return;
                         }
@@ -6180,7 +6183,8 @@
             const source = connectorSource(connector);
             if (connector.id === null || connector.id === undefined) return 'None chosen · '+source;
             if (connector.status === 'connector_missing') return 'Missing connector · '+source;
-            const name = (connector.label || 'Unnamed')+(connector.driver ? ' ('+connector.driver+')' : '');
+            // The connector's own name only; its driver id (pockettts, openai…) is an internal value.
+            const name = connector.label || 'Unnamed';
             return name+(connector.status === 'connector_unusable' ? ' · not usable' : '')+' · '+source;
         };
         let last = {changed:[],phase:'ready'};
@@ -6632,16 +6636,18 @@
                 const factsBox = panel.querySelector(':scope > .npc-info-facts');
                 const chips = make('dl',{class:'npc-chips'});
                 record.body.append(chips);
-                const chipOf = (name,title) => {
+                // showChip false: an id that stays only under Advanced > Record times (its field), not on the Record card.
+                const chipOf = (name,title,showChip = true) => {
                     const control = form.elements.namedItem(name);
                     if (!control || control instanceof RadioNodeList) return null;
+                    if (!showChip) return control.closest('label');
                     const value = make('dd');
                     const show = () => { value.textContent = control.value === '' ? 'None yet' : control.value; };
                     show(); control.addEventListener('input',show);
                     chips.append(make('div',{class:'npc-chip'},make('dt',{text:title}),value));
                     return control.closest('label');
                 };
-                const recordLabels = [chipOf('character_id','Character ID'),chipOf('created_gamets','Created game time'),chipOf('gamets_last_updated','Last updated game time'),chipOf('portrait_image_id','Portrait ID')];
+                const recordLabels = [chipOf('character_id','Character ID',false),chipOf('created_gamets','Created game time'),chipOf('gamets_last_updated','Last updated game time'),chipOf('portrait_image_id','Portrait ID',false)];
                 if (!chips.children.length) record.section.hidden = true;
                 times.body.append(...recordLabels.filter(Boolean));
                 factsBox?.remove();

@@ -73,11 +73,11 @@
     {# Chronicle: this playthrough in numbers. The four counts that open a detail (events by type, AI requests, locations,
        mods) come first, then CHIM's own counts (home-world.js), each opening its page; a zero is left out. #}
     <section class="hd-card" data-home-chronicle aria-labelledby="home-chronicle-heading">
-        <div class="hd-card-head"><h2 id="home-chronicle-heading">Chronicle</h2><span class="hd-card-tools"><a class="hd-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=responses">Response Queue</a><button type="button" class="home-textbutton" data-llm-refresh>Refresh request counts</button></span></div>
+        <div class="hd-card-head"><h2 id="home-chronicle-heading">Chronicle</h2><span class="hd-card-tools"><a class="hd-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=responses">Response Queue</a><button type="button" class="home-textbutton" data-llm-refresh>Refresh Request Counts</button></span></div>
         <div class="hd-card-body">
             <div class="hd-numbers hd-chronicle" data-chronicle>
                 <button type="button" class="hd-number home-stat-pick" data-home-scoped data-home-event-types aria-haspopup="dialog" disabled><span class="hd-number-value" data-total-events>–</span><span class="hd-number-label">Events</span></button>
-                <button type="button" class="hd-number" data-home-llm disabled aria-describedby="home-llm-hint"><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span><span class="home-stat-cycle" data-llm-next hidden></span></button>
+                <button type="button" class="hd-number" data-home-llm disabled aria-describedby="home-llm-hint"><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>Requests Completed (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span><span class="home-stat-cycle" data-llm-next hidden></span></button>
                 <button type="button" class="hd-number home-stat-open" data-home-locations aria-haspopup="dialog" disabled><span class="hd-number-value" data-location-count>–</span><span class="hd-number-label">Locations</span><span class="hd-number-note" data-home-location-status>Waiting for playthrough…</span></button>
                 <button type="button" class="hd-number home-stat-open" data-home-mods aria-haspopup="dialog"><span class="hd-number-value" data-mod-count>–</span><span class="hd-number-label">Mods</span><span class="hd-number-note" data-home-mod-status>Loading…</span></button>
             </div>
@@ -149,7 +149,7 @@
         <section class="hd-card" data-home-scoped data-home-skyrim aria-labelledby="home-skyrim-heading">
             <div class="hd-card-head"><h2 id="home-skyrim-heading">Skyrim stats</h2><span class="hd-card-tools"><button type="button" class="home-textbutton" data-skyrim-all hidden>Show all</button><button type="button" class="hd-btn hd-btn-small" data-skyrim-refresh disabled>Refresh</button></span></div>
             <div class="hd-card-body">
-                <p class="home-skyrim-captured" data-skyrim-captured>Captured (UTC): not recorded</p>
+                <p class="home-skyrim-captured" data-skyrim-captured>Captured: not recorded</p>
                 <p data-skyrim-status role="status">Waiting for playthrough scope…</p>
                 <div class="home-skyrim-grid" data-skyrim-grid hidden></div>
                 <p class="home-footnote" data-skyrim-note hidden></p>

@@ -49,9 +49,13 @@
     };
 
     // A saved value short enough to show beside its setting; connector IDs show the connector's name when listed.
-    const valueText = (item, choices) => {
+    // A stored choice shows its schema label; a bare lowercase id ("none", "menu") shows capitalised.
+    const valueText = (item, choices, schema = null) => {
         const value = item.value;
         if (typeof value === 'boolean') return value ? 'On' : 'Off';
+        const index = Array.isArray(schema?.enum) ? schema.enum.indexOf(value) : -1;
+        if (index >= 0 && schema.enumNames?.[index]) return String(schema.enumNames[index]);
+        if (typeof value === 'string' && /^[a-z][a-z_]*$/.test(value)) return value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ');
         if (item.key.endsWith('connector_id')) {
             const choice = Array.isArray(choices?.[item.key]) ? choices[item.key].find((entry) => Number(entry.id) === Number(value)) : null;
             return choice ? String(choice.label) : '';
@@ -60,6 +64,9 @@
         if (typeof value === 'string' && value !== '' && value.length <= 40 && !value.includes('\n')) return value;
         return '';
     };
+
+    // Path segments read in Title Case like the pages they name ("Silent NPC lines" -> "Silent NPC Lines").
+    const titleCase = text => String(text ?? '').replace(/(^|\s)([a-z])/g, (match, space, letter) => space + letter.toUpperCase());
 
     // Every Global setting, with the Settings tab and card that show it, or the page it moved to. Two switches that
     // Settings shows as one row (settingPairs) are found as that row, under its name.
@@ -78,17 +85,17 @@
             const group = catalog.settingGroup(entry);
             const moved = catalog.relocated[entry.key];
             const value = savedByKey.get(entry.key);
-            let where = 'Settings › ' + (catalog.categories[tab] ?? tab) + ' › ' + (catalog.groupTitles[group] ?? group);
+            let where = 'Settings › ' + titleCase(catalog.categories[tab] ?? tab) + ' › ' + titleCase(catalog.groupTitles[group] ?? group);
             let href = configUrl({tab:'settings',settings_tab:tab}) + '#' + catalog.rowId(true,entry.key);
             if (moved) {
                 where = moved[0];
                 href = uiBase + '/configuration?' + moved[1];
             } else if (tab === 'player') {
-                where = 'Player › Global voice defaults';
+                where = 'Player › Global Voice Defaults';
                 href = configUrl({tab:'player'}) + '#player-voice-' + entry.key.replace(/[^a-z0-9]+/gi,'-');
             }
             return {kind:'Settings',label:catalog.settingLabel(entry.key),where,href,key:entry.key,text:catalog.descriptionOf(entry) ?? '',
-                value:value ? valueText(value,saved.choices) : '',changed:Boolean(value) && value.source !== 'default'};
+                value:value ? valueText(value,saved.choices,entry.json_schema) : '',changed:Boolean(value) && value.source !== 'default'};
         });
     };
 

@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * LLM, TTS, STT and ITT connector pages: the HerikaServer 47eaae92 list cards, service tiles, On/Off toggles,
  * sliders, provider groups and API badge notices (llm_connectors.php, tts_connectors.php, stt_connectors.php,
@@ -74,7 +96,7 @@
             groups:[['Recommended',['deepgram']],['Other Services',null]],
             keyDrivers:['openai','deepgram','inworld'],
             help:{label:'This label appears in Settings when you choose the connector speech input uses.',driver:'Choose the speech-to-text backend this connector loads.',
-                url:'Used for local or remote STT endpoints such as Local Whisper.',api_badge_id:'Cloud STT services require an API key from the API Keys page.'},
+                url:'Address of your STT server.',api_badge_id:'Cloud STT services require an API key from the API Keys page.'},
             noKey:'No API key selected. Some STT services require one.',empty:'This STT provider does not have connector-level settings to configure here.'},
         'itt-connector': {noun:'ITT',
             names:{openrouter:'OpenRouter',openai:'OpenAI',local:'Custom'},
@@ -98,7 +120,7 @@
 
     // LLM service tiles in donor order. A tile is offered only when its driver runs here.
     const llmServices = [
-        {id:'dwemerdistro',icon:'llm-icon-dwemerdistro.webp',name:'DwemerDistro LLM Studio',driver:'openaijson',url:'http://127.0.0.1:1234/v1/chat/completions',jsonOff:true,
+        {id:'dwemerdistro',icon:'llm-icon-dwemerdistro.webp',name:'DwemerDistro LLM Studio',local:true,driver:'openaijson',url:'http://127.0.0.1:1234/v1/chat/completions',jsonOff:true,
             note:'Type the ID of a model loaded in LLM Studio; no API key is needed.',manager:true},
         // tos: show the donor's terms-of-service warning (updateSignupLink showTosWarning; Google has no driver here).
         {id:'openrouter',icon:'llm-icon-openrouter.jpg',name:'OpenRouter',driver:'openrouterjson',url:'https://openrouter.ai/api/v1/chat/completions',signup:'https://openrouter.ai/keys',tos:true},
@@ -107,9 +129,9 @@
             note:'Groq runs through the OpenAI-compatible driver.'},
         {id:'google',icon:'llm-icon-google.jpg',name:'Google Gemini',driver:'openaijson',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',signup:'https://aistudio.google.com/apikey',tos:true,
             note:'Gemini runs through its OpenAI-compatible endpoint. Type a Gemini model ID and choose the badge that holds your Google AI Studio key.'},
-        {id:'koboldcpp',icon:'llm-icon-koboldcpp.jpg',name:'KoboldCpp',driver:'openaijson',url:'http://127.0.0.1:5001/v1/chat/completions',jsonOff:true,
+        {id:'koboldcpp',icon:'llm-icon-koboldcpp.jpg',name:'KoboldCpp',local:true,driver:'openaijson',url:'http://127.0.0.1:5001/v1/chat/completions',jsonOff:true,
             note:'KoboldCpp runs through its OpenAI-compatible endpoint; no API key is needed. Type the loaded model name.'},
-        {id:'llamacpp',icon:'llm-icon-custom.jpg',name:'llama.cpp',driver:'openaijson',url:'http://127.0.0.1:8080/v1/chat/completions',jsonOff:true,
+        {id:'llamacpp',icon:'llm-icon-custom.jpg',name:'llama.cpp',local:true,driver:'openaijson',url:'http://127.0.0.1:8080/v1/chat/completions',jsonOff:true,
             note:'llama-server runs through its OpenAI-compatible endpoint; no API key is needed. Type the loaded model name.'},
         {id:'nanogpt',icon:'llm-icon-nanogpt.jpg',name:'Nano-GPT',driver:'openaijson',url:'https://api.nano-gpt.com/api/v1/chat/completions',signup:'https://nano-gpt.com/',jsonOff:true},
         {id:'ploofy',icon:'llm-icon-ploofy.png',name:'Ploofy',driver:'openaijson',url:'https://ploofy.ai/llm/v1/chat/completions',signup:'https://ploofy.ai/portal#api-key-card',jsonOff:true},
@@ -381,13 +403,14 @@
         dialog.className = 'connector-action-dialog connector-delete-dialog';
         dialog.setAttribute('aria-labelledby','connector-delete-title');
         dialog.innerHTML = '<form><h2 id="connector-delete-title">Delete connector</h2><p data-question></p><p>Deletion cannot be undone. A connector still referenced by a profile or setting cannot be deleted.</p><p role="status"></p><div class="btn-row"><button type="button" class="btn-cancel">Cancel</button><button type="submit" class="btn-danger">Delete connector</button></div></form>';
-        dialog.querySelector('[data-question]').textContent = `Are you sure you want to delete “${label || 'Connector'}” (#${targetId})?${draftNote ? ' Unsaved edits will be discarded only if deletion succeeds.' : ''}`;
+        dialog.querySelector('[data-question]').textContent = `Are you sure you want to delete “${label || 'Connector #' + targetId}”?${draftNote ? ' Unsaved edits will be discarded only if deletion succeeds.' : ''}`;
         const cancel = dialog.querySelector('.btn-cancel');
         const submit = dialog.querySelector('[type=submit]');
         const status = dialog.querySelector('[role=status]');
         let deleted = false;
         const dismiss = () => { if (!pending) dialog.close(); };
         cancel.addEventListener('click',dismiss);
+        chimFrameDialog(dialog,{foot:dialog.querySelector('.btn-row'),cancel});
         dialog.addEventListener('cancel',(event) => { event.preventDefault(); dismiss(); });
         dialog.addEventListener('close',() => { dialog.remove(); if (!deleted && opener?.isConnected) opener.focus(); },{once:true});
         dialog.querySelector('form').addEventListener('submit',async (event) => {
@@ -519,7 +542,7 @@
                 + (!known && stored !== '' ? `<option value="${escape(stored)}" selected>Missing shared key</option>` : '')
                 + badges.filter((badge) => badge.configured).map(option).join('')
                 + (empty.length ? '<option value="" disabled>— Missing Key —</option>' + empty.map(option).join('') : '') + '</select>'
-                + '<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API keys</a></div>';
+                + '<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API Keys</a></div>';
         };
         // Driver/service select; a stored driver this server does not run stays selected and is named as unavailable.
         const driverSelect = (grouped) => {
@@ -675,7 +698,7 @@
             else { notice.className = 'api-key-notice ok'; notice.textContent = 'Selected API badge is configured.'; }
             const keysLink = form.querySelector('[data-keys-link]');
             keysLink.href = url({tab:'keys',from:tab,...(currentId ? {from_record:String(currentId)} : {})}) + (badge ? '#key-record-' + badge.id : '');
-            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API keys';
+            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API Keys';
         };
         key?.addEventListener('change',updateKeyState);
         updateKeyState();

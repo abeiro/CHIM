@@ -300,7 +300,8 @@
                     // The server's no-routine note is written for the model; the page says it plainly.
                     if (availability.startsWith('Skyrim routines unavailable.')) availability = 'No game schedule known for this NPC.';
                     if (draft?.phase === 'unknown' && draft.revision !== null) { draft.phase = 'reviewed'; draft.sync(); }
-                    status.textContent = (note ? note + ' ' : '') + `${items.length} of ${max} schedules.` + (items.length >= max ? ' Edit an existing entry to reuse its slot.' : '');
+                    // An empty list already says so below; the count line appears once there is something to count.
+                    status.textContent = (note ? note + ' ' : '') + (items.length ? `${items.length} of ${max} schedules.` : '') + (items.length >= max ? ' Edit an existing entry to reuse its slot.' : '');
                 } else if (answer.status === 404) status.textContent = 'This save or NPC is not known to the schedule editor.';
                 else if (answer.status === 403) status.textContent = 'The server refused the schedule request.';
                 else status.textContent = 'Schedules could not be read. Reload schedules to retry.';
@@ -621,7 +622,7 @@
                         }
                         draft.sync();
                     }
-                    status.textContent = (note ? note + ' ' : '') + `${items.length} of ${limit} assigned tasks.`
+                    status.textContent = (note ? note + ' ' : '') + (items.length ? `${items.length} of ${limit} assigned tasks.` : '')
                         + (witness ? '' : ' This save is not the active one, so tasks cannot be marked complete.')
                         + (body.truncated ? ' The list is incomplete.' : '');
                 } else if (answer.status === 404) status.textContent = 'This save is not known to the task editor.';

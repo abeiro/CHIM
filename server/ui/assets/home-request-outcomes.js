@@ -12,16 +12,17 @@
     // problem keeps a failed refresh visible beside the kept snapshot until a later read succeeds.
     let disposed = false, reading = false, snapshot = null, selected = 0, controller = null, problem = '';
     const timestamp = text => typeof text === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(text) && Number.isFinite(Date.parse(text));
-    const minute = text => text.slice(0,16).replace('T',' ');
+    // A recorded moment in the viewer's local time, in the UI's one format: "Dec 21, 2026 1:58 AM".
+    const minute = text => { const date = new Date(text); return date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'}); };
     const paint = announce => {
         if (!snapshot || disposed) return;
         const period = snapshot.periods[periods[selected]];
         card.removeAttribute('data-state');
         // The share completed is the headline; the raw counts lead the note so the tile stays one line wide on phones.
         value.textContent = period.total === 0 ? 'No requests' : Math.round(period.completed/period.total*100) + '%';
-        label.textContent = 'AI requests (' + labels[selected] + ')';
+        label.textContent = 'Requests Completed (' + labels[selected] + ')';
         note.textContent = (period.total === 0 ? '' : period.completed + ' of ' + period.total + ' completed · ') + 'Server-wide · ' + period.failed + ' failed · ' + period.cancelled + ' cancelled · ' + period.running + ' recorded running · ' + period.unknown + ' unknown · '
-            + (period.from === null ? 'all records' : 'from ' + minute(period.from)) + ' to ' + minute(snapshot.as_of) + ' UTC'
+            + (period.from === null ? 'all records' : 'from ' + minute(period.from)) + ' to ' + minute(snapshot.as_of)
             + (problem ? ' · ' + problem : '');
         // Visible cycling cue: names the period the next press shows; the selected period stays in the label.
         if (next) { next.textContent = 'Show ' + spoken[(selected+1)%periods.length]; next.hidden = false; }

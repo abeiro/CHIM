@@ -203,7 +203,6 @@
 .connectors-page dialog.cw-wizard::backdrop { background: rgba(0,0,0,.66); }
 .connectors-page .cw-wizard form { display: grid; gap: 12px; padding: 18px 20px 16px; margin: 0; }
 .connectors-page .cw-wiz-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
-.connectors-page .cw-wiz-head h2 { margin: 0; font-family: 'MagicCards', serif; font-weight: normal; word-spacing: 6px; font-size: 1.45em; color: #f3d6a8; }
 .connectors-page .cw-wiz-steps { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: #9fb1c9; }
 .connectors-page .cw-wiz-steps li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border: 1px solid #3a3a3a; border-radius: 999px; }
 .connectors-page .cw-wiz-steps li > span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #3a3a3a; color: #e9efff; font-size: 12px; font-weight: 700; }
@@ -258,8 +257,8 @@
 .connectors-page .cw-wiz-guard[data-kind="warn"], .connectors-page .cw-wiz-guard[data-kind="block"] { border-left-color: #ffb862; color: #ffcf99; }
 .connectors-page .cw-wiz-guard[hidden] { display: none; }
 .connectors-page .cw-wiz-note { margin: 0; color: #9fb1c9; font-size: 12px; }
-.connectors-page .cw-wiz-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid #3a3a3a; }
-.connectors-page .cw-wiz-foot-end { display: flex; gap: 8px; margin-left: auto; }
+.connectors-page .cw-wiz-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid #3a3a3a; }
+.connectors-page .cw-wiz-foot-end { display: flex; gap: 8px; }
 .connectors-page .cw-wiz-foot button { margin: 0; }
 .connectors-page .cw-wiz-foot button[hidden] { display: none !important; }
 @media (max-width: 520px) {

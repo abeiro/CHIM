@@ -112,7 +112,8 @@
             remove.addEventListener('click', () => confirmDelete(save, remove));
             // The shared label and detail, with "last played …" (save-label.js).
             const detail = window.SaveLabel.detail(save);
-            const name = [el('span', {text: window.SaveLabel.name(save)}), ' ', el('span', {className: 'mono pt-copy-muted', text: save.short_id}),
+            // The short save ID stays out of view; it is the name's tooltip.
+            const name = [el('span', {text: window.SaveLabel.name(save), title: `Save ID ${save.short_id}`}),
                 detail ? el('div', {className: 'pt-copy-muted sd-detail', text: detail}) : null];
             return el('tr', {},
                 el('th', {scope: 'row', className: 'chim-keep-case'}, name),
@@ -168,22 +169,25 @@
         const input = el('input', {type: 'text', id: inputId, autocomplete: 'off', spellcheck: 'false', maxlength: '200', className: 'sd-confirm-input'});
         const cancel = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
         const confirm = el('button', {type: 'button', className: 'btn-base btn-danger', text: 'Delete Save', disabled: true});
-        const title = named(save) ? `${save.label} (${save.short_id})` : `this save (${save.short_id})`;
+        const title = named(save) ? save.label : 'this save';
+        // A named save is confirmed by its name; an unnamed one by its short ID. The server accepts either.
+        const confirmText = named(save) ? save.label : save.short_id;
+        const close = el('button', {type: 'button', className: 'chim-dialog-close', 'aria-label': 'Close', text: '×'});
         current.append(
-            el('div', {className: 'modal-head'}, el('h2', {id: 'sd-dialog-title', className: 'modal-title', text: 'Delete This Save For Good?'})),
+            el('div', {className: 'modal-head chim-dialog-head'}, el('h2', {id: 'sd-dialog-title', className: 'modal-title chim-keep-case', text: 'Delete this save for good?'}), close),
             el('div', {className: 'modal-body'},
                 el('div', {id: 'sd-dialog-body'},
                     el('p', {}, 'Deleting ', el('strong', {text: title}), ' removes ', el('strong', {text: loses(save)}),
                         `, ${plural(save.save_points, 'save point', 'save points')} and everything else stored for it: NPC states, timelines, relationships, quests and Background Life.`),
                     el('p', {className: 'pt-copy-warning', text: 'A database backup is made first. Restoring it from Control Panel › Database brings back the whole database as it was, not only this save. The save you are playing now is not changed.'}),
-                    el('p', {}, el('label', {for: inputId, className: 'sd-confirm-label'}, 'Type ', el('strong', {className: 'mono', text: save.short_id}),
-                        named(save) ? [' or ', el('strong', {text: save.label})] : '', ' to confirm.')),
+                    el('p', {}, el('label', {for: inputId, className: 'sd-confirm-label'}, 'Type ', el('strong', {className: named(save) ? null : 'mono', text: confirmText}), ' to confirm.')),
                     input),
-                el('div', {className: 'log-actions pt-copy-dialog-actions'}, cancel, confirm)));
+                el('div', {className: 'log-actions pt-copy-dialog-actions chim-dialog-foot'}, cancel, confirm)));
         const dismiss = () => closeDialog(opener);
         input.addEventListener('input', () => { confirm.disabled = !accepts(save, input.value); });
         input.addEventListener('keydown', event => { if (event.key === 'Enter' && !confirm.disabled) { event.preventDefault(); confirm.click(); } });
         cancel.addEventListener('click', dismiss);
+        close.addEventListener('click', dismiss);
         current.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
         current.addEventListener('click', event => { if (event.target === current) dismiss(); });
         confirm.addEventListener('click', () => {

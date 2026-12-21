@@ -15,7 +15,6 @@
     const HISTORY_ENDS = ['start', 'earlier_unrecorded', 'limit'];
     const STATUSES = ['current', 'no_active_load'];
     const FAILED = 'Relationship history could not be loaded.';
-    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     // Donor type filter: evaluations toward the player and NPC-to-NPC. Authored "Build with AI" edits are not save history.
     const TYPE_FILTERS = [['', 'All types'], ['player', 'Evaluations'], ['npc', 'NPC-to-NPC']];
     const CHANGE_FILTERS = [['', 'All changes'], ['up', 'Affinity increased'], ['down', 'Affinity decreased'], ['type', 'Relationship type changed']];
@@ -36,14 +35,15 @@
     const optionalText = value => value === null || typeof value === 'string';
     const named = value => typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 
-    // Recorded UTC time split as the donor shows it: the clock in bold, the date below. Unknown shapes are shown as sent.
+    // Recorded UTC time in the viewer's local time, split as the donor shows it: the clock in bold, the date below.
+    // Unknown shapes are shown as sent.
     const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/;
     const timeParts = value => {
         const match = UTC_TIME.exec(value);
-        if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return {clock: value, date: ''};
-        const [hours, minutes] = match[4].split(':').map(Number);
-        const clock = `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
-        return {clock, date: `${MONTHS[Number(match[2]) - 1]} ${Number(match[3])}, ${match[1]}`};
+        const date = match ? new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`) : null;
+        if (!date || Number.isNaN(date.getTime())) return {clock: value, date: ''};
+        return {clock: date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}),
+            date: date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})};
     };
 
     const validItem = item => item !== null && typeof item === 'object'
@@ -128,7 +128,7 @@
             ['Toward', targetLabel(item)],
             ['Affinity', `${item.before_affinity} → ${item.after_affinity} (${signed(deltaOf(item))})`],
             ['Type', typeText],
-            ['Recorded (UTC)', recorded ?? 'Not recorded'],
+            ['Recorded', recorded ? [timeParts(recorded).date, timeParts(recorded).clock].filter(Boolean).join(' ') : 'Not recorded'],
         ];
         const toggle = el('button', {type: 'button', className: 'rel-log-context-toggle', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': id},
             open ? 'Hide context' : 'Show context');
@@ -163,7 +163,7 @@
             el('td', {text: npc}),
             el('td', {className: 'rel-log-changes'}, changeItem(item), contextPanel(item, index)));
     };
-    const COLUMNS = [['Time (UTC)', 'col-time'], ['Type', 'col-type'], ['NPC', 'col-npc'], ['Changes & Context', 'col-changes']];
+    const COLUMNS = [['Time', 'col-time'], ['Type', 'col-type'], ['NPC', 'col-npc'], ['Changes & Context', 'col-changes']];
     const table = rows => el('div', {className: 'table-container', role: 'region', tabindex: '0', 'aria-label': 'Relationship changes'},
         el('table', {className: 'rel-log-table'},
             el('colgroup', {}, COLUMNS.map(([, name]) => el('col', {className: name}))),

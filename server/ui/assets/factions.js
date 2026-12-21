@@ -130,6 +130,7 @@ ChimUi.page('factions', ctx => {
         el.dialog.showModal();
     });
     el.close.addEventListener('click', () => el.dialog.close());
+    el.dialog.querySelector('[data-faction-x]').addEventListener('click', () => el.dialog.close());
     el.form.addEventListener('submit', async event => {
         event.preventDefault();
         if (state.busy) return;

@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /** Manages installed server plugins through their existing lifecycle owner. */
 ChimUi.page('plugins', ctx => {
     'use strict';
@@ -79,6 +101,7 @@ ChimUi.page('plugins', ctx => {
         yes.classList.add(danger ? 'btn-danger' : 'btn-primary');
         let answer = null;
         box.querySelector('[data-cancel]').addEventListener('click',() => box.close());
+        chimFrameDialog(box,{foot:box.querySelector('.plugins-dialog-actions'),cancel:box.querySelector('[data-cancel]')});
         yes.addEventListener('click',() => { answer = {deleteData: Boolean(box.querySelector('[data-option]')?.checked),deleteBackups: Boolean(box.querySelector('[data-option2]')?.checked)}; box.close(); });
         box.addEventListener('close',() => {
             box.remove();
@@ -367,13 +390,13 @@ ChimUi.page('plugins', ctx => {
     const LOG_LEVELS = {'':'All levels','error':'Errors','error,warn':'Errors and warnings','error,warn,info':'Hide debug'};
     const when = value => {
         const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleString(undefined,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+        return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ' ' + date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
     };
     const showLogs = (item,opener) => {
         const box = document.createElement('dialog');
         box.className = 'plugins-logs';
         box.setAttribute('aria-labelledby','plugins-logs-title');
-        box.innerHTML = '<div class="plugin-logs-head"><h2 id="plugins-logs-title"></h2><button type="button" class="btn-base btn-secondary" data-close>Close</button></div>'
+        box.innerHTML = '<div class="plugin-logs-head chim-dialog-head"><h2 id="plugins-logs-title"></h2><button type="button" class="chim-dialog-close" aria-label="Close" data-close>×</button></div>'
             + '<div class="plugin-logs-record" data-record></div>'
             + '<div class="plugin-logs-bar"><label>Level <select data-level>' + Object.entries(LOG_LEVELS).map(([value,label]) => '<option value="' + value + '">' + label + '</option>').join('') + '</select></label>'
             + '<button type="button" class="btn-base btn-secondary" data-reload>Refresh</button><button type="button" class="btn-base btn-secondary" data-copy disabled>Copy</button>'
@@ -399,7 +422,7 @@ ChimUi.page('plugins', ctx => {
                     + (plugin.last_error ? '<span class="plugin-error">Last error' + (plugin.last_error_at ? ' (' + escape(when(plugin.last_error_at)) + ')' : '') + ': ' + escape(plugin.last_error) + '</span>' : '');
                 rows = Array.isArray(data.items) ? data.items : [];
                 lines.innerHTML = rows.length ? rows.map(row => '<li class="plugin-log-row" data-level="' + escape(row.severity) + '"><span class="plugin-log-time">' + escape(when(row.timestamp)) + '</span>'
-                    + '<span class="plugin-log-level">' + escape(row.severity) + '</span><span class="plugin-log-text">'
+                    + '<span class="plugin-log-level">' + escape(String(row.severity || '').charAt(0).toUpperCase() + String(row.severity || '').slice(1)) + '</span><span class="plugin-log-text">'
                     + (row.log === 'worker-supervisor' ? '<span class="plugin-log-tag">worker</span> ' : '') + escape(row.message) + '</span></li>').join('')
                     : '<li class="plugin-logs-empty">No lines about this plugin' + (level.value ? ' at this level' : '') + ' in the newest part of the logs.</li>';
                 const missing = Array.isArray(data.unreadable) && data.unreadable.length

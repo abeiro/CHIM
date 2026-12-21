@@ -179,7 +179,7 @@ ChimUi.page('oghma-dynamic', ctx => {
         area.append(h('p', {class: 'meta-line', role: 'status', text: count ? `Showing ${offset + 1}–${offset + count} ${noun} of the active save, newest first.` : ''}));
         if (!count) {
             area.append(h('div', {class: 'empty-state', text: offset > 0 ? 'Nothing on this page. Use Newer to return.'
-                : view === 'milestones' ? 'No watched quest stage has been reached in this save yet.' : 'No World Oghma additions in this save yet.'}));
+                : view === 'milestones' ? 'No watched quest stage has been reached in this save yet.' : 'Nothing has been added to Oghma in this save yet.'}));
             return;
         }
         const columns = view === 'milestones'

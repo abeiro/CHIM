@@ -147,7 +147,6 @@
 .connectors-page .single-action > a { grid-column: 1 / -1; }
 .connectors-page .connector-action-dialog { width: min(560px, 94vw); padding: 18px; border: 1px solid #3a3a3a; border-radius: 12px; background: linear-gradient(180deg, #2a2a2a, #222); color: #e9efff; }
 .connectors-page .connector-action-dialog::backdrop { background: rgba(0,0,0,.66); }
-.connectors-page .connector-action-dialog h2 { margin: 0 0 10px; font-family: 'MagicCards', serif; font-size: 1.3rem; font-weight: normal; word-spacing: 6px; color: rgb(242,124,17); }
 .connectors-page .connector-action-dialog :is(h3, p) { overflow-wrap: anywhere; }
 .connectors-page .connector-action-dialog h3 { margin: 12px 0 6px; font-size: 14px; }
 .connectors-page .connector-action-dialog label { display: block; margin: 6px 0; font-weight: 600; font-size: 13px; }

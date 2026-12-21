@@ -243,7 +243,7 @@
     function loadVisionStatus() {
         var target = root.querySelector('[data-sg-vision]');
         request('GET', apiRoot + '/vision/policy').then(function (policy) {
-            target.textContent = policy.enabled ? 'Background vision: on' : 'Background vision: off';
+            target.textContent = policy.enabled ? 'Background Vision: On' : 'Background Vision: Off';
         }).catch(function () {
             target.textContent = '';
         });
@@ -296,7 +296,7 @@
             });
             list.hidden = rows.length === 0;
             none.hidden = rows.length !== 0;
-            none.textContent = data.enabled === false ? 'NPC perception is turned off in Settings → World & Lore.' : 'No scans yet.';
+            none.textContent = data.enabled === false ? 'NPC Sight is turned off in Settings → Context & Memory.' : 'No scans yet.';
         }).catch(function () {
             none.textContent = 'Scans could not be read.';
         });

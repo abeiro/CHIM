@@ -59,7 +59,7 @@ the donor's "Preview voice" (connector, voice, audio) speaks that text through T
     {% import 'components/ui.twig' as ui %}
     {# The Connectors / Studio sub-tabs sit in the header bar, as on the TTS connectors page. #}
     {% set sections %}{% include 'tts-sections.twig' with {tts_section: 'studio', tts_exact: false} %}{% endset %}
-    {{ ui.page_head('TTS Studio', 'Voice samples, provider voices, global fallback voices and pronunciations for every TTS provider', {actions_html: sections, focusable: true}) }}
+    {{ ui.page_head('TTS Studio', 'Voice samples, fallback voices, filler lines and pronunciations for every TTS service', {actions_html: sections, focusable: true}) }}
 
     {% include 'tts-studio-tabs.twig' with {studio_tab: 'pronunciations'} %}
 
@@ -101,7 +101,7 @@ the donor's "Preview voice" (connector, voice, audio) speaks that text through T
                         <output class="pron-preview-output" aria-labelledby="pron-preview-output-label" data-preview-output></output>
                     </div>
                     <details class="pron-preview-context" data-scope-only hidden>
-                        <summary>Preview As An NPC (Optional)</summary>
+                        <summary>Preview As An NPC <span class="chim-keep-case">(optional)</span></summary>
                         <div class="pron-preview-context-fields">
                             <div class="pron-preview-field">
                                 <label class="pron-label" for="pron-preview-npc">NPC Name</label>
@@ -164,19 +164,19 @@ the donor's "Preview voice" (connector, voice, audio) speaks that text through T
                     <div class="pron-access">
                         <p class="pron-scope" id="pron-add-scope" data-add-scope><span class="pron-badge">Global</span> <span class="pron-scope-text">Every NPC uses this entry.</span></p>
                         <details class="pron-scope-edit" data-scope-only hidden>
-                            <summary>Limit to speakers (optional)</summary>
+                            <summary>Limit To Speakers <span class="chim-keep-case">(optional)</span></summary>
                             <div class="pron-scope-fields">
                                 <p class="pron-scope pron-scope-hint" id="pron-add-access-help">Blank fields add no restriction. Separate alternatives with commas (up to 32); fill more than one and the speaker must match them all.</p>
                                 <div class="pron-access-field">
-                                    <label class="pron-label" for="pron-add-npc_names">NPC names (optional)</label>
+                                    <label class="pron-label" for="pron-add-npc_names">NPC Names <span class="chim-keep-case">(optional)</span></label>
                                     <input class="pron-field" type="text" id="pron-add-npc_names" name="npc_names" data-scope="npc_names" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Lydia, Aela the Huntress" aria-describedby="pron-add-access-help pron-add-scope">
                                 </div>
                                 <div class="pron-access-field">
-                                    <label class="pron-label" for="pron-add-races">Races (optional)</label>
+                                    <label class="pron-label" for="pron-add-races">Races <span class="chim-keep-case">(optional)</span></label>
                                     <input class="pron-field" type="text" id="pron-add-races" name="races" data-scope="races" maxlength="512" autocomplete="off" spellcheck="false" placeholder="NordRace, DarkElfRace" aria-describedby="pron-add-access-help pron-add-scope">
                                 </div>
                                 <div class="pron-access-field">
-                                    <label class="pron-label" for="pron-add-oghma_tags">Oghma tags (optional)</label>
+                                    <label class="pron-label" for="pron-add-oghma_tags">Oghma Tags <span class="chim-keep-case">(optional)</span></label>
                                     <input class="pron-field" type="text" id="pron-add-oghma_tags" name="oghma_tags" data-scope="oghma_tags" maxlength="512" autocomplete="off" spellcheck="false" list="pron-tag-options" placeholder="companions, whiterun" aria-describedby="pron-add-access-help pron-add-scope">
                                 </div>
                             </div>

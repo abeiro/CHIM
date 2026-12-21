@@ -53,7 +53,7 @@
 <dialog class="sg-viewer" data-sg-viewer aria-label="Gallery item">
     <div class="sg-viewer-media" data-sg-media></div>
     <div class="sg-viewer-side">
-        <div class="sg-viewer-head"><b data-sg-title></b><span class="sg-meta" data-sg-meta></span></div>
+        <div class="sg-viewer-head chim-dialog-head"><div class="sg-viewer-title"><b class="chim-dialog-title" data-sg-title></b><span class="sg-meta" data-sg-meta></span></div><button type="button" class="chim-dialog-close" data-sg-close aria-label="Close">&times;</button></div>
         <label class="sg-field">Description<textarea rows="5" maxlength="4096" data-sg-description></textarea></label>
         <div class="sg-actions"><button type="button" class="save-button" data-sg-save>Save description</button><span class="sg-saved" data-sg-saved role="status"></span></div>
         <div class="sg-row" data-sg-portraits></div>
@@ -81,7 +81,6 @@
         <div class="sg-actions sg-nav">
             <button type="button" class="secondary" data-sg-prev aria-label="Previous">‹</button>
             <button type="button" class="secondary" data-sg-next aria-label="Next">›</button>
-            <button type="button" class="secondary" data-sg-close>Close</button>
         </div>
     </div>
 </dialog>
@@ -104,7 +103,7 @@
 <ul class="sg-list" data-sg-list hidden></ul>
 <p class="sg-empty" data-sg-empty hidden>No descriptions are stored yet. Use Soulgaze in game, or turn on background vision.</p>
 <h2 class="sg-subhead">What NPCs See</h2>
-<p class="sg-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. That reply reads the scan (Settings → World &amp; Lore → NPC Perception).</p>
+<p class="sg-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. Turn it on with NPC Sight in Settings → Context &amp; Memory.</p>
 <ul class="sg-list" data-sg-perception hidden></ul>
 <p class="sg-empty" data-sg-perception-empty>No scans yet.</p>
 </section>

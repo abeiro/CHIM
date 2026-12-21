@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * Test Global Connectors dialog: tests every global route with its saved connector and marks each one.
  *
@@ -91,6 +113,7 @@ window.ChimGlobalConnectorTest = (() => {
 <div class="transfer-actions"><button type="button" class="btn-secondary" data-again>Test Again</button><button type="button" data-close>Close</button></div>`;
             const $ = (name) => current.querySelector('[data-' + name + ']');
             const list = $('list'), error = $('error'), status = $('status'), again = $('again');
+            chimFrameDialog(current, {foot: current.querySelector('.transfer-actions'), cancel: $('close')});
             let controller = null;   // The one request in flight.
 
             const showError = (message) => { error.hidden = message === ''; error.textContent = message; };

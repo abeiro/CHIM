@@ -166,7 +166,7 @@
             return;
         }
         // The saved size is only worth naming when it differs from the selected option (for example a custom size).
-        find('[data-size-current]').textContent = plan.current !== size() ? '· Current: ' + (sizeNames[plan.current] ?? plan.current) : '';
+        find('[data-size-current]').textContent = plan.current !== size() ? '· Saved: ' + (sizeNames[plan.current] ?? plan.current) : '';
         if (!sizeTouched && provider() !== 'local' && sizeNames[plan.current] && plan.current !== 'custom' && plan.current !== size()) {
             sizes.find(input => input.value === plan.current).checked = true;
             showSizes();

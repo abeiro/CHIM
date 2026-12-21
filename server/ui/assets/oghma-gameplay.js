@@ -25,7 +25,7 @@ ChimUi.page('oghma-gameplay', ctx => {
     const rumorBox = $('[data-gp-rumor]');
     const rumorList = rowsBox?.dataset.gpList === 'rumors';
     // "All" lists who knows whom and facts; each fact shows its rumor steps, which Rumor Steps lists one by one.
-    const KINDS = {knows: 'Who Knows Whom', fact: 'Facts', spread: 'Rumor Spread'};
+    const KINDS = {knows: 'Who Knows Whom', fact: 'Facts', spread: 'Rumors Spread'};
     const KIND_BADGE = {knows: 'Knows', fact: 'Fact', spread: 'Rumor', renew: 'Renewed'};
     // Pending: nobody has heard it yet and it waits for the judge; an active rumor waiting for its verdict shows "Waiting" under Judge.
     const STATUSES = {active: 'Active', pending: 'Pending', suppressed: 'Suppressed'};
@@ -157,7 +157,7 @@ ChimUi.page('oghma-gameplay', ctx => {
     };
     const clock = value => {
         const date = typeof value === 'string' ? new Date(value) : null;
-        return date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : null;
+        return date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) : null;
     };
 
     // Summary strip: state badges, four counts and the worker's last pass.
@@ -172,17 +172,19 @@ ChimUi.page('oghma-gameplay', ctx => {
         const last = clock(w?.finished_at);
         const next = clock(w?.next_run_at);
         const workerText = w ? `Last checked ${last ?? '—'}${next ? ` · next ${next}` : ''}${w.failed ? ` · ${w.failed} failed` : ''}` : 'Waiting for the first check';
+        // The playthrough reports event row ids, not counts, so the line only says whether game events are still waiting.
+        const eventsText = save => (Number(save.latest_event_id) > Number(save.last_event_id) ? 'New game events waiting' : 'All game events read');
         const tile = (value, label, kind) => h('a', {class: 'oghma-gp-tile', href: learnedUrl({kind})},
             h('span', {class: 'oghma-gp-tile-value', text: Number(value).toLocaleString()}), h('span', {class: 'oghma-gp-tile-label', text: label}));
         summaryBox.replaceChildren(
             h('div', {class: 'oghma-gp-state'},
                 h('span', {class: `oghma-gp-badge ${state[0]}`, text: state[1]}),
                 h('span', {class: `oghma-gp-badge ${data.reaches_prompts === true ? 'is-on' : 'is-off'}`, text: data.reaches_prompts === true ? 'Used in NPC prompts' : 'Not used in prompts'}),
-                h('span', {class: 'oghma-muted oghma-gp-worker', text: p ? `${workerText} · ${Number(p.last_event_id).toLocaleString()} of ${Number(p.latest_event_id).toLocaleString()} game events read` : 'No save is active. Load a save in the game first.'})),
+                h('span', {class: 'oghma-muted oghma-gp-worker', text: p ? `${workerText} · ${eventsText(p)}` : 'No save is active. Load a save in the game first.'})),
             h('div', {class: 'oghma-gp-tiles'},
                 tile(total('knows'), 'Names Known', 'knows'),
                 tile(total('fact'), 'Facts', 'fact'),
-                tile(total('spread'), 'Rumor Spread', 'spread'),
+                tile(total('spread'), 'Rumors Spread', 'spread'),
                 h('a', {class: 'oghma-gp-tile', href: learnedUrl({status: 'suppressed'})},
                     h('span', {class: 'oghma-gp-tile-value', text: suppressed.toLocaleString()}), h('span', {class: 'oghma-gp-tile-label', text: 'Suppressed'}))));
     };

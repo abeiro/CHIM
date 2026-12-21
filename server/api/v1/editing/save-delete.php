@@ -136,7 +136,7 @@ function answerSaveDelete(array $config, string $playthroughId, string $confirm)
     ignore_user_abort(true);
     $backup = DatabaseBackupEditor::safetyBackup(
         $config,
-        'Before deleting save ' . $check['label'] . ' (' . PlaythroughDeleteDAO::shortId($playthroughId) . ')'
+        'Before deleting save ' . $check['label']
     );
     if ($backup['id'] === null) {
         sendJsonResponse($backup['refusal']['status'], $backup['refusal']['body']);
@@ -171,7 +171,7 @@ function answerSaveDelete(array $config, string $playthroughId, string $confirm)
         'unlisted' => $result['unlisted'],
         'audit_id' => $result['audit_id'],
         'safety_backup_id' => $backup['id'],
-        'message' => 'Deleted ' . $result['label'] . ': ' . $result['total'] . ' rows. The backup ' . $backup['id'] . ' in Database can restore it.',
+        'message' => 'Deleted ' . $result['label'] . ': ' . $result['total'] . ' rows. The backup made just before it, in Database, can restore it.',
     ]);
 }
 

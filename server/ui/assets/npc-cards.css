@@ -195,7 +195,7 @@
 .npc-card .npc-race-art { width:100%; aspect-ratio:21 / 22; }
 @media (max-width: 720px){ .npc-race-art { width:72px; } }
 /* NPC editor: compact heading and saved summary, draft markers, unknown-outcome review and sticky Save/Cancel. */
-.npc-editor-heading h1 { font-family:MagicCards, serif; font-size:1.5rem; line-height:1.25; overflow-wrap:anywhere; }
+.npc-editor-heading h1 { font-family:MagicCards, serif; font-size:1.5rem; line-height:1.25; word-spacing:6px; overflow-wrap:anywhere; }
 .npc-editor-heading h1 { margin:0; }
 .npc-editor-eyebrow { display:block; color:#9a9a9a; font-family:system-ui, sans-serif; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
 .npc-editor-name { display:block; font-size:1.4rem; }
@@ -249,10 +249,9 @@
     .npc-editor-tabs { grid-template-columns:repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-    /* Narrow: the profile panel opens in the flow, full width, and the letters become one row that scrolls sideways. */
+    /* Narrow: the profile panel opens in the flow, full width, and the letters wrap onto rows as on the other library pages. */
     .npc-library-pills > [data-npc-profiles][open] { flex-basis:100%; }
     [data-npc-profiles][open] > :not(summary) { position:static; width:auto; max-width:none; margin-top:6px; box-shadow:none; }
-    .npc-alphabet { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; scrollbar-width:thin; }
     .npc-alphabet button { flex:0 0 auto; }
     .npc-list-status > [data-npc-favorite-reload] { margin-left:0; }
     .npc-editor-heading h1 { font-size:1.2rem; }
@@ -539,6 +538,9 @@
 .npc-rel-dialog :is(input, textarea):focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
 .npc-rel-detail-line { display:flex; gap:6px; }
 .npc-rel-dialog button { width:auto !important; min-width:0 !important; margin:0 !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#2a2a2a !important; box-shadow:none !important; cursor:pointer; }
+/* The shared × (page-shell.css .chim-dialog-close) keeps its own size and look inside these dialogs' button reset. */
+.npc-rel-dialog .chim-dialog-close { width:32px !important; min-width:32px !important; height:32px; padding:0 !important; margin:0 0 0 auto !important; border-color:var(--chim-border, #404040) !important; border-radius:6px !important; background:transparent !important; }
+.npc-rel-dialog .chim-dialog-close:hover { border-color:var(--chim-accent, #f27c11) !important; }
 .npc-rel-detail-line > button { padding:4px 10px !important; color:#888 !important; }
 .npc-rel-suggestions:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
 .npc-rel-suggestions > button { padding:4px 8px !important; color:#ccc !important; background:#262626 !important; font-size:.8rem !important; }
@@ -1002,7 +1004,12 @@
 .npc-versions-dialog[open] { display:flex; flex-direction:column; }
 .npc-versions-dialog::backdrop { background:rgba(0, 0, 0, .65); }
 .npc-versions-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 16px; padding:14px 16px 6px; border-bottom:1px solid #333; }
-.npc-versions-head h2 { margin:0; color:#f27c11; font-size:1.25rem; }
+/* The head is the shared .chim-dialog-head (title font, × close); the titles block takes the free width. */
+.npc-versions-dialog .npc-versions-head { margin:0; padding:14px 16px 10px; }
+.npc-versions-titles { flex:1 1 auto; min-width:0; }
+.npc-versions-dialog.is-empty { height:auto; }
+.npc-versions-dialog.is-empty .npc-versions-detail { display:none; }
+.npc-versions-dialog.is-empty .npc-versions-list { flex:1 1 auto; max-width:none; border-right:0; }
 .npc-versions-head h2:focus-visible, .npc-versions-outcome h3:focus-visible, .npc-version-confirm h4:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 .npc-versions-head h2:focus:not(:focus-visible) { outline:none; }
 .npc-versions-sub { margin:2px 0 0; color:#9fb1c9; font-size:.85rem; overflow-wrap:anywhere; }
@@ -1123,7 +1130,7 @@
 [data-npc-mtm] .npc-mtm-link { margin:6px 0 0; font-size:.85rem; }
 [data-npc-mtm] .npc-mtm-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0; }
 [data-npc-mtm] .npc-mtm-actions > button { margin:0 !important; padding:5px 12px !important; font-size:.85rem !important; }
-[data-npc-mtm] .npc-mtm-primary { border:1px solid #f27c11 !important; background:#f27c11 !important; color:#111 !important; font-weight:700 !important; }
+/* Save Memory is a save, so it takes the shared green .btn-save (buttons.css) instead of an orange fill of its own. */
 [data-npc-mtm] .npc-mtm-actions > button[aria-disabled="true"] { opacity:.55 !important; cursor:not-allowed !important; }
 [data-npc-mtm] .npc-mtm-primary[aria-disabled="true"] { border-color:#555 !important; background:#3a3a3a !important; color:#c8c8c8 !important; }
 [data-npc-mtm] .npc-mtm-actions > button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }

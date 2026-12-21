@@ -22,7 +22,7 @@
     const KEPT = {
         in_progress: 'the game is still answering it',
         relationship_proof: 'a relationship change cites it',
-        diary: 'a diary entry was written from it. Tick "Also delete" below to delete both',
+        diary: 'has a diary entry',
     };
 
     /** Same-origin JSON call to the event edit routes; errors carry the server's message and status. */
@@ -88,9 +88,10 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'event-dialog event-edit-dialog';
         dialog.setAttribute('aria-labelledby', 'event-edit-title');
-        dialog.innerHTML = `<header><h2 id="event-edit-title">${escape(title)}</h2></header><div class="event-edit-body"><p role="status">Loading…</p></div><footer class="event-actions"><button type="button" data-cancel>${escape(closeLabel)}</button></footer>`;
+        dialog.innerHTML = `<header class="chim-dialog-head"><h2 id="event-edit-title">${escape(title)}</h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></header><div class="event-edit-body"><p role="status">Loading…</p></div><footer class="event-actions chim-dialog-foot"><button type="button" data-cancel>${escape(closeLabel)}</button></footer>`;
         const close = () => { dialog.close(); dialog.remove(); (opener?.isConnected ? opener : root).focus(); };
         dialog.querySelector('[data-cancel]').addEventListener('click', close);
+        dialog.querySelector('[data-close]').addEventListener('click', close);
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
         root.append(dialog);
         dialog.showModal();

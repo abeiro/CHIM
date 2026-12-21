@@ -215,7 +215,7 @@
         const titleId = className + '-title';
         dialog.className = 'connector-action-dialog ' + className;
         dialog.setAttribute('aria-labelledby',titleId);
-        dialog.innerHTML = `<form method="dialog"><h2 id="${titleId}">${escape(title)}</h2><div data-body></div><p role="status" data-status></p><div class="btn-row" data-buttons></div></form>`;
+        dialog.innerHTML = `<form method="dialog"><div class="chim-dialog-head"><h2 id="${titleId}">${escape(title)}</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dismiss>×</button></div><div data-body></div><p role="status" data-status></p><div class="btn-row chim-dialog-foot" data-buttons></div></form>`;
         // Close/Cancel are plain buttons (the shared theme paints submit buttons as Save).
         dialog.addEventListener('click',(event) => { if (event.target.closest?.('[data-dismiss]') && !dialog.dataset.busy) dialog.close(); });
         dialog.addEventListener('cancel',(event) => { event.preventDefault(); if (!dialog.dataset.busy) dialog.close(); });
@@ -257,7 +257,7 @@
             return;
         }
         if (!creating && !id) {
-            placeholder('No connector selected','Select a connector from the left to edit it, or choose New to add another text-to-speech connection.');
+            placeholder('No connector selected','Choose a connector on the left, or New to add one.');
             return;
         }
         bindEditor({schema,item,id});
@@ -316,7 +316,7 @@
                 ${has('label') ? `<div class="field-block"><label for="c-label">Name</label><input type="text" id="c-label" name="label" value="${escape(value('label'))}" ${fieldOf('label').max_length ? ` maxlength="${fieldOf('label').max_length}"` : ''} aria-describedby="help-label"><div class="field-help" id="help-label">This label appears in profile and player connector pickers.</div></div>` : ''}
                 ${has('driver') ? `<div class="field-block"><label for="c-driver">Service</label>${driverOptions()}<div class="field-help" id="help-driver">The provider driver this connector loads at runtime.</div></div>` : ''}
                 ${has('url') ? `<div class="field-block" id="url_block"><label for="c-url">URL</label><input type="url" id="c-url" name="url" value="${escape(value('url'))}" aria-describedby="help-url url_error" inputmode="url"><div class="field-help" id="help-url">Used for providers that expose a local or remote HTTP endpoint.</div><div class="field-error" id="url_error" aria-live="polite"></div></div>` : ''}
-                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keyOptions()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="field-help" id="help-api_badge_id">Cloud TTS providers require an API key. <a data-keys-link href="#">Manage API keys</a></div></div>` : ''}
+                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keyOptions()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="field-help" id="help-api_badge_id">Cloud TTS providers require an API key. <a data-keys-link href="#">Manage API Keys</a></div></div>` : ''}
             </div>
             ${has('metadata') && metadataReadable ? `<section class="meta-group active" data-fallback-group aria-labelledby="tts-default-voices-title" aria-describedby="tts-default-voices-help"><h3 id="tts-default-voices-title">NPC fallback voices</h3><p class="field-help" id="tts-default-voices-help">Used when there is no assigned or compatible race voice. Male is the default when gender is unknown.</p><div class="inline-two" data-fallback-fields></div></section>
             <div class="meta-group active" data-provider-group><h3 data-provider-title></h3><p class="field-help tts-voice-help" data-voice-help></p><div class="inline-two" data-provider-fields></div></div>
@@ -368,7 +368,7 @@
             else { notice.className = 'api-key-notice ok'; notice.textContent = 'Selected API badge is configured.'; }
             const keysLink = form.querySelector('[data-keys-link]');
             keysLink.href = url({tab:'keys',from:tab,...(currentId ? {from_record:String(currentId)} : {})}) + (badge ? '#key-record-' + badge.id : '');
-            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API keys';
+            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API Keys';
         };
         key?.addEventListener('change',updateKeyState);
 
@@ -769,9 +769,9 @@
             const body = dialog.querySelector('[data-body]');
             const status = dialog.querySelector('[data-status]');
             body.innerHTML = '<p data-question></p><p>Deletion cannot be undone. A connector still assigned to a profile or setting cannot be deleted.</p>';
-            body.querySelector('[data-question]').textContent = `Delete “${item.label || 'Connector'}” (#${currentId})?${dirty ? ' Unsaved edits are discarded only if deletion succeeds.' : ''}`;
+            body.querySelector('[data-question]').textContent = `Delete “${item.label || 'Connector #' + currentId}”?${dirty ? ' Unsaved edits are discarded only if deletion succeeds.' : ''}`;
             dialog.querySelector('[data-buttons]').innerHTML = '<button type="button" class="btn-cancel" data-dismiss>Cancel</button><button type="button" class="btn-danger" data-confirm>Delete connector</button>';
-            const cancel = dialog.querySelector('[data-dismiss]');
+            const cancel = dialog.querySelector('[data-buttons] [data-dismiss]');
             const confirm = dialog.querySelector('[data-confirm]');
             confirm.addEventListener('click',async () => {
                 if (pending || uncertain) return;

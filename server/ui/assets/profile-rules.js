@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * The Assignment rules dialog of the Profiles page. Left, the order a new NPC is checked in: "A new NPC appears",
  * each rule as a sentence with what it catches, then "Otherwise Global"; the follower profile sits above. Right,
@@ -61,9 +83,9 @@ window.ChimProfileRules = (() => {
             const live = () => !disposed && dialog === instance;
             let mode = 'basic';
             try { if (localStorage.getItem(MODE_KEY) === 'advanced') mode = 'advanced'; } catch { /* the choice is only remembered when storage works */ }
-            dialog.innerHTML = `<header class="pr-head"><div class="pr-head-text"><h2 id="profile-rules-heading">Assignment rules</h2><p>Which profile a new NPC gets the first time you meet them</p></div>
+            dialog.innerHTML = `<header class="pr-head chim-dialog-head"><div class="pr-head-text"><h2 id="profile-rules-heading">Assignment rules</h2><p>Which profile a new NPC gets the first time you meet them</p></div>
                 <span class="pr-mode" role="group" aria-label="Detail"><button type="button" data-mode="basic">Basic</button><button type="button" data-mode="advanced">Advanced</button></span>
-                <button type="button" class="btn-base btn-secondary" data-close>Close</button></header><div class="pr-body" data-root><p role="status">Loading rules…</p></div>`;
+                <button type="button" class="chim-dialog-close" aria-label="Close" data-close>×</button></header><div class="pr-body" data-root><p role="status">Loading rules…</p></div>`;
             document.body.append(dialog);
             dialog.showModal();
             const root = dialog.querySelector('[data-root]');
@@ -122,6 +144,7 @@ window.ChimProfileRules = (() => {
                 const box = document.createElement('dialog');
                 box.className = 'pr-confirm';
                 box.innerHTML = `${html}<div class="pr-confirm-actions"><button type="button" class="btn-base btn-secondary" data-no>Cancel</button><button type="button" class="btn-base ${danger ? 'btn-danger' : 'btn-primary'}" data-yes>${escape(yes)}</button></div>`;
+                chimFrameDialog(box, {foot: box.querySelector('.pr-confirm-actions'), cancel: box.querySelector('[data-no]')});
                 dialog.append(box);
                 box.addEventListener('close', () => { box.remove(); resolve(box.returnValue === 'yes'); });
                 box.querySelector('[data-no]').addEventListener('click', () => box.close('no'));
@@ -464,7 +487,7 @@ window.ChimProfileRules = (() => {
                 });
             };
             const remove = async rule => {
-                if (!await confirmBox(`<h3>Delete "${escape(rule.label)}"?</h3><p>New NPCs it would catch go to the next rule that fits, or Global. NPCs who already got <b>${escape(profileName(rule.profile_id))}</b> keep it.</p>`, 'Delete', true)) return;
+                if (!await confirmBox(`<h3 class="chim-keep-case">Delete "${escape(rule.label)}"?</h3><p>New NPCs it would catch go to the next rule that fits, or Global. NPCs who already got <b>${escape(profileName(rule.profile_id))}</b> keep it.</p>`, 'Delete', true)) return;
                 const saved = values(rule);
                 write(async () => {
                     await api('/npc-profile-rule/' + rule.id + '/reviewed', {expected: saved}, 'DELETE');
@@ -489,7 +512,7 @@ window.ChimProfileRules = (() => {
                 const list = apply.list;
                 const n = list.items.length;
                 const rows = list.items.map(x => `<li>${escape(x.name)}: ${escape(profileName(x.profile_id))} → <b>${escape(profileName(x.new_profile_id))}</b></li>`).join('');
-                if (!await confirmBox(`<h3>Change ${n} NPC${n === 1 ? '' : 's'}?</h3><p>They get the profile the rules choose. Locked NPCs, the follower profile and each NPC's own settings are not touched. You can undo this right after.</p><ul class="pr-confirm-list">${rows}</ul>`, `Change ${n} NPC${n === 1 ? '' : 's'}`)) return;
+                if (!await confirmBox(`<h3 class="chim-keep-case">Change ${n} NPC${n === 1 ? '' : 's'}?</h3><p>They get the profile the rules choose. Locked NPCs, the follower profile and each NPC's own settings are not touched. You can undo this right after.</p><ul class="pr-confirm-list">${rows}</ul>`, `Change ${n} NPC${n === 1 ? '' : 's'}`)) return;
                 write(async () => {
                     const result = await api('/npc-profile-rule/apply', {rows: list.items.map(x => ({character_id: x.character_id, expected_profile_id: x.profile_id, profile_id: x.new_profile_id}))}, 'POST', true);
                     apply.result = {...result, undo: false};

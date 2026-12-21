@@ -321,7 +321,7 @@
         if (entity.name === 'npc') {
             return {
                 label: 'Delete NPC',
-                question: `Delete ${item.canonical_name} (#${item.character_id})? This deletes the NPC record and associated data, including actor links and saved history. The assigned shared profile is not deleted. Lock This NPC does not prevent deletion. This cannot be undone.`
+                question: `Delete ${item.canonical_name || 'this NPC'}? This deletes the NPC record and associated data, including actor links and saved history. The assigned shared profile is not deleted. Lock This NPC does not prevent deletion. This cannot be undone.`
             };
         }
         if (entity.name !== 'oghma-custom') {
@@ -567,7 +567,9 @@
     // Times are shown in the viewer's own zone; raw IDs and internal columns stay out of the list.
     const savesListHtml = (items, total) => {
         const browse = { offset: state.offset, query: state.query };
-        const cards = items.map((item) => {
+        // The save you are playing now leads the page; the rest keep the server's newest-first order.
+        const ordered = [...items.filter((item) => item.active === true), ...items.filter((item) => item.active !== true)];
+        const cards = ordered.map((item) => {
             const id = String(item.playthrough_id);
             const played = item.last_played_at ? new Date(item.last_played_at) : null;
             const playedText = played && !Number.isNaN(played.getTime())
@@ -835,8 +837,8 @@
                     <button type="button" class="secondary" data-npc-favorite-reload>Reload NPCs</button>
                 </div>
                 ${items.length ? `<div class="npc-grid">${items.map((item) => `
-                    <div class="npc-card-wrap${operationAllowed(entity,'update') ? ' has-favorite-action' : ''}"><a class="npc-card" data-character-id="${escapeHtml(item.character_id)}" href="#entity/npc/${keyPath(entity, item)}?${escapeHtml(npcListParams())}" aria-label="${openLabel} ${escapeHtml(item.canonical_name)} (#${escapeHtml(item.character_id)})">
-                        <div class="npc-title"><span class="npc-title-left"><span class="npc-name">${escapeHtml(item.canonical_name || 'Unnamed NPC')}</span><span class="npc-id">#${escapeHtml(item.character_id)}</span></span>
+                    <div class="npc-card-wrap${operationAllowed(entity,'update') ? ' has-favorite-action' : ''}"><a class="npc-card" data-character-id="${escapeHtml(item.character_id)}" href="#entity/npc/${keyPath(entity, item)}?${escapeHtml(npcListParams())}" aria-label="${openLabel} ${escapeHtml(item.canonical_name)} (#${escapeHtml(item.character_id)})" title="NPC #${escapeHtml(item.character_id)}">
+                        <div class="npc-title"><span class="npc-title-left"><span class="npc-name">${escapeHtml(item.canonical_name || 'Unnamed NPC')}</span></span>
                             <span class="npc-title-actions"></span>
                         </div>
                         ${npcCardFlags(item, !operationAllowed(entity,'update'))}
@@ -1177,6 +1179,7 @@
                 <button type="button" data-photo="automatic" hidden>Restore automatic</button>
                 <button type="button" data-photo="describe" disabled>Describe appearance</button>
             </div>
+            <p class="muted player-photo-hint" hidden>Save A Copy and Describe Appearance need a portrait first.</p>
             <div class="player-photo-picker" hidden></div>
             <div class="player-photo-preview" hidden><p></p><button type="button" data-photo="apply">Use in draft</button>
                 <button type="button" data-photo="cancel">Cancel</button></div>`;
@@ -1239,6 +1242,8 @@
             control('automatic').hidden = !data.pinned;
             control('copy').disabled = !next;
             control('describe').disabled = !next || !appearance;
+            // Say why the portrait actions are off instead of leaving two silent greyed buttons.
+            card.querySelector('.player-photo-hint').hidden = Boolean(next);
             const diary = page.querySelector('#player-diary-container .player-thumbnail');
             if (diary && next && diary.dataset.portrait !== next) {
                 diary.dataset.portrait = next;
@@ -1360,7 +1365,7 @@
                         <label for="background-text">Biography</label>
                         <textarea id="background-text" class="prose" rows="9" readonly aria-describedby="background-count background-help"></textarea>
                         ${counter('background-count')}
-                        ${withAudience ? `<label class="checkbox player-audience" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with the NPC you talk to</label>` : ''}
+                        ${withAudience ? `<label class="checkbox player-audience chim-keep-case" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with the NPC you talk to</label>` : ''}
                     </div>
                     ${withAppearance || withStyle ? `<div class="player-character-field">
                         ${withAppearance ? `<label for="background-appearance">Appearance</label>
@@ -2396,7 +2401,7 @@
                 <ol class="npc-rel-history-list" data-history-list aria-labelledby="${uid}-history-title" hidden></ol>
             </section>
             <dialog class="npc-rel-dialog" data-details-dialog aria-labelledby="${uid}-details-title">
-                <h3 id="${uid}-details-title">Details: <span data-details-name></span></h3>
+                <div class="chim-dialog-head"><h3 id="${uid}-details-title">Details: <span data-details-name></span></h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
                 <p class="npc-rel-dialog-note">Relationship Detail and Prompt Notes are used in this NPC's dialogue. Custom Info is player-only and is never sent to dialogue.</p>
                 <label for="${uid}-detail">Relationship Detail</label>
                 <div class="npc-rel-detail-line"><input id="${uid}-detail" data-field="relation_detail" placeholder="son, ex-wife, employer" autocomplete="off">
@@ -2428,7 +2433,7 @@
                 </div>
             </dialog>
             <dialog class="npc-rel-dialog" data-type-dialog aria-labelledby="${uid}-type-title">
-                <h3 id="${uid}-type-title">\u{1F3F7}️ Add Custom Relationship Type</h3>
+                <div class="chim-dialog-head"><h3 id="${uid}-type-title">Add Custom Relationship Type</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
                 <p class="npc-rel-dialog-note">Create a type of your own (e.g., "sworn_shield"). It is saved when a relationship uses it. The emoji is shown in this editor only.</p>
                 <label for="${uid}-type-name">Type Name (one word):</label>
                 <input id="${uid}-type-name" data-type-name placeholder="e.g., sworn_shield" autocomplete="off" spellcheck="false" aria-describedby="${uid}-type-help">
@@ -2443,7 +2448,7 @@
                 </div>
             </dialog>
             ${buildCap ? `<dialog class="npc-rel-dialog npc-rel-build" data-build-dialog aria-labelledby="${uid}-build-title" aria-describedby="${uid}-build-intro">
-                <h3 id="${uid}-build-title" tabindex="-1">\u{1F916} Build Relationships with AI</h3>
+                <div class="chim-dialog-head"><h3 id="${uid}-build-title" tabindex="-1">Build Relationships With AI</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
                 <div data-build-step="ask">
                     <p class="npc-rel-dialog-note npc-rel-build-intro" id="${uid}-build-intro">Uses recent event history involving ${escapeHtml(sourceName)} in the save shown to infer affinity scores and relationship types toward the NPCs it met.</p>
                     <div class="npc-rel-build-warning" role="note"><strong>Merge warning:</strong> Nothing is saved until you review the proposals and apply the ones you choose. Applying one replaces that relationship's affinity and type; its details, notes, signals and locks stay as they are.</div>
@@ -2467,11 +2472,15 @@
                 <div class="npc-rel-dialog-actions">
                     <button type="button" class="npc-rel-cancel" data-build-cancel>Cancel</button>
                     <button type="button" class="npc-rel-secondary" data-build-back hidden>Back</button>
-                    <button type="button" class="npc-rel-save" data-build-go>\u{1F916} Build</button>
+                    <button type="button" class="npc-rel-save" data-build-go>Build</button>
                     <button type="button" class="npc-rel-save" data-build-apply hidden>Apply selected</button>
                 </div>
             </dialog>` : ''}</section>`;
         const find = selector => container.querySelector(selector);
+        // Each relationship dialog's × does exactly what its own footer Cancel does, including its busy guards.
+        container.querySelectorAll('dialog.npc-rel-dialog [data-dialog-close]').forEach(button => button.addEventListener('click', () => {
+            button.closest('dialog').querySelector('.npc-rel-dialog-actions .npc-rel-cancel')?.click();
+        }));
         const details = find('[data-playthrough-choices]'), list = find('[data-playthrough-list]');
         const id = find('[data-playthrough-id]'), open = find('[data-open-playthrough]');
         const previous = find('[data-previous]'), next = find('[data-next]'), refresh = find('[data-refresh]');
@@ -2497,7 +2506,9 @@
         const customTypes = new Map();
         const typeLabel = type => `${RELATIONSHIP_TYPE_ICONS[type] ?? customTypes.get(type) ?? RELATIONSHIP_CUSTOM_ICON} ${type.charAt(0).toUpperCase()}${type.slice(1)}`;
         const typeNames = () => [...limits.types, ...[...customTypes.keys()].filter(type => !limits.types.includes(type))];
-        const typeOptions = selected => typeNames().map(type => `<option value="${escapeHtml(type)}"${type === selected ? ' selected' : ''}>${escapeHtml(typeLabel(type))}</option>`).join('');
+        // Pickers list the plain name: emoji stay out of form controls (UI conventions); rows and history keep the icon.
+        const typeOptionText = type => `${type.charAt(0).toUpperCase()}${type.slice(1)}`;
+        const typeOptions = selected => typeNames().map(type => `<option value="${escapeHtml(type)}"${type === selected ? ' selected' : ''}>${escapeHtml(typeOptionText(type))}</option>`).join('');
         const anyBusy = () => adding || clearing || [...rowState.values()].some(entry => entry.phase === 'saving');
         const say = (message, kind = '') => { relStatus.textContent = message; relStatus.dataset.kind = kind; };
         const label = entry => entry.name;
@@ -2541,7 +2552,6 @@
         const historyType = value => value === null || (typeof value === 'string' && /^[a-z][a-z0-9_-]{0,49}$/.test(value));
         const historyGameTime = value => (Number.isSafeInteger(value) && value >= 0) || (typeof value === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(value));
         const historyStamp = value => typeof value === 'string' && value.length <= 64 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) && Number.isFinite(Date.parse(value));
-        const historyUtc = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
         // One entry as the page can show it, or null. Optional fields may be null or missing; an affinity entry needs
         // both affinities and a type entry both types.
         const historyEntry = item => {
@@ -2611,7 +2621,7 @@
                 const when = historyEl('div', 'npc-rel-history-when');
                 if (entry.gameTime !== null) when.append(`Game time ${entry.gameTime}`);
                 if (entry.createdAt !== null) {
-                    const time = historyEl('time', '', `${historyUtc.format(new Date(entry.createdAt))} UTC`);
+                    const time = historyEl('time', '', shownDateTime(entry.createdAt));
                     time.dateTime = entry.createdAt; time.title = entry.createdAt;
                     when.append(entry.gameTime !== null ? ' · ' : '', time);
                 }
@@ -2899,7 +2909,7 @@
             const [, tier, colour] = relationshipTier(values.affinity), tierText = row.querySelector('[data-tier]');
             tierText.textContent = tier; tierText.style.color = colour;
             if (![...select.options].some(option => option.value === values.type)) {
-                const option = document.createElement('option'); option.value = values.type; option.textContent = typeLabel(values.type); select.append(option);
+                const option = document.createElement('option'); option.value = values.type; option.textContent = typeOptionText(values.type); select.append(option);
             }
             select.value = values.type;
             for (const control of [affinity, select, pencil, ...remove]) {
@@ -3073,7 +3083,7 @@
                 if (!still()) return;
                 if (to.target === sourceId) throw Object.assign(new Error(`${sourceName} cannot have a relationship with itself.`), { status: 400 });
                 if (to.target === target) { Object.assign(entry, { phase: 'ready', sent: null }); drawRow(target); say(''); return; }
-                if (!window.confirm(`Move the relationship with ${name} to ${to.name} (#${to.target})? Its affinity, type, texts, private notes, lock and signals move with it.`)) {
+                if (!window.confirm(`Move the relationship with ${name} to ${to.name}? Its affinity, type, texts, private notes, lock and signals move with it.`)) {
                     Object.assign(entry, { phase: 'ready', sent: null }); drawRow(target); input.focus(); say(''); return;
                 }
                 say(`Moving ${name} to ${to.name}…`);
@@ -3196,7 +3206,7 @@
             if (rowsTotal === 0 && !clearUnknown) { say(`${sourceName} has no relationships to clear in this save.`); return; }
             const playthroughId = shown.playthrough_id, count = rowsTotal, onPage = rowState.size;
             const pending = [...rowState.values()].some(entry => entry.phase === 'unknown') || clearUnknown;
-            const message = `Clear ALL relationships of ${sourceName} (#${sourceId})?\n\n`
+            const message = `Clear ALL relationships of ${sourceName}?\n\n`
                 + `Save: ${shownLabel} ${playthroughId}\n`
                 + `Removes all ${count} relationship${count === 1 ? '' : 's'} on every page of this table${count > onPage ? `, not only the ${onPage} shown` : ''}, `
                 + 'with their affinity, type, texts, private notes, locks and signals. Other saves are not changed.\n\n'
@@ -3609,7 +3619,7 @@
             else if (typeNames().includes(name)) problem = `Type "${name}" already exists.`;
             if (problem) { typeError.textContent = problem; typeError.hidden = false; typeName.focus(); return; }
             customTypes.set(name, typeEmoji);
-            const option = () => { const element = document.createElement('option'); element.value = name; element.textContent = typeLabel(name); return element; };
+            const option = () => { const element = document.createElement('option'); element.value = name; element.textContent = typeOptionText(name); return element; };
             for (const select of container.querySelectorAll('[data-type], [data-new-type]')) select.append(option());
             say(`Added custom type: ${typeLabel(name)}. It is saved when a relationship uses it.`, 'ok');
             closeType();
@@ -3710,7 +3720,7 @@
                 askStep.hidden = reviewing; reviewStep.hidden = !reviewing;
                 direction.readOnly = phase === 'building'; events.readOnly = phase === 'building';
                 buildGo.hidden = reviewing;
-                buildGo.textContent = phase === 'building' ? '⏳ Building…' : '\u{1F916} Build';
+                buildGo.textContent = phase === 'building' ? 'Building…' : 'Build';
                 offOn(buildGo, phase === 'building');
                 buildApply.hidden = !reviewing;
                 const count = chosen().length;
@@ -4392,7 +4402,7 @@ ${escapeHtml(value)}</textarea>`;
             + connectorSummaryHtml(routing.memory) + '</ul></section>' : '';
         const warnings = (response.warnings || []).map((message) => `<p class="error">${escapeHtml(message)}</p>`).join('');
         container.innerHTML = `${routingHtml}
-            ${summary ? `<h2>Effective connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the connector of the active chat mode.'}</p>` : ''}
+            ${summary ? `<h2>Effective Connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the connector of the active chat mode.'}</p>` : ''}
             ${global ? '' : '<h2>Behavior settings</h2>'}${warnings}
             ${groups.map((group) => `<details><summary>${escapeHtml(presentation.player && group === 'player' ? 'Voice defaults' : group)}</summary>
                 ${ordinarySettings.filter((entry) => entry.group === group).map((entry) => pairedRow(entry) ?? `
@@ -5684,12 +5694,12 @@ ${escapeHtml(value)}</textarea>`;
                 // The form now holds the saved text, so a later change is judged against it.
                 if (customControl) initialCustom = customControl.value;
                 if (voiceFilterControl) { initialVoiceFilter = voiceFilterControl.value; delete voiceFilterControl.dataset.voiceFilterApplied; }
-                const savedNotice = isNpc ? (!sending ? 'No changes to save.' : `${editing ? 'Saved' : 'Created'} ${item.canonical_name} (#${item.character_id}).`) : 'Record saved.';
+                const savedNotice = isNpc ? (!sending ? 'No changes to save.' : `${editing ? 'Saved' : 'Created'} ${item.canonical_name}.`) : 'Record saved.';
                 // The list keeps its page and filters; the card of the saved NPC takes focus there.
                 notify(savedNotice, 'success');
                 if (!isNpc && !genericBrowsable(entity)) state.offset = 0;
                 if (!(await returnToList(savedNotice)) && isNpc && editing && sending && token === pageToken) {
-                    notify(`Saved ${item.canonical_name} (#${item.character_id}). The editor stays open for your other unsaved changes.`, 'success');
+                    notify(`Saved ${item.canonical_name}. The editor stays open for your other unsaved changes.`, 'success');
                     refreshNpcSaved(sent);
                 }
             } catch (error) {

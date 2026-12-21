@@ -134,7 +134,7 @@
                 <label class="slv-field"><span>Time</span><select name="range">${RANGES.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
                 <form class="slv-search" role="search" novalidate>
                     <label class="slv-field slv-grow"><span data-search-label>Search</span>
-                    <input type="search" name="q" maxlength="80" spellcheck="false" autocomplete="off" placeholder="Message, event or ID   ( / )" aria-describedby="slv-search-help"></label>
+                    <input type="search" name="q" maxlength="80" spellcheck="false" autocomplete="off" placeholder="Message, event or ID" title="Press / to search" aria-describedby="slv-search-help"></label>
                 </form>
                 <div class="slv-actions">
                     <button type="button" class="slv-btn slv-live" data-live aria-pressed="false" title="Show new lines as they are written"><span class="slv-live-dot" aria-hidden="true"></span><span data-live-label>Live</span></button>
@@ -739,7 +739,7 @@
     const updateMode = () => {
         const exact = mode.value === 'id';
         searchLabel.textContent = exact ? 'Correlation ID' : 'Search';
-        search.placeholder = exact ? 'Request, chain or session ID' : 'Message, event or ID   ( / )';
+        search.placeholder = exact ? 'Request, chain or session ID' : 'Message, event or ID';
         search.classList.toggle('mono', exact);
     };
     // Reads the search box. Returns false and marks the field when the value cannot be sent.
@@ -1008,14 +1008,17 @@
             } catch { statusRead = false; model.textContent = ''; }
         };
         // The shell's banner sits in a higher stacking context, so the drawer starts below the scrolling frame's top edge.
-        // It is measured with the drawer out of the way: whatever covers the top of the window is the banner.
+        // It is measured with the drawer out of the way: whatever covers the top of the window is the banner. The drawer
+        // also starts no higher than the page header bar, so it never covers the Control Panel tab row.
         const place = () => {
             const wasHidden = panel.hidden;
             panel.hidden = true;
             const cover = document.elementFromPoint(Math.round(window.innerWidth / 2), 1);
             panel.hidden = wasHidden;
             const banner = cover && !root.contains(cover) ? cover.closest('header, nav, .container-fluid') ?? cover : null;
-            const top = banner ? Math.max(0, Math.min(Math.round(banner.getBoundingClientRect().bottom), Math.round(window.innerHeight / 3))) : 0;
+            const head = root.querySelector('.chim-page-head');
+            const below = Math.max(banner ? banner.getBoundingClientRect().bottom : 0, head ? head.getBoundingClientRect().top : 0);
+            const top = Math.max(0, Math.min(Math.round(below), Math.round(window.innerHeight / 3)));
             const gap = window.innerWidth <= 600 ? 0 : 12;
             panel.style.top = `${top + gap}px`;
         };

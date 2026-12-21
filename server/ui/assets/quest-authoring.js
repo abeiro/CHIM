@@ -246,7 +246,7 @@
         saveButton.disabled = blocked || active || (!dirty && quest_id != null);
         discardButton.disabled = state.busy || !dirty;
         activateButton.disabled = blocked || dirty || quest_id == null || revision == null || active;
-        activateHelp.textContent = quest_id == null || revision == null ? 'Save the draft first; then Activate becomes available.'
+        activateHelp.textContent = quest_id == null || revision == null ? ''
             : dirty ? 'You have unsaved edits. Save draft first so the activated revision matches what you see.'
             : active ? 'This revision is already active in the current playthrough.'
             : `Activate makes revision ${revision} available to CHIM in the current playthrough. The active revision is read-only.`;
@@ -398,7 +398,7 @@
         const list = el('ul', {class: 'quest-saved', 'aria-label': 'Cast NPCs'}, cast.length
             ? cast.map((id, index) => el('li', {}, el('div', {class: 'toolbar'}, el('span', {text: label(id)}), givesText(id),
                 el('button', {type: 'button', class: 'danger', text: 'Remove', 'aria-label': `Remove ${label(id)} from the cast`, onclick: () => removeCast(index)}))))
-            : [el('li', {class: 'muted', text: 'No NPC is cast, so no NPC gets a Current Quest section.'})]);
+            : [el('li', {class: 'muted', text: 'No NPCs cast yet.'})]);
         const select = el('select', {});
         select.append(el('option', {value: '', text: 'Choose an NPC…'}));
         for (const character of state.characters) {
