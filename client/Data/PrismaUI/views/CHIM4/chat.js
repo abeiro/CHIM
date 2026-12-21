@@ -292,6 +292,14 @@
     var soulgazeSelector = tileSelector('soulgaze', 'soulgazeAction');
     // Every dropdown, so opening one closes the others and Esc or an outside click closes any.
     var TILE_SELECTORS = [speechSelector, modeSelector, moodSelector, modelSelector, deleteSelector, soulgazeSelector];
+    // Until the plugin reports a choice, each line chip shows its default icon (the disabled chip is dimmed), never a blank circle.
+    [[speechSelector, 'normal'], [modeSelector, 'standard'], [moodSelector, 'neutral']].forEach(function (pair) {
+        var slot = pair[0].toggle.querySelector('.chat-chip-icon');
+        var fallback = pair[0].list.querySelector('[data-' + pair[0].attribute + '="' + pair[1] + '"] svg');
+        if (slot && fallback && slot.innerHTML === '') {
+            slot.innerHTML = fallback.outerHTML;
+        }
+    });
     // The window position buttons, and the key this page keeps the choice under in its own storage.
     var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
     var POSITION_STORAGE_KEY = 'chim4_chat_position';
@@ -299,7 +307,7 @@
     var directorChip = document.getElementById('chat-director-chip');
     // Halt asks for a second press within this time; the first press only arms it.
     var HALT_CONFIRM_MS = 4000;
-    var HALT_LABEL = 'Halt AI actions';
+    var HALT_LABEL = 'Halt AI Actions';
     var haltArmTimer = 0;
     // True while the NPCs are the target and the plugin named nobody who would answer.
     var nobodyListening = false;
@@ -1140,7 +1148,7 @@
     function showNarrator(data) {
         narratorState = data && typeof data.definitions === 'object' && data.definitions ? data : null;
         narratorDefinition.textContent = '';
-        narratorDefinition.add(new Option('New narrator', ''));
+        narratorDefinition.add(new Option('New Narrator', ''));
         var shown = '';
         if (narratorState) {
             Object.keys(narratorState.definitions).forEach(function (id) {
@@ -1179,8 +1187,9 @@
         if (active && narratorState.group) {
             answeringNote = 'Talking to the chorus';
         }
-        // The header names the selected narrator; the line under it says only who answers, or what is missing.
-        narratorPanelTitle.textContent = selectedName || 'Narrator';
+        // The editor below already names the selected narrator, so the header keeps the panel name and the line
+        // under it says only who answers, or what is missing.
+        narratorPanelTitle.textContent = 'Narrator';
         if (!narratorState) {
             narratorSlot.textContent = 'Load a game to use the narrator';
         } else if (!selectedName) {
@@ -1274,7 +1283,12 @@
     // Sends one Soulgaze action once for this opening. The plugin closes the chat when it goes on; when the
     // command did not reach it, the chat stays as it was and the status line says so.
     function sendSoulgaze(kind) {
-        var tile = kind === 'capture' ? soulgazeCaptureTile : kind === 'portrait' ? soulgazePortraitTile : soulgazeDescribeTile;
+        var tile = soulgazeDescribeTile;
+        if (kind === 'capture') {
+            tile = soulgazeCaptureTile;
+        } else if (kind === 'portrait') {
+            tile = soulgazePortraitTile;
+        }
         if (SOULGAZE_KINDS.indexOf(kind) < 0 || tile.disabled || soulgazeButton.disabled || soulgazeSentOpening === opening) {
             return;
         }
@@ -1297,16 +1311,28 @@
             logEmpty.hidden = !!log.querySelector('.story-entry:not([hidden])');
             scrollLogToBottom();
         }
-        var description = pending ? 'Waiting for the current setting.' : vanillaEnabled ?
-            'On. Vanilla dialogue-menu conversations and nearby ambient NPC chatter appear in chat and Recent Context and are added to AI context.' :
-            'Off. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are hidden and excluded from AI context. Normal dialogue and subtitles still work.';
-        vanillaStateChip.textContent = pending ? '' : (vanillaEnabled ? 'ON' : 'OFF');
-        vanillaButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (vanillaEnabled ? 'is-on' : 'is-off'));
+        var description = 'Waiting for the current setting.';
+        if (vanillaEnabled === true) {
+            description = 'On. Game dialogue and NPC chatter show in chat, and the AI uses them.';
+        } else if (vanillaEnabled === false) {
+            description = 'Off. Game dialogue and NPC chatter stay out of chat and the AI.';
+        }
+        var chipText = '';
+        var stateClass = 'is-pending';
+        if (vanillaEnabled === true) {
+            chipText = 'ON';
+            stateClass = 'is-on';
+        } else if (vanillaEnabled === false) {
+            chipText = 'OFF';
+            stateClass = 'is-off';
+        }
+        vanillaStateChip.textContent = chipText;
+        vanillaButton.className = 'focus-btn focus-btn-capture ' + stateClass;
         // 'mixed' is the honest ARIA value while the value in use is unknown.
         vanillaButton.setAttribute('aria-pressed', pending ? 'mixed' : String(vanillaEnabled));
         vanillaButton.disabled = pending;
-        vanillaButton.title = 'Vanilla dialogue. ' + description;
-        vanillaButton.setAttribute('aria-label', 'Vanilla dialogue. ' + description);
+        vanillaButton.title = 'Vanilla Dialogue. ' + description;
+        vanillaButton.setAttribute('aria-label', 'Vanilla Dialogue. ' + description);
     }
 
     // Asks the plugin for the other value and waits, disabled, for the value it then uses; nothing is assumed.
@@ -1319,7 +1345,7 @@
         var result = sendCommand({action: 'vanillaDialogue', enabled: wanted, opening: opening});
         if (result !== 'sent') {
             showVanillaDialogue(!wanted);
-            showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Vanilla dialogue did not reach CHIM. Press it again to retry.');
+            showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Vanilla Dialogue did not reach CHIM. Press it again to retry.');
         }
     }
 
@@ -2015,9 +2041,9 @@
             if (!button.classList.contains('confirm-delete')) {
                 disarmDeleteEvents();
                 button.classList.add('confirm-delete');
-                button.title = 'Press again to delete';
+                button.title = 'Press × again to delete this line';
                 button.armTimer = setTimeout(function () { disarmLineDelete(button); }, DELETE_CONFIRM_MS);
-                showStatus('Press delete again to remove this line.');
+                showStatus('Press × again to delete this line.');
                 return;
             }
             disarmLineDelete(button);
@@ -2483,6 +2509,7 @@
                 row.querySelector('.scene-tag').textContent = tag;
                 row.querySelector('.scene-role').textContent = entry.role || '';
                 row.querySelector('.scene-status').textContent = detail;
+                row.querySelector('.scene-detail').hidden = !tag && !entry.role && !detail;
                 row.querySelector('.scene-distance').textContent = distance;
             }
             menu.hidden = !!entry.object || !!entry.groupOnly || draftTarget !== 'npc' || typeof entry.eligible !== 'boolean';
@@ -3134,7 +3161,7 @@
             haltButton.classList.add('is-confirming');
             haltButton.textContent = 'Confirm';
             haltArmTimer = setTimeout(disarmHalt, HALT_CONFIRM_MS);
-            showStatus('Stop all AI replies and orders? Press again to confirm.');
+            showStatus('Press Confirm to stop all AI replies and orders.');
             return;
         }
         disarmHalt();
@@ -3159,7 +3186,7 @@
             deleteButton.classList.add('is-confirming');
             deleteButton.textContent = 'Confirm';
             deleteArmTimer = setTimeout(disarmDeleteEvents, DELETE_CONFIRM_MS);
-            showStatus('Delete the last ' + deleteCount + ' lines? Press Confirm.');
+            showStatus('Press Confirm to delete the last ' + deleteCount + ' events.');
             return;
         }
         disarmDeleteEvents();

@@ -20,12 +20,16 @@
 (function () {
     'use strict';
     window.chim4BglVersion = 8;
-    var STATES = {travel: 'Travelling', stay: 'Staying', own: 'Own routine'};
+    var STATES = {travel: 'Travelling', stay: 'Staying', own: 'Own Routine'};
     var STAY_WORDS = {sleep: 'Sleeping at', eat: 'Eating at', work: 'Working at', socialize: 'With others at'};
+    // The roster's routine words for the server's schedule, control and relation tokens (its NPC editor's terms).
+    var SCHEDULE_WORDS = {standard: 'Standard schedule', daily: 'Daily schedule'};
+    var CONTROL_WORDS = {observe: 'Observe', drive: 'Drive'};
+    var RELATION_WORDS = {companion: 'Companion', detached: 'Detached'};
     var MESSAGES = {
         error: 'Background Life is unavailable.',
         stale: 'The server follows another game. Load the save again, then refresh.',
-        unsupported: "This server doesn't offer the in-game roster yet. Update the server, or press Open On Server."
+        unsupported: "This server doesn't offer the in-game roster yet. Update CHIM in DwemerDistro, or press Open On Server."
     };
     // The web History's names for each kind of entry.
     // The inception entry is shown as Start; the kind itself stays inception.
@@ -33,7 +37,7 @@
     var HISTORY_MESSAGES = {
         error: "History couldn't be read.",
         stale: 'The server follows another game. Load the save again, then refresh.',
-        unsupported: "This server doesn't offer History in game yet. Update the server, or press Open On Server."
+        unsupported: "This server doesn't offer History in game yet. Update CHIM in DwemerDistro, or press Open On Server."
     };
     var number = /^(0|[1-9][0-9]{0,19})$/;
     var characterId = /^[1-9][0-9]{0,18}$/;
@@ -102,7 +106,11 @@
             return 'To ' + (drive.place || 'an unknown place');
         }
         var words = STAY_WORDS[drive.intent];
-        if (!words) { return place; }
+        if (!words) {
+            // A plain stay at the Last Seen place would show the place twice in the row.
+            if (drive.place && drive.place === npc.place) { return ''; }
+            return place;
+        }
         return words + ' ' + (drive.place || 'an unknown place');
     }
 
@@ -191,12 +199,15 @@
             name.appendChild(title);
             row.appendChild(name);
 
-            var modes = element('td');
+            var modes = element('td', 'bgl-routine');
             // Every NPC here is on Background Life, so that word is left out of the routine.
             // A routine of only "Background Life" leaves nothing to say, shown as a dash, not a blank cell.
-            modes.textContent = sentence([npc.schedule, npc.control, npc.relation].filter(function (part) {
+            // The relation stays one short word ("Friendly", not "friendly to the player") so rows keep to one line.
+            var relation = RELATION_WORDS[npc.relation] || sentence(String(npc.relation || '').split(' ')[0]);
+            modes.textContent = [SCHEDULE_WORDS[npc.schedule] || sentence(npc.schedule), CONTROL_WORDS[npc.control] || sentence(npc.control),
+                relation].filter(function (part) {
                 return part && String(part).toLowerCase() !== 'background life';
-            }).join(' · ')) || '—';
+            }).join(' · ') || '—';
             row.appendChild(modes);
 
             var state = element('td');
@@ -223,7 +234,7 @@
             } else {
                 var label = 'Failed';
                 if (npc.lastRun.status === 'done') {
-                    label = npc.lastRun.trigger === 'manual' ? 'Done (Run)' : 'Done';
+                    label = npc.lastRun.trigger === 'manual' ? 'Done (Manual)' : 'Done';
                 }
                 run.appendChild(element('span', '', label));
                 run.appendChild(element('small', 'bgl-when', when(npc.lastRun)));

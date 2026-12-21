@@ -72,8 +72,6 @@ configured name, never by a fixed word ("Your narrator" only when no name is kno
 exact effect:
 
 > Sheogorath wants to give you 3 x Potion of Healing.
->
-> Allow it?
 
 It is shown in the CHIM confirmation (kind `narrator`, buttons Cancel / Allow, Cancel focused,
 page version 8). The game's message box (Cancel / Allow) asks instead when the dialog cannot own

@@ -2386,8 +2386,9 @@ body {
     min-width: 88px;
 }
 
+/* Always room for one status line or the Undo Hypnosis button, so the composer never moves when a status appears. */
 .chat-a2 .focus-chatbox-status-row {
-    min-height: 0;
+    min-height: calc(1.15em + 10px);
     padding: 4px 2px 0;
 }
 
@@ -2503,6 +2504,20 @@ body {
     overscroll-behavior: contain;
     padding: 6px 12px 12px;
     scrollbar-width: thin;
+}
+
+/* A visible scrollbar, like the target list's, so a long drawer reads as scrollable. */
+.chat-drawer-body::-webkit-scrollbar {
+    width: 8px;
+}
+
+.chat-drawer-body::-webkit-scrollbar-track {
+    background: rgba(20, 20, 25, 0.5);
+}
+
+.chat-drawer-body::-webkit-scrollbar-thumb {
+    background: rgba(242, 124, 17, 0.35);
+    border-radius: 4px;
 }
 
 .chat-drawer-section,
@@ -2970,6 +2985,8 @@ body {
     justify-content: flex-end;
     padding: 8px 12px 10px;
     border-top: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    /* A soft shade above the footer shows that the drawer scrolls on beneath it. */
+    box-shadow: 0 -10px 12px -8px rgba(0, 0, 0, 0.75);
 }
 
 .chat-drawer-footer .focus-chatbox-position-picker {
@@ -3108,8 +3125,9 @@ body {
 .scene-tag:not(:empty) { font-size: .94em; padding: 0 4px; }
 .scene-role:not(:empty) + .scene-tag:not(:empty) { margin-left: 5px; }
 .scene-detail, .scene-help, .scene-distance { font-size: .85em; color: var(--chim-text-muted, #bdbdc7); }
-/* Reserve the status line so a change of aim never moves the next control. */
-.scene-detail { display: block; line-height: 1.2; min-height: 1.2em; }
+/* The status line shows only with text, so the name centres beside the avatar; the row's min-height keeps rows steady. */
+.scene-detail { display: block; line-height: 1.2; }
+.scene-detail[hidden] { display: none; }
 .scene-status { display: block; }
 .scene-distance { min-width: 4ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .scene-profile { opacity: 0; padding: 4px; min-width: 24px; }

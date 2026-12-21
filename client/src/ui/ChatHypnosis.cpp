@@ -164,7 +164,7 @@ namespace chim {
         body["type"] = "npc.hypnosis.apply";
         body["instruction"] = std::move(text);
         busy = true;
-        show("Hypnotising " + origin.name + "... Rewriting their profile.");
+        show("Hypnotising " + origin.name + "...");
         send(origin.session, std::move(body), [origin](int argStatus, const Json& argBody) {
             const bool applied = argStatus == 200 && textOf(argBody, "type") == "npc.hypnosis.result" &&
                                  recordId(argBody, "character_id") == origin.characterId;
@@ -184,10 +184,10 @@ namespace chim {
             if (revision != 0 && expected != 0 && hash.size() == 64) {
                 lastUndo = Undo{origin, revision, expected, hash};
             }
-            std::string message = origin.name + " is hypnotised: their profile was rewritten.";
+            std::string message = origin.name + " is hypnotised.";
             const auto shadowed = argBody.find("shadowed");
             if (shadowed != argBody.end() && shadowed->is_array() && !shadowed->empty()) {
-                message += " Their dynamic profile still shows its own evolved values for some fields.";
+                message += " Some fields keep their Dynamic Profile values.";
             }
             show(message);
         });
