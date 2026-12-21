@@ -48,6 +48,7 @@ final class NpcRegistrationRequest
      * @param bool $isObject Whether the reference is a world object the player turned into an NPC (npc.kind "object").
      * @param string|null $bio The short biography the player wrote for that object; null when not sent.
      * @param bool $isPrivate Whether only the player may hear that object (npc.private); false for an actor.
+     * @param bool|null $vampire Whether the game reports the actor as a vampire now (npc.is_vampire); null when not sent.
      */
     private function __construct(
         public readonly string $sessionId,
@@ -73,6 +74,7 @@ final class NpcRegistrationRequest
         public readonly ?int $objectCharacterId = null,
         public readonly ?string $creationKey = null,
         public readonly bool $isPrivate = false,
+        public readonly ?bool $vampire = null,
     ) {
     }
 
@@ -156,6 +158,10 @@ final class NpcRegistrationRequest
         if ($essential !== null && !is_bool($essential)) {
             throw new InvalidArgumentException('The npc.is_essential field must be a boolean.');
         }
+        $vampire = $npc['is_vampire'] ?? null;
+        if ($vampire !== null && !is_bool($vampire)) {
+            throw new InvalidArgumentException('The npc.is_vampire field must be a boolean.');
+        }
         $kind = $npc['kind'] ?? null;
         if ($kind !== null && $kind !== self::KIND_OBJECT) {
             throw new InvalidArgumentException('The npc.kind field must be object when sent.');
@@ -204,6 +210,7 @@ final class NpcRegistrationRequest
             $kind === self::KIND_OBJECT && is_int($npc['object_character_id'] ?? null) ? $npc['object_character_id'] : null,
             $creationKey,
             $kind === self::KIND_OBJECT && $private,
+            $vampire,
         );
     }
 

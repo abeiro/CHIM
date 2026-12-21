@@ -71,6 +71,9 @@ class AbstractNpcActor
     #[ORM\Column(name: 'is_essential', type: 'boolean', nullable: true)]
     protected ?bool $essential = null;
 
+    #[ORM\Column(name: 'is_vampire', type: 'boolean', nullable: true)]
+    protected ?bool $vampire = null;
+
     /**
      * Returns the stable NPC profile ID.
      */
@@ -125,6 +128,14 @@ class AbstractNpcActor
     public function isEssential(): ?bool
     {
         return $this->essential;
+    }
+
+    /**
+     * Returns whether the game reported the actor as a vampire at its last registration, or null when it never said.
+     */
+    public function isVampire(): ?bool
+    {
+        return $this->vampire;
     }
 
     /**

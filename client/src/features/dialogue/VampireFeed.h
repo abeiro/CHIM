@@ -71,6 +71,10 @@ namespace chim {
         // Game thread, from CHIM_Functions.notifyVampireFeed. argActor is null when the actor changed.
         void onHelperResult(RE::Actor* argActor, const std::string& argToken, const std::string& argReason);
 
+        // Any thread: true when the game reports argActor as a vampire (the Vampire keyword on the actor or its race,
+        // or VampireFaction). Sent with npc.add as is_vampire; the server decides the offer from it.
+        static bool isVampire(RE::Actor& argActor);
+
     private:
         // One helpless actor the line listed.
         struct Target {
@@ -113,7 +117,7 @@ namespace chim {
         // Any thread: posts or discards the pending feed's receipt once.
         void finish(std::optional<Pending> argPending, ActionReceipts::Outcome argOutcome, const char* argReason);
 
-        // Game thread: true when argActor is a vampire that may feed now. Ignores the cooldown.
+        // Game thread: true when argActor may feed now, apart from the vampire check, which the server makes. Ignores the cooldown.
         static bool canFeed(RE::Actor& argActor);
 
         // Game thread: "bleeding_out" or "sleeping" when argActor may be fed on now, else empty.

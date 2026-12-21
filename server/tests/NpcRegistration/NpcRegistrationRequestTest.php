@@ -94,6 +94,20 @@ final class NpcRegistrationRequestTest extends TestCase
     }
 
     /**
+     * is_vampire is optional and must be a boolean; null means the game did not say.
+     */
+    public function testReadsVampireFlag(): void
+    {
+        $npc = ['rid' => '0001A694', 'plugin' => 'Skyrim.esm', 'name' => 'Selveni'];
+
+        $this->assertNull(NpcRegistrationRequest::fromArray($npc, 1000, self::SESSION, self::REQUEST)->vampire);
+        $this->assertTrue(NpcRegistrationRequest::fromArray($npc + ['is_vampire' => true], 1000, self::SESSION, self::REQUEST)->vampire);
+        $this->assertFalse(NpcRegistrationRequest::fromArray($npc + ['is_vampire' => false], 1000, self::SESSION, self::REQUEST)->vampire);
+        $this->expectException(InvalidArgumentException::class);
+        NpcRegistrationRequest::fromArray($npc + ['is_vampire' => 'yes'], 1000, self::SESSION, self::REQUEST);
+    }
+
+    /**
      * Only rid, plugin, and name are required.
      */
     public function testAcceptsMinimalRequest(): void

@@ -71,7 +71,7 @@ namespace chim {
         }
 
         // True when argActor or its race carries the Vampire keyword, or it is in VampireFaction.
-        bool isVampire(RE::Actor& argActor) {
+        bool isVampireActor(RE::Actor& argActor) {
             if (argActor.HasKeywordByEditorID("Vampire")) {
                 return true;
             }
@@ -128,11 +128,15 @@ namespace chim {
         return instance;
     }
 
+    bool VampireFeed::isVampire(RE::Actor& argActor) {
+        return isVampireActor(argActor);
+    }
+
     bool VampireFeed::canFeed(RE::Actor& argActor) {
         // Awake, standing, calm and in its normal form. A Vampire Lord has its own skeleton and no such idle.
         const auto* state = argActor.AsActorState();
         if (!state || argActor.IsDead() || argActor.IsChild() || argActor.IsInCombat() || argActor.IsOnMount() || argActor.IsInKillMove() ||
-            state->IsBleedingOut() || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || !isVampire(argActor)) {
+            state->IsBleedingOut() || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
             return false;
         }
         const auto voice = ActorCondition::readVoiceState(&argActor);
@@ -143,7 +147,7 @@ namespace chim {
         // A humanoid adult that is not the player and not a vampire, bleeding out or asleep.
         const auto* state = argActor.AsActorState();
         if (!state || argActor.IsPlayerRef() || argActor.IsDead() || argActor.IsChild() || argActor.IsInKillMove() ||
-            !argActor.HasKeywordByEditorID("ActorTypeNPC") || isVampire(argActor)) {
+            !argActor.HasKeywordByEditorID("ActorTypeNPC") || isVampireActor(argActor)) {
             return {};
         }
         if (state->IsBleedingOut()) {
