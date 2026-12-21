@@ -631,6 +631,8 @@ namespace chim {
                 config.utilitiesAutoSyncLocations = flag(value);
             } else if (section == "utilities" && key == "autosyncfactions") {
                 config.utilitiesAutoSyncFactions = flag(value);
+            } else if (section == "utilities" && key == "autoinitialize") {
+                config.utilitiesAutoInitialize = flag(value);
             } else if (section == "soulgaze" && key == "key") {
                 readKey(key, value, config.soulgazeKey);
             } else if (section == "soulgaze" && key == "gestures") {

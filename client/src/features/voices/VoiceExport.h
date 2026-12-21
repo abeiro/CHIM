@@ -12,6 +12,8 @@
 
 #include "features/voices/VoiceArchiveIndex.h"
 
+#include <nlohmann/json.hpp>
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +33,8 @@ namespace chim {
     class VoiceExport {
     public:
         static constexpr auto UPLOAD_PATH = "/api/v1/tts/voice-sample";
+        // Initialize CHIM's voice step: the game's voice type list, answered with those that have no sample yet.
+        static constexpr auto VOICE_TYPES_PATH = "/api/v1/tts/voice-types";
         // The server refuses larger files; Skyrim's longest voice lines are far below it.
         static constexpr std::size_t MAX_SAMPLE_BYTES = 4194304;
         // The longest transcript the server keeps with a sample.
@@ -74,6 +78,10 @@ namespace chim {
 
         // Starts an export unless one is running. Returns false, and reports why, when it cannot start.
         void start();
+
+        // Initialize CHIM's voice step: sends the voice type list, then exports only the voice types the
+        // server has no sample for, and sends the list again as complete when every upload was stored.
+        void startMissing();
 
         // Stops sending after the sample that is on its way; samples already stored stay on the server.
         void stop();
@@ -138,6 +146,20 @@ namespace chim {
 
         VoiceExport() = default;
 
+        // Game thread: lists the voice types and starts the export; argMissingOnly asks the server first (startMissing).
+        void begin(bool argMissingOnly);
+
+        // Game thread: searches the loose voice folders on a thread of its own, then starts the uploads.
+        void scan(std::vector<Candidate> argCandidates, std::vector<VoiceTypeFolder> argFolders);
+
+        // Game thread: the server answered the voice type list with the voice types it has no sample for
+        // (nothing when the answer was unusable); only those are exported.
+        void onMissingListed(std::uint64_t argRunId, std::vector<Candidate> argCandidates, std::vector<VoiceTypeFolder> argFolders,
+            std::optional<std::set<std::string>> argMissing);
+
+        // The voice type list request; argFinal marks the voice step complete for this load order.
+        nlohmann::json voiceTypesBody(bool argFinal) const;
+
         // Game thread: lists the loaded voice types, takes the bundled sample where there is one,
         // and leaves the others to the folder scan.
         void collectVoiceTypes(std::vector<Candidate>& argCandidates, std::vector<VoiceTypeFolder>& argFolders) const;
@@ -200,6 +222,9 @@ namespace chim {
         // Changes with every start and stop, so late results of an older export are ignored.
         std::uint64_t         runId = 0;
         bool                  stopRequested = false;
+        // True while the running export is startMissing()'s, and the voice type keys it sent.
+        bool                  missingOnly = false;
+        std::vector<std::string> voiceIds;
 
         // NPC samples, game thread only. A voice type is in npcVoicesHandled once it has been sent,
         // kept or queued this game; one without a genuine line waits in npcVoicesWaiting for a heard one.

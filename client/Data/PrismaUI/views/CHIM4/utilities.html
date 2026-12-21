@@ -46,6 +46,23 @@
                 </div>
 
                 <div class="tools-grid" id="tools-list">
+                    <section class="layout-card" aria-labelledby="init-start-title" data-help-id="init-help">
+                        <strong id="init-start-title">Initialize CHIM</strong>
+                        <button type="button" class="setting-btn" aria-labelledby="init-start init-start-title" id="init-start"
+                                aria-describedby="init-help">Start</button>
+                        <div class="tool-readback" role="group" aria-labelledby="init-readback-label">
+                            <div class="tool-readback-head">
+                                <span class="layout-label" id="init-readback-label">Initialize Progress</span>
+                                <button type="button" id="init-stop" class="layout-reset-btn"
+                                        aria-label="Stop Initializing CHIM" aria-describedby="init-stop-help"
+                                        data-help-id="init-stop-help" disabled>Stop</button>
+                            </div>
+                            <div class="tool-progress" aria-hidden="true"><div id="init-bar" class="tool-progress-bar"></div></div>
+                            <p id="init-counts" class="tool-counts"></p>
+                            <p id="init-status" class="tool-status" role="status" aria-live="polite">Runs by itself on the first load of a load order.</p>
+                        </div>
+                    </section>
+
                     <section class="layout-card" aria-labelledby="locations-export-title" data-help-id="locations-help">
                         <strong id="locations-export-title">Send Locations</strong>
                         <button type="button" class="setting-btn" aria-labelledby="locations-export locations-export-title" id="locations-export"
@@ -174,6 +191,8 @@
 
         <!-- Help texts: shown in the footer by utilities.js and read out with their control. -->
         <div class="visually-hidden">
+            <p id="init-help" data-tip="Send everything CHIM needs from your game.">Sends your locations, factions and missing voice samples to the CHIM server, one after another, then builds the map tiles of the world you stand in (outdoors only). The first load of a new load order does the first three by itself. The game keeps running meanwhile.</p>
+            <p id="init-stop-help">Stops Initialize CHIM after the step that is running.</p>
             <p id="locations-help" data-tip="Teach NPCs every place in your game.">Sends every location in your game (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
             <p id="locations-stop-help">Stops the location export that is running.</p>
             <p id="map-tiles-help" data-tip="Build the map of the world you are in.">Builds the Background Life map tiles of the world you stand in from your own terrain textures, the whole world at the coarse levels and the detail around its map markers, and sends them to the CHIM server for its map. Run it once in each world, and again after changing terrain texture mods. The game keeps running while tiles are built; it may take a few minutes.</p>

@@ -190,7 +190,16 @@
         }
     });
 
-    Promise.all([server, connectors, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
+    // Initialize CHIM: what the game still has to send for this load order. The game runs it by itself on load.
+    const init = quiet(read(apiRoot + '/init-status')).then(result => {
+        if (!result?.ok || !result.data?.needs_init) return;
+        const steps = [['locations', 'locations'], ['factions', 'factions'], ['voices', 'voice samples']]
+            .filter(([key]) => result.data[key]?.needs_sync).map(([, label]) => label);
+        action('init', 'warn', 'CHIM is not initialized for this load order', 'Still to send: ' + steps.join(', ')
+            + '. Load a save to start it, or use Initialize CHIM in the in-game Utilities window.', null, '');
+    });
+
+    Promise.all([server, connectors, catalog, init, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
 
     // Keep the last report available without sending another paid request.
     const test = root.querySelector('[data-health-test]'), report = root.querySelector('[data-health-test-result]');
