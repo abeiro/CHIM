@@ -1503,10 +1503,10 @@ original direct line, with `vampire_feed_targets`: at most 16 rows of exactly
 player, a zero runtime ID and any other shape are dropped; a repeated runtime ID drops the whole list.
 Both keys are stripped before plugins run and are not stored. The game decides eligibility: only a
 vampire NPC (`is_vampire` on its stored link, set by each `npc.add`; migration 00000000000005 adds the column), not a Vampire Lord, not fighting and not fed in the last 2 game hours; only
-adult non-vampire NPC victims.
+adult NPC victims, vampires included.
 
 It is offered only on resolver lines (not Cheat Mode, Rechat follow-ups, Director, observation, book
-or ambient turns). The prompt row adds "Helpless people here: Name (state), ..." so the model knows
+or ambient turns). The prompt row adds "People here: Name (state), ..." so the model knows
 who is on offer. `ActionResolver` builds one closed option per frozen victim; the action takes exactly
 one of them. An item, a mode, a nonzero amount or the player drops the action. The published
 `dialogue.action` carries `result.vampire_feed` as exactly `{target_rid}` with the standard receipt
