@@ -74,6 +74,7 @@ int micOpen = -1
 bool calibrateOnClose = false
 int sendFactionsOption = -1
 int exportVoicesOption = -1
+int initializeOption = -1
 ; Counts page resets, so a running Send All Factions stops updating an option of a page that was rebuilt.
 int pageGeneration
 
@@ -171,6 +172,7 @@ event OnPageReset(string a_page)
 	micCalibrate = -1
 	sendFactionsOption = -1
 	exportVoicesOption = -1
+	initializeOption = -1
 	pageGeneration += 1
 	SetCursorFillMode(TOP_TO_BOTTOM)
 
@@ -297,6 +299,12 @@ event OnOptionSelect(int a_option)
 			SetTextOptionValue(micCalibrate, StatusText(calibrateOnClose, "On close", "Start"))
 			return
 		endif
+	endif
+	if a_option == initializeOption && initializeOption >= 0
+		if ShowMessage("Initialize CHIM?\n\nSends your locations, factions and missing voice samples, then builds the map tiles of this world. It continues after you close this menu.", true, "$Yes", "$No")
+			ShowMessage(CHIM_Functions.startInitialize(), false)
+		endif
+		return
 	endif
 	if a_option == exportVoicesOption && exportVoicesOption >= 0
 		if ShowMessage("Send game voice samples to your CHIM server?\n\nThe export continues after you close this menu.", true, "$Yes", "$No")
@@ -613,6 +621,8 @@ function ShowStatus()
 
 	AddHeaderOption("Server Catalog")
 	int[] progress = CHIM_Functions.getFactionExportProgress()
+	initializeOption = AddTextOption("Initialize CHIM", "Start")
+	AddHelp(initializeOption, "Sends your locations, factions and missing voice samples one after another, then builds the map tiles of the world you stand in (outdoors). Runs on its own on the first load of a new load order.")
 	exportVoicesOption = AddTextOption("Export Game Voices", "Send")
 	AddHelp(exportVoicesOption, "Sends one available sample per voice type to your CHIM server. Use TTS Studio to prepare provider voices after the export finishes.")
 	sendFactionsOption = AddTextOption("Send All Factions", StatusText(progress.Length == 6 && progress[0] == 1, "Running", "Send"))

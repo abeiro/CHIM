@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -55,11 +56,20 @@ namespace chim {
             std::string message;
         };
 
+        // Called on the game thread each time the progress changes.
+        using ProgressHandler = std::function<void(const Progress&)>;
+
         // Returns the shared export.
         static FactionExport& get();
 
+        // Sets who hears about progress (Initialize CHIM). Call once, before start().
+        void setProgressHandler(ProgressHandler argHandler);
+
         // Starts an export unless one is running; a running automatic one becomes the player's own.
         void start();
+
+        // Game thread: stops after the batch on its way (Initialize CHIM's Stop); factions already stored stay on the server.
+        void stop();
 
         // Any thread: the plugin manifest of the load argEpoch was accepted. Once per epoch, and only
         // while it is still the ready one and [Utilities] AutoSyncFactions is on, asks the server's
@@ -82,9 +92,6 @@ namespace chim {
 
         // Game thread: lists the factions and sends the first batch. argAutomatic marks a start from sync-status.
         void begin(bool argAutomatic);
-
-        // Game thread: stops after the batch on its way; factions already stored stay on the server.
-        void stop();
 
         // Game thread: queues GET sync-status for argEpoch, once per epoch.
         void requestSyncStatus(std::uint64_t argEpoch);
@@ -109,6 +116,7 @@ namespace chim {
         // Game thread: marks the export finished and shows a notification.
         void finish(const std::string& argMessage);
 
+        ProgressHandler        onProgress;
         Progress               progress;
         std::deque<RE::FormID> queue;
         // The factions of the batch on its way, put back at the front of the queue when it is sent again.

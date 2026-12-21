@@ -359,6 +359,10 @@ namespace chim {
         // "BetterFacialAnimations" or "DCMF") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
 
+        // CHIM_Functions.startInitialize(): the MCM's Initialize CHIM. Starts InitializeChim unless it runs and
+        // returns its current line. Game thread.
+        static std::string startInitialize(RE::StaticFunctionTag*);
+
         // Starts the Utilities voice export from the MCM on the game thread.
         static std::string startVoiceExport(RE::StaticFunctionTag*);
 

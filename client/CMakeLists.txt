@@ -350,6 +350,7 @@ add_commonlibsse_plugin(
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/voices/VoiceArchiveIndex.cpp src/features/voices/VoiceArchiveIndex.h
 		src/features/factions/FactionExport.cpp src/features/factions/FactionExport.h
+		src/features/init/InitializeChim.cpp src/features/init/InitializeChim.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/MapIconSync.cpp src/features/locations/MapIconSync.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
