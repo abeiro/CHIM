@@ -41,7 +41,7 @@
  * the viewer. Original controls CHIM 4 lacks are disabled in the page and have no handlers.
  * Recent Context of one game (page version 13): "context" is the local load epoch a line is shown in, a
  * whole number as text. window.chim4ChatClearContext(json) {"context"}, sent when a load or a new
- * game starts, empties the public Recent Context and its New context marker; a line of an earlier context
+ * game starts, empties the public Recent Context and its Jump To Latest button; a line of an earlier context
  * that arrives afterwards is dropped. window.chim4ChatSetContextVisible(json) {"page", "visible"} shows or
  * hides the idle viewer only: the focused window always includes the Recent Context. Neither touches the
  * private narrator, its cue, the status line or a typed draft.
@@ -654,7 +654,7 @@
                 tile.disabled = !autoChatAvailable;
                 tile.title = autoChatAvailable
                     ? 'Type what you want to say; your character says it in their own words and the NPC answers that (** for one line, ** alone to continue the conversation)'
-                    : 'Auto Chat needs a server that writes the player\'s line. Update the server to use it.';
+                    : 'Auto Chat needs a newer server. Update CHIM in DwemerDistro.';
             }
         });
     }
@@ -700,7 +700,7 @@
             narratorCommand('narratorTarget', {target: 'npc'});
         }
         if (mode === 'auto_chat' && !autoChatAvailable) {
-            showStatus('Auto Chat needs a server that writes the player\'s line. Update the server to use it.');
+            showStatus('Auto Chat needs a newer server. Update CHIM in DwemerDistro.');
             return;
         }
         injectChat = mode === 'inject_chat';
@@ -876,7 +876,7 @@
         postInjectNote(text);
         injectNoteRequest = notePending ? notePending.request : '';
         if (notePending) {
-            showStatus('Posting your scene note; the NPC reacts once the server confirms it.');
+            showStatus('Posting your scene note...');
         } else if (input.value === '') {
             // Not sent: the line goes back into the message box, so it is not lost.
             input.value = text;
@@ -974,7 +974,7 @@
             return;
         }
         if (choice === 'assistant' && !assistantState.offered) {
-            showStatus('This CHIM server does not offer the assistant.');
+            showStatus('The assistant needs a newer server. Update CHIM in DwemerDistro.');
             return;
         }
         if (sendCommand({action: 'assistantTarget', target: choice, token: draftToken, opening: opening}) !== 'sent') {
@@ -1033,11 +1033,11 @@
         });
     }
 
-    // Fills the narrator form's Profile choice: Server default (no profile, so the server's fallback applies), then
+    // Fills the narrator form's Profile choice: Server Default (no profile, so the server's fallback applies), then
     // the server's profiles, with selected (a profile ID or null) chosen. A stored ID the list lacks is still offered,
     // so saving never changes it unasked.
     function showNarratorProfileChoices(selected) {
-        var choices = [{id: null, label: 'Server default'}].concat(narratorProfiles);
+        var choices = [{id: null, label: 'Server Default'}].concat(narratorProfiles);
         if (Number.isInteger(selected) && !narratorProfiles.some(function (item) { return item.id === selected; })) {
             choices.push({id: selected, label: ''});
         }
@@ -1266,7 +1266,7 @@
     // location has a stored snapshot. While no action is offered the tooltip says why instead.
     function renderSoulgazeStatus() {
         var place = visualContextLocation || 'the current location';
-        var status = 'The server has not said whether ' + place + ' has a stored snapshot.';
+        var status = 'Snapshot status unknown for ' + place + '.';
         if (visualContextState === 'stored') {
             status = 'Snapshot stored for ' + place + '. Capture again to refresh it.';
         } else if (visualContextState === 'missing') {
@@ -1406,7 +1406,7 @@
         contextToggle.title = collapsed ? 'Expand recent context' : 'Minimize recent context';
     }
 
-    // Shows the newest line and drops the New context button, which only points there.
+    // Shows the newest line and drops the Jump To Latest button, which only points there.
     function scrollLogToBottom() {
         log.scrollTop = log.scrollHeight;
         log.classList.toggle('has-older', log.scrollTop > 0);
@@ -2154,7 +2154,7 @@
     }
 
     // Append the speaker and dialogue as text, never HTML. The idle viewer follows the newest
-    // line; when focused, a player who scrolled up keeps their place and gets the New context button.
+    // line; when focused, a player who scrolled up keeps their place and gets the Jump To Latest button.
     window.chim4ChatAddLine = function (json) {
         var line = parse(json);
         if (!line || typeof line.text !== 'string') {
@@ -2253,9 +2253,9 @@
         }
     };
 
-    // The New context button jumps back to the newest line.
+    // The Jump To Latest button jumps back to the newest line.
     logNewButton.addEventListener('click', scrollLogToBottom);
-    // Scrolling back down to the newest line by hand also drops the New context button.
+    // Scrolling back down to the newest line by hand also drops the Jump To Latest button.
     log.addEventListener('scroll', function () {
         if (log.scrollHeight - log.scrollTop - log.clientHeight < 24) {
             logNewButton.hidden = true;
@@ -2494,7 +2494,7 @@
             var person = row.querySelector('.scene-person');
             var checkbox = row.querySelector('.scene-member');
             var menu = row.querySelector('.scene-profile');
-            var detail = [entry.looking && 'Looking at', answering && 'will answer'].filter(Boolean).join(' · ');
+            var detail = [entry.looking && 'Looking at you', answering && 'Answers next'].filter(Boolean).join(' · ');
             var distance = Math.max(1, Math.round(entry.distance / UNITS_PER_METRE)) + ' m';
             row.classList.toggle('picked', !!entry.chosen);
             row.classList.toggle('will-answer', !chosen && answering);
@@ -3048,7 +3048,7 @@
         if (data.outcome === 'refused') {
             showStatus('The server refused the scene note' + (message ? ': ' + message : '.'));
         } else if (data.outcome === 'unavailable') {
-            showStatus('This server does not accept scene notes. Update the server.');
+            showStatus('Scene notes need a newer server. Update CHIM in DwemerDistro.');
         } else if (data.outcome === 'other_game') {
             showStatus('The game changed, so the scene note was not posted.');
         } else {

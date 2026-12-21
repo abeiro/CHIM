@@ -84,6 +84,7 @@
     var objectVoice = document.getElementById('object-npc-voice');
     var objectPrivate = document.getElementById('object-npc-private');
     var objectCreate = document.getElementById('object-npc-create');
+    var objectStatus = document.getElementById('object-npc-status');
     var objectState = {items: [], reason: ''};
     // Most items the list shows, as the plugin sends at most this many.
     var MAX_OBJECT_ITEMS = 24;
@@ -625,6 +626,7 @@
             objectBio.value = '';
             objectVoice.value = '';
             objectPrivate.checked = false;
+            objectStatus.hidden = true;
             chatButton.focus();
             showObjectNpc(data.objectNpc.open);
             showWheel(data.objectNpc.open ? null : npc);
@@ -646,15 +648,19 @@
 
     document.getElementById('object-npc-button').addEventListener('click', function () { showObjectNpc(true); });
     document.getElementById('object-npc-back').addEventListener('click', function () { showObjectNpc(false); });
+    objectName.addEventListener('input', function () { objectStatus.hidden = true; });
     objectCreate.addEventListener('click', function () {
         var index = Number(objectItem.value);
         if (handedOver || objectState.items.length === 0 || !(index >= 0 && index < objectState.items.length)) {
             return;
         }
         if (objectName.value.trim() === '') {
+            objectStatus.textContent = 'Type a name first.';
+            objectStatus.hidden = false;
             objectName.focus();
             return;
         }
+        objectStatus.hidden = true;
         if (typeof window.chim4MasterMenuCommand !== 'function' || opening === '') {
             return;
         }
