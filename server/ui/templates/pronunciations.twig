@@ -55,7 +55,7 @@ the donor's "Preview voice" (connector, voice, audio) speaks that text through T
                     <span>Actions</span>
                 </div>
 {% endset %}
-<div class="herika-embed-main voice-management">
+<div class="herika-embed-main voice-management studio-static">
     {% import 'components/ui.twig' as ui %}
     {# The Connectors / Studio sub-tabs sit in the header bar, as on the TTS connectors page. #}
     {% set sections %}{% include 'tts-sections.twig' with {tts_section: 'studio', tts_exact: false} %}{% endset %}
@@ -88,23 +88,23 @@ the donor's "Preview voice" (connector, voice, audio) speaks that text through T
                 </details>
 
                 <div class="pron-preview" id="pron-preview">
-                    <p class="pron-preview-caption">Preview text</p>
+                    <p class="pron-preview-caption">Preview Text</p>
                     <div class="pron-preview-field pron-preview-input">
-                        <label class="pron-label" for="pron-preview-text">Text</label>
+                        <label class="pron-label tts-visually-hidden" for="pron-preview-text">Text</label>
                         <input class="pron-field" type="text" id="pron-preview-text" autocomplete="off" spellcheck="false" placeholder="The Jarl waits in Jorrvaskr." aria-describedby="pron-preview-help" data-preview-text>
                     </div>
                     <div class="pron-preview-go">
                         <button type="button" class="action-button pron-btn" data-preview>Preview</button>
                     </div>
                     <div class="pron-preview-player">
-                        <span class="pron-label" id="pron-preview-output-label">Last preview</span>
+                        <span class="pron-label" id="pron-preview-output-label">Last Preview</span>
                         <output class="pron-preview-output" aria-labelledby="pron-preview-output-label" data-preview-output></output>
                     </div>
                     <details class="pron-preview-context" data-scope-only hidden>
-                        <summary>Preview as an NPC (optional)</summary>
+                        <summary>Preview As An NPC (Optional)</summary>
                         <div class="pron-preview-context-fields">
                             <div class="pron-preview-field">
-                                <label class="pron-label" for="pron-preview-npc">NPC name</label>
+                                <label class="pron-label" for="pron-preview-npc">NPC Name</label>
                                 <input class="pron-field" type="text" id="pron-preview-npc" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Lydia" data-preview-context="npc_name">
                             </div>
                             <div class="pron-preview-field">
@@ -112,18 +112,18 @@ the donor's "Preview voice" (connector, voice, audio) speaks that text through T
                                 <input class="pron-field" type="text" id="pron-preview-race" maxlength="120" autocomplete="off" spellcheck="false" placeholder="NordRace" data-preview-context="race">
                             </div>
                             <div class="pron-preview-field">
-                                <label class="pron-label" for="pron-preview-tags">Oghma tags</label>
+                                <label class="pron-label" for="pron-preview-tags">Oghma Tags</label>
                                 <input class="pron-field" type="text" id="pron-preview-tags" maxlength="512" autocomplete="off" spellcheck="false" list="pron-tag-options" placeholder="companions, whiterun" data-preview-context="oghma_tags">
                             </div>
                         </div>
                         <p class="pron-preview-status">Blank fields preview without a speaker: scoped entries do not match, global and built-in entries still apply.</p>
                     </details>
                     <p class="pron-preview-status" role="status" data-preview-status></p>
-                    <p class="pron-preview-status" id="pron-preview-help">Uses your unsaved drafts; nothing is saved or spoken. Hear saved pronunciations with Speak below or Audition in <a href="{{ ui_base_path|e }}/tts-studio">Voice Samples</a>.</p>
+                    <p class="pron-preview-status" id="pron-preview-help">Uses your unsaved drafts. Nothing is saved or spoken.</p>
                 </div>
 
                 <div class="pron-preview pron-voice-preview" role="group" aria-labelledby="pron-voice-caption" data-voice-preview>
-                    <p class="pron-preview-caption" id="pron-voice-caption">Preview voice</p>
+                    <p class="pron-preview-caption" id="pron-voice-caption">Preview Voice</p>
                     <div class="pron-preview-field">
                         <label class="pron-label" for="pron-preview-connector">Connector</label>
                         <select class="pron-field" id="pron-preview-connector" disabled data-voice-connector><option value="">Loading…</option></select>
@@ -136,11 +136,11 @@ the donor's "Preview voice" (connector, voice, audio) speaks that text through T
                         <button type="button" class="action-button pron-btn" aria-describedby="pron-speak-help" disabled data-speak>Speak</button>
                     </div>
                     <div class="pron-preview-player">
-                        <span class="pron-label" id="pron-preview-player-label">Last spoken</span>
+                        <span class="pron-label" id="pron-preview-player-label">Last Spoken</span>
                         <audio class="pron-preview-audio" id="pron-preview-audio" controls preload="none" aria-labelledby="pron-preview-player-label" data-speak-audio></audio>
                     </div>
                     <p class="pron-preview-status" role="status" data-speak-status></p>
-                    <p class="pron-preview-status" id="pron-speak-help">Speak sends the Text above to the chosen connector with saved pronunciations, not drafts. Each press is a provider request and may be charged; nothing is saved.</p>
+                    <p class="pron-preview-status" id="pron-speak-help">Speaks the text above with saved pronunciations, not drafts. Each press is a provider request and may be charged.</p>
                 </div>
             </div>
 

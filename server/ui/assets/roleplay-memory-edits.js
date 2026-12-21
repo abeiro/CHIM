@@ -15,6 +15,8 @@
     const root = document.querySelector('.roleplay-page');
     if (!root) return;
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    // A stored timestamp in the UI's one date format, in local time: "Dec 21, 2026 5:58 PM".
+    const when = iso => { const date = new Date(iso); return date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); };
     // Memory::EMOTIONS and Memory::TYPES; the server refuses anything else.
     const EMOTIONS = ['', 'happy', 'sad', 'angry', 'fearful', 'surprised', 'disgusted', 'calm', 'amused', 'proud', 'grateful', 'hopeful', 'worried', 'ashamed', 'affectionate', 'curious'];
     const TYPES = ['experience', 'relationship', 'conflict', 'loss', 'achievement', 'discovery', 'promise', 'routine'];
@@ -254,9 +256,9 @@
             const view = modal('Forget All Memories', event.currentTarget);
             try {
                 const preview = await edits(scope, 'forget-all/preview', 'POST', {});
-                view.body.innerHTML = `<p>Every NPC forgets all ${preview.active} remembered memor${preview.active === 1 ? 'y' : 'ies'} of this playthrough. History can undo this while none of them has changed.</p>
+                view.body.innerHTML = `<p>Every NPC forgets all ${preview.active} memor${preview.active === 1 ? 'y' : 'ies'} of this playthrough. History can undo this while none of them has changed.</p>
                     <label class="event-edit-check">Type <strong>forget all</strong> to confirm <input type="text" data-typed autocomplete="off" spellcheck="false"></label>`;
-                const go = dangerButton(`Forget ${preview.active}`);
+                const go = dangerButton(`Forget ${preview.active} Memor${preview.active === 1 ? 'y' : 'ies'}`);
                 go.disabled = true;
                 view.footer.append(go);
                 const typed = view.body.querySelector('[data-typed]');
@@ -282,8 +284,8 @@
             view.body.innerHTML = '<p role="status">Reading what is waiting…</p>';
             try {
                 const status = await edits(scope, 'sync', 'GET');
-                const supervisor = {running: '', stopped: 'Background processing has stopped, so nothing runs until it is started again.',
-                    not_running: 'Background processing is not running, so nothing runs until it is started.'}[status.supervisor] ?? '';
+                const supervisor = {running: '', stopped: 'Background processing has stopped. Restart CHIM in DwemerDistro to start it, then sync.',
+                    not_running: 'Background processing is not running. Restart CHIM in DwemerDistro to start it, then sync.'}[status.supervisor] ?? '';
                 if (!status.active) {
                     view.body.innerHTML = '<p>Memories are written for the playthrough the game has loaded. Load this playthrough in game to sync it.</p>';
                     return;
@@ -295,6 +297,8 @@
                 go.type = 'button';
                 go.className = 'btn-secondary';
                 go.textContent = 'Sync Now';
+                // Nothing would run the queued work, so the button stays off until processing is running.
+                go.disabled = Boolean(supervisor);
                 view.footer.append(go);
                 go.addEventListener('click', async () => {
                     go.disabled = true;
@@ -321,7 +325,7 @@
                     const n = item.entity_ids.length;
                     const canUndo = item.action !== 'memory.undo' && !undone.has(item.id);
                     return `<li><div><strong>${escape(ACTIONS[item.action] ?? item.action)}</strong> ${n} memor${n === 1 ? 'y' : 'ies'}
-                        <br><small>${escape(new Date(item.created_at).toLocaleString())} · ${escape(item.channel === 'web' ? 'Memories page' : item.channel)}${undone.has(item.id) ? ' · undone' : ''}</small></div>
+                        <br><small>${escape(when(item.created_at))} · ${escape(item.channel === 'web' ? 'Memories page' : item.channel)}${undone.has(item.id) ? ' · undone' : ''}</small></div>
                         ${canUndo ? `<button type="button" data-undo="${escape(item.id)}">Undo</button>` : ''}</li>`;
                 }).join('')}</ul>` : '<p>No memory was edited or forgotten in this playthrough yet.</p>';
                 view.body.querySelectorAll('[data-undo]').forEach(button => button.addEventListener('click', () => {

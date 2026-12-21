@@ -159,7 +159,7 @@ window.ChimBiographyTransfer = (() => {
         const makeDialog = (title,opener,canClose=()=>true,onClose=()=>{}) => {
             const opened = modal({title,mount:root,opener,canClose,wide:true,onClose:()=>{ onClose(); if (active === opened) active = null; if (!left) { refresh(); onClosed(); } }});
             active = opened; refresh();
-            const cancel = button('Cancel','btn-base btn-cancel',{'data-close':''}); cancel.addEventListener('click',()=>opened.close());
+            const cancel = button('Cancel','btn-cancel',{'data-close':''}); cancel.addEventListener('click',()=>opened.close());
             opened.footer.prepend(cancel);
             return {dialog:opened.dialog,body:opened.content,footer:opened.footer,cancel,close:()=>opened.close()};
         };
@@ -179,20 +179,21 @@ window.ChimBiographyTransfer = (() => {
             if (saved.format !== FORMAT) throw new Error('Unknown native export format.');
             const transfer = csv ? encodeCsv(saved.items) : {text:encodeNative(saved.items)};
             const {body,footer,cancel} = makeDialog(csv ? 'Export Biographies (CSV)' : 'Export Biographies (JSON)',opener);
-            const description = document.createElement('p'); description.textContent = saved.items.length + ' saved, undeleted Custom and Manual biographies. Current page and search filters do not limit this export.'; body.append(description);
+            const description = document.createElement('p'); description.textContent = saved.items.length ? saved.items.length + ' Custom and Manual biographies. Search and filters do not limit this export.' : 'There are no Custom or Manual biographies to export.'; body.append(description);
             const info = document.createElement('p');
             info.textContent = csv ? transfer.warning : 'Native JSON preserves bindings, enabled state, exact text and structured goals. Import creates new biographies.';
             body.append(info);
             const save = button(csv ? 'Download CSV' : 'Download JSON','btn-secondary');
             save.addEventListener('click',()=>{ download(transfer.text,csv ? 'CHIM-biographies.csv' : 'CHIM-biographies.json',csv ? 'text/csv;charset=utf-8' : 'application/json'); save.disabled = true; cancel.textContent = 'Close'; refocus(cancel); });
-            footer.append(save); save.focus();
+            save.disabled = !saved.items.length;
+            footer.append(save); refocus(save,cancel);
         };
         const openImport = (decoded,encoding,opener) => {
             let inFlight = false, unknown = false, applied = false, preview = null, page = 0;
             const drafts = structuredClone(decoded.items);
             setDirty(true);
             const {body,footer,cancel,close} = makeDialog('Review Biography Upload',opener,()=>!inFlight,()=>setDirty(false));
-            body.innerHTML = '<p data-summary></p><div data-warnings></div><label class="bio-check" data-enabled><input type="checkbox"> Keep enabled registration rules from the native file</label><p>Review every name and binding. This creates new biographies only; existing names or enabled target conflicts refuse the whole batch. No existing NPC is edited.</p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous preview page</button><button type="button" class="action-button" data-next>Next preview page</button><span data-page></span></div><div data-rows class="bio-review-rows"></div><p role="status" class="bio-status"></p>';
+            body.innerHTML = '<p data-summary></p><div data-warnings></div><label class="bio-check chim-keep-case" data-enabled><input type="checkbox"> Keep enabled registration rules from the native file</label><p>Review every name and binding. This creates new biographies only; existing names or enabled target conflicts refuse the whole batch. No existing NPC is edited.</p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous preview page</button><button type="button" class="action-button" data-next>Next preview page</button><span data-page></span></div><div data-rows class="bio-review-rows"></div><p role="status" class="bio-status"></p>';
             footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-preview>Validate preview</button><button type="button" class="action-button" data-edit>Edit preview</button><button type="button" class="btn-save" data-apply>Import reviewed biographies</button>');
             body.querySelector('[data-summary]').textContent = drafts.length + ' biographies · ' + decoded.kind + ' · decoded as ' + encoding;
             for (const warning of decoded.warnings) { const p = document.createElement('p'); p.textContent = warning; body.querySelector('[data-warnings]').append(p); }
@@ -270,10 +271,10 @@ window.ChimBiographyTransfer = (() => {
             const restore = operation === 'restore';
             setDirty(true);
             const {body,footer,cancel,close} = makeDialog(restore ? 'Restore All Deleted Biographies' : 'Delete All Custom & Manual Biographies',opener,()=>!inFlight,()=>setDirty(false));
-            body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><button type="button" class="action-button" data-next>Next</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
+            body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><button type="button" class="action-button" data-next>Next</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check chim-keep-case"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
             footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-refresh>Refresh review</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
             body.querySelector('[data-scope]').textContent = restore
-                ? 'Restores every deleted Custom and Manual biography, including older deletions, under its original ID and saved enabled state. Enabled rules can apply to future NPC registrations. Conflicts refuse the whole batch.'
+                ? 'Restores every deleted Custom and Manual biography under its original ID. If one clashes with a current biography, nothing is restored.'
                 : 'Moves every undeleted Custom and Manual biography to Recently deleted. Saved text, IDs and enabled states remain recoverable. Future registrations stop using these biographies.';
             const status = body.querySelector('[role=status]'), confirm = body.querySelector('[data-confirm]'), apply = footer.querySelector('[data-apply]');
             const [previous,next] = ['previous','next'].map(name=>body.querySelector('[data-' + name + ']'));
@@ -292,6 +293,9 @@ window.ChimBiographyTransfer = (() => {
                 const items = preview?.items ?? [];
                 body.querySelector('[data-summary]').textContent = items.length + ' biographies · ' + items.filter(item=>item.enabled).length + ' saved as enabled. Current search and page filters do not limit this action.';
                 body.querySelector('[data-page]').textContent = 'Page ' + (page+1) + ' / ' + Math.max(1,Math.ceil(items.length/50));
+                // Paging shows only past one page, and the review tick only once there is something to review.
+                body.querySelector('.bio-pager').hidden = items.length <= 50;
+                confirm.closest('label').hidden = !items.length;
                 for (const item of items.slice(page*50,(page+1)*50)) {
                     const row = document.createElement('li'), link = document.createElement('a');
                     link.href = root.dataset.uiBase + '/configuration?' + new URLSearchParams({tab:'npcbio',view:restore ? 'deleted' : 'custom',id:item.id});

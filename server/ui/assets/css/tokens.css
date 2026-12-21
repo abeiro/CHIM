@@ -106,3 +106,9 @@ button:not(:has(*)):not([data-id], [data-key], [data-value], [role="option"], .b
     .prompt-context-desc, .filler-line-text, .cw-wiz-name) {
     text-transform: none;
 }
+
+/* Opt-out for things that are not titles: stored values, user content, ids, counts, questions and sentence-style
+   checkbox or confirm labels. Add `chim-keep-case` to the element; row headers and monospace ids never capitalize. */
+.chim-keep-case, .chim-keep-case *, th[scope="row"], .mono {
+    text-transform: none !important;
+}

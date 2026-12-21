@@ -87,7 +87,8 @@
 .control-page .control-toggle button { min-height:var(--chim-control-sm); padding:4px 12px; border-radius:0; font-size:12px; }
 .control-page .control-toggle button:first-child { border-radius:6px 0 0 6px; }
 .control-page .control-toggle button:last-child { margin-left:-1px; border-radius:0 6px 6px 0; }
-.control-page .control-toggle button[aria-pressed="true"] { border-color:rgba(242,124,17,.7); background:#49301e; color:#ffc28b; }
+/* The shared button family sets colours with !important, so the selected state restates them the same way. */
+.control-page .control-toggle button[aria-pressed="true"] { border-color:var(--chim-btn-selected-border) !important; background:var(--chim-btn-selected-bg) !important; color:var(--chim-btn-selected-text) !important; position:relative; z-index:1; }
 .control-page .control-record-summary { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:6px 18px; margin:0 0 14px; padding-bottom:12px; border-bottom:1px solid rgba(74,74,74,.5); font-size:.9em; }
 .control-page .control-record-summary dt { color:#aaa; font-size:.85em; font-weight:400; }
 .control-page .control-record-summary dd { margin:0; min-width:0; overflow-wrap:anywhere; }

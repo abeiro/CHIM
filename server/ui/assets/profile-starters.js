@@ -43,7 +43,7 @@ window.ChimProfileStarters = (() => {
             dialog.setAttribute('aria-labelledby', 'profile-starters-heading');
             const instance = dialog;
             const live = () => !disposed && dialog === instance;
-            dialog.innerHTML = `<header class="pr-head"><div class="pr-head-text"><h2 id="profile-starters-heading">Starter profiles</h2><p>Ready-made profiles you can edit or remove later</p></div>
+            dialog.innerHTML = `<header class="pr-head"><div class="pr-head-text"><h2 id="profile-starters-heading">Starter Profiles</h2><p>Ready-made profiles you can edit or remove later</p></div>
                 <button type="button" class="btn-base btn-secondary" data-close>Close</button></header><div class="pr-body" data-root><p role="status">Checking your profiles and rules…</p></div>`;
             document.body.append(dialog);
             dialog.showModal();
@@ -103,13 +103,15 @@ window.ChimProfileStarters = (() => {
 
             const render = () => {
                 if (!live()) return;
+                // The footer carries Cancel or Done once the preview or a result shows; the header Close is only for loading and errors.
+                dialog.querySelector('.pr-head [data-close]').hidden = Boolean(result || preview);
                 if (result) { root.innerHTML = resultHtml(); return; }
-                if (!preview) { root.innerHTML = `<p class="pr-error" role="alert">${escape(error)} Close and open Starter profiles again to retry.</p>`; return; }
+                if (!preview) { root.innerHTML = `<p class="pr-error" role="alert">${escape(error)} Close and open Starter Profiles again to retry.</p>`; return; }
                 const n = work();
                 root.innerHTML = `<p class="pr-lead">Starters change behaviour settings only: no prompt, models, voices or slots. Every setting they leave alone still follows Global, and you can edit them like any profile.</p>
                     <h3 class="pr-sub">Profiles</h3><ul class="pr-tiles ps-profiles">${preview.profiles.map(profileHtml).join('')}</ul>
-                    <h3 class="pr-sub">Rules for new NPCs</h3>${rulesHtml()}
-                    <h3 class="pr-sub">While following you</h3>${followerHtml()}
+                    <h3 class="pr-sub">Rules For New NPCs</h3>${rulesHtml()}
+                    <h3 class="pr-sub">While Following You</h3>${followerHtml()}
                     <p class="pr-dim pr-small">Nothing changes for NPCs you already met. NPCs no rule matches keep using Global.</p>
                     ${error ? `<p class="pr-error" role="alert">${escape(error)}</p>` : ''}
                     <div class="pb-bar">${present() ? `<button type="button" class="btn-base btn-danger ps-remove" data-remove${busy ? ' disabled' : ''}>Remove starter profiles…</button>` : ''}

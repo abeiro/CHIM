@@ -28,8 +28,8 @@
         if (!response.ok || data === null || typeof data !== 'object') throw new Error(data?.error || 'The response queue could not be loaded.');
         return data;
     };
-    // Same d-m-Y H:i:s UTC text as Request Logs; the full recorded value stays in the cell title.
-    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); return match ? `${match[3]}-${match[2]}-${match[1]} ${match[4]}` : String(value ?? ''); };
+    // Same UTC text as Request Logs ("Dec 21, 2026 5:58 PM"); the full recorded value stays in the cell title.
+    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'})}`; };
     let disposed = false;
     let dialog = null;
     let sequence = 0;
@@ -43,7 +43,7 @@
     const summaryOf = item => {
         const request = typeof item.request_id === 'string' && item.request_id !== '' ? item.request_id : null;
         const rows = [
-            ['State', `${escape(item.status)} — <span class="muted">${escape(meanings[item.status] || 'Unknown recorded state.')}</span>`],
+            ['State', `${escape(String(item.status ?? '').charAt(0).toUpperCase() + String(item.status ?? '').slice(1))}: <span class="muted">${escape(meanings[item.status] || 'Unknown recorded state.')}</span>`],
             ['Type', escape(item.message_type)],
             ['Created (UTC)', escape(item.created_at ? time(item.created_at) : '—')],
             ['Completed', escape(item.completed_at ? time(item.completed_at) : '—')],
@@ -51,7 +51,7 @@
             ['Cancelled', escape(item.cancelled_at ? time(item.cancelled_at) : '—')],
             ['Expires', escape(item.expires_at ? time(item.expires_at) : '—')],
             ['Notification Attempts', escape(item.notify_attempts ?? '—')],
-            ['Request ID', request ? `<span class="mono">${escape(request)}</span> <a href="${escape(build('requests', {request}))}">Request Logs</a>` : '—'],
+            ['Request ID', request ? `<span class="mono">${escape(request)}</span> · <a href="${escape(build('requests', {request}))}">Request Logs</a>` : '—'],
             ['Scope', escape(item.request_scope ?? '—')],
         ];
         return rows.map(([label, html]) => `<div><dt>${label}</dt><dd>${html}</dd></div>`).join('');
@@ -89,13 +89,13 @@
     };
 
     // Request Logs' button row and filter line; the donor embed has no controls, so these are chim's bounded reads.
-    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Queue pages">${offset > 0 ? `<a class="btn-base btn-secondary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
+    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Queue pages">${offset > 0 ? `<a class="btn-base btn-secondary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter the response queue">
             <label>State<select name="status"><option value="">All</option>${Object.keys(meanings).map(state => `<option value="${state}"${state === filters.status ? ' selected' : ''}>${state}</option>`).join('')}</select></label>
             <label>Search<input type="search" name="q" maxlength="200" value="${escape(filters.q)}" placeholder="Type, request ID, scope or error"></label>
             <label>Request ID<input type="text" name="request" maxlength="200" value="${escape(filters.request)}" spellcheck="false" autocomplete="off"></label>
             <label>Order<select name="order"><option value="">Oldest first</option><option value="newest"${filters.order ? ' selected' : ''}>Newest first</option></select></label>
-            <button type="submit" class="btn-base btn-secondary">Apply</button>${filtered ? `<a class="btn-base btn-secondary" href="${escape(clearUrl())}">Clear filters</a>` : ''}</form></div>`;
+            <button type="submit" class="btn-base btn-secondary">Apply</button>${filtered ? `<a class="btn-base btn-secondary" href="${escape(clearUrl())}">Clear filters</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></form></div>`;
     // The toolbar is rendered once and stays in place from loading to settled, so a filter draft and its focus survive a
     // slow list read; only this region below it is replaced.
     const results = () => content.querySelector('.control-results');
@@ -124,7 +124,7 @@
     const render = list => {
         const empty = offset > 0 ? '<div class="empty-state">No messages on this page. Use Previous to return.</div>'
             : filtered ? `<div class="empty-state">No messages match these filters. <a href="${escape(clearUrl())}">Clear filters</a></div>` : '<div class="empty-state">No queued responses yet.</div>';
-        results().innerHTML = `<div class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}messages.${Math.ceil(list.total / limit) > 1 ? ` Page ${Math.floor(offset / limit) + 1} / ${Math.ceil(list.total / limit)}.` : ''}
+        results().innerHTML = `<div class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}${list.total === 1 ? 'message' : 'messages'}.${Math.ceil(list.total / limit) > 1 ? ` Page ${Math.floor(offset / limit) + 1} / ${Math.ceil(list.total / limit)}.` : ''}
             <details class="control-states"><summary>Message States</summary><dl>${Object.entries(meanings).map(([state,meaning]) => `<dt>${state}</dt><dd>${meaning}</dd>`).join('')}</dl></details></div>
             <div class="table-container" role="region" tabindex="0" aria-label="Response Queue">${list.items.length ? `<table class="queue-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-type"><col class="col-state"><col class="col-request"><col class="col-scope"><col class="col-attempts"><col class="col-error"><col class="col-view"></colgroup><thead><tr>${COLUMNS.map(label => label ? `<th scope="col">${label}</th>` : '<th scope="col"><span class="visually-hidden">Record</span></th>').join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
         // Next joins the button row in the donor position (after Previous); the rest of the toolbar is left as it was.

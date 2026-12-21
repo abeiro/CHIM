@@ -29,12 +29,12 @@
 
         <div class="content-section full-width-section" role="region" aria-labelledby="tts-upload-title">
             <h2 class="tts-section-title" id="tts-upload-title">Voice Sample Upload</h2>
-            <p>Upload a sample for a new voice ID. It is stored on this server and converted as the game's voice export is; TTS connectors that clone voices read it from there.</p>
+            <p>Upload a sample for a new voice ID. CHIM stores it and TTS connectors that clone voices read it from here.</p>
 
             <form class="tts-upload-form" data-role="new-form" novalidate>
                 <div class="tts-upload-field">
                     <label for="tts-studio-new-id">Voice ID</label>
-                    <input id="tts-studio-new-id" type="text" autocomplete="off" spellcheck="false" maxlength="256" placeholder="femalenord" aria-describedby="tts-studio-new-id-help" data-role="new-id">
+                    <input id="tts-studio-new-id" type="text" autocomplete="off" spellcheck="false" maxlength="256" aria-describedby="tts-studio-new-id-help" data-role="new-id">
                     <p class="tts-hint" id="tts-studio-new-id-help" aria-live="polite" data-role="new-id-help"></p>
                 </div>
                 <div class="tts-upload-field">
@@ -43,7 +43,7 @@
                     <p class="tts-hint" id="tts-studio-new-file-info" data-role="new-file-info"></p>
                 </div>
                 <div class="button-group">
-                    <button type="submit" class="action-button upload-csv" data-role="new-upload" disabled>Upload Voice Sample</button>
+                    <button type="submit" class="action-button upload-csv btn-save" data-role="new-upload" disabled>Upload Voice Sample</button>
                 </div>
                 <p class="tts-hint" role="status" tabindex="-1" data-role="new-status"></p>
                 <p class="tts-error" role="alert" tabindex="-1" data-role="new-error" hidden></p>
@@ -58,7 +58,7 @@
                     <p class="tts-hint" id="tts-studio-batch-info" data-role="batch-info"></p>
                 </div>
                 <div class="button-group">
-                    <button type="submit" class="action-button upload-csv" data-role="batch-upload" disabled>Upload New Voices</button>
+                    <button type="submit" class="action-button upload-csv btn-save" data-role="batch-upload" disabled>Upload New Voices</button>
                     <button type="button" class="action-button" data-role="batch-cancel" hidden>Stop After This File</button>
                 </div>
                 <p class="tts-hint" role="status" tabindex="-1" data-role="batch-status"></p>

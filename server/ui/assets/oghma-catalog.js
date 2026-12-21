@@ -63,7 +63,8 @@
     // Import times show in the viewer's zone; an unreadable value is shown as stored.
     function localTime(value) {
         const date=new Date(value);
-        return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+' '+date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
     }
     // Controls disabled during a request drop keyboard focus; return it to the opener or the page.
     function refocus(target = null) {
@@ -84,7 +85,7 @@
             if(disposed || generation !== sequence)return;
             if(kind === 'status'){
                 if(!validStatus(value))throw new Error('Catalog status is incomplete. Refresh before reviewing a sync.');
-                status=value;renderStatus(status);notice.textContent='Reviewing the catalog does not install it.';
+                status=value;renderStatus(status);notice.textContent='';
             }else{
                 if(!validReview(value))throw new Error('The complete catalog review could not be verified. No sync is available.');
                 status=value.status;review=value;renderStatus(status);renderReview(value);notice.textContent='The catalog checked out. Nothing has changed yet.';

@@ -71,7 +71,8 @@ ChimUi.page('locations', ctx => {
     const tagsText = tags => tags.length ? tags.join(', ') : '—';
     const when = iso => {
         const date = new Date(iso);
-        return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+        if (Number.isNaN(date.getTime())) return iso;
+        return date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     };
 
     // Keeps the source, filters, page and open record in the address, so reload and Back return to the same view.
@@ -184,7 +185,7 @@ ChimUi.page('locations', ctx => {
             shared: 'No shared custom locations yet. Use Add Custom Location, or Save this place in the game.',
             playthrough: list.playthroughId === null ? 'No save is active, so there are no custom locations of a save to show.' : 'No custom locations in this save yet. Use Add Custom Location, or Save this place in the game.',
             custom: 'No custom locations yet. Use Add Custom Location, or Save this place in the game.',
-        }[list.filters.source] || 'No locations yet.';
+        }[list.filters.source] || (list.sync?.reason === 'empty' ? 'No custom locations either. Use Add Custom Location to add one.' : 'No locations yet.');
     };
 
     // Loads one page with the current filters; an answer for an older request is dropped.

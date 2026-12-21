@@ -55,7 +55,7 @@
     const localTime = iso => {
         const date = iso ? new Date(iso) : null;
         return date && !Number.isNaN(date.getTime())
-            ? el('time', {datetime: iso, title: 'Local time'}, date.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})) : 'time unknown';
+            ? el('time', {datetime: iso, title: 'Local time'}, date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})) : 'time unknown';
     };
     const entryCount = count => `${count} ${count === 1 ? 'entry' : 'entries'}`;
 

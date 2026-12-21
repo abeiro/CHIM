@@ -183,7 +183,7 @@ window.ChimSettingsConnectors = (() => {
             + '<li><b>Backups</b> take over if the main model is unavailable.</li></ul></section>';
         const single = take('llm.single_model_mode');
         const scheduling = single ? section('cx-h-scheduling', 'Model scheduling', single
-            + '<p class="cx-note">Runs every task on one model. Combat and dialogue go first; Turbo pauses.</p>') : '';
+            + '<p class="cx-note">Runs every task on one model. Combat and dialogue go first.</p>') : '';
         const llm = scheduling + guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
             + section('cx-h-background','Background',small + large + decisions + fallbacks,legacyAnchor('Task-connectors'));
 
@@ -431,7 +431,9 @@ window.ChimSettingsConnectors = (() => {
             const control = formOf(key)?.elements.value;
             const offerOff = zeroOff.has(key) && (control?.tagName !== 'SELECT' || [...control.options].some((item) => item.value === '0'));
             if (offerOff) specials.push({kind:'off',name:'Off',sub:'Saved as 0: no requests, no group default.',current:mine.state === 'off',saved:saved === 0});
-            specials.push({kind:'unset',name:'Not set',sub:unsetMeaning(key),current:['unset','default'].includes(mine.state),saved:false});
+            // The option is already named Not set, so its line drops that prefix.
+            const unsetSub = unsetMeaning(key).replace(/^Not set: (.)/,(match, first) => first.toUpperCase());
+            specials.push({kind:'unset',name:'Not set',sub:unsetSub,current:['unset','default'].includes(mine.state),saved:false});
             specials.filter((item) => !terms.length || matches(item.name + ' ' + item.sub + ' none off inherit empty reset')).forEach((item) => { html += option(item,''); });
             // A value with no record stays visible so it is never silently replaced.
             if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isDecisionRoute(key) ? 'Choose a decision connector' : 'Missing connector',cid:mine.id,
@@ -439,7 +441,9 @@ window.ChimSettingsConnectors = (() => {
                 current:true,disabled:true,saved:saved === mine.id},'Current value');
             const records = listOf(key).filter((item) => matches([connectorName(item,spec.type),item.label,item.model,item.driver].filter(Boolean).join(' ')));
             records.forEach((item, index) => {
-                html += option({kind:'record',name:connectorName(item,spec.type),cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter(Boolean).join(' · '),
+                const name = connectorName(item,spec.type);
+                // The model is left out of the second line when the name already is the model.
+                html += option({kind:'record',name,cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter((part) => part && part !== name).join(' · '),
                     current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isDecisionRoute(key) ? 'Decision connectors' : `${TYPES[spec.type].name} connectors`) : '');
             });
             list.innerHTML = html || '<li class="cx-picker-empty" role="presentation">No match. Clear the search.</li>';
@@ -558,7 +562,7 @@ window.ChimSettingsConnectors = (() => {
                 + `<select data-mode-field="icon" aria-label="Icon for ${label}">${iconOptions}</select>`
                 + `<input type="color" class="cx-mode-color" data-mode-field="color" value="${color || '#808080'}" aria-label="Colour for ${label}"${color ? '' : ' data-mode-unset'}>`
                 + (color ? `<button type="button" class="setting-action" data-mode-clear-color aria-label="Clear the colour of ${label}">No colour</button>` : '')
-                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> In rotation</label>`
+                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> In Rotation</label>`
                 + `<span class="setting-actions"><button type="button" class="setting-action" data-mode-move="-1" aria-label="Move ${label} up"${index === 0 ? ' disabled' : ''}>↑</button>`
                 + `<button type="button" class="setting-action" data-mode-move="1" aria-label="Move ${label} down"${index === modes.length - 1 ? ' disabled' : ''}>↓</button>`
                 + (mode.is_standard ? '' : `<button type="button" class="setting-action" data-mode-delete aria-label="Delete ${label}">Delete</button>`)
@@ -580,7 +584,7 @@ window.ChimSettingsConnectors = (() => {
                         : `<button type="button" class="setting-action" data-mode-add${full ? ' disabled' : ''}>Add mode</button>`}<span class="cx-note">Up to ${MODE_LIMIT} chat modes.</span></div>`;
             }
             modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat Modes</h3>'
-                + '<span class="cx-note">Chat modes save as you change them. With Chat mode on Rotate, each exchange picks one mode ticked In rotation at random.</span></div>' + body
+                + '<span class="cx-note">Chat modes save as you change them. With Chat Mode on Rotate, each exchange picks one In Rotation mode at random.</span></div>' + body
                 + `<p class="cx-note${modeProblem ? ' cx-mode-error' : ''}" data-mode-status role="status">${escape(modeMessage)}</p>`;
             for (const control of modesBox.querySelectorAll('input, select, button')) control.disabled ||= modeWrites > 0;
             if (adding && modeWrites === 0) modesBox.querySelector('[data-mode-new]')?.focus();

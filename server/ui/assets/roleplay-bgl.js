@@ -11,7 +11,8 @@
     const INCEPTION_STATES = {pending: 'waiting for the next run', done: 'followed', cancelled: 'replaced before a run'};
     // What wrote a diary entry (core_npc_diary.source), with the labels the diary book uses.
     const DIARY_SOURCES = {requested: 'Asked by you', after_wait: 'After a wait', after_sleep: 'After sleep', background_life: 'Background Life'};
-    const diarySource = entry => entry.kind === 'diary' && Object.hasOwn(DIARY_SOURCES, entry.source)
+    // On this page a Background Life entry needs no badge saying so; only the other sources are marked.
+    const diarySource = entry => entry.kind === 'diary' && entry.source !== 'background_life' && Object.hasOwn(DIARY_SOURCES, entry.source)
         ? ` <span class="bgl-diary-src" data-source="${escape(entry.source)}">${DIARY_SOURCES[entry.source]}</span>` : '';
     // A letter's progress (letter_status in the journal); any other value shows its delivery column as before.
     const LETTER_STATUS = {awaiting_courier: 'waiting for the courier', in_transit: 'with the courier', received: 'received', answered: 'answered', stored: 'stored', queued: 'with the courier', delivered: 'delivered', read: 'read by the player'};
@@ -44,7 +45,7 @@
     const local = iso => {
         const date = iso ? new Date(iso) : null;
         return date && !Number.isNaN(date.getTime())
-            ? ` · <time datetime="${escape(iso)}" title="Local time">${escape(date.toLocaleString(undefined, {dateStyle: 'short', timeStyle: 'short'}))}</time>` : '';
+            ? ` · <time datetime="${escape(iso)}" title="Local time">${escape(date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}))}</time>` : '';
     };
     // What Background Life has the NPC do now: travelling, kept somewhere, or on its own packages.
     const stateOf = npc => !npc.drive ? 'own' : npc.drive.action === 'travel' ? 'travel' : 'stay';
@@ -98,7 +99,7 @@
             <form class="bgl-history-toolbar bgl-filters" method="get" action="${escape(root.dataset.uiBase + '/')}" aria-label="History filters"><input type="hidden" name="section" value="roleplay"><input type="hidden" name="tab" value="backgroundlife"><input type="hidden" name="bgl_tab" value="history">
                 <select name="character" aria-label="Filter by NPC"><option value="">All NPCs</option>${roster.map(npc => `<option value="${escape(npc.character_id)}"${String(npc.character_id) === character ? ' selected' : ''}>${escape(npc.name)}</option>`).join('')}${character && !chosen ? `<option value="${escape(character)}" selected>NPC #${escape(character)}</option>` : ''}</select>
                 <select name="kind" aria-label="Filter by type"><option value="">All types</option>${Object.entries(KINDS).map(([value, label]) => `<option value="${value}"${value === kind ? ' selected' : ''}>${label}</option>`).join('')}</select>
-                <input name="q" type="search" maxlength="128" value="${escape(q)}" placeholder="Search loaded entries" aria-label="Search loaded entries">
+                <input name="q" type="search" maxlength="128" value="${escape(q)}" placeholder="Search" aria-label="Search these entries">
                 <button type="submit">Apply</button>${filtered || character ? `<a class="button" href="${escape(pageUrl(null))}">Clear filters</a>` : ''}</form>
             ${shown.length === 0 ? `<p class="activity-empty">${filtered && entries.length ? 'No loaded entry matches these filters.' : 'Nothing written yet.'}</p>`
                 : `<div class="bgl-history-table-wrap" tabindex="0" role="region" aria-label="Background Life history"><table class="bgl-history-table"><thead><tr><th scope="col">Tamrielic Time</th><th scope="col">NPC</th><th scope="col">Activity</th></tr></thead><tbody>${shown.map(entry => `<tr><td>${when(entry) || '—'}<br><small class="muted">${local(entry.created_at).replace(/^ · /, '')}</small></td><td>${escape(entry.name || entry.recipient_name || 'Unknown')}</td><td>${activity(entry)}</td></tr>`).join('')}</tbody></table></div>`}</section>`;

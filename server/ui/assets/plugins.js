@@ -329,7 +329,8 @@ ChimUi.page('plugins', ctx => {
             guard.hidden = data.database_guard?.guarded !== false;
             guard.querySelector('[data-plugins-guard-text]').textContent = data.database_guard?.message || '';
             guard.querySelector('[data-plugins-guard-sql]').textContent = data.database_guard?.sql || '';
-            guard.querySelector('[data-plugins-guard-fix]').hidden = !data.database_guard?.sql;
+            // The reason and the SQL both sit behind Show Fix; the bar itself keeps one plain sentence.
+            guard.querySelector('[data-plugins-guard-fix]').hidden = !data.database_guard?.sql && !data.database_guard?.message;
             // Shown when config/config.inc.php names a game chim cannot serve, so it runs as Skyrim.
             gameNote.hidden = !data.game_problem;
             gameNote.querySelector('[data-plugins-game-text]').textContent = data.game_problem || '';
@@ -472,7 +473,7 @@ ChimUi.page('plugins', ctx => {
 
     scanButton.addEventListener('click',async () => {
         if (busy || unknown || !listOk) return;
-        const answer = await confirmAction({title:'Scan server folder (advanced)',
+        const answer = await confirmAction({title:'Scan Server Folder',
             body:'<p>Read the plugins folder on this server and update the installed list. Nothing is downloaded. Plugins from Skyrim mods do not need this: they install when you launch Skyrim.</p><ul>'
                 + '<li>A new folder is installed disabled; its install steps and database migrations run now.</li>'
                 + '<li>A changed folder version, a removed folder, or an invalid or incompatible folder stops an enabled plugin and is shown in its Status.</li>'

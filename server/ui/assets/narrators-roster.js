@@ -253,7 +253,7 @@
     const playthroughName = (data = state.data) => data?.playthroughs.find((p) => p.id === data.playthroughId)?.name || 'this save';
     const builtInChip = (item) => item.builtIn ? chip('is-builtin', 'Built-in', 'Ships with CHIM.') : null;
     const profileLabel = (id) => {
-        if (id === null) return 'Server default';
+        if (id === null) return 'Global';
         if (state.profiles === null) return state.profileError ? 'Profile ' + id : 'Loading…';
         return state.profiles.find((p) => p.id === id)?.label ?? 'Missing profile';
     };
@@ -395,6 +395,12 @@
             } catch (error) {
                 if (error.status === 404) { if (gen === state.gen) { state.data = null; notFound('playthrough', focus); } return; }
                 throw error;
+            }
+            // Saves are named as on every other page (save name, else character name); the server's list names them by ID.
+            if (window.SaveLabel) {
+                const saves = await window.SaveLabel.load(API);
+                if (gen !== state.gen) return;
+                for (const p of data.playthroughs) if (saves.has(p.id)) p.name = window.SaveLabel.chip(saves.get(p.id));
             }
             if (gen !== state.gen) return;
             state.data = data;
@@ -807,7 +813,7 @@
                 listed.length ? el('div', {class: 'npc-grid narrators-grid'}, listed.map(card))
                     : el('p', {class: 'hint narrators-none', text: 'No narrators match these filters.'})));
         }
-        sections.push(el('p', {class: 'hint', text: 'The lead voice and the narrators in the chorus share recent dialogue with their AI providers. Context History limits apply. Open a narrator to change how often it speaks. Load your save to sync changes.'}));
+        sections.push(el('p', {class: 'hint', text: 'The lead voice and the narrators in the chorus share recent dialogue with their AI providers. Changes reach Skyrim when your save loads.'}));
         show('directory', 'Narrators', sections, {
             focus,
             profilesChanged: refreshProfileLabels,
@@ -942,7 +948,7 @@
         };
         const render = () => {
             const length = [...sampleText()].length;
-            count.textContent = length + ' / ' + VOICE_MAX + ' characters';
+            count.textContent = length + ' / ' + VOICE_MAX;
             count.classList.toggle('is-over', length > VOICE_MAX);
             sample.setAttribute('aria-invalid', length > VOICE_MAX ? 'true' : 'false');
             info.setAttribute('aria-busy', v.readyState === 'loading' ? 'true' : 'false');
@@ -1175,12 +1181,12 @@
                 profile.select.hidden = true;
                 profile.number.hidden = false;
                 profile.number.value = selected === null ? '' : String(selected);
-                profile.hint.textContent = state.profileError ? 'Profile names could not be loaded. Enter a profile number, or leave blank for the server default.' : 'Loading profiles…';
+                profile.hint.textContent = state.profileError ? 'Profile names could not be loaded. Enter a profile number, or leave blank for Global.' : 'Loading profiles…';
                 return;
             }
             profile.select.hidden = false;
             profile.number.hidden = true;
-            const options = [el('option', {value: '', text: 'Server default'})];
+            const options = [el('option', {value: '', text: 'Global'})];
             if (selected !== null && !state.profiles.some((p) => p.id === selected)) options.push(el('option', {value: String(selected), text: 'Missing profile (' + selected + ')'}));
             for (const p of state.profiles) options.push(el('option', {value: String(p.id), text: p.label}));
             profile.select.replaceChildren(...options);

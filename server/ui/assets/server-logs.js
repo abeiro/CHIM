@@ -83,18 +83,16 @@
     };
     const address = new URLSearchParams(window.location.search);
 
-    // Times: UTC as d-m-Y H:i:s like Request Logs, or the browser's local time. The choice is kept in this browser.
+    // Times: "Dec 21, 2026 5:58:31 PM" in UTC, or in the browser's local time. The choice is kept in this browser.
     let useLocalTime = pref(PREFS.timezone, 'utc') === 'local';
     const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(\.\d+)?(?:Z|\+00:00)$/;
     const isoOf = value => { const match = UTC_TIME.exec(String(value ?? '')); return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}Z` : null; };
     const timeText = value => {
-        const match = UTC_TIME.exec(String(value ?? ''));
-        if (!match) return String(value ?? '');
-        if (useLocalTime) {
-            const date = new Date(isoOf(value));
-            if (!Number.isNaN(date.getTime())) return date.toLocaleString(undefined, {year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
-        }
-        return `${match[3]}-${match[2]}-${match[1]} ${match[4]}`;
+        const iso = isoOf(value);
+        const date = iso ? new Date(iso) : null;
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const zone = useLocalTime ? {} : {timeZone: 'UTC'};
+        return `${date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', ...zone})} ${date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', second:'2-digit', ...zone})}`;
     };
 
     // ---- state -----------------------------------------------------------------------------------------------------
@@ -143,6 +141,10 @@
                     <button type="button" class="slv-btn" data-refresh title="Read the newest entries again">Refresh</button>
                     <button type="button" class="slv-btn slv-diagnose" data-assist-open aria-controls="slv-assist" aria-expanded="false" title="Ask the diagnostics assistant about these logs">Diagnose</button>
                 </div>
+                <div class="slv-out">
+                    <button type="button" class="slv-btn" data-download aria-describedby="slv-download-help">Download .txt</button>
+                    <a class="slv-btn" href="${escape(build('requests', {}))}" title="Request and response payloads sent to LLM services">Request Logs</a>
+                </div>
             </div>
             <div class="slv-bar-row slv-bar-row-2">
                 <div class="slv-chips" role="group" aria-label="Levels">${SEVERITIES.map(chip).join('')}</div>
@@ -154,10 +156,6 @@
                 <div class="slv-jump" role="group" aria-label="Errors">
                     <button type="button" class="slv-btn" data-jump="-1" title="Previous error (Shift+N)">&#8593; Previous Error</button>
                     <button type="button" class="slv-btn" data-jump="1" title="Next error (N)">&#8595; Next Error</button>
-                </div>
-                <div class="slv-out">
-                    <button type="button" class="slv-btn" data-download aria-describedby="slv-download-help">Download .txt</button>
-                    <a class="slv-btn" href="${escape(build('requests', {}))}" title="Request and response payloads sent to LLM services">Request Logs</a>
                 </div>
             </div>
             <div class="slv-mix" role="group" aria-label="Logs in the merged view" data-mix hidden><span class="slv-mix-label">Logs</span>${MIX_SOURCES.map(id =>
@@ -210,14 +208,14 @@
             <div class="slv-assist-pins" data-assist-pins hidden></div>
             <form class="slv-assist-form" data-assist-form novalidate>
                 <label class="visually-hidden" for="slv-assist-input">Question</label>
-                <textarea id="slv-assist-input" name="question" rows="2" maxlength="2000" placeholder="Describe the problem…  (Enter to send, Shift+Enter for a new line)"></textarea>
+                <textarea id="slv-assist-input" name="question" rows="2" maxlength="2000" placeholder="Describe the problem…"></textarea>
                 <div class="slv-assist-actions">
                     <button type="submit" class="slv-btn slv-assist-send" data-assist-send>Send</button>
                     <button type="button" class="slv-btn" data-assist-stop hidden>Stop</button>
                     <button type="button" class="slv-btn" data-assist-new title="Start a new conversation">New</button>
                 </div>
             </form>
-            <p class="slv-assist-note">Read-only. Credentials are redacted before the model sees any log text. Each question is listed in Request Logs.</p>
+            <p class="slv-assist-note">Enter sends, Shift+Enter adds a line. Each question is listed in Request Logs.</p>
         </aside>
     </div>`;
 

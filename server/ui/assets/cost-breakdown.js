@@ -66,7 +66,7 @@
     // The date part of a recorded boundary ("2026-11-23", "2026-11-23T00:00:00Z" or "2026-11-23 00:00:00+00:00").
     const boundaryDate = value => typeof value === 'string' ? parseDate(value.slice(0, 10)) : null;
     const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const dayText = date => `${WEEKDAYS[date.getUTCDay()]} ${isoDate(date).split('-').reverse().join('-')}`;
+    const dayText = date => `${WEEKDAYS[date.getUTCDay()]} ${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})}`;
     const todayUtc = () => parseDate(new Date().toISOString().slice(0, 10));
 
     // ---- Money: decimal strings rounded half away from zero to cents, as text. ----
@@ -318,7 +318,7 @@
         const navigation = el('nav', {class:'btn-row cost-steps', 'aria-label':'Previous or next period'},
             el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, -step))})}, `‹ Previous ${unitLabel}`),
             el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, step))})}, `Next ${unitLabel} ›`));
-        const heading = el('h2', {class:'server-log-correlation-title cost-range', id:'cost-range', tabindex:'-1'}, `${PERIOD_NAMES[period]}: ${range} (UTC)${weekLabel}`);
+        const heading = el('h2', {class:'server-log-correlation-title cost-range', id:'cost-range', tabindex:'-1'}, `${PERIOD_NAMES[period]}: ${range}${weekLabel}`);
 
         // The period's one USD total; "no cost recorded" is not $0.00.
         const total = el('div', {class:'cost-total'},
@@ -360,7 +360,7 @@
 
             const positiveTotal = positive.reduce((sum, group) => sum + group.money.value, 0);
             const rows = groups.map(group => el('tr', {},
-                el('th', {scope:'row', class: group.blank ? 'cost-purpose muted' : 'cost-purpose'},
+                el('th', {scope:'row', class: group.blank ? 'cost-purpose muted chim-keep-case' : 'cost-purpose chim-keep-case'},
                     group.colour ? el('span', {class:'cost-swatch', 'aria-hidden':'true', style:`background:${group.colour}`}) : null,
                     el('span', {}, group.name)),
                 el('td', {class:'mono cost-cell-amount'}, amountNode(group.amount)),

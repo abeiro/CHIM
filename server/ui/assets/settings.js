@@ -884,8 +884,8 @@ window.ChimSettings = (() => {
         'quest.npc_comments.chance':'Chance an NPC comments when your quests change. 0 is off.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
         'actions.use_soulgaze.authorized':'NPCs can look at your screen when you ask them to. Needs a vision model; each look is one vision call.',
-        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks a chat mode ticked In rotation at random for each exchange; a profile or NPC can opt out in game with Random LLM.',
-        'dialogue.connector.rotate':'In Rotate mode, this NPC gets a chat mode ticked In rotation at random. Off keeps it on Standard.',
+        'llm.conversation_mode':'Chat mode NPCs use for replies. Rotate picks one In Rotation mode at random for each exchange; a profile or NPC can opt out in game with Random LLM.',
+        'dialogue.connector.rotate':'In Rotate mode, this NPC gets a random In Rotation mode. Off keeps it on Standard.',
         'llm.background.small_connector_id':'Fast model for small jobs such as rewording your lines and Auto Chat.',
         'llm.background.large_connector_id':'Stronger model for heavy jobs: memory summaries, biographies, Background Life, rumors and quest drafts.',
         'llm.decisions_connector_id':'A small, fast model for quick choices: NPC actions, who answers, scene mood, quest progress. Small background handles choices if this model is missing or fails.',
@@ -1210,7 +1210,7 @@ window.ChimSettings = (() => {
     const descriptionOf = (entry) => descriptionText[entry.key] ?? entry.description;
     // What the runtime does with a setting, where its description alone is easy to misread (checked against the readers).
     const helpNotes = {
-        'context.prompt_excluded_sections':'To stop a feature and its model calls, use its own switch. On narrator turns this grid affects only Goals, Knowledge and Nearby actors.',
+        'context.prompt_excluded_sections':'On narrator turns only Goals, Knowledge and Nearby actors apply.',
         'context.prompt_excluded_items':'Covers inventory, equipment, crosshair and nearby items.',
         'book.passages_before_comment':'A passage counts toward a comment once the game confirms it was spoken.',
         'biography.dynamic.fields':'An NPC\'s own choice comes first, then its Profile, then Global. Defaults: Personality, Occupation, Speech Style and Goals. None picked keeps only the recent-developments summary.',
@@ -2574,7 +2574,7 @@ window.ChimSettings = (() => {
                 if (disposed || copyDialog || busy || writes || uncertainCopy || uncertainCreation || uncertainDeletion || drafts.some(draft=>draft.saving())) return;
                 notice.hidden = true; notice.textContent = '';
                 const dialog = document.createElement('dialog'); dialog.className = 'chim-settings transfer-dialog profile-copy-dialog'; dialog.setAttribute('aria-labelledby','chim-copy-setting-title');
-                dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>This copies the saved source override. Your unsaved edits are kept and are not copied. Other settings, prompts and connectors are kept.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label><input type="checkbox" data-confirm> I reviewed every destination. Replace this setting in all other profiles.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-close>Cancel</button><button type="button" data-refresh>Refresh review</button><button type="button" data-apply>Copy reviewed setting</button></div>';
+                dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>Copies the saved value of this profile. Unsaved edits are not copied.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label class="chim-keep-case"><input type="checkbox" data-confirm> I checked every profile above. Replace this setting in all of them.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-close>Cancel</button><button type="button" data-refresh>Refresh review</button><button type="button" class="btn-save" data-apply>Copy Setting</button></div>';
                 dialog.querySelector('[data-key]').textContent = settingLabel(entry.key);
                 let preview = null, page = 0, pending = false, reading = false, applied = false, unknown = false, closed = false, sequence = 0, controller = null;
                 const status = dialog.querySelector('[data-status]'), confirm = dialog.querySelector('[data-confirm]');
@@ -2594,15 +2594,15 @@ window.ChimSettings = (() => {
                 const render = () => {
                     const rows = dialog.querySelector('[data-items]'); rows.replaceChildren();
                     const items = preview?.items ?? [];
-                    dialog.querySelector('[data-count]').textContent = items.length + ' destination profiles. Current list filters and page limits do not restrict this action.';
+                    dialog.querySelector('[data-count]').textContent = items.length === 1 ? '1 other profile.' : items.length + ' other profiles.';
                     dialog.querySelector('[data-page]').textContent = 'Page ' + (page+1) + ' / ' + Math.max(1,Math.ceil(items.length/50));
                     // Paging only matters past one page of destinations.
                     dialog.querySelector('nav.transfer-actions').hidden = items.length <= 50;
                     rows.start = page*50+1;
                     for (const item of items.slice(page*50,(page+1)*50)) {
                         const row = document.createElement('li'), link = document.createElement('a'), value = document.createElement('pre');
-                        link.href = uiBase + '/configuration?' + new URLSearchParams({tab:'profiles',profile:String(item.id)}); link.target = '_blank'; link.rel = 'noopener'; link.textContent = profileTitle(item);
-                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? JSON.stringify(item.override.value,null,2) : 'Inherit'; row.append(link,document.createTextNode(' (opens in a new tab)'),value); rows.append(row);
+                        link.href = uiBase + '/configuration?' + new URLSearchParams({tab:'profiles',profile:String(item.id)}); link.target = '_blank'; link.rel = 'noopener'; link.className = 'chim-keep-case'; link.textContent = profileTitle(item);
+                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? JSON.stringify(item.override.value,null,2) : 'Global'; row.append(link,document.createTextNode(' (opens in a new tab)'),value); rows.append(row);
                     }
                     controls();
                 };
@@ -2621,9 +2621,9 @@ window.ChimSettings = (() => {
                             ids.add(item.id);
                         }
                         preview = result;
-                        dialog.querySelector('[data-source]').textContent = 'Saved source: ' + profileTitle(result.source);
-                        dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Copy explicit value: ' + JSON.stringify(result.copy.value,null,2) : 'Copy inheritance: remove this override from every destination. Each profile then inherits normally.';
-                        status.textContent = result.items.length ? 'Review every destination and confirm. Changes to the reviewed settings or profile set require a fresh review.' : 'There are no other profiles to copy to.';
+                        dialog.querySelector('[data-source]').textContent = 'From: ' + profileTitle(result.source);
+                        dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Value: ' + JSON.stringify(result.copy.value,null,2) : 'Value: Global. Each profile goes back to Global.';
+                        status.textContent = result.items.length ? 'Check each profile above, then confirm.' : 'There are no other profiles to copy to.';
                     } catch (error) { if (!disposed && !closed && token === sequence) status.textContent = error.message + ' No copy was attempted.'; }
                     finally { if (!disposed && !closed && token === sequence) { reading = false; render(); } }
                 };
@@ -3209,13 +3209,12 @@ window.ChimSettings = (() => {
         const smooth = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
         // Global headings in Title Case (keys and fragments keep their own spelling). Each section's emoji shows only
         // on its Jump To chip (navigation), never on the heading.
-        const smallWords = new Set(['a','an','and','or','the','of','in','on','to','for','at','by','per','with']);
-        const titleCase = (words) => words.replace(/\S+/g,(word, offset) => offset > 0 && smallWords.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1));
+        const titleCase = (words) => words.replace(/\S+/g,(word) => word.charAt(0).toUpperCase() + word.slice(1));
         const titleIcons = {'NPC Conversations':'💬','How NPCs Reply':'🗨️','Unprompted Speech':'📢','NPC Voice':'🔊','Player Voice':'🎙️',
-            'Music and Bards':'🎵','Prompt Sections':'🧩','History':'📜','Scene':'🏞️','Memory':'🧠','Lore in Replies':'📚',
-            'Characters Over Time':'⏳','Prompt Preview':'🔍','Background Life':'🏘️','Letters and Plans':'✉️','Quests':'🗺️','Interact':'✋',
+            'Music And Bards':'🎵','Prompt Sections':'🧩','History':'📜','Scene':'🏞️','Memory':'🧠','Lore In Replies':'📚',
+            'Characters Over Time':'⏳','Prompt Preview':'🔍','Background Life':'🏘️','Letters And Plans':'✉️','Quests':'🗺️','Interact':'✋',
             'Vision':'👁️','Oghma Lore':'📖','NPC Learning Rules':'🎓','Rumors':'🗣️','What Each Model Does':'❓','Chat':'💬',
-            'Background':'⚙️','Voice, Vision and Music':'🎧','Common Settings':'⭐','Settings Edited on Other Pages':'↪️'};
+            'Background':'⚙️','Voice, Vision And Music':'🎧','Model Scheduling':'🗓️','Drunk NPCs':'🍺','Voice':'🔊','Common Settings':'⭐','Settings Edited On Other Pages':'↪️'};
         const tidyHeadings = (panel) => {
             for (const heading of panel.querySelectorAll('.settings-section-title, .settings-group-title, .settings-subgroup-title, .provider-subsection-title')) {
                 if (heading.dataset.tidy !== undefined) continue;
@@ -3967,7 +3966,7 @@ window.ChimSettings = (() => {
                         + ' None inherits the global diary model.',
                         {choices:'diary_connector_id',empty:'None'}]]],
             ];
-            const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = '',value = record[field],chatMode = ''} = {}]) => {
+            const connectorCard = ([field,title,description,{choices = field,empty = 'Global',warning = '',value = record[field],chatMode = ''} = {}]) => {
                 const id = 'profile-connector-' + field.replaceAll('_','-');
                 const describedBy = (warning ? id + '-warning ' : '') + id + '-status';
                 return `<form class="setting-row connector-option-card" data-connector="${escape(field)}"${chatMode ? ` data-chat-mode="${escape(chatMode)}"` : ''}><div class="setting-key"><label class="setting-label" for="${escape(id)}">${escape(title)}</label></div>`
@@ -3989,18 +3988,18 @@ window.ChimSettings = (() => {
                     </details>
                     <div class="llm-right">
                         ${record ? `<div class="profile-editor-toolbar"><div><div class="profile-editor-toolbar-label">Editing Profile</div><div class="profile-editor-toolbar-name">${escape(profileTitle(record))}</div></div><div class="settings-toolbar-actions" data-profile-toolbar></div></div><div data-profile-presets></div>
-                        <section class="connector-card profile-core-card" aria-labelledby="group-profile-core"><h2 class="connector-title" id="group-profile-core">Profile Core</h2><div class="connector-subtitle">ⓘ Core identity and runtime options for this profile.</div>
+                        <section class="connector-card profile-core-card" aria-labelledby="group-profile-core"><h2 class="connector-title" id="group-profile-core">Profile Core</h2>
                             <form data-core>
                                 <div class="profile-core-grid">
-                                <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-label">Name</label><input type="text" id="profile-core-label" name="label" placeholder="Name" value="${escape(record.label)}"><small class="hint">Name shown when assigning this profile.</small></div>
+                                <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-label">Name</label><input type="text" id="profile-core-label" name="label" value="${escape(record.label)}"><small class="hint">Name shown when assigning this profile.</small></div>
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-slot" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Slot</label><select id="profile-core-slot" name="slot"><option value="">—</option>${[1,2,3,4].map((slot) => `<option value="${slot}"${record.slot === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></div>
                                 </div>
                                 <div class="setting-row profile-prompt-field"><label class="setting-label" for="profile-core-prompt">Profile Prompt</label>
-                                    <label class="profile-prompt-unset"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No prompt saved</label>
+                                    <label class="profile-prompt-unset chim-keep-case"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No prompt saved</label>
                                     <textarea id="profile-core-prompt" name="prompt" rows="4" aria-describedby="profile-core-prompt-source profile-core-status"${record.prompt === null ? ' disabled' : ''}>${escape(record.prompt)}</textarea>
                                     <small class="hint" id="profile-core-prompt-source" data-prompt-source></small><p class="setting-status" id="profile-core-status" data-status role="status"></p></div>
                             </form></section>
-                        <section class="connector-card profile-connectors-card" aria-labelledby="group-profile-connectors"><h2 class="connector-title" id="group-profile-connectors">Connector Selection</h2><div class="connector-subtitle">ⓘ Choose connector assignments for each role. Saved with Save All.</div>
+                        <section class="connector-card profile-connectors-card" aria-labelledby="group-profile-connectors"><h2 class="connector-title" id="group-profile-connectors">Connector Selection</h2>
                             <div class="connector-selection-grid">${connectorGroups.map(([title,description,fields]) => `<section class="connector-group-card"><h3 class="connector-group-title">${title}</h3><div class="connector-group-subtitle">${description}</div><div class="connector-group-fields">${fields.map(connectorCard).join('')}</div></section>`).join('')}</div>
                             <h3 class="provider-subsection-title">Stored inactive connectors</h3><p class="settings-note">This selection is stored and inactive in native dialogue.</p>${[['llm_formatter_id','Formatter Connector']].map(([field,title]) => readonlyRow(title,record[field] == null ? 'Not selected' : escape((() => { const item = (data?.choices?.diary_connector_id || []).find((choice) => Number(choice.id) === Number(record[field])); return item ? connectorTitle(item) : 'Stored connector (not listed)'; })()),` data-inactive-profile-connector="${field}"`)).join('')}
                             <h3 class="provider-subsection-title">Effective connectors</h3>${Object.entries(data.connectors).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('')}</section>
@@ -4027,12 +4026,12 @@ window.ChimSettings = (() => {
                     // The donor's connector lines in its order (TTS, then ITT); an unset one inherits.
                     const lines = Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
                         const set = saved[field] !== null && saved[field] !== undefined;
-                        const value = set ? escape((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field])) ? connectorTitle((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field]))) : 'Missing connector') : 'Inherit';
+                        const value = set ? escape((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field])) ? connectorTitle((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field]))) : 'Missing connector') : 'Global';
                         return `<div class="pf-line${set ? '' : ' is-inherit'}"><span class="pf-key">${label}</span><span class="pf-val">${value}</span></div>`;
                     }).join('');
                     // The protected record is not a named profile, so it is not listed; its prompt and exceptions are in Settings.
                     if (saved.id === defaultsId) return '';
-                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title">${escape(profileTitle(saved))}</div></div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
+                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title chim-keep-case">${escape(profileTitle(saved))}</div></div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
                 }).join('') || '<p>No profiles.</p>';
                 pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : (search ? 'No matching profiles.' : ''))
                     + (selected && !profiles.items.some(item=>item.id===selected) ? ' Editing ' + (record ? '“' + profileTitle(record) + '”' : 'a profile') + ' from another list page.' : '');
@@ -4087,10 +4086,11 @@ window.ChimSettings = (() => {
                         if (!Number.isSafeInteger(result.total) || result.total < 0 || !Array.isArray(result.items) || result.items.length !== Math.min(1,result.total)
                             || (first && (first.slot !== slot || !Number.isSafeInteger(first.id) || first.id < 1 || (first.label !== null && typeof first.label !== 'string')))) throw new Error('Invalid slot read.');
                         const cell = container.querySelector('[data-profile-slot="'+slot+'"]');
-                        if (!first) { cell.textContent = '— Empty —'; return; }
+                        if (!first) { cell.textContent = 'Empty'; return; }
                         const link = document.createElement('a');
                         link.href = uiBase + '/configuration?tab=profiles&profile=' + first.id;
                         link.dataset.settingsDestination = '';
+                        link.className = 'chim-keep-case';
                         link.textContent = profileTitle(first);
                         cell.replaceChildren(link, result.total > 1 ? ' (+' + (result.total - 1) + ' other profiles)' : '');
                     }).catch(() => { if (current() && sequence === slotSequence) container.querySelector('[data-profile-slot="'+slot+'"]').textContent = 'Could not load slot.'; });
@@ -4257,8 +4257,9 @@ window.ChimSettings = (() => {
                 // With no prompt saved there is no text to edit; the state line shows the saved and staged meaning.
                 promptText.disabled = pending || promptUnset.checked;
                 const staged = stagedPrompt();
-                promptSource.textContent = `Saved: ${promptMeaning(original.prompt)}.`
-                    + (staged === original.prompt ? '' : ` Unsaved: ${promptMeaning(staged)} after Save All.`);
+                // Only a staged change needs the saved and staged meanings spelled out.
+                promptSource.textContent = staged === original.prompt ? ''
+                    : `Saved: ${promptMeaning(original.prompt)}. Unsaved: ${promptMeaning(staged)} after Save All.`;
             });
             for (const form of container.querySelectorAll('[data-connector]')) {
                 const field = form.dataset.connector;

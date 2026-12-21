@@ -102,7 +102,7 @@
         const empty = el('p', {class: 'oghma-map-void', hidden: true});
         const more = el('p', {class: 'oghma-map-more', hidden: true});
         const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article Details'});
-        const listTitle = el('h4', {class: 'oghma-map-list-title'});
+        const listTitle = el('h4', {class: 'oghma-map-list-title chim-keep-case'});
         const list = el('ul', {class: 'oghma-map-list'});
         const legend = el('span', {class: 'oghma-map-legend'});
         // One toolbar above the web; the level trail and the legend sit on the web itself. The tab names the map, so
@@ -566,8 +566,13 @@
             } else {
                 centre.append(portrait && !faceFailed ? face(cx, cy, centreR) : monogram(cx, cy, centreR),
                     svg('rect', {...frame, class: 'oghma-map-centre-rim'}));
-                const rr = centreR + 20, s0 = Math.PI * .97, s1 = Math.PI * .03;
-                centre.append(svg('path', {id: 'oghma-map-name', d: `M${cx + rr * Math.cos(s0)} ${cy + rr * Math.sin(s0)}A${rr} ${rr} 0 0 0 ${cx + rr * Math.cos(s1)} ${cy + rr * Math.sin(s1)}`, fill: 'none', stroke: 'none'}),
+                // The name curves under the portrait, or over it when a group orb sits below (an odd number of groups).
+                const below = sector => Math.abs(Math.atan2(Math.sin(sector.a - Math.PI / 2), Math.cos(sector.a - Math.PI / 2))) < .6;
+                const over = sectors.some(below);
+                const rr = centreR + (over ? 12 : 20);
+                const s0 = over ? Math.PI * 1.03 : Math.PI * .97;
+                const s1 = over ? Math.PI * 1.97 : Math.PI * .03;
+                centre.append(svg('path', {id: 'oghma-map-name', d: `M${cx + rr * Math.cos(s0)} ${cy + rr * Math.sin(s0)}A${rr} ${rr} 0 0 ${over ? 1 : 0} ${cx + rr * Math.cos(s1)} ${cy + rr * Math.sin(s1)}`, fill: 'none', stroke: 'none'}),
                     svg('text', {class: 'oghma-map-centre-curve', 'font-size': Math.min(13.5, Math.max(11, centreR * .3))},
                         svg('textPath', {href: '#oghma-map-name', startOffset: '50%', 'text-anchor': 'middle', text: data.name})));
             }

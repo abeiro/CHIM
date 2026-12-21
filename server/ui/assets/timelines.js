@@ -68,7 +68,8 @@
 
     const when = value => {
         const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+        if (Number.isNaN(date.getTime())) return String(value);
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`;
     };
 
     function render(data) {

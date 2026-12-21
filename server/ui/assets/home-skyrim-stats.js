@@ -53,11 +53,11 @@
     const KEYS = CATEGORIES.flatMap(([,groups]) => groups.flatMap(([,rows]) => rows.map(([key]) => key)));
     const KNOWN = new Set(KEYS);
     const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-    // Donor Home dates: PHP date('jS F, Y, H:i') in UTC.
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    // Home dates in UTC, in the UI's one format: "Dec 21, 2026 1:58 AM".
     const utc = date => {
-        const day = date.getUTCDate(), suffix = day % 100 >= 11 && day % 100 <= 13 ? 'th' : ({1:'st',2:'nd',3:'rd'}[day % 10] || 'th');
-        return day + suffix + ' ' + months[date.getUTCMonth()] + ', ' + date.getUTCFullYear() + ', ' + String(date.getUTCHours()).padStart(2,'0') + ':' + String(date.getUTCMinutes()).padStart(2,'0');
+        const hours = date.getUTCHours(), clock = (hours % 12 || 12) + ':' + String(date.getUTCMinutes()).padStart(2,'0') + (hours < 12 ? ' AM' : ' PM');
+        return months[date.getUTCMonth()] + ' ' + date.getUTCDate() + ', ' + date.getUTCFullYear() + ' ' + clock;
     };
     const sentence = text => { const value = String(text ?? '').trim(); return /[.!?…]$/.test(value) ? value : value + '.'; };
     // The stats route answers fixed error tokens; any other text is shown as sent.

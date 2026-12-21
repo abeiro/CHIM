@@ -405,7 +405,7 @@
             if (!cast.includes(character.character_id)) select.append(el('option', {value: character.character_id, text: character.name || `NPC #${character.character_id}`}));
         }
         const full = cast.length >= LIMITS.cast;
-        const add = el('button', {type: 'button', class: 'secondary', text: `Add to cast (${cast.length} of ${LIMITS.cast})`, disabled: full, onclick: () => {
+        const add = el('button', {type: 'button', class: 'secondary', text: `Add To Cast (${cast.length}/${LIMITS.cast})`, disabled: full, onclick: () => {
             if (!select.value) { statusLine.textContent = 'Choose an NPC to add to the cast.'; select.focus(); return; }
             const name = label(select.value);
             cast.push(select.value);
@@ -416,8 +416,8 @@
         }});
         select.disabled = full || !state.characters.length;
         return el('fieldset', {class: 'quest-cast', 'aria-labelledby': legendId},
-            el('legend', {id: legendId, text: 'Current Quest cast'}),
-            el('p', {class: 'muted', text: `While this revision is active and not complete, each NPC listed here gets the quest's title and briefing when the player talks to them directly. Steps do not add their NPC here. At most ${LIMITS.cast}.`}),
+            el('legend', {id: legendId, text: 'Current Quest Cast'}),
+            el('p', {class: 'muted', text: `While this quest is active and not complete, each NPC listed here gets the quest's title and briefing when the player talks to them directly. Steps do not add their NPC here. At most ${LIMITS.cast}.`}),
             list,
             el('div', {class: 'toolbar'}, field('cast-add', 'NPC to cast', select, state.characters.length ? null : 'No NPCs are known in this playthrough yet.'), add));
     };
@@ -484,7 +484,7 @@
         return el('fieldset', {class: 'quest-topics', 'aria-labelledby': legendId},
             el('legend', {id: legendId, text: 'Quest topics'}),
             el('p', {class: 'muted', id: hintId, text: cast.length
-                ? `Optional. While this revision is active and not complete, only the cast NPC who gives a topic knows it, when the player talks to them directly. At most ${LIMITS.topics}.`
+                ? `Optional. While this quest is active and not complete, only the cast NPC who gives a topic knows it, when the player talks to them directly. At most ${LIMITS.topics}.`
                 : 'Optional. Each topic is given by one NPC of the Current Quest cast; add an NPC to the cast first.'}),
             topics.length ? list : null,
             el('div', {class: 'toolbar'}, add),
@@ -682,7 +682,7 @@
         progressStatus.textContent = 'Not checked yet. Check progress asks the game for the current step of each active quest; nothing is changed.';
         renderAside(true);
         form.append(
-            el('h2', {id: 'qa-editor-title', text: 'Quest editor'}),
+            el('h2', {id: 'qa-editor-title', text: 'Quest Editor'}),
             el('p', {}, statusBadge, statusDetail),
             el('div', {class: 'form-actions'}, saveButton, activateButton, discardButton),
             activateHelp,

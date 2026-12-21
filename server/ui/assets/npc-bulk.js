@@ -159,7 +159,7 @@
     };
 
     const fillProfiles = () => {
-        const options = [el('option', {value: '', text: 'No profile (uses Global)'}),
+        const options = [el('option', {value: '', text: 'Global'}),
             ...box.profiles.map((profile) => el('option', {value: String(profile.id), text: profileName(profile) + ' (#' + profile.id + ')'}))];
         box.from.replaceChildren(...options.map((option) => option.cloneNode(true)));
         box.to.replaceChildren(...options);

@@ -41,7 +41,9 @@
     const timeParts = value => {
         const match = UTC_TIME.exec(value);
         if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return {clock: value, date: ''};
-        return {clock: match[4], date: `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}`};
+        const [hours, minutes] = match[4].split(':').map(Number);
+        const clock = `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+        return {clock, date: `${MONTHS[Number(match[2]) - 1]} ${Number(match[3])}, ${match[1]}`};
     };
 
     const validItem = item => item !== null && typeof item === 'object'

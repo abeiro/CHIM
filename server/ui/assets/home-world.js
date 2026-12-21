@@ -237,10 +237,10 @@
     const STATS = [
         ['days', 'Days in Skyrim', '/?section=roleplay&tab=events&view=adventure'],
         ['npcs', 'CHIM NPCs', '/configuration?tab=npc#entity/npc'],
-        ['lines', 'Lines spoken', '/?section=roleplay&tab=events'],
+        ['lines', 'Conversation lines', '/?section=roleplay&tab=events'],
         ['player', 'Your words', '/?section=roleplay&tab=events'],
         ['memories', 'Memories', '/?section=roleplay&tab=memory'],
-        ['diary', 'Diary pages', '/configuration?tab=player'],
+        ['diary', 'Player diary pages', '/configuration?tab=player'],
         ['books', 'Books read', '/?section=roleplay&tab=events'],
         ['deaths', 'Deaths seen', '/?section=roleplay&tab=events'],
         ['rumors', 'Rumors spreading', '/configuration?tab=oghma&view=gameplay&list=rumors#entries'],

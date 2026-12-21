@@ -91,6 +91,12 @@
     };
 
     const clearNotification = () => { notifications.innerHTML = ''; };
+    // A stored time as every page shows it: "Dec 21, 2026 5:58 PM", in the viewer's zone.
+    const shownDateTime = (value) => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+    };
 
     const request = async (path = '', options = {}) => {
         const response = await fetch(`${apiBase}${path}`, {
@@ -138,7 +144,7 @@
     const npcProfileText = id => {
         if (id === null || id === undefined || id === '') return 'Global';
         const name = npcProfileNames.get(String(id));
-        return name || 'Selected profile';
+        return name || 'Profile #'+id;
     };
     // Stored card flags as labelled chips, so each state reads as text and not only as a glyph or colour.
     const npcCardFlags = (item, showFavorite) => {
@@ -209,6 +215,18 @@
         for (const label of document.querySelectorAll('.npc-card [data-npc-profile-label]')) label.textContent = npcProfileText(label.dataset.npcProfileLabel);
     };
 
+    // Reads the names of the profiles the shown NPC cards use, so a card never shows a placeholder for its profile.
+    const loadNpcProfileNames = async (items, current) => {
+        const ids = [...new Set(items.map(item => item.profile_id).filter(id => Number.isSafeInteger(Number(id)) && Number(id) > 0).map(String))]
+            .filter(id => !npcProfileNames.has(id));
+        await Promise.all(ids.map(async id => {
+            try {
+                const answer = await request('/profile/'+encodeURIComponent(id));
+                if (answer?.item && String(answer.item.id) === id) npcProfileNames.set(id,profileTitle(answer.item));
+            } catch { /* The card keeps "Profile #id". */ }
+        }));
+        if (current()) showNpcProfileNames();
+    };
     // Profile pages are read only when opened, and never replace the current draft selection.
     const bindNpcProfileChoices = (token, suppliedDetails = null, recordControl = null) => {
         const details = suppliedDetails || page.querySelector('[data-npc-profiles]'), select = details.querySelector('select'), status = details.querySelector('[role="status"]');
@@ -221,11 +239,14 @@
         const syncSelection = () => {
             if (!recordControl || !current()) return;
             const value = recordControl.value;
-            for (const option of select.querySelectorAll('[data-current-pinned]')) if (option.value !== value) option.remove();
+            for (const option of select.querySelectorAll('[data-current-pinned]')) {
+                if (option.value !== value) option.remove();
+                else option.textContent = npcProfileText(value);
+            }
             if (value && ![...select.options].some(option => option.value === value)) {
                 const option = document.createElement('option'); option.value = value;
                 option.setAttribute('data-current-pinned','');
-                option.textContent = 'Selected profile'; select.append(option);
+                option.textContent = npcProfileText(value); select.append(option);
             }
             select.value = value;
         };
@@ -245,7 +266,7 @@
                     if (!profile || !Number.isSafeInteger(profile.id) || profile.id > 2147483647 || profile.id <= prior || (profile.label !== null && typeof profile.label !== 'string')) throw new Error('Profile choice identities could not be verified.');
                     prior = profile.id;
                 }
-                const selected = recordControl ? recordControl.value : select.value, label = [...select.options].find(option => option.value === selected)?.textContent || 'Selected profile';
+                const selected = recordControl ? recordControl.value : select.value, label = [...select.options].find(option => option.value === selected)?.textContent || npcProfileText(selected);
                 const pinned = selected !== '' && !result.items.some(profile => String(profile.id) === selected);
                 select.innerHTML = '<option value="">'+emptyLabel+'</option>' + (pinned ? `<option data-current-pinned value="${escapeHtml(selected)}">${escapeHtml(label)}</option>` : '')
                     + result.items.map(profile => `<option value="${profile.id}">${escapeHtml(profileTitle(profile))}</option>`).join('');
@@ -263,6 +284,8 @@
         refresh.addEventListener('click',() => load(0));
         if (recordControl) {
             syncSelection();
+            // A profile off the loaded choice pages is named by its own read, so the picker never shows a placeholder.
+            loadNpcProfileNames([{profile_id: recordControl.value}], current).then(syncSelection);
             recordControl.addEventListener('input',syncSelection);
             select.addEventListener('change',() => {
                 if (!current() || !editable() || !validNpcProfileFilter(select.value)) return;
@@ -548,7 +571,7 @@
             const id = String(item.playthrough_id);
             const played = item.last_played_at ? new Date(item.last_played_at) : null;
             const playedText = played && !Number.isNaN(played.getTime())
-                ? `<span title="${escapeHtml(played.toLocaleString())}">Last played ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
+                ? `<span title="${escapeHtml(shownDateTime(played))}">Last played ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
             const place = typeof item.last_location === 'string' && item.last_location.trim()
                 ? `<span>${escapeHtml(item.last_location.trim())}</span>` : '';
             const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
@@ -563,10 +586,10 @@
             </li>`;
         }).join('');
         return `<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">Saves</h1>
-                <p class="chim-page-head-note">Every save CHIM knows. Open one to see its character, diary and books.</p></div>
+                <p class="chim-page-head-note">Every save CHIM knows. Open one to see its character, diary and books.</p>
+                <div class="chim-page-head-actions"><a class="button btn-secondary" href="${escapeHtml(uiBase)}/configuration?tab=player">Back To Player</a></div></div>
             <section class="panel saves-panel" aria-label="Saves">
                 <div class="saves-toolbar">
-                    <a class="player-link-button" href="${escapeHtml(uiBase)}/configuration?tab=player">Back to Player</a>
                     <form id="search-form" class="saves-search" role="search">
                         <label><span class="visually-hidden">Search saves</span><input name="q" value="${escapeHtml(state.query)}" placeholder="Search by name or place" aria-label="Search saves"></label>
                         <button type="submit" class="secondary">Search</button>
@@ -784,7 +807,7 @@
                         <div class="npc-library-filter">
                             <strong class="npc-library-label" id="npc-show-label">Show:</strong>
                             <div class="npc-library-pills" role="group" aria-labelledby="npc-show-label">
-                                <details data-npc-profiles><summary>${state.npcProfile ? escapeHtml(npcProfileNames.get(String(state.npcProfile)) || 'Selected profile') : 'All Profiles'}</summary><div class="npc-drop-panel"><label>Profile<select name="profile" form="search-form"><option value="">Any profile</option>${state.npcProfile ? `<option selected value="${state.npcProfile}">Selected profile (not on this page)</option>` : ''}</select></label><div class="pagination" aria-label="Profile choice pages"><button type="button" data-prev disabled>Previous Profiles</button><button type="button" data-next disabled>Next Profiles</button><button type="button" data-refresh>Refresh Profiles</button></div><p role="status">Open to load 50 profile choices. Choosing a profile applies it. Any profile includes unassigned NPCs.</p></div></details>
+                                <details data-npc-profiles><summary>${state.npcProfile ? escapeHtml(npcProfileText(state.npcProfile)) : 'All Profiles'}</summary><div class="npc-drop-panel"><label>Profile<select name="profile" form="search-form"><option value="">Any profile</option>${state.npcProfile ? `<option selected value="${state.npcProfile}">Selected profile (not on this page)</option>` : ''}</select></label><div class="pagination" aria-label="Profile choice pages"><button type="button" data-prev disabled>Previous Profiles</button><button type="button" data-next disabled>Next Profiles</button><button type="button" data-refresh>Refresh Profiles</button></div><p role="status">Open to load 50 profile choices. Choosing a profile applies it. Any profile includes unassigned NPCs.</p></div></details>
                                 ${npcFilters.map(([name,,label,hint]) => `<label class="npc-pill"${hint ? ` title="${escapeHtml(hint)}"` : ''}><input type="checkbox" form="search-form" name="${name}" value="1"${state.npcFilters[name] === '1' ? ' checked' : ''}> ${label}</label>`).join('')}
                                 ${Object.keys(state.npcFilters).length || state.npcProfile || state.npcLetter ? '<button type="button" class="secondary" id="clear-npc-filters">Clear Filters</button>' : ''}
                             </div>
@@ -823,7 +846,7 @@
                             ${typeof item.actor_gender === 'string' && item.actor_gender ? `<p class="npc-line"><span class="npc-muted">Gender:</span> ${escapeHtml(item.actor_gender.charAt(0).toUpperCase() + item.actor_gender.slice(1))}</p>` : ''}
                             <p class="npc-line"><span class="npc-muted">Profile:</span> <span data-npc-profile-label="${escapeHtml(item.profile_id ?? '')}">${escapeHtml(npcProfileText(item.profile_id))}</span></p>
                             <p class="npc-line"><span class="npc-muted">Voice:</span> ${escapeHtml(item.voiceid || 'Not set')}</p>
-                            <p class="npc-line"><span class="npc-muted">Oghma:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'No extra tags')}</p>
+                            ${previewValue(item.oghma_knowledge_tags) ? `<p class="npc-line"><span class="npc-muted">Oghma:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags))}</p>` : ''}
                         </div><div class="npc-right">${npcPortrait(item)}</div></div>
                     </a>${operationAllowed(entity,'update') ? `<button type="button" class="npc-favorite-action" data-npc-favorite-id="${escapeHtml(item.character_id)}" aria-label="Favorite NPC #${escapeHtml(item.character_id)}" aria-describedby="npc-favorite-status-${escapeHtml(item.character_id)}" disabled>${Number(item.npc_favorite) === 1 ? '★' : '☆'}</button><p id="npc-favorite-status-${escapeHtml(item.character_id)}" class="npc-favorite-status" data-npc-favorite-status="${escapeHtml(item.character_id)}" role="status" hidden></p>` : ''}</div>`).join('')}</div>` : '<p class="panel">No NPCs found. Clear search or filters, or create an NPC to begin.</p>'}` : `
                 <div class="page-heading generic-page-head">
@@ -849,6 +872,7 @@
             if (entity.name === 'npc') {
                 npcListShown = npcListParams();
                 bindNpcProfileChoices(token);
+                loadNpcProfileNames(items,() => token === pageToken);
                 window.ChimNpcFavorites?.bind(page,{items,api:request,current:() => token === pageToken,editable:operationAllowed(entity,'update')});
                 // Bulk switch profile, unlock and delete unlocked (npc-bulk.js): a change redraws this list.
                 window.ChimNpcBulk?.bind(page,{apiBase,current:() => token === pageToken,done:() => renderList()});
@@ -1207,9 +1231,9 @@
                 preview.hidden = true;
             }
             profile = data;
-            status.textContent = data.refresh ? 'Refresh queued. Resume gameplay with Phantasm enabled.' :
+            status.textContent = data.refresh ? 'Refresh queued. The portrait is taken when you resume the game with Phantasm on.' :
                 data.pinned ? 'Gallery selection' : next ? 'Automatic portrait' :
-                    data.active ? 'Resume gameplay with Phantasm enabled or choose a picture.' : 'Choose a picture or load this character in Skyrim.';
+                    data.active ? 'Resume the game with Phantasm on to take a portrait, or choose a picture.' : 'Choose a picture or load this character in Skyrim.';
             if (data.pinned && data.refresh) status.textContent += ' Your gallery selection stays pinned.';
             control('refresh').disabled = !data.active || data.refresh;
             control('automatic').hidden = !data.pinned;
@@ -1360,12 +1384,12 @@
                     ${withAudience ? '<p>Saved audience now: <strong id="background-current-audience"></strong></p>' : ''}
                 </div>
                 <div class="player-card-footer">
+                    <button type="button" class="danger delete-button" id="background-clear" disabled>Clear Biography…</button>
                     <p class="muted player-card-state" id="background-state"></p>
                     <div class="form-actions">
-                        <button type="button" class="danger delete-button" id="background-clear" disabled>Clear biography…</button>
-                        <button type="button" class="secondary" id="background-check" hidden>Check saved text</button>
-                        <button type="button" class="secondary" id="background-load" hidden>Discard mine and load saved</button>
-                        <button type="button" class="danger delete-button" id="background-overwrite" hidden>Save mine over it</button>
+                        <button type="button" class="secondary" id="background-check" hidden>Check Saved Text</button>
+                        <button type="button" class="secondary" id="background-load" hidden>Discard Mine And Load Saved</button>
+                        <button type="button" class="danger delete-button" id="background-overwrite" hidden>Save Mine Over It</button>
                         <button type="button" class="secondary" id="background-revert" disabled>Cancel</button>
                         <button type="button" class="save-button" id="background-save" disabled>${escapeHtml(saveLabel)}</button>
                     </div>
@@ -1453,10 +1477,10 @@
         // Reads and writes cannot overlap; the sequence also rejects any superseded answer.
         let operation = 0;
         const current = (sequence = operation) => token === backgroundToken && view.text.isConnected && sequence === operation;
-        const describe = (saved) => `Revision ${saved.revision}, last changed ${saved.updated_at ? new Date(saved.updated_at).toLocaleString() : 'never'}.`;
+        const describe = (saved) => `Revision ${saved.revision}, last changed ${saved.updated_at ? shownDateTime(saved.updated_at) : 'never'}.`;
         // The compact card's footer status when nothing is unsaved: when the saved text last changed.
         const describeShort = (saved) => {
-            return saved.updated_at ? `Last saved ${new Date(saved.updated_at).toLocaleString()}` : 'Not saved yet';
+            return saved.updated_at ? `Last saved ${shownDateTime(saved.updated_at)}` : '';
         };
         // A counter appears from 80% of its limit, so the card stays quiet while there is room.
         const paintCount = (node, length, limit) => {
@@ -4050,8 +4074,8 @@
         const show = (item, scopeLabel) => {
             shown = item; shownLabel = scopeLabel; rowState.clear(); clearUnknown = false;
             rows.replaceChildren(); tableWrap.hidden = true; empty.hidden = true; tablePages.hidden = true; say('');
-            scope.textContent = `${scopeLabel} · ${item.playthrough_id.slice(0, 8)}`;
-            scope.title = item.playthrough_id;
+            scope.textContent = `Save: ${window.SaveLabel ? window.SaveLabel.chip(item) : `${scopeLabel} · ${item.playthrough_id.slice(0, 8)}`}`;
+            scope.title = `${scopeLabel} · Save ID ${item.playthrough_id}`;
             id.value = item.playthrough_id;
             rowsOffset = 0; rowsTotal = 0;
             loadRows(0);
@@ -5120,7 +5144,7 @@ ${escapeHtml(value)}</textarea>`;
         // A playthrough returns to the paged playthrough browser; the generic detail also opens it in Settings > Player.
         const browseLabel = entity.name === 'playthrough' ? 'Saves' : 'Back to list';
         const openPlayer = entity.name === 'playthrough' && !playerView && validPlaythroughId(item.playthrough_id)
-            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open in Player</a>` : '';
+            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open In Player</a>` : '';
         const actions = mode === 'view'
             ? `<button type="button" class="secondary" id="cancel-form">${browseLabel}</button>${openPlayer}`
             : `<button type="submit" class="btn-save">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;

@@ -159,7 +159,11 @@
     const UTC_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]00:?00)?$/;
     const timeText = value => {
         const match = UTC_TIME.exec(value);
-        return match ? `${match[1]} ${match[2]}${match[3] ? ' UTC' : ''}` : value;
+        if (!match) return value;
+        // A value with a zone is shown in UTC; one without is shown as the wall-clock time it records.
+        const date = new Date(`${match[1]}T${match[2]}Z`);
+        const parts = {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'};
+        return `${date.toLocaleDateString('en-US', parts)} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'})}${match[3] ? ' UTC' : ''}`;
     };
     const timeCell = value => {
         if (!value) return el('span', {className: 'pt-copy-muted', text: 'Unknown'});
@@ -208,7 +212,7 @@
             }));
         const input = el('input', {type: 'text', name: 'label', required: true, maxlength: LABEL_MAX, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'pt-copy-label-help'});
         input.value = draft.label;
-        const submit = el('button', {type: 'submit', className: 'btn-base btn-primary', 'data-pt-submit': true, text: 'Make Copy'});
+        const submit = el('button', {type: 'submit', className: 'btn-base btn-save', 'data-pt-submit': true, text: 'Make Copy'});
         const help = el('p', {id: 'pt-copy-label-help', className: 'pt-copy-help', text: `A name to recognise the copy by, up to ${LABEL_MAX} characters on one line.`});
         const form = el('form', {className: 'control-filters pt-copy-form', novalidate: true},
             el('label', {}, 'Save', select),
@@ -249,11 +253,11 @@
                 el('caption', {className: 'visually-hidden', text: 'Saves'}),
                 el('thead', {}, el('tr', {},
                     el('th', {scope: 'col', text: 'Save'}), el('th', {scope: 'col', text: 'Status'}),
-                    el('th', {scope: 'col', text: 'Last Saved'}), el('th', {scope: 'col', text: 'Copies'}))),
+                    el('th', {scope: 'col', text: 'Reached'}), el('th', {scope: 'col', text: 'Copies'}))),
                 el('tbody', {}, data.playthroughs.map(item => {
                     const saved = formatGameTime(item.last_saved_gamets);
                     return el('tr', {},
-                        el('th', {scope: 'row', title: 'Save ID ' + item.playthrough_id, text: saveName(item.playthrough_id)}),
+                        el('th', {scope: 'row', className: 'chim-keep-case', title: 'Save ID ' + item.playthrough_id, text: saveName(item.playthrough_id)}),
                         el('td', {}, pill(item.active)),
                         el('td', {className: saved === null ? 'pt-copy-muted' : null, title: saved === null ? null : String(item.last_saved_gamets), text: saved ?? 'Not saved yet'}),
                         el('td', {text: String(counts.get(String(item.playthrough_id)) ?? 0)}));
@@ -331,7 +335,7 @@
                         remove.addEventListener('click', () => { if (!busy) reviewDeletion([id], remove); });
                         return el('tr', {'data-pt-row': id},
                             el('td', {className: 'pt-copy-select-col'}, box),
-                            el('th', {scope: 'row', className: 'pt-copy-label', text: label}),
+                            el('th', {scope: 'row', className: 'pt-copy-label chim-keep-case', text: label}),
                             el('td', {}, originalCell(copy)),
                             el('td', {}, timeCell(copy.created_at)),
                             el('td', {}, el('div', {className: 'pt-copy-restore'}, restore, remove,
@@ -374,7 +378,7 @@
                         write('recover', PATH + '/' + encodeURIComponent(String(copy.copy_id)) + '/recover', {}, `Copy “${label}” was recovered to the Copies list.`);
                     });
                     return el('tr', {},
-                        el('th', {scope: 'row', className: 'pt-copy-label', text: label}),
+                        el('th', {scope: 'row', className: 'pt-copy-label chim-keep-case', text: label}),
                         el('td', {}, originalCell(copy)),
                         el('td', {}, timeCell(copy.created_at)),
                         el('td', {}, timeCell(copy.deleted_at)),

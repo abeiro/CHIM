@@ -7,13 +7,13 @@
   typed confirmation in the dialog below (POST .../{id}/restore-preview, POST .../restore, then GET .../jobs/{job_id}),
   all with X-Chim-Request: database-backups. Maintenance checks and tidies the database on request
   (POST .../maintenance/check, .../maintenance/{vacuum_analyze|compact_catalog|drop_test_schemas}). The Danger zone
-  previews and runs a factory reset of the game data (POST .../reset/preview, then POST .../reset with RESET).
+  previews and runs Reset Game Data (POST .../reset/preview, then POST .../reset with RESET).
   Opening the page never starts a backup. The page shell is static; the script fills the forms and the list after each read.
 #}
 <p class="control-meta db-backup-intro">A backup is a compressed copy of the whole CHIM database: saves, NPCs, memories, events, profiles and settings. API keys, voice samples, the audio cache and the configuration file are kept elsewhere and are not included. The game can keep running while a backup is made.</p>
 <form class="btn-row db-backup-form" data-db-form novalidate>
 <label>Label <input type="text" name="label" maxlength="80" autocomplete="off" placeholder="Optional, for example Before new mods"></label>
-<label class="db-backup-check"><input type="checkbox" name="include_request_logs" checked> Include LLM Request Logs</label>
+<label class="db-backup-check"><input type="checkbox" name="include_request_logs" checked> Include Request Logs</label>
 <button type="submit" class="btn-base btn-primary" data-db-create disabled>Back Up Now</button>
 <button type="button" class="btn-base" data-db-refresh>Refresh</button>
 </form>
@@ -24,6 +24,7 @@
 <p class="db-backup-status" data-db-status role="status" tabindex="-1"></p>
 <p class="db-backup-error error" data-db-error role="alert" tabindex="-1"></p>
 <div id="control-content" aria-busy="true"><p role="status">Loading backups…</p></div>
+<p class="control-meta db-backup-next">Restoring replaces the whole CHIM database with the backup. A safety backup of the current database is made first, and the previous database is kept until you delete it. Protect a backup to keep scheduled backups from pruning it.</p>
 <section class="db-backup-section db-maintenance" data-db-maintenance aria-labelledby="db-maintenance-title">
 <h2 id="db-maintenance-title" class="db-backup-heading">Maintenance</h2>
 <p class="control-meta">Checks and tidies the database without touching your data. Nothing runs until you press a button.</p>
@@ -32,12 +33,11 @@
 </section>
 <section class="db-backup-section db-danger" data-db-danger aria-labelledby="db-danger-title">
 <h2 id="db-danger-title" class="db-backup-heading">Danger Zone</h2>
-<p class="control-meta"><strong>Factory Reset (Game Data)</strong> deletes every save and everything recorded in one: NPC memories, events, diaries, relationships, quests, save points and save copies. Settings, profiles, connectors, registered NPCs, Character Creator recipes, Oghma, the location catalog, prompts and backups stay. A verified safety backup is made first, and nothing is deleted if it fails.</p>
+<p class="control-meta"><strong>Reset Game Data</strong> deletes every save and everything recorded in one: NPC memories, events, diaries, relationships, quests, save points and save copies. Settings, profiles, connectors, registered NPCs, Character Creator recipes, Oghma, the location catalog, prompts and backups stay. A verified safety backup is made first, and nothing is deleted if it fails.</p>
 <div class="btn-row">
-<label class="db-backup-check"><input type="checkbox" name="reset_include_logs" data-db-reset-logs> Also Clear The LLM Request Log And Queues</label>
-<button type="button" class="btn-base btn-danger" data-db-reset>Review Factory Reset…</button>
+<label class="db-backup-check"><input type="checkbox" name="reset_include_logs" data-db-reset-logs> Also Clear Request Logs And Queues</label>
+<button type="button" class="btn-base btn-danger" data-db-reset>Review Reset…</button>
 </div>
 </section>
 <dialog class="db-restore-dialog" data-db-restore-dialog aria-labelledby="db-restore-title"></dialog>
-<p class="control-meta db-backup-next">Restoring replaces the whole CHIM database with the backup. A safety backup of the current database is made first, and the previous database is kept until you delete it. Protect a backup to keep scheduled backups from pruning it.</p>
 <details class="db-backup-advanced"><summary>Scheduled Backups</summary><p class="control-meta">Scheduled backups run from cron with <code>bin/db-backup.php --scheduled</code> (see <code>examples/services/chim-db-backup.cron</code>).</p></details>

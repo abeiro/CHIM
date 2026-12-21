@@ -397,3 +397,5 @@
 @media (max-width: 760px) {
     .action-catalog-page .ac-tabs [role="tab"] { padding: 9px 10px !important; }
 }
+/* The editor's footer has Cancel, so its header does not repeat a close button. */
+#ac-detail-dialog .action-modal-close { display: none; }

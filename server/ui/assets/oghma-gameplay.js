@@ -375,7 +375,7 @@ ChimUi.page('oghma-gameplay', ctx => {
             items.length ? holder.firstElementChild : null,
             items.length ? h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Dynamic Oghma entries'},
                 h('table', {class: 'oghma-entries oghma-entries--gameplay'},
-                    h('thead', {}, h('tr', {}, ['Article', 'Learned', 'Known To', 'Why', 'Severity', 'Judge', 'When', 'Expires', 'Action']
+                    h('thead', {}, h('tr', {}, ['Article', 'Learned', 'Known To', 'Why', 'Severity', 'Judge', 'When', 'Expires', 'Actions']
                         .map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))) : emptyState(filtered, str(reply.playthrough_id) !== ''),
             pagerHolder.firstElementChild,
@@ -523,7 +523,7 @@ ChimUi.page('oghma-gameplay', ctx => {
             items.length ? count.firstElementChild : null,
             items.length ? h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Rumors'},
                 h('table', {class: 'oghma-entries oghma-entries--rumors'},
-                    h('thead', {}, h('tr', {}, ['Rumor', 'Source', 'Severity', 'Judge', 'Status', 'Reach so far', 'Who knows', 'When', 'Expires', 'Action']
+                    h('thead', {}, h('tr', {}, ['Rumor', 'Source', 'Severity', 'Judge', 'Status', 'Reach so far', 'Who knows', 'When', 'Expires', 'Actions']
                         .map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(item => rumorRow(item, reply.legendary_lore !== false))))) : empty,
             pager.firstElementChild,

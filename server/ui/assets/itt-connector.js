@@ -194,7 +194,7 @@
         listBox.removeAttribute('aria-busy');
         listFoot.innerHTML = `<p>${total} ${total === 1 ? 'connector' : 'connectors'}${query ? ' found' : ''}</p>`
             + `<div class="pages">${offset > 0 ? `<a href="${escape(url({...(query ? {q:query} : {}),offset:String(Math.max(0,offset - 50))}))}">Previous</a>` : '<span></span>'}${offset + list.items.length < total ? `<a href="${escape(url({...(query ? {q:query} : {}),offset:String(offset + 50)}))}">Next</a>` : ''}</div>`
-            + `<p><a href="${escape(root.dataset.uiBase)}/entity/${entity}">Open existing editor</a> (Clone and Delete)</p>`;
+            ;
         // The open connector stays visible in the scrolling column (the page itself does not move); card heights
         // change once the MagicCards font loads, so check again then.
         const reveal = () => {
@@ -327,11 +327,11 @@
             <p class="connector-save-status" data-save-status role="status"></p>
             <div id="custom_note" class="orm-note" hidden>Custom is for local or unsupported OpenAI-compatible vision services. Set the service URL directly and only choose an API badge if that backend requires authentication.</div>
             <div class="editor-grid">
-                ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider.</div></div>` : ''}
+                ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite"></div></div>` : ''}
                 ${has('label') ? `<div class="field-block"><label for="label">Name</label><input type="text" id="label" name="label" value="${escape(value('label'))}" aria-describedby="help-label"><div class="field-help" id="help-label">This label appears in Settings and profile vision pickers.</div></div>` : ''}
                 ${has('driver') ? `<div class="field-block"><label for="driver">Service</label>${driverSelect()}<div class="field-help" id="help-driver">Choose the image-to-text backend this connector loads.</div></div>` : ''}
                 ${has('url') ? `<div class="field-block" id="url_block"><label for="url">URL</label><input type="url" id="url" name="url" value="${escape(value('url'))}" aria-describedby="help-url url-check"><div class="field-help" id="help-url">Chat-completions URL of the service.</div><div class="field-help itt-check" id="url-check" aria-live="polite"></div></div>` : ''}
-                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="field-help" id="help-api_badge_id">Cloud ITT services require an API key from the API Keys page.</div><div class="key-return"><a data-keys-link href="#">Manage API keys</a></div></div>` : ''}
+                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API keys</a></div></div>` : ''}
             </div>
             ${has('metadata') ? `<div class="meta-group active" data-driver-fields><h3 data-provider-title></h3><div class="inline-two" data-provider-options></div><div class="field-help itt-unused-note">Max Tokens, Detail, Vision Prompt and Prompt from the original page are not offered here: this server's vision driver does not use them.</div></div>
             <details class="collapsible connector-metadata"><summary class="collapsible-header">Metadata (JSON)</summary><div class="collapsible-content"><div class="field-block"><label for="c-metadata">Metadata JSON</label><textarea id="c-metadata" name="metadata" rows="10" aria-describedby="help-metadata">${escape(metaText)}</textarea><div class="field-help" id="help-metadata">Editing this object replaces the saved metadata. Other fields are saved only when changed.</div></div></div></details>` : ''}
@@ -414,7 +414,8 @@
                 box.classList.toggle('warn',problem !== '');
                 return;
             }
-            if (endpoint === '') problem = 'A full chat-completions URL is required before this connector can describe images.';
+            // An untouched empty field is not an error yet; it is flagged once edited or on a saved connector.
+            if (endpoint === '') problem = urlInput.dataset.touched || currentId ? 'A full chat-completions URL is required before this connector can describe images.' : '';
             else {
                 try {
                     const parsed = new URL(endpoint);
@@ -508,11 +509,12 @@
                     input.maxLength = 256;
                     block.append(check);
                     const checkModel = () => {
-                        const empty = input.value.trim() === '';
+                        // Like the URL, an untouched empty model on a new connector is not flagged yet.
+                        const empty = input.value.trim() === '' && (input.dataset.touched || currentId);
                         check.textContent = empty ? 'A model ID is required before this connector can describe images.' : '';
-                        check.classList.toggle('warn',empty);
+                        check.classList.toggle('warn',Boolean(empty));
                     };
-                    input.addEventListener('input',checkModel);
+                    input.addEventListener('input',() => { input.dataset.touched = '1'; checkModel(); });
                     checkModel();
                 }
                 input.addEventListener('input',() => {
@@ -592,7 +594,7 @@
 
         key?.addEventListener('change',updateKeyState);
         driver?.addEventListener('change',syncDriver);
-        urlInput?.addEventListener('input',checkDraft);
+        urlInput?.addEventListener('input',() => { urlInput.dataset.touched = '1'; checkDraft(); });
         // Editing the raw JSON rebuilds the fields when the textarea loses focus (change), not on every keystroke.
         metadata?.addEventListener('change',renderProviderOptions);
         form.addEventListener('input',refresh);

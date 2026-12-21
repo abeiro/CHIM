@@ -102,9 +102,9 @@
         find('[data-router-entry]').hidden = !routerUse.checked || routerSource !== 'missing';
         note.classList.toggle('qs-connected', routerUse.checked && routerSource !== 'missing');
         note.textContent = !routerUse.checked ? 'Small background handles decisions. Vision and the reply backup stay off.'
-            : routerSource === 'distro' ? 'Uses your DwemerDistro OpenRouter key, for these only.'
-            : routerSource === 'saved' ? 'Uses your saved OpenRouter key, for these only.'
-            : 'Saved for CHIM and used for these only.';
+            : routerSource === 'distro' ? 'Uses your DwemerDistro OpenRouter key for decisions, vision and the reply backup only.'
+            : routerSource === 'saved' ? 'Uses your saved OpenRouter key for decisions, vision and the reply backup only.'
+            : 'Saved for CHIM and used for decisions, vision and the reply backup only.';
     }
 
     // The context window caps the prompt size on a local model. Under 8K nothing fits.
@@ -114,7 +114,10 @@
         const allowed = local ? allowedSizes[context.value] || sizes.map(input => input.value) : null;
         for (const input of sizes) input.disabled = busy || (allowed !== null && !allowed.includes(input.value));
         if (sizes.find(input => input.checked).disabled) sizes.find(input => input.value === 'simple').checked = true;
-        find('[data-size-name=simple]').textContent = local ? 'Simple (best for local models)' : 'Simple';
+        // The local hint rides on the token line, so the option name stays a plain title.
+        const simpleNote = find('[data-size-name=simple]').nextElementSibling;
+        simpleNote.dataset.tokens ??= simpleNote.textContent;
+        simpleNote.textContent = local ? simpleNote.dataset.tokens + ' · best for local models' : simpleNote.dataset.tokens;
         find('[data-size-warn]').hidden = !local || size() === 'simple';
         find('[data-simple-list]').hidden = size() !== 'simple';
         const note = find('[data-context-note]');
@@ -162,7 +165,8 @@
             find('[data-error]').textContent = error.message;
             return;
         }
-        find('[data-size-current]').textContent = '· Current: ' + sizeNames[plan.current];
+        // The saved size is only worth naming when it differs from the selected option (for example a custom size).
+        find('[data-size-current]').textContent = plan.current !== size() ? '· Current: ' + (sizeNames[plan.current] ?? plan.current) : '';
         if (!sizeTouched && provider() !== 'local' && sizeNames[plan.current] && plan.current !== 'custom' && plan.current !== size()) {
             sizes.find(input => input.value === plan.current).checked = true;
             showSizes();

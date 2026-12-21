@@ -249,7 +249,7 @@
         let closed = false, loading = false, sequence = 0, controller = null, tags = null, offset = 0, total = 0, filters = {q:'',category:''};
         const dialog = opened({title:'Oghma knowledge: ' + name,opener,wide:true,onClose:()=>{ closed = true; sequence++; controller?.abort(); }});
         dialog.content.innerHTML = '<p role="status" class="bio-status" data-loading>Loading Oghma knowledge...</p><div class="oghma-filters"><form class="bio-oghma-form" data-filters><div class="bio-oghma-search"><label for="oghma-search-' + dialog.dialog.getAttribute('aria-labelledby') + '">Search Topics &amp; Descriptions:</label><input type="text" id="oghma-search-' + dialog.dialog.getAttribute('aria-labelledby') + '" name="q" maxlength="128" placeholder="Search knowledge articles..."></div><div class="bio-oghma-category"><label for="oghma-category-' + dialog.dialog.getAttribute('aria-labelledby') + '">Category:</label><select id="oghma-category-' + dialog.dialog.getAttribute('aria-labelledby') + '" name="category"><option value="">All Categories</option></select></div><div class="bio-oghma-buttons"><button type="submit" class="action-button bio-oghma-apply">Apply Filters</button><button type="button" class="btn-base" data-clear>Clear</button></div></form><p class="bio-oghma-tags" data-effective></p><details><summary>Tags used for this preview</summary><pre data-tags></pre></details></div><div class="oghma-table-container"><table><caption class="visually-hidden">Accessible Oghma knowledge</caption><thead><tr><th scope="col">Topic</th><th scope="col">Knowledge Level</th><th scope="col">Description</th></tr></thead><tbody data-rows></tbody></table></div><div class="bio-oghma-empty" data-empty hidden></div><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><span data-page></span><button type="button" class="action-button" data-next>Next</button></div><p class="bio-note">Preview of what the tags allow. Actual dialogue also depends on Oghma settings, the conversation and prompt limits.</p>';
-        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
+        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-cancel'; close.textContent = 'Close';
         close.addEventListener('click',()=>dialog.close()); dialog.footer.append(close);
         const form = dialog.content.querySelector('form'), status = dialog.content.querySelector('[data-loading]');
         const [previous,next,clear] = ['previous','next','clear'].map(key=>dialog.content.querySelector('[data-' + key + ']'));
@@ -324,7 +324,7 @@
         const name = source.name ?? source.npc_name;
         const bundled = source.source === 'stock' || (view !== 'deleted' && source.id === undefined);
         const dialog = opened({title:'Biography: ' + name,opener,onClose:()=>{ if (bundled) locate({}); }});
-        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
+        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-cancel'; close.textContent = 'Close';
         const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge';
         oghma.setAttribute('aria-label','Oghma knowledge of ' + name);
         oghma.addEventListener('click',()=>openOghma(name,async signal=>bundled ? (await fetchBundled(source.npc_name,signal)).oghma_knowledge_tags ?? null : source.fields?.oghma_knowledge_tags ?? null,oghma));
@@ -387,7 +387,7 @@
         dialog.content.querySelector('[data-name]').textContent = item.name;
         const status = dialog.content.querySelector('[role=status]');
         const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'btn-danger'; apply.textContent = 'Move To Deleted';
-        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-base btn-cancel'; cancel.textContent = 'Cancel';
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-cancel'; cancel.textContent = 'Cancel';
         cancel.addEventListener('click',()=>dialog.close()); dialog.footer.append(cancel,apply); cancel.focus();
         apply.addEventListener('click',async()=>{
             if (done) return;
@@ -427,7 +427,7 @@
         locate(request.id ? {id:request.id} : {new:'1',...(request.source ? {source:request.source} : {})});
         dialog.content.innerHTML = '<p role="status" class="bio-status">Loading biography…</p>';
         const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-save'; save.textContent = isNew ? 'Save' : 'Save changes'; save.disabled = true;
-        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-base btn-cancel'; cancel.textContent = 'Cancel';
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-cancel'; cancel.textContent = 'Cancel';
         const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
         const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn-danger bio-delete'; remove.textContent = 'Delete'; remove.hidden = true;
         cancel.addEventListener('click',()=>dialog.close());
@@ -611,7 +611,7 @@
         locate({id});
         dialog.content.innerHTML = '<p role="status" class="bio-status">Loading deleted biography…</p>';
         const restore = document.createElement('button'); restore.type = 'button'; restore.className = 'btn-save'; restore.textContent = 'Restore'; restore.disabled = true;
-        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
+        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-cancel'; close.textContent = 'Close';
         const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
         close.addEventListener('click',()=>dialog.close()); dialog.footer.append(close,oghma,restore); close.focus();
         api('/biography-template/' + encodeURIComponent(id)).then(({item})=>{

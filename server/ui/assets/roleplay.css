@@ -181,14 +181,17 @@ body.herika-pilot .roleplay-page .activity-tag { display: inline-block; padding:
 body.herika-pilot .roleplay-page :is(.activity-text, .adventure-text, .response-preview) { white-space: pre-wrap; overflow-wrap: anywhere; color: #f8f9fa; }
 body.herika-pilot .roleplay-page .activity-table small { font-size: 0.85em; }
 body.herika-pilot .roleplay-page .event-record { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-body.herika-pilot .roleplay-page .event-person { display: flex; align-items: center; min-width: 168px; gap: 6px; }
+body.herika-pilot .roleplay-page .event-person { display: flex; align-items: center; min-width: 140px; gap: 6px; }
 body.herika-pilot .roleplay-page .event-person + .event-person { margin-top: 2px; }
 body.herika-pilot .roleplay-page .event-person img { flex: none; border-radius: 3px; object-fit: cover; }
 body.herika-pilot .roleplay-page .event-person img.saved-headshot { filter: url(#portrait-matte); }
 body.herika-pilot .roleplay-page .activity-fresh td { background: #1f3324; }
 body.herika-pilot .roleplay-page .activity-new { color: #7fd19b; }
-body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table th:nth-child(3), body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table td:nth-child(3) { min-width: 160px; }
-body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table td:nth-child(2) { min-width: 260px; }
+/* Columns count from the end (Record is last) so the optional selection column does not shift them: Text and People
+   get room, and the UTC time stays on two short lines. This keeps the table inside 1440px. */
+body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table th:nth-last-child(6), body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table td:nth-last-child(6) { min-width: 140px; }
+body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table td:nth-last-child(7) { min-width: 180px; }
+body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table :is(.event-utc, .activity-tag) { white-space: nowrap; overflow-wrap: normal; }
 
 /* Reply ratings on AI Responses (chim): stars in the list, the rating form and answers side by side. */
 body.herika-pilot .roleplay-page .reply-rating-cell { white-space: nowrap; }
@@ -712,6 +715,8 @@ body.herika-pilot .roleplay-page .event-edit-dialog .btn-danger { background: #8
 body.herika-pilot .roleplay-page .event-edit-dialog .btn-danger:disabled { opacity: 0.5; }
 body.herika-pilot .roleplay-page .event-edit-list { max-height: 14rem; overflow: auto; margin: 6px 0; padding-left: 1.2rem; font-size: 0.85em; overflow-wrap: anywhere; }
 body.herika-pilot .roleplay-page .event-edit-kept { color: #9a9a9a; }
+/* The diary entries a delete may take along sit under their checkbox, apart from the event list. */
+body.herika-pilot .roleplay-page .event-edit-diaries { margin: 10px 0; padding-left: 10px; border-left: 2px solid #4a4a4a; }
 body.herika-pilot .roleplay-page .event-edit-check { display: flex; align-items: center; gap: 8px; margin: 8px 0; text-transform: none; }
 body.herika-pilot .roleplay-page .event-edit-check input[type=checkbox] { width: auto; min-height: 0; }
 body.herika-pilot .roleplay-page .event-edit-check input[type=text] { width: 9rem; }

@@ -459,7 +459,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             ? `Saving keeps your version as a Manual rule in place of the ${item.source} one; the ${item.source === 'stock' ? 'stock package' : 'plugin’s file'} never changes.`
             : 'Appends already made keep their text; saving changes what this rule appends from now on.'});
         const footer = [
-            button('Cancel', 'btn-base btn-cancel', () => dialog.close()),
+            button('Cancel', 'btn-cancel', () => dialog.close()),
             !creating && item.status === 'active' ? act('Turn Off', 'btn-base', `/rules/${id}/disable`, 'POST', `${item.id} turned off.`) : null,
             !creating && item.status === 'disabled' ? act('Turn On', 'btn-base', `/rules/${id}/enable`, 'POST', `${item.id} turned on.`) : null,
             toggle,
@@ -503,7 +503,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             catch (error) { status.setAttribute('role', 'alert'); status.textContent = error?.message || 'The fact was not added.'; add.disabled = false; }
         });
         const dialog = openDialog('Add A Fact To This Save', 'Appended to one existing article for the active save only. It stays if you load an earlier save; hide it from the Control Panel if you no longer want it.',
-            form, [button('Cancel', 'btn-base btn-cancel', () => dialog.close()), add], opener);
+            form, [button('Cancel', 'btn-cancel', () => dialog.close()), add], opener);
         dialog?.querySelector('input')?.focus();
     };
     $('[data-dyn-fact]')?.addEventListener('click', event => openFact(event.currentTarget));
@@ -589,7 +589,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
                 h('span', {}, 'Page ', h('strong', {text: String(Math.floor(offset / PAGE) + 1)}), ' of ', h('strong', {text: String(pages)}))) : null,
             h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'World Oghma rules'},
                 h('table', {class: 'oghma-entries oghma-entries--dynamic'},
-                    h('thead', {}, h('tr', {}, ['Rule', 'Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Save', 'Action'].map(text => h('th', {scope: 'col', text})))),
+                    h('thead', {}, h('tr', {}, ['Rule', 'Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Save', 'Actions'].map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))),
             items.length ? null : h('p', {text: filtered ? 'No rules match.' : 'No rules are loaded.'}),
             items.length || !filtered ? null : h('p', {}, h('a', {href: ctx.url.ui('/configuration', {tab: 'oghma', view: 'dynamic'}) + '#entries', text: 'Clear search and filters'})),

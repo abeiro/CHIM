@@ -80,9 +80,12 @@
         const scope = explicit ?? active.items[0]?.playthrough_id ?? null;
         const known = scope === null || choices.some(item => item.playthrough_id === scope);
         if (requests.signal.aborted) return null;
+        const filtered = /<(label|select)\b/.test(fields);
         form.innerHTML = `<input type="hidden" name="section" value="roleplay">${routeInputs}
             <label>Save<select name="playthrough"${allowNoScope ? '' : ' required'}>${window.SaveLabel.options(choices, known ? scope : null)}</select></label>
-            ${fields}<button type="submit">Apply</button>`;
+            ${fields}${filtered ? '<button type="submit">Apply</button>' : ''}`;
+        // With no visible filter besides the save (Adventure) there is nothing to apply, so choosing a save opens it directly.
+        if (!filtered) form.elements.namedItem('playthrough').addEventListener('change', () => form.requestSubmit());
         // The chosen save shows as a chip; "Switch save" reveals the select (save-label.js).
         window.SaveLabel.collapse(form.elements.namedItem('playthrough'), choices, {apiBase:root.dataset.apiBase});
         form.hidden = false;
@@ -313,7 +316,8 @@
     const STATUS_LABELS = {stored:'Stored', filtered:'Filtered', expired:'Expired'};
     const statusCell = item => {
         const status = item._display?.status;
-        return `<strong>${escape(STATUS_LABELS[status?.state] ?? 'Unknown')}</strong><br><small>${escape(status?.reason ?? 'The server sent no status for this event.')}</small>`;
+        // The reason is a tooltip so the column stays narrow; View shows it in full.
+        return `<strong title="${escape(status?.reason ?? 'The server sent no status for this event.')}">${escape(STATUS_LABELS[status?.state] ?? 'Unknown')}</strong>`;
     };
 
     // The donor's Events column: a payload's own text when it has one (with its speaker), otherwise the start of the
@@ -329,11 +333,16 @@
     };
 
     // The readable part of the event dialog: the same facts as its table row, as labelled values.
-    // The table's UTC format: "2026-12-20 23:44:40", or the stored value when it does not parse.
-    const utcText = value => {
-        const time = Date.parse(value);
-        return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 19).replace('T', ' ') : value;
+    // The UTC date and time in the UI's one format, ["Dec 20, 2026", "11:44 PM"], or the stored value when it does not parse.
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const utcParts = value => {
+        const date = new Date(Date.parse(value));
+        if (!Number.isFinite(date.getTime())) return [value, ''];
+        const hours = date.getUTCHours();
+        return [MONTHS[date.getUTCMonth()] + ' ' + date.getUTCDate() + ', ' + date.getUTCFullYear(),
+            (hours % 12 || 12) + ':' + String(date.getUTCMinutes()).padStart(2, '0') + (hours < 12 ? ' AM' : ' PM')];
     };
+    const utcText = value => utcParts(value).filter(Boolean).join(' ');
     const eventSummary = item => {
         const people = [item._display?.people, item.characters_present].find(Array.isArray) ?? [];
         const names = people.map(person => person?.name || (person?.player ? 'Player' : 'NPC #' + person?.character_id)).join(', ');
@@ -345,7 +354,7 @@
             ['Tamrielic Time', clock || 'Not recorded'],
             ['Time (UTC)', utcText(item.recorded_at)],
             ['Location', item._display?.location || 'Not recorded'],
-            ['Prompt Status', STATUS_LABELS[item._display?.status?.state] ?? 'Unknown'],
+            ['Prompt Status', [STATUS_LABELS[item._display?.status?.state] ?? 'Unknown', item._display?.status?.reason].filter(Boolean).join(': ')],
         ];
         const list = document.createElement('dl');
         list.className = 'response-facts';
@@ -367,12 +376,12 @@
     const row = (item, fresh, selectable) => {
         const people = [item._display?.people, item.characters_present].find(Array.isArray) ?? [];
         const preview = payloadPreview(item.payload);
-        const [utcDate, utcTime] = String(utcText(item.recorded_at) ?? '').split(' ');
+        const [utcDate, utcTime] = utcParts(item.recorded_at);
         const select = selectable ? `<td class="event-select">${validId(item.id) ? `<input type="checkbox" data-select="${Number(item.id)}" aria-label="Select event #${Number(item.id)}">` : ''}</td>` : '';
         return `<tr${fresh ? ' class="activity-fresh"' : ''} data-row="${escape(item.id)}">${select}<td>${fresh ? '<strong class="activity-new">New</strong><br>' : ''}<span class="activity-tag">${escape(item.event_type)}</span><br><small class="muted">${escape(item.dialogue_status)}</small></td>
             <td>${preview.json ? `<pre>${escape(preview.text)}</pre>` : `<span class="activity-text">${escape(preview.text)}</span>`}</td>
             <td>${people.map(personRow).join('')}</td>
-            <td>${escape(item._display?.clock?.date)}<br><small class="muted" title="gamets ${escape(item.gamets)}">${escape(item._display?.clock?.time)}</small></td><td title="${escape(item.recorded_at)}">${escape(utcDate)}${utcTime ? `<br><small class="muted">${escape(utcTime)}</small>` : ''}</td>
+            <td>${escape(item._display?.clock?.date)}<br><small class="muted" title="gamets ${escape(item.gamets)}">${escape(item._display?.clock?.time)}</small></td><td class="event-utc" title="${escape(item.recorded_at)}">${escape(utcDate)}${utcTime ? `<br><small class="muted">${escape(utcTime)}</small>` : ''}</td>
             <td>${escape(item._display?.location || (item.location_id === null ? 'Not recorded' : '#' + item.location_id))}</td>
             <td>${statusCell(item)}</td>
             <td><div class="event-record"><span>#${escape(item.id)}</span>${validId(item.id) ? `<button type="button" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</div></td></tr>`;
@@ -544,8 +553,8 @@
         const form = document.querySelector('#activity-filters');
         const options = [...(form.elements.event_type.options ?? [])].filter(option => option.value && !hidden.includes(option.value));
         form.insertAdjacentHTML('beforeend', `
-            <label>Hide Type<select data-hide-type><option value="">Choose…</option>${options.map(option => `<option>${escape(option.value)}</option>`).join('')}</select></label>
-            ${hidden.map(name => `<button type="button" data-show-type="${escape(name)}">Show ${escape(name)}</button>`).join('')}
+            <label>Hide Type<select data-hide-type><option value="">None</option>${options.map(option => `<option>${escape(option.value)}</option>`).join('')}</select></label>
+            ${hidden.map(name => `<button type="button" data-show-type="${escape(name)}">Show <span class="chim-keep-case">${escape(name)}</span></button>`).join('')}
             ${hidden.length > 1 ? '<button type="button" data-clear-hidden>Show all types</button>' : ''}
             <span role="alert" data-hide-error></span>`);
         const picker = form.querySelector('[data-hide-type]');

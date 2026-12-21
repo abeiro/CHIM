@@ -477,10 +477,10 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
         ],
         'itt-connector': [
             {id:'openrouter',driver:'openrouter',url:OPENROUTER_URL,name:'OpenRouter',icon:'llm-icon-openrouter.jpg'},
-            {id:'local',driver:'local',url:STUDIO_URL,name:'LLM Studio (Local Vision)',icon:'llm-icon-dwemerdistro.webp',local:true},
+            {id:'local',driver:'local',url:STUDIO_URL,name:'DwemerDistro LLM Studio',icon:'llm-icon-dwemerdistro.webp',local:true},
             {id:'openai',driver:'openai',url:OPENAI_CHAT_URL,name:'OpenAI',icon:'llm-icon-openai.jpg'},
-            {id:'nanogpt',driver:'openai',url:NANO_URL,name:'Nano-GPT Vision',icon:'llm-icon-nanogpt.jpg'},
-            {id:'custom',driver:'local',url:'',name:'Custom (OpenAI-Compatible)',icon:'llm-icon-custom.jpg'},
+            {id:'nanogpt',driver:'openai',url:NANO_URL,name:'Nano-GPT',icon:'llm-icon-nanogpt.jpg'},
+            {id:'custom',driver:'local',url:'',name:'Custom',icon:'llm-icon-custom.jpg'},
             {id:'llamacpp',driver:'llamacpp',name:'llama.cpp',mono:'Ll',hue:220,sat:12,local:true},
         ],
     };
@@ -672,7 +672,8 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
             const summary = details.querySelector(':scope > summary');
             if (summary) {
                 summary.textContent = 'Advanced';
-                summary.append(el('span',{class:'cw-advanced-count'},entity === 'tts-connector' ? 'Voice Map, Voice Field, Extra Options' : 'Extra Options'));
+                // Only TTS has more than one thing inside; elsewhere a second name would just repeat Advanced.
+                if (entity === 'tts-connector') summary.append(el('span',{class:'cw-advanced-count'},'Voice Map, Voice Field, Extra Options'));
             }
             const unused = providerGroup?.querySelector('.itt-unused-note');
             if (unused) details.querySelector('.collapsible-content')?.prepend(unused);

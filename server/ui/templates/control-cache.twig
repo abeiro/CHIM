@@ -9,7 +9,7 @@
 {% macro size(bytes) %}{% if bytes < 1024 %}{{ bytes }} B{% elseif bytes < 1048576 %}{{ (bytes / 1024)|number_format(1) }} KiB{% elseif bytes < 1073741824 %}{{ (bytes / 1048576)|number_format(1) }} MiB{% else %}{{ (bytes / 1073741824)|number_format(2) }} GiB{% endif %}{% endmacro %}
 {% import _self as cache_format %}
 <section class="cache-section" aria-labelledby="cache-audio-title">
-<h2 id="cache-audio-title" class="cache-heading">Audio Cache</h2>
+<h2 id="cache-audio-title" class="visually-hidden">Audio Cache</h2>
 <p class="cache-intro">Manage voice samples in TTS Studio.</p>
 <p class="btn-row"><a class="btn-base btn-secondary" href="{{ ui_base_path|e }}/?section=control&amp;tab=cache">Refresh</a><a class="btn-base btn-secondary" href="{{ ui_base_path|e }}/tts-studio">TTS Studio</a></p>
 {% if cache.state == 'unavailable' %}

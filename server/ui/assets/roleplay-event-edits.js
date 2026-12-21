@@ -14,13 +14,15 @@
     if (!root || root.dataset.activityTab !== 'events') return;
     const MARKER = 'event-edit';
     const LATEST = [5, 10, 20, 50, 100];
+    // A stored timestamp in the UI's one date format, in local time: "Dec 21, 2026 5:58 PM".
+    const when = iso => { const date = new Date(iso); return date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); };
     // A larger delete must be confirmed by typing.
     const TYPED_FROM = 50;
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const KEPT = {
         in_progress: 'the game is still answering it',
         relationship_proof: 'a relationship change cites it',
-        diary: 'a diary entry was written from it (tick the diaries to delete them too)',
+        diary: 'a diary entry was written from it. Tick "Also delete" below to delete both',
     };
 
     /** Same-origin JSON call to the event edit routes; errors carry the server's message and status. */
@@ -136,13 +138,13 @@
         const diaryCount = preview.diaries.length;
         const typed = ids.length >= TYPED_FROM;
         view.body.innerHTML = `
-            <p>${ids.length} event${ids.length === 1 ? '' : 's'} selected in this playthrough. A delete can be undone for 30 days from Recently Deleted.</p>
+            <p><span data-intro></span> A delete can be undone for 30 days from Recently Deleted.</p>
             <div data-events>${eventList(preview.events, false)}</div>
             ${preview.memories.length ? `<details><summary>${preview.memories.length} memor${preview.memories.length === 1 ? 'y was' : 'ies were'} made from these events. They stay.</summary>
                 <ul class="event-edit-list">${preview.memories.map(m => `<li>${m.private ? '<span class="activity-tag">private</span> ' : ''}#${escape(m.id)} ${escape(m.text)}</li>`).join('')}</ul>
                 <p class="muted">To make the NPCs forget them, use Forget on the Memories page.</p></details>` : ''}
-            ${diaryCount ? `<label class="event-edit-check"><input type="checkbox" data-diaries> Also delete ${diaryCount} diary entr${diaryCount === 1 ? 'y' : 'ies'} written from these events</label>
-                <ul class="event-edit-list">${preview.diaries.map(d => `<li><span class="activity-tag">${escape(d.kind === 'npc' ? 'NPC diary' : 'Player diary')}</span> #${escape(d.id)} ${escape(d.text)}</li>`).join('')}</ul>` : ''}
+            ${diaryCount ? `<div class="event-edit-diaries"><label class="event-edit-check"><input type="checkbox" data-diaries> Also delete ${diaryCount} diary entr${diaryCount === 1 ? 'y' : 'ies'} written from these events:</label>
+                <ul class="event-edit-list">${preview.diaries.map(d => `<li><span class="activity-tag">${escape(d.kind === 'npc' ? 'NPC diary' : 'Player diary')}</span> #${escape(d.id)} ${escape(d.text)}</li>`).join('')}</ul></div>` : ''}
             ${preview.private_thoughts || preview.observations ? `<p class="muted">${preview.private_thoughts} private thought(s) and ${preview.observations} observation(s) of these events go with them and come back on Undo.</p>` : ''}
             ${typed ? `<label class="event-edit-check">Type <strong>delete</strong> to confirm <input type="text" data-typed autocomplete="off" spellcheck="false"></label>` : ''}
             <p role="status" data-result></p>`;
@@ -156,7 +158,11 @@
         const refresh = () => {
             view.body.querySelector('[data-events]').innerHTML = eventList(preview.events, Boolean(diaries?.checked));
             const n = deletable();
-            go.textContent = `Delete ${n} event${n === 1 ? '' : 's'}`;
+            go.textContent = `Delete ${n} Event${n === 1 ? '' : 's'}`;
+            // The selection and the button count differ when events are kept, so the intro says both.
+            const kept = ids.length - n;
+            const selected = `${ids.length} event${ids.length === 1 ? '' : 's'} selected in this playthrough.`;
+            view.body.querySelector('[data-intro]').textContent = kept ? `${selected} ${n} will be deleted; ${kept} kept, as marked below.` : selected;
             go.disabled = n === 0 || (typed && typedInput.value.trim().toLowerCase() !== 'delete');
         };
         diaries?.addEventListener('change', refresh);
@@ -195,7 +201,7 @@
                 .map(([table, n]) => `${n} ${escape(table.replace(/^core_/, '').replace(/_/g, ' '))}`).join(', ');
             view.body.innerHTML = `<ul class="event-edit-recent">${items.map(item => `<li>
                     <div><strong>${item.events} event${item.events === 1 ? '' : 's'}</strong>${extra(item) ? ` <small>+ ${extra(item)}</small>` : ''}
-                    <br><small>${escape(new Date(item.created_at).toLocaleString())} · ${escape(CHANNEL[item.channel] ?? item.channel ?? '')}${item.undoable ? '' : ' · undone'}</small></div>
+                    <br><small>${escape(when(item.created_at))} · ${escape(CHANNEL[item.channel] ?? item.channel ?? '')}${item.undoable ? '' : ' · undone'}</small></div>
                     ${item.undoable ? `<button type="button" data-undo="${escape(item.branch_id)}">Undo</button>` : ''}</li>`).join('')}</ul>
                 <p class="muted">Deletes are kept for 30 days, at most 200 per playthrough.</p>`;
             view.body.querySelectorAll('[data-undo]').forEach(button => button.addEventListener('click', () => {
@@ -214,8 +220,8 @@
         const bar = document.createElement('div');
         bar.className = 'event-actions event-edit-bar';
         bar.innerHTML = `<button type="button" data-delete-selected disabled>Delete Selected</button>
-            <label class="event-edit-latest">Delete Latest <select data-latest aria-label="How many of the newest events">${LATEST.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>
-            <button type="button" data-delete-latest>Preview…</button>
+            <label class="event-edit-latest">Newest <select data-latest aria-label="How many of the newest events">${LATEST.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>
+            <button type="button" data-delete-latest>Delete Newest…</button>
             <button type="button" data-recent>Recently Deleted</button>`;
         pager.prepend(bar);
         const selected = () => [...list.querySelectorAll('[data-select]:checked')].map(box => box.dataset.select);

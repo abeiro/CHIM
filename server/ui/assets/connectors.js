@@ -81,7 +81,7 @@
             groups:[['Recommended',['openrouter']],['Local / Self-Hosted',['local']],['Other Services',null]],
             keyDrivers:['openrouter','openai'],
             help:{label:'This label appears in Settings and profile vision pickers.',driver:'Choose the image-to-text backend this connector loads.',
-                url:'Chat-completions URL of the service.',api_badge_id:'Cloud ITT services require an API key from the API Keys page.'},
+                url:'Chat-completions URL of the service.'},
             noKey:'No API key selected. Some ITT services require one.',empty:'This ITT provider does not have connector-level settings to configure here.'},
     };
     const fam = families[entity];
@@ -272,7 +272,7 @@
         if (isLlm) {
             return `<div class="conn-li${active ? ' active' : ''}" data-id="${record.id}" data-label="${escape(record.label || '')}">
                 <div class="head"><a class="conn-link title" ${link}>${escape((record.label || (record.model || record.driver ? 'Unnamed · ' + (record.model || record.driver) : 'Unnamed connector')))}</a><div class="badge" data-cw-service data-driver="${escape(record.driver || '')}" data-url="${escape(record.url || '')}" data-known="${known ? 1 : 0}">${escape(record.driver || '')}</div></div>
-                <div class="sub">${escape(record.model || '')}</div>
+                ${record.model && record.model !== record.label ? `<div class="sub">${escape(record.model)}</div>` : ''}
                 ${used ? `<div class="sub conn-usage in-use">Settings: ${escape(used.join(' · '))}</div>` : ''}
             </div>`;
         }
@@ -477,9 +477,7 @@
             return;
         }
         if (!creating && !id) {
-            placeholder('No connector selected',isLlm ? 'Select a connector from the list on the left to view and edit its settings.'
-                : isTts ? 'Select a connector from the left to edit it, or choose New to add another connection.'
-                : `No ${fam.noun} connector is open. Select one from the list, or choose New.`);
+            placeholder('No connector selected','Choose a connector on the left, or New to add one.');
             return;
         }
         bindEditor({schema,setup,item,id});
@@ -626,7 +624,7 @@
                 ${readinessNote}<p class="connector-save-status" data-save-status role="status"></p>
                 ${isItt ? '<div id="custom_note" class="orm-note" hidden>Custom is for local or unsupported OpenAI-compatible vision services. Set the service URL directly and only choose an API badge if that backend requires authentication.</div>' : ''}
                 <div class="editor-grid">
-                    ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider.</div></div>` : ''}
+                    ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite"></div></div>` : ''}
                     ${has('label') ? `<div class="field-block"><label for="c-label">Name</label>${text('label')}${help('label')}</div>` : ''}
                     ${has('driver') ? `<div class="field-block"><label for="c-driver">Service</label>${driverSelect(true)}${help('driver')}</div>` : ''}
                     ${urlBlock}${keyBlock}

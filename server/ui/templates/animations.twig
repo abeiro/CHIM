@@ -104,7 +104,7 @@
                 <form class="search-container" role="search" data-anim-search>
                     <input type="text" id="anim-q" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, mod, gender or ID" aria-label="Search category, variant, event, EditorID, plugin or FormID">
                     <button type="submit" class="action-button">Search</button>
-                    <button type="button" class="action-button" data-anim-reset>Reset</button>
+                    <button type="button" class="action-button" data-anim-reset>Clear</button>
                 </form>
             </div>
         </div>
@@ -133,7 +133,7 @@
                         <span class="anim-mono anim-variant-name" id="{{ row_id }}-name">{{ v.name ?? v.identity }}</span>
                     </th>
                     <td>
-                        <span class="anim-cue-label" title="Dialogue cue: {{ cue.key|e('html_attr') }}">{{ g.label }}</span>
+                        <span class="anim-cue-label" title="Dialogue cue: {{ cue.key|e('html_attr') }}">{{ g.label|title }}</span>
                     </td>
                     <td class="anim-mono">{{ v.event }}</td>
                     <td>
@@ -165,7 +165,7 @@
         </div>
         <div class="anim-state" data-anim-none hidden>
             <p data-anim-none-text>No variant matches.</p>
-            <button type="button" class="action-button" data-anim-reset>Reset search and filter</button>
+            <button type="button" class="action-button" data-anim-reset>Clear Search And Filter</button>
         </div>
         <noscript><style>.animations-page .chim-library-toolbar { display: none !important; }</style></noscript>
     {% endif %}

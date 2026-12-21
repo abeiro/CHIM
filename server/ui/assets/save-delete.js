@@ -83,8 +83,7 @@
     const when = value => {
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return String(value);
-        const pad = number => String(number).padStart(2, '0');
-        return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`;
     };
     const day = gamets => (Number.isFinite(gamets) && gamets >= 0 ? `Day ${Math.floor(gamets / GAMETS_PER_DAY) + 1}` : '—');
     const loses = save => `${plural(save.events, 'event', 'events')}, ${plural(save.memories, 'memory', 'memories')}, ${plural(save.diaries, 'diary entry', 'diary entries')}`;
@@ -116,7 +115,7 @@
             const name = [el('span', {text: window.SaveLabel.name(save)}), ' ', el('span', {className: 'mono pt-copy-muted', text: save.short_id}),
                 detail ? el('div', {className: 'pt-copy-muted sd-detail', text: detail}) : null];
             return el('tr', {},
-                el('th', {scope: 'row'}, name),
+                el('th', {scope: 'row', className: 'chim-keep-case'}, name),
                 el('td', {text: when(save.last_played_at || save.updated_at)}),
                 el('td', {text: day(save.last_gamets)}),
                 el('td', {text: loses(save)}),

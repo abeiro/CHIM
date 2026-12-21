@@ -172,9 +172,21 @@
         if (typeof value === 'object') return JSON.stringify(value);
         return String(value);
     };
+    // A stored time as every page shows it: "Dec 21, 2026 5:58 PM", in the viewer's zone.
+    const shownDateTime = value => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+' '+date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+    };
+    // A save's name as every page shows it ("Dovahkiin (playing now)"); the short ID only when no label is known.
+    const saveChip = item => {
+        if (window.SaveLabel) return window.SaveLabel.chip(item);
+        const label = typeof item?.label === 'string' ? item.label.trim() : '';
+        return (label || 'Save '+String(item?.playthrough_id ?? '').slice(0,8))+(item?.active === true ? ' (playing now)' : '');
+    };
     const connectorSource = connector => {
         if (connector.source === 'npc_profile') return 'from the NPC profile';
-        if (connector.source === 'global') return 'from the Global NPC voice connector';
+        if (connector.source === 'global') return 'from Global';
         if (connector.source === 'fallback') return 'built-in fallback connector';
         return 'no profile or Global NPC voice connector chooses one';
     };
@@ -1918,11 +1930,10 @@
                     const queued = new Date(state.queued_at);
                     parts.push((state.queued_forced ? 'Forced update queued since ' : 'Queued since ')+(Number.isNaN(queued.getTime()) ? state.queued_at : queued.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+'.');
                 }
-                parts.push('It follows the loads of this save; the Backstory is never changed.');
                 summary.textContent = parts.join(' ');
                 for (const [key,value] of Object.entries(state.profile || {})) {
                     const block = document.createElement('div'); block.className = 'npc-dynamic-value'; block.dataset.npcDynamicField = key;
-                    const head = document.createElement('strong'); head.textContent = (fieldTitles[key] || key)+' (evolved, used in the prompt while Dynamic Profile is 1)';
+                    const head = document.createElement('strong'); head.textContent = (fieldTitles[key] || key)+' (evolved, used in the prompt while Dynamic Profile is on)';
                     const now = document.createElement('p'); now.style.whiteSpace = 'pre-wrap'; now.textContent = key === 'goals' ? goalsText(value) : String(value);
                     const authoredValue = saved[key];
                     const authored = document.createElement('p'); authored.className = 'muted'; authored.style.whiteSpace = 'pre-wrap';
@@ -2603,7 +2614,7 @@
                     if (!response?.ok || !result || typeof result !== 'object' || !('item' in result)) { appliedLine.textContent = 'Could not read how this NPC got its biography.'; return; }
                     const item = result.item;
                     if (item === null) {
-                        appliedLine.textContent = 'No custom or manual biography was applied when this NPC registered. Stock biographies are not applied automatically: use Reset NPC, or choose one from the library.';
+                        appliedLine.textContent = 'No biography applied. Choose one from the library, or use Reset NPC.';
                         return;
                     }
                     const report = item.report && typeof item.report === 'object' ? item.report : {};
@@ -2828,7 +2839,7 @@
                 const normalize = value => Array.isArray(value) ? value.map(normalize)
                     : plain(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key,normalize(value[key])])) : value === undefined ? null : value;
                 const same = (left,right) => JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
-                const when = text => { const date = new Date(text); return Number.isNaN(date.getTime()) ? text : date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}); };
+                const when = shownDateTime;
                 const versionName = version => 'the version from '+when(version.createdAt)+' (version #'+version.id+')';
                 const GOAL_NAMES = {active:'Active',completed:'Completed',abandoned:'Abandoned'};
                 // Every value is text in the page (textContent); goals read as a list of text and status.
@@ -3249,7 +3260,7 @@
                         view.data = data;
                         if (!data.versions.some(version => version.id === view.selected)) view.selected = data.versions[0]?.id ?? null;
                         renderList(); renderDetail();
-                        say(notice || (data.versions.length ? '' : 'No previous versions yet.'));
+                        say(notice || '');
                         if (after) after(data); else settleFocus();
                     };
                     // Unknown outcome: a new read settles it only when the stored profile is exactly the one the restore was sent against.
@@ -3904,13 +3915,14 @@
                     }
                     const source = read.override.present && !read.override.valid ? 'stored value ignored'
                         : read.effective.source === 'npc' ? 'set for this NPC' : 'from '+read.effective.source.replace(/_/g,' ');
-                    rule.text.textContent = read.effective.value+' · '+source;
+                    const shownValue = String(read.effective.value).charAt(0).toUpperCase()+String(read.effective.value).slice(1);
+                    rule.text.textContent = shownValue+' · '+source;
                     rule.text.hidden = false;
                     rule.description.textContent = read.description;
                     rule.select.hidden = !editable;
                     if (editable) {
                         rule.select.replaceChildren(
-                            make('option',{value:'',text:'Inherit'+(!read.override.present || !read.override.valid ? ' ('+read.effective.value+')' : '')}),
+                            make('option',{value:'',text:'Inherit'+(!read.override.present || !read.override.valid ? ' ('+shownValue+')' : '')}),
                             ...read.choices.map(choice => make('option',{value:choice,text:choice.charAt(0).toUpperCase()+choice.slice(1)})));
                         rule.select.value = read.override.present && read.override.valid && read.choices.includes(read.override.value) ? read.override.value : '';
                         rule.select.disabled = rule.saving || enrolling || enrollReading || reading || busy;
@@ -4814,7 +4826,7 @@
                 const live = token => form.isConnected && token === generation;
                 const say = (text,kind = '') => { status.textContent = text; status.dataset.kind = kind; };
                 const injectSay = (text,kind = '') => { injectStatus.textContent = text; injectStatus.dataset.kind = kind; };
-                const shortScope = () => scope ? (scope.active ? 'Active save' : 'Save')+' · '+scope.playthrough_id.slice(0,8) : '';
+                const shortScope = () => scope ? saveChip(scope) : '';
                 const controls = () => {
                     for (const control of [showButton,activeButton]) control.disabled = reading;
                     refresh.disabled = reading || scope === null;
@@ -4873,7 +4885,7 @@
                 // The event type reads as words ("ambient_dialogue" as "Ambient dialogue"); the raw type stays in the tooltip.
                 const typeWords = type => { const words = String(type).replace(/[_.]+/g,' ').trim(); return words ? words.charAt(0).toUpperCase()+words.slice(1) : 'Event'; };
                 // Recorded times show in the viewer's zone; the stored value stays in the tooltip.
-                const localTime = value => { const date = new Date(value); return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(); };
+                const localTime = shownDateTime;
                 const render = items => {
                     list.replaceChildren(...items.map(item => {
                         const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? 'Recorded '+localTime(item.recorded_at) : null].filter(Boolean).join(' · ');
@@ -4917,7 +4929,7 @@
                     pageFailed = false;
                     if (mode !== 'view') writable = null;
                     scope = item; offset = 0; total = 0; list.replaceChildren(); range.textContent = '';
-                    scopeText.textContent = label+' · '+item.playthrough_id.slice(0,8); scopeText.title = item.playthrough_id;
+                    scopeText.textContent = 'Save: '+saveChip(item); scopeText.title = label+' · Save ID '+item.playthrough_id;
                     idInput.value = item.playthrough_id;
                     injectView();
                     load(0);
@@ -5053,7 +5065,7 @@
                     if (!form.isConnected) return;
                     writing = false; injectButton.removeAttribute('aria-busy'); controls();
                     const here = scope?.playthrough_id === playthroughId;
-                    const where = here ? '' : ' It went to '+(target.active ? 'the active save' : 'save')+' '+playthroughId.slice(0,8)+', not the one shown now.';
+                    const where = here ? '' : ' It went to '+saveChip(target)+', not the save shown now.';
                     if (answer.status >= 200 && answer.status < 300) {
                         unclearInject = null;
                         if (eventText.value.trim() === text) eventText.value = '';
@@ -5086,7 +5098,7 @@
                     writing = false; controls();
                     if (list.contains(document.activeElement) || document.activeElement === document.body) list.focus({preventScroll:true});
                     if (scope?.playthrough_id !== playthroughId) {
-                        const prior = 'the previous save ('+playthroughId.slice(0,8)+')';
+                        const prior = 'the previous save';
                         if (answer.status >= 200 && answer.status < 300) say('Event removed from '+prior+'.','ok');
                         else if (unclear(answer)) say('Could not confirm removal from '+prior+'.','error');
                         else say(refusal(answer)+' Nothing was removed from '+prior+'.','error');
@@ -5290,6 +5302,8 @@
                 // Textareas hold CR LF and lone CR as LF, so display and draft comparisons use LF; the raw stored text is kept
                 // for expected_text, and a save is confirmed only by the exact text sent.
                 const lines = text => text.replace(/\r\n?/g,'\n');
+                // The active save read with the last digest, so the scope line can show its name.
+                let memorySave = null;
                 const digestPath = playthroughId => '/playthrough/'+encodeURIComponent(playthroughId)+'/memory-digests/'+encodeURIComponent(String(characterId));
                 let reading = false, started = false, token = 0;
                 // The editor of the digest shown: {playthroughId, base: {gamets, text}, draft, save, phase, op, sent}. base.gamets
@@ -5389,7 +5403,7 @@
                 const render = (view,{draft:keep = null,focus = false} = {}) => {
                     memo = null;
                     const record = saved;
-                    const scope = make('p',{class:'npc-mtm-scope',title:view.playthroughId,text:'Active save · '+view.playthroughId.slice(0,8)});
+                    const scope = make('p',{class:'npc-mtm-scope',title:view.playthroughId,text:'Save: '+saveChip(memorySave?.playthrough_id === view.playthroughId ? memorySave : {playthrough_id:view.playthroughId,active:true})});
                     const digestsLink = uiLink({section:'roleplay',tab:'memory',playthrough:view.playthroughId,known_by:String(characterId),view:'digests',npc:typeof record?.canonical_name === 'string' ? record.canonical_name.slice(0,200) : ''},'Open every stored version in Memories');
                     const {latest,all} = view;
                     if (!latest && !memoryEditable) {
@@ -5465,6 +5479,7 @@
                         }
                         if (!plainObject(first) || first.active !== true || !uuid(first.playthrough_id)) throw new Error('the active save could not be verified');
                         const playthroughId = first.playthrough_id;
+                        memorySave = first;
                         sayMemory('Reading the latest recollections…');
                         let answer;
                         try { answer = await get(digestPath(playthroughId)); }
@@ -5747,7 +5762,7 @@
 
             // Skills, Current Equipment, Character Stats and Inventory: donor folds over the saved record's stored data.
             const fold = (key,title,hint) => {
-                const count = make('span',{class:'npc-info-count','data-npc-info-count':key});
+                const count = make('span',{class:'npc-info-count chim-keep-case','data-npc-info-count':key});
                 const body = make('div',{class:'npc-info-body'});
                 const details = make('details',{class:'npc-info-data','data-npc-info':key},
                     make('summary',{},make('span',{class:'npc-info-title',text:title}),count),
@@ -6146,11 +6161,11 @@
         }
         // Profile names come only from loaded picker pages; an ID off those pages is shown as unresolved, not missing.
         const pickerSelect = () => page.querySelector('[data-npc-assigned-profiles] select');
-        const profileName = id => [...(pickerSelect()?.options || [])].find(option => option.value === String(id) && !option.hasAttribute('data-current-pinned'))?.textContent || null;
+        const profileName = id => [...(pickerSelect()?.options || [])].find(option => option.value === String(id))?.textContent || null;
         const profileText = id => {
             // No assigned profile reads as Global, as on the NPC cards and the Profile picker.
             if (id === null || id === undefined || id === '') return 'Global';
-            return profileName(id) || 'Selected profile';
+            return profileName(id) || 'Profile #'+id;
         };
         const voiceText = () => {
             let text = saved.voiceid === null || saved.voiceid === undefined ? 'None stored' : saved.voiceid === '' ? 'Blank (none stored)' : saved.voiceid;

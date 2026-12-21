@@ -340,7 +340,8 @@
         const status = document.createElement('span');
         status.className = 'pm-item-status';
         const main = statusBadge(entry);
-        if (main) status.append(main);
+        // Default is the normal state, so the list badges only prompts that differ from it.
+        if (main && main.dataset.kind !== 'default') status.append(main);
         if (drafts.has(entry.id) || fixedDrafts.has(entry.id) || tokenDrafts.has(entry.id) || hasSettingDraft(entry.id)) status.append(badge('Unsaved', 'draft'));
         button.append(name, meta, status);
         li.append(button);
@@ -603,7 +604,6 @@
         const allowed = override.limits.placeholders;
         el.draftLabel.textContent = append ? 'Addition' : 'Custom prompt';
         el.draftHelp.textContent = allowed.length ? `Variables: ${allowed.map(placeholder).join(', ')}` : 'This wording takes no variables.';
-        el.draft.placeholder = append ? 'Optional text written after the default…' : 'Leave empty to use the default prompt…';
         el.save.textContent = append ? 'Save addition' : 'Save custom prompt';
         el.reset.textContent = 'Clear…';
         el.reset.setAttribute('aria-label', append ? 'Clear addition…' : 'Clear custom prompt…');
@@ -1344,7 +1344,7 @@
         el.discard.hidden = !dirty;
         el.discard.disabled = lockedNow;
         const inheritedText = ready ? settingInheritedText() : null;
-        el.useDefault.textContent = s.scope.profileId === null ? 'Copy the default into the custom prompt' : 'Copy the inherited prompt into the custom prompt';
+        el.useDefault.textContent = s.scope.profileId === null ? 'Copy Default Prompt' : 'Copy Inherited Prompt';
         el.useDefault.hidden = el.inherit.checked || inheritedText === null || inheritedText.trim() === '';
         el.useDefault.disabled = el.draft.readOnly || el.draft.value === inheritedText;
         rememberSettingDraft();
@@ -1411,7 +1411,6 @@
         const vars = Array.isArray(view.entry.setting_variables) ? view.entry.setting_variables.filter((name) => typeof name === 'string') : [];
         el.draftLabel.textContent = 'Custom prompt';
         el.draftHelp.textContent = vars.length ? `Variables: ${vars.join(', ')}` : 'This wording takes no variables.';
-        el.draft.placeholder = view.entry.setting_blank === 'omit' ? 'Blank leaves the guidance out…' : 'Blank uses the default prompt…';
     }
 
     /* Reads the chosen scope; mode is open, conflict or uncertain (after a write the page could not confirm). */
@@ -1792,7 +1791,7 @@
         el.draft.disabled = false;
         el.sourceLabel.textContent = 'Default prompt';
         el.sourceNote.hidden = true;
-        el.useDefault.textContent = 'Copy the default into the custom prompt';
+        el.useDefault.textContent = 'Copy Default Prompt';
         el.draftError.hidden = true;
         if (role(entry) === 'setting') {
             openSetting();

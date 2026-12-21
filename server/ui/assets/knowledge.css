@@ -68,7 +68,8 @@
 
 .knowledge-page .table-container table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 /* The donor theme clips tables (overflow: hidden), which disables sticky cells; the header and the row action need it. */
-.knowledge-page .table-container table.oghma-entries { min-width: 1400px; overflow: visible; }
+/* 1080px fits every column inside the 1440px desktop frame, so the sticky Actions cell never covers Tags. */
+.knowledge-page .table-container table.oghma-entries { min-width: 1080px; overflow: visible; }
 .knowledge-page .table-container th {
     position: sticky;
     top: -12px;
@@ -210,14 +211,14 @@ dialog.oghma-modal [hidden] { display: none !important; }
 /* Factory catalog sync: donor ui/oghma_reset.php inline <style> (.wrap, .panel, .danger, .error). */
 .oghma-catalog-page .wrap { color: #eee; font-family: Arial, sans-serif; }
 .oghma-catalog-page .panel { background: #242424; border: 1px solid #444; border-radius: 10px; padding: 16px; margin: 12px 0; }
-.oghma-catalog-page .panel h2 { font-family: Arial, sans-serif; font-size: 1.25em; color: #eee; word-spacing: normal; }
+.oghma-catalog-page .panel h2 { font-family: Arial, sans-serif; font-size: 1.05em; color: var(--chim-accent, #f27c11); word-spacing: normal; margin: 4px 0 6px; }
 .oghma-catalog-page .danger { border-color: #9f5537; }
 .oghma-catalog-page .error, .oghma-catalog-page [role="alert"] { color: #ff8f8f; }
 .oghma-catalog-page .actions, .oghma-catalog-page .knowledge-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
 .oghma-catalog-page code, .oghma-catalog-page dd { overflow-wrap: anywhere; }
 .oghma-catalog-page .wrap { font-size: 1.15rem; line-height: 1.5; }
 /* The donor printed each fact as "<strong>Label:</strong> value<br>"; the status list reads the same way. */
-.oghma-catalog-page dl { display: block; margin: 8px 0; line-height: 1.3; }
+.oghma-catalog-page dl { display: block; margin: 8px 0; line-height: 1.5; font-size: .95rem; }
 .oghma-catalog-page dt { display: inline; font-weight: bold; }
 .oghma-catalog-page dt::after { content: ':'; }
 .oghma-catalog-page dd { display: inline; margin: 0 0 0 0.3em; }
@@ -231,6 +232,8 @@ dialog.oghma-modal [hidden] { display: none !important; }
 .oghma-authored-page .oghma-notice:empty { display: none; }
 /* The list heading takes focus from an #entries link; only keyboard focus draws the ring. */
 .knowledge-page .chim-library-database-title:focus:not(:focus-visible) { outline: none; }
+/* A #entries link lands focus on the list heading; that landing is not a keyboard stop, so it draws no ring. */
+.knowledge-page .chim-library-database-title[tabindex="-1"]:focus { outline: none; }
 /* The sync confirmation is a sentence, not a label. */
 .oghma-catalog-page [data-sync] label { text-transform: none; }
 .oghma-authored-page .oghma-notice[role="alert"], .oghma-authored-page .oghma-alert { border-color: rgba(255, 107, 107, 0.55); color: #ffb5a5; }

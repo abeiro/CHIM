@@ -61,9 +61,13 @@ ChimUi.page('oghma-dynamic', ctx => {
                 'aria-current': view === 'appends' ? 'true' : null, text: 'Appends'}),
             h('a', {class: 'btn-base btn-secondary', href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic', view: 'milestones'}),
                 'aria-current': view === 'milestones' ? 'true' : null, text: 'Quest Milestones'}),
-            offset > 0 ? h('a', {class: 'btn-base btn-secondary', 'data-page': 'previous', href: url({offset: Math.max(0, offset - CONTRACT.limit) || ''}), text: 'Newer'}) : null,
-            h('a', {class: 'btn-base btn-secondary', href: url({offset: offset || ''}), text: 'Refresh'}));
-        if (view !== 'appends') return h('div', {class: 'control-toolbar'}, views);
+            offset > 0 ? h('a', {class: 'btn-base btn-secondary', 'data-page': 'previous', href: url({offset: Math.max(0, offset - CONTRACT.limit) || ''}), text: 'Newer'}) : null);
+        // Refresh ends the filter row, or the view row when this view has no filters.
+        const refresh = h('a', {class: 'btn-base btn-secondary', href: url({offset: offset || ''}), text: 'Refresh'});
+        if (view !== 'appends') {
+            views.append(refresh);
+            return h('div', {class: 'control-toolbar'}, views);
+        }
         const form = h('form', {class: 'control-filters', method: 'get', action: root.dataset.uiBase + '/', role: 'search', 'aria-label': 'Filter appends'});
         const select = h('select', {name: 'status'}, h('option', {value: '', text: 'All'}),
             Object.entries(CONTRACT.statuses).map(([value, text]) => h('option', {value, selected: value === status, text})));
@@ -71,7 +75,7 @@ ChimUi.page('oghma-dynamic', ctx => {
             Object.entries(table).map(([value, text]) => h('option', {value, selected: value === current, text})));
         form.append(h('label', {}, 'Status', select), h('label', {}, 'System', choose('system', CONTRACT.systems, system)),
             h('label', {}, 'Gameplay Kind', choose('kind', CONTRACT.kinds, kind)),
-            h('button', {type: 'submit', class: 'btn-base btn-secondary', text: 'Apply'}));
+            h('button', {type: 'submit', class: 'btn-base btn-secondary', text: 'Apply'}), refresh);
         form.addEventListener('submit', event => {
             event.preventDefault();
             const values = new FormData(form);
@@ -175,7 +179,7 @@ ChimUi.page('oghma-dynamic', ctx => {
         area.append(h('p', {class: 'meta-line', role: 'status', text: count ? `Showing ${offset + 1}–${offset + count} ${noun} of the active save, newest first.` : ''}));
         if (!count) {
             area.append(h('div', {class: 'empty-state', text: offset > 0 ? 'Nothing on this page. Use Newer to return.'
-                : view === 'milestones' ? 'No watched quest stage has been reached in this save yet.' : 'No dynamic Oghma appends in this save yet.'}));
+                : view === 'milestones' ? 'No watched quest stage has been reached in this save yet.' : 'No World Oghma additions in this save yet.'}));
             return;
         }
         const columns = view === 'milestones'

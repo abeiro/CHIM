@@ -101,7 +101,7 @@
         // PostgreSQL writes "2026-12-03 01:01:18.49138+01": ISO wants a T, at most milliseconds and a "+01:00" offset.
         var iso = String(value).replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d{2})$/, '$1:00');
         var date = new Date(iso);
-        return isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+        return isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     }
 
     function renderItem(item) {

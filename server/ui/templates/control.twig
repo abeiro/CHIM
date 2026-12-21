@@ -21,7 +21,7 @@
     srvlogs: 'Every server log in one timeline, with filters, search and diagnosis',
     requests: 'Each request sent to an LLM, speech, transcription or vision service, with what was sent and what came back',
     oghmaaudit: 'Which Oghma topics each request looked up, and why',
-    oghmadynamic: 'What this save has learned: World Oghma from quest stages, Dynamic Oghma from play itself',
+    oghmadynamic: 'What this save has learned from quest milestones and from play',
     rellogs: 'How NPC relationships changed, step by step, and why',
     audit: 'LLM spending per day or week, by request purpose',
     responses: 'AI responses waiting to reach the game, and what happened to each',
@@ -45,7 +45,7 @@
 {% elseif control_tab == 'oghmaaudit' %}
 <div id="control-content"><p role="status">Loading decisions…</p></div>
 {% elseif control_tab == 'oghmadynamic' %}
-<p class="control-meta">Loading an earlier save removes what came later. <a href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=dynamic">Browse, Write And Upload The Rules</a></p>
+<p class="control-meta">Loading an earlier save removes what came later. <a href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=dynamic" class="chim-keep-case">Browse and edit the rules</a></p>
 <div id="control-content"><p role="status">Loading Playthrough Oghma…</p></div>
 {% elseif control_tab == 'cache' %}
 {% include 'control-cache.twig' %}

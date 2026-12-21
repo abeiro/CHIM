@@ -166,7 +166,7 @@
             <p class="oghma-status" role="status"></p>
             <div class="modal-footer">
                 ${mode === 'override' || mode === 'custom' ? `<button type="button" class="btn-danger" data-delete>${mode === 'override' ? 'Delete my addition' : 'Delete'}</button>` : ''}
-                <button type="button" class="btn-base btn-cancel" data-cancel>Cancel</button>
+                <button type="button" class="btn-cancel" data-cancel>Cancel</button>
                 <button type="submit" class="btn-save">${escape(m.save)}</button>
             </div>
         </form>`;
@@ -369,7 +369,7 @@
             dialog.scrollTop = 0;
         } catch (error) {
             if (disposed || entry !== current) return;
-            body.innerHTML = '<p class="oghma-status" role="alert">' + escape(error.message) + '</p><div class="modal-footer"><button type="button" class="btn-base btn-cancel" data-cancel>Cancel</button></div>';
+            body.innerHTML = '<p class="oghma-status" role="alert">' + escape(error.message) + '</p><div class="modal-footer"><button type="button" class="btn-cancel" data-cancel>Cancel</button></div>';
             body.querySelector('[data-cancel]').addEventListener('click', closeEntry);
             body.querySelector('[data-cancel]').focus();
         }
@@ -428,7 +428,7 @@
                     <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort Order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
                 </div>
                 <div class="action-container">
-                    <button type="button" class="action-button add-new" data-entry-new>Add new entry</button>
+                    <button type="button" class="action-button add-new" data-entry-new>Add New Entry</button>
                     <form class="search-container" role="search" data-search><input type="text" id="searchBox" name="q" value="${escape(filters.q)}" placeholder="Search topics, aliases, or tags..." aria-label="Search entries" maxlength="256"><button type="submit" class="action-button edit">Search</button></form>
                 </div>
             </div>
@@ -491,7 +491,7 @@
         if (topic !== null && !validTopic(topic)) throw new Error('Invalid topic.');
         // A list that cannot be read still lets a direct entry link open.
         const listed = await renderList().then(() => true, error => {
-            if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back to Oghma Infinium</a>';
+            if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back To Oghma Infinium</a>';
             return false;
         });
         if (disposed) return;
@@ -501,5 +501,5 @@
         if (creating) openEntry({creating: true, topic}, content.querySelector('[data-entry-new]'));
         else if (topic !== null) openEntry({creating: false, topic, source: custom ? 'custom' : 'catalog'}, [...content.querySelectorAll('[data-entry-topic]')].find(button => button.dataset.entryTopic === topic) || null);
     };
-    start().catch(error => { if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back to Oghma Infinium</a>'; });
+    start().catch(error => { if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back To Oghma Infinium</a>'; });
 })();

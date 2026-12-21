@@ -38,13 +38,13 @@
         if(disposed || selected===undefined || retire)return;
         const scope=selected, token=++epoch;controller?.abort();
         const dialog=document.createElement('dialog');dialog.className='home-locations-dialog home-catalog-dialog';dialog.setAttribute('aria-labelledby','home-locations-heading');
-        dialog.innerHTML='<header><h2 id="home-locations-heading">Recorded locations</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p data-counts></p><nav class="home-pager" aria-label="Location pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded locations"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">FormID or catalog ID</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML='<header><h2 id="home-locations-heading">Recorded Locations</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p data-counts></p><nav class="home-pager" aria-label="Location pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded locations"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Form ID or catalog ID</th></tr></thead><tbody></tbody></table></div>';
         dialog.querySelector('[data-scope]').textContent=scope===null?'Game locations. No save is playing, so locations you made are not listed.':'Game locations and the locations you made in this playthrough.';
         document.body.append(dialog);
         let closed=false, reading=false, offset=0, total=0, sequence=0, readController=null;
         const previous=dialog.querySelector('[data-prev]'),next=dialog.querySelector('[data-next]'),refresh=dialog.querySelector('[data-refresh]'),status=dialog.querySelector('[data-status]');
         const current=()=>!disposed && !closed && token===epoch;
-        const controls=()=>{previous.disabled=reading || offset===0;next.disabled=reading || offset+50>=total;refresh.disabled=reading;};
+        const controls=()=>{previous.disabled=reading || offset===0;next.disabled=reading || offset+50>=total;refresh.disabled=reading;previous.hidden=next.hidden=total<=50;};
         const close=()=>{
             if(closed)return;closed=true;sequence++;readController?.abort();dialog.close();dialog.remove();retire=null;
             if(!disposed && token===epoch){if(!countKnown)showProblem('Location count not loaded. Open to retry.');button.focus();}
@@ -72,7 +72,9 @@
                     }
                     dialog.querySelector('tbody').innerHTML=value.items.map(item=>'<tr><td>'+escape(item.name)+'</td><td>'+escape({game:'Game',curated:'Curated',player:'Player'}[item.kind])+'</td><td>'+escape(item.kind==='game'?item.plugin+' / '+item.baseid:'Catalog #'+item.location_id)+'</td></tr>').join('');
                     offset=value.total?requested:0;total=value.total;countKnown=true;dialog.querySelector('[data-counts]').textContent=countText(value,scope);showCount(value,scope);
-                    status.textContent=total?(offset+1)+'–'+(offset+value.items.length)+' of '+total:'No recorded locations yet.';return;
+                    status.textContent=total>50?(offset+1)+'–'+(offset+value.items.length)+' of '+total:'';
+                    // An empty catalog shows one line instead of a count, an empty table and a status.
+                    dialog.querySelector('.home-mods-table').hidden=total===0;if(!total)dialog.querySelector('[data-counts]').textContent='No recorded locations yet.';return;
                 }
             }catch(error){if(current() && generation===sequence && error.name!=='AbortError')status.textContent=error.message+' Previous results are kept. Refresh to retry.';}
             finally{if(current() && generation===sequence){reading=false;controls();}}
