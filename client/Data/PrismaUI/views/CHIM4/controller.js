@@ -6,6 +6,9 @@
 
     // Settings can replace the current list or open a dialog without reloading the page.
     function activeRoot() {
+        // An open dropdown list (dropdown.js) sits on the page body above every window.
+        var dropdown = document.querySelector('.chim-dropdown');
+        if (dropdown) { return dropdown; }
         // The Chat profile dialog is a sibling of the main chat window.
         var profile = document.getElementById('profile-panel');
         if (profile && profile.getClientRects().length) { return profile; }
