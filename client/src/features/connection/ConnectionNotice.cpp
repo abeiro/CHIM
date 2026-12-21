@@ -264,7 +264,7 @@ namespace chim {
             message += "\nServer: " + apiDetail;
         }
         if (socketDown && recentApi) {
-            message += recentHealth ? "\nThe server answered in the last 30 seconds, but live updates failed." : "\nThe server answered in the last 30 seconds, but live updates failed.";
+            message += recentHealth ? "\nThe server health check passed in the last 30 seconds, but live updates failed." : "\nThe server answered in the last 30 seconds, but live updates failed.";
         } else if (apiDown && socketOpen) {
             message += "\nLive updates are connected, but the server did not answer.";
         }

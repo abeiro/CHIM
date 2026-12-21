@@ -59,7 +59,7 @@
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
-    var DEFAULT_HELP = 'Choose a menu or toggle a display';
+    var DEFAULT_HELP = 'Choose a menu or toggle a display.';
     // Longest version text shown; the plugin's is far shorter ("1.2.3.0 (abc1234)").
     var MAX_VERSION_LENGTH = 64;
 

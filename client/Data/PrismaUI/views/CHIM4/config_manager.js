@@ -1257,7 +1257,7 @@
         var chosen = select.value;
         clear(select);
         if (!presets.length) {
-            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading presets...' : 'No Presets'));
+            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading presets...' : 'No presets'));
         }
         presets.forEach(function (preset) {
             var option = el('option', '', preset.name);

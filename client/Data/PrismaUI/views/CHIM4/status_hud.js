@@ -73,7 +73,7 @@
         voiceBadge.hidden = !facts.speaking;
         targetRow.classList.toggle('has-target', !!target);
         targetRow.classList.toggle('blocked-target', !!target && target.registration !== 'active');
-        targetName.textContent = target ? clip(target.name, MAX_NAME_LENGTH) : 'No target';
+        targetName.textContent = target ? clip(target.name, MAX_NAME_LENGTH) : 'Nobody';
         targetStatus.textContent = target ? REGISTRATION_TEXT[target.registration] : '';
     }
 

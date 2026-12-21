@@ -19,10 +19,10 @@ namespace chim {
     // unless noted; notices are always shown from the game thread through the SKSE task interface.
     class ConnectionNotice {
     public:
-        static constexpr auto SOCKET_UNREACHABLE = "CHIM: cannot connect to the server.";
+        static constexpr auto SOCKET_UNREACHABLE = "CHIM: can't reach the server.";
         static constexpr auto SOCKET_LOST = "CHIM: lost connection to the server.";
         static constexpr auto API_UNREACHABLE = "CHIM: the server is not answering.";
-        static constexpr auto LINK_DISABLED = "CHIM: server address not valid, check the CHIM menu.";
+        static constexpr auto LINK_DISABLED = "CHIM: server address is not valid. Check the CHIM menu.";
         static constexpr auto LINK_RESTORED = "CHIM: connected to the server again.";
         // Cheap server route used by checkNow() and ServerHandshake; it answers {"status":"ok"} and
         // the server's build fields without the database.
