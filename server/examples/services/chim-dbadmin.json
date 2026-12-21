@@ -7,7 +7,7 @@
   "postgres_socket": "/var/run/postgresql",
   "postgres_port": 5432,
   "backup_directory": "/var/lib/chim/db-backups",
-  "health_url": "http://127.0.0.1:18090/chim",
+  "health_url": "http://127.0.0.1:8100/chim",
   "service_manager": "none",
   "stop_units": []
 }

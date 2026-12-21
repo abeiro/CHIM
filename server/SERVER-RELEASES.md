@@ -93,9 +93,10 @@ returning 0 while running and 3 when stopped. Sites using systemd can select
 `systemd`. Private processes may share one service if it manages and checks
 all of them. Keep public ingress separate. The ingress service must be the only
 public path to chim, including HTTP and WebSocket traffic. It forwards to
-the private app and notification listeners. Keep those listeners loopback-only
-or firewalled. Start the notification server with
-`--ws-address=tcp://127.0.0.1:8090` when using the standard proxy port.
+the private app and notification listeners. The [port map](install.txt) reserves
+8100 through 8109. Publish 8100 and proxy `/chim/ws` to 127.0.0.1:8101.
+Keep the internal HTTP listener on 127.0.0.1:8102 and the TCP PHP-FPM
+pool on 127.0.0.1:8103 when using TCP.
 The app, notify and worker services must start from `current` and stop all
 their child processes. Disable other auto-start, socket, timer, or dependency
 activation for these services. The app service must own the chim PHP
@@ -125,7 +126,7 @@ names and PostgreSQL socket. These values illustrate the layout.
   "app_unit": "chim-app",
   "notify_unit": "chim-notify",
   "worker_unit": "chim-worker",
-  "health_url": "http://127.0.0.1:8081/chim"
+  "health_url": "http://127.0.0.1:8100/chim"
 }
 ```
 

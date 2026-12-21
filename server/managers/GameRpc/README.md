@@ -277,8 +277,8 @@ game; calls go to the newest connection.
 
 ```
 php bin/notify-server.php &
-php bin/dialogue-websocket-listener.php --ws=tcp://127.0.0.1:8090 [--rpc-delay-ms=1500] &
-curl -d '{"method":"actor.inventory.get","params":{"plugin":"Skyrim.esm","refid":"0001A694"}}' http://127.0.0.1:8079/rpc
+php bin/dialogue-websocket-listener.php --ws=tcp://127.0.0.1:8101 [--rpc-delay-ms=1500] &
+curl -d '{"method":"actor.inventory.get","params":{"plugin":"Skyrim.esm","refid":"0001A694"}}' http://127.0.0.1:8102/rpc
 ```
 
 `tests/GameRpc/GameRpcClientTest.php` runs the same path end to end.

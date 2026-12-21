@@ -255,7 +255,7 @@ there brings back your file's text.
 
 Open **Settings > Tools > Server Plugins** in CHIM's web page. The address is the `ApiUrl` from
 `Data\SKSE\Plugins\chim.ini` plus `/ui/configuration?tab=serverplugins`, such as
-`http://192.168.1.20:8081/chim/ui/configuration?tab=serverplugins`. Use the server's own address
+`http://192.168.1.20:8100/chim/ui/configuration?tab=serverplugins`. Use the server's own address
 from any machine on your network.
 
 - The card says **Enabled**. If it says you switched it off, switch it on.

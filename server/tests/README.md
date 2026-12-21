@@ -151,10 +151,10 @@ Bannered Mare) to the dialogue API, with a new `session_id` each run, as the
 DLL does after each load. Needs Apache running.
 
 ```
-php tests/dialogue-request-example.php [--api=http://localhost/chim/api/v1] [--playthrough=<uuid>]
+php tests/dialogue-request-example.php [--api=http://localhost:8100/chim/api/v1] [--playthrough=<uuid>]
 ```
 
-- `--api`: base URL of the API (default `http://localhost/chim/api/v1`).
+- `--api`: base URL of the API (default `http://localhost:8100/chim/api/v1`).
 - `--playthrough`: playthrough UUID. It must be the active one, or the API
   answers 409 `inactive_playthrough`.
 
@@ -238,7 +238,7 @@ DLL gets a `message_available` notification for the text and then the audio.
 Needs notify-server running.
 
 ```
-php tests/llm-dialogue-queue-example.php --session-id=<uuid> [--internal-api=http://127.0.0.1:8079]
+php tests/llm-dialogue-queue-example.php --session-id=<uuid> [--internal-api=http://127.0.0.1:8102]
 ```
 
 - `--session-id` (required): the UUID of the DLL's current load session. The
@@ -256,12 +256,12 @@ fetches it twice with `GET /api/v1/messages/{id}`. Needs notify-server and
 Apache running.
 
 ```
-php tests/message-queue-example.php [--ws=tcp://127.0.0.1:8090] [--internal-api=http://127.0.0.1:8079] [--api=http://localhost/chim/api/v1]
+php tests/message-queue-example.php [--ws=tcp://127.0.0.1:8101] [--internal-api=http://127.0.0.1:8102] [--api=http://localhost:8100/chim/api/v1]
 ```
 
-- `--ws`: notify-server WebSocket address (default `tcp://127.0.0.1:8090`).
+- `--ws`: notify-server WebSocket address (default `tcp://127.0.0.1:8101`).
 - `--internal-api`: notify-server internal address (default: from config).
-- `--api`: base URL of the API (default `http://localhost/chim/api/v1`).
+- `--api`: base URL of the API (default `http://localhost:8100/chim/api/v1`).
 
 ## NPCs and memory
 

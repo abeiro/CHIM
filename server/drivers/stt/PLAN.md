@@ -224,7 +224,7 @@ then refuses the connector):
 
 ```sh
 # Example only: replace 7 with your connector ID; copy the other keys from the stored connector.
-curl -X PATCH 'http://localhost/api/v1/edit/stt-connector/7' \
+curl -X PATCH 'http://localhost:8100/chim/api/v1/edit/stt-connector/7' \
      -H 'Content-Type: application/json' \
      -d '{"metadata": {"model": "whisper-1", "language": "en",
                        "vocabulary": ["Dragonborn", "Whiterun"]}}'
@@ -370,7 +370,7 @@ by hand, through the edit API (or the UI built on it), and keep the original
    number; the key itself stays in the badge and is never copied:
 
    ```sh
-   curl -X POST http://localhost/api/v1/edit/stt-connector         -H 'Content-Type: application/json'         -d '{"driver": "openai", "label": "Speech input",
+   curl -X POST http://localhost:8100/chim/api/v1/edit/stt-connector         -H 'Content-Type: application/json'         -d '{"driver": "openai", "label": "Speech input",
              "url": "http://127.0.0.1:8000/v1/audio/transcriptions",
              "api_badge_id": null,
              "metadata": {"model": "whisper-1", "language": "en"}}'
@@ -383,7 +383,7 @@ by hand, through the edit API (or the UI built on it), and keep the original
 
    ```sh
    # Example only: <connector-id> is a placeholder, not a value to copy.
-   curl -X PATCH http://localhost/api/v1/edit/config/stt.connector_id         -H 'Content-Type: application/json' -d '{"value": <connector-id>}'
+   curl -X PATCH http://localhost:8100/chim/api/v1/edit/config/stt.connector_id         -H 'Content-Type: application/json' -d '{"value": <connector-id>}'
    ```
 
 4. Send one recording to `POST /api/v1/speech/transcribe` before removing

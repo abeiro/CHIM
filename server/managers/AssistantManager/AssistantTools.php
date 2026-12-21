@@ -73,7 +73,7 @@ final class AssistantTools
     private const API_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
     private const API_TIMEOUT_SECONDS = 60;
     // Where chim_api reaches this server when the request it runs in does not say (both assistant routes are HTTP).
-    private const API_FALLBACK_BASE = 'http://127.0.0.1:18090/chim/api/v1';
+    private const API_FALLBACK_BASE = 'http://127.0.0.1:8100/chim/api/v1';
     // chim_source reads only the server's code: never its config (secrets), dependencies, logs, cache or data.
     private const SOURCE_DIRS = ['api', 'bin', 'core', 'drivers', 'lib', 'managers', 'plugins', 'resources', 'tools', 'ui', 'workers'];
     private const SOURCE_EXTENSIONS = ['php', 'twig', 'js', 'css', 'md', 'sql', 'json', 'txt'];

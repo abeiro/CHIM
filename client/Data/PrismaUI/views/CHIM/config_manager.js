@@ -2737,7 +2737,7 @@
                 {title: 'Factions', rows: [{kind: 'factions'}]}
             ]},
             {title: 'Server Address', rows: [
-                {kind: 'address', label: 'Server', setting: 'Connection.ApiUrl', help: 'CHIM defaults to http://127.0.0.1:8081/chim. For a separate server, use its address and port.'},
+                {kind: 'address', label: 'Server', setting: 'Connection.ApiUrl', help: 'CHIM defaults to http://127.0.0.1:8100/chim. For a separate server, use its address and port.'},
                 {kind: 'address', label: 'Live Updates', setting: 'Connection.SocketUrl', help: 'Leave empty to use the Server address.'}
             ]}
         ]}
@@ -3138,7 +3138,7 @@
             return row && row.live ? {text: 'Saved. Applies now.', kind: 'ok'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
         if (code === -2) { return {text: 'Use http:// or ws://, not https:// or wss://.', kind: 'error'}; }
-        if (code < 0) { return {text: 'Enter a server address such as http://server-host:8081/chim', kind: 'error'}; }
+        if (code < 0) { return {text: 'Enter a server address such as http://server-host:8100/chim', kind: 'error'}; }
         return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: 'Saved. Restart the game to apply.', kind: 'ok'};
     }
 

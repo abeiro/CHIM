@@ -116,7 +116,7 @@ Release packaging stops if the checker is missing. Debug builds can still create
 For a first install, choose **Install default settings** to include the documented
 `chim.ini`. This option also resets an existing file.
 
-The built-in and packaged server address is `http://127.0.0.1:8081/chim`. For a separate server, set `[Connection] ApiUrl` to its published address.
+The built-in and packaged server address is `http://127.0.0.1:8100/chim`. For a separate server, set `[Connection] ApiUrl` to its published address.
 
 For updates or theme changes, back up `chim.ini`, select **Keep existing settings**
 and choose **Merge** when prompted. The installer skips the INI in this mode. **Replace** can

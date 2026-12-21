@@ -2247,7 +2247,7 @@ or WebSocket calls.
 - No API, driver, or test code accesses a DAO directly.
 
 ## 18. Working test
-php tests/dialogue-request-example.php --api=http://localhost/chim/api/v1
+php tests/dialogue-request-example.php --api=http://localhost:8100/chim/api/v1
 
 ## Bounded Rechat
 
