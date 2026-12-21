@@ -72,6 +72,7 @@
 #include "features/interact/InventoryGrab.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/factions/FactionExport.h"
+#include "features/init/InitializeChim.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/MapIconSync.h"
 #include "features/locations/NamedPlaces.h"
@@ -1135,6 +1136,8 @@ namespace chim {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
                         MapIconSync::get().onManifestAccepted(epoch);
+                        // After the two checks above, so Initialize CHIM waits on the exports they start.
+                        InitializeChim::get().onManifestAccepted(epoch);
                     });
                     // The Recent Context starts with the save's latest lines.
                     if (session) {
@@ -1180,6 +1183,7 @@ namespace chim {
                 CombatBark::get().invalidate("load");
                 LocationExport::get().onGameEnding();
                 FactionExport::get().onGameEnding();
+                InitializeChim::get().onGameEnding();
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
@@ -1236,6 +1240,7 @@ namespace chim {
                 CombatBark::get().invalidate("new_game");
                 LocationExport::get().onGameEnding();
                 FactionExport::get().onGameEnding();
+                InitializeChim::get().onGameEnding();
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
@@ -1314,19 +1319,30 @@ namespace chim {
     void GameEvents::initUtilities() {
         // The window shows the export's progress each time it changes and when it opens; its buttons
         // start and stop the export. Everything here runs on the game thread.
+        // Each export also tells Initialize CHIM, which runs them as its steps.
         const auto showProgress = [](const VoiceExport::Progress& argProgress) {
             UtilitiesView::setVoiceExport({argProgress.running, argProgress.total, argProgress.stored, argProgress.failed, argProgress.missing, argProgress.message});
+            InitializeChim::get().onStepProgress(InitializeChim::Step::Voices, argProgress.running, argProgress.message);
         };
         VoiceExport::get().setProgressHandler(showProgress);
         const auto showLocations = [](const LocationExport::Progress& argProgress) {
             UtilitiesView::setLocationExport({argProgress.running, argProgress.total, argProgress.sent, argProgress.stored, argProgress.refused, argProgress.message});
+            InitializeChim::get().onStepProgress(InitializeChim::Step::Locations, argProgress.running, argProgress.message);
         };
         LocationExport::get().setProgressHandler(showLocations);
+        FactionExport::get().setProgressHandler([](const FactionExport::Progress& argProgress) {
+            InitializeChim::get().onStepProgress(InitializeChim::Step::Factions, argProgress.running, argProgress.message);
+        });
         const auto showMapTiles = [](const BglMapTiles::Progress& argProgress) {
             UtilitiesView::setMapTiles({argProgress.running, argProgress.total, argProgress.done, argProgress.ready, argProgress.missing, argProgress.uploaded,
                 argProgress.refused, argProgress.message});
+            InitializeChim::get().onStepProgress(InitializeChim::Step::MapTiles, argProgress.running, argProgress.message);
         };
         BglMapTiles::get().setProgressHandler(showMapTiles);
+        const auto showInitialize = [](const InitializeChim::Progress& argProgress) {
+            UtilitiesView::setInitialize({argProgress.running, argProgress.step, argProgress.steps, argProgress.message});
+        };
+        InitializeChim::get().setProgressHandler(showInitialize);
         // Every terrain tile that finishes, the in-game map's as well, is sent to the server from here on.
         BglMapTiles::get().init();
         NamedPlaces::get().setStateHandler([](const NamedPlaces::State& argState) {
@@ -1336,7 +1352,8 @@ namespace chim {
         });
         UtilitiesView::init(
             []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
-            [showProgress, showLocations, showMapTiles]() {
+            [showProgress, showLocations, showMapTiles, showInitialize]() {
+                showInitialize(InitializeChim::get().getProgress());
                 showProgress(VoiceExport::get().getProgress());
                 showLocations(LocationExport::get().getProgress());
                 showMapTiles(BglMapTiles::get().getProgress());
@@ -1346,6 +1363,7 @@ namespace chim {
             });
         UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
         UtilitiesView::setMapTileActions([]() { BglMapTiles::get().start(); }, []() { BglMapTiles::get().stop(); });
+        UtilitiesView::setInitializeActions([]() { InitializeChim::get().start(); }, []() { InitializeChim::get().stop(); });
         UtilitiesView::setPlaceActions(
             [](const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags, const std::string& argDescription) {
                 NamedPlaces::get().create(argName, argRadius, argShared, argTags, argDescription);

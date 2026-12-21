@@ -7,6 +7,8 @@
  * over the footer, or with the arrow keys once Tab reaches the footer.
  *
  * Web -> native: window.chim4UtilitiesCommand(json), registered by the plugin, with
+ *   {"action": "initialize"}       the Initialize CHIM button
+ *   {"action": "stop_initialize"}  the Initialize CHIM Stop button
  *   {"action": "export_voices"}  the Export game voices button
  *   {"action": "stop_voices"}    the game voices Stop button
  *   {"action": "export_locations"}  the Send locations button
@@ -21,6 +23,8 @@
  *   {"action": "close", "opening"}  Esc or the close button
  *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
  * Native -> web:
+ *   window.chim4UtilitiesSetInitialize(json)
+ *     {"running", "step", "steps", "message"}  progress of Initialize CHIM: the step running and its line
  *   window.chim4UtilitiesSetVoiceExport(json)
  *     {"running", "total", "stored", "failed", "missing", "message"}  progress of the voice export
  *   window.chim4UtilitiesSetLocationExport(json)
@@ -39,7 +43,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 10;
+    window.chim4UtilitiesVersion = 11;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
@@ -80,6 +84,11 @@
     var closeButton = document.getElementById('tools-close');
     var helpFooter = document.getElementById('help-footer');
     var footerHelp = document.getElementById('hover-description');
+    var initStartButton = document.getElementById('init-start');
+    var initStopButton = document.getElementById('init-stop');
+    var initBar = document.getElementById('init-bar');
+    var initCounts = document.getElementById('init-counts');
+    var initStatus = document.getElementById('init-status');
     var exportButton = document.getElementById('voices-export');
     var stopButton = document.getElementById('voices-stop');
     var bar = document.getElementById('voices-bar');
@@ -142,6 +151,7 @@
     var QUEST_STOP_CONFIRM_LABEL = 'Confirm Stop';
     var QUEST_STOP_IDLE = 'Press twice to end every AI quest.';
     // Idle status lines: when each tool should be run.
+    var INIT_IDLE = 'Runs by itself on the first load of a load order.';
     var LOCATIONS_IDLE = 'Run once, and after adding location mods.';
     var MAP_TILES_IDLE = 'Run once in each world.';
     var VOICES_IDLE = 'Run once, and after adding voice mods.';
@@ -342,6 +352,29 @@
             event.preventDefault();
         }
     });
+
+    // Shows Initialize CHIM: the bar fills by step, "Step N of M" above the plugin's line for the step.
+    window.chim4UtilitiesSetInitialize = function (json) {
+        var state;
+        try {
+            state = JSON.parse(json);
+        } catch (error) {
+            return;
+        }
+        if (!state || typeof state !== 'object') {
+            return;
+        }
+        var steps = count(state.steps);
+        var step = Math.min(count(state.step), steps);
+        var running = state.running === true;
+        var finished = running ? step - 1 : step;
+        initBar.style.width = (steps > 0 ? Math.round(Math.max(0, finished) * 100 / steps) : 0) + '%';
+        initCounts.textContent = running && steps > 0 ? 'Step ' + step + ' of ' + steps : '';
+        initStatus.textContent = statusText(state.message, INIT_IDLE);
+        initStartButton.disabled = running;
+        initStopButton.disabled = !running;
+        initStopButton.closest('.layout-card').classList.toggle('running', running);
+    };
 
     // Shows the export progress: the bar, the counts, the message and which buttons can be used.
     window.chim4UtilitiesSetVoiceExport = function (json) {
@@ -624,6 +657,14 @@
             event.preventDefault();
             placeCreateButton.click();
         }
+    });
+
+    initStartButton.addEventListener('click', function () {
+        sendCommand({action: 'initialize'});
+    });
+
+    initStopButton.addEventListener('click', function () {
+        sendCommand({action: 'stop_initialize'});
     });
 
     locationsExportButton.addEventListener('click', function () {

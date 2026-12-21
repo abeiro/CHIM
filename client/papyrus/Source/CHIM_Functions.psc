@@ -127,6 +127,10 @@ function vrGesture(string a_eventName) global native
 
 bool function isDependencyLoaded(String dependency) Global Native
 
+; Initialize CHIM (CHIM MCM, Status page): sends locations, factions and missing voice samples, then builds
+; the map tiles of the current world, unless a run is going. Returns its current line; it goes on without the caller.
+string function startInitialize() Global Native
+
 ; Start the Utilities voice export and return its current status for the MCM.
 string function startVoiceExport() Global Native
 

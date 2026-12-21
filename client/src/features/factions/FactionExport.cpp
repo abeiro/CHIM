@@ -72,6 +72,11 @@ namespace chim {
         return *instance;
     }
 
+    void FactionExport::setProgressHandler(ProgressHandler argHandler) {
+        // Set once at kDataLoaded, on the game thread, before any export can start.
+        onProgress = std::move(argHandler);
+    }
+
     void FactionExport::start() {
         // The MCM's Send All Factions option.
         begin(false);
@@ -267,6 +272,9 @@ namespace chim {
         ++sequence;
         ++attempt;
         progress.message = std::format("Sending factions ({} of {})...", progress.sent + count, progress.total);
+        if (onProgress) {
+            onProgress(progress);
+        }
         finalSent = queue.empty() && !batchFailed;
         nlohmann::json body{{"type", "factions.batch"}, {"export_id", exportId}, {"sequence", sequence}, {"final", finalSent},
             {"factions", std::move(records)}};
@@ -355,6 +363,9 @@ namespace chim {
         }
         automatic = false;
         quietFinish = false;
+        if (onProgress) {
+            onProgress(progress);
+        }
     }
 
     int FactionExport::exportedFormatOf(const std::string& argServer) {
