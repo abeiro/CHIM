@@ -115,12 +115,12 @@ namespace chim {
             // object NPC is found again.
             entry.previousName = Text::from(reference->GetDisplayFullName());
             reference->SetDisplayName(RE::BSFixedString(entry.name), true);
-            // A short Soul Trap glow from Skyrim.esm shows which item became the NPC; nothing plays when it is missing.
-            constexpr RE::FormID SOUL_TRAP_EFFECT = 0x0F5D24;
+            // A short Soul Trap glow (Skyrim.esm SoulTrapFXShader) shows which item became the NPC; nothing plays when
+            // it is missing.
+            constexpr RE::FormID SOUL_TRAP_SHADER = 0x0506D7;
             auto* data = RE::TESDataHandler::GetSingleton();
-            auto* effect = data ? PluginForms::lookup<RE::EffectSetting>(*data, SOUL_TRAP_EFFECT, "Skyrim.esm") : nullptr;
-            if (effect && effect->data.effectShader) {
-                glow = reference->ApplyEffectShader(effect->data.effectShader, 2.0f) != nullptr;
+            if (auto* shader = data ? PluginForms::lookup<RE::TESEffectShader>(*data, SOUL_TRAP_SHADER, "Skyrim.esm") : nullptr) {
+                glow = reference->ApplyEffectShader(shader, 2.0f) != nullptr;
             }
         }
         {

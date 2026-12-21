@@ -40,7 +40,7 @@ The **Voice** list offers **Random** (the default) and the generic vanilla voice
 
 The name is locked: the plugin always sends the stored name, never the item's display name. The binding (`NarratorObject`) is `{ref_plugin, ref_id, base_plugin, base_id}`, one exact reference by plugin and local ID, or a persistent runtime (`FF`) reference by its full ID. Actors, stacks, non-persistent `FF` references and objects already bound are refused. Two identical copies stay two objects; only the bound one answers.
 
-On creation the item plays a 2-second Soul Trap glow (the hit shader of Skyrim.esm's `EnchSoulTrapFFAimedArea`, `000F5D24`; nothing plays when it is missing) and takes the NPC's name as its custom name (`SetDisplayName`).
+On creation the item plays a 2-second Soul Trap glow (Skyrim.esm's `SoulTrapFXShader`, `000506D7`; nothing plays when it is missing) and takes the NPC's name as its custom name (`SetDisplayName`).
 
 ## Carrying and dropping
 
