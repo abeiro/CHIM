@@ -35,15 +35,15 @@
     // control and Escape still dismiss.
     var KINDS = {
         purchase: {
-            title: 'Confirm purchase',
-            closeLabel: 'Cancel purchase',
+            title: 'Confirm Purchase',
+            closeLabel: 'Cancel Purchase',
             dismiss: 'cancel',
             shown: [acceptButton],
             controls: [cancelButton, acceptButton, closeButton],
             effectful: {buy: true}
         },
         payment: {
-            title: 'Give gold',
+            title: 'Give Gold',
             closeLabel: 'Decline',
             dismiss: 'cancel',
             shown: [giveButton],
@@ -60,16 +60,16 @@
             effectful: {submit: true, resist: true}
         },
         rollback: {
-            title: 'Dragon Break warning',
-            closeLabel: 'Decide later',
-            cancelText: 'Decide later',
+            title: 'Dragon Break Warning',
+            closeLabel: 'Decide Later',
+            cancelText: 'Decide Later',
             dismiss: 'dismiss',
             shown: [deleteButton, keepButton],
             controls: [cancelButton, deleteButton, keepButton, closeButton],
             effectful: {keep: true, 'delete': true}
         },
         rollbackDelete: {
-            title: 'Delete history?',
+            title: 'Delete History?',
             closeLabel: 'Cancel',
             dismiss: 'dismiss',
             shown: [deleteButton],
@@ -86,35 +86,35 @@
         },
         narrator: {
             title: 'Allow Action?',
-            closeLabel: 'Do not allow',
+            closeLabel: 'Do Not Allow',
             dismiss: 'cancel',
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
         },
         version: {
-            title: 'Version mismatch',
+            title: 'Version Mismatch',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         incompatible: {
-            title: 'Incompatible versions',
+            title: 'Incompatible Versions',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         connection: {
-            title: 'CHIM connection warning',
+            title: 'CHIM Connection Warning',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         pluginIssues: {
-            title: 'CHIM plugin warning',
+            title: 'CHIM Plugin Warning',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         plugin: {
             title: 'Allow Action?',
-            closeLabel: 'Do not allow',
+            closeLabel: 'Do Not Allow',
             dismiss: 'cancel',
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],

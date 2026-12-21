@@ -10,7 +10,9 @@ button:focus-visible { outline: 3px solid white; outline-offset: 2px; }
 button:disabled { opacity: .6; cursor: default; }
 /* The status shares the close strip, so the bar stays one slim row. */
 #status { flex: 1; min-width: 0; margin: 0; padding: 0 4px; font-size: 13px; }
-header #close { padding: 6px 16px; }
+/* The same framed square X as the CHIM menu, Diaries and confirmations. */
+header #close { width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: var(--chim-close-image) no-repeat center / contain; color: var(--chim-text-strong); font-size: 24px; line-height: 1; }
+header #close:hover { background-image: var(--chim-close-hover-image); }
 #frame-slot { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 iframe { display: block; width: 125%; height: 125%; transform: scale(.8); transform-origin: top left; border: none; background: white; }
 #confirm { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.8); }

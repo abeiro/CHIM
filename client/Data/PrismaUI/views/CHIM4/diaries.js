@@ -106,7 +106,14 @@
             name.textContent = author.name;
             var meta = document.createElement('span');
             meta.className = 'diaries-author-meta';
-            meta.textContent = author.entries + (author.entries === 1 ? ' entry' : ' entries') + (author.latest ? ' · ' + author.latest : '');
+            meta.textContent = author.entries + (author.entries === 1 ? ' entry' : ' entries');
+            // The date gets its own line so it never splits mid-date.
+            if (author.latest) {
+                var latest = document.createElement('span');
+                latest.className = 'diaries-author-date';
+                latest.textContent = ' ' + author.latest;
+                meta.appendChild(latest);
+            }
             // Every row keeps the rounded frame; the silhouette shows when there is no picture or it fails.
             var frame = document.createElement('span');
             frame.className = 'list-portrait';
