@@ -306,6 +306,9 @@ namespace chim {
         if (!found) {
             return std::nullopt;
         }
+        if (held && !argEntry.talkWhileCarried) {
+            return std::nullopt;
+        }
         auto* world = held ? nullptr : RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
         if (!held && !world) {
             return std::nullopt;
@@ -485,7 +488,7 @@ namespace chim {
     }
 
     void ObjectNpcs::write(SKSE::SerializationInterface& argInterface) {
-        // One JSON text: [{binding, name, bio, character_id, previous_name, private, voice}]. Nothing is written while the
+        // One JSON text: [{binding, name, bio, character_id, previous_name, private, talk_while_carried, voice}]. Nothing is written while the
         // save has no object NPC.
         Json saved = Json::array();
         {
@@ -497,7 +500,8 @@ namespace chim {
                     entry.characterId = agent->characterId;
                 }
                 saved.push_back({{"binding", entry.binding}, {"name", entry.name}, {"bio", entry.bio}, {"character_id", entry.characterId},
-                    {"previous_name", entry.previousName}, {"private", entry.isPrivate}, {"voice", entry.voice}});
+                    {"previous_name", entry.previousName}, {"private", entry.isPrivate}, {"talk_while_carried", entry.talkWhileCarried},
+                    {"voice", entry.voice}});
                 if (!entry.moved.is_null()) {
                     saved.back()["moved"] = entry.moved;
                 }
@@ -546,6 +550,8 @@ namespace chim {
             }
             // A save made before private and voice existed has neither: the object is public with the voice it has.
             entries.back().isPrivate = row.value("private", Json()).is_boolean() && row["private"].get<bool>();
+            // A save made before Talk while carried existed lets it talk while carried.
+            entries.back().talkWhileCarried = !row.value("talk_while_carried", Json()).is_boolean() || row["talk_while_carried"].get<bool>();
             if (row.contains("voice") && row["voice"].is_string() && isGenericVoice(row["voice"].get<std::string>())) {
                 entries.back().voice = row["voice"].get<std::string>();
             }
@@ -555,6 +561,26 @@ namespace chim {
             }
         }
         spdlog::info("object_npcs_loaded count={}", entries.size());
+    }
+
+    void ObjectNpcs::applySettings(std::int64_t argCharacterId, const std::string& argRid, const Json& argSettings) {
+        if (!argSettings.is_object() || !argSettings.value("private", Json()).is_boolean() ||
+            !argSettings.value("talk_while_carried", Json()).is_boolean()) {
+            spdlog::warn("object_npc_settings_ignored character_id={} rid={} reason=malformed", argCharacterId, argRid);
+            return;
+        }
+        std::lock_guard lock(mutex);
+        const auto entry = std::ranges::find_if(entries, [argCharacterId, &argRid](const Entry& argEntry) {
+            return (argCharacterId > 0 && argEntry.characterId == argCharacterId) || (!argRid.empty() && argEntry.rid == argRid);
+        });
+        if (entry == entries.end()) {
+            spdlog::info("object_npc_settings_ignored character_id={} rid={} reason=not_in_save", argCharacterId, argRid);
+            return;
+        }
+        entry->isPrivate = argSettings["private"].get<bool>();
+        entry->talkWhileCarried = argSettings["talk_while_carried"].get<bool>();
+        spdlog::info("object_npc_settings character_id={} rid={} private={} talk_while_carried={}", argCharacterId, entry->rid, entry->isPrivate,
+            entry->talkWhileCarried);
     }
 
     void ObjectNpcs::reset() {

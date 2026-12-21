@@ -963,6 +963,11 @@ namespace chim {
         const auto type = data->value("type", nlohmann::json());
         if (type == "npc.add.result") {
             NpcRegistration::onResult(*data);
+        } else if (type == "npc.settings") {
+            // The NPC editor saved new settings of an object NPC.
+            const auto id = data->find("character_id");
+            ObjectNpcs::applySettings(id != data->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0, std::string(),
+                data->value("object_settings", nlohmann::json()));
         } else if (type == "plugins.status") {
             // A plugin's state changed outside a sync (sync.md, "Report"); CHIM_API's status cache follows it.
             PluginSync::get().onStatusPush(*data);

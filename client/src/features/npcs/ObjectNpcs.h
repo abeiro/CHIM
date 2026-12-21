@@ -105,10 +105,16 @@ namespace chim {
         // How far from the player a dropped item is looked for when the drop event names no reference.
         static constexpr float DROP_DISTANCE = 1024.0f;
 
+        // Any thread: the server's stored settings of an object NPC ({"private": bool, "talk_while_carried": bool}),
+        // from an npc.add.result (argRid) or an npc.settings push after the NPC editor saved them (argCharacterId).
+        // They replace the saved ones; the entry is found by its character ID when known, else by argRid.
+        static void applySettings(std::int64_t argCharacterId, const std::string& argRid, const nlohmann::json& argSettings);
+
         // Any thread: a line of object NPC argSpeakerId ended, so its reply no longer needs watching.
         static void onLineEnded(RE::FormID argSpeakerId);
 
-        // Co-save: writes {binding, name, bio, character_id, private, voice, moved} of every object NPC of this save.
+        // Co-save: writes {binding, name, bio, character_id, private, talk_while_carried, voice, moved} of every object
+        // NPC of this save.
         static void write(SKSE::SerializationInterface& argInterface);
 
         // Co-save: reads the object NPCs of the save being loaded.
@@ -127,6 +133,8 @@ namespace chim {
             std::string    rid;
             std::string    previousName;
             bool           isPrivate = false;
+            // False when the NPC editor turned off Talk while carried: carried, it is not present and never answers.
+            bool           talkWhileCarried = true;
             // The voice type the player picked; empty when the server chose one at random.
             std::string    voice;
             // The binding of the reference made when the player dropped the item, or null while the NPC is still on

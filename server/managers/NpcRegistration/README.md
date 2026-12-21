@@ -64,7 +64,7 @@ Biography autofill leaves matched and previously imported stock profiles alone.
 | activation | no | auto (default), inactive, manual or manual_off. Other strings return 400. See section 5. |
 | `kind` | no | `object` registers a world object the player turned into an NPC (Make this an NPC); `rid` is then the object reference. Absent or null is an ordinary actor; any other value is a `400`. See section 6. |
 | `bio` | no | With `kind` `object` only: the player's short biography, up to 2000 characters, line breaks allowed. Written to `core_npc.npc_static_bio` when the NPC is created; later requests only fill an empty one. |
-| `private` | no | With `kind` `object` only: `true` when only the player may hear the object. Stored as `metadata.private`; absent counts as `false`, any non-boolean is a `400`. See section 6. |
+| `private` | no | With `kind` `object` only: `true` when only the player may hear the object. Stored as `metadata.private` when the NPC is first registered; later values are ignored. Absent counts as `false`, any non-boolean is a `400`. See section 6. |
 
 One NPC per request. Responses:
 
@@ -297,7 +297,14 @@ On every such request the server:
   stored, so Background Life never enrolls it automatically;
 - writes `bio` over a creation template on a new NPC, and otherwise only into
   an empty biography;
-- stores `metadata.private` from `private`. While a private object NPC is the
+- stores `metadata.private` from `private` on the first registration only.
+  After that the NPC editor's Item tab owns it, with
+  `metadata.talk_while_carried` (absent means `true`); a saved change is
+  pushed to the game at once as the notification
+  `{"type": "npc.settings", "character_id": id, "object_settings": {...}}`,
+  and every `npc.add.result` of an object NPC carries the stored values as
+  `npc.object_settings` (`{"private": bool, "talk_while_carried": bool}`).
+  While a private object NPC is the
   listener of a player line, `dialogue/request.php` marks every present actor
   `hears: false`, clears the companions and drops the Rechat and shared
   conversation fields, so no other NPC witnesses the exchange;

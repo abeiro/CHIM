@@ -24,7 +24,16 @@ An object NPC is public, like any NPC, unless it is made **Private** (see below)
 - The server applies the same rule when the listener is a private object NPC (`metadata.private`), whatever the plugin sent.
 - It still sees the actors around it in its own prompt, hears the events around it, and can be named or picked in the Scene drawer by the player.
 
-The choice is made once at creation and cannot be changed.
+The choice is made at creation. After that the server owns it: see "Settings" below.
+
+## Settings
+
+The NPC editor shows an **Item** tab for an object NPC (`metadata.kind` `object`), and hides Relationships, Background Life and Schedules, which never apply to an item. The tab has two switches, saved with the NPC like any field:
+
+- **Private** (`metadata.private`): see above.
+- **Talk while carried** (`metadata.talk_while_carried`, absent means on). When off, a carried object is not present: it is not listed, never answers and never hears from the player's inventory. It talks again once it lies in the world.
+
+A saved change reaches the game at once: the server pushes `{"type": "npc.settings", "character_id": id, "object_settings": {"private": bool, "talk_while_carried": bool}}` on the socket, and `ObjectNpcs::applySettings` puts the values in place of the saved ones. Every `npc.add.result` of an object NPC carries the same `npc.object_settings`, so a push missed while the game was not connected is caught up at the next registration. The plugin still sends `private` at creation; the server ignores it afterwards.
 
 ## Profile and portrait
 
@@ -61,7 +70,7 @@ On the server the object is an ordinary `core_npc`, linked through `core_npc_act
 |---|---|
 | `kind` | `"object"` |
 | `bio` | The player's short bio, up to 2000 bytes, line breaks allowed. Sent on every registration; the server writes it on creation and later only fills an empty biography. |
-| `private` | `true` for a private object (see "Private"); left out otherwise. Stored as `metadata.private` on every registration. |
+| `private` | `true` for a private object (see "Private"); left out otherwise. Stored as `metadata.private` on the first registration only. |
 | `voice_id` | The voice the player picked; left out for **Random**. Fills only an empty `voiceid`. |
 
 `rid` is the object reference, `base_rid` its base, `plugin` the reference's plugin (none for `FF`), `name` the chosen name and `activation` `"manual"`. Class carries the base item name. A saved object also sends its character ID to verify its binding.
@@ -94,7 +103,7 @@ An object NPC hears and speaks in Rechat like an NPC. With Lydia and a skull NPC
 
 ## Saves
 
-The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id, previous_name, private, voice}`, plus `moved` for an object dropped after being carried, at most 32 entries. An entry without `private` or `voice`, from a save made before they existed, loads as public with the voice the server already stored. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve yet is kept, never deleted, and registers the first time it is loaded near the player or held. An entry the server refuses before ever accepting it is dropped from the save; one it accepted before is kept through a failed request.
+The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id, previous_name, private, talk_while_carried, voice}`, plus `moved` for an object dropped after being carried, at most 32 entries. An entry without `private`, `talk_while_carried` or `voice`, from a save made before they existed, loads as public, talking while carried, with the voice the server already stored. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve yet is kept, never deleted, and registers the first time it is loaded near the player or held. An entry the server refuses before ever accepting it is dropped from the save; one it accepted before is kept through a failed request.
 
 ## Cancelling
 
