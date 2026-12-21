@@ -77,7 +77,7 @@
 .control-page .table-container tbody tr.is-selected > td:first-child { box-shadow:inset 3px 0 #f27c11, inset 0 1px rgba(242,124,17,.35), inset 0 -1px rgba(242,124,17,.35); }
 
 /* Donor .modal-backdrop-lite and .modal-panel: centred 1100px panel, orange MagicCards title and Close in the head, scrolling body. */
-.control-page .control-payload-dialog { width:min(1100px, calc(100vw - 48px)); max-width:none; max-height:calc(100vh - 48px); padding:0; overflow:hidden; color:#f8f9fa; background:#212121; border:1px solid #464646; border-radius:12px; box-shadow:0 14px 48px rgba(0,0,0,.45); }
+.control-page .control-payload-dialog { width:min(1100px, calc(100vw - 48px)); max-width:none; max-height:calc(100vh - 48px); padding:0; overflow:hidden; color:#f8f9fa; background:#212121; border-radius:12px; box-shadow:0 14px 48px rgba(0,0,0,.45); }
 .control-page .control-payload-dialog::backdrop { background:rgba(0,0,0,.7); }
 .control-page .control-payload-dialog .modal-head { flex-wrap:wrap; gap:12px 16px; margin:0; padding:16px 18px; background:rgba(0,0,0,.18); }
 .control-page .control-payload-dialog .modal-body { max-height:calc(100vh - 220px); padding:18px; overflow:auto; }
@@ -232,6 +232,7 @@
 .control-page[data-control-tab="storage"] .sd-details > summary:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 .control-page[data-control-tab="storage"] .sd-details[open] > summary { margin-bottom:8px; }
 .control-page[data-control-tab="storage"] .pt-copy-table .sd-detail { font-size:11px; font-weight:400; }
+.control-page[data-control-tab="storage"] .pt-copy-table .sd-empty { margin-left:6px; vertical-align:1px; }
 .control-page .pt-copy-dialog .sd-confirm-input { width:100%; max-width:22rem; margin:0 0 10px; }
 .control-page .pt-copy-dialog .modal-body p { margin:0 0 10px; line-height:1.5; }
 .control-page .pt-copy-dialog .pt-copy-dialog-actions { justify-content:flex-end; margin:16px 0 0; }
@@ -291,10 +292,9 @@
 .control-page[data-control-tab="database"] .db-job .btn-base { margin-top:6px; }
 .control-page[data-control-tab="database"] .db-kept-list { margin:0; padding-left:18px; }
 .control-page[data-control-tab="database"] .db-kept-list li { margin-bottom:6px; }
-.control-page[data-control-tab="database"] .db-restore-dialog { max-width:min(560px, 92vw); padding:16px 18px; border:1px solid #4a4a4a; border-radius:12px; background:#232323; color:#e8e8e8; }
+.control-page[data-control-tab="database"] .db-restore-dialog { max-width:min(560px, 92vw); padding:16px 18px; border-radius:12px; background:#232323; color:#e8e8e8; }
 .control-page[data-control-tab="database"] .db-restore-dialog::backdrop { background:rgba(0,0,0,.7); }
 .control-page[data-control-tab="database"] .db-restore-dialog ul { margin:0 0 10px; padding-left:18px; }
-.control-page[data-control-tab="database"] .db-restore-reason { margin:0 0 4px; font-size:11px; line-height:1.3; }
 .control-page[data-control-tab="database"] .db-restore-dialog input[name="confirm"] { display:block; width:100%; max-width:22rem; margin:0 0 10px; }
 .control-page[data-control-tab="database"] .db-maintenance { margin-top:22px; padding-top:14px; border-top:1px solid #3a3a3a; }
 .control-page[data-control-tab="database"] .db-maintenance .btn-row { margin-top:8px; }

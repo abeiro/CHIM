@@ -194,7 +194,7 @@
     };
     const render = data => {
         if (data.status === 'no_active_load') {
-            return [el('div', {className: 'empty-state', text: 'No relationship history yet. Load a save in the game, then select Refresh.'})];
+            return [el('div', {className: 'empty-state', text: 'No relationship history yet. It starts once the game has loaded this save and a relationship changes.'})];
         }
         const nodes = [stats(data), scopeLine(data)];
         const note = endNote(data, data.items.length);

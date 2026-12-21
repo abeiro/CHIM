@@ -595,7 +595,7 @@
 
     const fileInfoText = (context) => {
         const { file } = context;
-        const limit = `One WAV, .xwm or .fuz file, up to ${MAX_UPLOAD_TEXT}.`;
+        const limit = `One .wav, .xwm or .fuz file, up to ${MAX_UPLOAD_TEXT}.`;
         if (!file.name) return limit;
         if (file.reading) return `Reading ${file.name}…`;
         if (file.problem) return `${file.name}: ${file.problem}`;

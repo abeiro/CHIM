@@ -2947,6 +2947,8 @@
                     const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC Profile Versions'});
                     const subtitle = make('p',{class:'npc-versions-sub',text:typeof saved.canonical_name === 'string' ? saved.canonical_name : ''});
                     const closeButton = make('button',{type:'button',class:'chim-dialog-close','data-versions-close':'','aria-label':'Close',text:'×'});
+                    // Read-only windows end with Close in the shared footer, as well as the × in the head.
+                    const footClose = make('button',{type:'button',class:'secondary','data-versions-close':'',text:'Close'});
                     const reportButton = make('button',{type:'button',class:'secondary','data-versions-report':'','aria-describedby':'npc-versions-report-cost',
                         title:'Note: this sends one AI request.',text:'Evolution Report'});
                     const status = make('p',{class:'npc-versions-status-line',role:'status','aria-live':'polite','data-versions-status':''});
@@ -2961,7 +2963,8 @@
                         make('div',{class:'npc-versions-head chim-dialog-head'},make('div',{class:'npc-versions-titles'},title,subtitle),
                             make('div',{class:'npc-versions-head-actions'},reportButton,make('span',{class:'visually-hidden',id:'npc-versions-report-cost',text:REPORT_COST})),closeButton),
                         make('p',{class:'npc-versions-note',id:'npc-versions-note',text:'Each change to this NPC\'s biography, profile text or goals keeps the previous values here. Restoring keeps the current profile as a new version first.'}),
-                        status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail));
+                        status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail),
+                        make('div',{class:'chim-dialog-foot npc-versions-foot'},footClose));
                     page.append(dialog);
                     // State of this window: the list as read, the selection, a pending write, a refusal to show and the
                     // evolution report (null, or {phase:'loading'|'done'|'error', ...} for the newest request).
@@ -3011,6 +3014,7 @@
                     };
                     const close = () => { if (!view.busy) teardown(); };
                     closeButton.addEventListener('click',close);
+                    footClose.addEventListener('click',close);
                     // The evolution report box. A report never changes the list, the selection or the restore state.
                     const renderReport = () => {
                         const report = view.report;
@@ -4894,14 +4898,15 @@
                 const localTime = shownDateTime;
                 const render = items => {
                     list.replaceChildren(...items.map(item => {
-                        const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? localTime(item.recorded_at) : null].filter(Boolean).join(' · ');
+                        // The raw game time is an internal counter, so the row shows the local time and keeps game time in the tooltip.
+                        const when = item.recorded_at !== null ? localTime(item.recorded_at) : '';
                         const others = item.event_type === EDITOR_EVENT ? item.recipient_count-1 : 0;
                         const remove = removable(item) ? make('button',{type:'button',class:'secondary npc-history-remove','data-history-remove':String(item.id),
                             'aria-label':'Remove this event from '+ownerName+'\'s history',text:'Remove'}) : null;
                         remove?.addEventListener('click',() => removeEvent(item));
                         return make('li',{class:'npc-history-item','data-history-event':String(item.id)},
                             make('div',{class:'npc-history-meta'},make('span',{class:'npc-history-type',title:String(item.event_type ?? ''),text:item.event_type === EDITOR_EVENT ? 'Added event' : bounded(typeWords(item.event_type ?? ''))}),
-                                when ? make('span',{text:when,title:[item.recorded_at,item.gametm !== null ? 'order '+item.gametm : null].filter(Boolean).join(' · ')}) : null,remove),
+                                when ? make('span',{text:when,title:[item.recorded_at,item.gamets !== null ? 'game time '+item.gamets : null,item.gametm !== null ? 'order '+item.gametm : null].filter(Boolean).join(' · ')}) : null,remove),
                             item.text === null ? make('p',{class:'muted npc-history-text',text:'(No presentation text for this event.)'}) : make('p',{class:'npc-history-text',text:bounded(item.text)}),
                             others > 0 ? make('p',{class:'muted npc-history-shared',text:'Also in the history of '+others+(others === 1 ? ' other NPC.' : ' other NPCs.')}) : null);
                     }));

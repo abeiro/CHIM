@@ -111,10 +111,13 @@
             const remove = el('button', {type: 'button', className: 'btn-base pt-copy-danger-quiet', text: 'Delete…',
                 'aria-label': `Delete ${save.label} (${save.short_id})`, disabled: !data.backup_ready});
             remove.addEventListener('click', () => confirmDelete(save, remove));
-            // The shared label and detail, with "last played …" (save-label.js).
-            const detail = window.SaveLabel.detail(save);
+            // Race, level and day only: Last Played has its own column.
+            const detail = text(save.label_detail);
+            // Same rule as the Saves lists' "Show empty saves" (save-label.js): no save point and under 5 events.
+            const empty = save.save_points === 0 && save.events < 5;
             // The short save ID stays out of view; it is the name's tooltip.
             const name = [el('span', {text: window.SaveLabel.name(save), title: `Save ID ${save.short_id}`}),
+                empty ? el('span', {className: 'status-pill pt-copy-inactive sd-empty', text: 'Empty'}) : null,
                 detail ? el('div', {className: 'pt-copy-muted sd-detail', text: detail}) : null];
             return el('tr', {},
                 el('th', {scope: 'row', className: 'chim-keep-case'}, name),

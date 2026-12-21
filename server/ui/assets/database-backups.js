@@ -150,7 +150,7 @@
         if (shortVersion(version) < shortVersion(current)) {
             return el('span', {className: 'status-pill db-schema-older', text: 'Older', title: `${shortVersion(version)}; this server is at ${shortVersion(current)}`});
         }
-        return el('span', {className: 'status-pill db-schema-newer', text: 'Newer CHIM', title: `${shortVersion(version)}; this server is at ${shortVersion(current)}`});
+        return el('span', {className: 'status-pill db-schema-newer', text: 'Newer CHIM', title: `Made by a newer CHIM, so this server cannot restore it (${shortVersion(version)}; this server is at ${shortVersion(current)})`});
     }
     const contents = backup => {
         const parts = Object.entries(backup.row_counts)
@@ -178,8 +178,6 @@
             else if (isNewer(backup)) blocked = 'This backup is from a newer CHIM than this server.';
             else if (activeJob()) blocked = 'Wait for the running job to finish.';
             cell.append(button('Restore…', previewRestore, {className: 'btn-base btn-secondary', disabled: busy || Boolean(blocked), title: blocked}));
-            // A newer backup can never be restored here, so the reason is shown, not only kept in the tooltip.
-            if (isNewer(backup)) cell.append(el('p', {className: 'db-backup-muted db-restore-reason', text: 'Made by a newer CHIM'}));
             cell.append(button('Download', download));
             cell.append(button(backup.protected ? 'Unprotect' : 'Protect', protect, {'aria-pressed': backup.protected ? 'true' : 'false'}));
         }

@@ -115,7 +115,7 @@
             save: 'Save changes'
         },
         custom: {title: 'Edit Oghma entry', note: 'Your own topic. Topics cannot be renamed; to rename one, add a new entry and delete this one.', save: 'Save changes'},
-        new: {title: 'Add new Oghma entry', note: 'A new topic NPCs can know about. Your entry is saved as <strong>Manual</strong>.', save: 'Add entry'}
+        new: {title: 'Add Oghma entry', note: 'A new topic NPCs can know about. Your entry is saved as <strong>Manual</strong>.', save: 'Add entry'}
     };
     // Per-level help. Standalone entries save a blank "who knows it" as common (every NPC); an addition's blank keeps the stock list.
     const levelHelp = {
@@ -433,7 +433,7 @@
                     <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort Order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
                 </div>
                 <div class="action-container">
-                    <button type="button" class="action-button add-new" data-entry-new>Add New Entry</button>
+                    <button type="button" class="action-button add-new" data-entry-new>Add Entry</button>
                     <form class="search-container" role="search" data-search><input type="text" id="searchBox" name="q" value="${escape(filters.q)}" placeholder="Search topics, aliases, or tags..." aria-label="Search entries" maxlength="256"><button type="submit" class="action-button edit">Search</button></form>
                 </div>
             </div>

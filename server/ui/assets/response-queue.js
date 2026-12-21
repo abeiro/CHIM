@@ -69,7 +69,7 @@
         dialog = current;
         current.className = 'control-payload-dialog';
         current.setAttribute('aria-labelledby','queue-message-title');
-        current.innerHTML = `<div class="modal-head chim-dialog-head"><h2 id="queue-message-title" class="modal-title" title="Message ID ${Number(id)}">Stored Message</h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></div><div class="modal-body"><p role="status">Loading message…</p><dl class="control-record-summary" hidden></dl><details class="control-raw-data"><summary>Raw Data</summary><pre class="modal-pre"></pre></details></div><div class="chim-dialog-foot"><button type="button" class="btn-base" data-close>Close</button></div>`;
+        current.innerHTML = `<div class="modal-head chim-dialog-head"><h2 id="queue-message-title" class="modal-title" title="Message ID ${Number(id)}">Queued Response</h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></div><div class="modal-body"><p role="status">Loading message…</p><dl class="control-record-summary" hidden></dl><details class="control-raw-data"><summary>Raw Data</summary><pre class="modal-pre"></pre></details></div><div class="chim-dialog-foot"><button type="button" class="btn-base" data-close>Close</button></div>`;
         root.append(current);
         const close = () => { closeDialog(); remember(null); (opener?.isConnected ? opener : root).focus(); };
         current.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click',close));

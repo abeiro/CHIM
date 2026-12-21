@@ -56,6 +56,9 @@ dialog.desc-modal textarea { resize: vertical; min-height: 80px; }
 /* Edit / Add New Description and the reviewed import / reset. The donor .modal-backdrop covered only its iframe; the native
    dialog is placed over the same content frame (descriptions.js sizes it), so the hub stays visible above it. */
 dialog.desc-modal { position: fixed; margin: 0; padding: 20px 0; border: 0; border-radius: 8px; max-width: none; max-height: none; overflow-y: auto; background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(5px); color: var(--chim-text, #e9efff); }
+/* The dialog element is a see-through layer over the page; the shared orange frame (page-shell.css) belongs on the visible box. */
+body dialog.desc-modal[open] { border: 0 !important; }
+body dialog.desc-modal .modal-container { border: 1px solid var(--chim-accent, #f27c11) !important; }
 dialog.desc-modal::backdrop { background: transparent; }
 dialog.desc-modal .modal-container { position: relative; top: auto; left: auto; transform: none; margin: 40px auto 24px auto; max-width: 800px; width: 90%; padding: 30px; background-color: #2a2a2a; border-radius: 8px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); }
 dialog.desc-modal.desc-modal-wide .modal-container { max-width: 1000px; }
@@ -65,7 +68,8 @@ dialog.desc-modal.desc-modal-wide .modal-container { max-width: 1000px; }
 dialog.desc-modal .modal-header { margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--chim-border-soft, #343434); background: transparent !important; }
 dialog.desc-modal .chim-dialog-head .modal-title { color: var(--chim-accent, #f27c11) !important; }
 dialog.desc-modal .modal-title:focus { outline: none; }
-dialog.desc-modal .modal-body { padding: 8px 8px 0 0; max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 160px; overflow-y: auto; }
+/* No minimum height: a short window (nothing to remove) otherwise kept an empty band under its footer. */
+dialog.desc-modal .modal-body { padding: 8px 8px 0 0; max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 0; overflow-y: auto; }
 dialog.desc-modal .modal-body label { display: block; margin-top: 15px; color: rgb(242, 124, 17); font-weight: bold; }
 dialog.desc-modal .modal-body label:first-of-type { margin-top: 0; }
 /* Confirmation sentences stay in sentence case. */
