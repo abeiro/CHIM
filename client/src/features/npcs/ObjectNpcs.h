@@ -22,6 +22,8 @@ namespace chim {
 
     // One object NPC found in this load, as plain values that may leave the game thread.
     struct ObjectNpcPresence {
+        // The reference the NPC was created on: its identity for the server, speech and targeting, even after the
+        // player carried the item away (location says where it is now).
         RE::FormID  reference = 0;
         RE::FormID  base = 0;
         std::string rid;
@@ -31,6 +33,8 @@ namespace chim {
         float       distance = 0.0f;
         // Only the player hears it: it is never listed as present to another NPC and opens no Rechat.
         bool        isPrivate = false;
+        // The world reference it lies on now (the original, or the one made when the player dropped it); 0 while held.
+        RE::FormID  location = 0;
     };
 
     // Game thread for every method that reads game objects; onObjectChanged and onLineEnded take only plain IDs and
@@ -93,10 +97,14 @@ namespace chim {
         // audience holds that object (DialogueResults::onObjectChanged).
         static void onObjectChanged(RE::FormID argReference, RE::FormID argBase);
 
+        // Any thread, plain IDs only: the player dropped argHandle, a reference of argBase. When it carries the name of
+        // an object NPC the player was carrying, that NPC lives on the dropped reference from now on.
+        static void onDropped(RE::RefHandle argHandle, RE::FormID argBase);
+
         // Any thread: a line of object NPC argSpeakerId ended, so its reply no longer needs watching.
         static void onLineEnded(RE::FormID argSpeakerId);
 
-        // Co-save: writes {binding, name, bio, character_id, private, voice} of every object NPC of this save.
+        // Co-save: writes {binding, name, bio, character_id, private, voice, moved} of every object NPC of this save.
         static void write(SKSE::SerializationInterface& argInterface);
 
         // Co-save: reads the object NPCs of the save being loaded.
@@ -117,15 +125,22 @@ namespace chim {
             bool           isPrivate = false;
             // The voice type the player picked; empty when the server chose one at random.
             std::string    voice;
+            // The binding of the reference made when the player dropped the item, or null while the NPC is still on
+            // (or carried from) its original reference. binding stays the NPC's identity either way.
+            nlohmann::json moved;
         };
 
         // The reply being watched, by plain IDs and the load it belongs to.
         struct Watch {
             RE::FormID                            reference = 0;
             RE::FormID                            base = 0;
+            RE::FormID                            location = 0;
             std::uint64_t                         epoch = 0;
             std::chrono::steady_clock::time_point deadline;
         };
+
+        // The binding of the reference argEntry lies on or was carried from: its dropped reference, or its original.
+        static const nlohmann::json& place(const Entry& argEntry);
 
         // Game thread: where argEntry is now, or nothing when it is not loaded and not held.
         static std::optional<ObjectNpcPresence> presence(const Entry& argEntry);

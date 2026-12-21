@@ -109,6 +109,19 @@ namespace chim {
         if (!registerEntry(entry, found->reference, found->base)) {
             return "CHIM could not send the new NPC to the server. Try again.";
         }
+        if (auto* reference = held ? nullptr : RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference)) {
+            // The custom name goes with the item into the inventory and back out, which is how a carried or dropped
+            // object NPC is found again.
+            entry.previousName = Text::from(reference->GetDisplayFullName());
+            reference->SetDisplayName(RE::BSFixedString(entry.name), true);
+            // A short Soul Trap glow from Skyrim.esm shows which item became the NPC; nothing plays when it is missing.
+            constexpr RE::FormID SOUL_TRAP_EFFECT = 0x0F5D24;
+            auto* data = RE::TESDataHandler::GetSingleton();
+            auto* effect = data ? PluginForms::lookup<RE::EffectSetting>(*data, SOUL_TRAP_EFFECT, "Skyrim.esm") : nullptr;
+            if (effect && effect->data.effectShader) {
+                reference->ApplyEffectShader(effect->data.effectShader, 2.0f);
+            }
+        }
         {
             std::lock_guard lock(mutex);
             entries.push_back(std::move(entry));
@@ -192,7 +205,8 @@ namespace chim {
                 continue;
             }
             const auto object = presence(*entry);
-            auto* reference = object ? RE::TESForm::LookupByID<RE::TESObjectREFR>(object->reference) : nullptr;
+            // A carried object keeps its name on the inventory item; only a world reference is renamed here.
+            auto* reference = object && object->location != 0 ? RE::TESForm::LookupByID<RE::TESObjectREFR>(object->location) : nullptr;
             if (!reference) {
                 ++entry;
                 continue;
@@ -253,9 +267,15 @@ namespace chim {
         if (!argEntry.rid.empty()) {
             return true;
         }
+        // The server knows the NPC by its original reference, wherever the item is now.
+        const auto identity = NarratorObject::identity(argEntry.binding);
         bool held = false;
-        const auto found = NarratorObject::find(argEntry.binding, held);
-        return found && registerEntry(argEntry, found->reference, found->base);
+        return identity && NarratorObject::find(place(argEntry), held, argEntry.name) &&
+               registerEntry(argEntry, identity->reference, identity->base);
+    }
+
+    const Json& ObjectNpcs::place(const Entry& argEntry) {
+        return argEntry.moved.is_null() ? argEntry.binding : argEntry.moved;
     }
 
     void ObjectNpcs::dropRefused() {
@@ -275,21 +295,22 @@ namespace chim {
     }
 
     std::optional<ObjectNpcPresence> ObjectNpcs::presence(const Entry& argEntry) {
-        // Only an entry registered in this load, found again as the same reference, is present.
-        if (argEntry.rid.empty()) {
+        // Only an entry registered in this load, found on its world reference or carried by the player, is present.
+        const auto identity = ReferenceResolver::parseRid(argEntry.rid);
+        if (!identity) {
             return std::nullopt;
         }
         bool held = false;
-        const auto found = NarratorObject::find(argEntry.binding, held);
-        if (!found || ReferenceResolver::toRid(found->reference) != argEntry.rid) {
+        const auto found = NarratorObject::find(place(argEntry), held, argEntry.name);
+        if (!found) {
             return std::nullopt;
         }
-        auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
-        if (!reference) {
+        auto* world = held ? nullptr : RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
+        if (!held && !world) {
             return std::nullopt;
         }
-        return ObjectNpcPresence{found->reference, found->base, argEntry.rid, argEntry.name, held, held ? 0.0f : distanceToPlayer(*reference),
-            argEntry.isPrivate};
+        return ObjectNpcPresence{*identity, found->base, argEntry.rid, argEntry.name, held, world ? distanceToPlayer(*world) : 0.0f,
+            argEntry.isPrivate, world ? found->reference : 0};
     }
 
     std::optional<ObjectNpcPresence> ObjectNpcs::addressed(const NarratorObjectSelection* argSelection, bool argAllowHeld) {
@@ -301,17 +322,19 @@ namespace chim {
         std::lock_guard lock(mutex);
         for (auto& entry : entries) {
             resolve(entry);
-            if (entry.rid.empty() || !NarratorObject::locate(entry.binding, argSelection)) {
+            auto found = presence(entry);
+            if (!found) {
                 continue;
             }
-            if (auto found = presence(entry)) {
-                if (!found->held) {
+            if (!found->held) {
+                if (NarratorObject::locate(place(entry), argSelection, entry.name)) {
                     return found;
                 }
-                // Keep looking for an aimed item even when a held item registered first.
-                if (argAllowHeld && !held) {
-                    held = std::move(found);
-                }
+                continue;
+            }
+            // Keep looking for an aimed item even when a held item registered first.
+            if (argAllowHeld && !held) {
+                held = std::move(found);
             }
         }
         return held;
@@ -352,13 +375,13 @@ namespace chim {
         if (found->held) {
             return RE::PlayerCharacter::GetSingleton();
         }
-        return RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
+        return RE::TESForm::LookupByID<RE::TESObjectREFR>(found->location);
     }
 
     void ObjectNpcs::watchReply(const ObjectNpcPresence& argObject, const LoadSession& argSession) {
         // One watch at a time, as only the newest player line is answered.
         std::lock_guard lock(mutex);
-        watch = Watch{argObject.reference, argObject.base, argSession.localEpoch, std::chrono::steady_clock::now() + REPLY_WATCH};
+        watch = Watch{argObject.reference, argObject.base, argObject.location, argSession.localEpoch, std::chrono::steady_clock::now() + REPLY_WATCH};
     }
 
     void ObjectNpcs::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {
@@ -368,7 +391,8 @@ namespace chim {
         RE::FormID reference = 0;
         {
             std::lock_guard lock(mutex);
-            if (!watch || ((argReference == 0 || argReference != watch->reference) && (argBase == 0 || argBase != watch->base))) {
+            if (!watch || ((argReference == 0 || (argReference != watch->reference && argReference != watch->location)) &&
+                              (argBase == 0 || argBase != watch->base))) {
                 return;
             }
             const bool current = watch->epoch == LoadEpoch::ready() && std::chrono::steady_clock::now() < watch->deadline;
@@ -384,6 +408,44 @@ namespace chim {
             GameTask::add(tasks, []() { DialogueRequests::cancelObjectReply(); });
         }
         spdlog::info("object_npc_reply_cancelled reference={:08X} reason=object_changed", reference);
+    }
+
+    void ObjectNpcs::onDropped(RE::RefHandle argHandle, RE::FormID argBase) {
+        // The dropped reference is read on the game thread, in the load it was dropped in.
+        GameTask::add(SKSE::GetTaskInterface(), [argHandle, argBase, epoch = LoadEpoch::ready()] {
+            RE::NiPointer<RE::TESObjectREFR> dropped;
+            if (!LoadEpoch::isReady(epoch) || !RE::TESObjectREFR::LookupByHandle(argHandle, dropped) || !dropped ||
+                !dropped->GetBaseObject() || dropped->GetBaseObject()->GetFormID() != argBase) {
+                return;
+            }
+            const auto droppedId = dropped->GetFormID();
+            const auto name = Text::from(dropped->GetDisplayFullName());
+            std::lock_guard lock(mutex);
+            for (auto& entry : entries) {
+                if (entry.name != name) {
+                    continue;
+                }
+                const auto identity = NarratorObject::identity(entry.binding);
+                if (!identity || identity->base != argBase) {
+                    continue;
+                }
+                // An entry whose item still lies somewhere else in the world keeps it.
+                bool held = false;
+                if (const auto found = NarratorObject::find(place(entry), held, entry.name); found && !held && found->reference != droppedId) {
+                    continue;
+                }
+                if (identity->reference == droppedId) {
+                    entry.moved = nullptr;
+                } else if (ReferenceResolver::isRuntimeForm(droppedId)) {
+                    entry.moved = {{"ref_plugin", nullptr}, {"ref_id", ReferenceResolver::toRid(droppedId)},
+                        {"base_plugin", entry.binding["base_plugin"]}, {"base_id", entry.binding["base_id"]}};
+                } else {
+                    continue;
+                }
+                spdlog::info("object_npc_moved rid={} reference={:08X}", entry.rid, droppedId);
+                return;
+            }
+        });
     }
 
     void ObjectNpcs::onLineEnded(RE::FormID argSpeakerId) {
@@ -408,6 +470,9 @@ namespace chim {
                 }
                 saved.push_back({{"binding", entry.binding}, {"name", entry.name}, {"bio", entry.bio}, {"character_id", entry.characterId},
                     {"previous_name", entry.previousName}, {"private", entry.isPrivate}, {"voice", entry.voice}});
+                if (!entry.moved.is_null()) {
+                    saved.back()["moved"] = entry.moved;
+                }
             }
         }
         if (saved.empty()) {
@@ -455,6 +520,10 @@ namespace chim {
             entries.back().isPrivate = row.value("private", Json()).is_boolean() && row["private"].get<bool>();
             if (row.contains("voice") && row["voice"].is_string() && isGenericVoice(row["voice"].get<std::string>())) {
                 entries.back().voice = row["voice"].get<std::string>();
+            }
+            // Only a save whose object was dropped after being carried has one; NarratorObject checks its shape.
+            if (row.contains("moved") && row["moved"].is_object()) {
+                entries.back().moved = row["moved"];
             }
         }
         spdlog::info("object_npcs_loaded count={}", entries.size());

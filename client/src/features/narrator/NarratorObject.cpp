@@ -133,8 +133,10 @@ namespace chim {
 
         // Finds the one reference a binding names and its base. A plugin reference is looked up by its
         // plugin and local ID, a runtime reference by its exact FF ID in the current load. The reference
-        // must have exactly the bound base; nothing else with the same base or name is ever adopted.
-        RE::TESObjectREFR* resolve(const Json& argBinding, RE::TESBoundObject*& argBase) {
+        // must have exactly the bound base; nothing else with the same base or name is ever adopted. A
+        // runtime reference that is not persistent counts only while it still carries argName, the custom
+        // name its Item NPC gave it, so a reused ID never adopts another object.
+        RE::TESObjectREFR* resolve(const Json& argBinding, RE::TESBoundObject*& argBase, std::string_view argName = {}) {
             argBase = nullptr;
             auto* data = RE::TESDataHandler::GetSingleton();
             if (!data || !argBinding.is_object() || argBinding.size() != 4) {
@@ -156,20 +158,25 @@ namespace chim {
             }
             auto* reference = form ? form->As<RE::TESObjectREFR>() : nullptr;
             auto* baseForm = PluginForms::lookup(*data, *baseId, basePlugin->get_ref<const std::string&>());
-            auto* base = baseForm ? baseForm->As<RE::TESBoundObject>() : nullptr;
-            // A runtime reference that is not persistent may be discarded and its ID reused by the engine.
-            if (!reference || !base || reference->GetBaseObject() != base || reference->As<RE::Actor>() ||
-                (refPlugin->is_null() && !reference->IsPersistent())) {
+            // The base is kept even when the reference is gone, so a carried item can still be found by it.
+            argBase = baseForm ? baseForm->As<RE::TESBoundObject>() : nullptr;
+            if (!reference || !argBase || reference->GetBaseObject() != argBase || reference->As<RE::Actor>()) {
                 return nullptr;
             }
-            argBase = base;
+            // A runtime reference that is not persistent may be discarded and its ID reused by the engine.
+            if (refPlugin->is_null() && !reference->IsPersistent() &&
+                (argName.empty() || std::string_view(reference->GetDisplayFullName()) != argName)) {
+                return nullptr;
+            }
             return reference;
         }
 
         // True when exactly one inventory instance of the base names this reference through its original
-        // reference handle, and that instance is a single item. The held original is flagged deleted by the
-        // engine while it is in the inventory; that is normal membership, so the flag is not checked here.
-        bool held(RE::TESObjectREFR* argReference, RE::TESBoundObject* argBase) {
+        // reference handle, or carries argName as its custom name, and that instance is a single item. The held
+        // original is flagged deleted by the engine while it is in the inventory; that is normal membership, so the
+        // flag is not checked here. The custom name an Item NPC gives its object travels with it into the inventory,
+        // while most picked-up items keep no handle, so argReference may be null when only the name is known.
+        bool held(RE::TESObjectREFR* argReference, RE::TESBoundObject* argBase, std::string_view argName = {}) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* changes = player ? player->GetInventoryChanges(true) : nullptr;
             if (!changes || !changes->entryList) {
@@ -191,7 +198,9 @@ namespace chim {
                         return false;
                     }
                     auto* handle = extra ? extra->GetByType<RE::ExtraReferenceHandle>() : nullptr;
-                    if (handle && handle->containerRef.get().get() == argReference) {
+                    auto* text = extra ? extra->GetByType<RE::ExtraTextDisplayData>() : nullptr;
+                    if ((argReference && handle && handle->containerRef.get().get() == argReference) ||
+                        (!argName.empty() && text && std::string_view(text->displayName.c_str()) == argName)) {
                         ++matches;
                         single = extra->GetCount() == 1;
                     }
@@ -372,13 +381,14 @@ namespace chim {
         return !aimed || aimed.get() == reference;
     }
 
-    std::optional<NarratorObject::Located> NarratorObject::locate(const Json& argBinding, const NarratorObjectSelection* argSelection) {
+    std::optional<NarratorObject::Located> NarratorObject::locate(const Json& argBinding, const NarratorObjectSelection* argSelection,
+        std::string_view argName) {
         // Only the exact reference counts. An unresolved, changed or out-of-reach object refuses the turn.
         if (!ActorCondition::onMainThread()) {
             return std::nullopt;
         }
         RE::TESBoundObject* base = nullptr;
-        auto* reference = resolve(argBinding, base);
+        auto* reference = resolve(argBinding, base, argName);
         if (!reference) {
             return std::nullopt;
         }
@@ -387,14 +397,14 @@ namespace chim {
         const auto* cell = reference->GetParentCell();
         const bool inView = aimed.get() == reference && !reference->IsDisabled() && !reference->IsDeleted() &&
                             reference->Is3DLoaded() && cell && cell->IsAttached() && reference->extraList.GetCount() == 1;
-        if (!inView && !held(reference, base) &&
+        if (!inView && !held(reference, base, argName) &&
             !(argSelection && argSelection->binding == argBinding && revalidate(*argSelection))) {
             return std::nullopt;
         }
         return Located{reference->GetFormID(), base->GetFormID()};
     }
 
-    std::optional<NarratorObject::Located> NarratorObject::find(const Json& argBinding, bool& argHeld) {
+    std::optional<NarratorObject::Located> NarratorObject::find(const Json& argBinding, bool& argHeld, std::string_view argName) {
         // The same exact-reference rules as locate(), without the crosshair: a held object counts only as the one
         // count-1 entry naming it, and a world object only while it is loaded, enabled and a single item.
         argHeld = false;
@@ -402,18 +412,36 @@ namespace chim {
             return std::nullopt;
         }
         RE::TESBoundObject* base = nullptr;
-        auto* reference = resolve(argBinding, base);
+        auto* reference = resolve(argBinding, base, argName);
+        // A dropped item's reference is discarded once it is picked up again; the player then carries it by name.
         if (!reference) {
-            return std::nullopt;
+            if (!base || !held(nullptr, base, argName)) {
+                return std::nullopt;
+            }
+            argHeld = true;
+            return Located{0, base->GetFormID()};
         }
         const auto* cell = reference->GetParentCell();
         const bool placed = !reference->IsDisabled() && !reference->IsDeleted() && reference->Is3DLoaded() && cell && cell->IsAttached() &&
                             reference->extraList.GetCount() == 1;
         if (!placed) {
-            argHeld = held(reference, base);
+            argHeld = held(reference, base, argName);
             if (!argHeld) {
                 return std::nullopt;
             }
+        }
+        return Located{reference->GetFormID(), base->GetFormID()};
+    }
+
+    std::optional<NarratorObject::Located> NarratorObject::identity(const Json& argBinding) {
+        // Wherever the object is now: a picked-up plugin reference is deleted but keeps its FormID.
+        if (!ActorCondition::onMainThread()) {
+            return std::nullopt;
+        }
+        RE::TESBoundObject* base = nullptr;
+        auto* reference = resolve(argBinding, base);
+        if (!reference) {
+            return std::nullopt;
         }
         return Located{reference->GetFormID(), base->GetFormID()};
     }

@@ -38,7 +38,18 @@ The **Voice** list offers **Random** (the default) and the generic vanilla voice
 
 ## Name and identity
 
-The name is locked: the plugin always sends the stored name, never the item's display name. The binding (`NarratorObject`) is `{ref_plugin, ref_id, base_plugin, base_id}`, one exact reference by plugin and local ID, or a persistent runtime (`FF`) reference by its full ID. Actors, stacks, non-persistent `FF` references and objects already bound are refused. A held object counts only as the one count-1 inventory entry that names it. Two identical copies stay two objects; only the bound one answers.
+The name is locked: the plugin always sends the stored name, never the item's display name. The binding (`NarratorObject`) is `{ref_plugin, ref_id, base_plugin, base_id}`, one exact reference by plugin and local ID, or a persistent runtime (`FF`) reference by its full ID. Actors, stacks, non-persistent `FF` references and objects already bound are refused. Two identical copies stay two objects; only the bound one answers.
+
+On creation the item plays a 2-second Soul Trap glow (the hit shader of Skyrim.esm's `EnchSoulTrapFFAimedArea`, `000F5D24`; nothing plays when it is missing) and takes the NPC's name as its custom name (`SetDisplayName`).
+
+## Carrying and dropping
+
+Picking up an ordinary item deletes its world reference; the inventory keeps no link to it. The custom name does travel with the item, so it is the item's identity while carried:
+
+- **Carried:** the player carries the object when the inventory holds exactly one single item of the bound base with the NPC's name (`ExtraTextDisplayData`). It is then held: always within hearing, it hears and speaks from the player. The older rule, the one count-1 entry whose reference handle names the bound reference, still counts too.
+- **Dropped:** when the player drops an item of the base carrying the NPC's name (`TESContainerChangedEvent`), the NPC moves to the new reference. The entry keeps its original `binding` as its identity (the server's `rid` never changes) and stores the new reference as `moved`, a binding to a non-persistent `FF` reference that counts only while that reference still carries the NPC's name, so a reused ID never adopts another object. Dropping it where it came from (the original reference) clears `moved`.
+- **Stored, sold or taken:** an object in a container or another inventory is not present until the player carries it again or it lies in the world.
+- `ObjectNpcPresence.reference` is always the original reference (server identity, speech, targeting); `location` is the world reference it lies on now, 0 while carried.
 
 On the server the object is an ordinary `core_npc`, linked through `core_npc_actor` by its plugin and refid (or `FF` rid). This deliberately uses the actor link for a non-actor reference: about 40 server files resolve NPCs through `ActorReferenceResolver`, and a separate object type would have to be taught to all of them. The server ReferenceResolver plan records the exception.
 
@@ -83,7 +94,7 @@ An object NPC hears and speaks in Rechat like an NPC. With Lydia and a skull NPC
 
 ## Saves
 
-The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id, previous_name, private, voice}`, at most 32 entries. An entry without `private` or `voice`, from a save made before they existed, loads as public with the voice the server already stored. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve yet is kept, never deleted, and registers the first time it is loaded near the player or held. An entry the server refuses before ever accepting it is dropped from the save; one it accepted before is kept through a failed request.
+The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id, previous_name, private, voice}`, plus `moved` for an object dropped after being carried, at most 32 entries. An entry without `private` or `voice`, from a save made before they existed, loads as public with the voice the server already stored. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve yet is kept, never deleted, and registers the first time it is loaded near the player or held. An entry the server refuses before ever accepting it is dropped from the save; one it accepted before is kept through a failed request.
 
 ## Cancelling
 
