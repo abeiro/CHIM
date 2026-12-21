@@ -109,6 +109,7 @@ namespace chim {
         if (!registerEntry(entry, found->reference, found->base)) {
             return "CHIM could not send the new NPC to the server. Try again.";
         }
+        bool glow = false;
         if (auto* reference = held ? nullptr : RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference)) {
             // The custom name goes with the item into the inventory and back out, which is how a carried or dropped
             // object NPC is found again.
@@ -119,15 +120,15 @@ namespace chim {
             auto* data = RE::TESDataHandler::GetSingleton();
             auto* effect = data ? PluginForms::lookup<RE::EffectSetting>(*data, SOUL_TRAP_EFFECT, "Skyrim.esm") : nullptr;
             if (effect && effect->data.effectShader) {
-                reference->ApplyEffectShader(effect->data.effectShader, 2.0f);
+                glow = reference->ApplyEffectShader(effect->data.effectShader, 2.0f) != nullptr;
             }
         }
         {
             std::lock_guard lock(mutex);
             entries.push_back(std::move(entry));
         }
-        spdlog::info("object_npc_created reference={:08X} base={:08X} held={} private={} voice={}", found->reference, found->base, held,
-            argPrivate, argVoice.empty() ? "random" : argVoice);
+        spdlog::info("object_npc_created reference={:08X} base={:08X} held={} private={} voice={} glow={}", found->reference, found->base, held,
+            argPrivate, argVoice.empty() ? "random" : argVoice, glow);
         return {};
     }
 
@@ -411,29 +412,56 @@ namespace chim {
     }
 
     void ObjectNpcs::onDropped(RE::RefHandle argHandle, RE::FormID argBase) {
-        // The dropped reference is read on the game thread, in the load it was dropped in.
+        // The drop is still running when its event arrives, so the dropped item is looked for in the next task: the
+        // event's reference, else the references of the base near the player.
         GameTask::add(SKSE::GetTaskInterface(), [argHandle, argBase, epoch = LoadEpoch::ready()] {
-            RE::NiPointer<RE::TESObjectREFR> dropped;
-            if (!LoadEpoch::isReady(epoch) || !RE::TESObjectREFR::LookupByHandle(argHandle, dropped) || !dropped ||
-                !dropped->GetBaseObject() || dropped->GetBaseObject()->GetFormID() != argBase) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!LoadEpoch::isReady(epoch) || !player) {
                 return;
             }
-            const auto droppedId = dropped->GetFormID();
-            const auto name = Text::from(dropped->GetDisplayFullName());
+            std::vector<RE::NiPointer<RE::TESObjectREFR>> candidates;
+            if (RE::NiPointer<RE::TESObjectREFR> dropped; argHandle != 0 && RE::TESObjectREFR::LookupByHandle(argHandle, dropped) && dropped) {
+                candidates.push_back(std::move(dropped));
+            }
+            auto* cell = player->GetParentCell();
+            if (candidates.empty() && cell) {
+                // The visitor holds the cell's lock, so the references are only collected there. Outdoors a persistent
+                // reference belongs to the world's persistent cell.
+                const auto collect = [&candidates, argBase](RE::TESObjectREFR* argReference) {
+                    const auto* base = argReference ? argReference->GetBaseObject() : nullptr;
+                    if (base && base->GetFormID() == argBase && !argReference->IsDeleted()) {
+                        candidates.emplace_back(argReference);
+                    }
+                    return candidates.size() < MAX_ENTRIES ? RE::BSContainer::ForEachResult::kContinue : RE::BSContainer::ForEachResult::kStop;
+                };
+                const auto origin = player->GetPosition();
+                cell->ForEachReferenceInRange(origin, DROP_DISTANCE, collect);
+                const auto* world = cell->IsInteriorCell() ? nullptr : player->GetWorldspace();
+                if (world && world->persistentCell && world->persistentCell != cell) {
+                    world->persistentCell->ForEachReferenceInRange(origin, DROP_DISTANCE, collect);
+                }
+            }
             std::lock_guard lock(mutex);
             for (auto& entry : entries) {
-                if (entry.name != name) {
-                    continue;
-                }
                 const auto identity = NarratorObject::identity(entry.binding);
                 if (!identity || identity->base != argBase) {
                     continue;
                 }
-                // An entry whose item still lies somewhere else in the world keeps it.
+                // An entry still carried, or lying somewhere in the world, was not the item dropped.
                 bool held = false;
-                if (const auto found = NarratorObject::find(place(entry), held, entry.name); found && !held && found->reference != droppedId) {
+                if (NarratorObject::find(place(entry), held, entry.name)) {
                     continue;
                 }
+                const auto dropped = std::ranges::find_if(candidates, [&entry](const auto& argCandidate) {
+                    return Text::from(argCandidate->GetDisplayFullName()) == entry.name;
+                });
+                if (dropped == candidates.end()) {
+                    const auto seen = candidates.empty() ? std::string() : Text::limit(Text::from(candidates.front()->GetDisplayFullName()), 64);
+                    spdlog::info("object_npc_drop_unmatched rid={} handle={:08X} candidates={} first_name=\"{}\"", entry.rid, argHandle,
+                        candidates.size(), seen);
+                    continue;
+                }
+                const auto droppedId = (*dropped)->GetFormID();
                 if (identity->reference == droppedId) {
                     entry.moved = nullptr;
                 } else if (ReferenceResolver::isRuntimeForm(droppedId)) {
@@ -442,7 +470,7 @@ namespace chim {
                 } else {
                     continue;
                 }
-                spdlog::info("object_npc_moved rid={} reference={:08X}", entry.rid, droppedId);
+                spdlog::info("object_npc_moved rid={} reference={:08X} from_event={}", entry.rid, droppedId, argHandle != 0);
                 return;
             }
         });

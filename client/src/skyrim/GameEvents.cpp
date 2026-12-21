@@ -1974,8 +1974,10 @@ namespace chim {
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
-                // A carried object NPC lives on the reference its dropped item becomes.
-                ObjectNpcs::onDropped(argEvent.reference.native_handle(), argEvent.baseObj);
+            }
+            // A carried object NPC lives on the reference its dropped item becomes; a scripted drop may name none.
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0) {
+                ObjectNpcs::onDropped(argEvent.reference ? argEvent.reference.native_handle() : 0, argEvent.baseObj);
             }
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
                 // Letters already on the ground near the player are fixed too, so they are looked for.

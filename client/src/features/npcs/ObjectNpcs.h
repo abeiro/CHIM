@@ -97,9 +97,13 @@ namespace chim {
         // audience holds that object (DialogueResults::onObjectChanged).
         static void onObjectChanged(RE::FormID argReference, RE::FormID argBase);
 
-        // Any thread, plain IDs only: the player dropped argHandle, a reference of argBase. When it carries the name of
-        // an object NPC the player was carrying, that NPC lives on the dropped reference from now on.
+        // Any thread, plain IDs only: the player dropped an item of argBase, as reference argHandle (0 when the event
+        // names none). When the dropped reference carries the name of an object NPC the player was carrying, that NPC
+        // lives on it from now on.
         static void onDropped(RE::RefHandle argHandle, RE::FormID argBase);
+
+        // How far from the player a dropped item is looked for when the drop event names no reference.
+        static constexpr float DROP_DISTANCE = 1024.0f;
 
         // Any thread: a line of object NPC argSpeakerId ended, so its reply no longer needs watching.
         static void onLineEnded(RE::FormID argSpeakerId);
