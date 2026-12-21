@@ -1120,6 +1120,10 @@ final class PromptManager
         if (is_string($line['lang'] ?? null) && $line['lang'] !== '') {
             $answer['lang'] = $line['lang'];
         }
+        // The reply's action fields are not stored with the line, so they stay empty here. They are still written, so the
+        // earlier answer shows the same shape as the reply the NPC must give.
+        $answer['action'] = '';
+        $answer['action_item'] = '';
         $answer['message'] = $line['text'];
 
         return json_encode($answer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
