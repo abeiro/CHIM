@@ -5,8 +5,8 @@
  *
  * The call blocks until the reply is complete, so it belongs in workers, routes and
  * deferred hooks. Inside a filter, event or action the game waits on it throws a LogicException. It uses core's fallback order:
- * the chosen connector first, then the Global dialogue fallback connector once. decide() asks a decision connector
- * through CHIM's decision service and never a chat model.
+ * the chosen connector first, then the Global dialogue fallback connector once. decide() uses the decision service,
+ * including its Small background fallback.
  *
  * @api
  */

@@ -3,10 +3,12 @@
    The theme gives every <button> !important sizes and colours, so the legend buttons restate theirs with !important. */
 .control-page[data-control-tab="audit"] .cost-toolbar { align-items:flex-end; gap:8px 18px; }
 .control-page[data-control-tab="audit"] .cost-today { align-self:flex-end; }
+/* The theme gives buttons and links styled as buttons an !important margin; drop it so they line up with the fields. */
+.control-page[data-control-tab="audit"] :is(.cost-today, .cost-steps .btn-base) { margin:0 !important; }
 .control-page[data-control-tab="audit"] .cost-today[aria-current="date"] { border-color:rgba(242,124,17,.7); background:#49301e; color:#ffc28b; }
 .control-page[data-control-tab="audit"] .cost-filter { position:relative; flex-wrap:wrap; }
 .control-page[data-control-tab="audit"] .cost-filter input[type="date"] { width:10.5rem; }
-.control-page[data-control-tab="audit"] .cost-filter input[type="week"] { width:11.5rem; }
+.control-page[data-control-tab="audit"] .cost-filter input[type="week"] { width:11.5rem; border:1px solid #494949 !important; border-radius:var(--chim-radius-sm) !important; background:#181818 !important; color:var(--chim-text) !important; box-shadow:none !important; }
 .control-page[data-control-tab="audit"] .cost-week-error { flex:1 1 100%; margin:2px 0 0; font-size:12px; }
 .control-page[data-control-tab="audit"] .cost-week-fallback { display:grid; gap:2px; min-width:0; margin:0 !important; padding:0 !important; border:0 !important; background:none !important; box-shadow:none !important; }
 .control-page[data-control-tab="audit"] .cost-week-fallback legend { float:left; width:100%; margin:0 0 2px; padding:0; color:#d5a56f; font-size:11px; font-weight:600; }
@@ -20,23 +22,21 @@
 .control-page[data-control-tab="audit"] .cost-range { margin:8px 0 10px; overflow-wrap:anywhere; }
 .control-page[data-control-tab="audit"] .cost-overview { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px 28px; margin:0 0 14px; padding-bottom:12px; border-bottom:1px solid rgba(74,74,74,.5); }
 .control-page[data-control-tab="audit"] .cost-total { display:grid; gap:2px; min-width:0; }
-.control-page[data-control-tab="audit"] .cost-total-label { color:#aaa; font-size:.85em; }
+.control-page[data-control-tab="audit"] :is(.cost-total-label, .cost-facts dt) { color:#aaa; font-size:12px; font-weight:400; }
 .control-page[data-control-tab="audit"] .cost-total-value { color:#f27c11; font-size:1.6em; font-weight:700; line-height:1.15; overflow-wrap:anywhere; }
 .control-page[data-control-tab="audit"] .cost-total-value.is-missing { color:#bbb; font-size:1.15em; font-weight:600; }
-.control-page[data-control-tab="audit"] .cost-total-value .cost-exact { font-size:.55em; }
-.control-page[data-control-tab="audit"] .cost-facts { flex:1 1 420px; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); margin:0; padding:0; border:0; }
-.control-page[data-control-tab="audit"] .cost-exact { color:#aaa; font-weight:400; }
+.control-page[data-control-tab="audit"] .cost-facts { flex:0 1 auto; grid-template-columns:repeat(auto-fit, minmax(110px, max-content)); column-gap:28px; margin:0; padding:0; border:0; }
 .control-page[data-control-tab="audit"] .cost-section-title { margin:14px 0 8px; color:#f27c11; font-size:1.05em; font-weight:700; }
 
 /* Pie and legend: side by side on desktop, stacked on narrow frames. */
 .control-page[data-control-tab="audit"] .cost-chart-body { display:grid; grid-template-columns:minmax(200px, 360px) minmax(0, 560px); gap:14px 32px; align-items:start; }
-.control-page[data-control-tab="audit"] .cost-pie-frame { width:100%; max-width:360px; aspect-ratio:1; }
+.control-page[data-control-tab="audit"] .cost-pie-frame { width:100%; max-width:220px; aspect-ratio:1; }
 .control-page[data-control-tab="audit"] .cost-pie { display:block; width:100%; height:100%; overflow:visible; }
 .control-page[data-control-tab="audit"] .cost-slice { stroke:#2a2a2a; stroke-width:2; stroke-linejoin:round; transition:opacity .15s; cursor:default; }
 .control-page[data-control-tab="audit"] .cost-pie.has-active .cost-slice:not(.is-active) { opacity:.45; }
 .control-page[data-control-tab="audit"] .cost-pie-empty { fill:none; stroke:#4a4a4a; stroke-width:2; stroke-dasharray:6 5; }
 .control-page[data-control-tab="audit"] .cost-chart-side { display:grid; gap:8px; min-width:0; }
-.control-page[data-control-tab="audit"] .cost-readout { min-height:2.6em; margin:0; padding:6px 10px; border:1px solid #4a4a4a; border-radius:6px; background:#252525; color:#f8f9fa; font-size:13px; overflow-wrap:anywhere; }
+.control-page[data-control-tab="audit"] .cost-readout { min-height:2.6em; margin:0; padding:6px 0; color:#cfcfcf; font-size:13px; overflow-wrap:anywhere; }
 .control-page[data-control-tab="audit"] .cost-legend { display:grid; grid-template-columns:minmax(0, 1fr); gap:2px; margin:0; padding:0; list-style:none; }
 .control-page[data-control-tab="audit"] .cost-legend li { min-width:0; margin:0; }
 .control-page[data-control-tab="audit"] .cost-legend-button { display:grid !important; grid-template-columns:14px minmax(0, 1fr) auto auto; align-items:center; gap:8px; width:100% !important; min-width:0 !important; min-height:32px !important; margin:0 !important; padding:4px 8px !important;
@@ -79,6 +79,5 @@
     .control-page[data-control-tab="audit"] .cost-total-value { font-size:1.4em; }
     .control-page[data-control-tab="audit"] .cost-totals :is(th, td) { padding:8px 6px; }
     .control-page[data-control-tab="audit"] .cost-purpose { min-width:6rem; }
-    .control-page[data-control-tab="audit"] .cost-cell-amount .cost-exact { display:block; }
     .control-page[data-control-tab="audit"] .cost-cell-share { white-space:normal; }
 }

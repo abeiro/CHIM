@@ -66,7 +66,7 @@
     // The date part of a recorded boundary ("2026-11-23", "2026-11-23T00:00:00Z" or "2026-11-23 00:00:00+00:00").
     const boundaryDate = value => typeof value === 'string' ? parseDate(value.slice(0, 10)) : null;
     const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const dayText = date => `${WEEKDAYS[date.getUTCDay()]} ${isoDate(date).split('-').reverse().join('-')}`;
+    const dayText = date => `${WEEKDAYS[date.getUTCDay()]}, ${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'}).replace(/\s/g, '\u00a0')}`;
     const todayUtc = () => parseDate(new Date().toISOString().slice(0, 10));
 
     // ---- Money: decimal strings rounded half away from zero to cents, as text. ----
@@ -81,16 +81,22 @@
         const exactFraction = fraction.replace(/0+$/, '');
         const exact = `${negative ? '−' : ''}$${groupDigits(whole.replace(/^0+(?=\d)/, ''))}${exactFraction ? '.' + exactFraction : ''}`;
         const subcent = nonzero && cents === 0n;
-        return {text: subcent ? (negative ? '> −$0.01' : '< $0.01') : rounded, exact, subcent, precise: exactFraction.length > 2, negative, nonzero, value: Number(value)};
+        // Below a cent the exact amount is the only useful figure ("$0.0004", not "< $0.01").
+        return {text: subcent ? exact : rounded, exact, subcent, precise: exactFraction.length > 2, negative, nonzero, value: Number(value)};
     };
-    // A money cell: the cent amount, plus the exact amount when it is below a cent (and as a tooltip when it has more digits).
+    // A money cell: the cent amount, or the exact amount when it is below a cent (and as a tooltip when it has more digits).
     const amountNode = (amount, extraClass = '') => {
         const m = money(amount);
         return el('span', {class:`cost-amount ${extraClass}`.trim(), title: m.precise ? `Exact: ${m.exact}` : null},
-            m.text, m.subcent ? [' ', el('span', {class:'cost-exact'}, `(${m.exact})`)] : []);
+            m.text);
     };
     const shareText = share => share <= 0 ? '0%' : share < 0.001 ? '< 0.1%' : `${(share * 100).toFixed(1)}%`;
-    const purposeName = purpose => purpose === null ? 'No purpose recorded' : purpose.trim() === '' ? '(blank purpose)' : purpose;
+    // Recorded purposes are stored lowercase ("dialogue"); the first letter is capitalised for display.
+    const purposeName = purpose => {
+        if (purpose === null) return 'No purpose recorded';
+        if (purpose.trim() === '') return '(blank purpose)';
+        return purpose.charAt(0).toUpperCase() + purpose.slice(1);
+    };
 
     const el = (tag, attributes = {}, ...children) => {
         const node = document.createElement(tag);
@@ -125,7 +131,7 @@
         fallbackYear = el('input', {type:'number', name:'week_year', inputmode:'numeric', min:1, max:9999, step:1, required:true, class:'cost-week-year', 'aria-describedby':'cost-week-hint cost-week-error'});
         fallbackWeek = el('input', {type:'number', name:'week_number', inputmode:'numeric', min:1, max:53, step:1, required:true, class:'cost-week-number', 'aria-describedby':'cost-week-hint cost-week-error'});
         const group = el('fieldset', {class:'cost-week-fallback', 'aria-describedby':'cost-week-hint'},
-            el('legend', {}, 'Week (ISO, UTC)'),
+            el('legend', {}, 'Week'),
             el('div', {class:'cost-week-pair'},
                 el('label', {}, 'Week year', fallbackYear),
                 el('label', {}, 'Week', fallbackWeek)),
@@ -232,12 +238,12 @@
         const visibleTotal = () => groups.reduce((sum, group) => shown.has(group.key) ? sum + group.money.value : sum, 0);
         const shareOf = group => { const total = visibleTotal(); return shown.has(group.key) && total > 0 ? group.money.value / total : 0; };
         const describe = group => shown.has(group.key)
-            ? `${group.name}: ${group.money.text}${group.money.subcent ? ` (${group.money.exact})` : ''}, ${shareText(shareOf(group))} of the shown cost, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`
-            : `${group.name}: ${group.money.text}${group.money.subcent ? ` (${group.money.exact})` : ''}, hidden from the chart, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`;
+            ? `${group.name}: ${group.money.text}, ${shareText(shareOf(group))} of the shown cost, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`
+            : `${group.name}: ${group.money.text}, hidden from the chart, ${group.requests} ${group.requests === 1 ? 'request' : 'requests'}`;
         const summary = () => {
             const visible = groups.filter(group => shown.has(group.key)).length;
             return visible === 0 ? 'All purposes are hidden. Select a purpose below to show it again.'
-                : `Showing ${visible} of ${groups.length} ${groups.length === 1 ? 'purpose' : 'purposes'}. Hover a slice or focus a purpose for its share.`;
+                : `Showing ${visible} of ${groups.length} ${groups.length === 1 ? 'purpose' : 'purposes'}.`;
         };
         const setReadout = group => {
             active = group;
@@ -312,23 +318,24 @@
 
         const step = period === 'week' ? 7 : 1;
         const unit = period === 'week' ? 'week' : 'day';
+        const unitLabel = period === 'week' ? 'Week' : 'Day';
         const weekLabel = period === 'week' ? ` · ISO week ${weekValue(start)}` : '';
         const range = period === 'week' && last > start ? `${dayText(start)} to ${dayText(last)}` : dayText(start);
         const navigation = el('nav', {class:'btn-row cost-steps', 'aria-label':'Previous or next period'},
-            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, -step))})}, `‹ Previous ${unit}`),
-            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, step))})}, `Next ${unit} ›`));
-        const heading = el('h2', {class:'server-log-correlation-title cost-range', id:'cost-range', tabindex:'-1'}, `${PERIOD_NAMES[period]}: ${range} (UTC)${weekLabel}`);
+            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, -step))})}, `‹ Previous ${unitLabel}`),
+            el('a', {class:'btn-base', href: pageUrl({period, date: isoDate(addDays(anchor, step))})}, `Next ${unitLabel} ›`));
+        const heading = el('h2', {class:'server-log-correlation-title cost-range', id:'cost-range', tabindex:'-1'}, `${PERIOD_NAMES[period]}: ${range}${weekLabel}`);
 
         // The period's one USD total; "no cost recorded" is not $0.00.
         const total = el('div', {class:'cost-total'},
-            el('span', {class:'cost-total-label'}, `Total cost (${data.currency})`),
+            el('span', {class:'cost-total-label'}, 'Total Cost'),
             data.total_amount === null
                 ? el('span', {class:'cost-total-value is-missing'}, 'No cost recorded')
                 : amountNode(data.total_amount, 'cost-total-value'));
         const facts = el('dl', {class:'control-record-summary cost-facts', 'aria-label':'Recorded requests'},
             summaryItem('Requests', String(data.request_count)),
-            summaryItem('Recorded zero cost', String(data.zero_cost_count)),
-            summaryItem('Requests without a cost', String(data.missing_cost_count), data.missing_cost_count ? 'not in the total' : null));
+            summaryItem('Free Requests', String(data.zero_cost_count)),
+            summaryItem('Unpriced Requests', String(data.missing_cost_count), data.missing_cost_count ? 'not in the total' : null));
 
         const parts = [navigation, heading, el('div', {class:'cost-overview'}, total, facts)];
 
@@ -345,7 +352,7 @@
             const positive = groups.filter(group => group.money.value > 0);
             positive.forEach((group, index) => { group.colour = COLOURS[index % COLOURS.length]; });
 
-            const chartTitle = el('h3', {class:'cost-section-title', id:'cost-chart-title'}, 'Cost by purpose');
+            const chartTitle = el('h3', {class:'cost-section-title', id:'cost-chart-title'}, 'Cost By Purpose');
             if (positive.length) {
                 const chart = pie(positive, 'cost-chart-title');
                 parts.push(el('section', {class:'cost-chart', 'aria-labelledby':'cost-chart-title'},
@@ -359,7 +366,7 @@
 
             const positiveTotal = positive.reduce((sum, group) => sum + group.money.value, 0);
             const rows = groups.map(group => el('tr', {},
-                el('th', {scope:'row', class: group.blank ? 'cost-purpose muted' : 'cost-purpose'},
+                el('th', {scope:'row', class: group.blank ? 'cost-purpose muted chim-keep-case' : 'cost-purpose chim-keep-case'},
                     group.colour ? el('span', {class:'cost-swatch', 'aria-hidden':'true', style:`background:${group.colour}`}) : null,
                     el('span', {}, group.name)),
                 el('td', {class:'mono cost-cell-amount'}, amountNode(group.amount)),

@@ -249,7 +249,7 @@ Validation rules:
   or price, using an offered action when one does it
   (`managers/PromptManager/README.md`). The game sends it only after health reports
   `server.capabilities.player_compliance`. A Cheat Mode line always offers
-  actions, whatever the action trigger decided. With
+  actions. With
   `dialogue.action_resolution` `two_step`, only the first call carries the
   rule and the resolver maps the intent as usual. Cheat Mode stays inside
   the roleplay: it is never offered a console command (see "Console
@@ -517,7 +517,7 @@ which an admitted request no longer has.
 
 An ordinary player line or a Rechat follow-up of a conversation
 (`conversation_id`) to the admitted, resolved NPC may get one scene tone cue
-(`SceneClassifier`, off by default; see
+(`SceneClassifier`, on by default; see
 `managers/DecisionManager/README.md#scene-classification`). The classifier
 reads the player's current line and at most 8 delivered lines of the same
 conversation taken from the context `buildPromptMessages()` already loaded
@@ -1013,8 +1013,7 @@ reference it is given, and package `0x000268B0` is the near-player walk.
 
 This server applies that cooldown. In-game seconds are `floor(gamets × 0.00864)`,
 the donor `convert_gamets2seconds()` conversion, on the current `gamets`
-(GameDaysPassed × 10,000,000). The wait is per character and playthrough (`core_come_closer_issued`,
-migration `Version20261127190000`), from the gamets of the line whose
+(GameDaysPassed × 10,000,000). The wait is per character and playthrough (`core_come_closer_issued`), from the gamets of the line whose
 `dialogue.action` is published. The receipt has no effect on the cooldown. A save
 or load deletes later issues of that playthrough and keeps the row at the
 restored gamets. The role split, dialogue timing and package are not applied.
@@ -1067,8 +1066,7 @@ listed and the vision provider is not called.
 
 The hold uses the same gamets conversion as come closer,
 `floor(gamets × 0.00864)`, for 300 in-game seconds. Rows live in
-`core_come_closer_issued` with `action` `use_soulgaze` (migration
-`Version20261128021100`). Another action's row does not hold this one. The
+`core_come_closer_issued` with `action` `use_soulgaze`. Another action's row does not hold this one. The
 wait is per character and playthrough, from the gamets of the line whose
 `dialogue.action` is published. The receipt has no effect on the cooldown. A
 save or load deletes later issues of that playthrough and keeps the row at
@@ -1097,7 +1095,7 @@ The game then posts one JPEG to `POST /api/v1/vision/describe` with
 `X-Chim-Vision-Mode: soulgaze_action`, `X-Chim-Action-Message-Id`,
 `X-Chim-Session-Id`, `X-Chim-Chain-Id`, and the existing playthrough and
 listener headers. The server claims that exact delivered queue message once
-(`core_use_soulgaze_claim`, migration `Version20261128021000`) only after the
+(`core_use_soulgaze_claim`) only after the
 origin, the active load and the switch are accepted, then calls the same
 selector and provider as key-press Soul Gaze. A stale load after the provider
 returns is not sent back. A second claim is refused. The key-press path (no
@@ -1107,6 +1105,20 @@ mode) and the background path stay as they are. The describe answer is
 An older game sends no flag, so the action is never listed. An older server
 does not advertise `server.capabilities.use_soulgaze`, so a newer game does
 not send the flag to it.
+
+### Remove gear
+
+A direct player line with `dialogue_actions: 1` and `remove_gear: 1` can offer removal outside combat.
+The game requires `server.capabilities.remove_gear` to be JSON `true`. The server freezes a separate
+copy of the listener inventory before hooks. Only unique worn armor and clothing with `wear_slots`
+qualify. Equip can be offered alongside it for unworn items. Two-step replies name worn pieces.
+Single-step replies use their offered base IDs.
+
+`dialogue.action` returns `result.action = "remove_gear"` and `result.remove_gear` with
+`base_rid`, `base_plugin` and optional `also` for up to nine more pieces. The first piece owns
+the receipt. `applied` with `gear_removed` means it was present and unworn after the call.
+The NPC may put it back on later. There is no original CHIM dialogue action to port.
+HerikaServer has only the raw `UnequipItem` script command.
 
 ### Equip gear
 
@@ -1185,9 +1197,7 @@ and the donor return message are not applied here.
 
 This server applies that cooldown with the same in-game conversion as Come
 Closer: `floor(gamets × 0.00864)`. The wait is per character, playthrough
-and action. Toast rows share `core_come_closer_issued` (migration
-`Version20261127210000`). Rows that were already there stay `come_closer`
-and do not hold a toast. A save or load deletes later issues of that
+and action. Each action has its own hold in `core_come_closer_issued`. A save or load deletes later issues of that
 playthrough, for both actions, and keeps the row at the restored gamets.
 A receipt does not start the hold. This slice does not mark `action_receipt`
 and does not treat delivery as animation completion.
@@ -1524,9 +1534,7 @@ without that reply does not publish the action. The client waits for the reply o
 the donor's 12-second ceiling before offering Submit and Resist. Dismiss,
 cancellation and stale loads leave the player unchanged.
 
-Clients that negotiated action receipts can report the outcome. Migration
-`Version20261128017000` adds this action to the receipt constraint and refuses
-downgrade while arrest receipts exist.
+Clients that negotiated action receipts can report the outcome.
 
 ### Training
 
@@ -1590,8 +1598,7 @@ Both resolution modes require one exact offered base FormID. The result is a sep
 `dialogue.action` with `result.action` set to `consume` and `result.consume` containing exactly
 `base_rid` and `base_plugin`. The game rechecks the live stack and calls DrinkPotion once.
 A marked receipt reports `applied` with `item_consumed` only after engine acceptance and an exact
-one-item inventory decrement. Potion effects are unobserved. Migration `Version20261128018000`
-adds the receipt action and protects existing Consume receipts from downgrade.
+one-item inventory decrement. Potion effects are unobserved.
 
 ### Give gold to
 
@@ -1619,9 +1626,7 @@ Accept Gift is not this action.
 
 A marked receipt may use `gold_transferred`, `binding_mismatch`, `item_absent`,
 `actors_unavailable`, `actor_not_eligible`, `helper_unavailable`, `superseded`, `cancelled`,
-`expired`, `out_of_reach`, `not_observed`, or `unobservable`. Migration `Version20261128019000`
-adds `give_gold_to` and keeps every existing receipt action, including `consume`. Rollback is
-refused while a GiveGoldTo receipt exists.
+`expired`, `out_of_reach`, `not_observed`, or `unobservable`.
 
 The pinned HerikaServer `2bdde717` spans and the pinned CHIM `3764eea9` spans were not inflated in
 this checkout. The local seed row, the local gold cap, the 2048-unit search, the 512-unit handoff,
@@ -1646,9 +1651,7 @@ still current. The existing metadata editor is unchanged.
 
 A marked receipt may use `item_transferred`, `binding_mismatch`, `item_absent`,
 `actors_unavailable`, `actor_not_eligible`, `helper_unavailable`, `superseded`, `cancelled`,
-`expired`, `out_of_reach`, `not_observed`, or `unobservable`. Migration `Version20261128020000`
-adds `give_item_to` and keeps every existing receipt action, including `give_gold_to`. Rollback is
-refused while a GiveItemTo receipt exists.
+`expired`, `out_of_reach`, `not_observed`, or `unobservable`.
 
 Not verified with a live model or in game.
 
@@ -1683,10 +1686,7 @@ Both sidecars are removed before plugins run and before the line is stored. The 
 one exact exposed actor. Both resolution modes keep the same check. An item or a
 nonzero amount drops the action. The result is one `dialogue.action` with `result.action` set to
 `follow_actor` and `result.follow_actor` containing exactly `target_rid`. A marked receipt uses
-the standard outcome report. Migration `Version20261128021300` adds `follow_actor` and keeps
-every existing receipt action, including `use_soulgaze`. Publishing the action claims the donor
-60-second in-game hold. Migration `Version20261128021400` records that issue on its own action
-name, so it does not block `follow_player` and `follow_player` does not block it. Rechat, a stale
+the standard outcome report. The 60-second in-game hold is independent of `follow_player`. Rechat, a stale
 line, a cancel, and an ambient turn publish nothing.
 
 Not verified with a live model or in game.
@@ -1713,8 +1713,7 @@ spell on the caster and `effect_witnessed` for a spell on an actor. A location c
 `dispatch_confirmed` means the cast was dispatched and that witness did not prove it.
 `cancelled` with `superseded` means the token was dropped before Spell.Cast was accepted.
 `expired` with `lifetime` means the observation window closed without that proof. A load is
-discarded and is not a receipt. Migration `Version20261128045000` adds `cast_known_spell` and
-keeps every existing receipt action.
+discarded and is not a receipt.
 
 Not verified with a live model or in game.
 
@@ -1786,7 +1785,7 @@ comment, is ignored. The health field is
 the game omits `action_receipts` and does not look for `action_receipt`. An
 older game omits the flag, and then no `dialogue.action` is marked.
 
-Only a core `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze` or companion order (`follow_player`,
+Only a core `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `remove_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze` or companion order (`follow_player`,
 `wait_here`, `end_order`, `take_seat`, `go_to_sleep`) published from that still-bound line gets
 top-level integer `action_receipt: 1`. A trade offer, a Director Follow, Wait, Release
 or Sit order, a single-step reply field and any other action do not. A Director
@@ -1804,7 +1803,7 @@ bytes, and no other fields:
 | `origin_request_id`, `chain_id`, `session_id`, `playthrough_id` | the UUIDs copied from that message and its request |
 | `owner_rid` | the NPC runtime id on the message |
 | `character_id` | the JSON integer character id on the message |
-| `action` | `result.action`: `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze`, `follow_player`, `wait_here`, `end_order`, `take_seat`, `go_to_sleep` or `cast_known_spell` |
+| `action` | `result.action`: `inspect`, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `remove_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training`, `arrest_player`, `consume`, `give_gold_to`, `give_item_to`, `use_soulgaze`, `follow_player`, `wait_here`, `end_order`, `take_seat`, `go_to_sleep` or `cast_known_spell` |
 | `outcome` | `applied`, `refused`, `cancelled`, `expired`, `failed` or `unknown` |
 | `reason` | optional; a code of 1 to 32 characters, `[a-z][a-z0-9_]*`, never a sentence |
 
@@ -1814,19 +1813,7 @@ while `session_id` is still that playthrough's current load. The message must
 be `delivered`, or `completed` and not yet expired: a fetch reads the
 `completed` payload and marks it `delivered` as that response is prepared.
 Pending, cancelled, expired, and a `completed` message already past its
-expiry are late. One row is stored (`core_action_receipt`, migration
-`Version20261127102100`). `inspect_surroundings` is allowed by
-`Version20261127143000`. `check_inventory` is allowed by
-`Version20261127160000`. `end_conversation` is allowed by
-`Version20261127163000`. `sheathe_weapon` is allowed by
-`Version20261127170000`. `come_closer` is allowed by
-`Version20261127180000`. `equip_gear` is allowed by `Version20261128010000`. `forgive_crime` is allowed by
-`Version20261128012000`. `open_inventory` and `accept_gift` are allowed by
-`Version20261128013000`, which keeps every action name the live check already
-allows. `add_bounty` is allowed by `Version20261128014000`, which keeps those
-menu-action names and every other name that check already quotes. `pay_bounty` is allowed by
-`Version20261128015000`. `Version20261128016000` preserves those names and adds `training`.
-`Version20261128021200` preserves those names and adds `use_soulgaze`.
+expiry are late. The server stores one `core_action_receipt` row. `ActionDefinitions::receiptActions()` lists supported actions.
 The same report again is `200` with
 `"status": "duplicate"` and writes nothing. A different report for that
 message, or a report that does not match the stored message, is `409`
@@ -2264,10 +2251,9 @@ php tests/dialogue-request-example.php --api=http://localhost/chim/api/v1
 
 ## Bounded Rechat
 
-GET dialogue/settings returns the validated client snapshot. The first POST
-imports allowlisted legacy values into unset global settings once. The game
-refreshes the snapshot after connection and while playing. The server freezes
-the turn budget and selection policy at admission.
+GET dialogue/settings returns the validated client snapshot. The game refreshes
+it after connection and while playing. The server freezes the turn budget
+and selection policy at admission.
 
 A dialogue.background request supplies a new chain, conversation ID, clock,
 session, member identities and opener. Admission verifies active registrations,
@@ -2620,15 +2606,13 @@ locks in a fixed order.
 
 ### Retired conversation model
 
-PRs #33 to #35 added migration `Version20261106090000` (tables
+PRs #33 to #35 added tables
 `core_conversation`, `core_conversation_member`, `core_conversation_operation`,
 `core_conversation_chain`, `core_conversation_reply`,
-`core_conversation_delivery`) and `ConversationDAO`, `Conversation`,
+`core_conversation_delivery` and `ConversationDAO`, `Conversation`,
 `ConversationEndpoint`, `ConversationCapture` and six base entities. Nothing
 called them: no route or worker, and the DAO was never registered in
-`Database`. The code was removed on 2026-11-06. The tables stay in the
-database, untouched, until the archive migration; the migration that created
-them is not edited.
+`Database`. The code was removed on 2026-11-06. These tables are absent from the release schema.
 
 ### Decided
 
@@ -2759,8 +2743,7 @@ secondary, tertiary and quaternary profile slots, respectively.
 
 The admitted NPC's selected slot takes precedence over the matching default
 profile slot. If both are unset, the resolver checks the NPC's Standard slot
-and then the default Standard slot. An empty route selects no connector,
-before or after the settings migration. An explicit connector ID, including
+and then the default Standard slot. An empty route selects no connector. An explicit connector ID, including
 1, is kept. An invalid explicit connector or an invalid saved mode fails.
 Background connector settings never take part in this selection.
 
@@ -2820,6 +2803,23 @@ intervening save, expiry or missing receipt may leave the outcome unknown.
 The original event text, status and timestamps remain authoritative.
 
 ## Auto Chat
+
+With `auto_chat_suggestions` advertised, open NPC chat in Auto Chat mode
+requests two possible lines below an empty input. `POST dialogue/suggestions`
+takes the active `playthrough_id` and `session_id`, `gamets`, `gametm`,
+`listener_rid`, `listener`, `role`, `location` and `previous` (empty, or
+the last two lines separated by a newline on refresh). It returns
+`{"replies":["…","…"]}`. One Auto Chat call uses the editable
+`player_auto_chat_suggestions` prompt (128 output tokens by default),
+player voice and background, and the same witnessed history as typed
+Auto Chat. No turn is created. A disabled connector or unusable pair
+leaves typing and manual refresh available.
+
+The page waits 350 ms for a stable listener and reuses the last pair
+while the load, listener and recent context stay unchanged. Closing
+chat or leaving the mode cancels pending timers and ignores late results.
+A click sends the displayed words as ordinary speech after checking the
+listener again. Typed instructions still follow the rewrite path below.
 
 Auto Chat is the chat window's `**` mode. The player types an instruction
 ("ask him about the dragon") and the server writes the line the player
@@ -3115,7 +3115,7 @@ comment. The game sends it only when health reports
 
 ### Optional audio and cancellation
 
-NPC replies, Rechat, companion comments, book passages, narrators and talking objects
+NPC replies, Rechat, companion comments, book passages, narrators and Item NPCs
 remain deliverable as text when voice configuration, synthesis or playback is unavailable.
 Companion comments retain their encounter expiry, actor identity, session and input checks.
 Book passages retain the existing `requires_audio` wire field as a legacy passage marker;
@@ -3206,7 +3206,7 @@ answers it first may take the item; the turns that follow do not offer it.
 
 The turn says what the player holds (next section); the NPC the line was
 captured for also reads how to take it. Such a line always offers
-actions, whatever the action trigger decided, and lists `take_held_item` after
+actions and lists `take_held_item` after
 the actions it already offers. The row takes no argument: a target, item or
 amount the model writes is ignored. In two-step resolution the second call
 sees it as a bare option. A reply that names the action, in the model's reply
@@ -3281,8 +3281,7 @@ advertises the route as `server.capabilities.director_scene_notes`
 
 The note is admitted under the same serialized dialogue lock as a Director
 instruction, after the same load session check, so a save or load waits for
-it. It is stored in `core_director_scene_note` (migration
-`Version20261125180000`) with database wall-clock times and expires 300
+it. It is stored in `core_director_scene_note` with database wall-clock times and expires 300
 seconds after it was written. A load deletes every note in its own
 transaction. A later write removes notes of other loads.
 
@@ -3510,8 +3509,7 @@ connector or a failed synthesis leaves the line as text and still publishes
 the plan. The name is chosen after the plan checks out and before it is
 queued, without holding the dialogue lock across the synthesis.
 
-The same row is stored in `core_director_scene_plan` (migration
-`Version20261128022000`) with `status` `published`. The stored document also
+The same row is stored in `core_director_scene_plan` with `status` `published`. The stored document also
 has `eligible`, the action ids frozen for each rid and character id. `eligible`
 is not in the queue message. A row is `pending` until that check passes,
 `cancelled` when generation stops, and `superseded` when a newer player line,

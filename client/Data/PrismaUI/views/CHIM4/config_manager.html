@@ -21,16 +21,23 @@
     <link rel="stylesheet" href="theme/override.css">
 </head>
 <body>
-    <main id="settings-shell" class="settings-shell" aria-label="CHIM settings">
+    <main id="settings-shell" class="settings-shell" aria-label="CHIM Settings">
         <header class="panel-header">
             <div><h1>Settings</h1></div>
             <div class="header-actions">
+                <div class="header-web" role="group" aria-label="Open On Web">
+                    <span>Open On Web:</span>
+                    <button data-web="models" class="button secondary compact" type="button">Models</button>
+                    <button data-web="profiles" class="button secondary compact" type="button">Profiles</button>
+                    <button data-web="narrators" class="button secondary compact" type="button">Narrators</button>
+                    <button data-web="prompts" class="button secondary compact" type="button">Prompts</button>
+                </div>
                 <button id="reload-button" class="button secondary compact" type="button">↻ Refresh</button>
                 <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
             </div>
         </header>
-        <nav class="top-tabs" role="tablist" aria-label="Settings pages">
-            <button id="tab-globals" class="top-tab active" data-page="globals" type="button" role="tab" aria-selected="true" aria-controls="globals-page">Global settings</button>
+        <nav class="top-tabs" role="tablist" aria-label="Settings Pages">
+            <button id="tab-globals" class="top-tab active" data-page="globals" type="button" role="tab" aria-selected="true" aria-controls="globals-page">Global Settings</button>
             <button id="tab-profiles" class="top-tab" data-page="profiles" type="button" role="tab" aria-selected="false" aria-controls="profiles-page" tabindex="-1">Profiles</button>
             <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" aria-controls="npcs-page" tabindex="-1">CHIM NPCs</button>
             <button id="tab-mcm" class="top-tab" data-page="mcm" type="button" role="tab" aria-selected="false" aria-controls="mcm-page" tabindex="-1">CHIM MCM</button>
@@ -49,15 +56,15 @@
         <div id="unsaved-backdrop" class="unsaved-backdrop" hidden>
             <section id="unsaved-dialog" class="unsaved-dialog" role="alertdialog" aria-modal="true"
                      aria-labelledby="unsaved-title" aria-describedby="unsaved-summary">
-                <h2 id="unsaved-title">Discard unsaved changes?</h2>
+                <h2 id="unsaved-title">Discard Unsaved Changes?</h2>
                 <p id="unsaved-summary" class="unsaved-summary"></p>
                 <ul id="unsaved-first" class="unsaved-list"></ul>
                 <ul id="unsaved-rest" class="unsaved-list" hidden></ul>
                 <button id="unsaved-more" class="unsaved-more" type="button" aria-expanded="false"
-                        aria-controls="unsaved-rest" hidden>Show more</button>
+                        aria-controls="unsaved-rest" hidden>Show More</button>
                 <div class="unsaved-actions">
-                    <button id="unsaved-keep" class="button primary" type="button">Keep editing</button>
-                    <button id="unsaved-discard" class="button danger" type="button">Discard and close</button>
+                    <button id="unsaved-keep" class="button primary" type="button">Keep Editing</button>
+                    <button id="unsaved-discard" class="button danger" type="button">Discard And Close</button>
                 </div>
             </section>
         </div>
@@ -69,16 +76,16 @@
             <div id="preset-bar" class="preset-bar" hidden>
                 <span id="preset-bar-label" class="preset-bar-label">Preset</span>
                 <div class="preset-select-host">
-                    <select id="preset-select" aria-labelledby="preset-bar-label" aria-describedby="preset-status" disabled><option>No presets</option></select>
+                    <select id="preset-select" aria-labelledby="preset-bar-label" aria-describedby="preset-status" disabled><option>No Presets</option></select>
                 </div>
                 <div class="preset-actions">
                     <button class="button primary" type="button" disabled>Apply</button>
-                    <button class="button" type="button" disabled>Save as new&hellip;</button>
+                    <button class="button" type="button" disabled>Save As New&hellip;</button>
                     <button class="button" type="button" disabled>Overwrite&hellip;</button>
                 </div>
                 <p id="preset-status" class="preset-status">Unavailable: the CHIM 4 server has no settings presets.</p>
             </div>
-            <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting groups"></div>
+            <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting Groups"></div>
             <form id="globals-form" novalidate>
                 <div class="settings-content-panel">
                     <div id="global-sections" class="settings-grid"></div>
@@ -108,17 +115,15 @@
                 <form id="profile-form" class="profile-editor" novalidate>
                     <header class="profile-editor-toolbar">
                         <div>
-                            <strong id="profile-editor-name">Select a profile</strong>
+                            <strong id="profile-editor-name">Select A Profile</strong>
                         </div>
-                        <span id="profile-save-note" class="save-note" role="status" aria-live="polite"></span>
-                        <button id="profile-save" class="button primary" type="submit" disabled>Save</button>
                     </header>
                     <div id="profile-preset-row" class="profile-preset-row">
-                        <span id="profile-preset-label" class="profile-preset-label">Profile preset</span>
-                        <select id="profile-preset-select" class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No presets</option></select>
+                        <span id="profile-preset-label" class="profile-preset-label">Profile Preset</span>
+                        <select id="profile-preset-select" class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No Presets</option></select>
                         <div class="profile-preset-actions">
                             <button id="profile-preset-apply" class="button profile-preset-apply" type="button" disabled>Apply</button>
-                            <button id="profile-preset-save" class="button" type="button" disabled>Save as new&hellip;</button>
+                            <button id="profile-preset-save" class="button" type="button" disabled>Save As New&hellip;</button>
                             <button id="profile-preset-overwrite" class="button" type="button" disabled>Overwrite&hellip;</button>
                             <button class="button" type="button" disabled hidden title="Needs a file, which the game window cannot save.">Export</button>
                             <button class="button" type="button" disabled hidden title="Needs a file, which the game window cannot open.">Import</button>
@@ -133,12 +138,12 @@
                             <div id="profile-prompt"></div>
                         </section>
                         <section class="settings-section grouped-section">
-                            <h2>Connector selection</h2>
+                            <h2>Connectors</h2>
                             <div id="profile-connectors" class="connector-selection-grid"></div>
                         </section>
                         <details class="settings-section profile-overrides" open>
                             <summary>Overrides</summary>
-                            <p>Tick a setting to override it for this profile.</p>
+                            <p>Select a setting to change it for this profile.</p>
                             <div id="profile-copy-box" class="profile-action-box" hidden></div>
                             <div id="profile-override-sections" class="settings-grid"></div>
                         </details>
@@ -148,14 +153,19 @@
                         </details>
                     </div>
                     <p id="profile-empty" class="loading-row">Select a profile to see its settings.</p>
+                    <!-- Save sits bottom right, as on Global Settings and in the NPC editor. -->
+                    <footer class="action-bar">
+                        <span id="profile-save-note" class="save-note" role="status" aria-live="polite"></span>
+                        <button id="profile-save" class="button primary" type="submit" disabled>Save</button>
+                    </footer>
                 </form>
             </div>
         </section>
 
         <section id="npcs-page" class="page" hidden role="tabpanel" aria-labelledby="tab-npcs">
-            <section class="toolbar" aria-label="NPC filters">
+            <section class="toolbar" aria-label="NPC Filters">
                 <!-- Hidden while Nearby is unavailable: one button alone is no choice. -->
-                <div class="scope-switch" role="group" aria-label="NPC scope" hidden>
+                <div class="scope-switch" role="group" aria-label="NPC Scope" hidden>
                     <button type="button" class="scope-button" disabled hidden title="Unavailable: the server cannot list only the NPCs near the player.">Nearby</button>
                     <button type="button" class="scope-button active" aria-pressed="true">All NPCs</button>
                 </div>
@@ -165,7 +175,7 @@
                 </label>
                 <label class="filter-field">
                     <span>Profile</span>
-                    <select id="profile-filter"><option value="">All profiles</option></select>
+                    <select id="profile-filter"><option value="">All Profiles</option></select>
                 </label>
                 <button id="refresh-button" class="button secondary" type="button" hidden>↻ Refresh</button>
             </section>
@@ -182,7 +192,7 @@
         </section>
 
         <section id="mcm-page" class="page" hidden role="tabpanel" aria-labelledby="tab-mcm">
-            <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>
+            <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM Pages"></div>
             <div id="mcm-confirm" class="profile-action-box" role="alertdialog" aria-live="assertive" hidden></div>
             <div id="mcm-sections" class="settings-grid"></div>
         </section>
@@ -194,14 +204,14 @@
                 <div class="editor-identity">
                     <div id="editor-portrait" class="npc-card-portrait" aria-hidden="true"></div>
                     <div>
-                        <h2 id="editor-title">NPC profile</h2>
+                        <h2 id="editor-title">NPC Profile</h2>
                         <p id="editor-subtitle"></p>
                     </div>
                 </div>
-                <button id="editor-close" class="icon-button" type="button" aria-label="Close editor">&times;</button>
+                <button id="editor-close" class="icon-button" type="button" aria-label="Close Editor">&times;</button>
             </header>
 
-            <nav class="editor-tabs" role="tablist" aria-label="NPC editor sections">
+            <nav class="editor-tabs" role="tablist" aria-label="NPC Editor Sections">
                 <button type="button" class="editor-tab active" role="tab" data-tab="roleplay" aria-selected="true">Roleplay</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="relationships" aria-selected="false" tabindex="-1">Relationships</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="info" aria-selected="false" tabindex="-1">Details</button>
@@ -222,12 +232,12 @@
                         <p id="npc-name-note" class="field-note">The name follows the game; renaming is not offered here.</p>
                         <div class="flag-row">
                             <label class="check-field" id="npc-favorite-field"><input id="npc-favorite" type="checkbox"><span>Favorite NPC</span></label>
-                            <label class="check-field" id="npc-locked-field"><input id="npc-locked" type="checkbox"><span>Lock profile</span></label>
+                            <label class="check-field" id="npc-locked-field"><input id="npc-locked" type="checkbox"><span>Lock Profile</span></label>
                         </div>
-                        <h3>Profile features</h3>
+                        <h3>Profile Features</h3>
                         <div id="feature-toggles" class="toggle-grid"></div>
                         <div id="npc-settings" class="form-grid"></div>
-                        <div data-text="prompt_head" data-label="Prompt head override" data-rows="7"></div>
+                        <div data-text="prompt_head" data-label="Prompt Head Override" data-rows="7"></div>
                     </section>
 
                     <section class="tab-panel active" data-panel="roleplay">
@@ -238,9 +248,10 @@
                         <div data-text="occupation" data-label="Occupation" data-rows="3"></div>
                         <label class="form-field" hidden><span>Skills</span><textarea rows="2" disabled></textarea>
                             <small class="field-note">Unavailable: CHIM 4 keeps skills in the Static Biography.</small></label>
-                        <div data-text="speechstyle" data-label="Speech style" data-rows="4"></div>
+                        <div data-text="speechstyle" data-label="Speech Style" data-rows="4"></div>
                         <label class="form-field"><span>Goals</span><textarea id="npc-goals" rows="4" readonly></textarea>
-                            <small class="field-note">Read only: goals are a structured list, edited in the CHIM web settings.</small></label>
+                            <small class="field-note">Goals are read only here.</small></label>
+                        <button class="button compact" type="button" data-web="npcs">Edit On Web</button>
                     </section>
 
                     <section class="tab-panel" data-panel="relationships" hidden>
@@ -250,7 +261,7 @@
                                 <input id="relation-search" type="search" maxlength="64" placeholder="Search NPCs"></label>
                             <button id="relation-search-button" class="button secondary" type="button">Search</button>
                         </div>
-                        <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs to choose from"></div>
+                        <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs To Choose From"></div>
                         <div class="relation-paging">
                             <button id="relation-previous" class="button secondary compact" type="button" disabled>Previous</button>
                             <span id="relation-page-label">Page 1</span>
@@ -258,8 +269,8 @@
                         </div>
                         <div class="relation-direction">
                             <strong id="relation-direction-label" role="status" aria-live="polite"></strong>
-                            <button id="relation-switch" class="button secondary compact" type="button" disabled>Switch direction</button>
-                            <button id="relation-reload" class="button secondary compact" type="button" disabled>Refresh</button>
+                            <button id="relation-switch" class="button secondary compact" type="button" disabled>Switch Direction</button>
+                            <button id="relation-reload" class="button secondary compact" type="button" disabled hidden>Refresh</button>
                         </div>
                         <div id="relation-view" class="relation-view"></div>
                     </section>
@@ -271,70 +282,71 @@
                             <label class="form-field"><span>Race</span><input id="npc-race" readonly></label>
                             <label class="form-field"><span>Base ID</span><input id="npc-base" readonly></label>
                             <label class="form-field"><span>Reference ID</span><input id="npc-ref" readonly></label>
-                            <div data-text="voiceid" data-label="Voice type" data-line="128"></div>
+                            <div data-text="voiceid" data-label="Voice Type" data-line="128"></div>
                             <div id="npc-voicefilter-field"></div>
                         </div>
                         <div data-text="tags" data-label="Tags" data-rows="2"></div>
-                        <div data-text="oghma_knowledge_tags" data-label="Oghma knowledge tags" data-rows="3"></div>
-                        <div data-text="emote_moods" data-label="Emote moods" data-rows="3"></div>
+                        <div data-text="oghma_knowledge_tags" data-label="Oghma Knowledge Tags" data-rows="3"></div>
+                        <div data-text="emote_moods" data-label="Emote Moods" data-rows="3"></div>
                     </section>
 
                     <section class="tab-panel" data-panel="actions" hidden>
                         <div class="npc-action-list">
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><p>Go to this NPC.</p></div>
-                                <button id="npc-visit" class="button secondary" type="button" disabled>Visit</button>
+                                <div class="npc-action-copy"><p>Travel to this NPC.</p></div>
+                                <button id="npc-visit" class="button secondary" type="button" disabled>Go To NPC</button>
                             </article>
                             <article class="npc-action-card">
                                 <div class="npc-action-copy"><p>Bring this NPC to you.</p></div>
-                                <button id="npc-teleport" class="button secondary" type="button" disabled>Teleport</button>
+                                <button id="npc-teleport" class="button secondary" type="button" disabled>Bring Here</button>
                             </article>
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><p>Send this NPC back to where it was before.</p></div>
-                                <button id="npc-return" class="button secondary" type="button" disabled>Return</button>
+                                <div class="npc-action-copy"><p>Send this NPC back to where they were.</p></div>
+                                <button id="npc-return" class="button secondary" type="button" disabled>Send Back</button>
                             </article>
                         </div>
                         <p id="npc-move-status" class="action-status" role="status" aria-live="polite"></p>
                     </section>
 
                     <section class="tab-panel" data-panel="schedules" hidden>
-                        <p class="field-note">Where this NPC goes each day. Edit schedules in the CHIM web settings.</p>
+                        <p class="field-note">Where this NPC goes each day.</p>
                         <div class="relation-direction">
                             <strong id="schedules-count" role="status" aria-live="polite"></strong>
+                            <button class="button compact web-edit" type="button" data-web="npcs">Edit On Web</button>
                             <button id="schedules-refresh" class="button secondary compact" type="button" hidden>↻ Refresh</button>
                         </div>
                         <div id="schedules-list" class="history-list" role="list"></div>
-                        <p class="field-note"><strong>Background Life</strong> · Open Background Life in the CHIM menu to view the roster or enrol the NPC under your crosshair.</p>
+                        <p class="field-note">Manage Background Life from the CHIM menu.</p>
                     </section>
 
                     <section class="tab-panel history-panel" data-panel="history" hidden>
-                        <p class="field-note">Newest first. Delete events in the CHIM web settings.</p>
                         <div class="history-inject">
-                            <label class="form-field"><span>Inject event</span>
+                            <label class="form-field"><span>Tell This NPC Something</span>
                                 <textarea id="history-inject-text" rows="3" maxlength="4000"
-                                    placeholder="Lydia wrote to Balgruuf that the player will come to ask for the dragonstone."></textarea></label>
+                                    placeholder="News, a letter or a rumour this NPC should know."></textarea></label>
                             <div class="relation-save">
                                 <span id="history-inject-note" class="save-note" role="status"></span>
                                 <button id="history-inject-send" class="button" type="button"
-                                    title="This NPC learns it now and remembers it, even far from you">Inject event</button>
+                                    title="This NPC learns it now and remembers it, even far from you">Add Event</button>
                             </div>
                         </div>
                         <div class="history-toolbar">
-                            <label class="form-field"><span>Event type</span>
+                            <label class="form-field"><span>Event Type</span>
                                 <select id="history-type">
-                                    <option value="">All types</option>
+                                    <option value="">All Types</option>
                                     <option value="dialogue">Dialogue</option>
-                                    <option value="ambient_dialogue">Ambient dialogue</option>
-                                    <option value="menu_dialogue">Menu dialogue</option>
+                                    <option value="ambient_dialogue">Ambient Dialogue</option>
+                                    <option value="menu_dialogue">Menu Dialogue</option>
                                     <option value="location">Location</option>
-                                    <option value="npc.action">NPC action</option>
-                                    <option value="player.action">Player action</option>
-                                    <option value="book.read">Book read</option>
-                                    <option value="time.skip">Time skip</option>
-                                    <option value="editor.event">Editor note</option>
+                                    <option value="npc.action">NPC Action</option>
+                                    <option value="player.action">Player Action</option>
+                                    <option value="book.read">Book Read</option>
+                                    <option value="time.skip">Time Skip</option>
+                                    <option value="editor.event">Editor Note</option>
                                     <option value="other">Other</option>
                                 </select></label>
                             <button id="history-refresh" class="button secondary" type="button" hidden>↻ Refresh</button>
+                            <button class="button compact web-edit" type="button" data-web="npcs">Delete On Web</button>
                         </div>
                         <div id="history-list" class="history-list" role="list" aria-live="polite"></div>
                         <div class="relation-paging">

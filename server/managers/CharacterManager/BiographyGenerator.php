@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\NpcBiographyGeneration;
 use Chim\Core\Entities\System\WorkerUnit;
@@ -115,6 +116,7 @@ final class BiographyGenerator
             }
             $answer = $completion->complete($this->messages($subject, $definitions, $instructions, $dialogue ?? []), true, [
                 'purpose' => self::PURPOSE,
+                'schedule_as' => $publish === null ? self::PURPOSE : 'worker.biography',
                 'request_id' => "npc:{$characterId}",
             ]);
             $fields = self::parse($answer, $definitions);
@@ -237,6 +239,6 @@ final class BiographyGenerator
             [ConfigManager::LLM_CHARACTER]
         )['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('biography_draft')]);
     }
 }

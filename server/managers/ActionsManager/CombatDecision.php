@@ -45,6 +45,7 @@ final class CombatDecision
 
     /** The reply waits for this decision, so it gets a short limit of its own. */
     public const TIMEOUT_MS = 2500;
+    public const SHARED_TIMEOUT_MS = 6000;
 
     public const INSTRUCTION = 'The player spoke `player_line` to `npc.name` during a fight. Choose the one offered action '
         . 'that does what the player tells the NPC to do right now, or none. Use `npc`, `player` and `enemies` only to '

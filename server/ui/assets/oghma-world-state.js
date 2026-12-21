@@ -39,12 +39,12 @@ ChimUi.page('oghma-world-state', ctx => {
         const war = WAR[s.civil_war] ?? WAR.war;
         statusBox.replaceChildren(...[
             h('span', {class: `oghma-ws-badge ${war[0]}`, text: war[1]}),
-            h('span', {class: 'oghma-ws-fact'}, h('span', {class: 'oghma-ws-fact-label', text: 'Main quest'}),
+            h('span', {class: 'oghma-ws-fact'}, h('span', {class: 'oghma-ws-fact-label', text: 'Main Quest'}),
                 str(s.main_quest) || 'Not started'),
             h('span', {class: 'oghma-ws-fact'}, h('span', {class: 'oghma-ws-fact-label', text: 'Holds'}),
                 h('span', {class: 'oghma-ws-side is-imperial', text: `${Number(s.holds?.imperial) || 0} Imperial`}), ' · ',
                 h('span', {class: 'oghma-ws-side is-sons', text: `${Number(s.holds?.sons) || 0} Stormcloak`})),
-            data.playthrough_active ? null : h('span', {class: 'oghma-muted', text: 'No active playthrough. Load a save in the game first.'}),
+            data.playthrough_active ? null : h('span', {class: 'oghma-muted', text: 'No active save. Load a save in the game first.'}),
         ].filter(Boolean));
     };
 

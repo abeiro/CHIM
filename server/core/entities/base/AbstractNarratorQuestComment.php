@@ -6,7 +6,7 @@
  * NarratorQuestCommentDAO writes the single row of a playthrough with atomic
  * statements: a reservation while one comment is being generated, and the
  * database time of the last comment that generated text. The mapping is
- * read-only and declares columns only. Migration Version20261126103000 creates
+ * read-only and declares columns only. The release schema creates
  * the table with its playthrough foreign key, as:
  *
  *     CREATE TABLE core_narrator_quest_comment (

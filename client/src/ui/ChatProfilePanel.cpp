@@ -230,8 +230,7 @@ namespace chim {
                     }
                     fetch(std::string(EDIT_PATH) + "npc/" + std::to_string(characterId) + "/settings",
                         [rotateMode, labels, slots, slotted, assigned, locked = lock == 1](const Json& argSettings) {
-                        // An NPC without its own profile uses the server's default profile.
-                        const auto inUse = assigned != 0 ? assigned : recordId(member(argSettings, "default_profile_id"));
+                        const auto inUse = assigned;
                         const auto& random = settingOf(argSettings, RANDOM_KEY);
                         const auto& middle = settingOf(argSettings, MIDDLE_TERM_KEY);
                         const auto& connectors = member(argSettings, "connectors");

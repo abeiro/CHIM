@@ -43,6 +43,7 @@ final class PromptTemplateOverrides
         'unknown_placeholder' => 'Only variables listed for this prompt may be used.',
         'malformed_placeholder' => 'Use double braces only around a listed variable.',
         'invalid_encoding' => 'The addition is not valid UTF-8 text.',
+        'wording_marker' => 'Keep {{wording}} exactly once, where the prompt wording goes.',
     ];
 
     private ?Connection $connection = null;
@@ -76,6 +77,10 @@ final class PromptTemplateOverrides
             mb_strlen($text, 'UTF-8') > self::MAX_CHARACTERS => 'too_long',
             default => self::placeholderError($text, $placeholders),
         };
+        // Fixed instructions around wording must say once where that wording goes.
+        if ($error === null && in_array('wording', $placeholders, true) && substr_count($text, PromptWording::WORDING_MARKER) !== 1) {
+            $error = 'wording_marker';
+        }
 
         return $error === null ? [$text, null] : [null, $error];
     }
@@ -341,9 +346,15 @@ final class PromptTemplateOverrides
             return 'shipped';
         }
         $contract = $row['wording_mode'] === 'append' ? self::LEGACY_APPEND_VERSION : self::CONTRACT_VERSION;
+        // Smart Wait changed perspective without changing placeholders. Keep replacements saved against the first editable wording.
+        $previousWait = $id === 'smart_wait' && $row['wording_mode'] === 'replace'
+            && $row['shipped_digest'] === '1b8e14af2e8288012ea043de713f0e5d50d2ffc3970245586e5e595ebd90327e';
         if ((int) $row['contract_version'] !== $contract
-            || !hash_equals((string) $this->catalog->sourceDigest($id), (string) $row['shipped_digest'])) {
+            || (!$previousWait && !hash_equals((string) $this->catalog->sourceDigest($id), (string) $row['shipped_digest']))) {
             return 'stale';
+        }
+        if (PromptTokenLimits::definition($id) !== null) {
+            return $row['wording_mode'] === 'replace' && PromptTokenLimits::valid($row['addition']) ? 'active' : 'invalid';
         }
         [$text] = self::validate($row['addition'], $this->catalog->detail($id)['placeholders'] ?? []);
 

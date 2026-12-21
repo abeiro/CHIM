@@ -491,17 +491,13 @@ final class CombatBarkDialogue
         int|false|null &$ttsId,
     ): ?string {
         $language = NpcVoice::replyLanguage($this->config, $input['speaker_character_id'], $ttsId);
-        $profile = array_intersect_key(
-            $npc->getProfileTexts(),
-            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
-        );
         $prompt = [
             ['role' => 'system', 'content' => "Speak as {$name}. " . PromptWording::resolve('combat_bark', PromptWording::COMBAT_BARK) . ' '
                 . 'Call out one brief battle cry, at most ' . self::MAX_WORDS . ' words, spoken aloud. No actions. '
                 . 'Nobody has said anything to you. '
                 . 'Do not claim a victory, a kill, a death, an injury, or facts about any opponent. '
                 . PromptManager::replyInstructions($language, self::MAX_WORDS)],
-            ['role' => 'system', 'content' => 'Character profile: ' . json_encode($profile, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],
+            ['role' => 'system', 'content' => PromptManager::shortSpeechContext($npc, $input)],
             ['role' => 'user', 'content' => '[Game event: You are fighting. Call out your brief line now.]'],
         ];
         // The every-turn hooks see the bark as turnKind bark.

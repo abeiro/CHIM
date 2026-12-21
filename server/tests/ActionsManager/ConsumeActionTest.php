@@ -240,23 +240,6 @@ final class ConsumeActionTest extends TestCase
     }
 
     /**
-     * The receipt migration keeps names the live check already allows, including training, then adds consume.
-     */
-    public function testTheReceiptMigrationPreservesActiveNames(): void
-    {
-        $source = file_get_contents(__DIR__ . '/../../core/dbmanager/migrations/Version20261128018000.php');
-        $this->assertIsString($source);
-        $this->assertStringContainsString("action = 'consume'", $source);
-        $this->assertStringContainsString("existing <> 'consume'", $source);
-        $this->assertStringContainsString("token <> 'consume'", $source);
-        $this->assertStringNotContainsString("existing <> 'training'", $source);
-        $this->assertStringNotContainsString("token <> 'training'", $source);
-        $this->assertStringNotContainsString("existing <> 'pay_bounty'", $source);
-        $this->assertStringContainsString("array_append(allowed, 'consume')", $source);
-        $this->assertStringContainsString('Consume outcomes prevent action receipt rollback', $source);
-    }
-
-    /**
      * @param array<string, mixed> $item
      * @return array<string, mixed>
      */

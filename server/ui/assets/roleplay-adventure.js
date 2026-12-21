@@ -80,8 +80,8 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'journal-calendar';
         dialog.setAttribute('aria-labelledby', 'journal-calendar-title');
-        dialog.innerHTML = `<header><h2 id="journal-calendar-title">Choose a day</h2><button type="button" class="journal-x" data-close aria-label="Close">×</button></header>
-            <div class="journal-switch" role="group" aria-label="Calendar"><button type="button" data-clock="game">Tamrielic</button><button type="button" data-clock="utc">Real dates</button></div>
+        dialog.innerHTML = `<header class="chim-dialog-head"><h2 id="journal-calendar-title">Choose A Day</h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">×</button></header>
+            <div class="journal-switch" role="group" aria-label="Calendar"><button type="button" data-clock="game">Tamrielic</button><button type="button" data-clock="utc">Real Dates</button></div>
             <div class="journal-month" aria-live="polite"><p role="status">Loading the month…</p></div>`;
         document.body.append(dialog);
         let sequence = 0;
@@ -197,7 +197,7 @@
         // The chapter's head: the date between the previous and next day, with the downloads tucked into a small menu.
         content.innerHTML = `<article class="journal-page"><header class="journal-head">
                 <div class="journal-nav">${step(previous, '‹', 'Previous day with events')}<button type="button" class="journal-date" aria-haspopup="dialog" title="Choose a day">${calendarIcon}<span class="journal-title">${escape(clock === 'game' ? 'Loading…' : english(selected, {weekday:'long', day:'numeric', month:'long', year:'numeric'}))}</span></button>${step(next, '›', 'Next day with events')}</div>
-                <details class="journal-menu"><summary>Download</summary><div><a href="${escape(exportUrl({range:'day', [key]:selected}))}">This day (CSV)</a><a href="${escape(exportUrl({range:'all'}))}">The whole adventure (CSV)</a></div></details>
+                <details class="journal-menu"><summary>Download</summary><div><a href="${escape(exportUrl({range:'day', [key]:selected}))}">This Day (CSV)</a><a href="${escape(exportUrl({range:'all'}))}">The Whole Adventure (CSV)</a></div></details>
                 <p class="journal-sub" role="status">Loading the day…</p></header>
             <div class="journal-chapter" aria-live="polite"></div></article>`;
         const page = content.querySelector('.journal-page');
@@ -239,7 +239,7 @@
                 : (small ? `<p class="journal-hidden">Small moments are shown. <a href="${escape(link(others))}">Hide them</a></p>` : '');
             chapterNode.innerHTML = `${records.total_events > PAGE ? pagination('Pages of this day', offset, Math.min(records.total_events, 1000000 + PAGE), PAGE, dayUrl) : ''}
                 <div class="journal-body">${html || '<p class="journal-note">Only small moments were recorded on this day.</p>'}</div>${moments}
-                <p class="journal-foot muted">Told from the stored event text, with current names for people and places. <a href="${escape(root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay', tab:'events', playthrough:scope}))}">See every event in the Events table</a>.</p>`;
+                <p class="journal-foot muted"><a href="${escape(root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay', tab:'events', playthrough:scope}))}">See every event in the Events table</a>.</p>`;
         } catch (error) {
             if (!signal.aborted) { sub.textContent = ''; chapterNode.innerHTML = `<p class="error" role="alert">${escape(error.message)}</p><a href="${escape(link(dayState))}">Retry this day</a>`; }
         }

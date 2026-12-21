@@ -86,9 +86,11 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         if (dialogOpen) return null;
         const dialog = h('dialog', {class: 'oghma-modal', 'aria-labelledby': 'oghma-dyn-modal-title'},
             h('div', {class: 'modal-container'},
-                h('div', {class: 'modal-header'}, h('h2', {class: 'modal-title', id: 'oghma-dyn-modal-title', tabindex: '-1', text: title}),
+                h('div', {class: 'modal-header'},
+                    h('div', {class: 'chim-dialog-head'}, h('h2', {class: 'modal-title', id: 'oghma-dyn-modal-title', tabindex: '-1', text: title}),
+                        button('×', 'chim-dialog-close', () => dialog.close(), 'Close')),
                     subtitle ? h('p', {class: 'modal-subtitle', text: subtitle}) : null),
-                h('div', {class: 'modal-body'}, body, h('div', {class: 'modal-footer'}, footer))));
+                h('div', {class: 'modal-body'}, body, h('div', {class: 'modal-footer chim-dialog-foot'}, footer))));
         dialog.addEventListener('cancel', event => { event.preventDefault(); dialog.close(); });
         dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
         dialog.addEventListener('close', () => { dialog.remove(); dialogOpen = null; opener?.focus(); }, {once: true});
@@ -142,7 +144,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             const plugin = text(`${prefix}-plugin`, {value: 'Skyrim.esm', placeholder: 'Skyrim.esm'});
             const formId = text(`${prefix}-form`, {placeholder: 'e.g. 02610C', maxlength: '8'});
             formId.addEventListener('blur', () => { formId.value = formId.value.trim().toUpperCase().replace(/^0X/, '').replace(/^[0-9A-F]{2}(?=[0-9A-F]{6}$)/, ''); });
-            const box = h('details', {class: 'dyn-form-ids'}, h('summary', {text: 'Not in the list? Enter its plugin and form ID'}),
+            const box = h('details', {class: 'dyn-form-ids'}, h('summary', {class: 'chim-keep-case', text: 'Not in the list? Enter its plugin and Form ID'}),
                 h('div', {class: 'dyn-row'}, field('Plugin File', plugin), field('Form ID (6 hex digits, no load order)', formId)));
             return {plugin, formId, box};
         };
@@ -197,7 +199,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             refresh();
         };
         const addRequireButton = button('+ Also Require a Quest Stage', 'btn-base dyn-small', () => addRequire());
-        const requiresBox = h('details', {class: 'dyn-requires'}, h('summary', {text: 'Only if other quest stages were also reached (optional)'}),
+        const requiresBox = h('details', {class: 'dyn-requires'}, h('summary', {class: 'chim-keep-case', text: 'Only if other quest stages were also reached (optional)'}),
             h('small', {text: 'For example a side-specific ending: the rule waits until every stage listed here is done too. Up to 4.'}), requiresList, addRequireButton);
 
         // 2. What: one card per article, with text for everyone and text for experts.
@@ -363,7 +365,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             extra.log_entry = Number.isInteger(t.log_entry) ? t.log_entry : null;
             extra.alias_match = t.alias_match && Object.keys(t.alias_match).length ? t.alias_match : null;
             extraNote.textContent = [extra.log_entry !== null ? `journal entry ${extra.log_entry}` : '', extra.alias_match ? 'alias matching' : '']
-                .filter(Boolean).join(' and ').replace(/^(.+)$/, 'This rule also uses $1, kept as it is. Use Edit as JSON to change it.');
+                .filter(Boolean).join(' and ').replace(/^(.+)$/, 'This rule also uses $1, kept as it is. Use Advanced › Edit As JSON to change it.');
             if (k === 'quest_stage') {
                 questInput.value = t.editor_id || ''; stageInput.value = Number.isInteger(t.stage) ? String(t.stage) : '';
                 questIds.plugin.value = t.plugin || 'Skyrim.esm'; questIds.formId.value = t.form_id || '';
@@ -388,10 +390,10 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
 
         const node = h('div', {class: 'dyn-form'},
             datalist('topics', [...topics]), datalist('quests', [...quests.values()].map(q => q.editor_id)), datalist('actors', [...actors.values()].map(a => a.editor_id)),
-            h('section', {class: 'dyn-section'}, h('h3', {text: '1. When Should This Happen?'}),
+            h('section', {class: 'dyn-section'}, h('h3', {class: 'chim-keep-case', text: '1. When should this happen?'}),
                 h('div', {class: 'dyn-kinds', role: 'radiogroup', 'aria-label': 'Trigger'}, kindInputs.map(k => k.node)),
                 questPanel, actorPanel, holdPanel, requiresBox, extraNote, conflictNote),
-            h('section', {class: 'dyn-section'}, h('h3', {text: '2. What Does the World Learn?'}),
+            h('section', {class: 'dyn-section'}, h('h3', {class: 'chim-keep-case', text: '2. What does the world learn?'}),
                 h('small', {text: 'Each card adds to one existing article; nothing is ever replaced or removed. Write it as a past event, since it stays true later. Write {{player}} where the player name belongs.'}),
                 appendsList, addAppendButton),
             h('section', {class: 'dyn-section'}, h('h3', {text: '3. Rule Name'}),
@@ -414,7 +416,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             status.setAttribute('role', 'alert');
             status.replaceChildren(h('strong', {text: 'Fix these first:'}), h('ul', {}, problems.map(p => h('li', {text: p}))));
         };
-        const toggle = button('Edit as JSON', 'btn-base', () => {
+        const toggle = button('Edit As JSON', 'btn-secondary', () => {
             status.replaceChildren();
             if (!jsonMode) {
                 editor.value = JSON.stringify(form.read().rule, null, 2);
@@ -425,7 +427,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             }
             jsonMode = !jsonMode;
             form.node.hidden = jsonMode; editor.hidden = !jsonMode;
-            toggle.textContent = jsonMode ? 'Back to the Form' : 'Edit as JSON';
+            toggle.textContent = jsonMode ? 'Back To The Form' : 'Edit As JSON';
         });
         form.fill(creating ? {appends: [{}]} : item.rule);
         const save = button('Save Rule', 'btn-save', async () => {
@@ -454,21 +456,22 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         });
         const id = creating ? '' : encodeURIComponent(item.id);
         const shipped = !creating && (item.source === 'stock' || item.source === 'plugin');
+        // The save note sits above the footer, so the footer keeps one row of buttons: Cancel first, Save last.
+        const saveNote = creating ? null : h('p', {class: 'modal-footer-note', text: shipped
+            ? `Saving keeps your version as a Manual rule in place of the ${item.source} one; the ${item.source === 'stock' ? 'stock package' : 'plugin’s file'} never changes.`
+            : 'Appends already made keep their text; saving changes what this rule appends from now on.'});
         const footer = [
-            creating ? null : h('p', {class: 'modal-footer-note', text: shipped
-                ? `Saving keeps your version as a Manual rule in place of the ${item.source} one; the ${item.source === 'stock' ? 'stock package' : 'plugin’s file'} never changes.`
-                : 'Appends already made keep their text; saving changes what this rule appends from now on.'}),
-            !creating && !shipped ? act(replaced(item) ? `Revert to ${SOURCES[replaced(item)]}` : 'Delete Rule', 'btn-danger', `/rules/${id}`, 'DELETE', `${item.id} ${replaced(item) ? `reverted to the ${replaced(item)} rule` : 'deleted'}.`) : null,
-            !creating && item.status === 'active' ? act('Turn Off', 'btn-base', `/rules/${id}/disable`, 'POST', `${item.id} turned off.`) : null,
-            !creating && item.status === 'disabled' ? act('Turn On', 'btn-base', `/rules/${id}/enable`, 'POST', `${item.id} turned on.`) : null,
-            toggle,
-            button('Cancel', 'btn-base btn-cancel', () => dialog.close()),
+            button('Cancel', 'btn-cancel', () => dialog.close()),
+            !creating && item.status === 'active' ? act('Turn Off', 'btn-secondary', `/rules/${id}/disable`, 'POST', 'Rule turned off.') : null,
+            !creating && item.status === 'disabled' ? act('Turn On', 'btn-secondary', `/rules/${id}/enable`, 'POST', 'Rule turned on.') : null,
+            !creating && !shipped ? act(replaced(item) ? `Revert to ${SOURCES[replaced(item)]}` : 'Delete Rule', 'btn-danger', `/rules/${id}`, 'DELETE', replaced(item) ? `Rule reverted to the ${replaced(item)} rule.` : 'Rule deleted.') : null,
             save,
         ];
         const dialog = openDialog(creating ? 'Add New Rule' : 'Edit Rule',
             creating ? 'Choose what happens in the game, then what the world learns. Your rule is kept as Manual; stock rules never change.'
-                : `${item.id} · ${SOURCES[item.source] || item.source}${item.plugin ? ` (${item.plugin})` : ''}${replaced(item) ? ` (replaces the ${replaced(item)} rule)` : ''} · ${STATUS_TEXT[item.status] || item.status}`,
-            [form.node, editor, status], footer, opener);
+                : `${SOURCES[item.source] || item.source}${item.plugin ? ` (${item.plugin})` : ''}${replaced(item) ? ` (replaces the ${replaced(item)} rule)` : ''} · ${STATUS_TEXT[item.status] || item.status}`,
+            // Raw JSON editing stays available, under Advanced instead of in the footer.
+            [form.node, editor, h('details', {class: 'dyn-json-advanced'}, h('summary', {text: 'Advanced'}), toggle), saveNote, status], footer, opener);
         dialog?.querySelector('.dyn-kind-option input:checked')?.focus();
     };
 
@@ -501,8 +504,8 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             try { const reply = await write('/manual', 'POST', body); dialog.close(); showToast(`Added fact ${reply?.update_id} to ${body.topic}.`); }
             catch (error) { status.setAttribute('role', 'alert'); status.textContent = error?.message || 'The fact was not added.'; add.disabled = false; }
         });
-        const dialog = openDialog('Add a Fact to This Playthrough', 'Appended to one existing article for the active playthrough only. It stays if you load an earlier save; hide it from the Control Panel if you no longer want it.',
-            form, [button('Cancel', 'btn-base btn-cancel', () => dialog.close()), add], opener);
+        const dialog = openDialog('Add A Fact To This Save', 'Appended to one existing article for the active save only. Loading an earlier save keeps it, as it was added by hand. Hide it on Playthrough Oghma if you no longer want it.',
+            form, [button('Cancel', 'btn-cancel', () => dialog.close()), add], opener);
         dialog?.querySelector('input')?.focus();
     };
     $('[data-dyn-fact]')?.addEventListener('click', event => openFact(event.currentTarget));
@@ -516,9 +519,9 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         if (pages <= 1) return null;
         const link = (n, text) => h('a', {href: url({offset: n > 1 ? String((n - 1) * PAGE) : ''}) + '#entries', text});
         const nav = h('nav', {class: 'catalog-pagination', 'aria-label': 'World Oghma rules pagination'});
-        nav.append(page > 1 ? link(page - 1, '« Previous') : h('span', {'aria-disabled': 'true', text: '« Previous'}));
+        nav.append(page > 1 ? link(page - 1, 'Previous') : h('span', {'aria-disabled': 'true', text: 'Previous'}));
         for (let n = 1; n <= pages; n++) nav.append(n === page ? h('span', {'aria-current': 'page', text: String(n)}) : link(n, String(n)));
-        nav.append(page < pages ? link(page + 1, 'Next »') : h('span', {'aria-disabled': 'true', text: 'Next »'}));
+        nav.append(page < pages ? link(page + 1, 'Next') : h('span', {'aria-disabled': 'true', text: 'Next'}));
         return nav;
     };
 
@@ -532,8 +535,8 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         const edit = button('Edit', 'action-button edit', event => openRule(item, event.currentTarget), `Edit rule ${item.id}`);
         edit.dataset.ruleId = item.id;
         return h('tr', {class: item.status === 'active' ? null : 'is-off'},
-            h('td', {}, h('span', {class: 'oghma-dynamic-id', text: item.id})),
-            h('td', {}, triggerText(rule.trigger), needs ? h('small', {class: 'oghma-muted', text: needs}) : null),
+            // The rule's stored ID stays out of view: it is the trigger cell's tooltip and in the editor's Advanced JSON.
+            h('td', {title: `Rule ID: ${item.id}`}, triggerText(rule.trigger), needs ? h('small', {class: 'oghma-muted', text: needs}) : null),
             h('td', {}, appends.map(a => h('span', {class: 'oghma-class', text: String(a?.topic ?? '')}))),
             textCell(appends, 'basic'),
             textCell(appends, 'advanced'),
@@ -567,7 +570,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         const version = $('[data-dyn-version]');
         if (version) version.textContent = String(reply.version ?? 'unknown');
         const countLine = $('[data-dyn-counts]');
-        if (countLine) countLine.textContent = `${counts.stock ?? 0} stock · ${counts.plugin ?? 0} plugin · ${counts.custom ?? 0} custom · ${counts.manual ?? 0} manual (${counts.overrides ?? 0} replacing stock or plugin rules) · ${counts.off ?? 0} off · ${counts.reached ?? 0} reached in this playthrough`;
+        if (countLine) countLine.textContent = `${counts.stock ?? 0} stock · ${counts.plugin ?? 0} plugin · ${counts.custom ?? 0} custom · ${counts.manual ?? 0} manual (${counts.overrides ?? 0} replacing stock or plugin rules) · ${counts.off ?? 0} off · ${counts.reached ?? 0} reached in this save`;
         const search = h('form', {class: 'search-container', role: 'search'},
             h('input', {type: 'text', name: 'q', value: filters.q, placeholder: 'Search quests, articles or text...', 'aria-label': 'Search rules', maxlength: '200'}),
             h('button', {type: 'submit', class: 'action-button edit', text: 'Search'}));
@@ -577,7 +580,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         const filtered = Boolean(filters.q || filters.source || filters.state);
         // Optional parts are null when absent; replaceChildren would print them as text.
         content.replaceChildren(...[
-            h('h2', {id: 'entries', class: 'chim-library-database-title', tabindex: '-1', text: '\u{1F30D} World Oghma Rules'}),
+            h('h2', {id: 'entries', class: 'chim-library-database-title visually-hidden', tabindex: '-1', text: 'World Oghma Rules'}),
             h('div', {class: 'chim-library-toolbar'},
                 h('div', {class: 'chim-library-filters'},
                     h('div', {class: 'chim-library-filter'}, h('strong', {class: 'chim-library-filter-label', id: 'oghma-dyn-source-label', text: 'Source:'}), filterLinks('source', SOURCES, 'oghma-dyn-source-label')),
@@ -588,7 +591,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
                 h('span', {}, 'Page ', h('strong', {text: String(Math.floor(offset / PAGE) + 1)}), ' of ', h('strong', {text: String(pages)}))) : null,
             h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'World Oghma rules'},
                 h('table', {class: 'oghma-entries oghma-entries--dynamic'},
-                    h('thead', {}, h('tr', {}, ['Rule', 'Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Playthrough', 'Action'].map(text => h('th', {scope: 'col', text})))),
+                    h('thead', {}, h('tr', {}, ['Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Save', 'Actions'].map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))),
             items.length ? null : h('p', {text: filtered ? 'No rules match.' : 'No rules are loaded.'}),
             items.length || !filtered ? null : h('p', {}, h('a', {href: ctx.url.ui('/configuration', {tab: 'oghma', view: 'dynamic'}) + '#entries', text: 'Clear search and filters'})),

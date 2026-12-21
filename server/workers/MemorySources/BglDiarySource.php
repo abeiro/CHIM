@@ -2,8 +2,7 @@
 
 /**
  * Copies NPC diary entries (core_npc_diary, every source: asked for, after a wait or sleep, Background Life) into
- * long-term memory, as private memories of their author. Memories made before the merge into core_npc_diary
- * were Background Life entries under bgl_diary; Version20261202190000 moved them to npc_diary with the same IDs.
+ * long-term memory, as private memories of their author.
  */
 declare(strict_types=1);
 

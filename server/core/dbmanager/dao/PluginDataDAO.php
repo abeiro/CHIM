@@ -65,7 +65,7 @@ final class PluginDataDAO
             EXECUTE format('GRANT USAGE ON SCHEMA %%I TO %%I', core_schema, role_name);
             EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %%I TO %%I', core_schema, role_name);
             EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %%I GRANT SELECT ON TABLES TO %%I', core_schema, role_name);
-            -- The write allowlist (Version20270224090000), only once its trigger and row-level security guard it.
+            -- The write allowlist, only once its trigger and row-level security guard it.
             IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'core_npc_plugins_data_guard'
                     AND tgrelid = to_regclass(format('%%I.core_npc', core_schema))) THEN
                 EXECUTE format('GRANT UPDATE (plugins_data) ON %%I.core_npc TO %%I', core_schema, role_name);
@@ -301,7 +301,7 @@ final class PluginDataDAO
      * Runs plugin SQL with its schema first on the search path, a statement timeout and, when given, a role.
      *
      * chim.plugin_id holds the plugin's id meanwhile; the guards of the core tables plugin SQL may write
-     * (Version20270224090000) read it to let the plugin change only its own rows and key.
+     * read it to let the plugin change only its own rows and key.
      *
      * Each call runs in its own transaction, or in a savepoint of an open one. SET LOCAL ends with a
      * transaction, not a savepoint, so inside an open one the role, path, timeouts and plugin id are put back before

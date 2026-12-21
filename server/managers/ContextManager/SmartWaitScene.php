@@ -21,6 +21,7 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Managers\Diary\WaitDiaries;
 use Chim\Managers\Diary\WaitIngress;
 use Chim\Managers\Narrator\NarratorAuthoring;
+use Chim\Managers\WorldManager\WorldManager;
 use DomainException;
 use InvalidArgumentException;
 
@@ -41,8 +42,8 @@ final class SmartWaitScene
      * The rules that keep the account faithful are fixed in NarratorReply's system message, so an edit cannot drop them.
      */
     public const TURN = 'The player just let wait.duration pass and wrote in wait.player_description what happens meanwhile. '
-        . 'Narrate that stretch of time back to them in your own voice as a short lived-in scene: two to four past-tense sentences, '
-        . 'addressed to the player as "you". Turn their description into moments rather than a summary: what they did, what they '
+        . 'Narrate that stretch of time in two to four past-tense sentences in the third person. '
+        . 'Turn their description into moments rather than a summary: what they did, what they '
         . 'noticed, how the light, weather or sounds shifted as the time passed. Let anyone in wait.people_nearby appear only in '
         . 'small, believable moments that fit the description. End as the wait ends, with the player back in the present';
 
@@ -101,7 +102,7 @@ final class SmartWaitScene
      * NarratorAuthoring::DEFAULT_NAME, is never one of them. A narrator's configurable display name is not an
      * identity, so a real NPC who shares it is still listed.
      *
-     * @return array{duration: string, player_description: string, people_nearby: list<string>}
+     * @return array{duration: string, player_description: string, people_nearby: list<string>, before_wait?: list<string>}
      * @throws DomainException When there is no such wait.
      */
     public static function admit(string $playthroughId, string $sessionId, string $requestId): array
@@ -136,7 +137,31 @@ final class SmartWaitScene
             $shown[] = (count($names) - count($shown)) . ' more';
         }
 
-        return ['duration' => self::duration((float) $hours), 'player_description' => $description, 'people_nearby' => $shown];
+        $wait = ['duration' => self::duration((float) $hours), 'player_description' => $description, 'people_nearby' => $shown];
+        $history = self::beforeWait($event, (float) $hours);
+        if ($history !== []) {
+            $wait['before_wait'] = $history;
+        }
+
+        return $wait;
+    }
+
+    /** Keep only the last visible scene lines the player witnessed in the game hour before the wait. */
+    private static function beforeWait(ContextEvent $skip, float $hours): array
+    {
+        // The skip is stamped at its end. The game reports elapsed hours rounded to two decimals.
+        $start = $skip->getGamets() - (int) round($hours * WorldManager::GAMETS_PER_DAY / 24);
+        if ($start < 0 || $start >= $skip->getGamets()) {
+            return [];
+        }
+        $request = new DialogueContextRequest(
+            $skip->getPlaythroughId(), $start, $skip->getGametm(),
+            maxEvents: 16, maxTokens: 800, maxAge: WorldManager::GAMETS_PER_HOUR, withoutIdleActions: true
+        );
+        $lines = ContextManager::createDefault()->recentHistory($request, withoutExpiring: true, playerWitnessed: true);
+        $earlier = array_filter($lines, static fn (array $line): bool => $line['event_id'] < $skip->getId());
+
+        return CommentHistory::lines($earlier, 8, $request->maxTokens);
     }
 
     /**

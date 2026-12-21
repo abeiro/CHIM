@@ -44,7 +44,7 @@ class ProfileDAO
             ->fetchOne('SELECT 1 FROM core_profiles WHERE id = ? AND settings_role IS NULL', [$id]) !== false;
     }
 
-    /** Returns the server-owned NPC defaults profile, or null before migration Version20261125120000 adds it. */
+    /** Returns the protected NPC defaults profile. */
     public static function findNpcDefaults(): ?AbstractProfile
     {
         return self::getInstance()->getRepository()->findOneBy(['settingsRole' => ConfigManager::NPC_DEFAULTS_ROLE]);

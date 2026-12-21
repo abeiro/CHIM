@@ -13,8 +13,7 @@ body.herika-pilot .roleplay-page .memory-edit-field :is(textarea, input) { width
 body.herika-pilot .roleplay-page .memory-edit-row { display: flex; flex-wrap: wrap; gap: 10px; }
 body.herika-pilot .roleplay-page .memory-edit-row label { display: flex; flex-direction: column; gap: 4px; color: #9fb1c9; font-size: 0.85em; }
 body.herika-pilot .roleplay-page .memory-edit-row :is(select, input) { width: auto; min-width: 8rem; }
-body.herika-pilot .roleplay-page .event-edit-dialog { width: min(760px, 94vw); }
-body.herika-pilot .roleplay-page .event-edit-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+body.herika-pilot .roleplay-page .event-edit-dialog { width: min(640px, 94vw); }
 body.herika-pilot .roleplay-page .event-edit-dialog .btn-danger { background: #8b2f22; border-color: #a04a3a; color: #fff; }
 body.herika-pilot .roleplay-page .event-edit-dialog .btn-danger:disabled { opacity: 0.5; }
 body.herika-pilot .roleplay-page .event-edit-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }

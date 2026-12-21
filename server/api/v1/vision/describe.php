@@ -40,7 +40,11 @@ try {
         require __DIR__ . '/perception-view.php';
         return;
     }
-    // An NPC headshot the plugin rendered: stored as the NPC's portrait without being described (portrait.php).
+    // Headshots use dedicated storage. A player render never triggers an NPC description.
+    if ($mode === 'player-portrait') {
+        require __DIR__ . '/player-portrait.php';
+        return;
+    }
     if ($mode === 'portrait') {
         require __DIR__ . '/portrait.php';
         return;

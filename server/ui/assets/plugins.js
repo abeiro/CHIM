@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /** Manages installed server plugins through their existing lifecycle owner. */
 ChimUi.page('plugins', ctx => {
     'use strict';
@@ -66,6 +88,7 @@ ChimUi.page('plugins', ctx => {
             + (option2 ? '<label class="plugins-option"><input type="checkbox" data-option2 disabled> <span></span></label>' : '')
             + '<div class="plugins-dialog-actions"><button type="button" class="btn-base btn-secondary" data-cancel>Cancel</button><button type="button" class="btn-base" data-confirm></button></div>';
         box.querySelector('h2').textContent = title;
+        box.querySelector('h2').classList.toggle('chim-keep-case',title.endsWith('?'));
         box.querySelector('#plugins-confirm-body').innerHTML = body;
         if (option) box.querySelector('.plugins-option span').textContent = option;
         if (option2) {
@@ -79,6 +102,7 @@ ChimUi.page('plugins', ctx => {
         yes.classList.add(danger ? 'btn-danger' : 'btn-primary');
         let answer = null;
         box.querySelector('[data-cancel]').addEventListener('click',() => box.close());
+        chimFrameDialog(box,{foot:box.querySelector('.plugins-dialog-actions'),cancel:box.querySelector('[data-cancel]')});
         yes.addEventListener('click',() => { answer = {deleteData: Boolean(box.querySelector('[data-option]')?.checked),deleteBackups: Boolean(box.querySelector('[data-option2]')?.checked)}; box.close(); });
         box.addEventListener('close',() => {
             box.remove();
@@ -268,7 +292,7 @@ ChimUi.page('plugins', ctx => {
         if (!listed.length) {
             let empty = 'No plugins are listed on GitHub yet.';
             if (catalog.error) empty = 'The plugin list could not be loaded from GitHub. Try again later.';
-            else if (topic === 'chim4') empty = 'No CHIM 4 plugins tagged yet — authors tag their repo chim4-plugin.';
+            else if (topic === 'chim4') empty = 'No CHIM 4 plugins published yet.';
             catalogList.innerHTML = '<p class="plugin-discovery-status">' + empty + '</p>';
             return;
         }
@@ -328,6 +352,9 @@ ChimUi.page('plugins', ctx => {
             // Shown when plugin SQL runs with CHIM's full database rights instead of the limited chim_plugins role.
             guard.hidden = data.database_guard?.guarded !== false;
             guard.querySelector('[data-plugins-guard-text]').textContent = data.database_guard?.message || '';
+            guard.querySelector('[data-plugins-guard-sql]').textContent = data.database_guard?.sql || '';
+            // The reason and the SQL both sit behind Show Fix; the bar itself keeps one plain sentence.
+            guard.querySelector('[data-plugins-guard-fix]').hidden = !data.database_guard?.sql && !data.database_guard?.message;
             // Shown when config/config.inc.php names a game chim cannot serve, so it runs as Skyrim.
             gameNote.hidden = !data.game_problem;
             gameNote.querySelector('[data-plugins-game-text]').textContent = data.game_problem || '';
@@ -364,13 +391,13 @@ ChimUi.page('plugins', ctx => {
     const LOG_LEVELS = {'':'All levels','error':'Errors','error,warn':'Errors and warnings','error,warn,info':'Hide debug'};
     const when = value => {
         const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleString(undefined,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+        return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ' ' + date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
     };
     const showLogs = (item,opener) => {
         const box = document.createElement('dialog');
         box.className = 'plugins-logs';
         box.setAttribute('aria-labelledby','plugins-logs-title');
-        box.innerHTML = '<div class="plugin-logs-head"><h2 id="plugins-logs-title"></h2><button type="button" class="btn-base btn-secondary" data-close>Close</button></div>'
+        box.innerHTML = '<div class="plugin-logs-head chim-dialog-head"><h2 id="plugins-logs-title"></h2><button type="button" class="chim-dialog-close" aria-label="Close" data-close>×</button></div>'
             + '<div class="plugin-logs-record" data-record></div>'
             + '<div class="plugin-logs-bar"><label>Level <select data-level>' + Object.entries(LOG_LEVELS).map(([value,label]) => '<option value="' + value + '">' + label + '</option>').join('') + '</select></label>'
             + '<button type="button" class="btn-base btn-secondary" data-reload>Refresh</button><button type="button" class="btn-base btn-secondary" data-copy disabled>Copy</button>'
@@ -396,7 +423,7 @@ ChimUi.page('plugins', ctx => {
                     + (plugin.last_error ? '<span class="plugin-error">Last error' + (plugin.last_error_at ? ' (' + escape(when(plugin.last_error_at)) + ')' : '') + ': ' + escape(plugin.last_error) + '</span>' : '');
                 rows = Array.isArray(data.items) ? data.items : [];
                 lines.innerHTML = rows.length ? rows.map(row => '<li class="plugin-log-row" data-level="' + escape(row.severity) + '"><span class="plugin-log-time">' + escape(when(row.timestamp)) + '</span>'
-                    + '<span class="plugin-log-level">' + escape(row.severity) + '</span><span class="plugin-log-text">'
+                    + '<span class="plugin-log-level">' + escape(String(row.severity || '').charAt(0).toUpperCase() + String(row.severity || '').slice(1)) + '</span><span class="plugin-log-text">'
                     + (row.log === 'worker-supervisor' ? '<span class="plugin-log-tag">worker</span> ' : '') + escape(row.message) + '</span></li>').join('')
                     : '<li class="plugin-logs-empty">No lines about this plugin' + (level.value ? ' at this level' : '') + ' in the newest part of the logs.</li>';
                 const missing = Array.isArray(data.unreadable) && data.unreadable.length
@@ -470,7 +497,7 @@ ChimUi.page('plugins', ctx => {
 
     scanButton.addEventListener('click',async () => {
         if (busy || unknown || !listOk) return;
-        const answer = await confirmAction({title:'Scan server folder (advanced)',
+        const answer = await confirmAction({title:'Scan Server Folder',
             body:'<p>Read the plugins folder on this server and update the installed list. Nothing is downloaded. Plugins from Skyrim mods do not need this: they install when you launch Skyrim.</p><ul>'
                 + '<li>A new folder is installed disabled; its install steps and database migrations run now.</li>'
                 + '<li>A changed folder version, a removed folder, or an invalid or incompatible folder stops an enabled plugin and is shown in its Status.</li>'

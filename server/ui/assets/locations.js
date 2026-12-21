@@ -15,8 +15,8 @@ ChimUi.page('locations', ctx => {
     // The map image the Background Life page uses (bgl-skyrim-map.png, 1950 x 1625) and the Tamriel coordinates of its
     // edges: x grows to the east (right), y to the north (up, so the image's y is inverted). Same values as roleplay-bgl.js.
     const MAP = {width: 1950, height: 1625, xMin: -225242, xMax: 217068, yMin: -164195, yMax: 204675};
-    const SOURCES = {all: 'All', game: 'Game', custom: 'Custom', shared: 'Custom (shared)', playthrough: 'Custom (this playthrough)'};
-    const KIND_LABEL = {game: 'Game', curated: 'Custom (shared)', player: 'Custom (this playthrough)'};
+    const SOURCES = {all: 'All', game: 'Game', custom: 'Custom', shared: 'Custom (Shared)', playthrough: 'Custom (This Save)'};
+    const KIND_LABEL = {game: 'Game', curated: 'Custom (Shared)', player: 'Custom (This Save)'};
     // Types that make a custom location a Background Life destination and a valid bgl.home (LocationTags::BGL_PLACE_TAGS).
     const BGL_TAGS = ['City', 'Town', 'Home'];
     const NAME_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
@@ -54,13 +54,13 @@ ChimUi.page('locations', ctx => {
     const api = (path, options = {}) => ctx.api.json(ctx.url.edit('/locations' + path), {...options, purpose: options.body !== undefined ? MARKER : undefined});
     const describe = error => ({
         stale_revision: 'This location was changed elsewhere since you opened it.',
-        inactive_playthrough: 'The playthrough this location was opened with is no longer the current one, or no playthrough is active.',
+        inactive_playthrough: 'The save this location was opened with is no longer the current one, or no save is active.',
         name_taken: 'This name is already used by another custom location.',
         place_limit: 'The limit of custom locations of this kind is reached. Delete one first.',
         no_map_position: 'That point is on no map the location catalog knows yet. Send locations from the game first, or pick an NPC with a tracked position.',
         unknown_parent: 'The chosen parent is not a game location any more.',
         unknown_tag: 'One of the types is not known to the server.',
-        invalid_kind: 'A shared custom location cannot be moved back into one playthrough.',
+        invalid_kind: 'A shared custom location cannot be moved back into one save.',
         invalid_origin: 'The server refused a request it could not confirm came from this page.',
         forbidden: 'Locations can be changed only from a browser on the server machine (localhost) or by a user the web server has logged in.',
         not_found: 'This location is not visible in the current scope any more.',
@@ -71,7 +71,8 @@ ChimUi.page('locations', ctx => {
     const tagsText = tags => tags.length ? tags.join(', ') : '—';
     const when = iso => {
         const date = new Date(iso);
-        return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+        if (Number.isNaN(date.getTime())) return iso;
+        return date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     };
 
     // Keeps the source, filters, page and open record in the address, so reload and Back return to the same view.
@@ -90,13 +91,14 @@ ChimUi.page('locations', ctx => {
         const sync = list.sync;
         if (!sync) return;
         const count = sync.game_locations === 1 ? '1 game location' : sync.game_locations + ' game locations';
-        el.syncSummary.textContent = sync.last_full_export_at
-            ? `${count} · last full sync ${when(sync.last_full_export_at)}.`
-            : `${count} · no full sync recorded yet.`;
+        // With nothing synced yet, the warning below says it once; the summary line stays empty.
+        if (sync.last_full_export_at) el.syncSummary.textContent = `${count} · last full sync ${when(sync.last_full_export_at)}.`;
+        else if (sync.game_locations > 0) el.syncSummary.textContent = `${count} · no full sync recorded yet.`;
+        else el.syncSummary.textContent = '';
         const warning = {
-            empty: 'No game locations yet. CHIM 4 sends them automatically after a save loads; you can also press Send locations in the Utilities window in game.',
-            never_exported: 'No full sync has finished yet, so some game locations may be missing. CHIM 4 resyncs automatically after a save loads, or press Send locations in the Utilities window.',
-            load_order_changed: 'Load order changed — resync needed. CHIM 4 resyncs automatically after a save loads, or press Send locations in the Utilities window.',
+            empty: 'No game locations yet. CHIM sends them automatically after a save loads; you can also press Send Locations in the Utilities window in game.',
+            never_exported: 'No full sync has finished yet, so some game locations may be missing. CHIM resyncs automatically after a save loads, or press Send Locations in the Utilities window.',
+            load_order_changed: 'Load order changed — resync needed. CHIM resyncs automatically after a save loads, or press Send Locations in the Utilities window.',
         }[sync.reason];
         el.syncWarning.hidden = !warning;
         el.syncWarning.textContent = warning || '';
@@ -105,7 +107,7 @@ ChimUi.page('locations', ctx => {
         const source = list.filters.source;
         el.heading.textContent = ['custom', 'shared', 'playthrough'].includes(source) ? 'Custom locations' : (source === 'game' ? 'Game locations' : 'All locations');
         el.scope.textContent = source !== 'game' && list.playthroughId === null
-            ? 'No playthrough is active: custom locations of a playthrough are not listed, and custom locations cannot be changed until one is.'
+            ? 'No save is active: custom locations of a save are not listed, and custom locations cannot be changed until one is.'
             : '';
     };
     const paintControls = () => {
@@ -114,7 +116,7 @@ ChimUi.page('locations', ctx => {
         el.refresh.disabled = list.loading;
         el.retry.disabled = list.loading;
         el.add.disabled = list.playthroughId === null;
-        el.add.title = list.playthroughId === null ? 'Load a save first: custom locations are created for the active playthrough.' : '';
+        el.add.title = list.playthroughId === null ? 'Load a save first: custom locations are created for the active save.' : '';
         const source = list.filters.source;
         for (const button of el.sources) {
             const chosen = button.dataset.locationSource === source;
@@ -180,10 +182,10 @@ ChimUi.page('locations', ctx => {
         if (filtered) return 'No location matches these filters.';
         return {
             game: 'No game locations yet. They arrive with the game\'s location sync.',
-            shared: 'No shared custom locations yet. Use Add custom location, or Save this place in the game.',
-            playthrough: list.playthroughId === null ? 'No playthrough is active, so there are no custom locations of a playthrough to show.' : 'No custom locations in this playthrough yet. Use Add custom location, or Save this place in the game.',
-            custom: 'No custom locations yet. Use Add custom location, or Save this place in the game.',
-        }[list.filters.source] || 'No locations yet. Game locations arrive with the game\'s location sync; custom locations are added here or in the game.';
+            shared: 'No shared custom locations yet. Use Add Custom Location, or Save this place in the game.',
+            playthrough: list.playthroughId === null ? 'No save is active, so there are no custom locations of a save to show.' : 'No custom locations in this save yet. Use Add Custom Location, or Save this place in the game.',
+            custom: 'No custom locations yet. Use Add Custom Location, or Save this place in the game.',
+        }[list.filters.source] || (list.sync?.reason === 'empty' ? 'No custom locations either. Use Add Custom Location to add one.' : 'No locations yet.');
     };
 
     // Loads one page with the current filters; an answer for an older request is dropped.
@@ -229,8 +231,11 @@ ChimUi.page('locations', ctx => {
 
     // ---------- Record modal ----------
     const fitFrame = () => {
+        // Over the content frame, but never taller than the window, so the form scrolls inside and its footer stays in view.
         const box = (root.closest('#main-content') || document.documentElement).getBoundingClientRect();
-        Object.assign(el.dialog.style, {top: box.top + 'px', left: box.left + 'px', width: box.width + 'px', height: box.height + 'px'});
+        let top = Math.max(0, box.top), height = Math.min(window.innerHeight, box.bottom) - top;
+        if (height < 320) { top = 0; height = window.innerHeight; }
+        Object.assign(el.dialog.style, {top: top + 'px', left: box.left + 'px', width: box.width + 'px', height: height + 'px'});
     };
     window.addEventListener('resize', () => { if (el.dialog.open) fitFrame(); });
     const openDialog = () => {
@@ -287,22 +292,24 @@ ChimUi.page('locations', ctx => {
             <div class="locations-parent-row"><input type="search" data-parent-search aria-label="Find a parent location by name" placeholder="Find a game location…" maxlength="80"><button type="button" data-parent-find>Find</button></div>
             <select id="location-parent" name="parent" aria-describedby="location-parent-hint"><option value=""${current ? '' : ' selected'}>${item ? 'No parent' : 'Nearest game location'}</option>${current}</select>`;
     };
+    // The shared dialog title row: the heading the dialog is labelled by, and one × that closes like Cancel.
+    const editorHead = html => `<div class="chim-dialog-head"><h3 id="locations-editor-heading" tabindex="-1">${html}</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-location-cancel>&times;</button></div>`;
     const footer = buttons => `<div class="locations-block" data-location-block hidden><p role="alert" data-location-block-text></p><button type="button" data-location-reload>Reload saved values</button></div>
-        <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button>${buttons}</div>`;
+        <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer chim-dialog-foot"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button>${buttons}</div>`;
     const factsTable = facts => '<table class="locations-facts"><tbody>' + facts.map(([key, value]) => `<tr><th scope="row">${escape(key)}</th><td>${escape(value)}</td></tr>`).join('') + '</tbody></table>';
     const positionText = item => item.position ? `${item.position.x}, ${item.position.y} (${item.position.source === 'manual' ? 'placed by hand' : item.position.source.replace(/_/g, ' ')})` : 'none';
 
     const renderEditor = () => {
         if (record === null) {
-            el.editor.innerHTML = '<h3 id="locations-editor-heading" tabindex="-1">No location selected</h3><p data-location-editor-status role="status" tabindex="-1"></p>';
+            el.editor.innerHTML = editorHead('No location selected') + '<p data-location-editor-status role="status" tabindex="-1"></p>';
             return;
         }
         if (record.creating) { renderCreate(); return; }
         const item = record.item;
         if (item === null) {
-            el.editor.innerHTML = `<h3 id="locations-editor-heading" tabindex="-1">Location ID ${escape(record.id)}</h3>
+            el.editor.innerHTML = `${editorHead('Location ID ' + escape(record.id))}
                 <p data-location-editor-status role="status" tabindex="-1">${escape(record.loading ? 'Opening location ' + record.id + '…' : record.loadError)}</p>
-                <div class="modal-footer"><button type="button" data-location-open-again${record.loading ? ' hidden' : ''}>Retry opening this location</button><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
+                <div class="modal-footer chim-dialog-foot"><button type="button" data-location-open-again${record.loading ? ' hidden' : ''}>Retry opening this location</button><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
             record.form = null;
             return;
         }
@@ -310,10 +317,10 @@ ChimUi.page('locations', ctx => {
         if (item.kind === 'game') facts.push(['Game name', item.game_name], ['Plugin', item.plugin], ['Local FormID', item.baseid], ['Editor ID', item.editor_id || '—'], ['Game types', tagsText(item.game_tags || [])]);
         else facts.push(['Radius', item.radius + ' game units']);
         facts.push(['Parent', item.parent ? item.parent.name : '—'], ['Hold', item.hold ? item.hold.name : '—'], ['Cleared', item.cleared === null ? 'not observed' : (item.cleared ? 'yes' : 'no')], ['Map position', positionText(item)]);
-        const head = `<h3 id="locations-editor-heading" tabindex="-1">${escape(item.name)}</h3><p><span class="locations-badge locations-badge-${escape(item.kind)}">${escape(KIND_LABEL[item.kind] || item.kind)}</span>${badges(item)}</p>`;
+        const head = `${editorHead(escape(item.name))}<p><span class="locations-badge locations-badge-${escape(item.kind)}">${escape(KIND_LABEL[item.kind] || item.kind)}</span>${badges(item)}</p>`;
         if (!editable(item)) {
-            el.editor.innerHTML = head + factsTable(facts) + `<p class="hint">No playthrough is active, so custom locations are read-only. Load a save to edit this location.</p>
-                <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
+            el.editor.innerHTML = head + factsTable(facts) + `<p class="hint">No save is active, so custom locations are read-only. Load a save to edit this location.</p>
+                <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer chim-dialog-foot"><button type="button" class="btn-cancel" data-location-cancel>Close</button></div>`;
             record.form = null;
             return;
         }
@@ -332,13 +339,13 @@ ChimUi.page('locations', ctx => {
                 ${footer('<button type="submit" class="btn-save" data-location-save>Save Overrides</button><button type="button" data-location-reset>Use Game Values</button>')}
             </form>`;
         } else {
-            const promote = item.kind === 'player' ? '<button type="button" data-location-promote title="Every playthrough will see this location">Share With All Playthroughs</button>' : '';
+            const promote = item.kind === 'player' ? '<button type="button" data-location-promote title="Every save will see this location">Share With All Saves</button>' : '';
             form = `<form class="locations-form" data-location-form novalidate aria-labelledby="locations-editor-heading">
-                <label for="location-name">Name:</label>
+                <label for="location-name">Name</label>
                 <small id="location-name-hint">Up to ${NAME_MAX} characters. Must not be a name another custom location already uses. <span data-name-count></span></small>
                 <input id="location-name" name="name" type="text" autocomplete="off" spellcheck="false" required aria-describedby="location-name-hint location-name-error">
                 <p class="locations-field-error" id="location-name-error" data-error="name"></p>
-                <label for="location-radius">Radius in game units:</label>
+                <label for="location-radius">Radius In Game Units</label>
                 <small id="location-radius-hint">From ${RADIUS_MIN} to ${RADIUS_MAX}. The location covers this distance around its centre.</small>
                 <input id="location-radius" name="radius" type="number" inputmode="decimal" min="${RADIUS_MIN}" max="${RADIUS_MAX}" step="any" required aria-describedby="location-radius-hint location-radius-error">
                 <p class="locations-field-error" id="location-radius-error" data-error="radius"></p>
@@ -358,24 +365,24 @@ ChimUi.page('locations', ctx => {
 
     const renderCreate = () => {
         const shared = record.draftKind === 'curated';
-        el.editor.innerHTML = `<h3 id="locations-editor-heading" tabindex="-1">Add custom location</h3>
+        el.editor.innerHTML = `${editorHead('Add Custom Location')}
             <form class="locations-form" data-location-form novalidate aria-labelledby="locations-editor-heading">
-            <fieldset class="locations-choice"><legend>Who sees it:</legend>
-                <label><input type="radio" name="kind" value="player"${shared ? '' : ' checked'}> This playthrough only</label>
-                <label><input type="radio" name="kind" value="curated"${shared ? ' checked' : ''}> Every playthrough (shared)</label></fieldset>
-            <label for="location-name">Name:</label>
+            <fieldset class="locations-choice"><legend>Who Sees It</legend>
+                <label><input type="radio" name="kind" value="player"${shared ? '' : ' checked'}> This save only</label>
+                <label><input type="radio" name="kind" value="curated"${shared ? ' checked' : ''}> Every save (shared)</label></fieldset>
+            <label for="location-name">Name</label>
             <small id="location-name-hint">Up to ${NAME_MAX} characters, not used by another custom location. <span data-name-count></span></small>
             <input id="location-name" name="name" type="text" autocomplete="off" spellcheck="false" required aria-describedby="location-name-hint location-name-error">
             <p class="locations-field-error" id="location-name-error" data-error="name"></p>
-            <label for="location-radius">Radius in game units:</label>
+            <label for="location-radius">Radius In Game Units</label>
             <small id="location-radius-hint">From ${RADIUS_MIN} to ${RADIUS_MAX}. About 1024 covers a camp or a house and its yard.</small>
             <input id="location-radius" name="radius" type="number" inputmode="decimal" min="${RADIUS_MIN}" max="${RADIUS_MAX}" step="any" required value="${RADIUS_DEFAULT}" aria-describedby="location-radius-hint location-radius-error">
             <p class="locations-field-error" id="location-radius-error" data-error="radius"></p>
-            <fieldset class="locations-choice"><legend>Where it is:</legend>
+            <fieldset class="locations-choice"><legend>Where It Is</legend>
                 <label><input type="radio" name="where" value="map" checked> A point on the map</label>
                 <label><input type="radio" name="where" value="npc"> Where an NPC is now</label></fieldset>
             <div data-where="map">
-                <small>Click the map to place the centre. Drag or scroll inside the frame to move around; the point is in Skyrim's (Tamriel) coordinates.</small>
+                <small>Click the map to place the centre. Drag or scroll inside the frame to move around.</small>
                 <div class="locations-map-frame" tabindex="0" role="region" aria-label="Map of Skyrim: click to place the location">
                     <div class="locations-map" data-location-map style="aspect-ratio:${MAP.width} / ${MAP.height}"><img src="${escape(root.dataset.uiBase + '/assets/bgl-skyrim-map.png')}" width="${MAP.width}" height="${MAP.height}" alt="Map of Skyrim" draggable="false"><span class="locations-map-pin" data-location-pin hidden aria-hidden="true"></span></div>
                 </div>
@@ -392,7 +399,7 @@ ChimUi.page('locations', ctx => {
             ${tagChoices([])}
             ${parentField(null)}
             <p data-location-editor-status role="status" tabindex="-1"></p>
-            <div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button><button type="submit" class="btn-save" data-location-save>Add location</button></div>
+            <div class="modal-footer chim-dialog-foot"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button><button type="submit" class="btn-save" data-location-save>Add location</button></div>
             </form>`;
         record.form = true;
         refreshEditor();
@@ -444,7 +451,7 @@ ChimUi.page('locations', ctx => {
         if (block) {
             const blockText = {
                 conflict: 'This location was changed elsewhere since you opened it. Your draft is kept and has not been saved. Reload the saved values to continue; this discards your draft.',
-                scope: 'The current playthrough changed, so the server refused this change. Your draft is kept. Reload the saved values to continue; this discards your draft.',
+                scope: 'The current save changed, so the server refused this change. Your draft is kept. Reload the saved values to continue; this discards your draft.',
                 missing: 'This location is not visible in the current scope any more. Your draft is kept and was not saved. Reload the saved values to check again.',
                 unknown: 'The outcome of the last change is unknown: it may or may not have been stored. Your draft is kept and nothing is retried. Reload the saved values to check.',
             }[record.blocked];
@@ -667,9 +674,9 @@ ChimUi.page('locations', ctx => {
     const promote = () => {
         const item = record?.item;
         if (!item || item.kind !== 'player' || record.saving) return;
-        if (!window.confirm('Share “' + item.name + '” with every playthrough? It cannot be moved back into this playthrough afterwards.')) return;
+        if (!window.confirm('Share “' + item.name + '” with every save? It cannot be moved back into this save afterwards.')) return;
         send('PATCH', '/' + encodeURIComponent(record.id), {playthrough_id: record.playthroughId, expected_revision: item.revision, kind: 'curated'},
-            async value => { adopt(value); editorStatus('Shared with every playthrough.'); });
+            async value => { adopt(value); editorStatus('Shared with every save.'); });
     };
     const remove = () => {
         const item = record?.item;

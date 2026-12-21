@@ -613,11 +613,11 @@ namespace chim {
             }
             return;
         }
-        if (action == EquipGear::ACTION) {
-            const auto gear = result.find(EquipGear::RESULT_FIELD);
+        if (action == EquipGear::ACTION || action == EquipGear::REMOVE) {
+            const auto gear = result.find(action);
             if (gear != result.end() && gear->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The actor and the captured stack are checked again on the game thread.
-                EquipGear::get().onAction(argMessageId, *session, argPayload, receipt);
+                (action == EquipGear::REMOVE ? EquipGear::remover() : EquipGear::get()).onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

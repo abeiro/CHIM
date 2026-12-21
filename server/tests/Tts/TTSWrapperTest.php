@@ -62,10 +62,11 @@ final class TTSWrapperTest extends TestCase
             $entityManager->getClassMetadata(AbstractProfile::class),
             $entityManager->getClassMetadata(AbstractNpc::class),
             $entityManager->getClassMetadata(AbstractNpcActor::class),
-            // The voice reads whether the settings migration is applied; it is not.
             $entityManager->getClassMetadata(AbstractConfigSetting::class),
         ]);
-        // Profile 1 is the default and chooses Inworld (#7); profile 2 chooses its own connector, profile 3 none.
+        // Global chooses connector 7. The assigned profile may override it.
+        $connection->insert('core_config_setting', ['config_key' => \Chim\Managers\ConfigManager\ConfigManager::NPC_TTS_CONNECTOR_ID,
+            'config_value' => '7', 'updated_at' => '2026-11-14 00:00:00']);
         // Profile 4 chooses a connector with an unknown driver (#11), profile 5 one that does not exist (#12).
         foreach ([[1, 7], [2, 9], [3, null], [4, 11], [5, 12]] as [$profileId, $ttsConnectorId]) {
             $connection->insert('core_profiles', ['id' => $profileId, 'tts_connector_id' => $ttsConnectorId]);
@@ -206,17 +207,6 @@ final class TTSWrapperTest extends TestCase
         $this->assertSame('voiceid', $pocket->getVoiceField());
     }
 
-    /**
-     * The NPC's profile chooses the connector; without a profile or a choice, the default profile does.
-     */
-    public function testProfileChoosesConnector(): void
-    {
-        $this->assertSame(9, Profile::findTtsConnectorId(2, 1));
-        $this->assertSame(7, Profile::findTtsConnectorId(null, 1));
-        $this->assertSame(7, Profile::findTtsConnectorId(3, 1));
-        $this->assertNull(Profile::findTtsConnectorId(3, 3));
-        $this->assertNull(Profile::findTtsConnectorId(null, 404));
-    }
 
     /**
      * The wrapper reports its connector and the provider voice that speaks, which callers put in cache keys.
@@ -734,24 +724,22 @@ final class TTSWrapperTest extends TestCase
         $this->assertSame('wav', $voiceSamples->list()[0]['format']);
     }
 
-    /**
-     * NpcVoice chooses the connector from the NPC profile, then the explicit default profile. An empty route stays unset.
-     */
-    public function testNpcVoiceChoosesConnectorByProfileThenDefaultThenUnset(): void
+    /** NPCs use their profile, then Global, and stay silent when neither selects a connector. */
+    public function testNpcVoiceChoosesConnectorByProfileThenGlobalThenUnset(): void
     {
-        $this->assertSame(['connector_id' => 9, 'source' => 'npc_profile', 'profile_id' => 2], NpcVoice::connectorFor(101, 1));
-        $this->assertSame(['connector_id' => 7, 'source' => 'default_profile', 'profile_id' => 1], NpcVoice::connectorFor(102, 1));
-        $this->assertSame(['connector_id' => 7, 'source' => 'default_profile', 'profile_id' => 1], NpcVoice::connectorFor(103, 1));
-        $this->assertSame(['connector_id' => 7, 'source' => 'default_profile', 'profile_id' => 1], NpcVoice::connectorFor(999, 1));
-        $this->assertSame(['connector_id' => 7, 'source' => 'default_profile', 'profile_id' => 1], NpcVoice::connectorFor(null, 1));
-        $unset = ['connector_id' => null, 'source' => 'unset', 'profile_id' => null];
-        $this->assertSame($unset, NpcVoice::connectorFor(102, 3));
-        $this->assertSame($unset, NpcVoice::connectorFor(103, 404));
-        // connectorId() chooses the same connectors, including an explicit 7 and an empty route.
-        $this->assertSame([9, 7, 7, 7, null], array_map(
-            static fn (array $case): ?int => NpcVoice::connectorId(...$case),
-            [[101, 1], [102, 1], [999, 1], [null, 1], [103, 404]]
-        ));
+        $this->assertSame(['connector_id' => 9, 'source' => 'npc_profile', 'profile_id' => 2], NpcVoice::connectorFor(101));
+        foreach ([102, 103, 999, null] as $id) {
+            $this->assertSame(['connector_id' => 7, 'source' => 'global', 'profile_id' => null], NpcVoice::connectorFor($id));
+            $this->assertSame(7, NpcVoice::connectorId($id));
+        }
+        $key = \Chim\Managers\ConfigManager\ConfigManager::NPC_TTS_CONNECTOR_ID;
+        $now = new \DateTimeImmutable();
+        \Chim\Core\DbManager\Dao\ConfigSettingDAO::update($key, null, $now, present: false);
+        try {
+            $this->assertNull(NpcVoice::connectorId(103));
+        } finally {
+            \Chim\Core\DbManager\Dao\ConfigSettingDAO::update($key, 7, $now);
+        }
     }
 
     /**
@@ -1070,7 +1058,6 @@ final class TTSWrapperTest extends TestCase
             $this->cacheDirectory . '/preview.lock',
             $transport ?? new FakeTtsTransport(self::AUDIO),
             new VoiceSampleCache($this->voiceDirectory),
-            1,
             $timeouts,
             $ffmpeg,
         );

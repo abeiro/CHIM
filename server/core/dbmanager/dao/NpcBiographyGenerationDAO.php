@@ -13,7 +13,6 @@ namespace Chim\Core\DbManager\Dao;
 
 use Chim\Core\Entities\System\NpcActor;
 use Chim\Core\Entities\System\NpcProfileValues;
-use Chim\Core\Entities\System\NpcBiographyImport;
 use Chim\Core\Entities\System\NpcBiographyTemplate;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -31,9 +30,9 @@ final class NpcBiographyGenerationDAO
     private const FIRST_ACTOR_SQL = 'SELECT a.plugin, a.refid, a.race, a.gender, a.actor_class, a.base_plugin, a.base_formid, '
         . 'a.template_plugin, a.template_formid FROM core_npc_actor a WHERE a.character_id = %s ORDER BY a.plugin, a.refid LIMIT 1';
 
-    // Protect a stock match even before backfill, and a recorded application even after a save rewind.
+    // A recorded import stays protected after a catalog revision, a player clear or a save rewind.
     private const NO_STOCK_SQL = "NOT EXISTS (SELECT 1 FROM core_npc_biography_import i
-            WHERE i.character_id = n.character_id AND i.catalog_digest = '" . NpcBiographyImport::CATALOG_DIGEST . "')
+            WHERE i.character_id = n.character_id)
         AND NOT EXISTS (SELECT 1 FROM core_npc_actor a JOIN core_npc_biography_stock b
             USING (plugin, refid, base_plugin, base_formid) WHERE a.character_id = n.character_id)";
 

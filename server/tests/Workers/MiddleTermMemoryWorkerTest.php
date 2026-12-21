@@ -119,8 +119,8 @@ final class MiddleTermMemoryWorkerTest extends TestCase
         foreach ([$this->lydia, $faendal, $noProfile] as $characterId) {
             $this->addMemories($characterId, 1000, 5);
         }
-        $worker = $this->worker(FakeTextCompletion::always('Summary'), self::DISABLED_PROFILE);
-        // Profile 2 and Hulda's fallback leave the setting unset, so both are on with Lydia.
+        $worker = $this->worker(FakeTextCompletion::always('Summary'));
+        // Faendal and unassigned Hulda inherit Global.
         $this->assertSame(3, $worker->pendingUnits());
 
         $this->database->connection->executeStatement(
@@ -129,14 +129,12 @@ final class MiddleTermMemoryWorkerTest extends TestCase
         );
         $this->database->setNpcMiddleTerm($faendal, true);
         $this->database->setNpcMiddleTerm($this->lydia, false);
-        $this->assertSame(1, $worker->pendingUnits());
+        $this->assertSame(2, $worker->pendingUnits());
         $worker->run(new WorkerLimits(5));
 
         $this->assertSame([], Npc::findMiddleTermMemory($this->lydia));
         $this->assertCount(1, Npc::findMiddleTermMemory($faendal));
-        $this->assertSame([], Npc::findMiddleTermMemory($noProfile));
-        // NPCs without a profile follow the fallback profile.
-        $this->assertSame(1, $this->worker(FakeTextCompletion::always('Summary'), self::ENABLED_PROFILE)->pendingUnits());
+        $this->assertCount(1, Npc::findMiddleTermMemory($noProfile));
     }
 
     /**
@@ -150,7 +148,7 @@ final class MiddleTermMemoryWorkerTest extends TestCase
             $this->addMemories($characterId, 1000, 5);
         }
         $config = new ConfigManager();
-        $worker = new MiddleTermMemoryWorker($config, FakeTextCompletion::always('Summary'), self::DISABLED_PROFILE);
+        $worker = new MiddleTermMemoryWorker($config, FakeTextCompletion::always('Summary'));
         $this->assertSame(3, $worker->pendingUnits());
 
         $config->set(ConfigManager::MIDDLE_TERM_ENABLED, false);
@@ -302,7 +300,7 @@ final class MiddleTermMemoryWorkerTest extends TestCase
 
         $this->assertSame(1, $report->unitsFailed);
         $this->assertSame(0, $this->worker(FakeTextCompletion::always('Summary'))->pendingUnits());
-        $this->assertSame(WorkerReport::IDLE, (new MiddleTermMemoryWorker(new ConfigManager(), null, self::ENABLED_PROFILE))->run(new WorkerLimits(1))->status());
+        $this->assertSame(WorkerReport::IDLE, (new MiddleTermMemoryWorker(new ConfigManager(), null))->run(new WorkerLimits(1))->status());
     }
 
     /**
@@ -321,7 +319,7 @@ final class MiddleTermMemoryWorkerTest extends TestCase
         ]);
         $config = new ConfigManager();
         $completion = FakeTextCompletion::always('Summary');
-        $worker = new MiddleTermMemoryWorker($config, $completion, self::ENABLED_PROFILE);
+        $worker = new MiddleTermMemoryWorker($config, $completion);
 
         $this->assertContains('memory.middle_term.llm_enabled', ConfigManager::RETIRED_SETTING_KEYS);
         $this->assertNotContains('memory.middle_term.llm_enabled', array_column($config->definitions(), 'key'));
@@ -344,9 +342,9 @@ final class MiddleTermMemoryWorkerTest extends TestCase
     /**
      * Creates the worker with a scripted completion and a default profile.
      */
-    private function worker(FakeTextCompletion $completion, int $defaultProfileId = self::ENABLED_PROFILE): MiddleTermMemoryWorker
+    private function worker(FakeTextCompletion $completion): MiddleTermMemoryWorker
     {
-        return new MiddleTermMemoryWorker(new ConfigManager(), $completion, $defaultProfileId);
+        return new MiddleTermMemoryWorker(new ConfigManager(), $completion);
     }
 
     /**

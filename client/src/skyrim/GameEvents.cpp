@@ -35,6 +35,7 @@
 #include "features/context/FollowerParty.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/KillDetails.h"
+#include "features/context/DrunkActors.h"
 #include "features/context/Reanimations.h"
 #include "features/context/Resurrections.h"
 #include "features/context/SmartWait.h"
@@ -73,6 +74,7 @@
 #include "features/interact/InventoryGrab.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/factions/FactionExport.h"
+#include "features/init/InitializeChim.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/MapIconSync.h"
 #include "features/locations/NamedPlaces.h"
@@ -221,6 +223,55 @@ namespace chim {
             return CombatBark::get().ownsOutput() ? "combat_bark" : "";
         }
 
+        // Read each local slider once. Dialogue may inherit Master through intermediate categories.
+        void updateSpeechMix(bool argReady) {
+            auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
+            if (!defaults) {
+                return;
+            }
+            auto& audio = AudioManager::get();
+            if (argReady) {
+                auto* master = defaults->GetObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMasterSoundCategory);
+                auto* voice = defaults->GetObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kDialogueVoiceCategory);
+                float gain = master ? master->volumeMult : 1.0f;
+                // Bound traversal even for malformed sound records supplied by mods.
+                for (int depth = 0; voice && voice != master && depth < 8; ++depth) {
+                    gain *= voice->volumeMult;
+                    voice = voice->parentCategory;
+                }
+                static float previous = -1.0f;
+                if (std::isfinite(gain) && gain >= 0.0f && gain != previous) {
+                    audio.setGameGain(gain);
+                    spdlog::info("audio_game_gain value={}", gain);
+                    previous = gain;
+                }
+            }
+
+            // Attenuation is separate from the persisted slider. Leave a later change by the game or another mod alone.
+            static bool active = false;
+            static std::uint16_t original = 0;
+            static std::uint16_t applied = 0;
+            const bool wanted = argReady && Config::get().audio.duckMusic && audio.foregroundPlaying();
+            if (active == wanted) {
+                return;
+            }
+            auto* music = defaults->GetObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMusicSoundCategory);
+            if (!music) {
+                return;
+            }
+            const auto current = music->GetCategoryAttenuation();
+            if (wanted) {
+                constexpr unsigned DUCK_CENTIBELS = 600;
+                original = current;
+                applied = static_cast<std::uint16_t>(std::min(65535u, current + DUCK_CENTIBELS));
+                music->SetCategoryAttenuation(applied);
+            } else if (current == applied) {
+                music->SetCategoryAttenuation(original);
+            }
+            active = wanted;
+            spdlog::info("music_duck {} before={} after={}", active ? "on" : "off", current, music->GetCategoryAttenuation());
+        }
+
         // Shared by the native update and the VR input pump. Only the native hook calls the engine.
         void pollPlayerServices(RE::PlayerCharacter* argPlayer) {
             if (!ActorCondition::onMainThread()) {
@@ -234,12 +285,14 @@ namespace chim {
             if (!argPlayer || argPlayer != RE::PlayerCharacter::GetSingleton()) {
                 return;
             }
+            updateSpeechMix(LoadEpoch::ready());
             // A subtitle can appear between topic events or without a topic notification.
             static std::chrono::steady_clock::time_point nextSubtitleScan{};
             const auto now = std::chrono::steady_clock::now();
             if (now >= nextSubtitleScan) {
                 nextSubtitleScan = now + std::chrono::milliseconds(250);
                 ContextEvents::scanSubtitles();
+                CrimeEvents::get().pollCrimeStats();
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
                 static bool logged = false;
@@ -268,6 +321,8 @@ namespace chim {
             }
             // Reanimations that began or ended are noticed here; it returns at once between its checks.
             Reanimations::get().poll();
+            // Drunk NPCs stumble now and then; it too returns at once between its checks.
+            DrunkActors::get().poll();
             // So are the dead NPCs that came back to life; it too returns at once between its checks.
             Resurrections::get().poll();
             // A recruit or a dismissal is told to the server here; it returns at once between its checks.
@@ -289,6 +344,7 @@ namespace chim {
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
+            EquipGear::remover().onPlayerUpdate();
             // A known-spell cast waiting for its witness expires here. The call returns at once when none is waiting.
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
@@ -1054,6 +1110,7 @@ namespace chim {
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
                         if (LoadEpoch::current() == epoch) {
+                            updateSpeechMix(false);
                             UiHost::clearPortraits();
                             MasterMenuView::onGameEnding();
                             DiariesView::onGameEnding();
@@ -1073,6 +1130,7 @@ namespace chim {
                 // queued: the load order first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
+                    CrimeEvents::get().onLoad();
                     // Read once: SaveState changes the ready session only on this thread, so it holds
                     // for the whole handler.
                     const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -1084,6 +1142,8 @@ namespace chim {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
                         MapIconSync::get().onManifestAccepted(epoch);
+                        // After the two checks above, so Initialize CHIM waits on the exports they start.
+                        InitializeChim::get().onManifestAccepted(epoch);
                     });
                     // The Recent Context starts with the save's latest lines.
                     if (session) {
@@ -1129,6 +1189,7 @@ namespace chim {
                 CombatBark::get().invalidate("load");
                 LocationExport::get().onGameEnding();
                 FactionExport::get().onGameEnding();
+                InitializeChim::get().onGameEnding();
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
@@ -1143,6 +1204,7 @@ namespace chim {
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
+                EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 NarratorActions::get().clear();
@@ -1171,6 +1233,7 @@ namespace chim {
                 VrWrist::cancel();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
+                updateSpeechMix(false);
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("pre_load");
                 HeadTracking::forgetAll("pre_load");
@@ -1185,6 +1248,7 @@ namespace chim {
                 CombatBark::get().invalidate("new_game");
                 LocationExport::get().onGameEnding();
                 FactionExport::get().onGameEnding();
+                InitializeChim::get().onGameEnding();
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
@@ -1199,6 +1263,7 @@ namespace chim {
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
+                EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 NarratorActions::get().clear();
@@ -1230,6 +1295,7 @@ namespace chim {
                 VrWrist::cancel();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
+                updateSpeechMix(false);
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("new_game");
                 HeadTracking::forgetAll("new_game");
@@ -1263,19 +1329,30 @@ namespace chim {
     void GameEvents::initUtilities() {
         // The window shows the export's progress each time it changes and when it opens; its buttons
         // start and stop the export. Everything here runs on the game thread.
+        // Each export also tells Initialize CHIM, which runs them as its steps.
         const auto showProgress = [](const VoiceExport::Progress& argProgress) {
             UtilitiesView::setVoiceExport({argProgress.running, argProgress.total, argProgress.stored, argProgress.failed, argProgress.missing, argProgress.message});
+            InitializeChim::get().onStepProgress(InitializeChim::Step::Voices, argProgress.running, argProgress.message);
         };
         VoiceExport::get().setProgressHandler(showProgress);
         const auto showLocations = [](const LocationExport::Progress& argProgress) {
             UtilitiesView::setLocationExport({argProgress.running, argProgress.total, argProgress.sent, argProgress.stored, argProgress.refused, argProgress.message});
+            InitializeChim::get().onStepProgress(InitializeChim::Step::Locations, argProgress.running, argProgress.message);
         };
         LocationExport::get().setProgressHandler(showLocations);
+        FactionExport::get().setProgressHandler([](const FactionExport::Progress& argProgress) {
+            InitializeChim::get().onStepProgress(InitializeChim::Step::Factions, argProgress.running, argProgress.message);
+        });
         const auto showMapTiles = [](const BglMapTiles::Progress& argProgress) {
             UtilitiesView::setMapTiles({argProgress.running, argProgress.total, argProgress.done, argProgress.ready, argProgress.missing, argProgress.uploaded,
                 argProgress.refused, argProgress.message});
+            InitializeChim::get().onStepProgress(InitializeChim::Step::MapTiles, argProgress.running, argProgress.message);
         };
         BglMapTiles::get().setProgressHandler(showMapTiles);
+        const auto showInitialize = [](const InitializeChim::Progress& argProgress) {
+            UtilitiesView::setInitialize({argProgress.running, argProgress.step, argProgress.steps, argProgress.message});
+        };
+        InitializeChim::get().setProgressHandler(showInitialize);
         // Every terrain tile that finishes, the in-game map's as well, is sent to the server from here on.
         BglMapTiles::get().init();
         NamedPlaces::get().setStateHandler([](const NamedPlaces::State& argState) {
@@ -1285,7 +1362,8 @@ namespace chim {
         });
         UtilitiesView::init(
             []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
-            [showProgress, showLocations, showMapTiles]() {
+            [showProgress, showLocations, showMapTiles, showInitialize]() {
+                showInitialize(InitializeChim::get().getProgress());
                 showProgress(VoiceExport::get().getProgress());
                 showLocations(LocationExport::get().getProgress());
                 showMapTiles(BglMapTiles::get().getProgress());
@@ -1295,12 +1373,13 @@ namespace chim {
             });
         UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
         UtilitiesView::setMapTileActions([]() { BglMapTiles::get().start(); }, []() { BglMapTiles::get().stop(); });
+        UtilitiesView::setInitializeActions([]() { InitializeChim::get().start(); }, []() { InitializeChim::get().stop(); });
         UtilitiesView::setPlaceActions(
             [](const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags, const std::string& argDescription) {
                 NamedPlaces::get().create(argName, argRadius, argShared, argTags, argDescription);
             },
-            [](std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags, const std::string& argDescription) {
-                NamedPlaces::get().update(argPlaceId, argName, argTags, argDescription);
+            [](std::int64_t argPlaceId, const std::string& argName, double argRadius, const std::vector<std::string>& argTags,
+                const std::string& argDescription) { NamedPlaces::get().update(argPlaceId, argName, argRadius, argTags, argDescription);
             },
             [](std::int64_t argPlaceId) { NamedPlaces::get().remove(argPlaceId); });
         QuestStop::get().setStateHandler([](const QuestStop::State& argState) { UtilitiesView::setQuestStop({argState.busy, argState.message}); });
@@ -1318,9 +1397,8 @@ namespace chim {
         // for [Npcs] NameSettleSeconds and AddDistance). The game sends this event from worker threads too,
         // and NpcRegistration keeps its waiting list on the game thread, so the actor is handed over by ID.
         listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
-            // An addressed narrator object that unloads ends its turn; only the plain ID is compared.
+            // An object NPC that unloads ends its reply; only the plain ID is compared.
             if (!argEvent.loaded) {
-                NarratorDialogue::onObjectChanged(argEvent.formID, 0);
                 ObjectNpcs::onObjectChanged(argEvent.formID, 0);
             }
             const auto* tasks = SKSE::GetTaskInterface();
@@ -1383,7 +1461,6 @@ namespace chim {
             if (event.movedRef) {
                 DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
                 if (!event.isCellAttached) {
-                    NarratorDialogue::onObjectChanged(event.movedRef->GetFormID(), 0);
                     ObjectNpcs::onObjectChanged(event.movedRef->GetFormID(), 0);
                 }
             }
@@ -1440,6 +1517,11 @@ namespace chim {
             // A stage can complete or rename what the journal shows.
             QuestMemory::markJournalStale();
         });
+        listen<RE::TESQuestStartStopEvent>([](const RE::TESQuestStartStopEvent& argEvent) {
+            if (argEvent.started) {
+                VanillaQuestDialogue::get().onQuestStarted(argEvent.formID);
+            }
+        });
 
         // Every key sink below is registered even while its key is unbound, since the MCM can bind or change
         // a key while the game runs; each sink reads its key on every batch of input events.
@@ -1486,6 +1568,12 @@ namespace chim {
         }
         if (playerUpdateHooked() || input) {
             UiHost::enableOpeningPump();
+        }
+        // Input batches continue while the map pauses player updates.
+        if (input && !REL::Module::IsVR()) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const&) {
+                BglLocalMap::onInputBatch();
+            }));
         }
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         if (input && !Config::get().vr) {
@@ -1582,9 +1670,23 @@ namespace chim {
                 ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 InteractView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
+                if (!argEvent.opening && argEvent.menuName == RE::RaceSexMenu::MENU_NAME) {
+                    GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready()] {
+                        if (LoadEpoch::isReady(epoch)) {
+                            AutoPortraits::get().onFaceChanged();
+                        }
+                    });
+                }
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
                 ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);
+                if (argEvent.menuName == RE::ContainerMenu::MENU_NAME) {
+                    GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready(), opening = argEvent.opening]() {
+                        if (LoadEpoch::isReady(epoch)) {
+                            CrimeEvents::get().onContainerMenu(opening);
+                        }
+                    });
+                }
                 // The name is copied here. OpenInventory reads the target only on the game thread.
                 OpenInventory::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 // Training reads its trainer only on the game thread, and only after its own claim.
@@ -1658,6 +1760,7 @@ namespace chim {
                     Toast::get().onActorLost(dying->GetFormID());
                     releaseOwnedApproach(dying);
                     EquipGear::get().onActorLost(dying->GetFormID());
+                    EquipGear::remover().onActorLost(dying->GetFormID());
                     ConsumeItem::get().onActorLost(dying->GetFormID());
                     CastSpellExecute::get().onActorLost(dying->GetFormID());
                 }
@@ -1693,12 +1796,13 @@ namespace chim {
                 Toast::get().onActorLost(actor->GetFormID());
                 releaseOwnedApproach(actor);
                 EquipGear::get().onActorLost(actor->GetFormID());
+                EquipGear::remover().onActorLost(actor->GetFormID());
                 ConsumeItem::get().onActorLost(actor->GetFormID());
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
         // Level-ups, learned shouts and Words of Power, and the crime counts arrive as the game's
-        // tracked statistics, once each. Crimes read who detects the player, so they need the game thread.
+        // tracked statistics. Crimes read who detects the player, so they need the game thread.
         listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
             ActionEvents::onTrackedStat(argEvent.stat);
             const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
@@ -1867,8 +1971,15 @@ namespace chim {
         // without a reference was created or added by a script, and is only logged.
         listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) {
             ItemEvents::get().onContainerChanged(argEvent);
-            // Any move of the addressed object's base ends its turn; the binding itself stays.
-            NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
+            // Check after the transfer completes so the game has updated its theft counter.
+            if (argEvent.newContainer == PLAYER_FORM_ID && argEvent.itemCount > 0) {
+                GameTask::add(SKSE::GetTaskInterface(), [epoch = LoadEpoch::ready()] {
+                    if (LoadEpoch::isReady(epoch)) {
+                        CrimeEvents::get().checkStolenItems();
+                    }
+                });
+            }
+            // Any move of an object NPC's base ends its reply; the binding itself stays.
             ObjectNpcs::onObjectChanged(0, argEvent.baseObj);
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
@@ -1878,11 +1989,13 @@ namespace chim {
                 // Letters already on the ground near the player are fixed too, so they are looked for.
                 BglLetterNotes::showDropped(argEvent.reference ? "drop_with_reference" : "drop_without_reference");
             }
-            if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
+            if (argEvent.oldContainer != 0 || argEvent.newContainer == 0 || argEvent.itemCount <= 0) {
                 return;
             }
             if (!argEvent.reference) {
-                spdlog::info("item_added_without_reference base={:08X} count={}", argEvent.baseObj, argEvent.itemCount);
+                if (argEvent.newContainer == PLAYER_FORM_ID) {
+                    spdlog::info("item_added_without_reference base={:08X} count={}", argEvent.baseObj, argEvent.itemCount);
+                }
                 return;
             }
             // The ready epoch is taken here and checked again in the task, so a pickup queued before a
@@ -1896,11 +2009,19 @@ namespace chim {
                 spdlog::warn("item_pickup_dropped reason=no_task_interface base={:08X}", argEvent.baseObj);
                 return;
             }
-            GameTask::add(tasks, [itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
+            if (argEvent.newContainer != PLAYER_FORM_ID &&
+                !ActionEvents::claimPickup(argEvent.newContainer, argEvent.baseObj, argEvent.reference.native_handle(), originEpoch)) {
+                return;
+            }
+            GameTask::add(tasks, [receiver = argEvent.newContainer, itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
                 if (!LoadEpoch::isReady(originEpoch)) {
                     return;
                 }
-                ActionEvents::onItemPickedUp(itemId, count, ActionEvents::pickupMinimum());
+                if (receiver == PLAYER_FORM_ID) {
+                    ActionEvents::onItemPickedUp(itemId, count, ActionEvents::pickupMinimum());
+                } else {
+                    ActionEvents::onWorldPickup(receiver, itemId, count, originEpoch);
+                }
             });
         });
         // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
@@ -1908,24 +2029,21 @@ namespace chim {
             ItemEvents::get().onEquip(argEvent);
             // Equip gear only settles its own watched base, and only on the main thread.
             auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
-            if (!argEvent.equipped || !actor || argEvent.baseObject == 0) {
+            if (!actor || argEvent.baseObject == 0) {
                 return;
             }
             const auto baseId = argEvent.baseObject;
             // The player eating, drinking a potion or applying a poison.
-            if (actor->IsPlayerRef()) {
+            if (argEvent.equipped && actor->IsPlayerRef()) {
                 runOnGameThread([baseId]() { DetailEvents::onPlayerEquipped(baseId); });
             }
             // Actor::GetHandle is the handle the offer stored. The refr handle is a different type.
             const auto actorId = actor->GetFormID();
             const auto handle = actor->GetHandle().native_handle();
-            if (ActorCondition::onMainThread()) {
-                EquipGear::get().onEquipEvent(actorId, handle, baseId);
-                return;
-            }
-            if (const auto* tasks = SKSE::GetTaskInterface()) {
-                GameTask::add(tasks, [actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
-            }
+            runOnGameThread([actorId, handle, baseId, equipped = argEvent.equipped]() {
+                EquipGear::get().onEquipEvent(actorId, handle, baseId, equipped);
+                EquipGear::remover().onEquipEvent(actorId, handle, baseId, equipped);
+            });
         });
 
         spdlog::info("script_events_registered count=24");

@@ -42,6 +42,8 @@
 #include "features/speech/MouthBusy.h"
 #include "features/plugins/PluginApi.h"
 #include "features/factions/FactionExport.h"
+#include "features/init/InitializeChim.h"
+#include "features/vision/AutoPortraits.h"
 #include "features/voices/VoiceExport.h"
 #include "features/plugins/NpcOverrides.h"
 #include "ui/UiHost.h"
@@ -405,6 +407,8 @@ namespace {
 
     constexpr ReadableSetting<bool> FLAG_SETTINGS[] = {
         {"Audio.Spatial", [](const chim::Config& argConfig) { return argConfig.audio.spatial; }},
+        {"Audio.DuckMusic", [](const chim::Config& argConfig) { return argConfig.audio.duckMusic; }},
+        {"Audio.Muffle", [](const chim::Config& argConfig) { return argConfig.audio.muffle; }},
         {"Audio.PauseWithMenus", [](const chim::Config& argConfig) { return argConfig.audio.pauseWithMenus; }},
         {"Dialogue.SceneSafety", [](const chim::Config& argConfig) { return argConfig.sceneSafety; }},
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
@@ -422,6 +426,7 @@ namespace {
         {"VR.HeadGestures", [](const chim::Config& argConfig) { return argConfig.vrHeadGestures; }},
         {"VR.Wave", [](const chim::Config& argConfig) { return argConfig.vrWave; }},
         {"VR.Gestures", [](const chim::Config& argConfig) { return argConfig.vrGestures; }},
+        {"Vision.AutoPortraits", [](const chim::Config& argConfig) { return argConfig.visionAutoPortraits; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };
 
@@ -633,6 +638,7 @@ namespace chim {
         argVm->RegisterFunction("letterNoteFailed", SCRIPT_NAME, letterNoteFailed, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
+        argVm->RegisterFunction("beginRemoveGear", SCRIPT_NAME, beginRemoveGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
         argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
         // Room callbacks may run on a VM thread. The notes only queue proof for the player update.
@@ -648,6 +654,7 @@ namespace chim {
         argVm->RegisterFunction("beginResistArrest", SCRIPT_NAME, beginResistArrest, false);
         argVm->RegisterFunction("noteResistArrest", SCRIPT_NAME, noteResistArrest, false);
         argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
+        argVm->RegisterFunction("noteRemoveGear", SCRIPT_NAME, noteRemoveGear, false);
         argVm->RegisterFunction("beginCastSpell", SCRIPT_NAME, beginCastSpell, false);
         argVm->RegisterFunction("noteCastSpell", SCRIPT_NAME, noteCastSpell, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
@@ -672,6 +679,7 @@ namespace chim {
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
         // The faction export's state is kept on the game thread, so these are not callable from tasklets.
+        argVm->RegisterFunction("startInitialize", SCRIPT_NAME, startInitialize, false);
         argVm->RegisterFunction("startVoiceExport", SCRIPT_NAME, startVoiceExport, false);
         argVm->RegisterFunction("startFactionExport", SCRIPT_NAME, startFactionExport, false);
         argVm->RegisterFunction("getFactionExportProgress", SCRIPT_NAME, getFactionExportProgress, false);
@@ -768,7 +776,7 @@ namespace chim {
         return true;
     }
 
-    bool Papyrus::equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken) {
+    bool Papyrus::equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken, bool argRemoving) {
         // The helper accepts the token and only then calls EquipItem. False means that call will not happen.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
         if (!vm || !argNpc || !argItem || argToken.empty()) {
@@ -776,8 +784,9 @@ namespace chim {
         }
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argItem), RE::BSFixedString(argToken));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "EquipOwnedItem", args, noResult)) {
-            spdlog::warn("papyrus_call_failed script={} function=EquipOwnedItem", HELPERS_SCRIPT);
+        const auto helper = argRemoving ? "UnequipOwnedItem" : "EquipOwnedItem";
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, helper, args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function={}", HELPERS_SCRIPT, helper);
             return false;
         }
         return true;
@@ -973,6 +982,11 @@ namespace chim {
         return EquipGear::get().begin(argNpc, argItem, argToken);
     }
 
+    bool Papyrus::beginRemoveGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {
+        // Accept only the removal watch token before the helper calls UnequipItem.
+        return EquipGear::remover().begin(argNpc, argItem, argToken);
+    }
+
     bool Papyrus::beginOpenInventory(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argKind, std::string argToken) {
         // Registered on the game thread so the claim is the last check before the donor menu call.
         return OpenInventory::get().begin(argNpc, argKind, argToken);
@@ -1091,6 +1105,21 @@ namespace chim {
             auto* resolvedActor = admitProofForm<RE::Actor>(actor);
             auto* resolvedItem = admitProofForm<RE::TESForm>(item);
             EquipGear::get().note(resolvedActor, resolvedItem, token);
+        });
+    }
+
+    void Papyrus::noteRemoveGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {
+        // Only the inventory read after UnequipItem can prove removal. Hop to the game thread once if needed.
+        if (ActorCondition::onMainThread()) {
+            EquipGear::remover().note(argNpc, argItem, argToken);
+            return;
+        }
+        const auto actor = proofForm(argNpc);
+        const auto item = proofForm(argItem);
+        queueProofHop("noteRemoveGear", [actor, item, token = std::move(argToken)] {
+            auto* resolvedActor = admitProofForm<RE::Actor>(actor);
+            auto* resolvedItem = admitProofForm<RE::TESForm>(item);
+            EquipGear::remover().note(resolvedActor, resolvedItem, token);
         });
     }
 
@@ -1442,7 +1471,7 @@ namespace chim {
         return static_cast<std::int32_t>(chim::Config::defaultKey(*key));
     }
 
-    // Writes one allowlisted on/off setting to chim.ini. It applies the next time the game starts.
+    // Writes one allowlisted on/off setting to chim.ini. Only automatic portraits apply immediately here.
     bool Papyrus::setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue) {
         const auto found = std::ranges::find_if(FLAG_SETTINGS, [&argSetting](const auto& argEntry) { return sameName(argEntry.name, argSetting); });
         if (found == std::end(FLAG_SETTINGS)) {
@@ -1454,7 +1483,11 @@ namespace chim {
             return false;
         }
         savedFlags.store(name, argValue);
-        spdlog::info("papyrus_config_flag_saved setting={} value={} applies=next_start", name, argValue);
+        const bool live = sameName(name, "Vision.AutoPortraits");
+        if (live) {
+            AutoPortraits::get().setAutomatic(argValue);
+        }
+        spdlog::info("papyrus_config_flag_saved setting={} value={} applies={}", name, argValue, live ? "now" : "next_start");
         return true;
     }
 
@@ -1580,6 +1613,13 @@ namespace chim {
         }
         spdlog::warn("papyrus_dependency_check_refused dependency={}", argDependency);
         return false;
+    }
+
+    std::string Papyrus::startInitialize(RE::StaticFunctionTag*) {
+        // The shared run handles repeat presses and notifies the player when it ends.
+        auto& initialize = InitializeChim::get();
+        initialize.start();
+        return initialize.getProgress().message;
     }
 
     std::string Papyrus::startVoiceExport(RE::StaticFunctionTag*) {

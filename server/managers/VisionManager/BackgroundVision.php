@@ -15,6 +15,9 @@ declare(strict_types=1);
 
 namespace Chim\Managers\VisionManager;
 
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Drivers\Llm\Exception\ModelDeferred;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\VisionDescription;
@@ -102,7 +105,7 @@ final class BackgroundVision
      * @param (callable(string, string): string)|null $describer
      * @return array{type: string, reason?: string, retry_after_seconds?: int}
      */
-    public function describe(BackgroundFrame $frame, int $subjectId, string $subjectName, array $visibleNames, ?callable $describer, string $jpeg): array
+    public function describe(BackgroundFrame $frame, int $subjectId, string $subjectName, array $visibleNames, ?callable $describer, string $jpeg, ?IttConnector $connector = null): array
     {
         $interval = (int) ($this->setting)(ConfigManager::VISION_BACKGROUND_INTERVAL_SECONDS);
         if (($this->setting)(ConfigManager::VISION_BACKGROUND_ENABLED) !== true) {
@@ -150,13 +153,20 @@ final class BackgroundVision
         if ($capture['input'] !== true) {
             return self::skipped(self::SKIP_STALE_LOAD, 0);
         }
-        // Stamped before the call, so a failing provider is counted and cooled down like a working one.
+        try {
+            // Capacity comes before the attempt stamp. A busy model costs no vision quota.
+            $slot = $connector === null ? null : ModelSlot::reserve($connector);
+        } catch (ModelDeferred) {
+            return self::skipped(VisionDescription::SKIP_LOCKED, $interval);
+        }
         if (!VisionDescription::recordAttempt($frame->subjectKind, $subjectId, $frame->playthroughId, $frame->sessionId, $now)) {
             return self::skipped(VisionDescription::SKIP_LOCKED, 0);
         }
 
         try {
             $text = trim($describer($jpeg, self::instruction($frame->subjectKind, $subjectName, $visibleNames)));
+        } catch (ModelDeferred) {
+            return self::skipped(VisionDescription::SKIP_LOCKED, $interval);
         } catch (InvalidArgumentException) {
             return self::skipped('no_connector', self::LONG_WAIT_SECONDS);
         } catch (RuntimeException | JsonException) {

@@ -24,6 +24,8 @@ class NpcDAO
 {
     // metadata.kind of an object the player turned into an NPC.
     public const OBJECT_KIND = 'object';
+    // metadata.private of an object NPC that only the player hears.
+    public const PRIVATE_OBJECT = 'private';
     // The NPC setting that puts an NPC on the Background Life roster (BglDAO reads the same key).
     private const BACKGROUND_LIFE_SETTING = 'bgl.enabled';
 
@@ -662,7 +664,7 @@ class NpcDAO
      * @param array<string, mixed> $control The captured control values (control_revision and playthrough_id).
      * @return array<string, mixed>|null
      */
-    public static function captureMiddleTermWork(array $control, int $characterId, ?int $defaultProfileId, bool $globalEnabled, int $candidateCursor): ?array
+    public static function captureMiddleTermWork(array $control, int $characterId, bool $globalEnabled, int $candidateCursor): ?array
     {
         $connection = self::getInstance()->entityManager->getConnection();
         $key = $connection->fetchAssociative(
@@ -672,12 +674,12 @@ class NpcDAO
         if ($key === false) {
             return null;
         }
-        $state = self::lockMiddleTermState($connection, (string) $key['plugin'], (string) $key['refid'], $characterId, $defaultProfileId, $globalEnabled);
+        $state = self::lockMiddleTermState($connection, (string) $key['plugin'], (string) $key['refid'], $characterId, $globalEnabled);
         if ($state === null || $state['cursor'] !== $candidateCursor) {
             return null;
         }
 
-        return $state + ['default_profile_id' => $defaultProfileId, 'global_enabled' => $globalEnabled];
+        return $state + ['global_enabled' => $globalEnabled];
     }
 
     /**
@@ -706,7 +708,7 @@ class NpcDAO
         $connection = self::getInstance()->entityManager->getConnection();
         $endpoint = $work['endpoint'];
         $state = self::lockMiddleTermState(
-            $connection, $endpoint['plugin'], $endpoint['refid'], $endpoint['character_id'], $work['default_profile_id'], $work['global_enabled']
+            $connection, $endpoint['plugin'], $endpoint['refid'], $endpoint['character_id'], $work['global_enabled']
         );
         if ($state === null || $globalEnabled !== $work['global_enabled']) {
             return false;
@@ -758,7 +760,6 @@ class NpcDAO
         string $plugin,
         string $refId,
         int $characterId,
-        ?int $defaultProfileId,
         bool $globalEnabled
     ): ?array {
         NpcActorDAO::lockActorKey($connection, $plugin, $refId);
@@ -775,16 +776,15 @@ class NpcDAO
             return null;
         }
         $connection->executeQuery(
-            'SELECT 1 FROM core_profiles WHERE id = COALESCE(CAST(:profile AS integer), CAST(:defaultProfile AS integer)) FOR SHARE',
-            ['profile' => $profileId, 'defaultProfile' => $defaultProfileId]
+            'SELECT 1 FROM core_profiles WHERE id = CAST(:profile AS integer) FOR SHARE',
+            ['profile' => $profileId]
         )->free();
         $connection->executeQuery(
             'SELECT 1 FROM core_profiles WHERE settings_role = :role FOR SHARE',
             ['role' => ConfigManager::NPC_DEFAULTS_ROLE]
         )->free();
         // Each level's value as the eligibility test reads it, so a change to any spelling of the key is seen.
-        // The NPC defaults value decides, and so is captured, only when neither the NPC nor its profile (or
-        // the legacy fallback profile) holds a valid override; otherwise it reads as NULL, so a defaults edit
+        // The NPC defaults value decides, and so is captured, only when neither the NPC nor its assigned profile holds a valid override; otherwise it reads as NULL, so a defaults edit
         // cannot cancel work an explicit override decides.
         $npc = $connection->fetchAssociative(
             'SELECT n.canonical_name, n.profile_id, lvl.own_setting, lvl.profile_setting, '
@@ -792,11 +792,11 @@ class NpcDAO
             . MemoryDAO::npcDefaultsOverride() . ' END AS defaults_setting, '
             . "COALESCE(n.extended_data->'middle_term_memory', 'null'::jsonb)::text AS stored_summaries, "
             . self::middleTermCursorSql() . ' AS cursor FROM core_npc n '
-            . 'LEFT JOIN core_profiles p ON p.id = COALESCE(n.profile_id, :defaultProfile) '
+            . 'LEFT JOIN core_profiles p ON p.id = n.profile_id '
             . 'CROSS JOIN LATERAL (SELECT ' . MemoryDAO::middleTermOverride('n') . ' AS own_setting, '
             . MemoryDAO::middleTermOverride('p') . ' AS profile_setting) lvl '
             . 'WHERE n.character_id = :characterId AND ' . MemoryDAO::middleTermEligibleSql(),
-            ['characterId' => $characterId, 'defaultProfile' => $defaultProfileId, 'globalEnabled' => $globalEnabled ? 'true' : 'false']
+            ['characterId' => $characterId, 'globalEnabled' => $globalEnabled ? 'true' : 'false']
         );
         if ($npc === false) {
             return null;
@@ -914,9 +914,13 @@ class NpcDAO
         $metadata = self::decodeMetadata($stored);
         // Discovery follows the current client policy until the player explicitly toggles AI.
         $current = self::activationOf($metadata);
-        $explicit = in_array($current['reason'], ['manual', 'manual_off'], true);
+        // Only the player's activation can release a manual off, even during plugin uninstall.
+        if ($current['reason'] === 'manual_off' && $reason !== 'manual') {
+            return $current;
+        }
+        $explicit = in_array($current['reason'], ['manual', 'plugin'], true);
         if (($explicit && in_array($reason, ['policy', 'inactive'], true)) ||
-            ($active && $current['active']) || (!$active && $current['reason'] === $reason)) {
+            ($active && $current['active']) || (!$active && !$current['active'] && $current['reason'] === $reason)) {
             return $current;
         }
         $metadata['active'] = $active;
@@ -939,13 +943,15 @@ class NpcDAO
      * enrolled automatically. lock_profile 1 and dynamic_profile 0 keep the
      * biography writers from rewriting the authored text. $replaceBio writes
      * $bio over a biography template applied at creation; otherwise it only
-     * fills an empty one. The metadata is read and written back under a row
-     * lock, like activate(), so no other key is lost.
+     * fills an empty one. metadata.private records whether only the player
+     * hears it; the plugin sends the same value on every registration. The
+     * metadata is read and written back under a row lock, like activate(), so
+     * no other key is lost.
      */
-    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio): void
+    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio, bool $private = false): void
     {
         $connection = self::getInstance()->entityManager->getConnection();
-        $connection->transactional(static function () use ($connection, $characterId, $bio, $voiceId, $replaceBio): void {
+        $connection->transactional(static function () use ($connection, $characterId, $bio, $voiceId, $replaceBio, $private): void {
             $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
             $stored = $connection->fetchOne('SELECT metadata FROM core_npc WHERE character_id = :characterId' . $lock, ['characterId' => $characterId]);
             if ($stored === false) {
@@ -957,6 +963,7 @@ class NpcDAO
                 $metadata['object_profile'] = 'pending';
             }
             $metadata['kind'] = self::OBJECT_KIND;
+            $metadata[self::PRIVATE_OBJECT] = $private;
             $settings = is_array($metadata['settings'] ?? null) ? $metadata['settings'] : [];
             $settings += [self::BACKGROUND_LIFE_SETTING => false];
             $metadata['settings'] = $settings;
@@ -982,6 +989,23 @@ class NpcDAO
         );
 
         return $stored !== false && (self::decodeMetadata($stored)['kind'] ?? null) === self::OBJECT_KIND;
+    }
+
+    /**
+     * Tells whether the NPC is an object NPC the player made private (metadata.private true).
+     */
+    public static function isPrivateObject(int $characterId): bool
+    {
+        $stored = self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT metadata FROM core_npc WHERE character_id = :characterId',
+            ['characterId' => $characterId]
+        );
+        if ($stored === false) {
+            return false;
+        }
+        $metadata = self::decodeMetadata($stored);
+
+        return ($metadata['kind'] ?? null) === self::OBJECT_KIND && ($metadata[self::PRIVATE_OBJECT] ?? false) === true;
     }
 
     /**

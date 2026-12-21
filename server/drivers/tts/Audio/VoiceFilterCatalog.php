@@ -20,6 +20,8 @@ use InvalidArgumentException;
 final class VoiceFilterCatalog
 {
     public const NONE = 'none';
+    // Marks a reply's filter as drunk: slower and slurred speech, then the NPC's own filter (see drunk()).
+    public const DRUNK_PREFIX = 'drunk+';
     // Raise when any filter graph below, or how VoiceFilter runs it, changes, so filtered audio is made again.
     public const REVISION = 2;
     // The HerikaServer catalogue version the filters were copied from.
@@ -294,6 +296,28 @@ final class VoiceFilterCatalog
         ],
     ];
 
+    // Slower speech with a slow pitch drift and volume sway, run in front of the NPC's own filter.
+    private const DRUNK_FILTERS = [
+        'aresample=24000',
+        'atempo=0.9',
+        'vibrato=f=1.6:d=0.11',
+        'tremolo=f=2.4:d=0.05',
+    ];
+
+    /**
+     * Returns the reply filter that makes a drunk NPC's speech slower and slurred before its own filter $id.
+     *
+     * The result is never stored and never offered to an editor; graph() reads it.
+     *
+     * @throws InvalidArgumentException When $id is not a filter ID.
+     */
+    public static function drunk(string $id): string
+    {
+        self::preset($id);
+
+        return self::DRUNK_PREFIX . $id;
+    }
+
     /**
      * Returns every filter ID, "none" first.
      *
@@ -359,6 +383,10 @@ final class VoiceFilterCatalog
      */
     public static function graph(string $id): string
     {
+        if (str_starts_with($id, self::DRUNK_PREFIX)) {
+            return implode(',', [...self::DRUNK_FILTERS, ...self::preset(substr($id, strlen(self::DRUNK_PREFIX)))['filters']]);
+        }
+
         return implode(',', self::preset($id)['filters']);
     }
 

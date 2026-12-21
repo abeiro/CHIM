@@ -7,7 +7,7 @@
  * Run from the project directory: php tests/tts-connector-update-example.php
  *
  * This changes the real database. The original metadata of connector #4 is in
- * the seed migration core/dbmanager/migrations/Version20261027163000.php.
+ * the baseline seed core/dbmanager/schema/defaults.sql.
  */
 declare(strict_types=1);
 

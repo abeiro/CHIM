@@ -12,8 +12,8 @@
     // Keep the revision shown when editing began, even after another row is toggled.
     function edit(row) {
         editing = row;
-        field('label').textContent = row ? 'Edit custom line' : 'New line';
-        field('save').textContent = row ? 'Save changes' : 'Add line';
+        field('label').textContent = row ? 'Edit Custom Line' : 'New Line';
+        field('save').textContent = row ? 'Save Changes' : 'Add Line';
         field('cancel').hidden = !row;
         input.value = row?.line ?? '';
         input.focus();
@@ -35,13 +35,16 @@
             toggle.addEventListener('change', () => {
                 request('toggle', row, toggle.checked);
             });
-            label.append(toggle, document.createTextNode(row.line));
+            const text = document.createElement('span');
+            text.className = 'filler-line-text';
+            text.textContent = row.line;
+            label.append(toggle, text);
             item.append(label);
             if (!row.shipped) {
                 for (const action of ['Edit', 'Delete']) {
                     const button = document.createElement('button');
                     button.type = 'button';
-                    button.className = 'action-button';
+                    button.className = 'btn-linklike';
                     button.textContent = action;
                     button.setAttribute('aria-label', action + ' ' + row.line);
                     button.addEventListener('click', () => {

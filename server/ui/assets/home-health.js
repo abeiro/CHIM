@@ -1,6 +1,6 @@
 /**
  * Home service status, alerts and the overall status pill. Reads cheap server checks and saved settings only: it
- * never calls an AI provider, the game or a worker on load. Test LLM is the one live check and runs only when pressed.
+ * never calls an AI provider, the game or a worker on load. Test Reply Models is the one live check and runs only when pressed.
  * Optional services that are not set up show as "Not set up" or "Off", never as errors.
  */
 (() => {
@@ -34,6 +34,8 @@
         tile.dataset.state = state;
         tile.querySelector('[data-value]').textContent = value;
         tile.querySelector('[data-sub]').textContent = sub;
+        // The note is clipped to one line; the tooltip keeps the full text readable.
+        tile.querySelector('[data-sub]').title = sub;
     };
 
     // Alerts: problems and setup gaps, most urgent first, each with the page that fixes it.
@@ -53,7 +55,7 @@
         let state = 'pending', text = 'Checking…';
         if (items.some(item => item.state === 'error')) { state = 'error'; text = problems === 1 ? '1 problem' : problems + ' problems'; }
         else if (problems) { state = 'warn'; text = problems === 1 ? '1 thing needs attention' : problems + ' things need attention'; }
-        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'Systems Nominal'; }
+        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'All Systems Nominal'; }
         overall.dataset.state = state;
         overall.querySelector('[data-overall-text]').textContent = text;
     };
@@ -90,17 +92,26 @@
         const result = await quiet(read(apiEdit + '/' + entity + '/' + encodeURIComponent(String(id))));
         return result?.ok && result.data?.item ? result.data.item : false;
     };
+    // Voice and microphone drivers are stored as lowercase ids; the tiles show the product name instead.
+    const DRIVER_NAMES = {pockettts: 'PocketTTS', 'xtts-fastapi': 'XTTS', omnivoice: 'OmniVoice', chatterbox: 'Chatterbox', higgs: 'Higgs', cartesia: 'Cartesia',
+        inworld: 'Inworld', openai: 'OpenAI', openaijson: 'OpenAI', deepgram: 'Deepgram', localwhisper: 'Local Whisper', local: 'Local', llamacpp: 'llama.cpp'};
+    const driverName = driver => {
+        const text = String(driver ?? '');
+        return DRIVER_NAMES[text] ?? (text.charAt(0).toUpperCase() + text.slice(1));
+    };
     let llmSelected = null, outcomes = null, turboNote = '';
     const paintLlm = () => {
         if (!llmSelected || !outcomes) return;
         const day = outcomes.periods?.['24h'];
         if (!day || !Number.isSafeInteger(day.total)) return;
         if (day.total === 0) { set('llm', 'set', llmSelected, 'No requests today' + turboNote); clear('llm-failures'); return; }
-        const sub = Math.round(day.completed / day.total * 100) + '% ok · ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' today' + turboNote;
-        // A few failures are normal; a high share means the model or its key is not working.
-        if (day.failed > 0 && day.failed / day.total >= .2) {
+        const sub = (Number(day.completed) || 0) + ' of ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' completed today' + turboNote;
+        // A few failures are normal; a high share that did not complete (failed, cancelled or unknown, not still
+        // running) means the model or its key is not working, so the tile never shows green at 0% ok.
+        const unfinished = day.total - (Number(day.completed) || 0) - (Number(day.running) || 0);
+        if (unfinished > 0 && unfinished / day.total >= .2) {
             set('llm', 'warn', llmSelected, sub);
-            action('llm-failures', 'warn', day.failed + ' AI requests failed today', 'Open the request log to see what the provider returned.', '/?section=control&tab=requests', 'Request Logs');
+            action('llm-failures', 'warn', unfinished + (unfinished === 1 ? ' AI request' : ' AI requests') + ' did not complete today', 'Open the request log to see what the provider returned.', '/?section=control&tab=requests', 'Request Logs');
         } else {
             set('llm', 'ok', llmSelected, sub);
             clear('llm-failures');
@@ -132,7 +143,7 @@
         const racing = [[conversation.standard?.connector_id === route?.connector_id ? llm : await connector('llm-connector', conversation.standard?.connector_id), 'Standard'], [powerful, 'Powerful']]
             .filter(([row]) => Number(row?.turbo) === 1).map(([, label]) => label);
         if (disposed) return;
-        turboNote = racing.length ? ' · Turbo on · ' + racing.join(', ') : '';
+        turboNote = racing.length ? ' · Turbo: ' + racing.join(', ') : '';
         if (llm) {
             llmSelected = llm.model || llm.label || 'Connector ' + llm.id;
             set('llm', 'set', llmSelected, (mode === 'rotate' ? 'Rotate' : route?.mode_name || slot) + ' mode' + turboNote);
@@ -141,12 +152,12 @@
             set('llm', 'warn', 'Not set up', 'NPCs cannot reply');
             action('llm', 'warn', 'Choose an AI model', 'NPCs cannot answer until a dialogue model is selected.', '/configuration?tab=settings&settings_tab=global-connectors', 'AI Models');
         }
-        if (tts) set('tts', 'set', tts.label || tts.driver, tts.driver);
+        if (tts) set('tts', 'set', tts.label || driverName(tts.driver), driverName(tts.driver));
         else {
             set('tts', 'off', 'Not set up', 'Text only');
             action('tts', 'info', 'Give your NPCs a voice', 'No voice service is selected, so NPC lines are text only. PocketTTS is recommended.', '/configuration?tab=ttscfg', 'Voices');
         }
-        if (stt) set('stt', 'set', stt.label || stt.driver, stt.driver);
+        if (stt) set('stt', 'set', stt.label || driverName(stt.driver), driverName(stt.driver));
         else set('stt', 'off', 'Not set up', 'Optional');
         const bglOn = settings.get('bgl.enabled') === true || settings.get('bgl.enabled') === 'true';
         set('bgl', bglOn ? 'ok' : 'off', bglOn ? 'On' : 'Off', bglOn ? 'NPCs live between visits' : 'Optional');
@@ -190,7 +201,16 @@
         }
     });
 
-    Promise.all([server, connectors, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
+    // Initialize CHIM: what the game still has to send for this load order. The game runs it by itself on load.
+    const init = quiet(read(apiRoot + '/init-status')).then(result => {
+        if (!result?.ok || !result.data?.needs_init) return;
+        const steps = [['locations', 'locations'], ['factions', 'factions'], ['voices', 'voice samples']]
+            .filter(([key]) => result.data[key]?.needs_sync).map(([, label]) => label);
+        action('init', 'warn', 'CHIM is not initialized for this load order', 'Still to send: ' + steps.join(', ')
+            + '. Load a save to start it, or use Initialize CHIM in the in-game Utilities window.', null, '');
+    });
+
+    Promise.all([server, connectors, catalog, init, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
 
     // Keep the last report available without sending another paid request.
     const test = root.querySelector('[data-health-test]'), report = root.querySelector('[data-health-test-result]');

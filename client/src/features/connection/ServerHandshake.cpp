@@ -190,6 +190,8 @@ namespace chim {
             const auto goThrough = capabilities->find("go_through");
             result.goThrough = goThrough != capabilities->end() && goThrough->is_boolean() && goThrough->get<bool>();
             // Auto Chat goes only to a server that says it writes the player's line.
+            const auto suggestions = capabilities->find("auto_chat_suggestions");
+            result.autoChatSuggestions = suggestions != capabilities->end() && *suggestions == true;
             const auto autoChat = capabilities->find("auto_chat");
             result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
             // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
@@ -265,7 +267,9 @@ namespace chim {
             const auto setPace = capabilities->find("set_pace");
             result.setPace = setPace != capabilities->end() && setPace->is_boolean() && setPace->get<bool>();
             const auto equipGear = capabilities->find("equip_gear");
+            const auto removeGear = capabilities->find("remove_gear");
             result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
+            result.removeGear = removeGear != capabilities->end() && removeGear->is_boolean() && removeGear->get<bool>();
             const auto consume = capabilities->find("consume");
             result.consume = consume != capabilities->end() && consume->is_boolean() && consume->get<bool>();
             const auto toast = capabilities->find("toast");
@@ -664,7 +668,7 @@ namespace chim {
         const bool incompatible = result.state == State::Mismatch;
         if (incompatible || (result.state == State::Compatible && server && client && *server != *client)) {
             const bool updateMod = incompatible ? result.minClientProtocol > CLIENT_PROTOCOL : *server > *client;
-            warning = updateMod ? "Update your CHIM mod." : "Update CHIM in DwemerDistro.";
+            warning = updateMod ? "Update the CHIM mod." : "Update CHIM in DwemerDistro.";
             if (incompatible) {
                 warning += "\nYour mod and server are incompatible.";
             } else {
@@ -811,6 +815,11 @@ namespace chim {
             return std::nullopt;
         }
         return generation;
+    }
+
+    bool ServerHandshake::autoChatSuggestions() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.autoChat && current.autoChatSuggestions;
     }
 
     bool ServerHandshake::autoChat() const {
@@ -970,12 +979,10 @@ namespace chim {
         return socketOpen && !apiDown && current.state == State::Compatible && current.multichat ? conversationSettings : Conversations{};
     }
 
-    // Only the first read sends the legacy keys. The server imports unset values once across all clients.
     void ServerHandshake::refreshConversations(bool argImmediate) {
         constexpr auto path = "/api/v1/dialogue/settings";
         std::uint64_t connection;
         std::uint64_t ticket;
-        bool first;
         {
             std::lock_guard lock(stateMutex);
             const auto now = std::chrono::steady_clock::now();
@@ -984,7 +991,6 @@ namespace chim {
                 return;
             }
             nextSettingsRead = now + std::chrono::seconds(15);
-            first = !conversationSettings.ready;
             connection = generation;
             ticket = ++settingsTicket;
         }
@@ -1049,40 +1055,7 @@ namespace chim {
                 spdlog::info("conversation_settings enabled={} background={} max_turns={}", next.enabled, next.background, next.maxTurns);
             }
         };
-        if (!first) {
-            if (!ApiClient::get().get(path, receive)) {
-                spdlog::warn("config_read_failed section=conversations reason=queue");
-            }
-            return;
-        }
-        auto legacy = nlohmann::json::object();
-        for (const auto& [key, value] : Config::get().legacyConversation) {
-            if (key == "mode") {
-                legacy[key] = value;
-            } else if (key == "combat" || key == "sneaking") {
-                legacy[key] = value == "1";
-            } else {
-                double parsed = 0;
-                const auto end = value.data() + value.size();
-                const auto result = std::from_chars(value.data(), end, parsed);
-                if (result.ec == std::errc{} && result.ptr == end && parsed >= 0 && parsed <= 1000) {
-                    if (key == "gap") {
-                        legacy[key] = parsed;
-                    } else if (std::floor(parsed) == parsed) {
-                        legacy[key] = static_cast<int>(parsed);
-                    }
-                }
-            }
-        }
-        // A remote server may allow reading its policy without granting a settings import.
-        const auto imported = [receive](const ApiResponse& response) {
-            if (response.status == 403 && ApiClient::get().get("/api/v1/dialogue/settings", receive)) {
-                spdlog::warn("conversation_settings_import denied=true");
-                return;
-            }
-            receive(response);
-        };
-        if (!ApiClient::get().post(path, {{"legacy", std::move(legacy)}}, imported)) {
+        if (!ApiClient::get().get(path, receive)) {
             spdlog::warn("config_read_failed section=conversations reason=queue");
         }
     }
@@ -1238,6 +1211,15 @@ namespace chim {
         // The same connection rule as actionReceiptsGeneration(), for equip_gear alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.equipGear) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::removeGearGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for remove_gear alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.removeGear) {
             return std::nullopt;
         }
         return generation;
@@ -1563,6 +1545,7 @@ namespace chim {
             && logged.moveTo == argResult.moveTo
             && logged.setPace == argResult.setPace
             && logged.equipGear == argResult.equipGear
+            && logged.removeGear == argResult.removeGear
             && logged.consume == argResult.consume
             && logged.toast == argResult.toast
             && logged.forgiveCrime == argResult.forgiveCrime
@@ -1614,14 +1597,14 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
+                             "sheathe_weapon={} come_closer={} equip_gear={} remove_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
                              "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} narrator_actions={} narrator_group={} narrator_automatic_speaker={} "
                              "distro_assistant={} assistant_named={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
-                    argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
+                    argResult.comeCloser, argResult.equipGear, argResult.removeGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.npcTasks, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,

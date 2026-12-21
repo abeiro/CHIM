@@ -19,8 +19,8 @@ sending it:
   `dialogue_target listener=... reason=crosshair direct=true` (and `group_orders_skipped reason=targeted`
   when followers were nearby). An NPC talking with others nearby leaves that conversation when the player
   speaks to it directly (`background_ended reason=player_address`).
-- **Group line.** The player aims at nobody. With a group chosen, the member under the crosshair or else the
-  nearest member answers, and only members may follow up (the roster). With no group chosen, the nearest
+- **Group line.** The player aims at nobody. With a group chosen, the nearest member
+  answers, and only members may follow up (the roster). With no group chosen, the nearest
   NPC answers and the NPCs who heard the line may follow up (Rechat with an open audience). Collective orders
   ("Everyone, wait here") are only read on a group line.
 
@@ -54,11 +54,9 @@ One NPC can answer for the group. Rechat is optional. You do not need Director M
 
 ## Choosing the group
 
-Open the chat. The Targets rail lists, under **Group conversation**, up to eight NPCs who can join now:
-the members first, then the nearest others. Each NPC is a toggle button; press it (mouse, or Tab and
-Enter/Space) to add or remove that NPC. A member shows **In group** and is announced as pressed. Once
-three are chosen the other buttons are disabled. The note under the list says how many are chosen.
-The Current Target tile shows who would answer a line now.
+Open **Scene** in chat. Tick the box beside an NPC to add them. Untick it to remove them, or use
+**End group** to clear everyone. Picking an NPC as the direct target leaves the boxes unchanged.
+Return to Auto and aim away from NPCs to speak to the group.
 
 An NPC can join when it is loaded, alive, of a kind the plugin manages, not disabled, within
 `min(1024, [Context] ListenDistance)` units of the player, and registered by the server and active in

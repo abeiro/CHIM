@@ -139,50 +139,46 @@ final class NarratorAuthoredDAO
     }
 
     /**
-     * Returns the last confirmed object roster, or null when this playthrough has never been witnessed.
+     * Returns the last confirmed checkpoint's applied revisions, or null when this playthrough has never been witnessed.
      *
-     * An empty objects list is a confirmed empty roster, which is different from null.
-     *
-     * The caller reads both values through NarratorAuthoring before they leave the editor.
+     * The caller reads the map through NarratorAuthoring before it leaves the editor.
      *
      * selected_id is the narrator that checkpoint had selected, or null.
      *
-     * @return array{objects: array<mixed>, applied: array<mixed>, selected_id: ?string}|null
+     * @return array{applied: array<mixed>, selected_id: ?string}|null
      */
     public function observation(): ?array
     {
         $row = $this->db->fetchAssociative(
-            'SELECT objects, applied, selected_id FROM core_narrator_observed WHERE playthrough_id = ?',
+            'SELECT applied, selected_id FROM core_narrator_observed WHERE playthrough_id = ?',
             [$this->playthrough]
         );
         if ($row === false) {
             return null;
         }
-        $objects = json_decode((string) $row['objects'], true, 8, JSON_THROW_ON_ERROR);
         $applied = json_decode((string) $row['applied'], true, 8, JSON_THROW_ON_ERROR);
 
         return [
-            'objects' => is_array($objects) ? $objects : [],
             'applied' => is_array($applied) ? $applied : [],
             'selected_id' => is_string($row['selected_id']) ? $row['selected_id'] : null,
         ];
     }
 
     /**
-     * Replaces the confirmed roster of this playthrough with the one just witnessed.
+     * Replaces the confirmed state of this playthrough with the one just witnessed.
      *
-     * Both lists may be empty. That still records that a sync confirmed the parent.
-     * The caller passes the parent it read, not a child it is about to write.
+     * The map may be empty. That still records that a sync confirmed the parent.
+     * The caller passes the parent it read, not a child it is about to write. The objects column of retired
+     * talking objects is kept and always written empty.
      *
-     * @param list<array<string, mixed>> $objects
      * @param array<string, int> $applied
      */
-    public function rememberConfirmed(array $objects, array $applied, ?string $selected = null): void
+    public function rememberConfirmed(array $applied, ?string $selected = null): void
     {
         $this->db->executeStatement(
-            'INSERT INTO core_narrator_observed (playthrough_id, objects, applied, selected_id) VALUES (?, ?::jsonb, ?::jsonb, ?) '
+            "INSERT INTO core_narrator_observed (playthrough_id, objects, applied, selected_id) VALUES (?, '[]'::jsonb, ?::jsonb, ?) "
             . 'ON CONFLICT (playthrough_id) DO UPDATE SET objects = EXCLUDED.objects, applied = EXCLUDED.applied, selected_id = EXCLUDED.selected_id',
-            [$this->playthrough, self::encodeObjects($objects), self::encodeApplied($applied), $selected]
+            [$this->playthrough, self::encodeApplied($applied), $selected]
         );
     }
 
@@ -532,30 +528,6 @@ final class NarratorAuthoredDAO
         }
 
         return json_encode($ordered, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-    }
-
-    /**
-     * @param list<array<string, mixed>> $objects
-     */
-    private static function encodeObjects(array $objects): string
-    {
-        $encoded = [];
-        foreach ($objects as $object) {
-            $row = [
-                'id' => $object['id'],
-                'name' => $object['name'],
-                'voice' => $object['voice'],
-                'profile_id' => $object['profile_id'],
-            ];
-            foreach (['personality', 'background', 'style'] as $field) {
-                if (isset($object[$field]) && is_string($object[$field]) && $object[$field] !== '') {
-                    $row[$field] = $object[$field];
-                }
-            }
-            $encoded[] = $row;
-        }
-
-        return json_encode($encoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     }
 
     /**

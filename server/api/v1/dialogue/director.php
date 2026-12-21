@@ -90,10 +90,10 @@ try {
             return 'The Director instruction belongs to an old game or was already received.';
         }
         $config = new ConfigManager();
-        // The order is a decision choice on the global Decisions connector. A chat Director model is not a fallback.
-        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+        // The order uses the same closed choices as combat, independently of the Director chat model.
+        $connectorId = $config->decisionConnectorId();
         if ($connectorId === null) {
-            return 'Choose a Decision connector in Global Settings.';
+            return 'Enable Decisions and choose a decision or Small background model in Global Settings.';
         }
         $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         $actor = RuntimeReferenceResolver::createDefault()->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid->value, $request->requestId);
@@ -142,7 +142,7 @@ try {
             return false;
         }
         $config = new ConfigManager();
-        return ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS)) === $connectorId;
+        return $config->decisionConnectorId() === $connectorId;
     };
     try {
         if (!$current()) {
@@ -159,7 +159,7 @@ try {
             return $cancelledDuringCall;
         };
         $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
-        // Decision model only: the two-step chat fallback connector is never asked for a Director order.
+        // Use the global decision route, including Small background.
         $resolver = ActionResolver::forDecisionModel();
         // Follow and Wait are withheld separately while each one's own hold is still running. Release and Sit stay.
         // Sleep is added only for this negotiated request, then kept or dropped by its own policy.

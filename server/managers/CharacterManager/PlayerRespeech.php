@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\Playthrough;
@@ -34,6 +35,7 @@ final class PlayerRespeech
         private readonly ?string $speechStyle = null,
         private readonly bool $allowStageDirections = false,
         private readonly string $identity = '',
+        public readonly ?int $connectorId = null,
     ) {
     }
 
@@ -63,7 +65,7 @@ final class PlayerRespeech
                 return null;
             }
             $routes = ConfigSetting::readValues([...ConfigManager::LLM_ROUTING_KEYS, ConfigManager::LLM_BACKGROUND_SMALL]);
-            $connectorId = $routes[ConfigManager::playerRespeechRoute($routes)] ?? null;
+            $connectorId = $routes[ConfigManager::playerRespeechRoute($routes)] ?? ConfigManager::singleModelDefault();
             if (!is_int($connectorId) || $connectorId < 1 || $connectorId > 2147483647) {
                 return null;
             }
@@ -85,6 +87,7 @@ final class PlayerRespeech
                 // Everything that shapes a rewrite apart from the line, so a cached rewrite is reused only while it holds.
                 // A different model behind the same connector ID is not noticed.
                 hash('sha256', json_encode([$connectorId, $background, $style, $stageDirections, PromptWording::owned('player_respeech'), PlayerName::forDisplay()], JSON_THROW_ON_ERROR)),
+                $connectorId,
             );
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'PlayerRespeech', 'The configured model or background is unavailable.');
@@ -141,7 +144,7 @@ final class PlayerRespeech
                 readTimeout: 3.0,
                 totalTimeout: 4.0,
                 maxResponseBytes: 8192,
-                options: ['max_tokens' => 384],
+                options: ['max_tokens' => PromptTokenLimits::get('player_respeech')],
                 meta: ['purpose' => 'player_respeech', 'omit_payload_logs' => true],
             );
 

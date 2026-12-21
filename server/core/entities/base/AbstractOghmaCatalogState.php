@@ -43,7 +43,7 @@ class AbstractOghmaCatalogState
     #[ORM\Column(name: 'imported_at', type: PreciseDateTimeType::NAME, nullable: true)]
     protected ?DateTimeImmutable $importedAt = null;
 
-    /** @var array<string, array<string, mixed>> Supplement packages by name; migration Version20261202234500. */
+    /** @var array<string, array<string, mixed>> Supplement packages by name. */
     #[ORM\Column(type: 'json', options: ['jsonb' => true, 'default' => '{}'])]
     protected array $supplements = [];
 

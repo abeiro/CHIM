@@ -56,7 +56,8 @@ namespace chim {
         static bool startBackground(const LoadSession& argSession, const Conversation& argGroup, std::size_t argChannel);
         static bool maintainBackground(const Conversation& argGroup, std::size_t argChannel, bool argEligible);
         // Game thread. Check interior cell or shared exterior worldspace before comparing distances.
-        static bool samePlace(RE::Actor& argActor);
+        // argOther is the player when null.
+        static bool samePlace(RE::Actor& argActor, RE::Actor* argOther = nullptr);
         static bool releaseIdleExchange(const std::string& argConversation);
         static bool currentPlayerTurn(const std::string& argChain);
         static bool ownsConversation(const std::string& argSession, const std::string& argId);

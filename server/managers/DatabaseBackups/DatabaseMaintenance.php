@@ -10,7 +10,7 @@
  *   space of dead catalog rows back; it locks one catalog table for a moment, so a busy table is skipped, not waited on;
  * - dropping leftover test schemas, which the test suite (tests/SaveState/Support/PostgresTestSchema.php) creates in
  *   the configured database and leaves behind when a run is interrupted. They are not chim data and are never in a
- *   backup. Retired schemas left by earlier migrations are only listed.
+ *   backup.
  * One maintenance action runs at a time (a PostgreSQL advisory lock).
  */
 declare(strict_types=1);
@@ -22,8 +22,6 @@ use Doctrine\DBAL\Connection;
 final class DatabaseMaintenance
 {
     public const TEST_SCHEMA = '/\Achim_test_[0-9a-f]{12}\z/';
-
-    private const RETIRED_SCHEMA = '/\Achim_retired_[0-9a-z_]+\z/';
 
     /** Arbitrary constant key for pg_try_advisory_lock, so two maintenance actions never overlap. */
     private const LOCK_KEY = 7_302_118_441;
@@ -179,7 +177,7 @@ final class DatabaseMaintenance
     }
 
     /**
-     * Leftover test and retired schemas, with their size and whether this role owns them.
+     * Leftover test schemas, with their size and whether this role owns them.
      *
      * @return list<array{name: string, kind: string, bytes: int, owned: bool}>
      */
@@ -189,7 +187,7 @@ final class DatabaseMaintenance
             SELECT n.nspname AS name, CASE WHEN pg_has_role(n.nspowner, 'USAGE') THEN 1 ELSE 0 END AS owned,
                    COALESCE((SELECT sum(pg_total_relation_size(c.oid)) FROM pg_class c WHERE c.relnamespace = n.oid AND c.relkind IN ('r', 'm')), 0) AS bytes
             FROM pg_namespace n
-            WHERE n.nspname LIKE 'chim\_test\_%' OR n.nspname LIKE 'chim\_retired\_%'
+            WHERE n.nspname LIKE 'chim\_test\_%'
             ORDER BY n.nspname
             SQL);
         $schemas = [];
@@ -198,8 +196,6 @@ final class DatabaseMaintenance
             $kind = 'other';
             if (preg_match(self::TEST_SCHEMA, $name) === 1) {
                 $kind = 'test';
-            } elseif (preg_match(self::RETIRED_SCHEMA, $name) === 1) {
-                $kind = 'retired';
             }
             $schemas[] = ['name' => $name, 'kind' => $kind, 'bytes' => (int) $row['bytes'], 'owned' => (int) $row['owned'] === 1];
         }

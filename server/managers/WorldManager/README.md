@@ -132,7 +132,7 @@ prompts, history, memory and full prompt logs.
 
 Player dialogue can include a catalog description for the object under the crosshair. The DLL sends the placed `rid` and, when it knows the base form's owner, `base_rid` and `base_plugin`. Chim decodes the base against the active manifest and looks up the exact plugin and local FormID only if the owner agrees. Missing or conflicting observations keep the ordinary crosshair context. Plugins that replace the observed target cannot attach a catalog description to it.
 
-Apply the server migrations before updating the DLL. Import the bundled factory catalog explicitly from the server root.
+Run `php bin/migrate.php` before updating the DLL. It imports the bundled catalog. To verify or refresh it separately from the server root, run the following commands.
 
 ```sh
 php bin/item-descriptions.php verify
@@ -143,4 +143,4 @@ php bin/item-descriptions.php status
 
 Keys the catalog does not cover can get a description from the game's own item text or a picture of the item (VisionManager README, "Item descriptions"); those rows are written to `core_item_description_custom` with `origin` `game` or `picture`, never to the catalog table, and an import that describes the key removes them. A nonblank custom description wins for the same key. Removing it with `ItemDescriptionCustom::remove($plugin, $baseid)` exposes the factory text. Repeat factory imports preserve custom rows. There is no automatic import of legacy edits.
 
-The [bundled catalog](../../resources/item-descriptions/) preserves the original text and donor license. Its manifest records the donor commit and checksums. The companion audit file keeps the two ambiguous item rows and the separate spell and faction rows. The crosshair lookup uses only the exact-key item catalog.
+The [bundled catalog](../../resources/item-descriptions/) preserves the original text and donor license. Its manifest records the donor commit and checksums. Format 2 adds a CHIM-owned `tags` row field (pipe-separated, empty for most rows; `alcohol` on the vanilla and DLC drinks), stored in `core_item_description.tags` and read by `CharacterManager/DrunkState`. The companion audit file keeps the two ambiguous item rows and the separate spell and faction rows. The crosshair lookup uses only the exact-key item catalog.

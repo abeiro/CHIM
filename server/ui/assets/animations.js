@@ -62,7 +62,7 @@
         const scope = [source !== '' ? `from ${SOURCE_NAMES[source]}` : '', category !== '' ? `in ${labels.get(category) ?? category}` : '', raw !== '' ? `matching “${raw}”` : ''].filter(Boolean).join(' and ');
         count.replaceChildren(...(filtered
             ? ['Showing ', strong(shown), ` of ${totals.variants} variants`, ...(category === '' ? [' · ', strong(families.size), ` of ${totals.categories} categories`] : []), ` ${scope}`]
-            : [strong(totals.variants), ' variants · ', strong(totals.categories), ' categories · ', strong(totals.playable), ' catalog-eligible']));
+            : [strong(totals.variants), ' variants · ', strong(totals.categories), ' categories · ', strong(totals.playable), ' playable']));
         const empty = shown === 0;
         wrap.hidden = empty;
         none.hidden = !empty;

@@ -32,6 +32,7 @@ use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Lib\Logger;
 use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\CoreEvents;
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Closure;
@@ -48,7 +49,6 @@ final class RequestedDiaries
 
     // A cancel note older than this is removed; an operation ID is never sent again after that long.
     private const CANCEL_NOTE_SECONDS = 86400;
-    private const MAX_REPLY_TOKENS = 700;
     // Follows the editable requested_npc_diary_style wording.
     private const INSTRUCTIONS = 'Each source line explicitly names the speaker and listener and states whether the diarist spoke, listened, or was present. '
         . 'A "third-party speaker" is not the diarist; never attribute that speaker\'s words to the diarist. Keep the stated speaker and listener straight. '
@@ -549,7 +549,7 @@ final class RequestedDiaries
             totalTimeout: 120.0,
             maxResponseBytes: 65536,
             cancelWhen: $cancelWhen,
-            options: ['max_tokens' => self::MAX_REPLY_TOKENS],
+            options: ['max_tokens' => PromptTokenLimits::get($purpose === WaitDiaries::PURPOSE ? 'wait_npc_diary' : 'requested_npc_diary')],
             meta: ['purpose' => $purpose, 'omit_payload_logs' => true],
         );
 

@@ -5,20 +5,17 @@ declare(strict_types=1);
 namespace Chim\Tests\ConfigManager;
 
 use Chim\Core\DbManager\Database;
-use Chim\Core\Entities\Base\AbstractConfigSetting;
-use Chim\Core\Entities\System\NpcDynamicBiography;
 use Chim\Core\Entities\Base\AbstractNpc;
 use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\System\NpcDynamicBiography;
 use Chim\Lib\PronunciationDictionary;
 use Chim\Managers\ConfigManager\ConfigManager;
-use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
 use Chim\Managers\ListenerManager\ReplyChunker;
 use Chim\Managers\ListenerManager\ReplyLineLimits;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
 use Chim\Managers\QuestEngine\QuestCommentSpeaker;
+use Chim\Tests\Support\SettingsDatabase;
 use Chim\Tests\Workers\Support\WorkerDatabase;
-use Doctrine\DBAL\DriverManager;
-use Doctrine\ORM\EntityManager;
-use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,20 +25,7 @@ final class ConfigManagerTest extends TestCase
 {
     protected function setUp(): void
     {
-        Database::registerTypes();
-        $configuration = ORMSetup::createAttributeMetadataConfiguration(
-            [__DIR__ . '/../../core/entities/base'],
-            true
-        );
-        $configuration->enableNativeLazyObjects(true);
-        $entityManager = new EntityManager(
-            DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration),
-            $configuration
-        );
-        (new SchemaTool($entityManager))->createSchema([
-            $entityManager->getClassMetadata(AbstractConfigSetting::class),
-        ]);
-        Database::bootWith($entityManager);
+        SettingsDatabase::boot();
     }
 
     /** The task switches keep today's behavior by default, and the task connectors are global, optional connector references. */
@@ -405,8 +389,8 @@ final class ConfigManagerTest extends TestCase
     }
 
     /**
-     * minime.timeout_ms is retired. Stored rows stay and are ignored. minime.action_trigger is a global
-     * switch again, on by default. Dialogue calls use a 400 ms budget unless the caller passes another limit.
+     * minime.timeout_ms and minime.action_trigger are retired. Stored rows stay and are ignored.
+     * Dialogue calls use a 400 ms budget unless the caller passes another limit.
      */
     public function testMiniMeTimeoutAndActionTriggerAreRetired(): void
     {
@@ -427,11 +411,9 @@ final class ConfigManagerTest extends TestCase
         } catch (InvalidArgumentException) {
             self::assertSame([], $manager->metadataWarnings(ConfigManager::SCOPE_GLOBAL, ['settings' => ['minime.timeout_ms' => 50]]));
         }
-        self::assertNotContains(ConfigManager::MINIME_ACTION_TRIGGER, ConfigManager::RETIRED_SETTING_KEYS);
-        self::assertContains(ConfigManager::MINIME_ACTION_TRIGGER, array_column($manager->definitions(), 'key'));
-        self::assertTrue($manager->get(ConfigManager::MINIME_ACTION_TRIGGER));
-        $manager->set(ConfigManager::MINIME_ACTION_TRIGGER, false);
-        self::assertFalse($manager->get(ConfigManager::MINIME_ACTION_TRIGGER));
+        self::assertContains('minime.action_trigger', ConfigManager::RETIRED_SETTING_KEYS);
+        self::assertNotContains('minime.action_trigger', array_column($manager->definitions(), 'key'));
+        self::assertSame([], $manager->metadataWarnings(ConfigManager::SCOPE_NPC, ['settings' => ['minime.action_trigger' => false]]));
         $cooldown = ConfigManager::DIARY_COOLDOWN_SECONDS;
         $stored = ['settings' => ['minime.timeout_ms' => 80, $cooldown => 30]];
         $kept = $manager->validateMetadata(ConfigManager::SCOPE_NPC, [
@@ -843,7 +825,6 @@ final class ConfigManagerTest extends TestCase
             $entityManager->getClassMetadata(AbstractNpc::class),
         ]);
         $db = $entityManager->getConnection();
-        $db->insert('core_config_setting', ['config_key' => ConfigManager::SETTINGS_MIGRATION_KEY, 'config_value' => '{}', 'updated_at' => '2026-11-20 00:00:00.000000']);
         // Global turns comments off; the profile sets 40%, Lydia raises her own chance, Faendal turns them off, Ralof keeps Global.
         $manager->set(ConfigManager::QUEST_NPC_COMMENTS_CHANCE, 0);
         $db->insert('core_profiles', ['id' => 3, 'label' => 'Talkative', 'metadata' => json_encode(['settings' => [

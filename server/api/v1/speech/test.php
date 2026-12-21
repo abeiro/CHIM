@@ -34,7 +34,6 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\SttConnector;
 use Chim\Drivers\Stt\Exception\STTConfigurationException;
 use Chim\Drivers\Stt\Exception\STTException;
-use Chim\Drivers\Stt\SpeechWav;
 use Chim\Drivers\Stt\STTWrapper;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
@@ -50,9 +49,6 @@ header('X-Content-Type-Options: nosniff');
 
 const STT_TEST_MARKER = 'stt-test';
 const STT_TEST_MAX_BODY_BYTES = 256;
-// Same file api/v1/speech/transcribe.php holds while a provider call runs.
-const STT_TEST_LOCK_FILE = __DIR__ . '/../../../cache/stt.lock';
-const STT_TEST_SAMPLE = __DIR__ . '/fixtures/stt-test.wav';
 const STT_TEST_ERRORS = [
     'method_not_allowed' => [405, 'Method not allowed. Use POST.'],
     'forbidden' => [403, 'Open the authenticated configuration address and sign in to the web server, or use localhost on the server.'],
@@ -142,58 +138,6 @@ function readSttTestConnectorId(string|false $body): int|string
     return $connectorId;
 }
 
-/**
- * Returns the fixed sample, or false when it is missing, not a speech WAV, or silent.
- */
-function sttTestRecording(): string|false
-{
-    $bytes = @file_get_contents(STT_TEST_SAMPLE);
-    if (!is_string($bytes)) {
-        return false;
-    }
-    try {
-        $recording = SpeechWav::fromBytes($bytes);
-    } catch (InvalidArgumentException) {
-        return false;
-    }
-
-    return $recording->isSilent() ? false : $bytes;
-}
-
-/**
- * Runs the provider call while holding the speech lock, or returns null at once when another call holds it.
- *
- * The lock file is the one transcription uses, opened without truncation.
- * When another account created it and it is not writable here, a read-only
- * handle can still be locked. The listener name is not looked up: a test of
- * the connector uses its saved vocabulary alone.
- *
- * @throws STTException When the provider fails.
- * @throws RuntimeException When the lock file cannot be opened.
- */
-function transcribeSttTest(STTWrapper $stt, string $wav): ?string
-{
-    $lock = @fopen(STT_TEST_LOCK_FILE, 'c');
-    if ($lock === false && is_file(STT_TEST_LOCK_FILE)) {
-        $lock = @fopen(STT_TEST_LOCK_FILE, 'r');
-    }
-    if ($lock === false) {
-        throw new RuntimeException('lock');
-    }
-    try {
-        if (!flock($lock, LOCK_EX | LOCK_NB)) {
-            return null;
-        }
-        try {
-            return $stt->transcribe($wav, null);
-        } finally {
-            flock($lock, LOCK_UN);
-        }
-    } finally {
-        fclose($lock);
-    }
-}
-
 $method = $method ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 try {
@@ -223,14 +167,14 @@ try {
         return;
     }
 
-    $wav = sttTestRecording();
-    if ($wav === false) {
+    try {
+        $text = $stt->transcribeTestSample();
+    } catch (DomainException) {
         Logger::log(Logger::ERROR, 'SttTestApi', 'fixture_unavailable');
         sendSttTestError('fixture_unavailable');
         return;
     }
 
-    $text = transcribeSttTest($stt, $wav);
     if ($text === null) {
         sendSttTestError('busy');
         return;

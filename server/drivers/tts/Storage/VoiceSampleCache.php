@@ -28,6 +28,8 @@ final class VoiceSampleCache
     private const TEMPORARY_SUFFIX = '.part';
     // Held by every write; hidden, so list() never takes it for a sample.
     private const LOCK_FILE = '.samples.lock';
+    // The game's voice types as its last voice list sent them (storeVoiceTypes()); hidden like the lock.
+    private const VOICE_TYPES_FILE = '.voice-types.json';
 
     private readonly string $directory;
 
@@ -249,6 +251,47 @@ final class VoiceSampleCache
         usort($samples, static fn (array $first, array $second): int => strcmp((string) $first['voice_id'], (string) $second['voice_id']));
 
         return $samples;
+    }
+
+    /**
+     * Keeps the game's voice type list, so Initialize CHIM can tell which voice types still have no sample.
+     *
+     * @param array{voice_ids: list<string>, load_order_fingerprint: ?string, complete: bool, unavailable: int, updated_at: string} $voiceTypes
+     * @throws TTSFileException
+     */
+    public function storeVoiceTypes(array $voiceTypes): void
+    {
+        $json = json_encode($voiceTypes, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $this->whileLocked(function () use ($json): void {
+            $path = $this->directory . '/' . self::VOICE_TYPES_FILE;
+            if (!@rename($this->writeTemporaryFile($path, $json), $path)) {
+                throw new TTSFileException('Unable to publish the voice type list.');
+            }
+        });
+    }
+
+    /**
+     * Returns the voice type list storeVoiceTypes() kept, or null before the game sent one.
+     *
+     * @return array{voice_ids: list<string>, load_order_fingerprint: ?string, complete: bool, unavailable: int, updated_at: string}|null
+     */
+    public function voiceTypes(): ?array
+    {
+        $path = $this->directory . '/' . self::VOICE_TYPES_FILE;
+        $voiceTypes = is_file($path) ? json_decode((string) @file_get_contents($path), true) : null;
+
+        return is_array($voiceTypes) && is_array($voiceTypes['voice_ids'] ?? null) ? $voiceTypes : null;
+    }
+
+    /**
+     * Returns the voice names of argVoiceIds that have no stored sample.
+     *
+     * @param list<string> $voiceIds
+     * @return list<string>
+     */
+    public function missing(array $voiceIds): array
+    {
+        return array_values(array_filter($voiceIds, fn (string $voiceId): bool => !is_file($this->getSamplePath($voiceId))));
     }
 
     /**

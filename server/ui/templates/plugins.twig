@@ -19,19 +19,19 @@
     {% set actions %}<div class="chim-page-head-actions" data-plugins-actions><button type="button" class="btn-base btn-secondary" data-plugins-refresh>Refresh</button></div>{% endset %}
     {{ ui.page_head('Server Plugins', 'Plugins install automatically when you launch Skyrim with the plugin\'s mod enabled', {actions_html: actions}) }}
     <p class="plugin-discovery-status plugins-notice" data-plugins-notice role="status" aria-live="polite" tabindex="-1"></p>
-    <div class="plugins-guard" data-plugins-guard role="note" hidden><strong>Plugin SQL is not guarded.</strong> <span data-plugins-guard-text></span></div>
+    <div class="plugins-guard" data-plugins-guard role="note" hidden><strong>Plugin database access is not limited.</strong> Plugins can change CHIM's own tables.<details data-plugins-guard-fix hidden><summary>Show Fix</summary><p class="chim-keep-case" data-plugins-guard-text></p><pre><code class="chim-keep-case" data-plugins-guard-sql></code></pre></details></div>
     <div class="plugins-guard" data-plugins-game role="note" hidden><strong>Wrong game setting.</strong> <span data-plugins-game-text></span></div>
 
     <section class="plugins-section" data-plugins-installed aria-labelledby="plugins-installed-title">
         <h2 id="plugins-installed-title">Installed</h2>
         <div id="plugin-list" aria-live="polite"><p class="plugin-discovery-status" role="status">Loading plugins…</p></div>
-        <p class="plugins-advanced"><button type="button" class="plugins-scan" data-plugins-scan title="Advanced: install plugins bundled with the server or copied into its plugins folder by hand. Plugins from Skyrim mods do not need this.">Scan server folder (advanced)…</button></p>
+        <p class="plugins-advanced"><button type="button" class="btn-secondary btn-sm plugins-scan" data-plugins-scan title="Advanced: install plugins bundled with the server or copied into its plugins folder by hand. Plugins from Skyrim mods do not need this.">Scan Server Folder…</button></p>
     </section>
 
     <section class="plugins-section" data-plugins-browser aria-labelledby="plugins-browser-title">
-        <h2 id="plugins-browser-title">Plugin browser</h2>
+        <h2 id="plugins-browser-title">Plugin Browser</h2>
         <div class="plugins-browser-head">
-            <div class="plugins-topics" role="group" aria-label="Plugin list"><button type="button" class="btn-base btn-primary" data-topic="chim4" aria-pressed="true">CHIM 4</button><button type="button" class="btn-base btn-secondary" data-topic="chim" aria-pressed="false">CHIM</button></div>
+            <div class="plugins-topics" role="group" aria-label="Plugin list"><button type="button" class="btn-base btn-primary" data-topic="chim4" aria-pressed="true">CHIM 4</button><button type="button" class="btn-base btn-secondary" data-topic="chim" aria-pressed="false">Old CHIM</button></div>
             <p class="plugins-lead">Plugins tagged <code data-plugins-topic>chim4-plugin</code> on GitHub. Download a plugin's Skyrim mod from its releases page.</p>
         </div>
         <div id="plugin-catalog" aria-live="polite"><p class="plugin-discovery-status" role="status">Loading the plugin list…</p></div>

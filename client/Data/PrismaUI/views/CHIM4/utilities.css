@@ -161,7 +161,6 @@ body {
     margin-bottom: 0;
 }
 
-/* Headings and labels are written in sentence case and shown as written. */
 .group-title {
     font-size: 1.2em;
     font-weight: 600;
@@ -722,9 +721,70 @@ body {
     color: #e9e5dc;
 }
 
+/* Same themed select as Create Character: no browser arrow, a gold chevron in its own box. */
+.object-npc-field select,
+#place-card #place-size {
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+    padding-right: 2.6rem;
+    text-overflow: ellipsis;
+    border-color: var(--chim-frame, rgba(172, 176, 182, 0.55));
+    background-color: var(--chim-surface-strong, rgba(6, 7, 9, 0.95));
+    background-image:
+        linear-gradient(45deg, transparent 48%, var(--chim-accent, #dfbe86) 50%, var(--chim-accent, #dfbe86) 72%, transparent 74%),
+        linear-gradient(-45deg, transparent 48%, var(--chim-accent, #dfbe86) 50%, var(--chim-accent, #dfbe86) 72%, transparent 74%),
+        linear-gradient(var(--chim-frame-dim, rgba(150, 154, 160, 0.28)), var(--chim-frame-dim, rgba(150, 154, 160, 0.28))),
+        linear-gradient(var(--chim-surface-raised, rgba(30, 32, 35, 0.88)), transparent);
+    background-position: right 1.125rem center, right .75rem center, right 2.25rem center, center;
+    background-size: .375rem .375rem, .375rem .375rem, 1px 55%, 100% 100%;
+    background-repeat: no-repeat;
+}
+
+.object-npc-field select:hover:enabled,
+#place-card #place-size:hover:enabled {
+    border-color: var(--chim-accent, #dfbe86);
+    background-color: var(--chim-surface-raised-hover, rgba(62, 65, 70, 0.9));
+}
+
+.object-npc-field select:disabled,
+#place-card #place-size:disabled {
+    opacity: .58;
+    cursor: default;
+}
+
 .object-npc-actions {
     display: flex;
     gap: 8px;
+}
+
+.object-npc-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #c9c5ba;
+    font-size: 0.9em;
+}
+
+/* The themed box keeps its own spacing; the flex gap above already separates it from the label. */
+#object-npc-panel .object-npc-check input[type=checkbox] {
+    flex: none;
+    margin: 0;
+}
+
+.object-npc-check small {
+    color: #a9a7a0;
+    font-size: 0.95em;
+}
+
+.object-npc-status {
+    margin: 0;
+    color: #e07a6a;
+    font-size: 0.9em;
+}
+
+.object-npc-status[hidden] {
+    display: none;
 }
 
 /* The CHIM menu's Custom Location opens this window on the Custom location card alone; Utilities shows the rest. */

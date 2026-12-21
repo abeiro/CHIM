@@ -16,9 +16,8 @@
 namespace chim {
     class NarratorCheckpoint {
     public:
-        // narratorId, definitionId and name describe the selected narrator and are empty when only objects
-        // exist. addressedId names the bound object, or the unselected narrator talked to, whose private history
-        // the server returned, if any. book
+        // narratorId, definitionId and name describe the selected narrator and are empty when none is selected.
+        // addressedId names the unselected narrator talked to, whose private history the server returned, if any. book
         // is the private narrator reading this exact token reports, {"rid","status"}, or null when it names none.
         struct Manifest {
             std::string token;
@@ -57,8 +56,8 @@ namespace chim {
         static constexpr std::uint32_t RECORD_VERSION = 1;
 
         // Freeze the full binding and parent before starting external work. An expected target is
-        // "entry/definition": the selected narrator, or with argObject another entry (a bound object, or an
-        // ordinary narrator that is not selected), never the other.
+        // "entry/definition": the selected narrator, or with argObject another narrator that is not selected, never
+        // the other.
         static std::optional<Operation> begin(const LoadSession& argSession, bool argExclusive = false,
             std::optional<std::string_view> argExpectedParent = {}, std::string_view argExpectedTarget = {}, bool argObject = false) {
             std::lock_guard lock(mutex);
@@ -75,8 +74,7 @@ namespace chim {
                 const auto definition = argExpectedTarget.substr(separator + 1);
                 if (argObject) {
                     const auto entry = manifest->narrators.find(std::string(id));
-                    if (entry == manifest->narrators.end() || !entry->is_object() ||
-                        (!entry->contains("object") && id == manifest->narratorId)) {
+                    if (entry == manifest->narrators.end() || !entry->is_object() || id == manifest->narratorId) {
                         return std::nullopt;
                     }
                     const auto bound = entry->find("definition_id");
@@ -97,7 +95,7 @@ namespace chim {
 
         // Freeze an exclusive edit of one existing ordinary entry, the selected narrator or not. It is admitted
         // only while argExpectedParent is the applied token and the entry still has exactly argDefinition, so it
-        // can never create an entry, edit a bound object or follow a newer revision.
+        // can never create an entry or follow a newer revision.
         static std::optional<Operation> beginEdit(const LoadSession& argSession, std::string_view argExpectedParent,
             std::string_view argNarrator, std::string_view argDefinition) {
             std::lock_guard lock(mutex);
@@ -106,7 +104,7 @@ namespace chim {
                 return std::nullopt;
             }
             const auto entry = manifest->narrators.find(std::string(argNarrator));
-            if (entry == manifest->narrators.end() || !entry->is_object() || entry->contains("object")) {
+            if (entry == manifest->narrators.end() || !entry->is_object()) {
                 return std::nullopt;
             }
             const auto definition = entry->find("definition_id");
@@ -183,7 +181,7 @@ namespace chim {
         }
 
         // Cancels only while argGeneration is still the newest turn of this load, so a witness kept by a
-        // finished object turn can never cancel a later edit, selection or turn.
+        // finished turn can never cancel a later edit, selection or turn.
         static bool cancelGeneration(const LoadSession& argSession, std::uint64_t argGeneration) {
             std::lock_guard lock(mutex);
             if (!session || *session != argSession || generation != argGeneration || exclusive) {

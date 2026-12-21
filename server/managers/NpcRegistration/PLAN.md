@@ -194,9 +194,7 @@ Both tables are empty today, so these changes lose no data.
 - rename `baseid` to `refid`. The column holds the reference's local FormID,
   and keeping the name `baseid` next to the new base columns would invite
   mistakes.
-- primary key becomes `(plugin, refid)`. This replaces the current
-  `(character_id, baseid, plugin)` key and the non-unique index from
-  `Version20261028110000`. A separate index on `character_id` keeps lookups
+- The primary key is `(plugin, refid)`. A separate index on `character_id` keeps lookups
   from an NPC to its actors fast.
 - foreign key `character_id` → `core_npc (character_id)`.
 - new nullable columns:
@@ -317,9 +315,7 @@ nothing is stored. When per-NPC overrides or rules arrive, store it on
 
 ## Implementation status (2026-10-28)
 
-All six steps are done; the DLL contract is in `README.md`. Migration
-`Version20261028130000` is applied. Still pending: the manual test from the
-game.
+All six steps are done. The DLL contract is in `README.md`. The manual game test is pending.
 
 ## Voices (2026-10-29)
 

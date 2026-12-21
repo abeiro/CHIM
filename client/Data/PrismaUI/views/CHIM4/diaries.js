@@ -11,9 +11,9 @@
     // Entries on one book page, as the server reads them.
     var PAGE_SIZE = 10;
     var PROVENANCE = {
-        requested: 'On request',
-        after_wait: 'After waiting',
-        after_sleep: 'After sleeping',
+        requested: 'On Request',
+        after_wait: 'After Waiting',
+        after_sleep: 'After Sleeping',
         background_life: 'Background Life'
     };
     var opening = '', request = '', active = false, retired = false;
@@ -106,18 +106,30 @@
             name.textContent = author.name;
             var meta = document.createElement('span');
             meta.className = 'diaries-author-meta';
-            meta.textContent = author.entries + (author.entries === 1 ? ' entry' : ' entries') + (author.latest ? ' · ' + author.latest : '');
+            meta.textContent = author.entries + (author.entries === 1 ? ' entry' : ' entries');
+            // The date gets its own line so it never splits mid-date.
+            if (author.latest) {
+                var latest = document.createElement('span');
+                latest.className = 'diaries-author-date';
+                latest.textContent = ' ' + author.latest;
+                meta.appendChild(latest);
+            }
+            // Every row keeps the rounded frame; the silhouette shows when there is no picture or it fails.
+            var frame = document.createElement('span');
+            frame.className = 'list-portrait';
+            frame.setAttribute('aria-hidden', 'true');
+            frame.innerHTML = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
             if (typeof author.portrait === 'string' && author.portrait.startsWith('http://')) {
                 var portrait = document.createElement('img');
                 portrait.alt = '';
-                portrait.className = 'list-portrait';
                 portrait.loading = 'lazy';
                 portrait.addEventListener('error', function () {
                     if (!this.onerror) { this.remove(); }
                 });
                 window.chimPortrait(portrait, author.livePortrait, author.portrait);
-                button.appendChild(portrait);
+                frame.appendChild(portrait);
             }
+            button.appendChild(frame);
             button.appendChild(name);
             button.appendChild(meta);
             button.addEventListener('click', function () { readBook(author.id, 0); });
@@ -128,7 +140,7 @@
 
     function renderBook(page) {
         var author = authorNamed(page.character);
-        bookTitle.textContent = author ? author.name + '’s diary' : '';
+        bookTitle.textContent = author ? author.name + '’s Diary' : '';
         list.textContent = '';
         var lastDate = null;
         page.entries.forEach(function (entry) {
@@ -193,6 +205,12 @@
             || ['loading', 'ready', 'error', 'closed'].indexOf(data.status) < 0) { return; }
         if (isNewer(data.opening, opening)) {
             if (data.status !== 'loading') { return; }
+            var photo = document.querySelector('#player-diary img');
+            photo.hidden = true;
+            photo.onload = function () { photo.hidden = false; };
+            photo.onerror = function () { photo.hidden = true; };
+            if (/^https?:\/\/[^\s"'<>]+\/api\/v1\/gallery\/file\/[a-f0-9-]{36}$/.test(data.playerPortrait)) photo.src = data.playerPortrait;
+            else photo.removeAttribute('src');
             opening = data.opening;
             request = '';
             active = true;
@@ -256,6 +274,7 @@
         authorList.textContent = '';
     }
 
+    document.getElementById('player-diary').addEventListener('click', function () { command('playerDiary'); });
     document.getElementById('diaries-refresh').addEventListener('click', refresh);
     document.getElementById('diaries-retry').addEventListener('click', function () {
         if (lastBook === 'book' && chosen) { readBook(chosen, offset); } else { refresh(); }

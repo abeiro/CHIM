@@ -17,12 +17,14 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/DrunkActors.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/SceneObservation.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/narrator/NarratorCheckpoint.h"
@@ -570,6 +572,7 @@ namespace chim {
         std::string chain;
         std::string conversationId;
         std::map<std::string, RechatActor> audience;
+        std::optional<float> closeRange;
         std::string responder;
         std::string priorSpeaker;
         unsigned ordinal = 0;
@@ -790,9 +793,9 @@ namespace chim {
             return {found->second.formId, {}, reference->GetPosition()};
         }
 
-        // Why a member cannot hear the speaker, or nullptr when it can: within [Context] ListenDistance;
+        // Keep the root's range through playback, completion and the next speaker check. As with ListenDistance,
         // no line-of-sight test.
-        const char* hearingFailure(const RechatVoice& argSpeaker, const RechatVoice& argHearer) {
+        const char* hearingFailure(const RechatExchange& argExchange, const RechatVoice& argSpeaker, const RechatVoice& argHearer) {
             if (!argSpeaker || !argHearer) {
                 return "unregistered";
             }
@@ -802,11 +805,19 @@ namespace chim {
             // No same-cell test: it is not reliable "in the wild". In exterior worldspaces two actors
             // standing close together can be in adjacent cells, which cut Rechat lines mid-sentence.
             const float distance = argSpeaker.position.GetDistance(argHearer.position);
+            if (argExchange.closeRange) {
+                const auto* player = RE::PlayerCharacter::GetSingleton();
+                const float range = *argExchange.closeRange;
+                if (!player || !(distance <= range && player->GetPosition().GetDistance(argSpeaker.position) <= range &&
+                        player->GetPosition().GetDistance(argHearer.position) <= range)) {
+                    return "distance";
+                }
+            }
             return std::isfinite(distance) && distance <= Config::get().listenDistance ? nullptr : "distance";
         }
 
-        bool canHear(const RechatVoice& argSpeaker, const RechatVoice& argHearer) {
-            return hearingFailure(argSpeaker, argHearer) == nullptr;
+        bool canHear(const RechatExchange& argExchange, const RechatVoice& argSpeaker, const RechatVoice& argHearer) {
+            return hearingFailure(argExchange, argSpeaker, argHearer) == nullptr;
         }
 
         // Game thread only. True when [Dialogue] RechatOffWhileSneaking holds Rechat back because the player sneaks.
@@ -1142,7 +1153,7 @@ namespace chim {
                         (member == exchange->roster.end() || !stillJoined(*exchange, member->first))) {
                         continue;
                     }
-                    if (canHear(speaker, currentRechatVoice(*exchange, rid)) && !DirectorSceneRequest::reservedForScene(rid)) {
+                    if (canHear(*exchange, speaker, currentRechatVoice(*exchange, rid)) && !DirectorSceneRequest::reservedForScene(rid)) {
                         hearers.push_back(rid);
                     }
                 }
@@ -1246,7 +1257,7 @@ namespace chim {
             } else if (sampleExpired) {
                 sampleFailure = "sample_expired";
             } else if (line.ordinal > 0) {
-                sampleFailure = hearingFailure(speaker, prior);
+                sampleFailure = hearingFailure(argExchange, speaker, prior);
             }
             if (sampleFailure) {
                 line.failure = sampleFailure;
@@ -1279,7 +1290,7 @@ namespace chim {
                 if (argExchange.channel && !stillJoined(argExchange, rid)) {
                     return true;
                 }
-                const char* failure = hearingFailure(speaker, currentRechatVoice(argExchange, rid));
+                const char* failure = hearingFailure(argExchange, speaker, currentRechatVoice(argExchange, rid));
                 if (failure && starting) {
                     spdlog::info("rechat_hearer_dropped rid={} reason={}", rid, failure);
                 }
@@ -1849,8 +1860,15 @@ namespace chim {
         const ObjectNpcPresence* argObjectResponder) {
         // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
         resetRechat(false, argRequest.contains("multichat"));
+        // Actor requests already consumed the one-line choice. Object requests bypass that step.
+        const auto speech = argObjectResponder ? std::string(PlayerLineDelivery::speechMode()) :
+            text(argRequest.at("dialogue"), PlayerLineDelivery::SPEECH_MODE_FIELD);
+        if (argObjectResponder && (speech == "whisper" || speech == "close")) {
+            PlayerLineDelivery::setSpeechMode("normal");
+            ChatView::showLineDelivery();
+        }
         const auto mode = rechatMode();
-        if (mode == "off") {
+        if (mode == "off" || speech == "whisper") {
             return;
         }
         const auto chainId = text(argRequest, "chain_id");
@@ -1862,11 +1880,16 @@ namespace chim {
             return;
         }
         // The root request then carries no Rechat fields, so the server never asks for a follow-up.
-        if (rechatHeldBySneaking(RE::PlayerCharacter::GetSingleton())) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (rechatHeldBySneaking(player)) {
             spdlog::info("rechat_not_started reason=player_sneaking {}", turnIds({}, chainId, sessionId));
             return;
         }
         RechatExchange fresh;
+        if (speech == "close") {
+            // Match close targeting even when the player's settings allow Rechat while sneaking.
+            fresh.closeRange = DialogueRequests::MAX_LISTENER_DISTANCE * (player && player->IsSneaking() ? 0.1f : 0.2f);
+        }
         fresh.session = argSession;
         fresh.narrationV2Generation = argNarrationV2Generation;
         fresh.chain = text(argRequest, "chain_id");
@@ -1885,6 +1908,9 @@ namespace chim {
                 !actor->Is3DLoaded() || !actor->GetParentCell() || restingForRechat(actor)) {
                 return;
             }
+            if (fresh.closeRange && (!player || !(player->GetPosition().GetDistance(actor->GetPosition()) <= *fresh.closeRange))) {
+                return;
+            }
             const auto id = actor->GetFormID();
             const auto rid = ReferenceResolver::toRid(id);
             const auto agent = AgentRegistry::get().find(rid);
@@ -1896,6 +1922,9 @@ namespace chim {
         };
         // An object NPC present now (ObjectNpcs) joins by the same registration rules, keyed by its reference.
         const auto captureObject = [&](const ObjectNpcPresence& argObject) {
+            if (fresh.closeRange && !(argObject.distance <= *fresh.closeRange)) {
+                return;
+            }
             const auto agent = AgentRegistry::get().find(argObject.rid);
             if (agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId > 0 &&
                 agent->sessionId == argSession.sessionId && !agent->requestId.empty()) {
@@ -1938,7 +1967,7 @@ namespace chim {
                 fresh.audience.size(), turnIds({}, chainId, sessionId));
             return;
         }
-        // Restrict follow-ups only when at least two group members are present.
+        // Only an empty selection allows nearby hearers to follow up.
         auto roster = nlohmann::json::array();
         if (!argGroup.empty()) {
             for (const auto& [rid, joined] : argGroup) {
@@ -1947,8 +1976,8 @@ namespace chim {
                 }
             }
             if (fresh.roster.size() < 2) {
-                // An empty roster keeps both the root and later turns open to actual hearers.
-                fresh.roster.clear();
+                // The first reply still plays, but no other selected member can answer.
+                return;
             } else if (!fresh.roster.contains(fresh.responder)) {
                 spdlog::info("rechat_not_started reason=responder_not_in_group members={} {}", fresh.roster.size(), turnIds({}, chainId, sessionId));
                 return;
@@ -2151,7 +2180,7 @@ namespace chim {
         // A pause or the last allowed turn ends further speech and leaves admitted offers stored.
         // A missing actor, a hearing failure, or a changed ordinal is an unsafe break.
         const bool paused = ui && ui->GameIsPaused() && (argChannel || !ChatView::holdsChatPause());
-        const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(speaker, responder) || parent->ordinal != exchange->ordinal ||
+        const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(*exchange, speaker, responder) || parent->ordinal != exchange->ordinal ||
             DirectorSceneRequest::reservedForScene(exchange->pendingResponder);
         if (paused || unsafeFollowUp || exchange->isLastTurn(parent->ordinal)) {
             if (unsafeFollowUp) {
@@ -2206,17 +2235,21 @@ namespace chim {
         auto members = nlohmann::json::array();
         if (!exchange->roster.empty()) {
             const auto& current = ConversationRegistry::members(argChannel);
-            if (current.size() < 2) {
-                closeServerRechat(exchange);
-                clearRechat(exchange);
-                return;
-            }
             std::map<std::string, RechatActor> audience;
             exchange->roster.clear();
             for (const auto& member : current) {
+                // A group refresh must not put distant members back into a close exchange.
+                if (exchange->closeRange && !exchange->audience.contains(member.rid)) {
+                    continue;
+                }
                 audience.emplace(member.rid, RechatActor{member.formId, member.handle, member.characterId, member.registration});
                 exchange->roster.emplace(member.rid, member.joined);
                 members.push_back({{"rid", member.rid}, {"character_id", member.characterId}});
+            }
+            if (audience.size() < 2) {
+                closeServerRechat(exchange);
+                clearRechat(exchange);
+                return;
             }
             exchange->audience = std::move(audience);
         }
@@ -3068,6 +3101,16 @@ namespace chim {
         }
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={} {}", argMessageId, line->speakerId, !line->audioPath.empty(),
             turnIds(line->requestId, line->chainId, sessionId));
+        // A drunk NPC's reply says how long it stays drunk; a reply without it means the NPC is sober now
+        // (time ran out, it died, or the feature was switched off), so it stops stumbling.
+        if (!isPlayerLine && kind == "npc_reply") {
+            const auto drunkHours = result.find("drunk_game_hours");
+            if (drunkHours != result.end() && drunkHours->is_number()) {
+                DrunkActors::get().note(line->speakerId, drunkHours->get<double>(), argOriginEpoch);
+            } else {
+                DrunkActors::get().forget(line->speakerId);
+            }
+        }
         // An order is taken here, at most once, and applied only if its line is accepted for playback.
         auto batch = !isPlayerLine && kind == "npc_reply" && !line->rechatChild ? CompanionOrders::get().takeGroup(result, *line, sessionId)
             : std::vector<CompanionOrderCommand>{};
@@ -3192,7 +3235,7 @@ namespace chim {
             return std::nullopt;
         }
         const auto entry = view->narrators.find(view->narratorId);
-        if (entry == view->narrators.end() || !entry->is_object() || entry->contains("object")) {
+        if (entry == view->narrators.end() || !entry->is_object()) {
             return std::nullopt;
         }
         const auto definition = entry->find("definition_id");

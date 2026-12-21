@@ -203,7 +203,6 @@
 .connectors-page dialog.cw-wizard::backdrop { background: rgba(0,0,0,.66); }
 .connectors-page .cw-wizard form { display: grid; gap: 12px; padding: 18px 20px 16px; margin: 0; }
 .connectors-page .cw-wiz-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
-.connectors-page .cw-wiz-head h2 { margin: 0; font-family: 'MagicCards', serif; font-weight: normal; word-spacing: 6px; font-size: 1.45em; color: #f3d6a8; }
 .connectors-page .cw-wiz-steps { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: #9fb1c9; }
 .connectors-page .cw-wiz-steps li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border: 1px solid #3a3a3a; border-radius: 999px; }
 .connectors-page .cw-wiz-steps li > span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #3a3a3a; color: #e9efff; font-size: 12px; font-weight: 700; }
@@ -258,8 +257,8 @@
 .connectors-page .cw-wiz-guard[data-kind="warn"], .connectors-page .cw-wiz-guard[data-kind="block"] { border-left-color: #ffb862; color: #ffcf99; }
 .connectors-page .cw-wiz-guard[hidden] { display: none; }
 .connectors-page .cw-wiz-note { margin: 0; color: #9fb1c9; font-size: 12px; }
-.connectors-page .cw-wiz-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid #3a3a3a; }
-.connectors-page .cw-wiz-foot-end { display: flex; gap: 8px; margin-left: auto; }
+.connectors-page .cw-wiz-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid #3a3a3a; }
+.connectors-page .cw-wiz-foot-end { display: flex; gap: 8px; }
 .connectors-page .cw-wiz-foot button { margin: 0; }
 .connectors-page .cw-wiz-foot button[hidden] { display: none !important; }
 @media (max-width: 520px) {
@@ -361,6 +360,8 @@
 /* The pilot frame (.herika-embed) is the scroller. */
 :is(.herika-embed, #main-content):has(.connectors-page .cw-foot) { scroll-padding-bottom: 96px; }
 .connectors-page .cw-foot button { min-height: 36px; }
+/* The new-draft Cancel is a link; give it the same size as the Create button beside it. */
+.connectors-page .cw-foot-buttons > a { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 36px; padding: 6px 14px; font-size: var(--chim-btn-font-size); line-height: 1.15; }
 
 /* Test tab: the same label style for every family's request inputs. */
 .connectors-page .cw-run .tts-test-fields label { margin: 0 0 6px; color: #9fb1c9; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
@@ -392,9 +393,11 @@
     .connectors-page .connector-list-panel:not([data-cw-collapsed]) > .cw-list-toggle { margin-bottom: 10px !important; }
     .connectors-page .connector-list-panel[data-cw-collapsed] { padding: 8px; }
     .connectors-page .connector-list-panel[data-cw-collapsed] > :not(.cw-list-toggle) { display: none !important; }
+    /* The toggle already says "Services", so the list heading under it would repeat it. */
+    .connectors-page .connector-list-panel > .cw-list-toggle ~ * .cp-title { display: none; }
     /* Touch targets. */
     .connectors-page .connector-list-panel .sidebar-action-grid > :is(a, button), .connectors-page .connector-list-panel .list-filters :is(button, input[type="text"]) { height: 44px; min-height: 44px !important; }
-    .connectors-page .cw-foot button, .connectors-page .cw-actions button, .connectors-page .cw-tabs .cw-tab { min-height: 44px !important; }
+    .connectors-page .cw-foot button, .connectors-page .cw-foot-buttons > a, .connectors-page .cw-actions button, .connectors-page .cw-tabs .cw-tab { min-height: 44px !important; }
     /* The phone frame is short: the footer ends the form instead of floating over its fields. */
     .connectors-page .cw-foot { position: static; box-shadow: none; }
     .connectors-page .cw-foot-text { flex: 1 1 160px; }

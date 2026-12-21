@@ -28,12 +28,10 @@ use Chim\Workers\DynamicBiography\DynamicBiographyWorker;
 use Chim\Workers\Supervisor\WorkerWake;
 use Chim\Workers\TextCompletion;
 use Chim\Workers\WorkerLimits;
-use Chim\Migrations\Version20261128160000;
 use Doctrine\DBAL\Schema\Schema;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 use RuntimeException;
 
 final class DynamicBiographyWorkerTest extends TestCase
@@ -758,42 +756,6 @@ Core identity", $completion->promptText(1));
         $this->assertSame(0, $report->unitsDone);
         $this->assertSame([], $this->document($this->lydia));
         $this->assertSame(0, $this->database->count('core_npc_dynamic_profile_history'));
-    }
-
-    /**
-     * The migration keeps every stored Dynamic profile (1, 0, NULL) both ways, new NPCs inherit, and other values are refused.
-     */
-    public function testMigrationKeepsStoredValuesAndNewNpcsInherit(): void
-    {
-        $camilla = $this->database->addNpc('Camilla');
-        $faendal = $this->database->addNpc('Faendal');
-        $legacy = $this->database->addNpc('Legacy');
-        // Registration leaves a new NPC on Inherit.
-        $this->assertNull($this->database->connection->fetchOne('SELECT dynamic_profile FROM core_npc WHERE character_id = :id', ['id' => $faendal]));
-        $this->database->connection->executeStatement('UPDATE core_npc SET dynamic_profile = 0 WHERE character_id = :id', ['id' => $camilla]);
-        $run = function (string $direction): void {
-            $migration = new Version20261128160000($this->database->connection, new NullLogger());
-            $migration->{$direction}(new Schema());
-            foreach ($migration->getSql() as $query) {
-                $this->database->connection->executeStatement($query->getStatement());
-            }
-        };
-        $flags = fn (): array => array_map(
-            static fn (mixed $value): ?int => $value === null ? null : (int) $value,
-            $this->database->connection->fetchAllKeyValue('SELECT character_id, dynamic_profile FROM core_npc ORDER BY character_id')
-        );
-
-        // Simulate an upgrade from before the constraint with an unsupported legacy integer.
-        $run('down');
-        $this->database->connection->executeStatement('UPDATE core_npc SET dynamic_profile = 2 WHERE character_id = :id', ['id' => $legacy]);
-        // Up keeps the three valid states. Rolling back does not rewrite NULL.
-        $run('up');
-        $this->assertSame([$this->lydia => 1, $camilla => 0, $faendal => null, $legacy => 0], $flags());
-        $run('down');
-        $this->assertSame([$this->lydia => 1, $camilla => 0, $faendal => null, $legacy => 0], $flags());
-        $run('up');
-        $this->expectException(\Doctrine\DBAL\Exception::class);
-        $this->database->connection->executeStatement('UPDATE core_npc SET dynamic_profile = 2 WHERE character_id = :id', ['id' => $camilla]);
     }
 
     /**

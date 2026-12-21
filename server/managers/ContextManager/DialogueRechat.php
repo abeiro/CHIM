@@ -9,6 +9,7 @@ use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Closure;
@@ -191,8 +192,12 @@ final class DialogueRechat
         }
         $worker = 'multichat:' . $input['playthrough_id'];
         $limit = ($input['generations'] ?? 2) === 1 ? 1 : 2;
-        // Only a player conversation can use slot one when there are two. A one-slot configuration serializes all turns.
-        $first = $playerPriority ? 1 : $limit;
+        // Let the player reach the model queue even during an ambient turn. Keep one turn per lane.
+        if ($limit === 1 && ModelSlot::enabled()) {
+            $first = $limit = $playerPriority ? 1 : 2;
+        } else {
+            $first = $playerPriority ? 1 : $limit;
+        }
         // Idle pairs may wait through several player turns. The scene cancellation check owns their expiry.
         $deadline = hrtime(true) + (60_000_000_000);
         do {
@@ -410,6 +415,11 @@ final class DialogueRechat
      */
     public static function eligible(array $input, array $root, ?array $reply = null, int $limit = self::MAX_AUDIENCE, ?string $only = null): ?array
     {
+        // Follow-ups carry the NPC's speech. Keep the player's original limit even for a refreshed group.
+        $speech = $root['request_payload']['dialogue'][PlayerLineDelivery::SPEECH_MODE_FIELD] ?? null;
+        if ($speech === 'whisper') {
+            return null;
+        }
         $reply ??= self::parentReply($input, $root);
         if ($reply['state'] !== self::REPLY_PLAYED || ($reply['ends_conversation'] ?? false) || self::isLastTurn($root, count($reply['children']))) {
             return null;
@@ -423,8 +433,17 @@ final class DialogueRechat
         $roster = $parent->getRequestPayload()['rechat_roster'] ?? null;
         $hearers = is_array($roster) ? array_intersect_assoc($reply['hearers'], $roster) : self::answerers($reply['hearers'], $root);
         $mode = $root['request_payload']['rechat_mode'];
+        $distances = $mode === 'tight' && $speech !== 'close' ? [] : self::distances($root);
+        if ($speech === 'close') {
+            // The game targets close speech at 20% of 1024 units and checks live movement itself.
+            $near = array_filter($distances, static fn (float $distance): bool => $distance >= 0 && $distance <= 204.8);
+            if (!isset($near[$parent->getListenerRid()])) {
+                return null;
+            }
+            $hearers = array_intersect_key($hearers, $near);
+        }
         $order = $mode === 'tight' ? [] : self::turnOrder($hearers,
-            DialogueRequest::lastAnsweredBy(array_values($hearers), $input['playthrough_id']), self::distances($root));
+            DialogueRequest::lastAnsweredBy(array_values($hearers), $input['playthrough_id']), $distances);
         $candidates = self::candidates($mode, $reply['target'], $address, $parent->getSpeakerRid(), $order);
         if (isset($root['request_payload']['turn_policy'])) {
             // The deterministic fallback uses actual delivered speech, never queued or cancelled requests.

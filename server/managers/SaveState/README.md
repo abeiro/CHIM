@@ -307,11 +307,7 @@ updated together:
   loads get `upgrade_required` on a database already in guarded mode, and
   results carry no `session_id`, so the DLL drops them.
 
-Databases that ran the guarded protocol still have its tables and columns
-(`core_save_operation`, `core_actor_assignment`, `core_actor_binding`,
-`core_registration_operation`, the fence columns of `core_timeline_control`
-and `core_npc_actor.assignment_*`). Nothing reads or writes them; a later
-migration archives them.
+The release schema omits the retired guarded protocol tables and columns.
 
 ### Player background (2026-11-05)
 

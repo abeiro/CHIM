@@ -15,7 +15,7 @@
  * keeps every narrator-scoped action from that narrator; absent counts as on, so the Actions page alone decides.
  *
  * The game offers them on the narrator checkpoint generate that answers the player's own line (no trigger, book,
- * book summary, Smart Wait, commentary or bound object) by sending the list narrator_actions, only while health
+ * book summary, Smart Wait or commentary) by sending the list narrator_actions, only while health
  * reports narrator_actions. After that reply is committed and announced, afterReply() builds the options of the
  * offered and enabled actions from the player's line alone and asks the decision lane for one closed choice, with
  * the narrator's reply as context. The model never writes a form, count, amount, place or console text. A chosen
@@ -227,15 +227,15 @@ final class NarratorActions
     /**
      * The offered narrator actions of a generate request, or [] when it offers none or may not offer any.
      *
-     * Only the narrator's reply to the player's own line may: no trigger, book reading, book summary, Smart Wait,
-     * commentary or bound object. The field must be a list of 1 to 5 distinct known names; anything else offers none.
+     * Only the narrator's reply to the player's own line may: no trigger, book reading, book summary, Smart Wait
+     * or commentary. The field must be a list of 1 to 5 distinct known names; anything else offers none.
      *
      * @param array<string, mixed> $input
      * @return list<string>
      */
     public static function offered(array $input): array
     {
-        foreach (['trigger', 'book', 'book_summary', 'smart_wait', 'object'] as $field) {
+        foreach (['trigger', 'book', 'book_summary', 'smart_wait'] as $field) {
             if (array_key_exists($field, $input)) {
                 return [];
             }

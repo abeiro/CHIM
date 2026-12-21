@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -45,18 +46,43 @@ namespace chim {
         // possible victim of a murder.
         void onKill(RE::Actor* argKiller, RE::Actor* argVictim);
 
+        // Sample violent bounties and recheck deaths on the existing player update.
+        void pollCrimeStats();
+
         // argActivator activated argActivated (TESActivateEvent). The player's activations are kept,
         // with the owner of the object, as the possible victim of a theft or a pickpocket.
         void onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
 
+        // Establish fresh counter baselines for the loaded save.
+        void onLoad();
+
+        // Check the bounty only for a real pickpocket menu.
+        void onContainerMenu(bool argOpening);
+
+        // Recheck after inventory gains, even if no tracked event arrives.
+        void checkStolenItems();
+
         // The game's tracked statistic argStat went up (TESTrackedStatsEvent). The four crime
-        // statistics capture their witnesses now and are sent SETTLE_DELAY later; others are ignored.
+        // statistics capture witnesses on confirmation and are sent SETTLE_DELAY later.
         void onTrackedStat(std::string_view argStat);
 
     private:
         CrimeEvents() = default;
 
         enum class CrimeKind { MURDER, ASSAULT, THEFT, PICKPOCKET };
+
+        // One outstanding read and one coalesced follow-up per cumulative statistic.
+        struct Counter {
+            std::int32_t value = -1;
+            std::chrono::steady_clock::time_point started{};
+            bool recheck = false;
+        };
+        class StatResult;
+        std::array<Counter, 3> counters{};
+        void checkStat(CrimeKind argKind);
+
+        // Capture detection before waiting for the bounty to settle.
+        void recordCrime(CrimeKind kind, bool argAttempt = false);
 
         // Something the player did to a possible victim, with when and in which load it happened.
         // ownerId is the owner (an NPC base or a faction) of an activated object, 0 for none.
@@ -65,6 +91,7 @@ namespace chim {
             RE::FormID                            ownerId = 0;
             std::chrono::steady_clock::time_point seenAt;
             std::uint64_t                         epoch = 0;
+            std::int32_t                          assaultDelta = 0;
         };
 
         // A crime counted by the game, waiting for SETTLE_DELAY. The witnesses are the FormIDs of the
@@ -76,6 +103,8 @@ namespace chim {
             std::uint64_t                         epoch = 0;
             std::int64_t                          gametm = 0;
             std::vector<RE::FormID>               witnesses;
+            Sighting                              subject;
+            bool                                  attempt = false;
         };
 
         // Who the crime was against: the actor when one is loaded, and a key that names the victim
@@ -133,8 +162,18 @@ namespace chim {
 
         // The latest sightings of each kind. Game thread only.
         Sighting lastHit;
+        // Last violent bounty per hold before the hit. A new save starts with its own totals.
+        std::unordered_map<RE::FormID, std::int32_t> violentBounties;
+        void sampleViolentBounties();
         Sighting lastKill;
+        // Keep the original detection sample across delayed death processing and paused menus.
+        std::vector<RE::FormID> killWitnesses;
+        int murderChecksLeft = 0;
+        std::chrono::steady_clock::time_point nextMurderCheck{};
         Sighting lastActivated;
+        Sighting pocket;
+        std::int32_t pocketBounty = -1;
+        std::chrono::steady_clock::time_point pickedAt{};
         // Crimes waiting to be sent, oldest first, at most MAX_PENDING. Game thread only.
         std::vector<PendingCrime> pending;
         // Player bounty per crime faction FormID at the last snapshot, and the load it was taken in.

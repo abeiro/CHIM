@@ -7,7 +7,7 @@
  * tokens. operation_id is unique per playthrough so a retried request finds
  * its earlier answer. NarratorDAO appends and reads the rows with DBAL; the
  * mapping is read-only and declares columns only, so the self-referencing
- * foreign key stays owned by migration Version20261109024100.
+ * foreign key stays owned by the release schema.
  */
 declare(strict_types=1);
 

@@ -91,6 +91,14 @@ namespace chim {
     }
 
     void VoiceExport::start() {
+        begin(false);
+    }
+
+    void VoiceExport::startMissing() {
+        begin(true);
+    }
+
+    void VoiceExport::begin(bool argMissingOnly) {
         // The loaded voice types are listed here, on the game thread; the loose voice folders are
         // searched on a thread of its own, because big voice mods hold thousands of files.
         if (progress.running) {
@@ -111,13 +119,85 @@ namespace chim {
         queue.clear();
         progress = {};
         progress.running = true;
-        progress.message = std::format("Looking for samples of {} voice types...", candidates.size() + folders.size());
+        missingOnly = argMissingOnly;
+        voiceIds.clear();
+        for (const auto& candidate : candidates) {
+            voiceIds.push_back(candidate.voiceId);
+        }
+        for (const auto& folder : folders) {
+            voiceIds.push_back(folder.voiceId);
+        }
+        if (!missingOnly) {
+            scan(std::move(candidates), std::move(folders));
+            return;
+        }
+        progress.message = std::format("Asking which of {} voice types still need a sample...", voiceIds.size());
         report();
-        spdlog::info("voice_export_started voice_types={} bundled={}", candidates.size() + folders.size(), candidates.size());
+        spdlog::info("voice_export_missing_check voice_types={}", voiceIds.size());
+        // ApiClient copies the callback, so the lists it hands back are shared rather than captured by value.
+        auto pending = std::make_shared<std::pair<std::vector<Candidate>, std::vector<VoiceTypeFolder>>>(std::move(candidates), std::move(folders));
+        const auto queued = ApiClient::get().post(VOICE_TYPES_PATH, voiceTypesBody(false), [id = runId, pending](const ApiResponse& argResponse) {
+            // Worker thread: only plain values go back to the game thread.
+            std::optional<std::set<std::string>> missing;
+            const auto& answer = argResponse.body;
+            if (argResponse.status == 200 && answer.is_object() && answer.contains("missing") && answer["missing"].is_array()) {
+                missing.emplace();
+                for (const auto& voiceId : answer["missing"]) {
+                    if (voiceId.is_string()) {
+                        missing->insert(voiceId.get<std::string>());
+                    }
+                }
+            } else {
+                spdlog::warn("voice_export_missing_check_failed status={} error={}", argResponse.status, argResponse.error);
+            }
+            onGameThread([id, pending, missing = std::move(missing)]() mutable {
+                VoiceExport::get().onMissingListed(id, std::move(pending->first), std::move(pending->second), std::move(missing));
+            });
+        });
+        if (!queued) {
+            finish("The server connection is not available; check ApiUrl in chim.ini.");
+        }
+    }
+
+    void VoiceExport::onMissingListed(std::uint64_t argRunId, std::vector<Candidate> argCandidates, std::vector<VoiceTypeFolder> argFolders,
+        std::optional<std::set<std::string>> argMissing) {
+        // Voice types the server already has a sample for are left out; the rest go through the normal export.
+        if (argRunId != runId || !progress.running) {
+            return;
+        }
+        if (!argMissing) {
+            finish("The server did not take the voice type list.");
+            return;
+        }
+        if (stopRequested) {
+            finish("Stopped.");
+            return;
+        }
+        std::erase_if(argCandidates, [&argMissing](const Candidate& argCandidate) { return !argMissing->contains(argCandidate.voiceId); });
+        std::erase_if(argFolders, [&argMissing](const VoiceTypeFolder& argFolder) { return !argMissing->contains(argFolder.voiceId); });
+        spdlog::info("voice_export_missing voice_types={} missing={}", voiceIds.size(), argCandidates.size() + argFolders.size());
+        if (argCandidates.empty() && argFolders.empty()) {
+            ApiClient::get().post(VOICE_TYPES_PATH, voiceTypesBody(true), [](const ApiResponse&) {});
+            finish("Every voice type has a sample.");
+            return;
+        }
+        scan(std::move(argCandidates), std::move(argFolders));
+    }
+
+    nlohmann::json VoiceExport::voiceTypesBody(bool argFinal) const {
+        // "unavailable" counts the voice types no sample was found for, which a later run would not find either.
+        return nlohmann::json{{"type", "tts.voice_types"}, {"voice_ids", voiceIds}, {"final", argFinal}, {"unavailable", progress.missing}};
+    }
+
+    void VoiceExport::scan(std::vector<Candidate> argCandidates, std::vector<VoiceTypeFolder> argFolders) {
+        progress.message = std::format("Looking for samples of {} voice types...", argCandidates.size() + argFolders.size());
+        report();
+        spdlog::info("voice_export_started voice_types={} bundled={} missing_only={}", argCandidates.size() + argFolders.size(), argCandidates.size(),
+            missingOnly);
 
         // The thread only uses its own copies and hands the result back to the game thread. It is
         // detached because nothing waits for it; a stopped export simply ignores its result.
-        std::thread([this, id = runId, candidates = std::move(candidates), folders = std::move(folders)]() mutable {
+        std::thread([this, id = runId, candidates = std::move(argCandidates), folders = std::move(argFolders)]() mutable {
             auto       loose = findLooseSamples(folders);
             const auto missing = folders.size() - loose.size();
             candidates.insert(candidates.end(), std::make_move_iterator(loose.begin()), std::make_move_iterator(loose.end()));
@@ -271,6 +351,10 @@ namespace chim {
                 finish("The server connection is not available; check ApiUrl in chim.ini.");
             }
             return;
+        }
+        // Initialize CHIM's voice step is complete once every sample it found was stored; a failed upload is tried on a later load.
+        if (missingOnly && !stopRequested && progress.failed == 0) {
+            ApiClient::get().post(VOICE_TYPES_PATH, voiceTypesBody(true), [](const ApiResponse&) {});
         }
         finish(stopRequested ? "Stopped." : "Done.");
     }

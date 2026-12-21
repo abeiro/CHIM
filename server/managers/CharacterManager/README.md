@@ -87,9 +87,9 @@ is read.
 
 `NpcProfileEvolutionReport::report()` reads one NPC's retained profile
 versions and the current profile, keeps biography (`npc_static_bio`) and
-`personality` only, and asks `memory.middle_term.llm_connector_id` once for
-a plain-text report. Exact repeated pairs are sent once. No other connector
-is used, and nothing is written. The HTTP answer, the `409` reasons
+`personality` only, and asks the Recollections connector once for a plain-text report.
+Only Single Model Mode allows an unset connector to inherit Large, then Standard.
+An explicit Off prevents the call. Repeated pairs are sent once and nothing is written. The HTTP answer, the `409` reasons
 `no_connector` and `insufficient_versions`, and the generic `502` are in
 `api/v1/editing/README.md` under profile versions.
 
@@ -101,10 +101,12 @@ does (`playthrough_id`, `session_id`, `rid`, `character_id`, checked by
 `NpcHypnosis::targets()`) plus `instruction` (1 to 500 characters).
 `NpcHypnosis::apply()` asks the Generate biography model chain
 (`biography.generation.connector_id`, else `llm.background.large_connector_id`,
-else `llm.character_connector_id`) once for a new `personality`, a new
-`speechstyle` and 1 to 5 active goals. Nothing else is written: name,
-identity, background, occupation and voice are context only. Completed and abandoned goals are
-kept; new goals get ids `hypnosis-N`. The write is the ordinary NPC edit with
+else `llm.character_connector_id`) once for Core (`short_description` to `core`),
+Backstory (`background` to `npc_static_bio`), Occupation (`occupation`),
+Personality (`personality`), Speech Style (`speech_style` to `speechstyle`)
+and 1 to 5 active goals. All six are required even when initially blank.
+Backstory stays outside automatic dynamic updates. Completed and abandoned
+goals are kept and new goals get ids `hypnosis-N`. The write is the ordinary NPC edit with
 `expected_profile_hash`, so the previous profile is stored in
 `core_npc_profile_revision` in the same transaction, and an edit made while
 the model answered refuses it (`changed_meanwhile`). A locked profile is

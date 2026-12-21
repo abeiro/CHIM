@@ -25,11 +25,21 @@ final class VanillaQuestDecisionLog
     }
 
     /**
-     * Counts the lines live decisions ran in the playthrough during the last hour.
+     * Counts the lines the game reported running for live decisions of the playthrough during the last hour.
      */
     public static function runsInLastHour(string $playthroughId): int
     {
         return VanillaQuestDecisionDAO::runsSince($playthroughId, 3600);
+    }
+
+    /**
+     * Marks the reply's live run decision as run by the game, once, checking the timeline.
+     *
+     * @return array{outcome: string, marked?: bool, reason?: string}
+     */
+    public static function markRan(string $playthroughId, string $sessionId, int $messageId, string $actionId): array
+    {
+        return VanillaQuestDecisionDAO::markRan($playthroughId, $sessionId, $messageId, $actionId);
     }
 
     /**

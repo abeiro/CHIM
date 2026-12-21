@@ -38,9 +38,9 @@ final class MemorySync
     // The memory chain, in the order each worker makes what the next one reads (bin/worker-supervisor.php).
     public const CHAIN = [
         MemoryContextWorker::NAME => 'Summaries of recent events',
-        MemorySourcesWorker::NAME => 'Diaries and letters to copy',
-        IndividualMemoryWorker::NAME => 'Individual memory banks',
-        MemoryEmbeddingWorker::NAME => 'Memories to embed',
+        MemorySourcesWorker::NAME => 'Diaries and letters to remember',
+        IndividualMemoryWorker::NAME => 'NPC memories to write',
+        MemoryEmbeddingWorker::NAME => 'Memories to make searchable',
         MiddleTermMemoryWorker::NAME => 'Recollections',
     ];
 

@@ -358,7 +358,20 @@ namespace chim {
         return true;
     }
 
-    bool ConfirmationView::openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+    bool ConfirmationView::openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer,
+        std::uint64_t argReplacedToken) {
+        // Keep focus when the same action owner replaces its own question. A fresh opening rejects late clicks.
+        if (argReplacedToken && isOpen && openKind == Kind::ACTION && token == argReplacedToken &&
+            onAnswered == argOnAnswer && argOnAnswer && openEpoch == argEpoch && ownsScreen() &&
+            !argMessage.empty() && argMessage.size() <= MAX_MESSAGE_BYTES) {
+            token = argToken;
+            sendQuestion(Kind::ACTION, argMessage);
+            spdlog::info("confirmation_replaced token={} previous={} opening={}", token, argReplacedToken, openingSequence);
+            return true;
+        }
+        if (argReplacedToken) {
+            close(argReplacedToken, Kind::ACTION);
+        }
         if (REL::Module::IsVR()) {
             return openVrPrompt(argToken, argEpoch, argMessage, argOnAnswer, nullptr);
         }
@@ -383,6 +396,16 @@ namespace chim {
         }
         onRollbackAnswered = argOnAnswer;
         return true;
+    }
+
+    void ConfirmationView::sendQuestion(Kind argKind, const std::string& argMessage) {
+        // A name the game holds in another encoding is shown with replacement characters. The page
+        // gets the question and its kind before it is shown, and shows it as text, never as markup.
+        ++openingSequence;
+        const auto state =
+            nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "open"}, {"kind", kindName(argKind)}, {"message", argMessage}}
+                .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
     }
 
     bool ConfirmationView::show(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, bool argHasHandler) {
@@ -414,13 +437,7 @@ namespace chim {
             spdlog::info("confirmation_not_opened token={} kind={} reason={}", argToken, kind, refusal);
             return false;
         }
-        // A name the game holds in another encoding is shown with replacement characters. The page
-        // gets the question and its kind before it is shown, and shows it as text, never as markup.
-        ++openingSequence;
-        const auto state =
-            nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "open"}, {"kind", kind}, {"message", argMessage}}
-                .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-        api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
+        sendQuestion(argKind, argMessage);
         api(prisma)->Show(view);
         // Compatibility warnings pause until dismissed. Gameplay answers need player updates.
         const bool pause = argKind == Kind::VERSION || argKind == Kind::INCOMPATIBLE ||

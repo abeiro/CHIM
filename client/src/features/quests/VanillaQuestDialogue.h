@@ -55,8 +55,11 @@ namespace chim {
         // Game thread (topic event): a dialogue line ended; a player line's linked topics are offered next.
         void onTopicInfoEnded(RE::FormID argSpeakerId, RE::FormID argInfoId);
 
-        // Any thread: a quest stage was set; confirms a run that was waiting for it.
+        // Any thread: a quest stage was set; confirms a run that is waiting.
         void onQuestStage(RE::FormID argQuestId, std::uint16_t argStage);
+
+        // Any thread: a quest started; confirms a run that is waiting.
+        void onQuestStarted(RE::FormID argQuestId);
 
         // Any thread: a game was loaded or started; runs, action IDs and linked topics of the old one go.
         void onLoadStarted();
@@ -69,6 +72,8 @@ namespace chim {
             std::uint16_t listedStage = 0;
             std::string   normalizedPrompt;
             std::string   prompt;  // as the menu shows it, for the confirmation question
+            bool          linkOnly = false;
+            std::string   questName;
         };
         // Everything one request was made under.
         struct Sent {
@@ -131,6 +136,9 @@ namespace chim {
 
         // Any thread: closes an open confirmation question; its run is dropped.
         void dropConfirming(const char* argReason);
+
+        // Game thread: tells the server a dispatched run ran, on a worker of its own.
+        void reportRan(const Sent& argSent, const std::string& argActionId);
 
         // Game thread: logs whether the quest moved, after the run finished or timed out.
         void confirm(const std::string& argActionId, std::uint64_t argEpoch);

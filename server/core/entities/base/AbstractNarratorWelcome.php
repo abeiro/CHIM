@@ -6,7 +6,7 @@
  * NarratorWelcomeDAO writes the single row of a playthrough with one upsert,
  * which admits a welcome for a new load once the cooldown has passed by
  * database time. The mapping is read-only and declares columns only, so the
- * playthrough foreign key stays owned by migration Version20261125114000.
+ * playthrough foreign key stays owned by the release schema.
  */
 declare(strict_types=1);
 

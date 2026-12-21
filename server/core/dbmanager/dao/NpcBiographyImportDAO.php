@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Loads the factory biography catalog into the session and fills registered NPCs from it, recording each import.
+ * Reads the installed stock catalog and records each profile import.
  *
  * Registration uses the same field and identity checks as the one-time command-line import.
  */
@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Core\Entities\System\NpcBiographyCatalog;
 use Chim\Core\Entities\System\NpcBiographyImport;
 use Chim\Core\Entities\System\NpcBiographyTemplate;
 use Chim\Core\Entities\System\NpcProfileValues;
@@ -19,8 +20,6 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
-use RuntimeException;
-use Throwable;
 
 class NpcBiographyImportDAO
 {
@@ -40,12 +39,6 @@ class NpcBiographyImportDAO
 
     public const CATALOG_COLUMNS = ['core', 'npc_static_bio', 'skills', 'personality', 'speechstyle', 'appearance', 'occupation', 'goals', 'voiceid', 'oghma_knowledge_tags'];
 
-    // The digest query of data/npc_biographies.md, over every column in the documented order.
-    private const DIGEST_SQL = 'SELECT count(*) AS row_count, encode(sha256(convert_to(string_agg(json_build_array('
-        . 'npc_name, oghma_knowledge_tags, core, npc_static_bio, appearance, personality, relationships, occupation, '
-        . "skills, speechstyle, goals, voiceid, gender, race, refid, tts_filter_preset)::text || E'\\n', '' "
-        . "ORDER BY npc_name COLLATE \"C\"), 'UTF8')), 'hex') AS digest FROM pg_temp.npc_biographies";
-
     private static ?self $instance = null;
 
     private function __construct(private readonly EntityManagerInterface $entityManager)
@@ -57,94 +50,58 @@ class NpcBiographyImportDAO
         self::$instance = new self($entityManager);
     }
 
-    /**
-     * Runs the catalog SQL file in this session and returns the row count and digest of what it loaded.
-     *
-     * The standalone loader owns its transaction. During migration the supplied
-     * connection already owns one, so only run the bundled file's inner SQL.
-     *
-     * @return array{row_count: int, digest: string}
-     */
-    public static function loadCatalog(string $sql, ?Connection $connection = null): array
+    /** Return the actor that actually belongs to this NPC. Never guess between different stock biographies. */
+    public static function registeredTarget(int $characterId): ?array
     {
-        $migration = $connection !== null;
-        $connection ??= self::connection();
-        if ($migration) {
-            // Never commit or roll back the migration runner's transaction.
-            $start = strpos($sql, "\nBEGIN;");
-            $sql = rtrim($sql);
-            if (!$connection->isTransactionActive() || $start === false || !str_ends_with($sql, "\nCOMMIT;")) {
-                throw new LogicException('Expected a wrapped biography catalog inside a migration.');
-            }
-            $sql = substr($sql, $start + strlen("\nBEGIN;"), -strlen("\nCOMMIT;"));
-        } elseif ($connection->isTransactionActive()) {
-            throw new LogicException('The biography catalog must be loaded outside a transaction.');
-        }
-        try {
-            $connection->executeStatement($sql);
-        } catch (Throwable $exception) {
-            if ($migration) {
-                throw $exception;
-            }
-            try {
-                $connection->executeStatement('ROLLBACK');
-            } catch (Throwable) {
-                // No transaction was left open.
-            }
-            throw new RuntimeException('Loading the biography catalog failed: ' . $exception->getMessage(), 0, $exception);
-        }
-        $row = $connection->fetchAssociative(self::DIGEST_SQL);
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT DISTINCT ON (s.npc_name) s.* FROM core_npc_biography_stock s
+             JOIN core_npc_actor a USING (plugin, refid, base_plugin, base_formid)
+             WHERE a.character_id = ? ORDER BY s.npc_name, s.plugin, s.refid LIMIT 2',
+            [$characterId]
+        );
 
-        return ['row_count' => (int) $row['row_count'], 'digest' => (string) $row['digest']];
+        return count($rows) === 1 ? $rows[0] : null;
     }
 
-    /**
-     * Reads only this session's verified temporary catalog, never a donor or permanent table.
-     *
-     * A named lookup still returns that stored row unchanged. A page uses the same
-     * name order for asc and the reverse of that name for desc, then the same
-     * limit and offset, and adds knowledge tags plus how many extended profile
-     * texts contain something other than spaces, tabs or line breaks.
-     */
+    /** Choose one consistent placement when making an editable copy from the library. */
+    public static function bindings(array $names): array
+    {
+        if ($names === []) {
+            return [];
+        }
+        return array_column(self::connection()->fetchAllAssociative(
+            'SELECT DISTINCT ON (npc_name) * FROM core_npc_biography_stock
+             WHERE npc_name IN (:names) ORDER BY npc_name, plugin, refid',
+            ['names' => $names],
+            ['names' => ArrayParameterType::STRING]
+        ), null, 'npc_name');
+    }
+
+    /** Get a complete stock row or a page of summaries without parsing the full package. */
     public static function browseCatalog(?string $name, array $options): array
     {
         $connection = self::connection();
         if ($name !== null) {
-            $row = $connection->fetchAssociative('SELECT * FROM pg_temp.npc_biographies WHERE npc_name = ?', [$name]);
-            return ['item' => $row === false ? null : $row];
+            $row = $connection->fetchOne('SELECT fields FROM core_npc_biography_name WHERE npc_name = ?', [$name]);
+            return ['item' => $row === false ? null : json_decode($row, true, 32, JSON_THROW_ON_ERROR)];
         }
         $where = "lower(npc_name) LIKE :q ESCAPE '!' AND lower(npc_name) LIKE :prefix";
         $parameters = ['q' => '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $options['q']) . '%',
             'prefix' => $options['prefix'] . '%'];
-        $total = (int) $connection->fetchOne('SELECT count(*) FROM pg_temp.npc_biographies WHERE ' . $where, $parameters);
-        // DESC reverses npc_name only. That name is the row identity, so there is no second sort key.
-        // Match the profile's text trim and treat an empty relationship object as missing.
-        $space = "U&' \\0009\\000A\\000B\\000C\\000D\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005"
-            . "\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF'";
-        $filled = [];
-        foreach (['npc_static_bio', 'personality', 'appearance', 'relationships', 'occupation', 'skills', 'speechstyle', 'goals'] as $column) {
-            $present = $column === 'relationships'
-                ? "translate({$column}, {$space}, '') NOT IN ('', '{}')"
-                : "btrim({$column}, {$space}) <> ''";
-            $filled[] = "(CASE WHEN {$present} THEN 1 ELSE 0 END)";
-        }
-        $items = $connection->fetchAllAssociative(
-            "SELECT npc_name, left(coalesce(core, ''), 400) AS preview, oghma_knowledge_tags, "
-            . '(' . implode(' + ', $filled) . ')::integer AS profile_field_count '
-            . 'FROM pg_temp.npc_biographies WHERE ' . $where
+        $total = (int) $connection->fetchOne('SELECT count(*) FROM core_npc_biography_name WHERE ' . $where, $parameters);
+        $names = $connection->fetchFirstColumn(
+            'SELECT npc_name FROM core_npc_biography_name WHERE ' . $where
             . (($options['order'] ?? 'asc') === 'desc' ? ' ORDER BY npc_name COLLATE "C" DESC' : ' ORDER BY npc_name COLLATE "C"')
             . ' LIMIT ' . $options['limit'] . ' OFFSET ' . $options['offset'],
             $parameters
         );
-        foreach ($items as $index => $item) {
-            $items[$index]['profile_field_count'] = (int) $item['profile_field_count'];
-        }
+        $items = array_values(self::libraryRows($names));
 
         return ['items' => $items, 'total' => $total, 'limit' => $options['limit'], 'offset' => $options['offset']];
     }
 
     /**
-     * Pages this session's verified temporary catalog (stock) and the saved, undeleted templates together, by name.
+     * Pages the installed stock catalog (stock) and the saved, undeleted templates together, by name.
      *
      * Each entry is ['source' => stock|custom|manual, 'name', 'id' (a template's ID, null for stock)]; $source ('' for
      * all) keeps one source. A template is custom when it was stored from an uploaded file, manual when typed. The
@@ -156,7 +113,7 @@ class NpcBiographyImportDAO
     public static function browseLibrary(array $options, string $source): array
     {
         $connection = self::connection();
-        $library = "SELECT 'stock' AS source, npc_name AS name, NULL::text AS id FROM pg_temp.npc_biographies "
+        $library = "SELECT 'stock' AS source, npc_name AS name, NULL::text AS id FROM core_npc_biography_name "
             . "UNION ALL SELECT CASE WHEN origin = 'import' THEN 'custom' ELSE 'manual' END, name, id::text "
             . 'FROM core_npc_biography_template WHERE deleted = 0';
         $where = "lower(l.name) LIKE :q ESCAPE '!' AND lower(l.name) LIKE :prefix";
@@ -201,17 +158,23 @@ class NpcBiographyImportDAO
         }
         $rows = self::connection()->fetchAllAssociative(
             "SELECT npc_name, left(coalesce(core, ''), 400) AS preview, oghma_knowledge_tags, "
-            . '(' . implode(' + ', $filled) . ')::integer AS profile_field_count FROM pg_temp.npc_biographies WHERE npc_name IN (:names)',
+            . '(' . implode(' + ', $filled) . ')::integer AS profile_field_count FROM core_npc_biography_name
+               CROSS JOIN LATERAL jsonb_to_record(fields) AS b(core text, oghma_knowledge_tags text, npc_static_bio text,
+                   personality text, appearance text, relationships text, occupation text, skills text, speechstyle text, goals text)
+               WHERE npc_name IN (:names)',
             ['names' => $names],
             ['names' => ArrayParameterType::STRING]
         );
-        $byName = [];
-        foreach ($rows as $row) {
-            $row['profile_field_count'] = (int) $row['profile_field_count'];
-            $byName[(string) $row['npc_name']] = $row;
+        $bindings = self::bindings($names);
+        $byName = array_column($rows, null, 'npc_name');
+        $ordered = [];
+        foreach ($names as $name) {
+            if (isset($byName[$name])) {
+                $ordered[$name] = $byName[$name] + NpcBiographyCatalog::binding($bindings[$name] ?? null);
+            }
         }
 
-        return $byName;
+        return $ordered;
     }
 
     // Catalog keys retain apostrophes and hyphens. Fold typographic variants before the indexed lookup.
@@ -264,7 +227,8 @@ class NpcBiographyImportDAO
     /** Apply a cached stock row inside the transaction that just created this NPC and its only actor. */
     public static function applyStock(Connection $connection, int $characterId, string $plugin, string $refId): void {
         $entry = $connection->fetchAssociative(
-            'SELECT b.*, a.character_id, a.race AS actor_race FROM core_npc_biography_stock b '
+            'SELECT b.*, n.fields, a.character_id, a.race AS actor_race FROM core_npc_biography_stock b '
+            . 'JOIN core_npc_biography_name n USING (npc_name) '
             . 'JOIN core_npc_actor a USING (plugin, refid, base_plugin, base_formid) '
             . 'WHERE b.plugin = ? AND b.refid = ? AND a.character_id = ?',
             [$plugin, $refId, $characterId]
@@ -284,8 +248,7 @@ class NpcBiographyImportDAO
             }
             $entry = ['race' => $actor['expected_race'], 'by_name' => true] + $actor;
             $entry['fields'] = $connection->fetchOne(
-                'SELECT coalesce(s.fields, b.fields) FROM core_npc_biography_name b
-                 LEFT JOIN core_npc_biography_stock s USING (npc_name) WHERE b.npc_name = ?', [$entry['npc_name']]
+                'SELECT fields FROM core_npc_biography_name WHERE npc_name = ?', [$entry['npc_name']]
             );
         } else {
             // Keep the observed race distinct from the reviewed one.
@@ -303,15 +266,12 @@ class NpcBiographyImportDAO
      * base_plugin, base_formid). $selected limits the rows reported and
      * written; every mapped row still counts when finding an NPC that two
      * rows map to. Nothing is written unless $apply and $fillNull are both
-     * true. Any unexpected error rolls the whole run back. $sourceRows,
-     * when given, are the rows to import (npc_name => catalog columns, as
-     * NpcBiographyImport::readCsv() returns them) in place of the session's
-     * pg_temp.npc_biographies, and $catalogDigest is the digest of their file.
+     * true. Stock rows and CSV rows are keyed by name. Only stock supports guarded name fallback.
      *
      * @param list<array{npc_name: string, plugin: string, refid: string, base_plugin: string, base_formid: string}> $map
      * @param array<string, true>|null $selected npc_name => true, or null for every row.
      * @param list<array<string, mixed>> $unmappedRows Catalog keys without a reviewed placement.
-     * @param array<string, array<string, string|null>>|null $sourceRows
+     * @param array<string, array<string, string|null>> $sourceRows
      * @return list<array<string, mixed>>
      */
     public static function run(
@@ -321,57 +281,63 @@ class NpcBiographyImportDAO
         bool $fillNull,
         string $catalogDigest,
         DateTimeImmutable $now,
-        ?array $sourceRows = null,
+        array $sourceRows,
+        bool $fromCsv,
         array $unmappedRows = []
     ): array {
         $connection = self::connection();
 
-        return $connection->transactional(static function () use ($connection, $map, $selected, $apply, $fillNull, $catalogDigest, $now, $sourceRows, $unmappedRows): array {
+        return $connection->transactional(static function () use ($connection, $map, $selected, $apply, $fillNull, $catalogDigest, $now, $sourceRows, $fromCsv, $unmappedRows): array {
             // Every key is locked in one order, before its actor row, as the other actor writers do.
             usort($map, static fn (array $a, array $b): int => [$a['plugin'], $a['refid']] <=> [$b['plugin'], $b['refid']]);
             $actors = [];
-            foreach ($map as $entry) {
+            $exact = [];
+            foreach ($map as $index => $entry) {
                 NpcActorDAO::lockActorKey($connection, $entry['plugin'], $entry['refid']);
                 $actor = $connection->fetchAssociative(
                     'SELECT character_id, race, base_plugin, base_formid FROM core_npc_actor WHERE plugin = :plugin AND refid = :refId FOR SHARE',
                     ['plugin' => $entry['plugin'], 'refId' => $entry['refid']]
                 );
                 if ($actor !== false) {
-                    $actors[$entry['npc_name']] = $actor;
+                    $actors[$index] = $actor;
+                    $exact[$entry['npc_name']] = true;
                 }
             }
-            if ($sourceRows === null) {
-                // Resolve all exact placements before considering names, even with --only.
-                $map = array_column([...$map, ...$unmappedRows], null, 'npc_name');
+            if (!$fromCsv) {
+                // Keep separate placements, but consider at most one fallback per name.
+                $map = [...$map, ...$unmappedRows];
+                $indexes = array_flip(array_column($map, 'npc_name'));
                 $candidates = $connection->fetchAllAssociative(
                     self::NAME_MATCH_SQL . ' ORDER BY a.plugin, a.refid FOR SHARE OF a'
                 );
                 foreach ($candidates as $candidate) {
                     $name = $candidate['npc_name'];
-                    if (!isset($map[$name]) || (isset($actors[$name]) && !isset($map[$name]['by_name']))) {
+                    if (!isset($indexes[$name]) || isset($exact[$name])) {
                         continue;
                     }
+                    $index = $indexes[$name];
                     $reason = self::nameRejection($candidate);
-                    if (isset($actors[$name])) {
+                    if (isset($actors[$index])) {
                         if ($reason === null) {
-                            $map[$name]['rejection'] = 'ambiguous_name';
+                            $map[$index]['rejection'] = 'ambiguous_name';
                         }
                         continue;
                     }
-                    $map[$name] = ['by_name' => true, 'race' => $candidate['expected_race'], 'rejection' => $reason] + $candidate;
+                    if ($reason === null || !isset($map[$index]['plugin'])) {
+                        $map[$index] = ['by_name' => true, 'race' => $candidate['expected_race'], 'rejection' => $reason] + $candidate;
+                    }
                     if ($reason === null) {
-                        $actors[$name] = $candidate;
+                        $actors[$index] = $candidate;
                     }
                 }
             }
             $rowsPerCharacter = [];
-            foreach ($actors as $actor) {
-                $rowsPerCharacter[(int) $actor['character_id']] = ($rowsPerCharacter[(int) $actor['character_id']] ?? 0) + 1;
+            foreach ($actors as $index => $actor) {
+                $rowsPerCharacter[(int) $actor['character_id']][$map[$index]['npc_name']] = true;
             }
 
-            $catalog = $sourceRows ?? self::catalogRows($connection, array_keys($actors));
             $results = [];
-            foreach ($map as $entry) {
+            foreach ($map as $index => $entry) {
                 $name = $entry['npc_name'];
                 if ($selected !== null && !isset($selected[$name])) {
                     continue;
@@ -381,7 +347,7 @@ class NpcBiographyImportDAO
                     $results[] = $result + ['outcome' => 'rejected', 'reason' => $entry['rejection']];
                     continue;
                 }
-                $actor = $actors[$name] ?? null;
+                $actor = $actors[$index] ?? null;
                 if ($actor === null) {
                     $results[] = $result + ['outcome' => 'not_registered'];
                     continue;
@@ -389,7 +355,7 @@ class NpcBiographyImportDAO
                 $characterId = (int) $actor['character_id'];
                 $result['character_id'] = $characterId;
                 // The stock backfill respects an explicit application or a currently enabled template.
-                if ($sourceRows === null && $connection->fetchOne(
+                if (!$fromCsv && $connection->fetchOne(
                     'SELECT 1 FROM core_npc_biography_application WHERE character_id = ?
                      UNION ALL SELECT 1 FROM core_npc_biography_template WHERE enabled = 1 AND deleted = 0 AND target_key IN (?, ?)',
                     [$characterId,
@@ -400,7 +366,7 @@ class NpcBiographyImportDAO
                     continue;
                 }
                 $results[] = $result + self::importOne(
-                    $connection, $entry, $actor, $catalog[$name] ?? null, $rowsPerCharacter[$characterId], $apply, $fillNull, $catalogDigest, $now, $sourceRows !== null
+                    $connection, $entry, $actor, $sourceRows[$name] ?? null, count($rowsPerCharacter[$characterId]), $apply, $fillNull, $catalogDigest, $now, $fromCsv
                 );
             }
 
@@ -440,7 +406,7 @@ class NpcBiographyImportDAO
             return ['outcome' => 'rejected', 'reason' => 'base_mismatch', 'stored_base' => "{$actor['base_plugin']}:{$actor['base_formid']}"];
         }
         $byName = isset($entry['by_name']);
-        $match = ['outcome' => $byName ? 'imported_by_name' : 'imported'];
+        $match = ['outcome' => $byName ? 'imported_by_name' : 'imported', 'source' => $fromCsv ? 'csv' : 'stock'];
         if (!$fromCsv && trim((string) $actor['race']) !== '' && strcasecmp(trim($actor['race']), $entry['race']) !== 0) {
             $match['outcome'] = $byName ? 'imported_by_name' : 'imported_with_race_override';
             $match['stored_race'] = $actor['race'];
@@ -465,8 +431,7 @@ class NpcBiographyImportDAO
         $connection->fetchOne('SELECT npc_name FROM core_npc_biography_name WHERE npc_name = ? FOR UPDATE', [$entry['npc_name']]);
         $ledger = $connection->fetchAssociative(
             "SELECT character_id, npc_name FROM core_npc_biography_import
-             WHERE character_id = :characterId OR (npc_name = :name
-                AND (:byName = 1 OR match_report->>'outcome' IS DISTINCT FROM 'imported_by_name'))
+             WHERE character_id = :characterId OR (:byName = 1 AND npc_name = :name)
              ORDER BY (character_id = :characterId) DESC LIMIT 1 FOR UPDATE",
             ['characterId' => $characterId, 'name' => $entry['npc_name'], 'byName' => (int) $byName]
         );
@@ -552,32 +517,6 @@ class NpcBiographyImportDAO
             : $row[$source];
 
         return $value === null || trim($value) === '' ? null : $value;
-    }
-
-    /**
-     * Reads the catalog rows of the given names from the session's pg_temp.npc_biographies.
-     *
-     * @param list<string> $names
-     * @return array<string, array<string, string|null>>
-     */
-    private static function catalogRows(Connection $connection, array $names): array
-    {
-        if ($names === []) {
-            return [];
-        }
-        // Stock relationship text is retained as supplied. CSV relationship input remains ignored.
-        $columns = implode(', ', [...self::CATALOG_COLUMNS, 'relationships']);
-        $rows = $connection->fetchAllAssociative(
-            "SELECT npc_name, {$columns} FROM pg_temp.npc_biographies WHERE npc_name IN (:names)",
-            ['names' => $names],
-            ['names' => ArrayParameterType::STRING]
-        );
-        $byName = [];
-        foreach ($rows as $row) {
-            $byName[(string) $row['npc_name']] = $row;
-        }
-
-        return $byName;
     }
 
     private static function connection(): Connection

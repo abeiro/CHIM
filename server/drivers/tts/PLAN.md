@@ -704,12 +704,13 @@ speech, as in the original CHIM.
   version 3. CHIM tunes the existing sneaking and combat presets for lighter,
   clearer quiet speech and faster, more forceful combat speech. Dedicated combat
   barks use combat when the saved filter is none or sneaking. Other saved
-  effects stay in place because barks carry no live form. No saved choice
-  changes. Filter graphs exist only in this
+  effects stay in place because barks carry no live form. A drunk NPC's reply
+  (`CharacterManager/DrunkState`) uses `drunk('<saved filter>')`: `atempo=0.9`
+  with a light vibrato and tremolo, then the saved filter's graph. That ID is
+  never stored or offered to an editor; werewolf and vampire lord voices stay
+  as they are. No saved choice changes. Filter graphs exist only in this
   class; no request, metadata or import field is ever read as filter text.
-- The saved choice is the NPC column `core_npc.voicefilter` (the original's
-  metadata `tts_filter_preset` was copied into it once by migration
-  `Version20261106170000` and is no longer read). `normalize()` reads it without regard to case
+- The saved choice is `core_npc.voicefilter`. `normalize()` reads it without regard to case
   or surrounding spaces, and give `none` for a missing value, a value that is
   not text, or one that is not a filter ID.
 - `Audio/VoiceFilter.php` makes the filtered copy of any provider's completed

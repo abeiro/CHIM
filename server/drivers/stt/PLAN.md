@@ -69,12 +69,9 @@ and ITT connectors and edited with the generic edit API as the `stt-connector`
 entity (`api/v1/editing/README.md`). The global setting `stt.connector_id`
 (`managers/ConfigManager/README.md`) chooses the connector in use. It defaults
 to `0`, which turns speech input off; it has no profile or NPC override. A
-fresh database selects Parakeet after this table exists
-(`Version20261128023000`): driver `openai`, URL
+fresh database selects Parakeet with driver `openai`, URL
 `http://127.0.0.1:8022/v1/audio/transcriptions`, metadata model
-`parakeet-tdt-0.6b-v3`, and no API badge. That seed runs only while
-`dialogue.connector.global_only` is true and `stt.connector_id` is not stored.
-An existing database, and any stored choice including 0, is left unchanged.
+`parakeet-tdt-0.6b-v3`, and no API badge. Updates preserve the stored choice.
 
 | Column | Meaning |
 | --- | --- |

@@ -24,9 +24,11 @@ bool function notifyInspectFailed(Actor npc, String actionId, String helperToken
 ; EquipOwnedItem calls this immediately before EquipItem. True only once, for the token chim.dll
 ; passed for this npc and item. A false result must not equip.
 bool function beginEquipGear(Actor npc, Form item, String token) Global Native
+bool function beginRemoveGear(Actor npc, Form item, String token) Global Native
 ; EquipOwnedItem calls this immediately after EquipItem returns. This is the worn read that can
 ; report that call. An equip event before this return is not that result.
 function noteEquipGear(Actor npc, Form item, String token) Global Native
+function noteRemoveGear(Actor npc, Form item, String token) Global Native
 ; CastOwnedSpell calls this immediately before Spell.Cast. True only once, for the token,
 ; caster, knownSpell and target chim.dll passed. A false result must not cast.
 bool function beginCastSpell(Actor caster, Spell knownSpell, Actor target, String token) Global Native
@@ -126,6 +128,10 @@ string function vrStatus(int a_row) global native
 function vrGesture(string a_eventName) global native
 
 bool function isDependencyLoaded(String dependency) Global Native
+
+; Initialize CHIM (CHIM MCM, Status page): sends locations, factions and missing voice samples, then builds
+; the map tiles of the current world, unless a run is going. Returns its current line; it goes on without the caller.
+string function startInitialize() Global Native
 
 ; Start the Utilities voice export and return its current status for the MCM.
 string function startVoiceExport() Global Native

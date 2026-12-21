@@ -59,6 +59,8 @@ namespace chim {
         std::string   kind;
         // The player's short biography for that object (npc.bio); empty for an actor.
         std::string   bio;
+        // Only the player hears that object (npc.private); false for an actor.
+        bool          isPrivate = false;
         // Whether the server made the NPC AI-driven, and why (npc.add.result active, activation_reason).
         // Stored together with state by setResult, so both always describe the same answer.
         bool          active = false;

@@ -7,16 +7,11 @@ declare(strict_types=1);
 
 namespace Chim\Tests\DecisionManager;
 
-use Chim\Core\DbManager\Database;
-use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\DecisionManager\ChoiceQuestion;
 use Chim\Managers\DecisionManager\ChoiceResult;
 use Chim\Managers\DecisionManager\TypedChoice;
-use Doctrine\DBAL\DriverManager;
-use Doctrine\ORM\EntityManager;
-use Doctrine\ORM\ORMSetup;
-use Doctrine\ORM\Tools\SchemaTool;
+use Chim\Tests\Support\SettingsDatabase;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -27,15 +22,7 @@ final class TypedChoiceSettingsTest extends TestCase
      */
     protected function setUp(): void
     {
-        Database::registerTypes();
-        $configuration = ORMSetup::createAttributeMetadataConfiguration([__DIR__ . '/../../core/entities/base'], true);
-        $configuration->enableNativeLazyObjects(true);
-        $entityManager = new EntityManager(
-            DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration),
-            $configuration
-        );
-        (new SchemaTool($entityManager))->createSchema([$entityManager->getClassMetadata(AbstractConfigSetting::class)]);
-        Database::bootWith($entityManager);
+        SettingsDatabase::boot();
     }
 
     /**

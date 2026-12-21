@@ -228,7 +228,7 @@
         } else if (profileState === 'loading') {
             slotLine.textContent = 'Reading the profile...';
         } else {
-            slotLine.textContent = profileState === 'error' ? 'The profile could not be read. Use Read again.' : 'No profile in use';
+            slotLine.textContent = profileState === 'error' ? 'The profile could not be read. Press Read Again.' : 'No profile in use';
         }
         if (data) {
             showProfileChoices(data, editable);
@@ -245,13 +245,13 @@
         } else if (profileWriting) {
             randomHint.textContent = 'Saving the last change...';
         } else if (npcOwnsRandom) {
-            randomHint.textContent = 'This NPC has its own Random model setting; change it on the NPC page.';
+            randomHint.textContent = 'Change this on the NPC page.';
         } else if (!(data.profile && data.profile.id)) {
-            randomHint.textContent = 'This NPC uses no profile, so there is nothing to switch.';
+            randomHint.textContent = 'Assign a profile to use this.';
         } else if (!data.rotateMode) {
-            randomHint.textContent = 'Only used when Model is Random. Everyone on this profile.';
+            randomHint.textContent = 'Set Model to Random to use this.';
         } else {
-            randomHint.textContent = 'Picks a model at random for each reply. Everyone on this profile.';
+            randomHint.textContent = 'Picks a random model each reply. Affects the whole profile.';
         }
         showSwitch(middleToggle, middle.on, editable);
         if (!data) {
@@ -259,7 +259,7 @@
         } else if (profileWriting) {
             middleHint.textContent = 'Saving the last change...';
         } else {
-            middleHint.textContent = 'Adds a summary of recent conversations. ' + (data.target ? data.target + ' only.' : 'This NPC only.');
+            middleHint.textContent = 'Adds a summary of recent conversations.';
         }
         showConnectors(data);
         refreshButton.hidden = profileState !== 'error';

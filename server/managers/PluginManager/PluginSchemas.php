@@ -8,7 +8,7 @@
  * runs through PluginData::asPlugin(): its schema first on the search path, a statement timeout, and the role
  * chim_plugins when the login can switch to it. That role may do anything in plugin schemas and only read the core
  * schema, apart from a short write allowlist guarded per plugin (its own key of core_npc.plugins_data and its own
- * core_oghma_custom rows, Version20270224090000), so a plugin's SQL mistake cannot change or drop CHIM's own data.
+ * core_oghma_custom rows), so a plugin's SQL mistake cannot change or drop CHIM's own data.
  * Core API writes (core(), stores, NPC data, memories, events) keep running as the login.
  *
  * This guards against mistakes. It is not a security sandbox: plugin PHP runs inside CHIM and is trusted.
@@ -150,12 +150,12 @@ final class PluginSchemas
     /**
      * Tells whether plugin SQL runs as the limited role, and what to do when it does not.
      *
-     * @return array{guarded: bool, role: string, message: string|null}
+     * @return array{guarded: bool, role: string, message: string|null, sql: string|null}
      */
     public static function status(): array
     {
         if (self::role() !== null) {
-            return ['guarded' => true, 'role' => self::ROLE, 'message' => null];
+            return ['guarded' => true, 'role' => self::ROLE, 'message' => null, 'sql' => null];
         }
         $user = PluginData::connectionSettings()['user'];
         $login = '"' . str_replace('"', '""', $user) . '"';
@@ -163,10 +163,10 @@ final class PluginSchemas
         return [
             'guarded' => false,
             'role' => self::ROLE,
-            'message' => "Plugin SQL runs with CHIM's full database rights, because the database account {$user} cannot use the "
-                . self::ROLE . ' role. Plugins still keep their tables in their own schemas. To guard CHIM\'s own tables from '
-                . 'plugin mistakes, run this as a PostgreSQL superuser, then press Scan on Server Plugins: CREATE ROLE '
-                . self::ROLE . ' NOLOGIN; GRANT ' . self::ROLE . " TO {$login};",
+            'message' => "Plugins can change CHIM's own tables, because the database account {$user} cannot use the "
+                . self::ROLE . ' role. To stop that, run the SQL below as a PostgreSQL superuser, then press Scan Server Folder.',
+            // The fix on its own, so the page can show it in a copyable block.
+            'sql' => 'CREATE ROLE ' . self::ROLE . ' NOLOGIN; GRANT ' . self::ROLE . " TO {$login};",
         ];
     }
 

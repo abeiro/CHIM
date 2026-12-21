@@ -18,7 +18,7 @@ one playthrough, with the same rule as the AI Responses page
 ## Ratings
 
 - One rating per log row, in `core_reply_rating` (entity `ReplyRating`, DAO
-  `ReplyRatingDAO`, migration `Version20261120174200`). Saving again replaces
+  `ReplyRatingDAO`). Saving again replaces
   it in one insert-or-update statement, so two pages saving at once both
   succeed and the later wins; removing it deletes the row. Deleting the log
   row deletes its rating.

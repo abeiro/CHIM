@@ -27,9 +27,11 @@
 #include "skyrim/PlayerFollowers.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -735,6 +737,87 @@ namespace chim {
         sendAction(player, "pick_up_item", description, {{"item_name", itemName}, {"item_rid", ReferenceResolver::toRid(argItemId)}, {"count", argCount}});
     }
 
+    bool ActionEvents::claimPickup(RE::FormID argReceiver, RE::FormID argItemId, std::uint32_t argReference, std::uint64_t argOriginEpoch) {
+        // Match before queuing game work so a delayed task cannot turn a handoff into a pickup. Never dereference
+        // the consumed object. Different references of one base still count separately, even in the same frame.
+        struct Move {
+            RE::FormID receiver;
+            RE::FormID item;
+            std::uint32_t reference;
+            std::uint64_t epoch;
+            std::chrono::steady_clock::time_point at;
+        };
+        static std::mutex mutex;
+        static std::array<Move, 64> recent{};
+        static std::size_t next = 0;
+        const std::lock_guard lock(mutex);
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto& move : recent) {
+            if (move.receiver == argReceiver && move.item == argItemId && move.reference == argReference &&
+                move.epoch == argOriginEpoch && now - move.at < PICK_UP_REPEAT) {
+                return false;
+            }
+        }
+        recent[next] = {argReceiver, argItemId, argReference, argOriginEpoch, now};
+        next = (next + 1) % recent.size();
+        return true;
+    }
+
+    void ActionEvents::onWorldPickup(RE::FormID argReceiver, RE::FormID argItemId, std::int32_t argCount, std::uint64_t argOriginEpoch) {
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argReceiver);
+        if (!actor || actor->IsDeleted() || actor->IsDead() || !PlayerFollowers::isFollower(*actor)) {
+            return;
+        }
+        auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(argItemId);
+        if (!item) {
+            return;
+        }
+        // The move supplies the delta. Confirm the stack is held without initializing inventory or resolving a consumed reference.
+        const auto counts = actor->GetInventoryCounts([item](RE::TESBoundObject& argBase) { return &argBase == item; }, true);
+        const auto held = counts.find(item);
+        if (held != counts.end() && held->second >= argCount) {
+            recordFollowerPickup(actor, item, argCount, argOriginEpoch);
+        }
+    }
+
+    void ActionEvents::recordFollowerPickup(RE::Actor* argActor, RE::TESBoundObject* argItem, std::int32_t argCount, std::uint64_t argOriginEpoch) {
+        if (!PlayerFollowers::isFollower(*argActor) || !NpcRegistration::isAllowedKind(argActor)) {
+            return;
+        }
+        const auto itemName = Text::from(argItem->GetName());
+        const auto actorName = nameOf(argActor);
+        if (itemName.empty() || actorName.empty()) {
+            return;
+        }
+        NpcRegistration::registerActor(argActor);
+        auto characters = nlohmann::json::array({{{"rid", ReferenceResolver::toRid(argActor->GetFormID())}, {"role", "actor"}}});
+        const auto description = argCount > 1 ? std::format("{} picks up {} x{}.", actorName, itemName, argCount)
+                                              : std::format("{} picks up {}.", actorName, itemName);
+        // Neither the player's nearby NPCs nor the entire party necessarily witnessed this pickup.
+        ContextEvents::sendCaptured("npc.action", std::move(characters), nlohmann::json::array(),
+            {{"action", "pick_up_item"}, {"description", description}, {"item_name", itemName},
+                {"item_rid", ReferenceResolver::toRid(argItem->GetFormID())}, {"count", argCount}},
+            argOriginEpoch, ContextEvents::currentGametm());
+    }
+
+    void ActionEvents::onNpcConsumed(RE::Actor* argActor, RE::AlchemyItem* argItem) {
+        // The base and its owning plugin are read together here, on the game thread; the server finds the item's
+        // tags by them. An item without a name, base or plugin cannot be told apart, so it is not sent.
+        if (!argActor || argActor->IsPlayerRef() || !argItem) {
+            return;
+        }
+        const auto name = Text::from(argItem->GetName());
+        const auto baseFormId = argItem->GetFormID();
+        const auto plugin = ReferenceResolver::owningPlugin(baseFormId);
+        if (name.empty() || plugin.empty() || ReferenceResolver::isRuntimeForm(baseFormId)) {
+            spdlog::info("npc_consume_ignored reason=no_identity npc={:08X} base={:08X}", argActor->GetFormID(), baseFormId);
+            return;
+        }
+        const bool food = argItem->IsFood();
+        sendAction(argActor, "consume_item", std::format("{} {} {}.", nameOf(argActor), food ? "consumes" : "drinks", name),
+            {{"item_name", name}, {"base_rid", ReferenceResolver::toRid(baseFormId)}, {"base_plugin", plugin}, {"kind", food ? "food" : "potion"}});
+    }
+
     void ActionEvents::onLoadReady(const LoadSession& argSession) {
         // Every load starts without a minimum, so an old server (404) or a lost answer keeps the
         // historical behaviour of reporting every named pickup.
@@ -856,8 +939,8 @@ namespace chim {
         argDetails["action"] = argAction;
         argDetails["description"] = argDescription;
         const auto eventType = argActor->IsPlayerRef() ? "player.action" : "npc.action";
-        // The actor and the target, then every managed NPC near the player as a witness (role
-        // present), so the NPCs that saw the action have it in their context, not only the party.
+        // The actor and the target, then every managed NPC that hears the actor as a witness (role
+        // present), so the NPCs that noticed the action have it in their context, not only the party.
         auto                     characters = nlohmann::json::array();
         std::vector<std::string> listed;
         const std::pair<RE::Actor*, const char*> roles[] = {{argActor, "actor"}, {argTarget, "target"}};
@@ -867,7 +950,7 @@ namespace chim {
                 characters.push_back({{"rid", listed.back()}, {"role", role}});
             }
         }
-        for (const auto& rid : ContextEvents::witnesses()) {
+        for (const auto& rid : ContextEvents::witnesses(argActor)) {
             if (std::ranges::find(listed, rid) == listed.end()) {
                 characters.push_back({{"rid", rid}, {"role", "present"}});
             }

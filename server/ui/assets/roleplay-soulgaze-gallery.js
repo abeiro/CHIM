@@ -6,7 +6,7 @@
  * PUT .../portrait, POST .../appearance, .../location-look and .../tools/<tool> ({hint, traits}: traits asks the server
  * to read the character's distinctive features with ITT first; the choice is remembered in localStorage). Pictures above 7 MB, or of another
  * type, are re-encoded to JPEG in the browser before upload. ?portrait_for=<character_id>&npc=<name> opens the picker:
- * choosing a picture makes it that NPC's portrait. Also switches the page between Gallery and Looks (?view=looks).
+ * choosing a picture makes it that NPC's portrait. Also switches the page between Gallery and Descriptions (?view=looks).
  */
 (function () {
     'use strict';
@@ -17,7 +17,7 @@
     }
     var params = new URLSearchParams(window.location.search);
 
-    // Gallery / Looks switch; the choice is kept in the address so a reload stays on it.
+    // Gallery / Descriptions switch; the choice is kept in the address so a reload stays on it.
     function showView(view, push) {
         shell.querySelectorAll('[data-sg-view]').forEach(function (button) {
             button.setAttribute('aria-pressed', button.dataset.sgView === view ? 'true' : 'false');
@@ -117,14 +117,17 @@
     function when(value) {
         var iso = String(value || '').replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d{2})$/, '$1:00');
         var date = new Date(iso);
-        return isNaN(date.getTime()) ? '' : date.toLocaleString();
+        return isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     }
 
+    // A readable size: whole MB, one decimal below 10 MB, and GB from 1 GB up ("2 GB", not "2048 MB").
     function megabytes(bytes) {
+        if (bytes >= 1073741824) return String(Number((bytes / 1073741824).toFixed(1))) + ' GB';
+        if (!bytes) return '0 MB';
         return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB';
     }
 
-    var SOURCE_LABELS = {scene: 'Scene', capture: 'Place', portrait: 'Portrait', action: 'NPC Soulgaze', upload: 'Upload', reimagine: 'Reimagined', animate: 'Animated', perception: 'NPC view'};
+    var SOURCE_LABELS = {player: 'Player portrait', scene: 'Scene', capture: 'Place', portrait: 'Portrait', action: 'NPC Soulgaze', upload: 'Upload', reimagine: 'Reimagined', animate: 'Animated', perception: 'NPC view'};
 
     function title(item) {
         return item.subject_name || item.location_name || SOURCE_LABELS[item.source] || 'Gallery item';
@@ -137,6 +140,9 @@
     function renderCard(item, index) {
         var li = el('li', 'sg-card');
         var button = el('button', 'sg-thumb');
+        if (item.source === 'portrait' || item.source === 'player' || item.portrait_of?.length) {
+            li.classList.add('sg-portrait');
+        }
         button.type = 'button';
         button.setAttribute('aria-label', 'Open ' + title(item));
         if (isVideo(item)) {
@@ -198,8 +204,8 @@
             total = data.total || 0;
             tools = data.tools || {};
             var usage = data.usage || {};
-            root.querySelector('[data-sg-usage]').textContent = usage.count + ' files · ' + megabytes(usage.bytes || 0) + ' of '
-                + megabytes(usage.max_bytes || 0) + (data.keep_images ? '' : ' · new frames are not kept');
+            root.querySelector('[data-sg-usage]').textContent = usage.count + (usage.count === 1 ? ' file · ' : ' files · ') + megabytes(usage.bytes || 0) + ' of '
+                + megabytes(usage.max_bytes || 0) + ' used' + (data.keep_images ? '' : ' · new frames are not kept');
             loading.hidden = true;
             render();
             fillTools();
@@ -259,6 +265,7 @@
         viewer.querySelectorAll('button, select, textarea, input').forEach(function (control) { control.disabled = on; });
         viewer.querySelector('[data-sg-close]').disabled = false;
         if (!on && item()) {
+            viewer.querySelector('[data-sg-player]').disabled = isVideo(item()) || !playerId;
             viewer.querySelector('[data-sg-portrait]').disabled = isVideo(item());
             viewer.querySelector('[data-sg-appearance]').disabled = isVideo(item()) || pendingAppearances.has(item().image_id);
             viewer.querySelector('[data-sg-location]').disabled = item().subject_kind !== 'location';
@@ -286,6 +293,7 @@
             img.alt = it.description || title(it);
             media.appendChild(img);
         }
+        viewer.querySelector('[data-sg-copy-player]').hidden = it.source !== 'player';
         viewer.querySelector('[data-sg-title]').textContent = title(it);
         var meta = [SOURCE_LABELS[it.source] || it.source, when(it.created_at)];
         if (it.width && it.height) { meta.push(it.width + '×' + it.height); }
@@ -302,7 +310,7 @@
         status.textContent = it.prompt ? 'Made with: ' + it.prompt : '';
         setBusy(false);
         viewer.querySelector('[data-sg-location]').title = it.subject_kind === 'location'
-            ? 'Store this description as the look of ' + (it.location_name || 'this place') + ' and lock it'
+            ? 'Store this as the description of ' + (it.location_name || 'this place') + ' and lock it'
             : 'Only a place capture knows its location';
         if (!viewer.open) { viewer.showModal(); }
     }
@@ -357,6 +365,33 @@
         });
     });
 
+    viewer.querySelector('[data-sg-copy-player]').addEventListener('click', function () {
+        var picture = item();
+        if (!picture || picture.source !== 'player') return;
+        setBusy(true);
+        request('POST', apiBase + '/gallery/player/' + picture.playthrough_id, {action: 'copy', image_id: picture.image_id})
+            .then(function () { status.textContent = 'Permanent copy saved to Uploads.'; })
+            .catch(function (error) { status.textContent = error.message; })
+            .finally(function () { setBusy(false); });
+    });
+    var playerId = root.dataset.playthrough;
+    if (!/^[a-f0-9-]{36}$/.test(playerId)) {
+        playerId = '';
+        request('GET', apiBase + '/playthrough?limit=1&filter[active]=true').then(function (result) {
+            playerId = result.items[0] && result.items[0].playthrough_id || '';
+            if (playerId && item()) viewer.querySelector('[data-sg-player]').disabled = isVideo(item());
+        }).catch(function () { viewer.querySelector('[data-sg-player]').disabled = true; });
+    }
+    viewer.querySelector('[data-sg-player]').addEventListener('click', function () {
+        if (!playerId || isVideo(item())) return;
+        var selected = item().image_id;
+        request('GET', apiBase + '/gallery/player/' + playerId).then(function (profile) {
+            if (!window.confirm('Use this picture for ' + (profile.character_name || 'this player') + '? Automatic updates will keep this choice.')) return;
+            return request('POST', apiBase + '/gallery/player/' + playerId, {action: 'choose', image_id: selected}).then(function () {
+                status.textContent = 'Player portrait selected.';
+            });
+        }).catch(function (error) { status.textContent = error.message; });
+    });
     viewer.querySelector('[data-sg-portrait]').addEventListener('click', function () {
         var npc = chosenNpc();
         if (!npc) { return; }
@@ -409,10 +444,10 @@
 
     viewer.querySelector('[data-sg-location]').addEventListener('click', function () {
         var it = item();
-        if (!window.confirm('Store this description as the look of ' + (it.location_name || 'this place') + ' and lock it? Prompts in every playthrough show it.')) { return; }
+        if (!window.confirm('Store this as the description of ' + (it.location_name || 'this place') + ' and lock it? Prompts in every playthrough show it.')) { return; }
         setBusy(true);
         request('POST', apiBase + '/gallery/' + it.image_id + '/location-look', {locked: true}).then(function (data) {
-            status.textContent = 'Stored and locked as the look of ' + (data.location || 'this place') + '. See the Looks tab.';
+            status.textContent = 'Stored and locked as the description of ' + (data.location || 'this place') + '. See the Descriptions tab.';
             setBusy(false);
         }).catch(function (error) { status.textContent = error.message; setBusy(false); });
     });

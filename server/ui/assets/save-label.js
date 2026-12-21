@@ -120,7 +120,7 @@
         const chipNode = node('span', 'save-scope-chip', current ? chip(current) : '');
         chipNode.title = current ? full(current) : '';
         bar.append(chipNode);
-        const switchButton = node('button', 'save-scope-switch btn-base', 'Switch save');
+        const switchButton = node('button', 'save-scope-switch btn-base', 'Switch Save');
         switchButton.type = 'button';
         switchButton.setAttribute('aria-expanded', 'false');
         if (items.length > 1) bar.append(switchButton);

@@ -3,7 +3,7 @@
 /**
  * Asks a cheap model to pick one of a closed list of options, and always answers.
  *
- * One short, non-streamed call with strict JSON (TypedChoiceParser): the model gives every option a
+ * A short, non-streamed call with strict JSON (TypedChoiceParser): the model gives every option a
  * weight, the weights become probabilities that sum to 1, and the most likely option is chosen when
  * it reaches the confidence floor and no other option shares the top place. In every other case
  * (switched off, no connector, a failed, late or cancelled call, an unusable answer, a top option
@@ -22,6 +22,7 @@ namespace Chim\Managers\DecisionManager;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Drivers\Llm\Exception\DriverTimeoutException;
 use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
@@ -52,7 +53,7 @@ final class TypedChoice
      * @param bool $enabled Off, every choice is the caller's fallback (decisions.enabled).
      * @param int $timeoutMs Whole-call limit in milliseconds when the caller supplies no limit.
      * @param float $confidenceFloor Lowest top probability accepted (decisions.confidence_floor).
-     * @param (Closure(string, string, array<string, string>, float, int, ?Closure): array<string, float>)|null $decide
+     * @param (Closure(string, string, array<string, string>, float, int, ?Closure, ?Closure, bool, string): array<string, float>)|null $decide
      *        The decision lane instead of $complete: takes the state JSON, instructions, criteria by key, time limit in
      *        seconds, response cap and cancel check, and returns the checked probability of every key.
      */
@@ -62,6 +63,9 @@ final class TypedChoice
         private readonly int $timeoutMs = self::TIMEOUT_MS,
         private readonly float $confidenceFloor = 0.5,
         private readonly ?Closure $decide = null,
+        private readonly ?self $backup = null,
+        private readonly ?Closure $afterSend = null,
+        private readonly bool $record = true,
     ) {
         if ($complete !== null && $decide !== null) {
             throw new InvalidArgumentException('A choice service asks either a chat connector or a decision connector, not both.');
@@ -74,18 +78,11 @@ final class TypedChoice
         }
     }
 
-    /**
-     * Creates the service with the stored settings, recording through $recorder.
-     *
-     * The connector is the Decisions model (llm.decisions_connector_id) when that row names a decision
-     * connector. Empty is off, and a saved chat connector is not asked and not rewritten.
-     * $connectorId and $recorder stay so existing callers still compile; the chat fallback they used
-     * to select is retired. Actions name their own connector with forDecisionConnector().
-     */
+    /** Resolve the global choice. Legacy arguments never select an arbitrary dialogue connector. */
     public static function forConnector(?int $connectorId = null, ?LlmRequestRecorder $recorder = null): self
     {
         $config = new ConfigManager();
-        $chosenId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+        $chosenId = $config->decisionConnectorId();
         unset($connectorId, $recorder);
         if ($chosenId === null) {
             return new self(
@@ -97,21 +94,18 @@ final class TypedChoice
         return self::forDecisionConnector($chosenId);
     }
 
-    /**
-     * Creates a chat lane for one chat connector named by the caller: strict JSON whole-number weights.
-     *
-     * Pass false for $record to skip the LLM request log. $honorDecisionsSwitch works as in
-     * forDecisionConnector(). A missing or decision connector makes every asked choice the fallback with
-     * reason "call_failed"; a chat request is never sent to the decision model.
-     */
+    /** Ask a specific chat model for strict JSON weights. Private choices omit payload logs. */
     public static function forChatFallbackConnector(int $connectorId, bool $honorDecisionsSwitch = true, bool $record = true): self
     {
         $config = new ConfigManager();
-        $complete = static function (LLMRequest $request) use ($connectorId, $record): ?array {
-            if (ConfigManager::usableChatFallbackConnectorId($connectorId) === null) {
-                throw new DriverConfigurationException("LLM connector #{$connectorId} is not a chat connector.");
+        $complete = static function (LLMRequest $request) use ($connectorId, $record, $honorDecisionsSwitch): ?array {
+            if ((new ConfigManager())->decisionChatId($honorDecisionsSwitch, actions: true) !== $connectorId) {
+                throw new DriverConfigurationException('The selected action backup changed.');
             }
 
+            if (!$record) {
+                $request = $request->withMeta(['omit_payload_logs' => true]);
+            }
             $recorder = $record ? new DatabaseLlmRequestRecorder() : new NullLlmRequestRecorder();
             return LLMWrapper::fromConnectorId($connectorId, $recorder)->fastRequest($request)->data;
         };
@@ -123,26 +117,58 @@ final class TypedChoice
         );
     }
 
-    /**
-     * Creates the service for one decision connector named by the caller.
-     *
-     * The time limit is the built-in limit. The confidence floor is the stored decisions value. The default also reads
-     * decisions.enabled, so a caller that has not already decided the choice runs gets the fallback with
-     * reason "disabled". Pass false when that switch must not apply, for an independent caller.
-     * This lane reads no connector setting: it is used only where the caller chose a decision connector. Pass false
-     * for $record to keep private character data out of the request log. A connector that is missing or not a usable decision connector makes every asked choice the
-     * fallback with reason "call_failed".
-     */
-    public static function forDecisionConnector(int $connectorId, bool $honorDecisionsSwitch = true, ?Closure $afterSend = null, bool $record = true): self
-    {
+    /** Recheck the saved route before sending private choice data to Small, including after a slow primary. */
+    public static function smallCompletion(
+        int $id, ?Closure $afterSend = null, bool $honorDecisionsSwitch = true, ?HttpTransportInterface $transport = null
+    ): Closure {
+        return static function (LLMRequest $request) use ($id, $afterSend, $honorDecisionsSwitch, $transport): ?array {
+            if ((new ConfigManager())->decisionChatId($honorDecisionsSwitch) !== $id) {
+                return null;
+            }
+            $chat = LLMWrapper::fromConnectorId($id, new NullLlmRequestRecorder(), $transport);
+            return $chat->fastRequest($request->withMeta(['omit_payload_logs' => true]), $afterSend)->data;
+        };
+    }
+
+    /** A role can resolve directly to Small. A failed dedicated call can use it once within the original deadline. */
+    public static function forDecisionConnector(
+        int $connectorId,
+        bool $honorDecisionsSwitch = true,
+        ?Closure $afterSend = null,
+        bool $record = true,
+        bool $useSmall = true,
+        ?HttpTransportInterface $transport = null,
+    ): self {
         $config = new ConfigManager();
-        $decide = static fn (string $state, string $instructions, array $criteria, float $limitSeconds, int $maxBytes, ?Closure $cancelWhen): array
-            => LLMWrapper::forDecisionConnectorId($connectorId)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen, $afterSend, $record);
+        $small = $useSmall ? $config->decisionChatId($honorDecisionsSwitch) : null;
+        $backup = null;
+        if ($small !== null) {
+            // The caller may suspend a fiber only once, even when the first provider fails.
+            if ($afterSend !== null && $small !== $connectorId) {
+                $pending = $afterSend;
+                $afterSend = static function () use (&$pending): void {
+                    $callback = $pending;
+                    $pending = null;
+                    $callback?->__invoke();
+                };
+            }
+            $backup = new self(
+                complete: self::smallCompletion($small, $afterSend, $honorDecisionsSwitch, $transport),
+                confidenceFloor: (float) $config->get(ConfigManager::DECISIONS_CONFIDENCE_FLOOR),
+            );
+            if ($small === $connectorId) {
+                return $backup;
+            }
+        }
+        $decide = static fn (...$args): array => LLMWrapper::forDecisionConnectorId($connectorId, $transport)->choose(...$args);
 
         return new self(
             enabled: !$honorDecisionsSwitch || $config->get(ConfigManager::DECISIONS_ENABLED) === true,
             confidenceFloor: (float) $config->get(ConfigManager::DECISIONS_CONFIDENCE_FLOOR),
             decide: $decide,
+            backup: $backup,
+            afterSend: $afterSend,
+            record: $record,
         );
     }
 
@@ -151,13 +177,17 @@ final class TypedChoice
      *
      * Writes one INFO log line per choice. Never throws for a model failure.
      */
-    public function choose(ChoiceQuestion $question): ChoiceResult
+    public function choose(ChoiceQuestion $question, ?int $deadline = null, bool $reserveBackup = false): ChoiceResult
     {
         $startedAt = hrtime(true);
         $weights = null;
         $reason = $this->reasonNotToAsk($question);
         if ($reason === null) {
-            [$weights, $reason] = $this->ask($question);
+            [$weights, $reason] = $this->ask($question, $deadline, $reserveBackup);
+            if ($deadline !== null && hrtime(true) >= $deadline && $reason !== ChoiceResult::REASON_CANCELLED) {
+                $weights = null;
+                $reason = ChoiceResult::REASON_TIMEOUT;
+            }
         }
         $options = self::rankedOptions($question, $weights);
         // A tie for the top place is no preference: taking the first listed option would hide that.
@@ -202,13 +232,11 @@ final class TypedChoice
     }
 
     /**
-     * Makes the one model call and returns its checked weights, or the reason there are none.
-     *
-     * No retry: a second call would break the time limit the caller counts on.
+     * Ask Small directly or use the time left after a failed dedicated call.
      *
      * @return array{0: array<string, int|float>|null, 1: string|null} The weight of every answer ID, and the failure reason.
      */
-    private function ask(ChoiceQuestion $question): array
+    private function ask(ChoiceQuestion $question, ?int $deadline, bool $reserveBackup): array
     {
         // A question abandoned before it is asked must not open a connection.
         if ($question->cancelWhen !== null && ($question->cancelWhen)() === true) {
@@ -217,10 +245,48 @@ final class TypedChoice
         $parser = new TypedChoiceParser(count($question->options), $question->allowNone, $question->maxOptions);
         // A question that already has less time keeps that remainder. The built-in limit does not replace it.
         $limitSeconds = ($question->timeoutMs ?? $this->timeoutMs) / 1000;
+        if ($deadline !== null) {
+            $limitSeconds = min($limitSeconds, ($deadline - hrtime(true)) / 1e9);
+            if ($limitSeconds <= 0) {
+                return [null, ChoiceResult::REASON_TIMEOUT];
+            }
+        }
+        $deadline = hrtime(true) + (int) ($limitSeconds * 1e9);
+        $primarySeconds = $this->backup !== null || $reserveBackup ? self::primarySeconds($limitSeconds) : $limitSeconds;
+        [$weights, $reason] = $this->attempt($question, $parser, $primarySeconds);
+        // A valid abstention, tie or uncertain answer is final. Never give a cancelled question a second try.
+        if ($weights !== null || $this->backup === null
+            || in_array($reason, [ChoiceResult::REASON_CANCELLED, ChoiceResult::REASON_BUSY], true)) {
+            return [$weights, $reason];
+        }
+        if ($question->cancelWhen !== null && ($question->cancelWhen)()) {
+            return [null, ChoiceResult::REASON_CANCELLED];
+        }
+        $remaining = ($deadline - hrtime(true)) / 1e9;
+        return $remaining < ChoiceQuestion::MIN_TIMEOUT_MS / 1000
+            ? [null, $reason]
+            : $this->backup->attempt($question, $parser, $remaining);
+    }
+
+    /** Reserve part of the deadline for Small only when two attempts can fit. */
+    public static function primarySeconds(float $seconds): float {
+        $minimum = ChoiceQuestion::MIN_TIMEOUT_MS / 1000;
+        // Reserving exactly the minimum loses the retry to transport and scheduling overhead.
+        return $seconds < 2 * $minimum ? $seconds : min($seconds * 0.7, $seconds - $minimum - 0.05);
+    }
+
+    /** One provider attempt. Both providers return weights for the same validated options. */
+    private function attempt(ChoiceQuestion $question, TypedChoiceParser $parser, float $limitSeconds): array {
         try {
             $weights = $this->decide !== null
                 ? $this->decisionWeights($question, $parser->keys(), $limitSeconds)
                 : $this->chatWeights($question, $parser, $limitSeconds);
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            // Only the quest evaluator retries contention within the original event deadline.
+            if ($question->purpose === 'quest.progress' && ($question->cancelWhen === null || !($question->cancelWhen)())) {
+                return [null, ChoiceResult::REASON_BUSY];
+            }
+            return [null, ChoiceResult::REASON_CANCELLED];
         } catch (DriverTimeoutException) {
             return [null, ChoiceResult::REASON_TIMEOUT];
         } catch (ResponseParseException) {
@@ -293,6 +359,9 @@ final class TypedChoice
             $limitSeconds,
             self::MAX_RESPONSE_BYTES,
             $question->cancelWhen,
+            $this->afterSend,
+            $this->record,
+            'decision.' . $question->purpose,
         );
         $weights = [];
         foreach ($question->ids() as $index => $id) {

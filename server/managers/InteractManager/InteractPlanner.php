@@ -801,7 +801,8 @@ final class InteractPlanner
         $config = new ConfigManager();
 
         return ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::LLM_DIRECTOR))
-            ?? ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::LLM_DEFAULT));
+            ?? ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::LLM_DEFAULT))
+            ?? ConfigManager::singleModelDefault();
     }
 
     /**

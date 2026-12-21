@@ -21,7 +21,7 @@
     </section>
 {% endblock %}
 {% block library_cards %}{% endblock %}
-{% block library_database_heading %}<h2 id="locations-list-heading" class="chim-library-database-title" tabindex="-1">All locations</h2>{% endblock %}
+{% block library_database_heading %}<h2 id="locations-list-heading" class="chim-library-database-title visually-hidden" tabindex="-1">All Locations</h2>{% endblock %}
 {% block library_database_body %}
         <p class="locations-sub" data-location-scope></p>
         {# Shared library toolbar (herika/shell-pilot.css): filters, then the actions and search, in visual and Tab order. #}
@@ -31,9 +31,9 @@
                     <strong class="chim-library-filter-label" id="locations-source-label">Source:</strong>
                     <div class="filter-buttons" role="group" aria-labelledby="locations-source-label">
                         <button type="button" class="alphabet-button" data-location-source="all" aria-pressed="false">All</button>
-                        <button type="button" class="alphabet-button" data-location-source="game" aria-pressed="false" title="Exported from the game with Send locations">Game</button>
-                        <button type="button" class="alphabet-button" data-location-source="shared" aria-pressed="false" title="Custom locations every playthrough sees">Custom (shared)</button>
-                        <button type="button" class="alphabet-button" data-location-source="playthrough" aria-pressed="false" title="Custom locations of the current playthrough only">Custom (this playthrough)</button>
+                        <button type="button" class="alphabet-button" data-location-source="game" aria-pressed="false" title="Exported from the game with Send Locations">Game</button>
+                        <button type="button" class="alphabet-button" data-location-source="shared" aria-pressed="false" title="Custom locations every save sees">Custom (Shared)</button>
+                        <button type="button" class="alphabet-button" data-location-source="playthrough" aria-pressed="false" title="Custom locations of the current save only">Custom (This Save)</button>
                     </div>
                 </div>
                 <div class="chim-library-filter chim-library-filter--fixed locations-selects">

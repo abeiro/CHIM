@@ -53,7 +53,7 @@ final class ProfileStarters
             ],
             'changes' => [
                 'Longer history: 120 events and 3 gap memories',
-                'Comments more: after fights 20%, on overheard talk 15%, on quests 25%, on game events 60 (was 50)',
+                'Comments more: after fights 20%, on overheard talk 15%, on quests 25%, on game events 60%',
                 'Greets you after two game days apart',
                 'May sleep, toast or play a song in a Rechat follow-up',
                 'Background Life treats them as a companion',
@@ -247,7 +247,6 @@ final class ProfileStarters
                         "SELECT 1 FROM core_narrator_authored WHERE NOT retired AND settings->'profile_id' = to_jsonb(CAST(? AS integer)) LIMIT 1",
                         [$id]
                     ) !== false => 'narrator',
-                    $id === ConfigManager::settingsFallbackProfileId(true) => 'fallback',
                     default => null,
                 };
                 if ($reason !== null) {

@@ -182,7 +182,7 @@
         return { id: String(connector.id), raw: connector.id, label: String(connector.label ?? '').trim(), driver: String(connector.driver ?? '').trim() };
     };
 
-    const connectorText = (connector) => `${connector.label || 'Unnamed'}${connector.driver ? ` (${connector.driver})` : ''}`;
+    const connectorText = (connector) => connector.label || connector.driver || 'Unnamed';
 
     // ----- Requests -------------------------------------------------------------------------------
 

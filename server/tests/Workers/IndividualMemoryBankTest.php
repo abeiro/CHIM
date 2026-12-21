@@ -275,9 +275,7 @@ final class IndividualMemoryBankTest extends TestCase
      */
     public function testReadersReplaceContextSummariesWithoutWideningOtherMemories(): void
     {
-        if (!$this->database->hasMemorySearch) {
-            $this->markTestSkipped('The pgvector extension is not available in PostgreSQL.');
-        }
+
         $sharedEvent = $this->database->addLine(1000, $this->lydia, 'We spoke in the hall', [$this->faendal]);
         $shared = $this->remember(
             'context',
@@ -407,12 +405,12 @@ final class IndividualMemoryBankTest extends TestCase
             $this->remember('context', "Shared note {$index} for Faendal", [$this->faendal], null, 2000 + $index, "faendal-shared-{$index}");
         }
         $on = FakeTextCompletion::always('Lydia bank digest');
-        $this->assertSame(1, (new MiddleTermMemoryWorker(new ConfigManager(), $on, 7))->run(new WorkerLimits(1))->unitsDone);
+        $this->assertSame(1, (new MiddleTermMemoryWorker(new ConfigManager(), $on))->run(new WorkerLimits(1))->unitsDone);
         $this->assertStringContainsString('Bank note 0 for Lydia', $on->promptText(0));
         $this->assertStringNotContainsString('Shared note', $on->promptText(0));
 
         $off = FakeTextCompletion::always('Faendal shared digest');
-        $this->assertSame(1, (new MiddleTermMemoryWorker(new ConfigManager(), $off, 7))->run(new WorkerLimits(1))->unitsDone);
+        $this->assertSame(1, (new MiddleTermMemoryWorker(new ConfigManager(), $off))->run(new WorkerLimits(1))->unitsDone);
         $this->assertStringContainsString('Shared note 0 for Faendal', $off->promptText(0));
         $this->assertStringNotContainsString('Bank note', $off->promptText(0));
     }
@@ -422,9 +420,7 @@ final class IndividualMemoryBankTest extends TestCase
      */
     public function testEmbeddingWorkerIndexesTheBankRow(): void
     {
-        if (!$this->database->hasMemorySearch) {
-            $this->markTestSkipped('The pgvector extension is not available in PostgreSQL.');
-        }
+
         $this->plainWindow(1000, 'Embed one');
         $this->plainWindow(2000, 'Embed two');
         $this->plainWindow(3000, 'Embed three');

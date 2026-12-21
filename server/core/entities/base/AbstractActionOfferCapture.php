@@ -3,7 +3,7 @@
 /**
  * Maps one stored identity of a final action offer for a single NPC on a single turn.
  *
- * Rows are written only by ActionOfferCaptureDAO. Migration Version20261128060000
+ * Rows are written only by ActionOfferCaptureDAO. The release schema
  * creates the table, its checks and the request and playthrough deletes.
  * The offers document is action ids, owners and selector modes.
  */

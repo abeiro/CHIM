@@ -6,7 +6,7 @@
  * A delete opens a core_timeline_branch with cause 'edit' and sets
  * chim.timeline_branch for the rest of the statement batch, so the archive
  * trigger of every timeline table copies each removed row, cascades included,
- * into core_timeline_branch_row (Version20261202090000). Memory embeddings and
+ * into core_timeline_branch_row. Memory embeddings and
  * the generated search column are not archived; a restored memory is embedded
  * again by the memory-embedding worker.
  *

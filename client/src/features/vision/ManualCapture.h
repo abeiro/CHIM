@@ -50,10 +50,11 @@ namespace chim {
         // Game thread, once a headshot ended: the gallery image now linked as the NPC's portrait, empty when none
         // was stored; argStored is true only for a newly stored picture (not one the server kept).
         using HeadshotDone = std::function<void(const std::string& argImageId, bool argStored)>;
-        // Game thread: renders the actor or the bound item model alone with Phantasm and sends it as the NPC's portrait. With argRefresh the
+        // A player signature selects the playthrough portrait route. Other actors and items use the NPC route.
+        // Game thread: render one model with Phantasm. With argRefresh the
         // server replaces a linked portrait; otherwise it keeps it. Returns false and never calls argDone when nothing
         // started: no Phantasm, another capture running, Soulgaze blocked here or no game ready.
-        bool startHeadshot(RE::TESObjectREFR& argSubject, bool argRefresh, HeadshotDone argDone);
+        bool startHeadshot(RE::TESObjectREFR& argSubject, bool argRefresh, HeadshotDone argDone, const std::string& argPlayerSignature = {});
 
     private:
         ManualCapture() = default;

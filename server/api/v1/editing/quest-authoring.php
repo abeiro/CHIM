@@ -18,6 +18,8 @@ use Chim\Managers\QuestAuthoring\QuestDefinitionInvalid;
 use Chim\Managers\QuestAuthoring\QuestDraftGenerator;
 use Chim\Managers\QuestAuthoring\QuestDraftRefused;
 use Chim\Managers\QuestEngine\QuestProgressRpc;
+use Chim\Workers\QuestAssets\QuestAssetsWorker;
+use Chim\Workers\Supervisor\WorkerWake;
 
 /** Answers a local authoring operation, with explicit same-origin approval for writes. */
 function handleQuestAuthoring(string $method, string $operation): void

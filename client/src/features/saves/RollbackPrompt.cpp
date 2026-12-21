@@ -140,8 +140,8 @@ namespace chim {
 
     std::string RollbackPrompt::message(const Offer& argOffer) {
         // Plain text: the view shows it as text and the message box as its body.
-        return std::format("You went back {}.\n\nCHIM archived the history after this save.\n{} · {}\n\n"
-            "Keep this history or permanently delete it?\nNPCs will follow your loaded save either way.",
+        return std::format("You went back {}.\n{} · {} came after this save.\n"
+            "Keep or delete them? NPCs follow your save either way.",
             daysText(argOffer.days), countText(argOffer.events, "event", "events"), countText(argOffer.memories, "memory", "memories"));
     }
 
@@ -249,7 +249,7 @@ namespace chim {
         }
         const auto epoch = pending->session.localEpoch;
         const auto text = confirming ?
-            "This cannot be undone.\n\nOnly the archived CHIM history will be deleted.\nYour game save will not be affected." : message(*pending);
+            "This cannot be undone.\nYour game save is not affected." : message(*pending);
         if (ConfirmationView::openRollback(question, token, epoch, text, &RollbackPrompt::onViewAnswer)) {
             stage = Stage::IN_VIEW;
             spdlog::info("rollback_prompt_shown branch_id={} via=view opening={}", Log::shown(pending->branchId), openings);

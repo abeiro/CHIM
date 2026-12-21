@@ -1,6 +1,6 @@
 // Sends the player's typed lines to the server as dialogue.request. Until a real listener policy
 // exists, the NPC under the crosshair answers, or else the nearest NPC the plugin manages. While the player has chosen
-// a group conversation in the chat, typed and spoken lines go to one of its members, and only members may follow up
+// a group conversation in the chat, untargeted lines go to one of its members, and only members may follow up
 // (see docs/design/group-conversations.md). The reply comes back through DialogueResults (message_available, then
 // GET /api/v1/messages/{id}).
 
@@ -217,6 +217,9 @@ namespace chim {
         // MAX_LISTENER_DISTANCE times 0.35 for a whisper, 0.2 for close talk and 2 for a shout, halved while
         // sneaking, never beyond [Context] ListenDistance. Who answers is chosen within it; a group keeps its own reach.
         static float hearingRange();
+        // The Speech mode's reach multiplier used by hearingRange(), halved while sneaking. A direct
+        // line's present actors hear it within [Context] ListenDistance times this.
+        static float speechScale();
         // routing.source: names this routing rule for the server's records.
         static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
@@ -328,12 +331,12 @@ namespace chim {
         static std::string describeTarget(std::uint32_t& argActorHandle, std::string& argRid);
 
         // Game thread, as CHIM Chat opens. The NPC under the crosshair who can answer becomes the one this opening's
-        // typed lines go to, joining a group conversation they are not in. Looking at nobody keeps the ordinary choice.
+        // typed lines go to without changing group membership. Looking at nobody keeps the ordinary choice.
         static void noteChatOpening();
 
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
         // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for
-        // the player. argGroup prefers group members without aim. argPushToTalk records a possible join.
+        // the player. argGroup prefers group members without aim. argPushToTalk allows a direct address outside the group.
         // argObjects lets an object NPC under the crosshair or held (ObjectNpcs) be chosen first, for a spoken line,
         // and the nearest object NPC within hearing be chosen when no actor can answer.
         static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false, bool argGroup = false,

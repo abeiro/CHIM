@@ -15,7 +15,6 @@ use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Core\Entities\Base\AbstractNpcCustom;
 use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
-use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Drivers\Llm\Http\HttpRequest;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionCompletion;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
@@ -67,7 +66,6 @@ final class NpcProfileEvolutionReportTest extends TestCase
         $this->editor = new EntityEditor($entityManager);
         $this->connection = $entityManager->getConnection();
         $this->config = new ConfigManager();
-        ConfigSetting::saveValue(ConfigManager::SETTINGS_MIGRATION_KEY, ['applied' => true]);
     }
 
     /**
@@ -161,6 +159,8 @@ final class NpcProfileEvolutionReportTest extends TestCase
         }
 
         $this->editor->update('npc', [(string) $id], ['personality' => 'Wary']);
+        $this->config->set(ConfigManager::SINGLE_MODEL_MODE, true);
+        $this->config->set(ConfigManager::LLM_BACKGROUND_LARGE, $middle);
         $this->config->set(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID, 0);
         try {
             $this->report($transport, $id);

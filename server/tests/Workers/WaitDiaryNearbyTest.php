@@ -20,14 +20,9 @@ use Chim\Drivers\Llm\Http\HttpRequest;
 use Chim\Drivers\Llm\Http\HttpTransportInterface;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chim\Managers\Diary\DiaryConsentScope;
 use Chim\Managers\Diary\RequestedDiaries;
 use Chim\Managers\Diary\WaitDiaries;
 use Chim\Managers\Diary\WaitIngress;
-use Chim\Migrations\Version20261125190000;
-use Chim\Migrations\Version20261126101500;
-use Chim\Migrations\Version20261128221500;
-use Chim\Migrations\Version20270226090000;
 use Chim\Tests\Workers\Support\WorkerDatabase;
 use Closure;
 use DateTimeImmutable;
@@ -36,7 +31,6 @@ use Doctrine\DBAL\Schema\Schema;
 use DomainException;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 
 final class WaitDiaryNearbyTest extends TestCase
 {
@@ -70,9 +64,6 @@ final class WaitDiaryNearbyTest extends TestCase
         if ($this->database === null) {
             self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        $this->apply(Version20261125190000::class);
-        $this->apply(Version20261126101500::class);
-        $this->apply(Version20261128221500::class);
         $this->database->connection->executeStatement(
             'UPDATE core_playthrough SET companion_comment_session = ? WHERE playthrough_id = ?',
             [self::SESSION, WorkerDatabase::PLAYTHROUGH]
@@ -412,39 +403,6 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertSame(1, $this->requests);
         $settingConsent = $this->consentUsed($lydia);
         self::assertMatchesRegularExpression('/\A[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/', $settingConsent);
-        self::assertSame(0, $this->database->count('core_wait_diary_consent', 'character_id = ?', [$lydia]));
-    }
-
-    /**
-     * The migration turns grants into the NPC's own settings: each granted NPC writes the kinds it was granted, nobody else.
-     */
-    public function testMigratedGrantsWriteTheKindsTheyAllowed(): void
-    {
-        $lydia = $this->author('Lydia', '00000021');
-        $camilla = $this->author('Camilla', '00000022');
-        $faendal = $this->author('Faendal', '00000023');
-        foreach ([$lydia, $camilla, $faendal] as $characterId) {
-            $this->line($characterId, 'We waited together.');
-        }
-        $digest = str_repeat('a', 64);
-        RequestedDiary::grantWaitConsent(WorkerDatabase::PLAYTHROUGH, $lydia, $this->connectorId, $digest, 'Diary', '127.0.0.1', $this->uuid());
-        RequestedDiary::grantWaitConsent(WorkerDatabase::PLAYTHROUGH, $faendal, $this->connectorId, $digest, 'Diary', '127.0.0.1',
-            $this->uuid(), DiaryConsentScope::NearbyWait);
-        $this->apply(Version20270226090000::class);
-        $this->apply(Version20270226090000::class);
-
-        self::assertSame(['diary.auto.enabled' => true, 'diary.auto.nearby' => false, 'diary.auto.wait' => true], $this->ownSettings($lydia));
-        self::assertSame(['diary.auto.enabled' => true, 'diary.auto.nearby' => true, 'diary.auto.wait' => false], $this->ownSettings($faendal));
-        self::assertSame([], $this->ownSettings($camilla));
-        $eventId = $this->storeSkip('wait', [
-            ['character_id' => $lydia, 'rid' => '00000021'],
-            ['character_id' => $camilla, 'rid' => '00000022'],
-        ], [['rid' => '00000023']]);
-
-        $result = $this->diaries()->runJob($eventId);
-
-        ksort($result['authors']);
-        self::assertSame([$lydia => 'written', $camilla => 'no_consent', $faendal => 'written'], $result['authors']);
     }
 
     /**
@@ -1005,19 +963,6 @@ final class WaitDiaryNearbyTest extends TestCase
         return new WaitDiaries(static function (LlmConnector $connector, LlmRequestRecorder $recorder) use ($transport): LLMWrapper {
             return LLMWrapper::fromConnector($connector, $transport, $recorder);
         });
-    }
-
-    /**
-     * Applies one diary migration to the temporary schema.
-     */
-    private function apply(string $class): void
-    {
-        require_once dirname(__DIR__, 2) . '/core/dbmanager/migrations/' . substr(strrchr($class, '\\'), 1) . '.php';
-        $migration = new $class($this->database->connection, new NullLogger());
-        $migration->up(new Schema());
-        foreach ($migration->getSql() as $query) {
-            $this->database->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
     }
 
     /**

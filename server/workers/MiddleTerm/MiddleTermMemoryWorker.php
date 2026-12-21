@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Chim\Workers\MiddleTerm;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\Memory;
 use Chim\Core\Entities\System\Npc;
@@ -41,20 +42,16 @@ final class MiddleTermMemoryWorker implements WorkerInterface
 
     // Memories read for one summary, as in the old system.
     private const MAX_MEMORIES = 100;
-    // Room for a 20 to 25 bullet summary, and for a reasoning model's thinking, whatever the connector's own limit.
-    private const MAX_ANSWER_TOKENS = 3000;
     // NPCs considered per run; the rest wait for the next run.
     private const MAX_CANDIDATES = 200;
 
     /**
      * Uses the given completion, or else memory.middle_term.llm_connector_id, or else the large background model when that row is empty. A stored 0 stays off.
      *
-     * @param int|null $defaultProfileId Profile of NPCs without one until the settings migration is applied; null reads the recorded legacy fallback profile (ConfigManager::legacyFallbackProfileId()).
      */
     public function __construct(
         private readonly ConfigManager $config = new ConfigManager(),
         private readonly ?TextCompletion $completion = null,
-        private readonly ?int $defaultProfileId = null,
         private readonly string $templateDirectory = __DIR__ . '/templates'
     ) {
     }
@@ -139,6 +136,8 @@ final class MiddleTermMemoryWorker implements WorkerInterface
                 } else {
                     $report->unitsSkipped++;
                 }
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                return $report->deferred();
             } catch (Throwable $exception) {
                 $recorded = $capture === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(
                     $capture,
@@ -173,7 +172,6 @@ final class MiddleTermMemoryWorker implements WorkerInterface
         return array_values(array_filter(
             Memory::findMiddleTermCandidates(
                 $playthroughId,
-                $settings['fallback_profile_id'],
                 $settings['enabled'],
                 $settings['min_new'],
                 $settings['min_first'],
@@ -202,7 +200,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
                 return null;
             }
             $settings = $this->settings();
-            $work = Npc::captureMiddleTermWork($control, $candidate['character_id'], $settings['fallback_profile_id'], $settings['enabled'], $candidate['cursor']);
+            $work = Npc::captureMiddleTermWork($control, $candidate['character_id'], $settings['enabled'], $candidate['cursor']);
             if ($work === null) {
                 return null;
             }
@@ -336,14 +334,9 @@ final class MiddleTermMemoryWorker implements WorkerInterface
      *
      * min_new is how many new memories an NPC with a summary needs before
      * the next one, min_first how many it needs for its first summary: half
-     * the usual, as in the old system. fallback_profile_id is the profile an
-     * NPC without one reads the enabled switch from, or null once the settings
-     * migration is applied (ConfigManager::settingsFallbackProfileId(), read
-     * locked after the settings), so a publication after an apply or a
-     * rollback finds different settings and writes nothing. enabled is the
-     * global switch: missing means on, and only a stored false is off.
+     * the usual. The Global switch defaults to enabled.
      *
-     * @return array{enabled: bool, min_new: int, min_first: int, keep: int, fallback_profile_id: int|null}
+     * @return array{enabled: bool, min_new: int, min_first: int, keep: int}
      */
     private function settings(): array
     {
@@ -353,8 +346,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
             ConfigManager::MIDDLE_TERM_KEEP
         );
 
-        return ['enabled' => $enabled === true, 'min_new' => (int) $minNew, 'min_first' => max(1, intdiv((int) $minNew, 2)), 'keep' => (int) $keep,
-            'fallback_profile_id' => ConfigManager::settingsFallbackProfileId(true, $this->defaultProfileId)];
+        return ['enabled' => $enabled === true, 'min_new' => (int) $minNew, 'min_first' => max(1, intdiv((int) $minNew, 2)), 'keep' => (int) $keep];
     }
 
     /**
@@ -371,7 +363,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
             ConfigManager::LLM_BACKGROUND_LARGE
         )['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('middle_term_memory')]);
     }
 
     /**

@@ -30,7 +30,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "19";
+        static constexpr auto PAGE_VERSION = "23";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
@@ -98,7 +98,7 @@ namespace chim {
 
         // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
         // "close" | another window or display, "opening"}, or from the NPC wheel {"action": "npcTab",
-        // "tab", "opening"}, {"action": "npcActivate", "opening"} and {"action": "npcPortrait", "opening"}. argOriginEpoch is
+        // "tab", "opening"}, {"action": "npcActivate" or "npcDeactivate", "opening"} and {"action": "npcPortrait", "opening"}. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
         // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
@@ -118,8 +118,10 @@ namespace chim {
         static inline std::string serverBuild;
 
         // Make this an NPC (game thread): item argIndex of the list noted when the menu opened becomes an NPC named
-        // argName with argBio. A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
-        static void createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex);
+        // argName with argBio, argVoice (empty for random) and argPrivate. A refusal is told in a notification and keeps
+        // the menu open; once queued, the menu closes.
+        static void createObjectNpc(const std::string& argName, const std::string& argBio, const std::string& argVoice, bool argPrivate,
+            std::size_t argIndex);
 
         // How often, and for how long, a handoff waits for the released pause to lift.
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
@@ -159,6 +161,8 @@ namespace chim {
         // Changes with every press, so a fallback timer of an earlier press does nothing. Game thread only.
         static inline std::uint64_t tapTicket = 0;
         static inline RE::FormID npcWheelId = 0;
+        // Activation can target an unregistered actor, so retain its handle independently of the registry.
+        static inline RE::ActorHandle wheelActor;
         // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
         static inline std::atomic<std::uint64_t> handoffTicket = 0;
         // True only while a settled button handoff calls its child, so releaseFocus() answers for it.

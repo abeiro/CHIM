@@ -202,6 +202,13 @@ final class PromptTemplateCatalog
             'owner_url' => 'configuration?tab=player',
             'owner_label' => 'Open Player settings',
         ],
+        'player_auto_chat_suggestions' => [
+            'feature' => 'dialogue',
+            'label' => 'Player Auto Chat suggestions',
+            'use' => 'Offers two lines for the player to choose from while Auto Chat is open. Only the chosen line is spoken.',
+            'owner_url' => 'configuration?tab=player',
+            'owner_label' => 'Open Player settings',
+        ],
         'scene_classifier' => [
             'feature' => 'decisions',
             'label' => 'Scene classifier',
@@ -297,11 +304,6 @@ final class PromptTemplateCatalog
             'feature' => 'background_life',
             'label' => 'Background Life conversations',
             'use' => 'Writes a short conversation between a Background Life NPC and someone near it, or a merchant it traded with, from both profiles.',
-        ],
-        'narrator_object' => [
-            'feature' => 'narration',
-            'label' => 'Object narration',
-            'use' => 'The narrator answers privately in the voice of an object.',
         ],
         'smart_wait' => [
             'feature' => 'narration',
@@ -661,6 +663,15 @@ final class PromptTemplateCatalog
      */
     public function detail(string $id): ?array
     {
+        if (($limit = PromptTokenLimits::definition($id)) !== null) {
+            $source = (string) $limit['default'];
+
+            return ['id' => $id, 'source' => $source, 'placeholders' => [], 'digest' => hash('sha256', $source)];
+        }
+        // A plugin fragment may itself end in __fixed; only templates have a fixed-instructions entry.
+        if (str_ends_with($id, PromptWording::FIXED_SUFFIX) && PluginPromptFragments::find($id) === null) {
+            return $this->fixedDetail(substr($id, 0, -strlen(PromptWording::FIXED_SUFFIX)));
+        }
         $files = self::TEMPLATES + self::ADDITIONAL_TEMPLATES;
         if (isset($files[$id])) {
             return $this->entry($id, $files[$id]);
@@ -677,6 +688,17 @@ final class PromptTemplateCatalog
     /** Identifies entries that save wording in the common store. */
     public static function isEditable(string $id): bool
     {
+        if (PromptTokenLimits::definition($id) !== null) {
+            return true;
+        }
+        // A plugin fragment may itself end in __fixed; only templates have a fixed-instructions entry.
+        if (str_ends_with($id, PromptWording::FIXED_SUFFIX) && PluginPromptFragments::find($id) === null) {
+            // Fixed instructions come only from template files; fixedDetail() says whether this one has any.
+            $base = substr($id, 0, -strlen(PromptWording::FIXED_SUFFIX));
+
+            return isset(self::TEMPLATES[$base]) || isset(self::ADDITIONAL_TEMPLATES[$base]) || isset(PromptWording::WORKER_FILES[$base]);
+        }
+
         return isset(self::TEMPLATES[$id]) || isset(self::ADDITIONAL_TEMPLATES[$id])
             || array_key_exists($id, PromptWording::DEFAULTS) || isset(PromptWording::WORKER_FILES[$id])
             || PluginPromptFragments::find($id) !== null;
@@ -700,11 +722,31 @@ final class PromptTemplateCatalog
     {
         $catalog = $this->catalog();
         foreach ($catalog['templates'] as &$entry) {
-            unset($entry['source'], $entry['protected_format']);
+            $entry['has_fixed'] = ($entry['fixed_text'] ?? '') !== '';
+            unset($entry['source'], $entry['protected_format'], $entry['fixed_text']);
         }
         unset($entry);
 
         return $catalog;
+    }
+
+    /**
+     * Describes a template's fixed instructions as a stored entry of their own, or null when it has none.
+     *
+     * The digest covers only the fixed text, so a saved edit goes stale when a shipped update changes it.
+     *
+     * @return array{id: string, source: string, placeholders: list<string>, digest: string}|null
+     */
+    private function fixedDetail(string $id): ?array
+    {
+        $fixed = self::isEditable($id . PromptWording::FIXED_SUFFIX) ? ($this->detail($id)['fixed_text'] ?? '') : '';
+        if ($fixed === '') {
+            return null;
+        }
+        preg_match_all(self::PLACEHOLDER, $fixed, $matches);
+
+        return ['id' => $id . PromptWording::FIXED_SUFFIX, 'source' => $fixed,
+            'placeholders' => array_values(array_unique($matches[1])), 'digest' => hash('sha256', $fixed)];
     }
 
     /**
@@ -726,6 +768,7 @@ final class PromptTemplateCatalog
             'editable' => true,
             'wording_mode' => 'replace',
             'protected_format' => $before . $after,
+            'fixed_text' => $shipped === null ? '' : PromptWording::fixedText($id, $shipped),
             'available' => $source !== null,
             'source' => $source,
             'placeholders' => [],
@@ -754,6 +797,7 @@ final class PromptTemplateCatalog
         $file = PromptWording::WORKER_FILES[$id] ?? null;
         $source = PromptWording::DEFAULTS[$id] ?? null;
         $protected = PromptWording::OWNED_RULES[$id] ?? '';
+        $fixed = '';
         if ($file !== null) {
             [$worker, $filename] = explode('/', $file, 2);
             $extension = str_contains($filename, '.') ? '' : '.txt';
@@ -761,6 +805,7 @@ final class PromptTemplateCatalog
             if ($text !== null) {
                 [$before, $source, $after] = PromptWording::templateParts($id, $text);
                 $protected = $before . $after;
+                $fixed = PromptWording::fixedText($id, $text);
             }
         }
         $placeholders = $meta['placeholders'] ?? [];
@@ -781,6 +826,7 @@ final class PromptTemplateCatalog
             'owner_edit' => in_array($id, PromptWording::OWNER_IDS, true),
             'available' => $file === null || $source !== null,
             'protected_format' => $protected,
+            'fixed_text' => $fixed,
             'source' => $source,
             'placeholders' => $placeholders,
             'digest' => $source === null ? null : hash('sha256', $source),

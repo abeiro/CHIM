@@ -94,6 +94,8 @@ final class WaitDiaryWorker implements WorkerInterface
                     $diaries->runJob($id);
                     WorkerUnit::clear(self::NAME, (string) $id);
                     $report->unitsDone++;
+                } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                    return $report->deferred();
                 } catch (Throwable $exception) {
                     // Only the class is kept: a provider or database message could repeat a line.
                     WorkerUnit::recordFailure(self::NAME, (string) $id, $exception::class);

@@ -14,9 +14,7 @@
  * another actor takes one over, the link moves to the new NPC and remembers
  * the previous owner (replaced_character_id, replaced_name) for information.
  * Links are runtime state: loading a save never rewinds them, and npc.add
- * corrects them when the actors appear. Migration Version20261106120000
- * archives the retired assignment_id and assignment_revision values in
- * chim_retired_20261106 and drops the columns.
+ * corrects them when the actors appear.
  */
 declare(strict_types=1);
 

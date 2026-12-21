@@ -6,7 +6,7 @@
  * Rows come only from a catalog package import (origin "package"). The topic is a supplied article or a
  * custom-only topic; there is no foreign key, so no import or edit removes a binding by cascade. Retrieval
  * reads the bindings of the speaking NPC's base records to leave that NPC's own article out of its prompt.
- * Migration Version20261202233000 creates the table with its checks.
+ * The release schema creates the table with its checks.
  */
 declare(strict_types=1);
 

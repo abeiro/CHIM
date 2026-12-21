@@ -100,7 +100,7 @@
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label > .muted { color:#b9b9b9; font-size:12px; font-weight:400; }
 /* Authored prose reads in the body face like the donor; JSON and metadata in Info keep the monospace face. */
 :is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"], [data-npc-editor-panel="relationships"]) > label > textarea { font-family:inherit; }
-:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"]) textarea { font-family:inherit; }
+:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"], [data-npc-editor-panel="roleplay"]) textarea { font-family:inherit; }
 /* Donor long-text fields are 134px tall (96px x 1.4). The one-line name stays compact. */
 :is([data-npc-editor-panel], .npc-field-cell) > label > textarea:is([name="prompt_head"], [name="core"], [name="npc_static_bio"], [name="appearance"], [name="personality"], [name="relationships"], [name="occupation"]) { min-height:134px; }
 /* Donor hints sit under their control in light 12px text. */
@@ -163,8 +163,19 @@
 .npc-gps-icon { margin-left:6px; color:#ff6b6b; opacity:0.95; }
 .npc-divider { height:1px; background: linear-gradient(90deg, transparent, rgba(242, 124, 17, 0.3) 50%, transparent); margin:0; }
 .npc-fields { display:flex; flex-direction:column; gap:8px; }
-.npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; overflow-wrap:anywhere; }
-.npc-catalog-tags span:not(.npc-label-icon) { padding:2px 9px; border:1px solid #725339; border-radius:999px; color:#ffb570; font-size:.9em; }
+.npc-oghma-tag-list { display:grid; gap:8px; min-width:0; }
+.npc-oghma-tag-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-width:0; }
+.npc-oghma-tag-chips > span { display:inline-flex; align-items:center; gap:4px; max-width:100%; overflow-wrap:anywhere; padding:2px 4px 2px 10px; border:1px solid #725339; border-radius:999px; color:#ffb570; font-size:13px; }
+.npc-oghma-tag-list .npc-oghma-tag-chips button { min-width:22px; min-height:22px !important; padding:0 !important; border:0 !important; border-radius:50% !important; background:none !important; color:inherit !important; font-size:17px !important; line-height:1; cursor:pointer; }
+.npc-oghma-tag-list .npc-oghma-tag-chips button:hover { background:#725339 !important; color:white !important; }
+.npc-oghma-tag-list input { width:100%; min-width:0; }
+@media (min-width: 521px) {
+    .npc-sec .npc-row:has(> .npc-oghma-tag-list) > .npc-row-name { grid-row:2; }
+    .npc-sec .npc-row > .npc-oghma-tag-list { display:contents; }
+    .npc-sec .npc-oghma-tag-list > * { grid-column:2; }
+    .npc-sec .npc-oghma-tag-list > input { grid-row:2; margin:0 !important; }
+}
+.npc-oghma-tag-hint:empty { display:none; }
 .npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); overflow-wrap:anywhere; }
 .npc-bio-generate-dialog h2 { margin:0 0 .25rem; }
 .npc-bio-generate-dialog p { margin:.35rem 0; }
@@ -187,12 +198,12 @@
 /* Donor race art at the donor's narrowest size (140px), fixed so lazy loads never shift the card and the fields
    column keeps room for full profile and voice names. The dark fill shows until the image arrives. */
 .npc-race-art { width:clamp(96px, 10vw, 140px); height:auto; aspect-ratio:1; object-fit:cover; display:block; background:#1e1e1e; }
-/* Card portraits are ovals with a thin accent ring, so the face reads as a portrait rather than a flat square. */
-.npc-card .npc-right { border-radius:50%; overflow:hidden; isolation:isolate; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .55), 0 6px 16px rgba(0, 0, 0, .45); }
-.npc-card .npc-race-art { width:clamp(84px, 8.5vw, 116px); aspect-ratio:4 / 5; }
+/* Scale the portrait and its corners together when the card has less space. */
+.npc-card .npc-right { width:min(168px, 45%); border-radius:14.2857% / 13.6364%; overflow:hidden; isolation:isolate; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .55), 0 6px 16px rgba(0, 0, 0, .45); }
+.npc-card .npc-race-art { width:100%; aspect-ratio:21 / 22; }
 @media (max-width: 720px){ .npc-race-art { width:72px; } }
 /* NPC editor: compact heading and saved summary, draft markers, unknown-outcome review and sticky Save/Cancel. */
-.npc-editor-heading h1 { font-family:MagicCards, serif; font-size:1.5rem; line-height:1.25; overflow-wrap:anywhere; }
+.npc-editor-heading h1 { font-family:MagicCards, serif; font-size:1.5rem; line-height:1.25; word-spacing:6px; overflow-wrap:anywhere; }
 .npc-editor-heading h1 { margin:0; }
 .npc-editor-eyebrow { display:block; color:#9a9a9a; font-family:system-ui, sans-serif; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
 .npc-editor-name { display:block; font-size:1.4rem; }
@@ -229,9 +240,9 @@
    dialog's own bar in the dialog), so Save stays reachable on every width. */
 .panel.npc-editor-form { overflow:visible; }
 .page-heading.npc-editor-heading { position:sticky; top:0; z-index:2; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 4px; padding:10px 0; background:#232323; border-bottom:1px solid #444; }
-/* The portrait beside the title, the same oval and ring as the cards; My tags and the star sit before the actions. */
+/* The portrait beside the title, the same corners and ring as the cards; My tags and the star sit before the actions. */
 .npc-editor-title { display:flex; align-items:center; gap:12px; min-width:0; }
-.npc-editor-portrait { flex:none; width:44px; height:52px; border-radius:50%; object-fit:cover; object-position:50% 20%; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .65), 0 0 14px rgba(242, 124, 17, .25); background:#1e1e1e; }
+.npc-editor-portrait { flex:none; width:68px; height:72px; border-radius:10px; object-fit:cover; object-position:50% 20%; box-shadow:0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .65), 0 0 14px rgba(242, 124, 17, .25); background:#1e1e1e; }
 .npc-editor-heading > .npc-editor-meta { flex:0 1 auto; flex-wrap:nowrap; margin:0 0 0 auto; padding:0; border:0; }
 .npc-editor-heading > .npc-editor-meta + .npc-editor-actions { margin-left:0; }
 .npc-editor-dialog .page-heading.npc-editor-heading { top:var(--npc-dialog-bar-h, 0px); }
@@ -246,10 +257,9 @@
     .npc-editor-tabs { grid-template-columns:repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-    /* Narrow: the profile panel opens in the flow, full width, and the letters become one row that scrolls sideways. */
+    /* Narrow: the profile panel opens in the flow, full width, and the letters wrap onto rows as on the other library pages. */
     .npc-library-pills > [data-npc-profiles][open] { flex-basis:100%; }
     [data-npc-profiles][open] > :not(summary) { position:static; width:auto; max-width:none; margin-top:6px; box-shadow:none; }
-    .npc-alphabet { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; scrollbar-width:thin; }
     .npc-alphabet button { flex:0 0 auto; }
     .npc-list-status > [data-npc-favorite-reload] { margin-left:0; }
     .npc-editor-heading h1 { font-size:1.2rem; }
@@ -536,6 +546,9 @@
 .npc-rel-dialog :is(input, textarea):focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
 .npc-rel-detail-line { display:flex; gap:6px; }
 .npc-rel-dialog button { width:auto !important; min-width:0 !important; margin:0 !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#2a2a2a !important; box-shadow:none !important; cursor:pointer; }
+/* The shared × (page-shell.css .chim-dialog-close) keeps its own size and look inside these dialogs' button reset. */
+.npc-rel-dialog .chim-dialog-close { width:32px !important; min-width:32px !important; height:32px; padding:0 !important; margin:0 0 0 auto !important; border-color:var(--chim-border, #404040) !important; border-radius:6px !important; background:transparent !important; }
+.npc-rel-dialog .chim-dialog-close:hover { border-color:var(--chim-accent, #f27c11) !important; }
 .npc-rel-detail-line > button { padding:4px 10px !important; color:#888 !important; }
 .npc-rel-suggestions:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
 .npc-rel-suggestions > button { padding:4px 8px !important; color:#ccc !important; background:#262626 !important; font-size:.8rem !important; }
@@ -774,8 +787,8 @@
 .npc-voicefilter-label > select { width:100%; box-sizing:border-box; }
 [data-npc-editor-panel] .npc-voicefilter-desc { margin-top:-.5rem; color:#b9b9b9; }
 [data-npc-editor-panel] .npc-voicefilter-desc:empty { display:none; }
-/* Roleplay and Info text areas use the donor's monospace text. */
-.npc-editor-form :is([data-npc-editor-panel="roleplay"], [data-npc-editor-panel="info"], [data-npc-editor-panel="info"] .npc-metadata-collapse-body) > label > textarea { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; }
+/* Info text areas (JSON and metadata) use monospace; Roleplay prose keeps the body face. */
+.npc-editor-form :is([data-npc-editor-panel="info"], [data-npc-editor-panel="info"] .npc-metadata-collapse-body) > label > textarea { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; }
 /* Info: record facts side by side at the end, then the saved values and, apart, Delete. */
 .npc-info-facts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); column-gap:16px; }
 /* Sections inside a tab: the donor's bordered #252525 cards with a title row. */
@@ -1009,7 +1022,13 @@
 .npc-versions-dialog[open] { display:flex; flex-direction:column; }
 .npc-versions-dialog::backdrop { background:rgba(0, 0, 0, .65); }
 .npc-versions-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 16px; padding:14px 16px 6px; border-bottom:1px solid #333; }
-.npc-versions-head h2 { margin:0; color:#f27c11; font-size:1.25rem; }
+/* The head is the shared .chim-dialog-head (title font, × close); the titles block takes the free width. */
+.npc-versions-dialog .npc-versions-head { margin:0; padding:14px 16px 10px; }
+.npc-versions-titles { flex:1 1 auto; min-width:0; }
+.npc-versions-dialog.is-empty { height:auto; }
+.npc-versions-dialog.is-empty .npc-versions-detail { display:none; }
+.npc-versions-dialog.is-empty .npc-versions-list { flex:1 1 auto; max-width:none; border-right:0; }
+.npc-versions-dialog.is-empty .npc-versions-list { padding:10px 16px 14px; }
 .npc-versions-head h2:focus-visible, .npc-versions-outcome h3:focus-visible, .npc-version-confirm h4:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 .npc-versions-head h2:focus:not(:focus-visible) { outline:none; }
 .npc-versions-sub { margin:2px 0 0; color:#9fb1c9; font-size:.85rem; overflow-wrap:anywhere; }
@@ -1092,6 +1111,7 @@
 .npc-version-goal-status { margin-right:6px; padding:0 4px; border:1px solid #555; border-radius:4px; color:#cfd9ea; font-size:.7rem; }
 @media (max-width: 760px) {
     .npc-versions-dialog { width:calc(100vw - 1rem); height:calc(100vh - 1rem); height:calc(100dvh - 1rem); max-height:calc(100vh - 1rem); max-height:calc(100dvh - 1rem); }
+    .npc-versions-dialog.is-empty { height:auto; }
     .npc-versions-body { flex-direction:column; overflow:auto; }
     .npc-versions-list { flex:0 0 auto; max-width:none; max-height:34vh; max-height:34dvh; border-right:0; border-bottom:1px solid #4a4a4a; }
     .npc-versions-detail { flex:0 0 auto; overflow:visible; }
@@ -1130,7 +1150,7 @@
 [data-npc-mtm] .npc-mtm-link { margin:6px 0 0; font-size:.85rem; }
 [data-npc-mtm] .npc-mtm-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0; }
 [data-npc-mtm] .npc-mtm-actions > button { margin:0 !important; padding:5px 12px !important; font-size:.85rem !important; }
-[data-npc-mtm] .npc-mtm-primary { border:1px solid #f27c11 !important; background:#f27c11 !important; color:#111 !important; font-weight:700 !important; }
+/* Save Memory is a save, so it takes the shared green .btn-save (buttons.css) instead of an orange fill of its own. */
 [data-npc-mtm] .npc-mtm-actions > button[aria-disabled="true"] { opacity:.55 !important; cursor:not-allowed !important; }
 [data-npc-mtm] .npc-mtm-primary[aria-disabled="true"] { border-color:#555 !important; background:#3a3a3a !important; color:#c8c8c8 !important; }
 [data-npc-mtm] .npc-mtm-actions > button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
@@ -1241,11 +1261,8 @@
 .npc-voice-preview .voice-preview { margin:0; }
 .npc-voice-preview #voice-preview-heading { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 
-/* Oghma map tab (npc-oghma-map.js): a spider web of the articles one NPC can read, with a details and list column
-   beside it. The web sits in Apocrypha, drawn with CSS and SVG only: green-black ink under a teal haze, black ink oozing in
-   from the edges and a vignette. Each group kind has a colour (--k) its orb is made of; orange is kept for what the NPC
-   learned in play, ink green for the web itself and gold for the NPC in the middle. */
-.oghma-map { --om-ink:#050b09; --om-panel:rgba(12, 19, 15, .92); --om-border:#2c3a31; --om-line:rgba(110, 200, 165, .26); --om-green:#a2cc42; --om-text:#ebe7da; }
+/* Oghma Map uses the NPC editor's neutral fields. Group colours identify the nodes and list markers. */
+.oghma-map { --om-ink:var(--chim-bg); --om-panel:#222; --om-border:var(--chim-line-strong); --om-line:rgba(110, 200, 165, .26); --om-text:var(--chim-text-bright); }
 .oghma-map .kind-hold { --k:#6f9bd1; }
 .oghma-map .kind-faction { --k:#a58bd6; }
 .oghma-map .kind-name { --k:#4fb3a9; }
@@ -1258,51 +1275,30 @@
 .oghma-map.npc-tab-section { margin-top:0; padding:0; border:0; background:none; }
 /* One toolbar: search, the two filters as chips, then the summary and Refresh at the right; it wraps in that order. */
 .oghma-map-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
-.oghma-map .oghma-map-search { flex:1 1 200px; min-width:0; max-width:300px; height:32px; margin:0; padding:4px 10px; border:1px solid var(--om-border); border-radius:6px; background:#12160f; color:var(--om-text); font-size:.85rem; }
-.oghma-map .oghma-map-search:focus-visible { border-color:var(--om-green); outline:2px solid rgba(162, 204, 66, .45); outline-offset:1px; }
+.oghma-map .oghma-map-search { flex:1 1 200px; min-width:0; max-width:300px; height:32px; margin:0; padding:4px 10px; border:1px solid var(--om-border); border-radius:6px; background:#2a2a2a; color:var(--om-text); font-size:.85rem; }
+.oghma-map .oghma-map-search:focus-visible { border-color:var(--chim-accent); outline:2px solid var(--chim-btn-focus); outline-offset:1px; }
 .oghma-map-filters { display:flex; flex-wrap:wrap; gap:6px; }
-.oghma-map .oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; height:32px; margin:0; padding:0 11px; border:1px solid var(--om-border); border-radius:16px; background:#151912; color:#d4d6cc; font-size:.8rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:border-color .15s, background .15s; }
-.oghma-map .oghma-map-toggle:hover { border-color:#56643f; }
-.oghma-map .oghma-map-toggle:has(input:checked) { border-color:var(--om-green); background:rgba(162, 204, 66, .13); color:#e4f2bd; }
-.oghma-map .oghma-map-toggle:has(input:focus-visible) { outline:2px solid var(--om-green); outline-offset:2px; }
-.oghma-map .oghma-map-toggle input { width:14px; height:14px; margin:0; accent-color:#8fb83a; }
+.oghma-map .oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; height:32px; margin:0; padding:0 11px; border:1px solid var(--om-border); border-radius:16px; background:var(--chim-surface-2); color:#ddd; font-size:.8rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:border-color .15s, background .15s; }
+.oghma-map .oghma-map-toggle:hover { border-color:#777; }
+.oghma-map .oghma-map-toggle:has(input:checked) { border-color:var(--chim-accent); background:var(--chim-accent-soft); color:#ffcf9e; }
+.oghma-map .oghma-map-toggle:has(input:focus-visible) { outline:2px solid var(--chim-accent); outline-offset:2px; }
+.oghma-map .oghma-map-toggle input { width:14px; height:14px; margin:0; accent-color:var(--chim-accent); }
 .oghma-map-meta { display:flex; align-items:center; gap:10px; min-width:0; margin-left:auto; }
-.oghma-map-summary { min-width:0; margin:0; overflow:hidden; color:#a3a597; font-size:.8rem; white-space:nowrap; text-overflow:ellipsis; cursor:help; }
+.oghma-map-summary { min-width:0; margin:0; overflow:hidden; color:#aaa; font-size:.8rem; white-space:nowrap; text-overflow:ellipsis; cursor:help; }
 .oghma-map-meta > button { flex:none; }
 .oghma-map-status { margin:6px 0 0; color:#b9b9b9; font-size:.84rem; }
 .oghma-map-status:empty { display:none; }
 .oghma-map-body { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 330px); gap:12px; margin-top:10px; }
 /* The stage frames the backdrop, the web on it and the trail, legend and notes over it. */
 .oghma-map-stage { position:relative; min-width:0; overflow:hidden; border:1px solid var(--om-border); border-radius:10px; background:var(--om-ink); isolation:isolate; }
-.oghma-map-backdrop { position:absolute; inset:0; z-index:0; overflow:hidden; pointer-events:none; }
-.oghma-map-backdrop > div { position:absolute; }
-/* Apocrypha's air: a teal-green haze over green-black ink, lighter in the middle, with slow swirls of colour. */
-.oghma-map-haze { inset:0; background:
-    radial-gradient(ellipse 46% 52% at 50% 50%, rgba(46, 128, 108, .30), rgba(46, 128, 108, .08) 55%, transparent 80%),
-    radial-gradient(ellipse 38% 30% at 22% 28%, rgba(96, 140, 52, .16), transparent 70%),
-    radial-gradient(ellipse 40% 34% at 80% 72%, rgba(34, 112, 104, .18), transparent 70%),
-    radial-gradient(ellipse 30% 26% at 76% 18%, rgba(70, 120, 92, .10), transparent 70%),
-    conic-gradient(from 210deg at 50% 52%, rgba(60, 150, 120, .07), transparent 18%, rgba(90, 140, 60, .06) 38%, transparent 56%, rgba(40, 120, 110, .07) 76%, transparent 92%, rgba(60, 150, 120, .07)),
-    #06100d; }
-/* A faint ink texture: fractal noise drawn once as a tiny inline SVG, blotching the haze with darker ink. */
-.oghma-map-haze::after { content:""; position:absolute; inset:0; opacity:.28; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.011 .017' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .01 0 0 0 0 .04 0 0 0 0 .03 2.6 0 0 0 -1.15'/%3E%3C/filter%3E%3Crect width='360' height='360' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 360px 360px; }
-/* The ink: Apocrypha's black ink hangs from the top and pools at the bottom in soft drips, creeping slowly in and out.
-   Only transform moves, so the compositor animates it; it stops in a hidden tab and stays still for reduced motion. */
-.oghma-map-ooze { z-index:3; left:-10%; width:120%; height:30%; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 300' preserveAspectRatio='none'%3E%3Cfilter id='s'%3E%3CfeGaussianBlur stdDeviation='4'/%3E%3C/filter%3E%3Cfilter id='e'%3E%3CfeGaussianBlur stdDeviation='9'/%3E%3C/filter%3E%3Cpath d='M-40 -60H1240V165H1200V165L1200 165 1192 167 1184 169 1176 172 1168 173 1160 173 1152 171 1144 166 1136 158 1128 149 1120 139 1112 129 1104 121 1096 115 1088 113 1080 114 1072 118 1064 124 1056 129 1048 133 1040 134 1032 133 1024 128 1016 123 1008 119 1000 116 992 117 984 122 976 129 968 139 960 150 952 162 944 174 936 185 928 195 920 205 912 213 904 220 896 226 888 230 880 232 872 231 864 228 856 222 848 213 840 201 832 186 824 171 816 156 808 143 800 135 792 135 784 141 776 151 768 160 760 162 752 152 744 135 736 113 728 94 720 81 712 72 704 68 696 67 688 69 680 73 672 80 664 90 656 103 648 118 640 135 632 153 624 168 616 180 608 187 600 189 592 184 584 173 576 158 568 140 560 121 552 103 544 88 536 76 528 70 520 68 512 72 504 79 496 90 488 100 480 109 472 114 464 115 456 113 448 108 440 103 432 102 424 104 416 110 408 121 400 135 392 152 384 169 376 186 368 201 360 213 352 222 344 227 336 228 328 225 320 219 312 210 304 199 296 187 288 173 280 160 272 147 264 134 256 123 248 115 240 110 232 110 224 113 216 117 208 119 200 117 192 109 184 98 176 85 168 75 160 69 152 68 144 72 136 80 128 90 120 101 112 114 104 126 96 139 88 150 80 159 72 167 64 172 56 174 48 174 40 172 32 169 24 166 16 163 8 161 0 161 -40 161Z' transform='translate(0 7)' fill='%2346b393' opacity='.2' filter='url(%23e)'/%3E%3Cpath d='M-40 -60H1240V165H1200V165L1200 165 1192 167 1184 169 1176 172 1168 173 1160 173 1152 171 1144 166 1136 158 1128 149 1120 139 1112 129 1104 121 1096 115 1088 113 1080 114 1072 118 1064 124 1056 129 1048 133 1040 134 1032 133 1024 128 1016 123 1008 119 1000 116 992 117 984 122 976 129 968 139 960 150 952 162 944 174 936 185 928 195 920 205 912 213 904 220 896 226 888 230 880 232 872 231 864 228 856 222 848 213 840 201 832 186 824 171 816 156 808 143 800 135 792 135 784 141 776 151 768 160 760 162 752 152 744 135 736 113 728 94 720 81 712 72 704 68 696 67 688 69 680 73 672 80 664 90 656 103 648 118 640 135 632 153 624 168 616 180 608 187 600 189 592 184 584 173 576 158 568 140 560 121 552 103 544 88 536 76 528 70 520 68 512 72 504 79 496 90 488 100 480 109 472 114 464 115 456 113 448 108 440 103 432 102 424 104 416 110 408 121 400 135 392 152 384 169 376 186 368 201 360 213 352 222 344 227 336 228 328 225 320 219 312 210 304 199 296 187 288 173 280 160 272 147 264 134 256 123 248 115 240 110 232 110 224 113 216 117 208 119 200 117 192 109 184 98 176 85 168 75 160 69 152 68 144 72 136 80 128 90 120 101 112 114 104 126 96 139 88 150 80 159 72 167 64 172 56 174 48 174 40 172 32 169 24 166 16 163 8 161 0 161 -40 161Z' fill='%23020806' filter='url(%23s)'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; opacity:.9; will-change:transform; animation:oghma-map-ooze 26s ease-in-out infinite alternate; }
-.oghma-map-ooze.is-top { top:0; transform-origin:50% 0; }
-.oghma-map-ooze.is-bottom { bottom:0; height:22%; transform-origin:50% 50%; scale:-1 -1; animation-duration:31s; animation-delay:-9s; }
-@keyframes oghma-map-ooze {
-    0% { transform:translate3d(0, -30%, 0) scaleY(.82); }
-    55% { transform:translate3d(-3%, -4%, 0) scaleY(1.06); }
-    100% { transform:translate3d(-5%, -14%, 0) scaleY(.94); }
-}
-.oghma-map.is-paused .oghma-map-ooze { animation-play-state:paused; }
-/* A soft vignette fades the edges into the card. */
-.oghma-map-backdrop::after { content:""; position:absolute; inset:0; z-index:2; background:radial-gradient(ellipse 74% 70% at 50% 50%, transparent 46%, rgba(3, 8, 6, .5) 76%, rgba(3, 8, 6, .9) 100%); }
+/* Keep labels readable over the same star field as the CHIM header. */
+.oghma-map-backdrop { position:absolute; inset:0; z-index:0; pointer-events:none; background:
+    radial-gradient(ellipse at center, rgba(4, 6, 12, .18), rgba(4, 6, 12, .56)),
+    #080b12 url('navbarback.png') 88.57% center / cover no-repeat; }
 .oghma-map-trail, .oghma-map-legend, .oghma-map-more, .oghma-map-void { z-index:2; }
-.oghma-map-trail { position:absolute; top:10px; left:10px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; max-width:calc(100% - 20px); padding:3px 8px; border:1px solid rgba(120, 200, 170, .16); border-radius:16px; background:rgba(4, 10, 8, .74); font-size:.86rem; }
+.oghma-map-trail { position:absolute; top:10px; left:10px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; max-width:calc(100% - 20px); padding:3px 8px; border:1px solid var(--chim-border); border-radius:16px; background:rgba(23, 23, 23, .85); font-size:.86rem; }
 .oghma-map-trail span.oghma-map-step { padding:0 4px; color:var(--om-text); font-weight:700; }
-.oghma-map-sep { color:#6b7560; }
+.oghma-map-sep { color:#999; }
 /* The web is drawn in its own pixels (the script sets its viewBox to its size), so labels keep their size at any width. */
 .oghma-map-web { position:relative; z-index:1; display:block; width:100%; height:clamp(520px, calc(100vh - 250px), 760px); background:none; -webkit-user-select:none; user-select:none; }
 .oghma-map-web:focus-visible { outline:none; }
@@ -1333,19 +1329,19 @@
 .oghma-map-node:focus-visible .oghma-map-mark, .oghma-map-centre:focus-visible .oghma-map-mark { stroke:#fff; stroke-width:2; stroke-dasharray:4 3; }
 .oghma-map-group:hover .oghma-map-dot, .oghma-map-group.is-open .oghma-map-dot { fill:color-mix(in srgb, var(--k) 66%, #07120e); }
 /* Labels: a group's name sits on a flat dark plate along its spoke; an article's carries a thin dark edge. */
-.oghma-map-plate { fill:#09140f; stroke:none; pointer-events:none; }
-.oghma-map-group:is(:hover, .is-lit, .is-open) .oghma-map-plate { fill:color-mix(in srgb, var(--k) 22%, #09140f); }
+.oghma-map-plate { fill:var(--chim-bg); stroke:none; pointer-events:none; }
+.oghma-map-group:is(:hover, .is-lit, .is-open) .oghma-map-plate { fill:var(--chim-surface-2); }
 .oghma-map-group-label { fill:#f1efe4; font-weight:700; pointer-events:none; }
-.oghma-map-label { fill:#d8dccd; pointer-events:none; paint-order:stroke; stroke:#06100d; stroke-width:3px; stroke-linejoin:round; }
+.oghma-map-label { fill:#ddd; pointer-events:none; paint-order:stroke; stroke:#111; stroke-width:3px; stroke-linejoin:round; }
 .oghma-map-node.is-gain .oghma-map-label { fill:#ffb866; font-weight:700; }
-.oghma-map-more-bead .oghma-map-label { fill:#b9c7b4; font-style:italic; }
-.oghma-map-node.is-selected .oghma-map-label { fill:#e4f2bd; font-weight:700; }
+.oghma-map-more-bead .oghma-map-label { fill:#bbb; font-style:italic; }
+.oghma-map-node.is-selected .oghma-map-label { fill:#ffcf9e; font-weight:700; }
 .oghma-map-node:is(:hover, :focus-visible, .is-lit) .oghma-map-label { fill:#fff; }
 /* Category arcs inside the ring of an open strand; the chosen one is thicker. */
 .oghma-map-cat-band { fill:none; stroke:color-mix(in srgb, var(--k) 60%, #07120e); stroke-width:4; stroke-linecap:round; }
 .oghma-map-cat:is(:hover, .is-focus-cat) .oghma-map-cat-band { stroke:var(--k); stroke-width:6; }
 .oghma-map-cat:focus-visible .oghma-map-cat-band { stroke:#fff; stroke-dasharray:6 4; }
-.oghma-map-cat-label { fill:color-mix(in srgb, var(--k) 45%, #fff); font-weight:600; pointer-events:none; paint-order:stroke; stroke:#06100d; stroke-width:3px; stroke-linejoin:round; }
+.oghma-map-cat-label { fill:color-mix(in srgb, var(--k) 45%, #fff); font-weight:600; pointer-events:none; paint-order:stroke; stroke:#111; stroke-width:3px; stroke-linejoin:round; }
 /* Pointing at or focusing a node lights its path back to the centre in its colour and dims the rest of the web. */
 .oghma-map-web.is-tracing :is(.oghma-map-node, .oghma-map-dim, .oghma-map-silk, .oghma-map-spoke):not(.is-lit) { opacity:.3; }
 .oghma-map-web.is-tracing :is(.oghma-map-silk, .oghma-map-spoke).is-lit { stroke:var(--k); stroke-width:2; }
@@ -1358,43 +1354,43 @@
 .oghma-map-face { pointer-events:none; }
 .oghma-map-monogram { fill:#f3dfa6; font-family:Georgia, "Times New Roman", serif; font-weight:700; letter-spacing:1px; pointer-events:none; }
 .oghma-map-centre-name { fill:#f6eed6; font-weight:700; pointer-events:none; }
-.oghma-map-centre-curve { fill:#f3dfa6; letter-spacing:.04em; pointer-events:none; paint-order:stroke; stroke:#06100d; stroke-width:4px; stroke-linejoin:round; }
+.oghma-map-centre-curve { fill:#f3dfa6; letter-spacing:.04em; pointer-events:none; paint-order:stroke; stroke:#111; stroke-width:4px; stroke-linejoin:round; }
 .oghma-map-back { fill:#f2c96b; font-weight:600; pointer-events:none; }
 .oghma-map-centre[role="button"] { cursor:pointer; }
 .oghma-map-centre[role="button"]:hover .oghma-map-centre-rim { stroke:#f3d48a; }
 /* The legend sits at the foot of the web and the hint at its top right, both on flat dark plates. */
-.oghma-map-legend { position:absolute; left:10px; bottom:10px; display:inline-flex; flex-wrap:wrap; gap:4px 12px; max-width:calc(100% - 20px); padding:4px 10px; border:1px solid rgba(120, 200, 170, .14); border-radius:8px; background:rgba(4, 10, 8, .86); color:#b9bcae; font-size:.74rem; pointer-events:none; }
+.oghma-map-legend { position:absolute; left:10px; bottom:10px; display:inline-flex; flex-wrap:wrap; gap:4px 12px; max-width:calc(100% - 20px); padding:4px 10px; border:1px solid var(--chim-border); border-radius:8px; background:rgba(23, 23, 23, .9); color:#bbb; font-size:.74rem; pointer-events:none; }
 .oghma-map-key { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .oghma-map-key-kind { fill:var(--k); }
 .oghma-map-key-gain { fill:#f27c11; }
 .oghma-map-key-ring { fill:none; stroke:#f27c11; stroke-width:1.5; }
 .oghma-map-key-advanced { fill:#8a929e; stroke:#f5f5f5; stroke-width:1.5; }
-.oghma-map-more { position:absolute; right:10px; top:10px; max-width:46%; margin:0; padding:4px 10px; border-radius:8px; background:rgba(4, 10, 8, .86); color:#b9bcae; font-size:.76rem; text-align:right; pointer-events:none; }
+.oghma-map-more { position:absolute; right:10px; top:10px; max-width:46%; margin:0; padding:4px 10px; border-radius:8px; background:rgba(23, 23, 23, .9); color:#bbb; font-size:.76rem; text-align:right; pointer-events:none; }
 .oghma-map-more[hidden], .oghma-map-void[hidden] { display:none; }
 /* Empty state: nothing at this level with these filters or this search. */
-.oghma-map-void { position:absolute; left:50%; top:calc(50% + 74px); margin:0; padding:6px 14px; transform:translateX(-50%); border:1px dashed rgba(120, 200, 170, .4); border-radius:16px; background:rgba(4, 10, 8, .86); color:#d3dccb; font-size:.84rem; white-space:nowrap; pointer-events:none; }
+.oghma-map-void { position:absolute; left:50%; top:calc(50% + 74px); margin:0; padding:6px 14px; transform:translateX(-50%); border:1px dashed #666; border-radius:16px; background:rgba(23, 23, 23, .9); color:#ddd; font-size:.84rem; white-space:nowrap; pointer-events:none; }
 .oghma-map-side { display:flex; flex-direction:column; gap:8px; min-width:0; height:clamp(520px, calc(100vh - 250px), 760px); }
 .oghma-map-details { flex:none; max-height:45%; padding:10px 12px; border:1px solid var(--om-border); border-radius:10px; background:var(--om-panel); overflow:auto; }
 .oghma-map-details h4 { margin:0 0 4px; color:var(--k, #f2bd7f); font-size:1rem; }
 .oghma-map-details p { margin:0; font-size:.84rem; }
-.oghma-map-facts { color:#9a9d90; margin-bottom:8px !important; }
+.oghma-map-facts { color:#aaa; margin-bottom:8px !important; }
 .oghma-map-facts.is-gain { color:#ffb866; }
 .oghma-map-content { white-space:pre-wrap; color:#ddd; line-height:1.45; }
-.oghma-map-loading { color:#9a9d90; }
-.oghma-map-list-title { margin:2px 0 0; color:#c9ccbd; font-size:.82rem; font-weight:700; }
+.oghma-map-loading { color:#aaa; }
+.oghma-map-list-title { margin:2px 0 0; color:#ccc; font-size:.82rem; font-weight:700; }
 .oghma-map-list-title:empty { display:none; }
 .oghma-map-list { position:relative; flex:1 1 auto; min-height:0; margin:0; padding:0; list-style:none; overflow:auto; border:1px solid var(--om-border); border-radius:10px; background:var(--om-panel); }
-.oghma-map-row { border-bottom:1px solid rgba(162, 204, 66, .08); transition:background .12s; }
+.oghma-map-row { border-bottom:1px solid var(--chim-border-soft); transition:background .12s; }
 .oghma-map-row-button { display:flex; justify-content:space-between; gap:8px; width:100%; text-align:left; }
-.oghma-map-row.is-hot { background:rgba(162, 204, 66, .08); }
-.oghma-map-row.is-selected { background:rgba(162, 204, 66, .12); box-shadow:inset 3px 0 0 var(--om-green); }
+.oghma-map-row.is-hot { background:var(--chim-surface-2); }
+.oghma-map-row.is-selected { background:var(--chim-accent-soft); box-shadow:inset 3px 0 0 var(--chim-accent); }
 .oghma-map-row.is-hub .oghma-map-row-name::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--k); vertical-align:1px; }
 .oghma-map-row.is-gain { background:rgba(242, 124, 17, .07); box-shadow:inset 3px 0 0 #f27c11; }
 .oghma-map-row.is-gain .oghma-map-row-name { color:#ffb866; }
 .oghma-map-row.is-recent .oghma-map-row-name { color:#ff9738; }
 .oghma-map-row-name { min-width:0; overflow-wrap:anywhere; font-weight:500; }
-.oghma-map-row-meta { flex:none; color:#8d9083; font-size:.78rem; font-weight:400; }
-.oghma-map-empty { margin:8px; padding:10px; border:1px dashed rgba(162, 204, 66, .3); border-radius:8px; color:#aeb3a0; font-size:.84rem; text-align:center; }
+.oghma-map-row-meta { flex:none; color:#aaa; font-size:.78rem; font-weight:400; }
+.oghma-map-empty { margin:8px; padding:10px; border:1px dashed var(--chim-line-strong); border-radius:8px; color:#bbb; font-size:.84rem; text-align:center; }
 /* Narrow screens: the list goes under the web, which grows taller than wide so the rings keep room for their labels. */
 @media (max-width: 900px) {
     .oghma-map-body { grid-template-columns:minmax(0, 1fr); }
@@ -1409,15 +1405,13 @@
 @media (max-width: 600px) {
     .oghma-map-legend { position:relative; left:auto; bottom:auto; display:flex; max-width:none; border-width:1px 0 0; border-radius:0; }
     .oghma-map-more { position:relative; right:auto; top:auto; max-width:none; border-radius:0; text-align:left; }
-    .oghma-map-ooze { height:22%; }
 }
 /* Phones: the web is taller still, so its narrow rings have room for names. */
 @media (max-width: 480px) {
     .oghma-map-web { height:min(150vw, 620px); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .oghma-map-web *, .oghma-map-row, .oghma-map-ooze { animation:none !important; transition:none !important; }
-    .oghma-map-ooze { transform:translate3d(0, -16%, 0); }
+    .oghma-map-web *, .oghma-map-row { animation:none !important; transition:none !important; }
 }
 @media (forced-colors: active) {
     .oghma-map-backdrop { display:none; }
@@ -1472,17 +1466,14 @@ button.npc-tip:focus-visible { outline:2px solid #f27c11 !important; outline-off
 :is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead) > button.npc-tip { order:-1; margin-top:calc((1.3em - 16px) / 2) !important; }
 :is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec .npc-sec-subhead > button.npc-tip { margin-top:0 !important; }
 :is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec :is(.npc-row-name, .npc-bgl-rules > .npc-bgl-item > dt, .npc-bgl-home-label, .npc-sec-subhead):not(:has(> button.npc-tip))::before { content:""; flex:none; width:16px; }
-:is(.npc-editor-form, [data-npc-editor-extra]) .npc-sec .npc-catalog-tags { padding-left:22px; }
 .npc-sec label.npc-row textarea:not(.npc-name-input) { field-sizing:content; min-height:4.5em; max-height:420px; }
 /* Visible lines under a row (unsaved values, the voice filter's effect, statuses) line up with the control. */
 .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note { margin:2px 0 6px calc(var(--npc-labw) + 14px) !important; font-size:12px; }
 .npc-sec [data-npc-dynamic-choice].npc-flag-raw { display:none !important; }
 .npc-sec [data-npc-dynamic-disclosure] { margin:2px 0 4px calc(var(--npc-labw) + 14px); }
-/* The decorative glyphs before some names are left out of the cards, so the names fit their column. General's cards
-   (not Advanced) show one per row, in a fixed-width slot right before the name; the per-playthrough diary rows keep
-   theirs hidden. */
-.npc-sec .npc-label-icon { display:none; }
-[data-npc-editor-panel="general"] .npc-sec-layout :is(.npc-row-text, .npc-memory-title, .npc-llm-title, .npc-catalog-tags) > .npc-label-icon { display:inline-block; flex:none; width:1.35em; margin:0 .3em 0 0; padding:0; border:0; color:inherit; font-size:13px; font-weight:400; text-align:center; white-space:nowrap; }
+/* The decorative glyphs before setting names are not drawn: emoji stay in navigation only. */
+.npc-label-icon, .npc-glyph { display:none !important; }
+[data-npc-editor-panel="general"] .npc-sec-layout :is(.npc-row-text, .npc-memory-title, .npc-llm-title) > .npc-label-icon { flex:none; width:1.35em; margin:0 .3em 0 0; padding:0; border:0; color:inherit; font-size:13px; font-weight:400; text-align:center; white-space:nowrap; }
 /* Switches: Lock this NPC and Individual Memory Bank keep their checkbox, drawn as a switch with its word beside it. */
 .npc-sec input.npc-flag-switch[type="checkbox"] { appearance:none !important; position:relative; flex:none; grid-row:1; justify-self:start; width:36px !important; height:20px !important; margin:0 !important; padding:0 !important; border:1px solid #5a5a5a !important; border-radius:999px !important; background:#454545 !important; cursor:pointer; }
 .npc-sec input.npc-flag-switch[type="checkbox"]::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#bdb8ae; transition:left .15s; }
@@ -1520,7 +1511,6 @@ button.npc-segment:disabled { opacity:.6; cursor:not-allowed; }
 .npc-actor-chips .npc-actor-fact > dd, .npc-chip > dd, .npc-sec .npc-saved dd, .npc-sec .npc-rel-player-state dd { min-height:0; margin:0; padding:0; border:0; background:none; color:#f5f1e8; font-size:13px; overflow-wrap:anywhere; }
 .npc-sec .npc-llm-row > .npc-llm-status { grid-column:2; margin:0; font-size:12px; }
 .npc-sec .npc-llm-item { font-size:12px; }
-.npc-sec .npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:5px 0; color:#ddd8cf; font-size:13px; font-weight:600; }
 /* Advanced: one closed block at the bottom of a tab; its summary names what is inside. */
 .npc-advanced { min-width:0; margin:14px 0 0; border:1px dashed #4a4a4a; border-radius:10px; }
 .npc-advanced > summary { display:flex; align-items:center; gap:12px; padding:11px 14px; list-style:none; cursor:pointer; }

@@ -5,7 +5,7 @@
 .narration-page .connector-card { margin-bottom: 10px; padding: 14px; border: 1px solid #404040; border-radius: 6px; background: #232323; box-shadow: none; }
 .narration-page .connector-title { margin: 0; color: #e8e8e8; font-size: 1.05rem; font-weight: normal; line-height: 1.25; letter-spacing: .5px; }
 /* MagicCards has a near-zero space glyph; keep multi-word headings readable. */
-.narration-page .connector-title, .narration-page h3 { word-spacing: 5px; }
+.narration-page .connector-title, .narration-page h3 { word-spacing: 6px; }
 .narration-page h3 { color: #e8e8e8; font-family: MagicCards, serif; font-size: 1.05rem; font-weight: normal; line-height: 1.25; letter-spacing: .5px; }
 .narration-page .connector-card > .connector-title, .narration-page .connector-card > h3 { margin: 0 0 10px; padding: 0 0 7px; border-bottom: 1px solid #3b352e; }
 .narration-page .hint { margin: 4px 0 0; color: #aaa; font-size: .8rem; line-height: 1.4; }

@@ -16,8 +16,7 @@
  * without audio; it does not mean the line played to its end. A missing,
  * deleted, cancelled, assumed, interrupted or foreign event inserts nothing,
  * so a late reply can never trip the foreign key or land on the wrong line.
- * When a pending line later closes unheard, a trigger of migration
- * Version20261125121500 deletes its thought in the same transaction.
+ * When a pending line closes unheard, a trigger deletes its thought in the same transaction.
  *
  * Reads join the event again and return a thought only while that line is heard.
  */

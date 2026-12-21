@@ -6,7 +6,7 @@
  * CombatBarkDAO reads and writes the single row of a playthrough while the
  * caller holds the active playthrough lock. The mapping is read-only and
  * declares columns only, so the playthrough foreign key stays owned by
- * migration Version20261125130000.
+ * the release schema.
  */
 declare(strict_types=1);
 

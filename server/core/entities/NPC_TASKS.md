@@ -12,7 +12,7 @@ complete manually.
 
 Code: `core/dbmanager/dao/NpcTaskDAO.php`, the mappings
 `AbstractNpcTask`, `AbstractNpcTaskProgress` and `AbstractNpcTaskSaveMark`,
-the migrations `Version20261126100000` and `Version20261128203000`, the save hooks in `PlaythroughDAO`
+the save hooks in `PlaythroughDAO`
 (`markTaskProgress()` from `saveRows()`, `rewindTaskProgress()` from
 `restoreRows()`), the leaf
 `api/v1/editing/npc-tasks.php`, the dialogue reader
@@ -273,9 +273,6 @@ saved or loaded:
 - a load at T drops the playthrough's marks after T, since a later
   completion on the reloaded branch takes a higher number than they hold.
 
-The migration gives save points that already exist a mark of 0, which is
-exact, because no completion existed before it.
-
 ### Limits of the boundary
 
 - **Two saves at the same game time.** The server knows a save only by its
@@ -336,13 +333,10 @@ exact, because no completion existed before it.
 - No change locks the control row after a playthrough row, so the save and
   load lock order is unchanged.
 
-## Migration
+## Storage checks
 
-`Version20261126100000` creates the three tables and the sequence with checks
-for the format, the kind and its fields, the text length (`char_length`), the
-state, the revision and the mark. Running it again changes nothing except
-giving a mark of 0 to a save point that has none. `down()` refuses while any
-task is stored, because tasks are what authors wrote.
+The release schema checks the format, kind and its fields, text length (`char_length`),
+state, revision and mark across the three tables.
 
 ## Destination tick
 

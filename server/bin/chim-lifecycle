@@ -489,22 +489,8 @@ class Lifecycle:
             if hashlib.file_digest(stream, "sha256").hexdigest() != metadata["sha256"]:
                 raise ValueError("Database backup checksum failed before migration")
         self.prove_database(self.candidate)
-        if (self.candidate / "lib/DiagnosticEvents.php").is_file():
-            # Use the same transaction and journal outcomes as the application migration action.
-            self.as_runtime(
-                "php", "-r",
-                r'require $argv[1]; try {'
-                r' $applied = Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations();'
-                r' printf("Applied %d chim migrations.\n", count($applied));'
-                r' } catch (Throwable $error) {'
-                r' fwrite(STDERR, "Chim migrations failed (" . $error::class . ").\n"); exit(1); }',
-                str(self.candidate / "managers/ServerStatus/ServerStatus.php"),
-            )
-            return
-        self.as_runtime("sh", "-c", 'cd "$1" && exec php vendor/bin/doctrine-migrations '
-                        'migrate --configuration=core/dbmanager/migrations.php '
-                        '--db-configuration=core/dbmanager/migrations-db.php --no-interaction',
-                        "chim-migrate", str(self.candidate))
+        # Run the candidate's release history and content checks while the previous server is fenced.
+        self.as_runtime("php", str(self.candidate / "bin/migrate.php"))
 
     def restore(self):
         """Restore an exact replacement while retaining the migrated database for recovery."""

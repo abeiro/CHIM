@@ -29,10 +29,10 @@
 #include "skyrim/Papyrus.h"
 #include "core/Uuid.h"
 #include "features/rpc/RpcDispatcher.h"
-#include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/npcs/ObjectNpcs.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/vision/AutoPortraits.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
@@ -89,11 +89,68 @@ namespace chim {
         // Game-thread only. Never send the one-use approval back to the HTML page.
         std::jthread packWorker;
         bool scanning = false;
+        // One write can continue after the wheel closes.
+        std::jthread diaryWorker;
+        bool diaryRunning = false;
+        bool profileRefreshPending = false;
         std::jthread draftWorker;
         bool draftRunning = false;
         std::string creatorTicket;
         std::string creatorOperation;
         std::chrono::steady_clock::time_point creatorDeadline;
+
+        // The wheel selection requests one entry. Resolve the exact conversation and destination
+        // on the worker, then let the server reject any change between preview and submit.
+        std::string writeDiary(const LoadSession& argOrigin, std::int64_t argCharacter, const std::string& argName, std::stop_token argStop) {
+            auto body = nlohmann::json{{"playthrough_id", argOrigin.playthroughId}, {"session_id", argOrigin.sessionId},
+                {"character_id", argCharacter}};
+            const auto preview = ApiClient::get().postDiary(false, body.dump(), argStop);
+            const auto& data = preview.body;
+            if (preview.status != 200 || !data.is_object() || data.value("type", "") != "diary.preview" ||
+                data.value("playthrough_id", "") != argOrigin.playthroughId || data.value("session_id", "") != argOrigin.sessionId ||
+                data.value("character_id", 0LL) != argCharacter || !data.contains("entry") || !data.contains("sources") ||
+                !data["sources"].is_array() || data["sources"].size() > 64 || data.value("source_fingerprint", "").size() != 64) {
+                spdlog::warn("diary_preview_failed status={}", preview.status);
+                if (data.is_object() && (data.value("code", "") == "no_diary_connector" || data.value("code", "") == "connector_unusable")) {
+                    return "Set up a diary model in CHIM Settings first.";
+                }
+                return "Could not load the conversation for this diary.";
+            }
+            if (data["sources"].empty()) {
+                return "No recent dialogue. Have a conversation first.";
+            }
+            const auto alreadyWritten = argName + " already wrote about this conversation.";
+            if (!data["entry"].is_null()) {
+                return alreadyWritten;
+            }
+            if (!data.contains("connector_id") || !data["connector_id"].is_number_integer() || !data.contains("connector_host") ||
+                !data["connector_host"].is_string() || data["connector_host"].get_ref<const std::string&>().empty()) {
+                return "Set up a diary model in CHIM Settings first.";
+            }
+            if (argStop.stop_requested() || !LoadEpoch::matches(argOrigin)) {
+                return {};
+            }
+            body["source_fingerprint"] = data["source_fingerprint"];
+            body["operation_id"] = Uuid::random();
+            body["consent"] = true;
+            const auto result = ApiClient::get().postDiary(true, body.dump(), argStop);
+            if (result.status == 200 && result.body.is_object() && result.body.value("type", "") == "diary.entry" &&
+                result.body.contains("created") && result.body["created"].is_boolean()) {
+                return result.body["created"].get<bool>() ? argName + " has written a diary entry." : alreadyWritten;
+            }
+            spdlog::warn("diary_request_failed status={}", result.status);
+            const auto code = result.body.is_object() ? result.body.value("code", "") : std::string();
+            if (code == "busy") {
+                return "Another diary entry is being written.";
+            }
+            if (code == "stale_source" || code == "stale_load" || code == "no_sources") {
+                return "The conversation or game changed. Select Write Diary again.";
+            }
+            if (code == "no_diary_connector" || code == "connector_unusable") {
+                return "Set up a diary model in CHIM Settings first.";
+            }
+            return code == "provider_failed" ? "The diary model could not write an entry." : "Could not confirm the diary entry. Check Diaries.";
+        }
 
         // Opens the CHIM server's home page in the player's web browser. Game thread only.
         void openServerHome() {
@@ -283,10 +340,16 @@ namespace chim {
         if (isOpen) {
             return;
         }
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
+        if (!actor || actor->IsDeleted()) {
+            return;
+        }
+        wheelActor = actor->GetHandle();
         npcWheelId = argActorId;
         openFromWindow();
         if (!isOpen) {
             npcWheelId = 0;
+            wheelActor.reset();
         }
     }
 
@@ -355,7 +418,7 @@ namespace chim {
             objectNpcChoices.push_back(std::move(selection));
         }
         // Then the named items around, so an item the crosshair will not pick can still be chosen. One already an
-        // object NPC is left out; a talking object is refused when the player presses Create.
+        // object NPC is left out.
         const auto* player = RE::PlayerCharacter::GetSingleton();
         for (auto& nearby : NarratorObject::nearby(OBJECT_NPC_RADIUS, MAX_OBJECT_NPC_CHOICES)) {
             if (objectNpcChoices.size() >= MAX_OBJECT_NPC_CHOICES) {
@@ -449,6 +512,7 @@ namespace chim {
     }
 
     void MasterMenuView::onGameEnding() {
+        diaryWorker.request_stop();
         // No child is opened when its game ends; closing also retires the opening receipt.
         handoffTicket.fetch_add(1);
         tapNpcId = 0;
@@ -475,12 +539,15 @@ namespace chim {
         objectNpcOpen = false;
         objectNpcChoices.clear();
         npcWheelId = 0;
+        wheelActor.reset();
     }
 
     // Send active diagnostics separately from the addresses saved for the next start.
     void MasterMenuView::sendConnection(std::string_view argNotice) {
+        // The header shows this as "Mod {version}", so send the mod version, not the commit.
+        const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"startup", true},
-            {"build", BuildInfo::BUILD_COMMIT}, {"socket", !ServerSocket::get().clientId().empty()},
+            {"build", plugin ? std::format("{}.{}.{}", plugin->GetVersion().major(), plugin->GetVersion().minor(), plugin->GetVersion().patch()) : std::string()}, {"socket", !ServerSocket::get().clientId().empty()},
             {"health", health}, {"version", serverBuild}, {"notice", argNotice},
             {"apiUrl", Papyrus::getConfigText(nullptr, "Connection.ApiUrl")},
             {"socketUrl", Papyrus::getConfigText(nullptr, "Connection.SocketUrl")}}
@@ -627,7 +694,8 @@ namespace chim {
             // A menu opened in another game only closes: its buttons never act on the new one.
             spdlog::info("master_menu_command_refused reason=other_game");
             close();
-        } else if (action == "wheelSettings" && npcWheelId != 0) {
+        } else if (npcWheelId != 0 && (action == "wheelSettings" || action == "diaryWrite" || action == "npcUpdate" ||
+            action == "npcWait" || action == "npcFollow")) {
             // Bind every request to the actor shown at opening, even if a runtime form was reused.
             const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
             const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(npcWheelId));
@@ -648,7 +716,93 @@ namespace chim {
                 actor->IsDead() || !actor->HasKeywordString("ActorTypeNPC") ||
                 (agent->actorHandle != 0 && agent->actorHandle != actor->GetHandle().native_handle()) ||
                 (ReferenceResolver::isRuntimeForm(npcWheelId) && agent->name != Text::from(actor->GetDisplayFullName()))) {
-                reply(nullptr);
+                if (action != "wheelSettings") {
+                    close();
+                    RE::SendHUDMessage::ShowHUDMessage("That character is no longer available.", nullptr, false);
+                } else {
+                    reply(nullptr);
+                }
+                return;
+            }
+            if (action == "npcWait" || action == "npcFollow") {
+                const bool wait = action == "npcWait";
+                const auto verb = wait ? CompanionOrderCommand::Verb::WAIT : CompanionOrderCommand::Verb::FOLLOW;
+                const auto name = Text::limit(Text::from(actor->GetDisplayFullName()), 128);
+                const bool queued = CompanionOrders::get().queuePlayerOrder(*actor, verb, *session);
+                close();
+                const auto notice = name + (queued ? (wait ? " will wait here." : " will follow you.") : " can't take that order right now.");
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                return;
+            }
+            if (action == "npcUpdate") {
+                const auto name = Text::limit(Text::from(actor->GetDisplayFullName()), 128);
+                const auto character = agent->characterId;
+                close();
+                if (profileRefreshPending) {
+                    RE::SendHUDMessage::ShowHUDMessage("A profile request is already pending.", nullptr, false);
+                    return;
+                }
+                // The server queues the biography worker. Acceptance does not mean the profile has changed.
+                profileRefreshPending = ApiClient::get().refreshNpcProfile(character, session->playthroughId, session->sessionId,
+                    session->localEpoch, [origin = *session, character, name](const ApiResponse& argResponse) {
+                        const auto& data = argResponse.body;
+                        const bool accepted = argResponse.status == 202 && data.contains("item") && data["item"].contains("character_id") &&
+                            data["item"]["character_id"] == character;
+                        std::string notice = "Could not queue the profile update.";
+                        if (accepted) {
+                            notice = "Profile update queued for " + name + ".";
+                        } else if (!argResponse.withdrawn) {
+                            spdlog::warn("wheel_profile_refresh_failed status={}", argResponse.status);
+                            const auto reason = data.contains("reason") && data["reason"].is_string() ? data["reason"].get<std::string>() : std::string();
+                            if (reason == "disabled" || reason == "not_dynamic") {
+                                notice = "Dynamic profiles are off for " + name + ".";
+                            } else if (reason == "profile_locked") {
+                                notice = name + "'s profile is locked.";
+                            } else if (reason == "no_connector" || reason == "no_fields") {
+                                notice = "Check the dynamic profile model and fields in CHIM Settings.";
+                            }
+                        }
+                        ViewSupport::onGameThread([origin, notice = std::move(notice)]() {
+                            profileRefreshPending = false;
+                            if (LoadEpoch::matches(origin)) {
+                                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                            }
+                        });
+                    });
+                if (!profileRefreshPending) {
+                    RE::SendHUDMessage::ShowHUDMessage("Could not send the profile request.", nullptr, false);
+                }
+                return;
+            }
+            if (action == "diaryWrite") {
+                const auto name = Text::limit(Text::from(actor->GetDisplayFullName()), 128);
+                const auto character = agent->characterId;
+                close();
+                if (diaryRunning) {
+                    RE::SendHUDMessage::ShowHUDMessage("Another diary entry is being written.", nullptr, false);
+                    return;
+                }
+                try {
+                    diaryRunning = true;
+                    diaryWorker = std::jthread([origin = *session, character, name](std::stop_token stop) {
+                        std::string notice;
+                        try {
+                            notice = writeDiary(origin, character, name, stop);
+                        } catch (const std::exception&) {
+                            notice = "Could not confirm the diary entry. Check Diaries.";
+                        }
+                        ViewSupport::onGameThread([origin, stop, notice = std::move(notice)]() {
+                            diaryRunning = false;
+                            if (!stop.stop_requested() && LoadEpoch::matches(origin)) {
+                                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                            }
+                        });
+                    });
+                    RE::SendHUDMessage::ShowHUDMessage("Writing diary entry...", nullptr, false);
+                } catch (const std::exception&) {
+                    diaryRunning = false;
+                    RE::SendHUDMessage::ShowHUDMessage("Could not start the diary request.", nullptr, false);
+                }
                 return;
             }
             const auto path = "/api/v1/edit/npc/" + std::to_string(agent->characterId);
@@ -842,6 +996,10 @@ namespace chim {
                 scanning = false;
                 reply(503, {{"error", "Could not start asset scan."}});
             }
+        } else if (action == "player") {
+            handOff("player", []() { BrowserView::openFromMenu(BrowserView::Page::PLAYER); });
+        } else if (action == "narrators") {
+            handOff("narrators", []() { ChatView::openFromMenu(true); });
         } else if (action == "chat") {
             handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
@@ -892,15 +1050,16 @@ namespace chim {
                 return;
             }
             handOff("npc_editor", [actorId = npcWheelId, tab]() { ConfigManagerView::openNpcEditorFromKey(actorId, tab); });
-        } else if (action == "npcActivate") {
-            // The NPC wheel's Activate: the same manual activation as [Npcs] ActivateKey; the menu closes.
-            auto* actor = npcWheelId != 0 ? RE::TESForm::LookupByID<RE::Actor>(npcWheelId) : nullptr;
+        } else if (action == "npcActivate" || action == "npcDeactivate") {
+            // A delayed wheel command must never toggle the NPC in the opposite direction.
+            const auto actor = wheelActor.get();
             close();
-            if (!actor || actor->IsDeleted()) {
-                RE::SendHUDMessage::ShowHUDMessage("CHIM: that NPC is no longer here.", nullptr, false);
+            if (!actor || actor->IsDeleted() || actor->IsDead()) {
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: that NPC is no longer available.", nullptr, false);
                 return;
             }
-            NpcRegistration::activateManually(actor);
+            const auto direction = action == "npcDeactivate" ? NpcRegistration::ManualAction::DISABLE : NpcRegistration::ManualAction::ENABLE;
+            NpcRegistration::activateManually(actor.get(), direction);
         } else if (action == "npcPortrait") {
             // The NPC wheel's New portrait: the menu closes and the headshot is taken once the game runs again.
             auto* actor = npcWheelId != 0 ? RE::TESForm::LookupByID<RE::Actor>(npcWheelId) : nullptr;
@@ -916,7 +1075,9 @@ namespace chim {
             // The list position the page chose; anything but a whole number in the list is refused by createObjectNpc.
             const auto item = command.find("item");
             const auto index = item != command.end() && item->is_number_unsigned() ? item->get<std::size_t>() : objectNpcChoices.size();
-            createObjectNpc(readText("name"), readText("bio"), index);
+            const auto isPrivate = command.find("private");
+            createObjectNpc(readText("name"), readText("bio"), readText("voice"), isPrivate != command.end() && isPrivate->is_boolean() &&
+                isPrivate->get<bool>(), index);
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
@@ -989,9 +1150,10 @@ namespace chim {
         argOpen();
     }
 
-    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex) {
-        // The item chosen from the list noted at opening is checked again now; a talking object keeps its private
-        // definition. A listed item need not be the one under the crosshair.
+    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio, const std::string& argVoice, bool argPrivate,
+        std::size_t argIndex) {
+        // The item chosen from the list noted at opening is checked again now. A listed item need not be the one under
+        // the crosshair.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session || argIndex >= objectNpcChoices.size()) {
             RE::SendHUDMessage::ShowHUDMessage("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
@@ -1002,15 +1164,7 @@ namespace chim {
             RE::SendHUDMessage::ShowHUDMessage("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
             return;
         }
-        if (const auto view = NarratorCheckpoint::view(*session)) {
-            for (const auto& entry : view->narrators) {
-                if (entry.is_object() && entry.contains("object") && entry["object"] == target.binding) {
-                    RE::SendHUDMessage::ShowHUDMessage("CHIM: this item is a talking object already.", nullptr, false);
-                    return;
-                }
-            }
-        }
-        const auto problem = ObjectNpcs::create(*session, target.binding, argName, argBio);
+        const auto problem = ObjectNpcs::create(*session, target.binding, argName, argBio, argPrivate, argVoice);
         if (!problem.empty()) {
             RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + problem).c_str(), nullptr, false);
             return;

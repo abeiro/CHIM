@@ -26,6 +26,15 @@ class LlmConnectorDAO
         return self::getInstance()->getRepository()->find($id);
     }
 
+    /** Check a queued request against the current row, bypassing the entity cache. */
+    public static function stillTargets(int $id, string $url, string $model): bool
+    {
+        return (bool) self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT 1 FROM core_llm_connector WHERE id = ? AND trim(url) = ? AND trim(model) = ?',
+            [$id, trim($url), trim($model)]
+        );
+    }
+
     /** @return array<int, AbstractLlmConnector> */
     public static function findAll(): array
     {

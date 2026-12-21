@@ -43,11 +43,12 @@ use RuntimeException;
 
 class NpcBiographyImport extends AbstractNpcBiographyImport
 {
-    public const CATALOG_FILE = __DIR__ . '/../../../data/npc_biographies.sql';
+    public const CATALOG_FILE = __DIR__ . '/../../../data/npc_biographies.json';
     public const IDENTITY_FILE = __DIR__ . '/../../../data/npc_biography_identities.json';
-    // The rows and digest data/npc_biographies.md documents for pg_temp.npc_biographies.
+    public const CATALOG_VERSION = '1';
     public const CATALOG_ROWS = 1293;
-    public const CATALOG_DIGEST = '295e04418476322bf5c4114c8a09ead3982d6b0764cd93e72a184ba41f43a118';
+    public const CATALOG_DIGEST = 'c40d200e34ed95b388a141f9e292f8496c5048fb08fd8721e2dea039e09d1f01';
+    public const IDENTITY_DIGEST = 'f8ec2e0cb43157afb770a1d120391d1a2b7c4eb0c4d8773f008c3c1dc1cfb267';
     public const FIELDS = NpcBiographyImportDAO::FIELDS;
     // The columns of the donor's bio_templates CSV (data/example_bios_format.csv at the pinned commit).
     public const CSV_COLUMNS = [
@@ -58,7 +59,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
     public const MAX_CSV_ROWS = 2000;
     public const MAX_CSV_VALUE_LENGTH = 20000;
 
-    private const FORMAT = 'chim-npc-biography-identities-1';
+    private const FORMAT = 'chim-npc-biography-identities-2';
     // Lower-case plugin names the map may point at: the stock masters it was built from.
     private const STOCK_PLUGINS = ['skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm', 'dragonborn.esm'];
     private const LOCAL_FORMID_PATTERN = '/\A00[0-9A-F]{6}\z/';
@@ -66,21 +67,25 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
     /**
      * Reads and checks the identity map; returns its identities and the number of rows it leaves unmatched.
      *
-     * Every catalog row must be listed once, either as an identity or as
+     * Every catalog row must have reviewed placements or be listed as
      * unmatched with a reason. Identities must name a stock master, a local
      * FormID of eight upper-case hexadecimal digits for the actor and its base
      * record, and an actor no other identity names.
      *
-     * @return array{identities: list<array{npc_name: string, plugin: string, refid: string, base_plugin: string, base_formid: string, race: string}>, unmatched: int, unmappedRows: list<array<string, mixed>>}
+     * @return array{identities: list<array{npc_name: string, plugin: string, refid: string, base_plugin: string, base_formid: string, race: string, exact_only: bool}>, unmatched: int, unmappedRows: list<array<string, mixed>>}
      * @throws InvalidArgumentException When the map is malformed.
      */
     public static function readIdentityMap(string $json): array
     {
+        if (hash('sha256', str_replace("\r\n", "\n", $json)) !== self::IDENTITY_DIGEST) {
+            throw new InvalidArgumentException('The identity map does not match this release.');
+        }
         $map = json_decode($json, true);
         if (!is_array($map) || ($map['format'] ?? null) !== self::FORMAT) {
             throw new InvalidArgumentException('The identity map is not a ' . self::FORMAT . ' document.');
         }
-        if (($map['catalog_digest'] ?? null) !== self::CATALOG_DIGEST || ($map['catalog_rows'] ?? null) !== self::CATALOG_ROWS) {
+        if (($map['catalog_version'] ?? null) !== self::CATALOG_VERSION
+            || ($map['catalog_digest'] ?? null) !== self::CATALOG_DIGEST || ($map['catalog_rows'] ?? null) !== self::CATALOG_ROWS) {
             throw new InvalidArgumentException('The identity map was built for another biography catalog.');
         }
         if (!is_array($map['identities'] ?? null) || !array_is_list($map['identities'])
@@ -92,10 +97,12 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
         $identities = [];
         foreach ($map['identities'] as $index => $entry) {
             $name = is_array($entry) ? ($entry['npc_name'] ?? null) : null;
-            if (!is_string($name) || $name === '' || mb_strlen($name) > 128 || isset($names[$name])) {
-                throw new InvalidArgumentException("Identity {$index} needs an npc_name listed only once.");
+            $exactOnly = $entry['exact_only'] ?? false;
+            if (!is_string($name) || $name === '' || mb_strlen($name) > 128 || !is_bool($exactOnly)
+                || (isset($names[$name]) && (!$names[$name] || !$exactOnly))) {
+                throw new InvalidArgumentException("Identity {$index} needs a name. Multiple placements must all be exact-only.");
             }
-            $names[$name] = true;
+            $names[$name] = $exactOnly;
             foreach (['plugin', 'base_plugin'] as $key) {
                 if (!in_array($entry[$key] ?? null, self::STOCK_PLUGINS, true)) {
                     throw new InvalidArgumentException("Identity '{$name}' needs a stock master as {$key}.");
@@ -121,6 +128,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
                 'base_plugin' => $entry['base_plugin'],
                 'base_formid' => $entry['base_formid'],
                 'race' => $entry['race'],
+                'exact_only' => $exactOnly,
             ];
         }
         foreach ($map['unmatched'] as $index => $entry) {
@@ -142,34 +150,52 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
         return ['identities' => $identities, 'unmatched' => count($map['unmatched']), 'unmappedRows' => $map['unmatched']];
     }
 
-    /**
-     * Loads the catalog into this database session, checks it, and plans or applies the import.
-     *
-     * Call it outside a transaction, after Database::boot(). $only limits the
-     * rows reported and written to these npc_names, which must all be catalog keys.
-     * Nothing is written unless $apply and $fillNull are both true, and a
-     * failure writes nothing at all.
-     *
-     * @param list<string>|null $only
-     * @return array{summary: array<string, mixed>, rows: list<array<string, mixed>>}
-     * @throws InvalidArgumentException When the map or $only is wrong.
-     * @throws RuntimeException When the catalog cannot be loaded or is not the documented one.
-     */
-    public static function run(string $catalogSql, string $identityJson, ?array $only, bool $apply, bool $fillNull, DateTimeImmutable $now): array
+    /** Verify the exact release data and all placement keys before writing either cache. */
+    public static function package(): array
     {
+        $json = file_get_contents(self::CATALOG_FILE);
+        $identityJson = file_get_contents(self::IDENTITY_FILE);
+        if ($json === false || $identityJson === false) {
+            throw new RuntimeException('Bundled biography data is unavailable.');
+        }
+        $json = str_replace("\r\n", "\n", $json);
+        if (hash('sha256', $json) !== self::CATALOG_DIGEST) {
+            throw new RuntimeException('Bundled biographies do not match the release digest.');
+        }
         $map = self::readIdentityMap($identityJson);
-        $selected = $only === null ? null : self::selectMapped([...$map['identities'], ...$map['unmappedRows']], $only);
-        $loaded = NpcBiographyImportDAO::loadCatalog($catalogSql);
-        if ($loaded['row_count'] !== self::CATALOG_ROWS || $loaded['digest'] !== self::CATALOG_DIGEST) {
-            throw new RuntimeException("The biography catalog loaded {$loaded['row_count']} rows with digest {$loaded['digest']}, not the documented catalog.");
+        $names = array_column([...$map['identities'], ...$map['unmappedRows']], 'npc_name', 'npc_name');
+        $rows = [];
+        foreach (json_decode($json, true, 16, JSON_THROW_ON_ERROR) as $row) {
+            $name = $row['npc_name'] ?? null;
+            if (!is_string($name) || !isset($names[$name]) || isset($rows[$name])
+                || array_diff(self::CSV_COLUMNS, array_keys($row)) !== [] || count($row) !== count(self::CSV_COLUMNS)
+                || array_filter($row, static fn ($value) => $value !== null && !is_string($value)) !== []
+                || !str_starts_with($row['skills'] ?? '', '* ')
+                || !str_starts_with($row['goals'] ?? '', '* ')
+                || NpcProfileValues::parseCatalogGoals($row['goals'] ?? '') === null
+                || !is_object(json_decode($row['relationships'] ?? ''))) {
+                throw new RuntimeException("Invalid or duplicated bundled biography: {$name}");
+            }
+            $rows[$name] = $row;
+        }
+        if (count($rows) !== self::CATALOG_ROWS) {
+            throw new RuntimeException('The biography set is incomplete.');
         }
 
+        return $map + ['rows' => $rows];
+    }
+
+    /** Plan or apply a stock import with the same identity rules as first registration. */
+    public static function run(?array $only, bool $apply, bool $fillNull, DateTimeImmutable $now): array
+    {
+        $map = self::package();
+        $selected = $only === null ? null : self::selectMapped([...$map['identities'], ...$map['unmappedRows']], $only);
         $rows = NpcBiographyImportDAO::run($map['identities'], $selected, $apply, $fillNull, self::CATALOG_DIGEST, $now,
-            unmappedRows: $map['unmappedRows']);
+            $map['rows'], false, $map['unmappedRows']);
 
         return self::result($rows, $map, $apply, $fillNull, [
-            'catalog_rows' => $loaded['row_count'],
-            'catalog_digest' => $loaded['digest'],
+            'catalog_rows' => self::CATALOG_ROWS,
+            'catalog_digest' => self::CATALOG_DIGEST,
         ]);
     }
 
@@ -287,7 +313,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
 
         $rows = $selected === []
             ? []
-            : NpcBiographyImportDAO::run($map['identities'], $selected, $apply, $fillNull, $digest, $now, $read['rows']);
+            : NpcBiographyImportDAO::run($map['identities'], $selected, $apply, $fillNull, $digest, $now, $read['rows'], true);
 
         return self::result([...$rows, ...($only === null ? $unmapped : [])], $map, $apply, $fillNull, [
             'source' => 'csv',
@@ -323,7 +349,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
      * Returns the rows of a run with its summary.
      *
      * @param list<array<string, mixed>> $rows
-     * @param array{identities: list<array<string, string>>, unmatched: int} $map
+     * @param array{identities: list<array<string, mixed>>, unmatched: int} $map
      * @param array<string, mixed> $source
      * @return array{summary: array<string, mixed>, rows: list<array<string, mixed>>}
      */
@@ -341,7 +367,8 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
                 'mode' => $apply ? 'apply' : 'dry_run',
                 'fill_null' => $fillNull,
                 ...$source,
-                'mapped' => count($map['identities']),
+                'mapped' => self::CATALOG_ROWS - $map['unmatched'],
+                'placements' => count($map['identities']),
                 'unmatched_in_map' => $map['unmatched'],
                 'considered' => count($rows),
                 'outcomes' => $outcomes,

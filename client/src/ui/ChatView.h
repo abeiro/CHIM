@@ -100,7 +100,8 @@ namespace chim {
         // adds the narrator chorus: the narrator data's "chorus" (member ids, lead voice first; empty unless the server
         // reports narrator_group), "chorusHistory" and "group" (the whole chorus is addressed), the "Everyone in the
         // chorus" item sending narratorPick with "narrator": "group", and lines sent with "target": "group".
-        static constexpr auto PAGE_VERSION = "47";
+        // Version 48 adds a separate preview request and binds a clicked reply to its intended NPC.
+        static constexpr auto PAGE_VERSION = "48";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -132,7 +133,7 @@ namespace chim {
 
         // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
         // does nothing, unless the menu owned the keyboard.
-        static bool openFromMenu();
+        static bool openFromMenu(bool argNarrators = false);
 
         // VR gestures use the same toggle, target selection and confirmed order commands as chat.
         static void toggle();
@@ -203,17 +204,17 @@ namespace chim {
         static void clearNarratorCue(std::uint64_t argCue);
 
     private:
-        static void open();
+        static void open(bool argNarrators = false);
         // Builds and sends the state of a new opening (target, modes, menus) to the shown page, without
         // focusing it. open() runs it before taking focus; a target switch runs it to stay open on the new target.
-        static void prepareOpening();
+        static void prepareOpening(bool argNarrators = false);
         static void close();
 
         // Who the chat talks to. The narrator and the assistant each keep their own lane; at most one of them is
         // addressed, and neither while the NPCs are.
         enum class TalkTarget { NPC, NARRATOR, ASSISTANT };
-        // Addresses argTarget in argSession: the NPCs, the private narrator (argObject naming a bound object or
-        // empty; argGroup the whole chorus) or the assistant. A push-to-talk take ends first, and the narrator or
+        // Addresses argTarget in argSession: the NPCs, the private narrator (argObject naming an unselected narrator
+        // or empty; argGroup the whole chorus) or the assistant. A push-to-talk take ends first, and the narrator or
         // assistant lane being left is cancelled.
         static void switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject, bool argGroup = false);
         // Wait Here and Halt AI Actions from the page (game thread), for the game of argOriginEpoch.
@@ -243,6 +244,9 @@ namespace chim {
         // a stored visual description for this opening; showVisualContext tells the page "stored", "missing"
         // or "unknown" with the place's name.
         static void readVisualContext();
+        // Preview two possible lines for the current NPC without submitting either.
+        static void requestSuggestions(const LoadSession& argSession, const std::string& argRid, const std::string& argRequest,
+            const std::string& argRole, const std::string& argPrevious);
         // The standing scene note (game thread): argType "scene.note.read", "scene.note.save" (with argText) or
         // "scene.note.clear" goes to the server for the opening's game, and the answer is shown to this opening.
         static void sendStandingNote(const char* argType, const std::string& argText = {});
@@ -291,7 +295,7 @@ namespace chim {
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
         static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat);
+            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat, const std::string& argSuggestedRid);
 
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.

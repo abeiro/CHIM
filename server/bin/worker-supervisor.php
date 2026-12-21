@@ -15,6 +15,7 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\ReleaseDatabase;
 use Chim\Managers\ActionsManager\ActionBase;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
@@ -49,6 +50,18 @@ foreach (array_slice($argv, 1) as $argument) {
         exit(1);
     }
     $options[$match[1]] = $match[2];
+}
+
+// The supervisor starts with the server, so shipped action defaults that changed in an update reach core_action here.
+try {
+    Database::boot();
+    ReleaseDatabase::verify(Database::getEntityManager()->getConnection());
+    ActionBase::syncAtBoot('worker-supervisor');
+    // The supervisor itself does no database work; the workers it runs open their own connections.
+    Database::getEntityManager()->getConnection()->close();
+} catch (Throwable $exception) {
+    fwrite(STDERR, 'CHIM database is not ready. Check the database and run php bin/migrate.php before starting workers.' . PHP_EOL);
+    exit(1);
 }
 
 $known = WorkerRegistry::names();
@@ -99,15 +112,6 @@ if (!isset($options['workers'])) {
 
         return [...array_values(array_intersect(MEMORY_CHAIN, $known)), ...array_values(array_diff($known, MEMORY_CHAIN))];
     };
-}
-// The supervisor starts with the server, so shipped action defaults that changed in an update reach core_action here.
-try {
-    Database::boot();
-    ActionBase::syncAtBoot('worker-supervisor');
-    // The supervisor itself does no database work; the workers it runs open their own connections.
-    Database::getEntityManager()->getConnection()->close();
-} catch (Throwable $exception) {
-    fwrite(STDERR, 'Action defaults were not checked (' . $exception::class . ').' . PHP_EOL);
 }
 $supervisor = new WorkerSupervisor($scheduler, $workers, (int) ($options['max-seconds'] ?? 120), reloadWorkers: $reloadWorkers, persistent: $persistent);
 if (!$supervisor->run()) {

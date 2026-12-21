@@ -1,6 +1,6 @@
 /* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give gold/Cancel for a payment,
-   Submit/Resist/Cancel for an arrest, Keep/Delete/Later for an archived save rollback,
-   Confirm/Cancel for an NPC action, Allow/Cancel for a typed narrator action or for a plugin's CHIM_API.Confirm question. Native code pushes the question and its kind in; the page sends back one answer per
+   Submit/Resist for an arrest (the close control dismisses), Keep/Delete/Later for an archived save rollback,
+   Allow/Cancel for an NPC action, Allow/Cancel for a typed narrator action or for a plugin's CHIM_API.Confirm question. Native code pushes the question and its kind in; the page sends back one answer per
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
@@ -31,18 +31,19 @@
     // resting choice; then the effectful buttons in reading order; then the header's close control.
     // dismiss is what Cancel, Escape and the close control send; effectful answers wait for the arm delay.
     // cancelText names the Cancel button; a rollback calls it Later, because a dismissed rollback stays
-    // pending on the server and can still be answered on the Control Panel.
+    // pending on the server and can still be answered on the Control Panel. hideCancel drops Cancel; the close
+    // control and Escape still dismiss.
     var KINDS = {
         purchase: {
-            title: 'Confirm purchase',
-            closeLabel: 'Cancel purchase',
+            title: 'Confirm Purchase',
+            closeLabel: 'Cancel Purchase',
             dismiss: 'cancel',
             shown: [acceptButton],
             controls: [cancelButton, acceptButton, closeButton],
             effectful: {buy: true}
         },
         payment: {
-            title: 'Give gold',
+            title: 'Give Gold',
             closeLabel: 'Decline',
             dismiss: 'cancel',
             shown: [giveButton],
@@ -53,21 +54,22 @@
             title: 'Arrest',
             closeLabel: 'Cancel',
             dismiss: 'dismiss',
+            hideCancel: true,
             shown: [submitButton, resistButton],
-            controls: [cancelButton, submitButton, resistButton, closeButton],
+            controls: [submitButton, resistButton, closeButton],
             effectful: {submit: true, resist: true}
         },
         rollback: {
-            title: 'Dragon Break warning',
-            closeLabel: 'Decide later',
-            cancelText: 'Decide later',
+            title: 'Dragon Break Warning',
+            closeLabel: 'Decide Later',
+            cancelText: 'Decide Later',
             dismiss: 'dismiss',
             shown: [deleteButton, keepButton],
             controls: [cancelButton, deleteButton, keepButton, closeButton],
             effectful: {keep: true, 'delete': true}
         },
         rollbackDelete: {
-            title: 'Delete history?',
+            title: 'Delete History?',
             closeLabel: 'Cancel',
             dismiss: 'dismiss',
             shown: [deleteButton],
@@ -75,7 +77,7 @@
             effectful: {confirmDelete: true}
         },
         action: {
-            title: 'Confirm action',
+            title: 'Allow Action?',
             closeLabel: 'Cancel',
             dismiss: 'cancel',
             shown: [confirmButton],
@@ -83,36 +85,36 @@
             effectful: {confirm: true}
         },
         narrator: {
-            title: 'Narrator',
-            closeLabel: 'Do not allow',
+            title: 'Allow Action?',
+            closeLabel: 'Do Not Allow',
             dismiss: 'cancel',
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
         },
         version: {
-            title: 'Version mismatch',
+            title: 'Version Mismatch',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         incompatible: {
-            title: 'Incompatible versions',
+            title: 'Incompatible Versions',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         connection: {
-            title: 'CHIM connection warning',
+            title: 'CHIM Connection Warning',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         pluginIssues: {
-            title: 'CHIM plugin warning',
+            title: 'CHIM Plugin Warning',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         plugin: {
-            title: 'Allow?',
-            closeLabel: 'Do not allow',
+            title: 'Allow Action?',
+            closeLabel: 'Do Not Allow',
             dismiss: 'cancel',
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],
@@ -149,6 +151,7 @@
         closeButton.setAttribute('aria-label', kind.closeLabel);
         closeButton.title = kind.closeLabel + ' (Esc)';
         cancelButton.textContent = kind.cancelText || 'Cancel';
+        cancelButton.hidden = kind.hideCancel === true;
         if (kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
             deleteButton.textContent = kind === KINDS.rollback ? 'Delete history' : 'Delete';
         }
@@ -205,7 +208,8 @@
         root.hidden = false;
         active = true;
         openedAt = Date.now();
-        cancelButton.focus();
+        // An arrest has no Cancel button, so its close control is the resting choice.
+        (kind.hideCancel ? closeButton : cancelButton).focus();
         // The safe button receives focus. Read the question too, once per accepted opening.
         var reader = window.magelight && window.magelight.a11y;
         if (reader && typeof reader.announce === 'function') {

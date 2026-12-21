@@ -233,22 +233,6 @@ final class FollowActorActionTest extends TestCase
     }
 
     /**
-     * The receipt migration keeps use_soulgaze and every other shipped name, then adds follow_actor.
-     */
-    public function testReceiptMigrationAddsFollowActorOnly(): void
-    {
-        $source = file_get_contents(dirname(__DIR__, 2) . '/core/dbmanager/migrations/Version20261128021300.php');
-        $this->assertIsString($source);
-        $this->assertStringContainsString("action = 'follow_actor'", $source);
-        $this->assertStringContainsString("existing <> 'follow_actor'", $source);
-        $this->assertStringContainsString("token <> 'follow_actor'", $source);
-        $this->assertStringContainsString("'use_soulgaze'", $source);
-        $this->assertStringContainsString('array_append(allowed, \'follow_actor\')', $source);
-        $this->assertContains(FollowActorAction::ACTION, ActionReceipt::actions());
-        $this->assertContains(CompanionOrders::FOLLOW_ACTION, ActionReceipt::actions());
-    }
-
-    /**
      * A direct player line can carry the offer. The target list is the frozen sidecar.
      *
      * @return array<string, mixed>

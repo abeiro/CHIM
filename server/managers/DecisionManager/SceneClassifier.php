@@ -3,10 +3,8 @@
 /**
  * Gives NPC dialogue a short scene tone cue from one typed choice over the current conversation.
  *
- * The lane runs only when both decisions.enabled and scene.classifier.enabled are on and a decision
- * connector is available: scene.classifier.connector_id when that row names one, otherwise
- * llm.decisions_connector_id. A saved chat connector is left as stored and is not asked. Off, with
- * no decision connector, failing or unsure adds no cue. Older scene.classifier.legacy_* values are not read.
+ * Both decisions.enabled and scene.classifier.enabled must be on. A scene override takes priority
+ * over the dedicated model. Small background handles missing or failed calls. Uncertainty adds no cue.
  *
  * The model reads only the player's current line and a few delivered lines of the same conversation,
  * taken from the context the prompt already loaded (dialogueLines()), so no extra query is made. It
@@ -20,7 +18,6 @@ declare(strict_types=1);
 
 namespace Chim\Managers\DecisionManager;
 
-use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextManager;
@@ -81,12 +78,10 @@ final class SceneClassifier
      */
     public static function laneFor(ConfigManager $config): ?array
     {
-        if ($config->get(ConfigManager::DECISIONS_ENABLED) !== true
-            || $config->get(ConfigManager::SCENE_CLASSIFIER_ENABLED) !== true) {
+        if ($config->get(ConfigManager::SCENE_CLASSIFIER_ENABLED) !== true) {
             return null;
         }
-        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID))
-            ?? ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+        $connectorId = $config->decisionConnectorId(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID);
 
         return $connectorId === null ? null : ['lane' => self::LANE_SCENE, 'connector_id' => $connectorId];
     }
@@ -258,10 +253,10 @@ final class SceneClassifier
                         'criteria' => $who,
                     ];
                 }
-                $answers = LLMWrapper::forDecisionConnectorId($connectorId)->chooseMany(
+                $answers = DecisionBatch::chooseMany($connectorId,
                     json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                     $questions,
-                    $seconds, $maxBytes, $cancel
+                    $seconds, $maxBytes, $cancel, purpose: 'dialogue.rechat.turn'
                 );
                 // Require a clear majority. A false interrupt is rude and a false overlap talks over someone who still has the floor.
                 // A timing switched off in settings is never offered, so it has no vote.
@@ -382,7 +377,7 @@ final class SceneClassifier
     /**
      * Returns the service of the lane's connector, or null when that connector cannot serve the lane.
      *
-     * The scene lane asks forDecisionConnector(). A connector that is missing or not the decision model fails closed inside that call.
+     * Use the same model selection for an ordinary cue as for a timed cue.
      */
     private static function serviceFor(array $lane): ?TypedChoice
     {

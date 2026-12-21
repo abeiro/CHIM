@@ -3,7 +3,7 @@
 /**
  * Maps one admitted Interact composition run.
  *
- * Version20261128050000 creates the PostgreSQL table, its JSONB plan, and the
+ * The release schema creates the PostgreSQL table, its JSONB plan, and the
  * playthrough foreign key. Application code writes rows through InteractRunDAO.
  * The plan column is text here so the SQLite tests can store the same JSON.
  */

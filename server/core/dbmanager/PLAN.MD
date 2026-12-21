@@ -136,11 +136,12 @@ Validate the required Doctrine DBAL mappings and configuration before relying on
 
 ## Schema changes
 
-Use Doctrine Migrations to track schema changes. Review migrations before applying them to a live database; do not rely on automatic schema updates in production.
-
-Migration classes are stored under `core/dbmanager/migrations` and use the
-`Chim\Migrations` namespace. The Doctrine migration configuration in
-`core/dbmanager/migrations.php` points to this directory.
+The release database starts at `Version00000000000001`. Its SQL files in
+`schema/` are ordered by dependency. A line containing `-- next` separates
+statements so function bodies can contain semicolons. The application runner
+`php bin/migrate.php` prepares both schema and content. Follow the
+[release procedure](../../SERVER-RELEASES.md#database-changes-after-release)
+for all later changes.
 
 ## Initial validation
 

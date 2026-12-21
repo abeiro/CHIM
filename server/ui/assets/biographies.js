@@ -30,7 +30,7 @@
     const fields = ['core','npc_static_bio','appearance','personality','relationships','occupation','skills','speechstyle','voiceid','oghma_knowledge_tags','gender','race','refid'];
     // Editor labels and help text, in plain words. Only the summary is required; everything else is optional.
     const formFields = {
-        oghma_knowledge_tags:['Knowledge tags','What this NPC knows from the Oghma, as knowledge classes separated by commas, for example <code>nord, whiterun, scholar</code>.','input'],
+        oghma_knowledge_tags:['Oghma Tags','What this NPC knows from the Oghma, as knowledge classes separated by commas, for example <code>nord, whiterun, scholar</code>.','input'],
         core:['Summary','One or two sentences: who they are and what they do. Required.','textarea',3],
         npc_static_bio:['Background','Where they come from and what shaped them.','textarea',4],
         appearance:['Appearance','How they look: build, face, clothing, anything distinctive.','textarea',3],
@@ -217,7 +217,7 @@
             if (!present.length) continue;
             const section = element('section','bio-profile-group');
             section.append(element('h3','',group));
-            if (group === 'Relationships') section.append(element('small','bio-profile-hint','Seed notes kept with the template. They do not create directed relationships and are not used in dialogue.'));
+            if (group === 'Relationships') section.append(element('small','bio-profile-hint','Seed notes kept with the biography. They do not create directed relationships and are not used in dialogue.'));
             for (const key of present) {
                 const field = element('div','profile-field');
                 if (keys.length > 1) field.append(element('h4','',profileLabels[key]));
@@ -249,7 +249,7 @@
         let closed = false, loading = false, sequence = 0, controller = null, tags = null, offset = 0, total = 0, filters = {q:'',category:''};
         const dialog = opened({title:'Oghma knowledge: ' + name,opener,wide:true,onClose:()=>{ closed = true; sequence++; controller?.abort(); }});
         dialog.content.innerHTML = '<p role="status" class="bio-status" data-loading>Loading Oghma knowledge...</p><div class="oghma-filters"><form class="bio-oghma-form" data-filters><div class="bio-oghma-search"><label for="oghma-search-' + dialog.dialog.getAttribute('aria-labelledby') + '">Search Topics &amp; Descriptions:</label><input type="text" id="oghma-search-' + dialog.dialog.getAttribute('aria-labelledby') + '" name="q" maxlength="128" placeholder="Search knowledge articles..."></div><div class="bio-oghma-category"><label for="oghma-category-' + dialog.dialog.getAttribute('aria-labelledby') + '">Category:</label><select id="oghma-category-' + dialog.dialog.getAttribute('aria-labelledby') + '" name="category"><option value="">All Categories</option></select></div><div class="bio-oghma-buttons"><button type="submit" class="action-button bio-oghma-apply">Apply Filters</button><button type="button" class="btn-base" data-clear>Clear</button></div></form><p class="bio-oghma-tags" data-effective></p><details><summary>Tags used for this preview</summary><pre data-tags></pre></details></div><div class="oghma-table-container"><table><caption class="visually-hidden">Accessible Oghma knowledge</caption><thead><tr><th scope="col">Topic</th><th scope="col">Knowledge Level</th><th scope="col">Description</th></tr></thead><tbody data-rows></tbody></table></div><div class="bio-oghma-empty" data-empty hidden></div><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><span data-page></span><button type="button" class="action-button" data-next>Next</button></div><p class="bio-note">Preview of what the tags allow. Actual dialogue also depends on Oghma settings, the conversation and prompt limits.</p>';
-        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
+        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-cancel'; close.textContent = 'Close';
         close.addEventListener('click',()=>dialog.close()); dialog.footer.append(close);
         const form = dialog.content.querySelector('form'), status = dialog.content.querySelector('[data-loading]');
         const [previous,next,clear] = ['previous','next','clear'].map(key=>dialog.content.querySelector('[data-' + key + ']'));
@@ -323,16 +323,16 @@
     const openProfile = (source,opener) => {
         const name = source.name ?? source.npc_name;
         const bundled = source.source === 'stock' || (view !== 'deleted' && source.id === undefined);
-        const dialog = opened({title:'Extended profiles: ' + name,opener,onClose:()=>{ if (bundled) locate({}); }});
-        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
-        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview knowledge';
+        const dialog = opened({title:'Biography: ' + name,opener,onClose:()=>{ if (bundled) locate({}); }});
+        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-cancel'; close.textContent = 'Close';
+        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge';
         oghma.setAttribute('aria-label','Oghma knowledge of ' + name);
         oghma.addEventListener('click',()=>openOghma(name,async signal=>bundled ? (await fetchBundled(source.npc_name,signal)).oghma_knowledge_tags ?? null : source.fields?.oghma_knowledge_tags ?? null,oghma));
         close.addEventListener('click',()=>dialog.close()); dialog.footer.append(close,oghma);
         if (bundled) locate({name});
         if (!bundled) {
             const deletedView = view === 'deleted';
-            const intro = element('p','bio-callout',(deletedView ? 'Deleted template' : (source.source === 'custom' ? 'Custom template (uploaded)' : 'Manual template')) + (Number.isSafeInteger(source.revision) ? ' · revision ' + source.revision : '') + ' · read-only view. ' + (deletedView ? 'Restore it to edit.' : 'Use Edit to change it.'));
+            const intro = element('p','bio-callout',(deletedView ? 'Deleted biography' : (source.source === 'custom' ? 'Custom biography (uploaded)' : 'Manual biography')) + (Number.isSafeInteger(source.revision) ? ' · revision ' + source.revision : '') + ' · read-only view. ' + (deletedView ? 'Restore it to edit.' : 'Use Edit to change it.'));
             const matching = [targetText(source.target),deletedView ? (source.enabled ? 'Enabled on restore.' : 'Disabled on restore.') : (source.enabled ? 'Applies automatically to newly registered NPCs.' : 'Not applied automatically.')];
             dialog.content.replaceChildren(intro,renderProfile(source.fields ?? {},{matching}));
             close.focus(); return;
@@ -343,13 +343,13 @@
         dialog.dialog.addEventListener('close',()=>controller.abort());
         fetchBundled(source.npc_name,controller.signal).then(item=>{
             if (disposed || dialog.isFinished()) return;
-            const intro = element('p','bio-callout','Stock biography · read-only. Edit copy creates a Manual template; this entry stays unchanged.');
+            const intro = element('p','bio-callout','Stock biography · read-only. Edit Copy creates your own Manual biography; the stock one stays unchanged.');
             const matching = [targetText(item.target) + '.',item.target ? 'Binding comes from the reviewed identity map.' : 'No reviewed actor binding; your copy must be bound explicitly.'];
             dialog.content.replaceChildren(intro,renderProfile(item,{matching}));
-            const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'action-button edit'; copy.textContent = 'Edit copy';
+            const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'action-button edit'; copy.textContent = 'Edit Copy';
             copy.setAttribute('aria-label','Edit a copy of ' + item.npc_name);
             copy.addEventListener('click',()=>openEditor({source:item.npc_name},copy));
-            dialog.footer.prepend(copy);
+            dialog.footer.append(copy);
         }).catch(error=>{
             if (disposed || dialog.isFinished()) return;
             dialog.content.innerHTML = '<p role="alert" class="bio-error"></p>'; dialog.content.firstChild.textContent = error.message;
@@ -371,7 +371,7 @@
             if (disposed) return false;
             if (!error.status || error.status >= 500) {
                 uncertain = true;
-                notice.textContent = 'Outcome unknown. Keep this draft and reload the saved template list before retrying.';
+                notice.textContent = 'Outcome unknown. Keep this draft and reload the saved biography list before retrying.';
                 const alert = document.createElement('p'); alert.setAttribute('role','alert'); alert.className = 'bio-error'; alert.textContent = notice.textContent;
                 content.prepend(alert);
             } else notice.textContent = error.message + ' Your draft is kept.';
@@ -382,19 +382,19 @@
     // Nested confirmation inside the editor: soft delete by ID with the editor's revision.
     const confirmDelete = (item,opener,fallback,onDeleted) => {
         let done = false;
-        const dialog = opened({title:'Delete NPC entry',opener,fallback:()=>fallback,canClose:()=>!pending});
-        dialog.content.innerHTML = '<p><strong data-name></strong></p><p>This moves the template to Deleted templates. It can be restored under the same ID. Existing NPCs are kept; future registrations stop using this template.</p><p role="status" class="bio-status"></p>';
+        const dialog = opened({title:'Delete Biography',opener,fallback:()=>fallback,canClose:()=>!pending});
+        dialog.content.innerHTML = '<p><strong data-name></strong></p><p>This moves the biography to Deleted biographies. It can be restored under the same ID. Existing NPCs are kept; future registrations stop using this biography.</p><p role="status" class="bio-status"></p>';
         dialog.content.querySelector('[data-name]').textContent = item.name;
         const status = dialog.content.querySelector('[role=status]');
-        const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'btn-danger'; apply.textContent = 'Move to Deleted templates';
-        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-base btn-cancel'; cancel.textContent = 'Cancel';
-        cancel.addEventListener('click',()=>dialog.close()); dialog.footer.append(apply,cancel); cancel.focus();
+        const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'btn-danger'; apply.textContent = 'Move To Deleted';
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-cancel'; cancel.textContent = 'Cancel';
+        cancel.addEventListener('click',()=>dialog.close()); dialog.footer.append(cancel,apply); cancel.focus();
         apply.addEventListener('click',async()=>{
             if (done) return;
             apply.disabled = true; cancel.disabled = true;
             const ok = await mutate('/biography-template/' + item.id,'DELETE',{expected_revision:item.revision},status,saved=>{
-                done = true; changed('Moved ' + saved.name + ' to Deleted templates.');
-                status.innerHTML = 'Moved to Deleted templates. <a href="' + escape(url({view:'deleted',id:saved.id})) + '">Open recovery</a>';
+                done = true; changed('Moved ' + saved.name + ' to Deleted biographies.');
+                status.innerHTML = 'Moved to Deleted biographies. <a href="' + escape(url({view:'deleted',id:saved.id})) + '">Open recovery</a>';
                 cancel.textContent = 'Close'; onDeleted(saved);
             });
             if (disposed || dialog.isFinished()) return;
@@ -415,8 +415,8 @@
     // Donor Edit / Add New NPC Entry dialog. Existing templates PUT with their revision; new ones and bundled copies POST.
     const openEditor = (request,opener) => {
         let item = null, isNew = !request.id, rawGoals = null, form = null, deleted = false;
-        let title = 'Edit NPC entry';
-        if (isNew) title = request.source ? 'Copy stock biography' : 'Add new NPC entry';
+        let title = 'Edit Biography';
+        if (isNew) title = request.source ? 'Copy Stock Biography' : 'Add Biography';
         const dialog = opened({title,opener,
             canClose:()=>{
                 if (pending) return false;
@@ -427,11 +427,11 @@
         locate(request.id ? {id:request.id} : {new:'1',...(request.source ? {source:request.source} : {})});
         dialog.content.innerHTML = '<p role="status" class="bio-status">Loading biography…</p>';
         const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-save'; save.textContent = isNew ? 'Save' : 'Save changes'; save.disabled = true;
-        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-base btn-cancel'; cancel.textContent = 'Cancel';
-        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-cancel'; cancel.textContent = 'Cancel';
+        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
         const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn-danger bio-delete'; remove.textContent = 'Delete'; remove.hidden = true;
         cancel.addEventListener('click',()=>dialog.close());
-        dialog.footer.append(remove,oghma,cancel,save);
+        dialog.footer.append(cancel,oghma,remove,save);
         cancel.focus();
         const formId = dialog.dialog.getAttribute('aria-labelledby') + '-form';
         save.setAttribute('form',formId);
@@ -439,7 +439,7 @@
             schema ??= await api('/npc/_schema');
             if (request.id) {
                 item = (await api('/biography-template/' + encodeURIComponent(request.id))).item;
-                if (item.deleted) throw new Error('This template is deleted. Open it from Deleted templates to restore it.');
+                if (item.deleted) throw new Error('This biography is deleted. Open it from Deleted biographies to restore it.');
             } else {
                 item = {name:'',target:null,fields:{},enabled:false};
                 if (request.source) {
@@ -459,9 +459,9 @@
             const prefix = formId;
             const options = schema.voice_filter?.options ?? [];
             const intro = isNew
-                ? (request.source ? '<p class="bio-callout">Copied from the stock biography <strong data-source></strong>. Saving creates a new Manual template; the stock entry stays unchanged.</p>' : '')
+                ? (request.source ? '<p class="bio-callout">Copied from the stock biography <strong data-source></strong>. Saving creates a new Manual biography; the stock one stays unchanged.</p>' : '')
                 : '<p class="bio-callout" data-revision></p>';
-            dialog.content.innerHTML = `${intro}<form id="${formId}" novalidate><fieldset class="chim-edit-section"><legend>Who they are</legend><label for="${prefix}_name">NPC name</label><small id="${prefix}_name_hint">${isNew ? 'Their name exactly as it appears in game. It cannot be changed after saving.' : 'Names cannot be changed. To rename, add a new entry.'}</small><input type="text" name="template_name" id="${prefix}_name" maxlength="128" required aria-describedby="${prefix}_name_hint"${isNew ? '' : ' readonly'}>${fieldMarkup(prefix,'core')}${fieldMarkup(prefix,'oghma_knowledge_tags')}</fieldset><fieldset class="chim-edit-section"><legend>Extended profile <span class="chim-edit-optional">optional</span></legend><small>More detail makes the NPC more consistent. Fill in what you know.</small>${['npc_static_bio','personality','appearance','occupation','skills','speechstyle','relationships'].map(field=>fieldMarkup(prefix,field)).join('')}</fieldset><fieldset class="bio-goals chim-edit-section"><legend>Goals <span class="chim-edit-optional">optional</span></legend><small>What they want in the long run. Only active goals are used in dialogue.</small><div data-goals></div><button type="button" class="action-button" data-add-goal>Add goal</button>${rawGoals === null ? '' : '<small>Copied goals are drafts. Review their text and status before saving.</small><details><summary>Original stock goals</summary><pre data-raw-goals></pre></details>'}</fieldset><fieldset class="chim-edit-section"><legend>Voice and notes <span class="chim-edit-optional">optional</span></legend>${fieldMarkup(prefix,'voiceid')}<label for="${prefix}_filter">Voice filter</label><small id="${prefix}_filter_hint">An effect on the voice. Applies to NPCs registered from now on.</small><select name="tts_filter_preset" id="${prefix}_filter" aria-describedby="${prefix}_filter_hint"><option value="">Not set</option>${options.map(option=>`<option value="${escape(option.id)}">${escape(option.label)}</option>`).join('')}</select><div class="chim-edit-row chim-edit-row--3">${['gender','race','refid'].map(field=>`<div>${fieldMarkup(prefix,field)}</div>`).join('')}</div></fieldset><details class="bio-matching chim-edit-details" data-matching><summary>Automatic matching <span class="chim-edit-optional">advanced</span></summary><small>Give this biography to a specific NPC automatically the first time they register. It never changes NPCs that already exist.</small><small>Use the plugin file and Form ID from xEdit without the load-order number in front (for example <code>Skyrim.esm</code>, <code>00013BBF</code>). IDs starting with <code>FF</code> are made at runtime and will not work.</small><label for="${prefix}_match">Match</label><select name="match_kind" id="${prefix}_match"><option value="">Off</option><option value="actor">This exact NPC (actor and base record)</option><option value="base">Any new NPC using this base record</option></select><div class="bio-binding" data-target><div><label for="${prefix}_plugin" data-plugin-label>Plugin:</label><input type="text" name="identity_plugin" id="${prefix}_plugin" maxlength="255"></div><div><label for="${prefix}_formid" data-form-label>Local FormID:</label><input type="text" name="identity_formid" id="${prefix}_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000800"></div><div data-base><label for="${prefix}_base_plugin">Expected base plugin:</label><input type="text" name="identity_base_plugin" id="${prefix}_base_plugin" maxlength="255"></div><div data-base><label for="${prefix}_base_formid">Expected base local FormID:</label><input type="text" name="identity_base_formid" id="${prefix}_base_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000801"></div></div><label class="bio-check"><input type="checkbox" name="enabled"> Apply automatically to newly registered NPCs</label></details><p role="status" class="bio-status" data-save-status></p></form>`;
+            dialog.content.innerHTML = `${intro}<form id="${formId}" novalidate><fieldset class="chim-edit-section"><legend>Who they are</legend><label for="${prefix}_name">NPC name</label><small id="${prefix}_name_hint">${isNew ? 'Their name exactly as it appears in game. It cannot be changed after saving.' : 'Names cannot be changed. To rename, add a new entry.'}</small><input type="text" name="template_name" id="${prefix}_name" maxlength="128" required aria-describedby="${prefix}_name_hint"${isNew ? '' : ' readonly'}>${fieldMarkup(prefix,'core')}${fieldMarkup(prefix,'oghma_knowledge_tags')}</fieldset><fieldset class="chim-edit-section"><legend>Details <span class="chim-edit-optional">optional</span></legend><small>More detail makes the NPC more consistent. Fill in what you know.</small>${['npc_static_bio','personality','appearance','occupation','skills','speechstyle','relationships'].map(field=>fieldMarkup(prefix,field)).join('')}</fieldset><fieldset class="bio-goals chim-edit-section"><legend>Goals <span class="chim-edit-optional">optional</span></legend><small>What they want in the long run. Only active goals are used in dialogue.</small><div data-goals></div><button type="button" class="action-button" data-add-goal>Add goal</button>${rawGoals === null ? '' : '<small>Copied goals are drafts. Review their text and status before saving.</small><details><summary>Original stock goals</summary><pre data-raw-goals></pre></details>'}</fieldset><fieldset class="chim-edit-section"><legend>Voice and notes <span class="chim-edit-optional">optional</span></legend>${fieldMarkup(prefix,'voiceid')}<label for="${prefix}_filter">Voice filter</label><small id="${prefix}_filter_hint">An effect on the voice. Applies to NPCs registered from now on.</small><select name="tts_filter_preset" id="${prefix}_filter" aria-describedby="${prefix}_filter_hint"><option value="">Not set</option>${options.map(option=>`<option value="${escape(option.id)}">${escape(option.label)}</option>`).join('')}</select><div class="chim-edit-row chim-edit-row--3">${['gender','race','refid'].map(field=>`<div>${fieldMarkup(prefix,field)}</div>`).join('')}</div></fieldset><details class="bio-matching chim-edit-details" data-matching><summary>Automatic matching <span class="chim-edit-optional">advanced</span></summary><small>Give this biography to a specific NPC automatically the first time they register. It never changes NPCs that already exist.</small><small>Use the plugin file and Form ID from xEdit without the load-order number in front (for example <code>Skyrim.esm</code>, <code>00013BBF</code>). IDs starting with <code>FF</code> are made at runtime and will not work.</small><label for="${prefix}_match">Match</label><select name="match_kind" id="${prefix}_match"><option value="">Off</option><option value="actor">This exact NPC (actor and base record)</option><option value="base">Any new NPC using this base record</option></select><div class="bio-binding" data-target><div><label for="${prefix}_plugin" data-plugin-label>Plugin:</label><input type="text" name="identity_plugin" id="${prefix}_plugin" maxlength="255"></div><div><label for="${prefix}_formid" data-form-label>Local FormID:</label><input type="text" name="identity_formid" id="${prefix}_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000800"></div><div data-base><label for="${prefix}_base_plugin">Expected base plugin:</label><input type="text" name="identity_base_plugin" id="${prefix}_base_plugin" maxlength="255"></div><div data-base><label for="${prefix}_base_formid">Expected base local FormID:</label><input type="text" name="identity_base_formid" id="${prefix}_base_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000801"></div></div><label class="bio-check"><input type="checkbox" name="enabled"> Apply automatically to newly registered NPCs</label></details><p role="status" class="bio-status" data-save-status></p></form>`;
             if (request.source && isNew) dialog.content.querySelector('[data-source]').textContent = request.source;
             form = dialog.content.querySelector('form');
             const control = name => form.elements.namedItem(name);
@@ -477,7 +477,7 @@
             const originalValues = new Map([...fields,'tts_filter_preset'].map(field=>[field,control(field).value]));
             const goalOriginals = new Map();
             if (rawGoals !== null) form.querySelector('[data-raw-goals]').textContent = rawGoals;
-            const setRevision = () => { const line = dialog.content.querySelector('[data-revision]'); if (line) line.textContent = (item.source === 'custom' ? 'Custom template' : 'Manual template') + ' · revision ' + item.revision + ' · ' + (item.enabled ? 'Enabled for new registrations' : 'Disabled') + ' · ' + targetText(item.target); };
+            const setRevision = () => { const line = dialog.content.querySelector('[data-revision]'); if (line) line.textContent = (item.source === 'custom' ? 'Custom biography' : 'Manual biography') + ' · revision ' + item.revision + ' · ' + (item.enabled ? 'Enabled for new registrations' : 'Disabled') + ' · ' + targetText(item.target); };
             setRevision();
             const busy = () => pending || uncertain || deleted;
             const syncIdentity = () => {
@@ -550,7 +550,7 @@
                 if (dirty || busy()) return;
                 confirmDelete(item,remove,cancel,()=>{ deleted = true; dirty = false; setDisabled(); save.disabled = true; cancel.textContent = 'Close'; });
             };
-            oghma.onclick = () => openOghma(control('template_name').value || 'New entry',()=>control('oghma_knowledge_tags').value,oghma);
+            oghma.onclick = () => openOghma(control('template_name').value || 'New biography',()=>control('oghma_knowledge_tags').value,oghma);
             form.addEventListener('submit',async event => {
                 event.preventDefault(); if (busy()) return;
                 const notice = form.querySelector('[data-save-status]');
@@ -580,7 +580,7 @@
                 if (ok && creating) {
                     // A created template continues as an ordinary revision-checked edit of the saved record.
                     isNew = false; rawGoals = null; request.id = item.id; delete request.source;
-                    dialog.heading.textContent = 'Edit NPC entry'; save.textContent = 'Save changes'; locate({id:item.id});
+                    dialog.heading.textContent = 'Edit Biography'; save.textContent = 'Save Changes'; locate({id:item.id});
                     render(); form.querySelector('[data-save-status]').textContent = 'Created revision ' + item.revision + '.';
                     return;
                 }
@@ -607,22 +607,22 @@
 
     // Recovery for a deleted authored template: read-only values and a revision-checked restore.
     const openRecovery = (id,opener) => {
-        const dialog = opened({title:'Deleted NPC entry',opener,canClose:()=>!pending,onClose:()=>locate({})});
+        const dialog = opened({title:'Deleted Biography',opener,canClose:()=>!pending,onClose:()=>locate({})});
         locate({id});
-        dialog.content.innerHTML = '<p role="status" class="bio-status">Loading deleted template…</p>';
+        dialog.content.innerHTML = '<p role="status" class="bio-status">Loading deleted biography…</p>';
         const restore = document.createElement('button'); restore.type = 'button'; restore.className = 'btn-save'; restore.textContent = 'Restore'; restore.disabled = true;
-        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
-        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
-        close.addEventListener('click',()=>dialog.close()); dialog.footer.append(restore,close,oghma); close.focus();
+        const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-cancel'; close.textContent = 'Close';
+        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
+        close.addEventListener('click',()=>dialog.close()); dialog.footer.append(close,oghma,restore); close.focus();
         api('/biography-template/' + encodeURIComponent(id)).then(({item})=>{
             if (disposed || dialog.isFinished()) return;
-            dialog.heading.textContent = 'Deleted NPC entry: ' + item.name;
+            dialog.heading.textContent = 'Deleted Biography: ' + item.name;
             if (!item.deleted) {
-                dialog.content.innerHTML = '<p class="bio-callout">This template is not deleted. <a data-open>Open it</a></p>';
+                dialog.content.innerHTML = '<p class="bio-callout">This biography is not deleted. <a data-open>Open it</a></p>';
                 dialog.content.querySelector('a').href = url({id:item.id});
                 return;
             }
-            dialog.content.innerHTML = '<p class="bio-callout">This template is recoverable under the same ID and saved enabled state. Restore can conflict if another enabled template now uses its target.</p><p class="bio-callout" data-binding></p><div data-values></div><p role="status" class="bio-status"></p>';
+            dialog.content.innerHTML = '<p class="bio-callout">This biography is recoverable under the same ID and saved enabled state. Restore can conflict if another enabled biography now uses its target.</p><p class="bio-callout" data-binding></p><div data-values></div><p role="status" class="bio-status"></p>';
             dialog.content.querySelector('[data-binding]').textContent = 'Revision ' + item.revision + ' · ' + targetText(item.target) + ' · ' + (item.enabled ? 'Enabled on restore' : 'Disabled on restore');
             dialog.content.querySelector('[data-values]').append(renderProfile(item.fields ?? {}));
             const status = dialog.content.querySelector('[role=status]');
@@ -633,7 +633,7 @@
                 let restored = false;
                 await mutate('/biography-template/' + item.id + '/restore','POST',{expected_revision:item.revision},status,saved=>{
                     restored = true; changed('Restored ' + saved.name + '.');
-                    status.innerHTML = 'Restored. <a href="' + escape(url({id:saved.id})) + '">Open saved template</a>';
+                    status.innerHTML = 'Restored. <a href="' + escape(url({id:saved.id})) + '">Open saved biography</a>';
                 });
                 if (disposed || dialog.isFinished()) return;
                 close.disabled = false; restore.disabled = restored || uncertain;
@@ -651,7 +651,7 @@
     const ROW_TAGS = 5;
     const tagsCell = (value,limit=Infinity) => {
         const fragment = document.createDocumentFragment();
-        if (value === undefined) { fragment.append(element('span','bio-auto','Shown with the extended profile')); return fragment; }
+        if (value === undefined) { fragment.append(element('span','bio-auto','Shown in the biography')); return fragment; }
         const tags = tagList(value);
         if (!tags.length) { fragment.append(element('span','bio-auto','No tags')); return fragment; }
         for (const tag of tags.slice(0,limit)) { const badge = element('span','bio-tag',tag); badge.title = tag; fragment.append(badge); }
@@ -660,13 +660,15 @@
     };
 
     // The ordinary browse page is the bundled list; the other stores stay one disclosure away, open while in use.
-    root.querySelector('[data-bio-stores]').innerHTML = [['library','Browse biographies'],['deleted','Recently deleted']].map(([key,label]) =>
+    root.querySelector('[data-bio-stores]').innerHTML = [['library','Browse Biographies'],['deleted','Recently Deleted']].map(([key,label]) =>
         '<a href="' + escape(url(key === 'deleted' ? {view:key,order} : {order})) + '"' + (key === view ? ' aria-current="page"' : '') + '>' + label + '</a>'
     ).join('');
     root.querySelector('[data-bio-manage]').open = view === 'deleted';
     // Source, as on every library page: Stock (bundled), Custom (from an upload) or Manual (typed or copied here).
     const sourceFilter = root.querySelector('[data-library-source]');
     sourceFilter.innerHTML = sources.filterHtml(view === 'deleted' ? null : source, value => url({order,...(value ? {source:value} : {})}) + '#table');
+    // Recently Deleted lists every deleted biography whatever its source, so the Source filter is hidden there.
+    sourceFilter.closest('.chim-library-filter').hidden = view === 'deleted';
     const renderList = async () => {
         const value = Number(params.get('offset')); const offset = Number.isSafeInteger(value) && value >= 0 ? value : 0;
         const q = params.get('q') ?? ''; const prefix = params.get('prefix') ?? '';
@@ -679,7 +681,7 @@
         if (disposed) return;
         rows.clear();
         const page = start => url({...listState(view),offset:String(start)});
-        const nouns = {library:'biographies',deleted:'deleted templates'};
+        const nouns = {library:'biographies',deleted:'deleted biographies'};
         const first = list.items.length ? offset+1 : 0;
         // Shared count line and numbered pager (library-list.js), as on every paged library page; Refresh sits by the page number.
         const pager = window.ChimLibraryList.pagerHtml({offset, size: PAGE, total: list.total, label: 'Biography pages', hrefFor: page});
@@ -699,13 +701,13 @@
             const counted = Number.isSafeInteger(count) && count >= 0;
             return `<tr><td><span class="bio-name">${escape(name)}</span></td>`
                 + `<td class="bio-summary">${escape(summary.slice(0,200))}${summary.length > 200 ? '...' : ''}</td>`
-                + `<td><button type="button" class="bio-profile-link" data-action="profile" data-index="${index}" data-focus="profile:${escape(key)}" aria-label="View extended profile of ${escape(name)}"><span class="bio-count">${counted ? `${Math.min(count,profileFields.length)} of ${profileFields.length} fields completed` : 'Stock profile'}</span><small>Click to view details</small></button></td>`
+                + `<td><button type="button" class="bio-profile-link" data-action="profile" data-index="${index}" data-focus="profile:${escape(key)}" aria-label="View biography of ${escape(name)}"><span class="bio-count">${counted ? `${Math.min(count,profileFields.length)} of ${profileFields.length} fields completed` : 'Stock profile'}</span><small>View</small></button></td>`
                 + `<td class="bio-tags" data-tags></td>`
                 + `<td>${sources.badgeHtml(stock ? 'stock' : item.source)}</td>`
                 + `<td><div class="button-group bio-row-actions"><button type="button" class="action-button edit" data-action="edit" data-index="${index}" data-focus="edit:${escape(key)}" aria-label="${escape(actionLabel + ' ' + name)}">${actionLabel}</button></div></td></tr>`;
         }).join('');
-        content.innerHTML = (list.items.length ? count : `<p class="bio-refresh-line">${refresh}</p>`)
-            + (list.items.length ? `<div id="npc-table-container" class="table-container" role="region" aria-label="NPC biographies" tabindex="0"><table><caption class="visually-hidden">${escape(list.total + ' ' + nouns[view])}</caption><thead><tr><th scope="col">Name</th><th scope="col">Summary Bio</th><th scope="col">Extended Profile</th><th scope="col">Oghma Tags</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>${body}</tbody></table></div>` : `<p>No NPCs found.</p>${q || prefix || source ? `<p><a href="${escape(url(view === 'deleted' ? {view,order} : {order}))}">Clear search and show all</a></p>` : ''}`)
+        content.innerHTML = (list.items.length ? count : `<p class="bio-refresh-line">No ${escape(nouns[view])} found. ${refresh}</p>`)
+            + (list.items.length ? `<div id="npc-table-container" class="table-container" role="region" aria-label="NPC biographies" tabindex="0"><table><caption class="visually-hidden">${escape(list.total + ' ' + nouns[view])}</caption><thead><tr><th scope="col">Name</th><th scope="col">Summary Bio</th><th scope="col">Details</th><th scope="col">Oghma Tags</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>${body}</tbody></table></div>` : `${q || prefix || source ? `<p><a href="${escape(url(view === 'deleted' ? {view,order} : {order}))}">Clear search and show all</a></p>` : ''}`)
             + pager;
         for (const [index,item] of rows) {
             const row = content.querySelector(`[data-index="${index}"]`).closest('tr');
@@ -714,7 +716,7 @@
         }
         if (uncertain) {
             const alert = document.createElement('p'); alert.setAttribute('role','alert'); alert.className = 'bio-error';
-            alert.textContent = 'An earlier write has an unknown outcome. Reload the page and inspect saved templates before retrying.'; content.prepend(alert);
+            alert.textContent = 'An earlier write has an unknown outcome. Reload the page and inspect saved biographies before retrying.'; content.prepend(alert);
         }
     };
     content.addEventListener('click',event=>{

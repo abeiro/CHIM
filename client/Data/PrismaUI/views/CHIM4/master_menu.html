@@ -24,20 +24,20 @@
             <h2>Connection</h2>
             <div class="connection-strip" data-chim-announce role="status">
                 <div><span>Server</span><strong id="startup-health"></strong></div>
-                <div><span>Live updates</span><strong id="startup-socket"></strong></div>
-                <div><span>Server version</span><strong id="startup-version"></strong></div>
-                <button id="startup-check">Check again</button>
+                <div><span>Live Updates</span><strong id="startup-socket"></strong></div>
+                <div><span>Server Version</span><strong id="startup-version"></strong></div>
+                <button id="startup-check">Check Again</button>
             </div>
             <p id="startup-guide"></p>
-            <p id="startup-notice" role="status">Load a save to manage characters and playthrough settings.</p>
-            <h2>Connection settings</h2>
+            <p id="startup-notice" role="status"></p>
+            <h2>Connection Settings</h2>
             <p>Changes apply after restarting the game.</p>
-            <label for="startup-api">Server address</label>
+            <label for="startup-api">Server Address</label>
             <div class="address-row">
                 <input id="startup-api" maxlength="512" spellcheck="false" autocomplete="off">
                 <button id="startup-save-api">Save</button>
             </div>
-            <label for="startup-url">Live updates address</label>
+            <label for="startup-url">Live Updates Address</label>
             <div class="address-row">
                 <input id="startup-url" maxlength="512" placeholder="Use the server address" spellcheck="false" autocomplete="off">
                 <button id="startup-save-url">Save</button>
@@ -45,7 +45,7 @@
         </div>
     </section>
     <!-- NPC wheel: a tap of the menu key while looking at an NPC opens this ring of that NPC's actions in place of
-         the menu. master_menu.js places the four slots around the ring and fills the card from the plugin's state. -->
+         the menu. master_menu.js places the slots around the ring and fills the card from the plugin's state. -->
     <section id="npc-wheel" class="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div id="npc-wheel-ring" class="npc-wheel-ring">
             <svg class="npc-wheel-art" viewBox="-200 -200 400 400" aria-hidden="true">
@@ -56,14 +56,30 @@
                 <path id="npc-wheel-sector" class="npc-wheel-sector"/>
                 <path id="npc-wheel-sector-edge" class="npc-wheel-sector-edge"/>
             </svg>
+            <button type="button" class="npc-slot" data-slot="npcActivate" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10 M7 5a9 9 0 1 0 10 0"/></svg><span>Activate</span></button>
             <button type="button" class="npc-slot" data-slot="talk">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M7 9h10 M7 12h6"/></svg><span>Talk</span></button>
             <button type="button" class="npc-slot" data-slot="interact">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7q0 6-6 6h-2q-3 0-5-4l-3-5q0-3 4 0z"/></svg><span>Interact</span></button>
+            <button type="button" class="npc-slot" data-slot="npcDiary">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v8H4V3h10 M8 16l1-4L19 2l3 3-10 10z M16 5l3 3"/></svg><span>Write Diary</span></button>
+            <button type="button" class="npc-slot" data-slot="other">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg><span>Other</span></button>
             <button type="button" class="npc-slot" data-slot="npcBackgroundLife">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Background Life</span></button>
             <button type="button" class="npc-slot" data-slot="roleplay">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a8 6 0 0 1 16 0v2z"/></svg><span>Profile</span></button>
+            <button type="button" class="npc-slot" data-slot="npcUpdate" data-other hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10a9 9 0 1 0-2 8 M21 3v7h-7 M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M7 18q5-7 10 0"/></svg><span>Update NPC</span></button>
+            <button type="button" class="npc-slot" data-slot="npcFollow" data-other hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7-7 7 M13 5l7 7-7 7"/></svg><span>Follow Me</span></button>
+            <button type="button" class="npc-slot" data-slot="npcDeactivate" data-other hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10 M7 5a9 9 0 1 0 10 0"/></svg><span>Deactivate</span></button>
+            <button type="button" class="npc-slot" data-slot="back" data-other hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4L3 11l7 7 M3 11h11q7 0 7 8"/></svg><span>Back</span></button>
+            <button type="button" class="npc-slot" data-slot="npcWait" data-other hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Wait Here</span></button>
             <svg width="0" height="0" aria-hidden="true" style="position:absolute">
                 <defs>
                     <!-- Only the near-black matte of old JPEG portraits reveals the header. Close tiny gaps in hair and eyes. -->
@@ -82,29 +98,28 @@
                 <h1 id="npc-wheel-name"></h1>
                 <p id="npc-wheel-detail"></p>
                 <p id="npc-wheel-chips"></p>
-                <button type="button" id="npc-wheel-activate" class="npc-wheel-activate" hidden>Activate</button>
-                <button type="button" id="npc-wheel-refresh" class="npc-wheel-refresh" hidden>New portrait</button>
+                <button type="button" id="npc-wheel-refresh" class="npc-wheel-refresh" hidden>New Portrait</button>
             </div>
         </div>
         <div class="npc-wheel-caption" role="status" aria-live="polite">
             <strong id="npc-wheel-title"></strong>
             <p id="npc-wheel-help"></p>
         </div>
-        <div id="npc-switches" role="group" aria-label="NPC settings" hidden>
+        <div id="npc-switches" role="group" aria-label="NPC Settings" hidden>
             <button type="button" role="switch" data-key="bgl.enabled"><i aria-hidden="true">&#x1F30D;</i>Background Life <span></span></button>
-            <button type="button" role="switch" data-key="diary.auto.enabled"><i aria-hidden="true">&#x1F4D9;</i>Auto diary <span></span></button>
-            <button type="button" role="switch" data-key="dynamic_profile"><i aria-hidden="true">&#x267B;&#xFE0F;</i>Dynamic bio <span></span></button>
-            <button type="button" role="switch" data-key="dialogue.private_thoughts.enabled"><i aria-hidden="true">&#x1F4AD;</i>Private thoughts <span></span></button>
+            <button type="button" role="switch" data-key="diary.auto.enabled"><i aria-hidden="true">&#x1F4D9;</i>Auto Diary <span></span></button>
+            <button type="button" role="switch" data-key="dynamic_profile"><i aria-hidden="true">&#x267B;&#xFE0F;</i>Dynamic Profile <span></span></button>
+            <button type="button" role="switch" data-key="dialogue.private_thoughts.enabled"><i aria-hidden="true">&#x1F4AD;</i>Private Thoughts <span></span></button>
             <button type="button" role="switch" data-key="memory.middle_term.enabled"><i aria-hidden="true">&#x1F4C3;</i>Recollections <span></span></button>
-            <button type="button" role="switch" data-key="memory.compact_scene_history"><i aria-hidden="true">&#x1F5DE;&#xFE0F;</i>Short-term memory <span></span></button>
-            <button type="button" role="switch" data-key="individual_memory_enabled"><i aria-hidden="true">&#x1F9E0;</i>Memory bank <span></span></button>
-            <button type="button" role="switch" data-key="dialogue.auto_greeting.enabled"><i aria-hidden="true">&#x1F44B;</i>Auto greeting <span></span></button>
+            <button type="button" role="switch" data-key="memory.compact_scene_history"><i aria-hidden="true">&#x1F5DE;&#xFE0F;</i>Short-Term Memory <span></span></button>
+            <button type="button" role="switch" data-key="individual_memory_enabled"><i aria-hidden="true">&#x1F9E0;</i>Memory Bank <span></span></button>
+            <button type="button" role="switch" data-key="dialogue.auto_greeting.enabled"><i aria-hidden="true">&#x1F44B;</i>Auto Greeting <span></span></button>
             <small role="status"></small>
         </div>
         <div class="npc-wheel-rule" aria-hidden="true"></div>
         <p class="npc-wheel-hints">
-            <span><kbd>&#8592;&#8594;</kbd>Choose</span><span><kbd>Enter</kbd>Select</span><span><kbd>Esc</kbd>Close</span>
-            <button type="button" id="npc-wheel-menu">CHIM menu</button>
+            <span><kbd>&#8592;&#8594;</kbd>Choose</span><span><kbd>Enter</kbd>Select</span><span><kbd>Esc</kbd><span id="wheel-escape">Close</span></span>
+            <button type="button" id="npc-wheel-menu">CHIM Menu</button>
         </p>
     </section>
     <main id="master-modal" class="modal-container" aria-labelledby="master-menu-title">
@@ -116,11 +131,13 @@
             <!-- CHIM 4: whether the plugin is connected to the CHIM server, under the title. -->
             <p id="master-menu-server" class="master-menu-server" role="status"></p>
             <div class="menu-header-actions">
+                <button type="button" id="player-button" class="menu-gear">Player</button>
+                <button type="button" id="narrators-button" class="menu-gear">Narrators</button>
                 <button type="button" id="settings-button" class="menu-gear" aria-label="Settings" title="Settings"
                         aria-describedby="settings-help" data-help-id="settings-help">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z M10.3 2h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L2 13.7v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z"/></svg>
                 </button>
-                <button type="button" id="menu-close" class="close-btn" aria-label="Close menu"
+                <button type="button" id="menu-close" class="close-btn" aria-label="Close Menu"
                         title="Close (Esc)" data-help-id="close-help">&times;</button>
             </div>
         </header>
@@ -181,10 +198,10 @@
                             </button>
                 </div>
                 <section id="hud-layout" aria-labelledby="hud-layout-title" hidden>
-                    <h2 id="hud-layout-title" class="group-title">HUD layout</h2>
-                    <label>Recent Context position<select id="contextCorner"></select></label>
-                    <label>Info HUD position<select id="infoHudCorner"></select></label>
-                    <span id="hud-layout-error" role="alert" hidden>Could not save positions to chim.ini.</span>
+                    <h2 id="hud-layout-title" class="group-title">HUD Layout</h2>
+                    <label>Recent Context Position<select id="contextCorner"></select></label>
+                    <label>Info HUD Position<select id="infoHudCorner"></select></label>
+                    <span id="hud-layout-error" role="alert" hidden>Couldn't save HUD positions. Try again.</span>
                 </section>
             </div>
 
@@ -192,7 +209,7 @@
                 <div class="cc-toolbar">
                     <button type="button" id="creator-back">Back</button>
                     <h2>Create Character</h2>
-                    <select id="creator-list" aria-label="New or saved character"><option value="">New character</option></select>
+                    <select id="creator-list" aria-label="New Or Saved Character"><option value="">New Character</option></select>
                 </div>
                 <p id="creator-message" role="status"></p>
                 <div id="creator-editor"></div>
@@ -209,14 +226,64 @@
                 </label>
                 <p class="object-npc-item is-missing" id="object-npc-missing" hidden></p>
                 <label class="object-npc-field">Name
-                    <input id="object-npc-name" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+                    <input id="object-npc-name" type="text" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Required">
                 </label>
                 <label class="object-npc-field">Description
                     <textarea id="object-npc-bio" rows="4" maxlength="2000" spellcheck="true"></textarea>
                 </label>
+                <label class="object-npc-field">Voice
+                    <select id="object-npc-voice">
+                        <option value="">Random</option>
+                        <option value="maleargonian">Male Argonian</option>
+                        <option value="malebandit">Male Bandit</option>
+                        <option value="malebrute">Male Brute</option>
+                        <option value="malechild">Male Child</option>
+                        <option value="malecommander">Male Commander</option>
+                        <option value="malecommoner">Male Commoner</option>
+                        <option value="malecommoneraccented">Male Commoner Accented</option>
+                        <option value="malecondescending">Male Condescending</option>
+                        <option value="malecoward">Male Coward</option>
+                        <option value="maledarkelf">Male Dark Elf</option>
+                        <option value="maledrunk">Male Drunk</option>
+                        <option value="maleelfhaughty">Male Elf Haughty</option>
+                        <option value="maleeventoned">Male Even-Toned</option>
+                        <option value="maleeventonedaccented">Male Even-Toned Accented</option>
+                        <option value="maleforsworn">Male Forsworn</option>
+                        <option value="maleguard">Male Guard</option>
+                        <option value="malekhajiit">Male Khajiit</option>
+                        <option value="malenord">Male Nord</option>
+                        <option value="malenordcommander">Male Nord Commander</option>
+                        <option value="maleoldgrumpy">Male Old Grumpy</option>
+                        <option value="maleoldkindly">Male Old Kindly</option>
+                        <option value="maleorc">Male Orc</option>
+                        <option value="maleslycynical">Male Sly Cynical</option>
+                        <option value="malesoldier">Male Soldier</option>
+                        <option value="malewarlock">Male Warlock</option>
+                        <option value="maleyoungeager">Male Young Eager</option>
+                        <option value="femaleargonian">Female Argonian</option>
+                        <option value="femalechild">Female Child</option>
+                        <option value="femalecommander">Female Commander</option>
+                        <option value="femalecommoner">Female Commoner</option>
+                        <option value="femalecondescending">Female Condescending</option>
+                        <option value="femalecoward">Female Coward</option>
+                        <option value="femaledarkelf">Female Dark Elf</option>
+                        <option value="femaleelfhaughty">Female Elf Haughty</option>
+                        <option value="femaleeventoned">Female Even-Toned</option>
+                        <option value="femalekhajiit">Female Khajiit</option>
+                        <option value="femalenord">Female Nord</option>
+                        <option value="femaleoldgrumpy">Female Old Grumpy</option>
+                        <option value="femaleoldkindly">Female Old Kindly</option>
+                        <option value="femaleorc">Female Orc</option>
+                        <option value="femaleshrill">Female Shrill</option>
+                        <option value="femalesultry">Female Sultry</option>
+                        <option value="femaleyoungeager">Female Young Eager</option>
+                    </select>
+                </label>
+                <label class="object-npc-check"><input id="object-npc-private" type="checkbox"> Private <small>Only you hear it. Other NPCs never know it exists.</small></label>
                 <div class="object-npc-actions">
-                    <button type="button" class="setting-btn" id="object-npc-create">Create</button>
+                    <button type="button" id="object-npc-create">Create NPC</button>
                 </div>
+                <p class="object-npc-status status-line" id="object-npc-status" role="status" aria-live="polite" hidden></p>
             </section>
         </div>
 
@@ -229,18 +296,18 @@
         <!-- Help texts: shown in the footer by master_menu.js and read out with their control. -->
         <div class="visually-hidden">
             <p id="chat-help">Open CHIM Chat to type a line</p>
-            <p id="object-npc-help">Turn the item under your crosshair into an NPC you can talk to</p>
+            <p id="object-npc-help">Turn a nearby item into an NPC you can talk to</p>
             <p id="diaries-help">Read the diaries NPCs have written in the loaded game</p>
             <p id="background-life-help">See Background Life NPCs, where they are and what they're doing</p>
             <p id="browser-home-help">Open the CHIM server home page in your web browser</p>
             <p id="server-plugins-help">Manage server plugins and their settings without leaving the game</p>
-            <p id="creator-help">Create or import a character, choose an outfit and place them in this game</p>
-            <p id="custom-location-help">Name the place you are standing in, or change or remove its custom location</p>
-            <p id="info-hud-help">Show or hide the CHIM Info HUD</p>
+            <p id="creator-help">Create or import a character for your game</p>
+            <p id="custom-location-help">Name, rename or clear the place you're standing in</p>
+            <p id="info-hud-help">Show Info HUD</p>
             <p id="interact-help">Choose an interaction with what you are looking at</p>
             <p id="settings-help">Open CHIM Settings</p>
             <p id="context-help">Hide Recent Context</p>
-            <p id="utilities-help">Open Utilities: send locations, build map tiles, export game voices and stop AI quests</p>
+            <p id="utilities-help">Send locations, build maps and export voices</p>
             <p id="close-help">Close the menu (Esc)</p>
         </div>
     </main>

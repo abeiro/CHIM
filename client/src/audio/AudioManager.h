@@ -22,6 +22,7 @@ namespace chim {
         float y = 0;
         float z = 0;
         bool  centered = true;
+        float muffle = 0.0f;  // 0 clear, 0.5 obstructed, 1 submerged
     };
 
     // Independent voice slots share one device and worker. Callers set the desired state (line,
@@ -43,6 +44,10 @@ namespace chim {
         static AudioManager& get(std::size_t argChannel = 0);
         // Microphone gating must see all sources on the device.
         static bool anyPlaying();
+
+        // The game thread supplies slider gain and reads the worker's audible foreground state.
+        void setGameGain(float argGain) { gameGain.store(argGain); }
+        bool foregroundPlaying() const { return audibleForeground.load(); }
 
         // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
         // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
@@ -129,6 +134,8 @@ namespace chim {
         std::atomic<std::uint64_t> outputCompleted{0};
         std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};
+        std::atomic<float>         gameGain{1.0f};
+        std::atomic_bool           audibleForeground{false};
         std::atomic<float>         duck{1.0f};
         std::atomic_bool           microphoneHeld{false};
         std::atomic<float>         backgroundGain{0.4f};

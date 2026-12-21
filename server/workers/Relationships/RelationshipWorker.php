@@ -76,6 +76,10 @@ final readonly class RelationshipWorker implements WorkerInterface
         $evaluator = new RelationshipEvaluator($this->completion ?? new RelationshipTextCompletion($work->connectorId));
         try {
             $proposal = $evaluator->evaluate($work->lines, $work->affinity, $work->type);
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            // Release the exact lease through the normal retry path. A sent call still counts.
+            $source->fail($work, 'model_busy');
+            return $report->deferred();
         } catch (InvalidArgumentException) {
             return $this->reportFailure($source, $report, $work, 'invalid_evaluation');
         } catch (Throwable) {

@@ -1,5 +1,7 @@
 # NPC Lock and deletion contract
 
+> Historical development evidence. For current database setup and recovery, see [server releases](../../SERVER-RELEASES.md).
+
 Audited against donor commit `748f62d48dfcc9519320bcfd9a585cb1cc23a4ab`
 and native source `fa8a298b3d56323580b50cbb520926d1c6b5fb4e`.
 This is a verified parity gap, not an implemented protection feature.

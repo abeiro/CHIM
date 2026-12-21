@@ -4,6 +4,18 @@ This repository holds the CHIM 4 client (`client/`) and server (`server/`). Read
 `README.md` first, then `server/AGENT.md` for server work or `client/AGENTS.md` for client work.
 Those files and their indexes apply in addition to this one.
 
+## UI labels
+
+Capitalize each word in server and game menu titles, tabs, settings and actions
+(for example, `Oghma Map`). Keep acronyms and product spelling intact. Check the
+rendered label without changing keys, user content or explanatory sentences.
+
+## Portraits
+
+Use the [CHIM portrait standard](server/ui/README.md#portrait-standard) in both the server UI
+and the game menus. Check new portrait frames with a saved image and a fallback at the
+smallest supported layout.
+
 ## Multi-machine setups: never limit a feature to this machine
 
 CHIM must work when the game PC and the CHIM server are different machines (a second PC, a VM, WSL

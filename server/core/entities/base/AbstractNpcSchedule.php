@@ -5,7 +5,7 @@
  *
  * NpcScheduleDAO writes every row with DBAL under a per-character lock, so
  * that overlapping windows are refused; the mapping is read-only and declares
- * columns only, and the CHECKs stay owned by migration Version20261126173100.
+ * columns only, and the CHECKs stay owned by the release schema.
  */
 declare(strict_types=1);
 

@@ -56,7 +56,7 @@ window.ChimSettingsConnectors = (() => {
     // legacy fallback connectors, which this view never names.
     const route = (type, short, steps, end, extra = {}) => ({type,short,steps,end,...extra});
     const ROUTES = {
-        [CHAT_FALLBACK]:route('llm','Chat fallback',[],'Not selected: profile fallbacks only'),
+        [CHAT_FALLBACK]:route('llm','Chat fallback',[],'Not set: profiles use their own backup'),
         [DIRECTOR]:route('llm','Director',[],'Not selected: Director Mode needs its own model'),
         [SMALL]:route('llm','Small tasks model',[],'Not selected'),
         [LARGE]:route('llm','Large tasks model',[],'Not selected'),
@@ -68,14 +68,14 @@ window.ChimSettingsConnectors = (() => {
         [BGL]:route('llm','Background Life',[LARGE],'Off (built-in default)'),
         [QUEST_CREATION]:route('llm','Quest creation',[LARGE],'Not selected: Generate Draft is unavailable'),
         // `decision`: only decision connectors are listed (settings.js supplies them per route).
-        [DECISIONS]:route('llm','Decision model',[],'Off: quick choices without their own model are off',{decision:true}),
-        [ACTION_FALLBACK]:route('llm','Actions backup',[],'Not selected: no backup for actions'),
-        [SCENE]:route('llm','Scene classification',[DECISIONS],'Not selected: no scene cue',{decision:true}),
-        [TARGET]:route('llm','Voice targeting',[DECISIONS],'Not selected: the nearest NPC you face',{decision:true}),
-        [LORE]:route('llm','Lore topic routing',[DECISIONS],'Not selected: built-in matching only',{decision:true}),
+        [DECISIONS]:route('llm','Decision model',[SMALL],'Choose a decision model or Small background',{decision:true}),
+        [ACTION_FALLBACK]:route('llm','Actions backup',[SMALL],'No action backup'),
+        [SCENE]:route('llm','Scene classification',[DECISIONS,SMALL],'Not selected: no scene cue',{decision:true}),
+        [TARGET]:route('llm','Voice targeting',[DECISIONS,SMALL],'Not selected: the nearest NPC you face',{decision:true}),
+        [LORE]:route('llm','Lore topic routing',[DECISIONS,SMALL],'Not selected: built-in matching only',{decision:true}),
         [RELATIONSHIP]:route('llm','Relationship updates',[],'Not selected'),
-        [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS],'Off',{decision:true}),
-        [TURN]:route('llm','Who answers',[DECISIONS],'Not selected',{decision:true}),
+        [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS,SMALL],'Off',{decision:true}),
+        [TURN]:route('llm','Who answers',[DECISIONS,SMALL],'Not selected',{decision:true}),
         [DIARY]:route('llm','Diaries',[LARGE],'Not selected'),
         [MUSIC]:route('music','Bard music service',[],'Off: no songs'),
         [STT]:route('stt','Speech input',[],'Off (built-in default)'),
@@ -83,14 +83,6 @@ window.ChimSettingsConnectors = (() => {
         [VISION]:route('itt','NPC vision',[],'Not selected: vision disabled',{profile:true}),
     };
     const domId = (key) => String(key).replace(/[^a-z0-9]+/gi,'-');
-    // Decorative row icons (aria-hidden), one per route: the donor icon where Settings already has one (Director,
-    // Decisions, memory, scene, Lore, Background Life, relationship, NPC voice), otherwise a plain emoji.
-    const ICONS = {
-        [DIRECTOR]:'🎬',[SMALL]:'🪶',[LARGE]:'🏋️',[DECISIONS]:'⚖️',[ACTION_FALLBACK]:'🛟','llm.action_fallback_always':'🔁','llm.action_option_pruning':'✂️',[CHAT_FALLBACK]:'🛟',[FIRST_TEXT]:'⏳',
-        [RESPEECH]:'🦜',[AUTO_CHAT]:'✒️',[MIDDLE]:'🧠',[BIO]:'📜',[DYNAMIC]:'✍️',[BGL]:'⏱️',[QUEST_CREATION]:'🗺️',
-        [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',[TURN]:'👂',[DIARY]:'📙',
-        [STT]:'🎙️',[MUSIC]:'🎵',[NPC_TTS]:'🔊',[VISION]:'👁️','llm.conversation_mode':'💬','dialogue.connector.rotate':'🎲','player-voice':'🗣️','event-summaries':'📝',
-    };
     // Picker: the modality beside the type badge; local artwork for known services, initials for unknown drivers.
     const TYPE_ICONS = {llm:'💭',stt:'🎙️',tts:'🔊',itt:'👁️',music:'🎵'};
     const SPECIAL_ICONS = {
@@ -110,10 +102,6 @@ window.ChimSettingsConnectors = (() => {
     // Chat mode icon names (core_chat_mode.icon) offered in the editor, with the emoji shown for each here.
     const MODE_ICONS = {chat:'💬',shield:'🛡️',bolt:'⚡',star:'⭐',flask:'🧪',feather:'🪶',crown:'👑',scroll:'📜'};
     const MODE_LIMIT = 8;
-    const iconHtml = (key) => ICONS[key] ? `<span class="provider-icon cx-icon" aria-hidden="true">${ICONS[key]}</span>` : '';
-    // Swaps the shared row's generic icon for the route's own (rows are plain HTML strings from settings.js).
-    const withIcon = (key, html) => html && ICONS[key]
-        ? html.replace(/<span class="provider-icon" aria-hidden="true">[^<]*<\/span>/,iconHtml(key)) : html;
     // Never turn an arbitrary driver name into an asset request.
     const optionIcon = (item, type, uiBase) => {
         if (item.kind !== 'record') {
@@ -133,12 +121,12 @@ window.ChimSettingsConnectors = (() => {
     function layout(ctx) {
         const {has, connectors, memoryRows, uiBase, ittRead} = ctx;
         // Route rows carry the route's icon; other rows (thresholds) keep theirs hidden.
-        const take = (key) => withIcon(key,ctx.take(key));
+        const take = (key) => ctx.take(key);
         // Old bookmark targets (#group-global-global-connectors-…, #cx-h-…) stay on the page.
         const anchor = (id) => `<span id="${escape(id)}" class="cx-anchor"></span>`;
         const legacyAnchor = (name) => anchor('group-global-global-connectors-' + name);
         // A compact row that is not a setting form: label · value · optional control.
-        const line = (icon, label, value, control = '', extra = '', kind = '') => `<div class="cx-row${kind}"${extra}><span class="provider-title cx-title">${iconHtml(icon)}<span class="setting-label">${escape(label)}</span></span>`
+        const line = (icon, label, value, control = '', extra = '', kind = '') => `<div class="cx-row${kind}"${extra}><span class="provider-title cx-title"><span class="setting-label">${escape(label)}</span></span>`
             + `<div class="setting-control">${value}${control ? `<span class="setting-actions">${control}</span>` : ''}</div></div>`;
         // A mirror of a row edited in another category; its Choose button stages a draft in that row.
         const mirror = (key) => has(key) ? line(key,ROUTES[key].short,`<span class="cx-current" data-cx-value id="cx-mirror-value-${domId(key)}"></span>`,
@@ -177,8 +165,8 @@ window.ChimSettingsConnectors = (() => {
             + overrides('large-overrides','Large tasks model',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL) + placed(DIARY)
                 + legacyAnchor('Quest-creation') + take(QUEST_CREATION)
                 + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP)
-                + (memoryRows || '').replace('<div class="provider-head provider-title">','$&' + iconHtml('event-summaries')));
-        // Global decision-only. Scene classification and Quest Engine use Dialogue actions when empty; the others do not.
+                + (memoryRows || ''));
+        // The dedicated model is optional. Role overrides inherit Decisions, then Small.
         // The decision model's on/off switch stays in view; the actions backup, testing switch and per-job models are advanced.
         const decisions = anchor('cx-h-decisions') + legacyAnchor('Decisions') + take(DECISIONS) + take('decisions.enabled') + take(ACTION_FALLBACK)
             + overrides('decision-overrides','Decision model',take('llm.action_fallback_always') + take('llm.action_option_pruning') + take('decisions.confidence_floor') + take('quest.dialogue_intent.enabled')
@@ -188,12 +176,15 @@ window.ChimSettingsConnectors = (() => {
         // Old #cx-h-fallback links land at the end of Background; the legacy fallback rows are gone.
         const fallbacks = anchor('cx-h-fallback');
         const guide = '<section class="content-section cx-list cx-guide" aria-labelledby="cx-h-guide"><h2 class="settings-group-title" id="cx-h-guide">What Each Model Does</h2><ul class="cx-guide-list">'
-            + '<li><b>Chat model</b>: what NPCs say to you. The model of the Standard chat mode, or the chat mode you pick.</li>'
-            + '<li><b>Small tasks model</b>: quick text jobs, such as rewording your lines and Auto Chat.</li>'
-            + '<li><b>Large tasks model</b>: background writing: memories, biographies, diaries, Background Life and quests.</li>'
-            + '<li><b>Decision model</b>: a small, fast model for instant choices: NPC actions, who answers, scene mood. Choices without their own model are off when it is empty.</li>'
-            + '<li><b>Backups</b>: used only when the main model fails or is missing.</li></ul></section>';
-        const llm = guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
+            + '<li><b>Chat model</b> handles NPC dialogue.</li>'
+            + '<li><b>Small tasks model</b> handles rewrites and Auto Chat.</li>'
+            + '<li><b>Large tasks model</b> writes memories, biographies, diaries, Background Life and quests.</li>'
+            + '<li><b>Decision model</b> picks actions, speakers and moods. The small model can fill in.</li>'
+            + '<li><b>Backups</b> take over if the main model is unavailable.</li></ul></section>';
+        const single = take('llm.single_model_mode');
+        const scheduling = single ? section('cx-h-scheduling', 'Model scheduling', single
+            + '<p class="cx-note">Runs every task on one model. Combat and dialogue go first.</p>') : '';
+        const llm = scheduling + guide + section('cx-h-dialogue','Chat',chat,legacyAnchor('Chat-models'))
             + section('cx-h-background','Background',small + large + decisions + fallbacks,legacyAnchor('Task-connectors'));
 
         // Other connectors: speech input, NPC voice and NPC vision in one section; the old section anchors stay.
@@ -381,13 +372,14 @@ window.ChimSettingsConnectors = (() => {
         dialog.className = 'chim-settings cx-picker';
         dialog.setAttribute('aria-labelledby','cx-picker-title');
         dialog.setAttribute('aria-describedby','cx-picker-scope');
-        dialog.innerHTML = '<div class="cx-picker-head"><span class="cx-type-badge"><span class="cx-badge-icon" aria-hidden="true" data-cx-badge-icon></span><span data-cx-badge></span></span><h2 id="cx-picker-title"></h2></div>'
+        dialog.innerHTML = '<div class="cx-picker-head chim-dialog-head"><span class="cx-type-badge"><span data-cx-badge></span></span><h2 id="cx-picker-title"></h2>'
+            + '<button type="button" class="chim-dialog-close" aria-label="Close" data-cx-x>×</button></div>'
             + '<p class="cx-picker-scope" id="cx-picker-scope"></p>'
             + '<label class="visually-hidden" for="cx-picker-search">Search by name, model or driver</label>'
-            + '<input type="search" id="cx-picker-search" class="cx-picker-search" role="combobox" aria-expanded="true" aria-controls="cx-picker-list" aria-autocomplete="list" aria-describedby="cx-picker-count" autocomplete="off" spellcheck="false" placeholder="Search name, model or driver">'
+            + '<input type="search" id="cx-picker-search" class="cx-picker-search" role="combobox" aria-expanded="true" aria-controls="cx-picker-list" aria-autocomplete="list" aria-describedby="cx-picker-count" autocomplete="off" spellcheck="false" placeholder="Search connectors">'
             + '<p class="cx-picker-count" id="cx-picker-count" role="status"></p>'
             + '<ul class="cx-picker-list" id="cx-picker-list" role="listbox" aria-label="Connectors"></ul>'
-            + '<div class="cx-picker-foot"><span aria-hidden="true">↑ ↓ · Enter · Esc</span><button type="button" data-cx-close>Cancel</button></div>';
+            + '<div class="cx-picker-foot chim-dialog-foot"><span aria-hidden="true">↑ ↓ · Enter · Esc</span><button type="button" data-cx-close>Cancel</button></div>';
         container.append(dialog);
         const search = dialog.querySelector('input'), list = dialog.querySelector('ul'), count = dialog.querySelector('#cx-picker-count');
         let key = null, opener = null, options = [], activeIndex = -1;
@@ -440,21 +432,34 @@ window.ChimSettingsConnectors = (() => {
             const control = formOf(key)?.elements.value;
             const offerOff = zeroOff.has(key) && (control?.tagName !== 'SELECT' || [...control.options].some((item) => item.value === '0'));
             if (offerOff) specials.push({kind:'off',name:'Off',sub:'Saved as 0: no requests, no group default.',current:mine.state === 'off',saved:saved === 0});
-            specials.push({kind:'unset',name:'Not set',sub:unsetMeaning(key),current:['unset','default'].includes(mine.state),saved:false});
+            // The option is already named Not set, so its line drops that prefix.
+            const unsetSub = unsetMeaning(key).replace(/^Not set: (.)/,(match, first) => first.toUpperCase());
+            specials.push({kind:'unset',name:'Not set',sub:unsetSub,current:['unset','default'].includes(mine.state),saved:false});
             specials.filter((item) => !terms.length || matches(item.name + ' ' + item.sub + ' none off inherit empty reset')).forEach((item) => { html += option(item,''); });
             // A value with no record stays visible so it is never silently replaced.
             if (mine.state === 'set' && !record(key,mine.id)) html += option({kind:'missing',name:!missing(key,mine.id) ? 'Saved connector' : isDecisionRoute(key) ? 'Choose a decision connector' : 'Missing connector',cid:mine.id,
                 sub:!missing(key,mine.id) ? 'List unavailable; this saved connector is not checked.' : isDecisionRoute(key) ? 'Not a decision connector. Kept until you change it.' : 'Record not found. Choose another or leave empty.',
                 current:true,disabled:true,saved:saved === mine.id},'Current value');
             const records = listOf(key).filter((item) => matches([connectorName(item,spec.type),item.label,item.model,item.driver].filter(Boolean).join(' ')));
+            // Connectors that share a name get "Same name, 1 of 2" so identical rows can be told apart.
+            const nameCounts = new Map();
+            for (const item of records) { const name = connectorName(item,spec.type); nameCounts.set(name,(nameCounts.get(name) || 0) + 1); }
+            const nameSeen = new Map();
             records.forEach((item, index) => {
-                html += option({kind:'record',name:connectorName(item,spec.type),cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter(Boolean).join(' · '),
+                const name = connectorName(item,spec.type);
+                const twins = nameCounts.get(name);
+                nameSeen.set(name,(nameSeen.get(name) || 0) + 1);
+                const twinNote = twins > 1 ? `Same name, ${nameSeen.get(name)} of ${twins}` : '';
+                // The model is left out of the second line when the name already is the model.
+                html += option({kind:'record',name,cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,twinNote].filter((part) => part && part !== name).join(' · '),
                     current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isDecisionRoute(key) ? 'Decision connectors' : `${TYPES[spec.type].name} connectors`) : '');
             });
             list.innerHTML = html || '<li class="cx-picker-empty" role="presentation">No match. Clear the search.</li>';
             const usable = options.filter((item) => !item.disabled);
             const extra = spec.type === 'itt' && itt && itt.total > lists.itt.length ? ` First ${lists.itt.length} of ${itt.total} listed.` : '';
-            count.textContent = `${records.length} match${records.length === 1 ? '' : 'es'}.${extra}`;
+            let noun = records.length === 1 ? 'connector' : 'connectors';
+            if (terms.length) noun = records.length === 1 ? 'match' : 'matches';
+            count.textContent = `${records.length} ${noun}.${extra}`;
             const start = keepActive ? options.findIndex((item) => item.current && !item.disabled) : -1;
             setActive(start >= 0 ? start : options.indexOf(usable[0]));
         };
@@ -508,6 +513,7 @@ window.ChimSettingsConnectors = (() => {
             if (item) choose(options.find((entry) => entry.id === item.id));
         });
         dialog.querySelector('[data-cx-close]').addEventListener('click',() => dialog.close());
+        dialog.querySelector('[data-cx-x]').addEventListener('click',() => dialog.close());
         dialog.addEventListener('close',() => {
             const back = opener; opener = null;
             if (back?.isConnected && !back.closest('[hidden]')) back.focus();
@@ -521,11 +527,10 @@ window.ChimSettingsConnectors = (() => {
             key = target; opener = button;
             const spec = ROUTES[target], type = TYPES[spec.type];
             dialog.querySelector('[data-cx-badge]').textContent = type.name;
-            dialog.querySelector('[data-cx-badge-icon]').textContent = TYPE_ICONS[spec.type] || '';
             dialog.querySelector('#cx-picker-title').textContent = settingLabel(target);
-            dialog.querySelector('#cx-picker-scope').textContent = (spec.profile ? 'Global. Named profiles keep their own.' : 'Global.')
+            dialog.querySelector('#cx-picker-scope').textContent = (spec.profile ? 'Applies to every NPC; named profiles keep their own.' : 'Applies to every NPC.')
                 + (button.closest('.cx-mirror') ? ` Staged in ${categories[settingTab(entryOf(target))] || 'its own category'}.` : '')
-                + ' Draft until Save All.';
+                + ' Press Save All to keep it.';
             search.value = '';
             render(true);
             dialog.showModal();
@@ -559,7 +564,7 @@ window.ChimSettingsConnectors = (() => {
             const id = Number(mode.id), name = String(mode.name ?? ''), color = modeColor(mode.color);
             const icon = Object.hasOwn(MODE_ICONS,mode.icon) ? mode.icon : '';
             const iconOptions = (icon ? '' : `<option value="${escape(mode.icon)}" selected>${escape(mode.icon)}</option>`)
-                + Object.entries(MODE_ICONS).map(([key,glyph]) => `<option value="${key}"${key === mode.icon ? ' selected' : ''}>${glyph} ${key}</option>`).join('');
+                + Object.entries(MODE_ICONS).map(([key,glyph]) => `<option value="${key}"${key === mode.icon ? ' selected' : ''}>${glyph} ${key.charAt(0).toUpperCase() + key.slice(1)}</option>`).join('');
             const label = escape(name || 'chat mode');
             return `<li class="cx-row cx-mode" data-mode-id="${id}"><span class="provider-title cx-title">`
                 + `<span class="provider-icon cx-icon"${color ? ` data-mode-color style="--mode-color:${color}"` : ''} aria-hidden="true">${MODE_ICONS[icon] || MODE_ICONS.chat}</span>`
@@ -568,7 +573,7 @@ window.ChimSettingsConnectors = (() => {
                 + `<select data-mode-field="icon" aria-label="Icon for ${label}">${iconOptions}</select>`
                 + `<input type="color" class="cx-mode-color" data-mode-field="color" value="${color || '#808080'}" aria-label="Colour for ${label}"${color ? '' : ' data-mode-unset'}>`
                 + (color ? `<button type="button" class="setting-action" data-mode-clear-color aria-label="Clear the colour of ${label}">No colour</button>` : '')
-                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> In rotation</label>`
+                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> In Rotation</label>`
                 + `<span class="setting-actions"><button type="button" class="setting-action" data-mode-move="-1" aria-label="Move ${label} up"${index === 0 ? ' disabled' : ''}>↑</button>`
                 + `<button type="button" class="setting-action" data-mode-move="1" aria-label="Move ${label} down"${index === modes.length - 1 ? ' disabled' : ''}>↓</button>`
                 + (mode.is_standard ? '' : `<button type="button" class="setting-action" data-mode-delete aria-label="Delete ${label}">Delete</button>`)
@@ -590,7 +595,7 @@ window.ChimSettingsConnectors = (() => {
                         : `<button type="button" class="setting-action" data-mode-add${full ? ' disabled' : ''}>Add mode</button>`}<span class="cx-note">Up to ${MODE_LIMIT} chat modes.</span></div>`;
             }
             modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat Modes</h3>'
-                + '<span class="cx-note">Chat modes save as you change them. With Chat mode on Rotate, each exchange picks one mode ticked In rotation at random.</span></div>' + body
+                + '<span class="cx-note">Chat modes save as you change them. With Chat Mode on Rotate, each exchange picks one In Rotation mode at random.</span></div>' + body
                 + `<p class="cx-note${modeProblem ? ' cx-mode-error' : ''}" data-mode-status role="status">${escape(modeMessage)}</p>`;
             for (const control of modesBox.querySelectorAll('input, select, button')) control.disabled ||= modeWrites > 0;
             if (adding && modeWrites === 0) modesBox.querySelector('[data-mode-new]')?.focus();

@@ -15,8 +15,8 @@
     // Every bead and orb has a hit circle at least this radius: 28 px across.
     const HIT_R = 14;
     const HOLDS = new Set(['haafingar', 'hjaalmarch', 'pale', 'winterhold', 'eastmarch', 'rift', 'falkreath', 'reach', 'whiterun', 'solstheim']);
-    const CATEGORY_NAMES = {npcs: 'People', locationother: 'Other places', '': 'Uncategorised'};
-    const KIND_NAMES = {play: 'Learned in play', name: 'Knows personally', hold: 'Hold', faction: 'Faction', tag: 'Race or class', knowall: 'Knows all', common: 'Common knowledge'};
+    const CATEGORY_NAMES = {npcs: 'People', locationother: 'Other Places', '': 'Uncategorised'};
+    const KIND_NAMES = {play: 'Learned In Play', name: 'Knows Personally', hold: 'Hold', faction: 'Faction', tag: 'Race Or Class', knowall: 'Knows All', common: 'Common Knowledge'};
     const SVG = 'http://www.w3.org/2000/svg';
 
     // Makes an HTML element with its attributes and children; text is set as text, never as markup.
@@ -47,7 +47,7 @@
     // A category as a reader sees it; a hold's category holds its places.
     const categoryName = category => {
         if (category in CATEGORY_NAMES) return CATEGORY_NAMES[category];
-        return HOLDS.has(category) ? title(category) + ' places' : title(category);
+        return HOLDS.has(category) ? title(category) + ' Places' : title(category);
     };
     // A count with the reader's thousands separator.
     const number = value => value.toLocaleString();
@@ -91,34 +91,31 @@
         const onlyPlay = el('input', {type: 'checkbox'});
         const onlyAdvanced = el('input', {type: 'checkbox'});
         const refresh = el('button', {type: 'button', class: 'secondary chim-btn-sm', text: 'Refresh'});
-        const trail = el('nav', {class: 'oghma-map-trail', 'aria-label': 'Oghma map level'});
+        const trail = el('nav', {class: 'oghma-map-trail', 'aria-label': 'Oghma Map Level'});
         // The web is one tab stop (its focused node, not the drawing itself); arrow keys move between its nodes. It is
         // drawn in its own pixels, so labels keep their size at any width.
         const web = svg('svg', {class: 'oghma-map-web', tabindex: -1, role: 'application', 'aria-roledescription': 'knowledge web',
-            'aria-label': 'Oghma map. Arrow keys move between nodes, Enter opens, Escape goes back.'});
+            'aria-label': 'Oghma Map. Arrow keys move between nodes, Enter opens, Escape goes back.'});
         const layer = svg('g');
         web.append(layer);
-        // Apocrypha behind the web, drawn in CSS only: green-black ink with a teal haze and black ink creeping in from
-        // the top and bottom edges.
-        const backdrop = el('div', {class: 'oghma-map-backdrop', 'aria-hidden': 'true'},
-            el('div', {class: 'oghma-map-haze'}), el('div', {class: 'oghma-map-ooze is-top'}), el('div', {class: 'oghma-map-ooze is-bottom'}));
+        const backdrop = el('div', {class: 'oghma-map-backdrop', 'aria-hidden': 'true'});
         const empty = el('p', {class: 'oghma-map-void', hidden: true});
         const more = el('p', {class: 'oghma-map-more', hidden: true});
-        const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article details'});
-        const listTitle = el('h4', {class: 'oghma-map-list-title'});
+        const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article Details'});
+        const listTitle = el('h4', {class: 'oghma-map-list-title chim-keep-case'});
         const list = el('ul', {class: 'oghma-map-list'});
         const legend = el('span', {class: 'oghma-map-legend'});
         // One toolbar above the web; the level trail and the legend sit on the web itself. The tab names the map, so
         // its heading is for assistive technology only.
         host.append(
             el('section', {class: 'npc-tab-section oghma-map', 'aria-labelledby': 'npc-oghma-map-title'},
-                el('h3', {id: 'npc-oghma-map-title', class: 'visually-hidden', text: 'Oghma map'}),
+                el('h3', {id: 'npc-oghma-map-title', class: 'visually-hidden', text: 'Oghma Map'}),
                 notices,
-                el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active playthrough, grouped by why.'},
+                el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active save, grouped by why.'},
                     search,
                     el('span', {class: 'oghma-map-filters'},
-                        el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned in play only'),
-                        el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced only')),
+                        el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned In Play Only'),
+                        el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced Only')),
                     el('span', {class: 'oghma-map-meta'}, summary, refresh)),
                 status,
                 el('div', {class: 'oghma-map-body'},
@@ -159,14 +156,14 @@
                 body = await response.json();
             } catch {
                 if (mine !== generation) return false;
-                status.textContent = 'The Oghma map could not be read. Try Refresh.';
+                status.textContent = 'The Oghma Map could not be read. Try Refresh.';
                 refresh.disabled = false;
                 return false;
             }
             if (mine !== generation) return false;
             refresh.disabled = false;
             if (!response.ok || !body || !Array.isArray(body.items) || !Array.isArray(body.groups)) {
-                status.textContent = typeof body?.error === 'string' ? body.error : 'The Oghma map could not be read. Try Refresh.';
+                status.textContent = typeof body?.error === 'string' ? body.error : 'The Oghma Map could not be read. Try Refresh.';
                 return false;
             }
             data = body;
@@ -182,8 +179,8 @@
         const showNotices = () => {
             const lines = [];
             if (!data.oghma_enabled) lines.push('Oghma is off for this NPC, so none of this reaches its prompts.');
-            if (!data.own_topics.length) lines.push('This NPC has no Oghma article of its own, so it has no name tag: it is not listed among the people who know someone, and learns no names in play.');
-            if (!data.gameplay) lines.push('Gameplay Dynamic Oghma is off or in shadow mode, so nothing learned in play is shown.');
+            if (!data.own_topics.length) lines.push('This NPC has no Oghma article, so others cannot learn their name.');
+            if (!data.gameplay) lines.push('Dynamic Oghma is off or not used in NPC prompts, so nothing learned in play is shown.');
             else if (!data.learns) lines.push('This NPC does not learn from play, so gameplay facts are left out.');
             notices.replaceChildren(...lines.map(text => el('li', {text})));
             notices.hidden = lines.length === 0;
@@ -557,9 +554,10 @@
             // While a strand is open or a search is on it names that level instead and goes back.
             const query = search.value.trim();
             const backLabel = focusCat !== null ? categoryName(focusCat) : openKey ? groupOf(openKey)?.label ?? '' : query ? 'Search' : '';
+            const frame = {x: cx - centreR, y: cy - centreR, width: 2 * centreR, height: 2 * centreR, rx: centreR * 2 / 7};
             const centre = svg('g', {class: 'oghma-map-centre', 'data-id': 'centre', role: backLabel ? 'button' : 'img', 'aria-label': backLabel ? `${backLabel}: back` : data.name},
                 svg('circle', {cx, cy, r: centreR + 6, class: 'oghma-map-mark'}),
-                svg('circle', {cx, cy, r: centreR, class: 'oghma-map-centre-dot'}));
+                svg(backLabel ? 'circle' : 'rect', {...(backLabel ? {cx, cy, r: centreR} : frame), class: 'oghma-map-centre-dot'}));
             if (backLabel) {
                 const size = narrow ? 11 : 12.5;
                 centre.append(svg('circle', {cx, cy, r: centreR, class: 'oghma-map-centre-rim'}),
@@ -567,9 +565,14 @@
                     svg('text', {x: cx, y: cy + 12, 'text-anchor': 'middle', 'font-size': narrow ? 10 : 11, class: 'oghma-map-back', text: '‹ back'}));
             } else {
                 centre.append(portrait && !faceFailed ? face(cx, cy, centreR) : monogram(cx, cy, centreR),
-                    svg('circle', {cx, cy, r: centreR, class: 'oghma-map-centre-rim'}));
-                const rr = centreR + 20, s0 = Math.PI * .97, s1 = Math.PI * .03;
-                centre.append(svg('path', {id: 'oghma-map-name', d: `M${cx + rr * Math.cos(s0)} ${cy + rr * Math.sin(s0)}A${rr} ${rr} 0 0 0 ${cx + rr * Math.cos(s1)} ${cy + rr * Math.sin(s1)}`, fill: 'none', stroke: 'none'}),
+                    svg('rect', {...frame, class: 'oghma-map-centre-rim'}));
+                // The name curves under the portrait, or over it when a group orb sits below (an odd number of groups).
+                const below = sector => Math.abs(Math.atan2(Math.sin(sector.a - Math.PI / 2), Math.cos(sector.a - Math.PI / 2))) < .6;
+                const over = sectors.some(below);
+                const rr = centreR + (over ? 12 : 20);
+                const s0 = over ? Math.PI * 1.03 : Math.PI * .97;
+                const s1 = over ? Math.PI * 1.97 : Math.PI * .03;
+                centre.append(svg('path', {id: 'oghma-map-name', d: `M${cx + rr * Math.cos(s0)} ${cy + rr * Math.sin(s0)}A${rr} ${rr} 0 0 ${over ? 1 : 0} ${cx + rr * Math.cos(s1)} ${cy + rr * Math.sin(s1)}`, fill: 'none', stroke: 'none'}),
                     svg('text', {class: 'oghma-map-centre-curve', 'font-size': Math.min(13.5, Math.max(11, centreR * .3))},
                         svg('textPath', {href: '#oghma-map-name', startOffset: '50%', 'text-anchor': 'middle', text: data.name})));
             }
@@ -599,14 +602,14 @@
             else more.textContent = narrow ? 'Tap a group to open its strand' : 'Click a group to open its strand · arrow keys move, Enter opens';
         };
 
-        // The NPC's portrait cut round for the centre. If it does not load, the initials take its place from then on.
+        // The NPC's portrait with rounded corners for the centre. If it does not load, the initials take its place from then on.
         let faceFailed = false;
         const face = (cx, cy, r) => {
             // The picture is drawn three orbs wide from its top, so a head and shoulders portrait shows the face.
             const image = svg('image', {href: portrait, x: cx - r * 1.5, y: cy - r * 1.02, width: r * 3, height: r * 3,
                 preserveAspectRatio: 'xMidYMin slice', 'clip-path': 'url(#oghma-map-face)', class: 'oghma-map-face'});
             image.addEventListener('error', () => { faceFailed = true; image.replaceWith(monogram(cx, cy, r)); }, {once: true});
-            const cut = svg('clipPath', {id: 'oghma-map-face'}, svg('circle', {cx, cy, r: r - 2}));
+            const cut = svg('clipPath', {id: 'oghma-map-face'}, svg('rect', {x: cx - r, y: cy - r, width: 2 * r, height: 2 * r, rx: r * 2 / 7}));
             const group = svg('g', {}, cut, image);
             return group;
         };
@@ -747,7 +750,7 @@
                 heading = `Search · ${number(items.length)}`;
                 rows = items.map(articleRow);
             } else {
-                heading = strands.length ? `${data.name} · ${number(strands.length)} groups` : '';
+                heading = strands.length ? `${data.name} · ${number(strands.length)} ${strands.length === 1 ? 'group' : 'groups'}` : '';
                 rows = strands.map(group => row({id: 'g:' + group.key, kind: group.kind, hub: true, gain: group.gain, recent: group.recent,
                     name: group.label, meta: number(group.count), open: () => activate('g:' + group.key)}));
             }
@@ -819,11 +822,6 @@
         let started = false;
         return {show: () => { if (!started) { started = true; load(false); } }};
     }
-
-    // The backdrop's ink stops moving while the browser tab is hidden.
-    document.addEventListener('visibilitychange', () => {
-        for (const map of document.querySelectorAll('.oghma-map')) map.classList.toggle('is-paused', document.hidden);
-    });
 
     window.ChimNpcOghmaMap = {mount};
 })();

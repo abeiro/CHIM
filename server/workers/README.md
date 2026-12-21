@@ -295,10 +295,6 @@ recalls it. An NPC that arrived late is in a different group and never owns
 what was said before it came. Windows are stored in order, so the whole
 playthrough is one unit lock and a failing window stops the run.
 
-Context memories stored before memories had one owner list everyone who was
-in the window. The migration `Version20261226090000` keeps in their
-`character_ids` only the NPCs present at every spoken line of the window.
-
 `memory.summary.enabled` (default true) switches new summaries off when it is
 stored as `false`; a missing row counts as on. It is read fresh, with no lock,
 when the run starts (idle while off) and again after each window is captured,
@@ -378,9 +374,7 @@ COALESCE(npc.metadata.settings."memory.middle_term.enabled",
          global memory.middle_term.enabled, true)
 ```
 
-The profile is the NPC's `profile_id`, or the legacy fallback profile
-(`ConfigManager::legacyFallbackProfileId()`) until the settings migration is applied, then none
-(`ConfigManager::settingsFallbackProfileId()`). Each level is read as
+The profile is the NPC's assigned profile, if any. Each level is read as
 ConfigManager reads it: key spellings that trim and lowercase to the key, and
 trimmed boolean words. An NPC remembers the shared memories that list it
 and its own private ones. Up to 100 memories, with the previous summary, go to
@@ -503,8 +497,7 @@ profile level, then the NPC defaults profile, then Global, else off; 0 is an
 explicit No. The worker reads that in SQL as ConfigManager resolves it
 (`SettingOverrideSql`), and the capture holds the profile, NPC defaults and
 Global rows, so a change there during the model calls voids the publication.
-Migration `Version20261128160000` keeps stored values (a 0 saved by the editor
-stays No) and only limits the column to NULL, 0 or 1; new NPCs start on NULL. It is due when "Update profile now" queued it
+`dynamic_profile` allows NULL, 0 or 1. New NPCs start on NULL. It is due when "Update profile now" queued it
 (`core_npc_biography_request`), or when the NPC's recollections are newer than
 `middle_term_key`, or at least `biography.dynamic.min_events` (30) events it
 was present for came after `event_gamets`. Except for a queued request, at
@@ -514,8 +507,7 @@ since `updated_gamets`. Any update also needs at least
 newer summary alone does not make an NPC due, and "Update profile now" is
 refused with `too_few_events` (a request queued before is dropped by the
 worker without a model call). **Force update** queues the request with
-`forced` set (`core_npc_biography_request.forced`, migration
-`Version20261207160000`), which skips that check; with few events the
+`forced` set (`core_npc_biography_request.forced`), which skips that check; with few events the
 events section then tells the model that little happened and to change only
 what the lines show. Queued requests go first. The retired
 `biography.dynamic.min_memories` is ignored when stored.

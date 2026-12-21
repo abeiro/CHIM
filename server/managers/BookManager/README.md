@@ -229,7 +229,7 @@ an NPC dialogue route.
 
 ## Narrator book reading
 
-The selected ordinary narrator (never a bound object) can read the open,
+The selected ordinary narrator can read the open,
 already captured book aloud in private. `NarratorBookSequence` orders the
 reading; `NarratorCheckpoints` carries it in the existing private narrator
 checkpoint. There is no new table, timer or queue.

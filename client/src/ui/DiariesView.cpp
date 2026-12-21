@@ -4,6 +4,7 @@
 #include "core/Text.h"
 #include "net/ApiClient.h"
 #include "ui/BrowserView.h"
+#include "features/vision/AutoPortraits.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 #ifndef UNICODE
@@ -245,6 +246,11 @@ namespace chim {
         if (next <= request) {
             return;
         }
+        if (action == "playerDiary") {
+            close();
+            BrowserView::openAfterHandoff(BrowserView::Page::PLAYER_DIARY);
+            return;
+        }
         if (action == "refresh") {
             readDiarists(next);
             return;
@@ -259,7 +265,9 @@ namespace chim {
     void DiariesView::sendState(const std::string& argStatus, const char* argKind, const std::string& argData) {
         // The receipts and constructed public values are the only things sent to Prisma.
         if (prisma && view && compatible && generation == latestGeneration.load()) {
-            const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"request", std::to_string(request)}, {"status", argStatus},
+            const auto image = AutoPortraits::get().playerImage();
+            const auto state = nlohmann::json{{"playerPortrait", image.empty() ? "" : BrowserView::portraitUrl({{"portrait_image_id", image}}, {})},
+                {"opening", std::to_string(opening)}, {"request", std::to_string(request)}, {"status", argStatus},
                 {"kind", argKind}, {"data", nlohmann::json::parse(argData, nullptr, false)}}
                                    .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             api(prisma)->InteropCall(view, "chim4DiariesSetState", state.c_str());

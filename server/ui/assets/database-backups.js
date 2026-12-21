@@ -45,7 +45,7 @@
     if (!root || !content || !form || !createButton || !refreshButton || !statusLine || !errorLine || !uploadForm || !uploadButton || !restoreDialog || !checkButton || !reportBox || !resetButton || !resetLogs) return;
     const PATH = root.dataset.apiBase + '/database-backups';
     const MARKER = 'database-backups';
-    const FORBIDDEN = 'This server manages database backups only from a browser on its own machine.';
+    const FORBIDDEN = 'The server refused this request. Reload the page and try again.';
     const READ_FAILED = 'The backup list could not be loaded.';
     const NOT_READY = {
         missing: 'The backup folder does not exist yet.',
@@ -53,7 +53,7 @@
         not_absolute: 'The backup folder setting must be an absolute path.',
     };
     const COUNT_LABELS = {
-        core_playthrough: 'playthroughs', core_npc: 'NPCs', core_memory: 'memories', core_context_event: 'events',
+        core_playthrough: 'saves', core_npc: 'NPCs', core_memory: 'memories', core_context_event: 'events',
         core_npc_diary: 'diary entries', core_llm_request_log: 'request log entries',
     };
 
@@ -124,11 +124,13 @@
         render(failure);
     }
 
-    const UTC_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?Z$/;
-    const timeCell = value => {
-        const match = UTC_TIME.exec(value ?? '');
-        return match ? el('time', {datetime: value, text: `${match[1]} ${match[2]} UTC`}) : el('span', {text: value || 'Unknown'});
+    // Shown in the viewer's local time as "Dec 21, 2026 5:58 PM"; anything unparseable is shown as recorded.
+    const timeText = value => {
+        const date = new Date(value ?? '');
+        if (!value || Number.isNaN(date.getTime())) return value || 'Unknown';
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0')} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0')}`;
     };
+    const timeCell = value => el('time', {datetime: value ?? '', text: timeText(value)});
     const sizeText = bytes => {
         if (bytes < 1024) return `${bytes} B`;
         const units = ['KB', 'MB', 'GB', 'TB'];
@@ -137,6 +139,8 @@
         while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
         return `${size.toFixed(size < 10 ? 1 : 0)} ${units[unit]}`;
     };
+    // Internals (ids, schema numbers, table names, helper paths) stay reachable under a collapsed Advanced toggle.
+    const advanced = (label, ...children) => el('details', {className: 'db-backup-advanced'}, el('summary', {text: label}), ...children);
     const shortVersion = version => String(version).replace(/^.*\\Version/, '');
     // Migration versions are timestamps, so they compare as text.
     function schemaPill(version) {
@@ -146,7 +150,7 @@
         if (shortVersion(version) < shortVersion(current)) {
             return el('span', {className: 'status-pill db-schema-older', text: 'Older', title: `${shortVersion(version)}; this server is at ${shortVersion(current)}`});
         }
-        return el('span', {className: 'status-pill db-schema-newer', text: 'Newer', title: `${shortVersion(version)}; this server is at ${shortVersion(current)}`});
+        return el('span', {className: 'status-pill db-schema-newer', text: 'Newer CHIM', title: `${shortVersion(version)}; this server is at ${shortVersion(current)}`});
     }
     const contents = backup => {
         const parts = Object.entries(backup.row_counts)
@@ -171,9 +175,11 @@
         if (backup.readable) {
             let blocked = null;
             if (!data.restore_ready) blocked = 'Restoring needs the database helper installed on this server.';
-            else if (isNewer(backup)) blocked = 'This backup is from a newer chim than this server.';
+            else if (isNewer(backup)) blocked = 'This backup is from a newer CHIM than this server.';
             else if (activeJob()) blocked = 'Wait for the running job to finish.';
             cell.append(button('Restore…', previewRestore, {className: 'btn-base btn-secondary', disabled: busy || Boolean(blocked), title: blocked}));
+            // A newer backup can never be restored here, so the reason is shown, not only kept in the tooltip.
+            if (isNewer(backup)) cell.append(el('p', {className: 'db-backup-muted db-restore-reason', text: 'Made by a newer CHIM'}));
             cell.append(button('Download', download));
             cell.append(button(backup.protected ? 'Unprotect' : 'Protect', protect, {'aria-pressed': backup.protected ? 'true' : 'false'}));
         }
@@ -190,7 +196,7 @@
         uploadButton.disabled = busy || !data?.ready || !uploadForm.elements.file.files?.length;
         renderReport();
         resetButton.disabled = busy || !data?.ready || Boolean(activeJob());
-        resetButton.title = data && !data.ready ? 'A factory reset needs the backup folder for its safety backup.' : '';
+        resetButton.title = data && !data.ready ? 'Reset Game Data needs the backup folder for its safety backup.' : '';
         resetLogs.disabled = busy;
         content.replaceChildren();
         if (failure) {
@@ -205,11 +211,11 @@
                 el('p', {className: 'db-backup-muted', text: 'The folder is the "database_backup_directory" setting in config/config.inc.php.'})));
         }
         const section = el('section', {className: 'db-backup-section', 'aria-labelledby': 'db-backup-list-title'},
-            el('h2', {id: 'db-backup-list-title', className: 'db-backup-heading', text: 'Backups on this server'}));
+            el('h2', {id: 'db-backup-list-title', className: 'db-backup-heading', text: 'Backups On This Server'}));
         if (data.ready) {
             section.append(el('p', {className: 'control-meta', text: 'Folder: '}, el('code', {text: data.directory}),
-                ` · This server's schema: ${data.schema_version ? shortVersion(data.schema_version) : 'unknown'}`
-                + ` · Scheduled backups keep the newest ${data.keep_scheduled ?? 7}; manual, uploaded and protected backups are never pruned.`));
+                ` · Scheduled backups keep the newest ${data.keep_scheduled ?? 7}; manual, uploaded and protected backups are never pruned.`),
+                advanced('Schema Version', el('p', {className: 'control-meta', text: `This server's schema: ${data.schema_version ? shortVersion(data.schema_version) : 'unknown'}`})));
         }
         content.append(...renderJobs());
         schedulePoll();
@@ -221,25 +227,25 @@
         const rows = data.backups.map(backup => {
             if (!backup.readable) {
                 return el('tr', {},
-                    el('th', {scope: 'row'}, el('span', {className: 'mono', text: backup.id})),
+                    el('th', {scope: 'row', className: 'chim-keep-case'}, el('span', {className: 'mono', text: backup.id})),
                     el('td', {}, kindPill(backup.kind)),
-                    el('td', {colspan: '4', className: 'db-backup-muted', text: 'Unreadable: the manifest is missing or damaged. This backup cannot be trusted.'}),
+                    el('td', {colspan: '2', className: 'db-backup-muted', text: 'Unreadable: the manifest is missing or damaged. This backup cannot be trusted.'}),
                     actions(backup));
             }
             return el('tr', {},
-                el('th', {scope: 'row'}, timeCell(backup.created_at),
-                    backup.label ? el('div', {className: 'db-backup-label', text: backup.label}) : null),
-                el('td', {}, kindPill(backup.kind), backup.protected ? el('span', {className: 'status-pill db-protected', text: 'Protected'}) : null),
-                el('td', {}, schemaPill(backup.schema_version)),
+                el('th', {scope: 'row', className: 'chim-keep-case'}, timeCell(backup.created_at),
+                    backup.label ? el('div', {className: 'db-backup-label chim-keep-case', text: backup.label}) : null),
+                el('td', {}, kindPill(backup.kind), backup.protected ? el('span', {className: 'status-pill db-protected', text: 'Protected'}) : null,
+                    schemaPill(backup.schema_version)),
                 el('td', {className: 'db-backup-size', text: sizeText(backup.bytes)}),
-                el('td', {className: 'db-backup-contents', text: contents(backup)}),
-                el('td', {}, el('span', {className: 'mono db-backup-id', title: 'SHA-256 ' + (backup.sha256 ?? ''), text: backup.id}),
-                    backup.uploaded_at ? el('div', {className: 'db-backup-muted', text: 'Uploaded ' + backup.uploaded_at.replace('T', ' ').replace('Z', ' UTC')}) : null),
+                el('td', {className: 'db-backup-contents'}, el('div', {text: contents(backup)}),
+                    backup.uploaded_at ? el('div', {className: 'db-backup-muted', text: 'Uploaded ' + timeText(backup.uploaded_at)}) : null,
+                    advanced('Backup ID', el('span', {className: 'mono db-backup-id', title: 'SHA-256 ' + (backup.sha256 ?? ''), text: backup.id}))),
                 actions(backup));
         });
         section.append(el('div', {className: 'table-container db-backup-table-container', tabindex: '0', role: 'region', 'aria-labelledby': 'db-backup-list-title'},
             el('table', {className: 'db-backup-table'},
-                el('thead', {}, el('tr', {}, ['Made', 'Kind', 'Schema', 'Size', 'Contents', 'Backup ID', 'Actions'].map(text => el('th', {scope: 'col', text})))),
+                el('thead', {}, el('tr', {}, ['Made', 'Kind', 'Size', 'Contents', 'Actions'].map(text => el('th', {scope: 'col', text})))),
                 el('tbody', {}, rows))));
         if (data.backups.length >= (data.list_limit ?? Infinity)) {
             section.append(el('p', {className: 'control-meta', text: `Showing the newest ${data.list_limit} backups.`}));
@@ -261,8 +267,9 @@
             job.safety_backup_id ? el('div', {className: 'db-backup-muted', text: `Safety backup: ${job.safety_backup_id}`}) : null);
         const age = Date.now() - Date.parse(job.requested_at);
         if (job.state === 'pending' && age > 20000) {
-            box.append(el('div', {text: 'The helper has not picked this job up. Check that bin/chim-dbadmin is installed with its sudoers rule (see examples/services/chim-dbadmin.sudoers).'}));
-            const cancel = el('button', {type: 'button', className: 'btn-base', disabled: busy, text: 'Withdraw job'});
+            box.append(el('div', {text: 'The database helper has not picked this job up. Check that it is installed on the server.'}),
+                advanced('Helper Setup', el('p', {className: 'control-meta', text: 'The helper is bin/chim-dbadmin with its sudoers rule (see examples/services/chim-dbadmin.sudoers).'})));
+            const cancel = el('button', {type: 'button', className: 'btn-base', disabled: busy, text: 'Withdraw Job'});
             cancel.addEventListener('click', () => act(async () => {
                 await request({}, '/jobs/' + job.job_id + '/cancel');
                 announce('The job was withdrawn. Nothing was changed.');
@@ -275,9 +282,10 @@
     function renderKept() {
         const kept = data.kept_databases ?? [];
         const section = el('section', {className: 'db-backup-section', 'aria-labelledby': 'db-kept-title'},
-            el('h2', {id: 'db-kept-title', className: 'db-backup-heading', text: 'Previous databases kept after a restore'}));
+            el('h2', {id: 'db-kept-title', className: 'db-backup-heading', text: 'Previous Databases Kept After A Restore'}));
         if (!data.restore_ready) {
-            section.append(el('p', {className: 'control-meta', text: 'Restoring needs the database helper (bin/chim-dbadmin) installed as root with its sudoers rule and /etc/chim/dbadmin.json. See examples/services/chim-dbadmin.json and chim-dbadmin.sudoers.'}));
+            section.append(el('p', {className: 'control-meta', text: 'Restoring needs the database helper installed on the server.'}),
+                advanced('Helper Setup', el('p', {className: 'control-meta', text: 'The helper is bin/chim-dbadmin, installed as root with its sudoers rule and /etc/chim/dbadmin.json. See examples/services/chim-dbadmin.json and chim-dbadmin.sudoers.'})));
         }
         if (kept.length === 0) {
             section.append(el('p', {className: 'empty-state', text: 'None.'}));
@@ -321,33 +329,40 @@
         }, 3000);
     }
 
+    // The typed-confirm pattern shared with Manage Saves: "Type <word> to confirm" above its own input line.
+    const typedConfirm = (word, input) => [
+        el('p', {}, el('label', {for: input.id, className: 'db-confirm-label chim-keep-case'}, 'Type ', el('strong', {text: word}), ' to confirm')),
+        input];
+
     const RELATION = {
         same: 'Its schema matches this server.',
-        older: count => `It is from an older chim; ${count} migration${count === 1 ? '' : 's'} will bring it up to date after the restore.`,
-        newer: 'It is from a newer chim than this server, so it cannot be restored here. Update chim first.',
+        older: count => `It is from an older CHIM; ${count} migration${count === 1 ? '' : 's'} will bring it up to date after the restore.`,
+        unsupported: 'This backup does not match a supported CHIM release. Check the server version.',
     };
     const previewRestore = backup => act(async () => {
         const value = await request({}, '/' + encodeURIComponent(backup.id) + '/restore-preview');
         const relation = value.schema === 'older' ? RELATION.older(value.migrations_to_apply ?? 0) : RELATION[value.schema] ?? '';
         const canRestore = typeof value.preview_token === 'string';
-        const input = el('input', {type: 'text', name: 'confirm', autocomplete: 'off', 'aria-describedby': 'db-restore-help'});
+        const input = el('input', {type: 'text', id: 'db-confirm-input', name: 'confirm', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'db-restore-help'});
         const confirmButton = el('button', {type: 'submit', className: 'btn-base btn-danger', disabled: true, text: 'Restore'});
         const cancelButton = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
         input.addEventListener('input', () => { confirmButton.disabled = input.value !== 'RESTORE'; });
+        const closeButton = el('button', {type: 'button', className: 'chim-dialog-close', 'aria-label': 'Close', text: '×'});
         const dialogForm = el('form', {method: 'dialog'},
-            el('h2', {id: 'db-restore-title', className: 'db-backup-heading', text: 'Restore this backup?'}),
-            el('p', {}, el('strong', {text: backup.created_at.replace('T', ' ').replace('Z', ' UTC')}), backup.label ? ` · ${backup.label}` : '', ` · ${sizeText(backup.bytes)}`),
+            el('div', {className: 'chim-dialog-head'}, el('h2', {id: 'db-restore-title', className: 'chim-keep-case', text: 'Restore this backup?'}), closeButton),
+            el('p', {className: 'chim-keep-case'}, el('strong', {text: timeText(backup.created_at)}), backup.label ? ` · ${backup.label}` : '', ` · ${sizeText(backup.bytes)}`),
             el('p', {text: contents(backup)}),
             el('p', {text: relation}),
             el('ul', {},
-                el('li', {text: 'Everything in the current CHIM database is replaced: playthroughs, NPCs, memories, events, profiles and settings.'}),
+                el('li', {text: 'Everything in the current CHIM database is replaced: saves, NPCs, memories, events, profiles and settings.'}),
                 el('li', {text: 'A safety backup of the current database is made first, and the current database is kept until you delete it.'}),
                 el('li', {text: 'API keys, voice samples, the audio cache and the configuration file are not touched.'}),
                 el('li', {text: 'Stop playing first. Requests from the game fail for a few seconds while the database is switched.'})),
-            canRestore ? el('label', {}, 'Type RESTORE to confirm ', input) : el('p', {className: 'db-backup-muted', text: value.restore_ready ? '' : 'The database helper is not installed on this server.'}),
-            el('p', {id: 'db-restore-help', className: 'db-backup-muted', text: canRestore ? 'This confirmation expires in 15 minutes.' : ''}),
-            el('div', {className: 'btn-row'}, cancelButton, canRestore ? confirmButton : null));
+            canRestore ? typedConfirm('RESTORE', input) : el('p', {className: 'db-backup-muted', text: value.restore_ready ? '' : 'The database helper is not installed on this server.'}),
+            el('p', {id: 'db-restore-help', className: 'db-backup-muted', text: ''}),
+            el('div', {className: 'btn-row db-dialog-footer chim-dialog-foot'}, cancelButton, canRestore ? confirmButton : null));
         cancelButton.addEventListener('click', () => restoreDialog.close());
+        closeButton.addEventListener('click', () => restoreDialog.close());
         dialogForm.addEventListener('submit', event => {
             event.preventDefault();
             if (input.value !== 'RESTORE') return;
@@ -430,7 +445,7 @@
         announce(backup.protected ? `Backup ${backup.id} is no longer protected.` : `Backup ${backup.id} is protected: retention keeps it and it cannot be deleted until unprotected.`);
     });
     const remove = backup => act(async () => {
-        const what = backup.readable ? `the backup made ${backup.created_at.replace('T', ' ').replace('Z', ' UTC')}${backup.label ? ` (${backup.label})` : ''}` : `the unreadable backup ${backup.id}`;
+        const what = backup.readable ? `the backup made ${timeText(backup.created_at)}${backup.label ? ` (${backup.label})` : ''}` : `the unreadable backup ${backup.id}`;
         if (!window.confirm(`Delete ${what}? This removes its files from the server and cannot be undone.`)) {
             announce('Nothing was deleted.');
             return;
@@ -490,7 +505,7 @@
         if (!report) return;
         const catalogHeavy = report.catalog_bytes > Math.max(report.public_bytes * 2, 50 * 1024 * 1024);
         reportBox.append(el('p', {className: 'control-meta', text:
-            `Database ${sizeText(report.database_bytes)} · your data ${sizeText(report.public_bytes)} · system catalogs ${sizeText(report.catalog_bytes)} · checked ${report.checked_at.replace('T', ' ').replace('Z', ' UTC')}`}));
+            `Database ${sizeText(report.database_bytes)} · your data ${sizeText(report.public_bytes)} · system catalogs ${sizeText(report.catalog_bytes)} · checked ${timeText(report.checked_at)}`}));
         if (catalogHeavy) {
             reportBox.append(el('p', {className: 'db-backup-warning', text: 'The system catalogs are much larger than your data. This usually comes from test runs that create and drop schemas in this database. Compacting the system catalogs gives that space back.'}));
         }
@@ -503,15 +518,11 @@
                     el('td', {text: row.live_rows.toLocaleString('en-US')}),
                     el('td', {text: row.dead_rows.toLocaleString('en-US')}),
                     el('td', {text: sizeText(row.bytes)}),
-                    el('td', {text: row.last_vacuum ? row.last_vacuum.replace('T', ' ').replace('Z', ' UTC') : 'Never'})))))));
+                    el('td', {text: row.last_vacuum ? timeText(row.last_vacuum) : 'Never'})))))));
         const droppable = report.schemas.filter(schema => schema.droppable);
-        const retired = report.schemas.filter(schema => schema.kind === 'retired');
         if (droppable.length > 0) {
             const total = droppable.reduce((sum, schema) => sum + schema.bytes, 0);
             reportBox.append(el('p', {className: 'control-meta', text: `${droppable.length} leftover test schema${droppable.length === 1 ? '' : 's'} (${sizeText(total)}) from interrupted test runs: ${droppable.map(schema => schema.name).join(', ')}. They are not chim data and are never in a backup.`}));
-        }
-        if (retired.length > 0) {
-            reportBox.append(el('p', {className: 'db-backup-muted', text: `Retired schemas kept by earlier updates (not offered for removal): ${retired.map(schema => schema.name).join(', ')}.`}));
         }
         const buttons = el('div', {className: 'btn-row'});
         const button = (text, handler, extra = {}) => {
@@ -519,11 +530,11 @@
             node.addEventListener('click', handler);
             buttons.append(node);
         };
-        button('Vacuum and analyze', () => maintain('vacuum_analyze', {}, null));
-        button('Compact system catalogs', () => maintain('compact_catalog', {},
+        button('Vacuum And Analyze', () => maintain('vacuum_analyze', {}, null));
+        button('Compact System Catalogs', () => maintain('compact_catalog', {},
             'Compact the system catalogs? Each catalog table is locked for a moment, so requests from the game may pause briefly. No data is removed.'));
         if (droppable.length > 0) {
-            button(`Drop ${droppable.length} test schema${droppable.length === 1 ? '' : 's'}`, () => maintain('drop_test_schemas',
+            button(`Drop ${droppable.length} Test Schema${droppable.length === 1 ? '' : 's'}`, () => maintain('drop_test_schemas',
                 {schemas: droppable.map(schema => schema.name), confirm: 'DROP'},
                 `Drop ${droppable.length} leftover test schema${droppable.length === 1 ? '' : 's'}? A test run that is still going would fail. This cannot be undone.`),
             {className: 'btn-base btn-danger'});
@@ -547,24 +558,25 @@
     });
     const resetPreview = () => act(async () => {
         const value = await request({include_logs: resetLogs.checked}, '/reset/preview');
-        const input = el('input', {type: 'text', name: 'confirm', autocomplete: 'off'});
-        const confirmButton = el('button', {type: 'submit', className: 'btn-base btn-danger', disabled: true, text: 'Reset game data'});
+        const input = el('input', {type: 'text', id: 'db-confirm-input', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
+        const confirmButton = el('button', {type: 'submit', className: 'btn-base btn-danger', disabled: true, text: 'Reset Game Data'});
         const cancelButton = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
         input.addEventListener('input', () => { confirmButton.disabled = input.value !== 'RESET'; });
         const rows = Object.entries(value.tables ?? {});
+        const closeButton = el('button', {type: 'button', className: 'chim-dialog-close', 'aria-label': 'Close', text: '×'});
         const dialogForm = el('form', {method: 'dialog'},
-            el('h2', {id: 'db-restore-title', className: 'db-backup-heading', text: 'Reset all game data?'}),
+            el('div', {className: 'chim-dialog-head'}, el('h2', {id: 'db-restore-title', className: 'chim-keep-case', text: 'Reset game data?'}), closeButton),
             el('p', {text: `This deletes ${Number(value.total ?? 0).toLocaleString('en-US')} rows from ${rows.length} table${rows.length === 1 ? '' : 's'}${value.include_logs ? ', including the request log and queues' : ''}. A verified safety backup is made first and can restore everything.`}),
-            rows.length > 0 ? el('div', {className: 'table-container db-maintenance-table db-reset-rows', tabindex: '0', role: 'region', 'aria-label': 'Rows to delete'},
+            rows.length > 0 ? advanced('Rows By Table', el('div', {className: 'table-container db-maintenance-table db-reset-rows', tabindex: '0', role: 'region', 'aria-label': 'Rows to delete'},
                 el('table', {}, el('tbody', {}, rows.slice(0, 40).map(([table, count]) => el('tr', {},
-                    el('th', {scope: 'row', className: 'mono', text: table}), el('td', {text: count.toLocaleString('en-US')})))))) : el('p', {className: 'empty-state', text: 'There is no game data to delete.'}),
+                    el('th', {scope: 'row', className: 'mono', text: table}), el('td', {text: count.toLocaleString('en-US')}))))))) : el('p', {className: 'empty-state', text: 'There is no game data to delete.'}),
             el('p', {text: 'Kept:'}),
             el('ul', {}, (value.kept ?? []).map(item => el('li', {text: item}))),
-            el('p', {text: 'Stop playing first. The game starts a new playthrough the next time a save is loaded.'}),
-            el('label', {}, 'Type RESET to confirm ', input),
-            el('p', {className: 'db-backup-muted', text: 'This confirmation expires in 15 minutes.'}),
-            el('div', {className: 'btn-row'}, cancelButton, confirmButton));
+            el('p', {text: 'Stop playing first. CHIM starts fresh the next time a save is loaded.'}),
+            typedConfirm('RESET', input),
+            el('div', {className: 'btn-row db-dialog-footer chim-dialog-foot'}, cancelButton, confirmButton));
         cancelButton.addEventListener('click', () => restoreDialog.close());
+        closeButton.addEventListener('click', () => restoreDialog.close());
         dialogForm.addEventListener('submit', event => {
             event.preventDefault();
             if (input.value !== 'RESET') return;

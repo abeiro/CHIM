@@ -15,7 +15,6 @@ use Chim\Core\DbManager\Editor\EntityCatalog;
 use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Core\DbManager\Editor\GlobalConnectorTest;
 use Chim\Core\Entities\Base\AbstractNpcCustom;
-use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Tests\Llm\Support\FakeTransport;
@@ -303,13 +302,12 @@ final class GlobalConnectorTestDiagnosticTest extends TestCase
             'model' => 'route-model',
             'max_tokens' => 20,
         ]);
-        ConfigSetting::saveValue(ConfigManager::SETTINGS_MIGRATION_KEY, ['applied' => true]);
         Database::getEntityManager()->getConnection()->insert('core_chat_mode', ['mode_key' => 'standard', 'name' => 'Standard',
             'connector_id' => $id, 'position' => 0, 'icon' => 'chat', 'color' => '', 'in_rotation' => 1, 'is_standard' => 1]);
         $config = dirname(__DIR__, 2) . '/config/config.inc.php';
         $createdConfig = false;
         if (!is_file($config)) {
-            file_put_contents($config, "<?php\nreturn ['default_profile_id' => 1];\n");
+            file_put_contents($config, "<?php\nreturn [];\n");
             $createdConfig = true;
         }
         try {

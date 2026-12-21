@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * The Assignment rules dialog of the Profiles page. Left, the order a new NPC is checked in: "A new NPC appears",
  * each rule as a sentence with what it catches, then "Otherwise Global"; the follower profile sits above. Right,
@@ -61,9 +83,9 @@ window.ChimProfileRules = (() => {
             const live = () => !disposed && dialog === instance;
             let mode = 'basic';
             try { if (localStorage.getItem(MODE_KEY) === 'advanced') mode = 'advanced'; } catch { /* the choice is only remembered when storage works */ }
-            dialog.innerHTML = `<header class="pr-head"><div class="pr-head-text"><h2 id="profile-rules-heading">Assignment rules</h2><p>Which profile a new NPC gets the first time you meet them</p></div>
+            dialog.innerHTML = `<header class="pr-head chim-dialog-head"><div class="pr-head-text"><h2 id="profile-rules-heading">Assignment rules</h2><p>Which profile a new NPC gets the first time you meet them</p></div>
                 <span class="pr-mode" role="group" aria-label="Detail"><button type="button" data-mode="basic">Basic</button><button type="button" data-mode="advanced">Advanced</button></span>
-                <button type="button" class="btn-base btn-secondary" data-close>Close</button></header><div class="pr-body" data-root><p role="status">Loading rules…</p></div>`;
+                <button type="button" class="chim-dialog-close" aria-label="Close" data-close>×</button></header><div class="pr-body" data-root><p role="status">Loading rules…</p></div>`;
             document.body.append(dialog);
             dialog.showModal();
             const root = dialog.querySelector('[data-root]');
@@ -122,6 +144,7 @@ window.ChimProfileRules = (() => {
                 const box = document.createElement('dialog');
                 box.className = 'pr-confirm';
                 box.innerHTML = `${html}<div class="pr-confirm-actions"><button type="button" class="btn-base btn-secondary" data-no>Cancel</button><button type="button" class="btn-base ${danger ? 'btn-danger' : 'btn-primary'}" data-yes>${escape(yes)}</button></div>`;
+                chimFrameDialog(box, {foot: box.querySelector('.pr-confirm-actions'), cancel: box.querySelector('[data-no]')});
                 dialog.append(box);
                 box.addEventListener('close', () => { box.remove(); resolve(box.returnValue === 'yes'); });
                 box.querySelector('[data-no]').addEventListener('click', () => box.close('no'));
@@ -197,7 +220,7 @@ window.ChimProfileRules = (() => {
                 const list = ordered();
                 const ties = id => mode === 'advanced' && list.some(o => o.id !== id && o.enabled && o.priority === list.find(r => r.id === id).priority);
                 return `<aside class="pb-ladder" aria-label="The order new NPCs are checked in">
-                    <div class="pr-fixed"><span class="pr-fixed-icon" aria-hidden="true">🤝</span><div class="pr-fixed-main"><p>While following you</p><p class="pr-dim">They use this profile until they leave your party. Works for any follower the game counts as your teammate, mod followers included</p></div>
+                    <div class="pr-fixed"><div class="pr-fixed-main"><p>While Following You</p><p class="pr-dim">They use this profile until they leave your party. Works for any follower the game counts as your teammate, mod followers included</p></div>
                         <select data-follower aria-label="Follower profile"${busy ? ' disabled' : ''}><option value="">Their own profile</option>${profiles.map(p => `<option value="${p.id}"${p.id === follower.value ? ' selected' : ''}>${escape(p.label)}</option>`).join('')}</select></div>
                     <p class="pr-once">Rules run once, when you first meet an NPC.</p>
                     <p class="pb-node pb-start">A new NPC appears</p>
@@ -247,7 +270,7 @@ window.ChimProfileRules = (() => {
                         <span>appears, give them</span>
                         <select data-profile aria-label="Profile"${errorClass('profile')}>${profileOptions(d.profile_id)}</select>
                     </div>
-                    ${ed.kind === 'followers' ? '<p class="pr-dim pr-small">Possible followers are the NPCs in the game\'s potential follower faction. A mod follower is caught only if its mod adds it to that faction. For anyone following you now, use <i>While following you</i> at the top.</p>' : ''}
+                    ${ed.kind === 'followers' ? '<p class="pr-dim pr-small">Possible followers are the NPCs in the game\'s potential follower faction. A mod follower is caught only if its mod adds it to that faction. For anyone following you now, use <i>While Following You</i> at the top.</p>' : ''}
                     <div class="pr-only"><span class="pr-dim">Only</span><span class="pr-seg" role="group" aria-label="Only">${[['', 'Anyone'], ['female', 'Women'], ['male', 'Men']].map(([v, l]) => `<button type="button" class="btn-base btn-secondary" data-gender="${v}" aria-pressed="${(d.gender ?? '') === v}">${l}</button>`).join('')}</span></div>`;
             };
             const advancedHtml = () => {
@@ -278,7 +301,7 @@ window.ChimProfileRules = (() => {
                 const names = p.sample.map(escape).join(', ') + (p.matches > p.sample.length ? ` and ${p.matches - p.sample.length} more` : '');
                 return `<p class="pr-count"${p.matches ? '' : ' data-zero'}>This catches <b>${p.matches}</b> of the ${known} NPCs you have met${p.matches ? '' : '. New NPCs can still match'}</p>
                     ${p.matches ? `<p class="pr-who">${names}</p>` : ''}
-                    ${p.taken_by.length ? `<p class="pr-lost">⚠ A rule above takes ${p.matches - p.decides} of them: ${p.taken_by.map(t => `${escape(t.label)} (${t.count})`).join(', ')}. ${mode === 'basic' ? 'Move this rule up to give them this profile.' : 'Raise the priority to give them this profile.'}</p>` : p.matches ? '<p class="pr-who">No rule above takes any of them.</p>' : ''}
+                    ${p.taken_by.length ? `<p class="pr-lost">A rule above takes ${p.matches - p.decides} of them: ${p.taken_by.map(t => `${escape(t.label)} (${t.count})`).join(', ')}. ${mode === 'basic' ? 'Move this rule up to give them this profile.' : 'Raise the priority to give them this profile.'}</p>` : p.matches ? '<p class="pr-who">No rule above takes any of them.</p>' : ''}
                     <p class="pr-dim pr-small">Only NPCs you meet from now on get it. NPCs you already met keep their profile unless you use <i>Apply to existing NPCs</i>.</p>`;
             };
 
@@ -464,7 +487,7 @@ window.ChimProfileRules = (() => {
                 });
             };
             const remove = async rule => {
-                if (!await confirmBox(`<h3>Delete "${escape(rule.label)}"?</h3><p>New NPCs it would catch go to the next rule that fits, or Global. NPCs who already got <b>${escape(profileName(rule.profile_id))}</b> keep it.</p>`, 'Delete', true)) return;
+                if (!await confirmBox(`<h3 class="chim-keep-case">Delete "${escape(rule.label)}"?</h3><p>New NPCs it would catch go to the next rule that fits, or Global. NPCs who already got <b>${escape(profileName(rule.profile_id))}</b> keep it.</p>`, 'Delete', true)) return;
                 const saved = values(rule);
                 write(async () => {
                     await api('/npc-profile-rule/' + rule.id + '/reviewed', {expected: saved}, 'DELETE');
@@ -489,7 +512,7 @@ window.ChimProfileRules = (() => {
                 const list = apply.list;
                 const n = list.items.length;
                 const rows = list.items.map(x => `<li>${escape(x.name)}: ${escape(profileName(x.profile_id))} → <b>${escape(profileName(x.new_profile_id))}</b></li>`).join('');
-                if (!await confirmBox(`<h3>Change ${n} NPC${n === 1 ? '' : 's'}?</h3><p>They get the profile the rules choose. Locked NPCs, the follower profile and each NPC's own settings are not touched. You can undo this right after.</p><ul class="pr-confirm-list">${rows}</ul>`, `Change ${n} NPC${n === 1 ? '' : 's'}`)) return;
+                if (!await confirmBox(`<h3 class="chim-keep-case">Change ${n} NPC${n === 1 ? '' : 's'}?</h3><p>They get the profile the rules choose. Locked NPCs, the follower profile and each NPC's own settings are not touched. You can undo this right after.</p><ul class="pr-confirm-list">${rows}</ul>`, `Change ${n} NPC${n === 1 ? '' : 's'}`)) return;
                 write(async () => {
                     const result = await api('/npc-profile-rule/apply', {rows: list.items.map(x => ({character_id: x.character_id, expected_profile_id: x.profile_id, profile_id: x.new_profile_id}))}, 'POST', true);
                     apply.result = {...result, undo: false};

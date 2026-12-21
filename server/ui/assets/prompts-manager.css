@@ -23,7 +23,7 @@
 }
 .prompts-page .info-box { background: linear-gradient(135deg, rgba(100, 149, 237, 0.1), rgba(100, 149, 237, 0.05)); border-color: rgba(100, 149, 237, 0.3); }
 .prompts-page .warning-box { background: linear-gradient(135deg, rgba(242, 124, 17, 0.1), rgba(242, 124, 17, 0.05)); border-color: rgba(242, 124, 17, 0.3); }
-.prompts-page .info-box h3, .prompts-page .warning-box h3 { margin-top: 0; color: rgb(242, 124, 17); font-family: 'MagicCards', serif; }
+.prompts-page .info-box h3, .prompts-page .warning-box h3 { margin-top: 0; color: rgb(242, 124, 17); font-family: 'MagicCards', serif; word-spacing: 6px; }
 .prompts-page .info-box p, .prompts-page .warning-box p { margin: 8px 0; color: #d0d0d0; }
 
 /* Two panes. */
@@ -92,7 +92,7 @@
 .prompts-page .pm-item:hover { background: rgba(242, 124, 17, 0.06); }
 .prompts-page .pm-item:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.85); outline-offset: -2px; }
 .prompts-page .pm-item[aria-current=true] { background: rgba(242, 124, 17, 0.12); border-color: rgba(242, 124, 17, 0.35); border-left-color: rgb(242, 124, 17); }
-.prompts-page .pm-item-label { grid-area: label; font-weight: 600; overflow-wrap: anywhere; }
+.prompts-page .pm-item-label { grid-area: label; font-weight: 600; overflow-wrap: anywhere; text-transform: capitalize; }
 .prompts-page .pm-item-meta { grid-area: meta; color: #8f99aa; font-size: 0.8em; overflow-wrap: anywhere; }
 .prompts-page .pm-item-status { grid-area: status; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
 .prompts-page .pm-item .status-badge { padding: 1px 7px; font-size: 0.72em; }
@@ -172,6 +172,10 @@
 .prompts-page .pm-wording { margin-top: 12px; }
 .prompts-page .pm-field { margin: 0 0 16px; }
 .prompts-page .pm-field-label { display: block; margin: 0 0 6px; color: rgb(242, 124, 17); font-family: inherit; font-size: 1rem; font-weight: bold; }
+.prompts-page .pm-tokens { margin-top: 12px; }
+.prompts-page .pm-tokens .form-control { width: 7rem; }
+.prompts-page .pm-tokens .form-control[aria-invalid=true] { border-color: #c65353; }
+.prompts-page #pm-token-message:empty { margin: 0; }
 .prompts-page .pm-wording #pm-source { max-height: 240px; }
 /* A setting-owned prompt: which saved level (Global or one named profile) this editor reads and writes. */
 .prompts-page .pm-scope { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(242, 124, 17, 0.3); border-radius: 4px; background: rgba(255, 255, 255, 0.02); }
@@ -188,6 +192,9 @@
 .prompts-page .pm-disclosure[open] > summary { color: #f3d8a0; }
 .prompts-page .pm-disclosure .readonly-content { margin: 6px 0; max-height: 220px; }
 .prompts-page .pm-disclosure > .pm-help { margin: 6px 0 0; font-size: 0.85em; }
+.prompts-page .pm-fixed-editor { display: grid; gap: 6px; margin: 6px 0 0; }
+.prompts-page .pm-fixed-editor .pm-callout, .prompts-page .pm-fixed-editor .pm-help, .prompts-page .pm-fixed-editor .pm-error { margin: 0; }
+.prompts-page .pm-fixed-editor textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9em; }
 .prompts-page .pm-extras { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .prompts-page .pm-help { margin: 6px 0; color: #b0b0b0; font-size: 0.9em; }
 .prompts-page .pm-help code, .prompts-page .pm-callout code { color: #c9d3e5; }

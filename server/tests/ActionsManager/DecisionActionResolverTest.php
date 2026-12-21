@@ -25,6 +25,7 @@ use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\RemoveGearAction;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\ForgiveCrimeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
@@ -927,5 +928,28 @@ final class DecisionActionResolverTest extends TestCase
                 'truncated' => false,
             ],
         ];
+    }
+
+    /** A simultaneous equip offer cannot supply a substitute for a named worn piece. */
+    public function testRemovalResolvesOneOrSeveralWornPieces(): void
+    {
+        $row = ['count' => 1, 'base_plugin' => 'outfit.esp', 'equipped' => true];
+        $inventory = ['owner_rid' => self::NPC, 'items' => [
+            ['name' => 'Helmet', 'base_rid' => 'FE044D68', 'wear_slots' => 1] + $row,
+            ['name' => 'Boots', 'base_rid' => 'FE044D67', 'wear_slots' => 128] + $row,
+            ['name' => 'Cap', 'base_rid' => 'FE044D66', 'wear_slots' => 1, 'equipped' => false] + $row,
+        ]];
+        $resolve = fn (string $item): array => (new ActionResolver(null, null, static fn (): array =>
+            ['action' => 'remove_gear', 'target' => '', 'item' => $item, 'amount' => 0]))->resolve(
+                DialogueActions::resolvable([...EquipGearAction::actions(), ...RemoveGearAction::actions()]),
+                'remove_gear', $this->input('Take off your helmet.'), ['action_item' => 'Helmet'], self::NPC,
+                identifiedInventory: EquipGearAction::freezeInventory($inventory),
+                removeGearInventory: RemoveGearAction::freezeInventory($inventory, true)
+            );
+
+        $this->assertSame(['action' => 'remove_gear', 'action_item' => '0xFE044D68'], $resolve('0xFE044D68'));
+        $this->assertSame(['action' => ''], $resolve('0xFE044D66'));
+        $this->assertSame(['action' => ''], $resolve('0xFE044D67'));
+        $this->assertSame('0xFE044D68,0xFE044D67', $resolve('0xFE044D68,0xFE044D67')['action_item']);
     }
 }

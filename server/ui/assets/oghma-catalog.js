@@ -10,6 +10,8 @@
     const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const count = value => Number.isSafeInteger(value) && value >= 0;
     const hash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+    // Counts read as on the article list (2,673).
+    const shownCount = value => Number.isFinite(Number(value ?? 0)) ? Number(value ?? 0).toLocaleString('en-US') : String(value);
     const pairs = values => '<dl>'+values.map(([label,value])=>'<dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd>').join('')+'</dl>';
     let disposed = false, writing = false, uncertain = false, reading = false, controller = null, sequence = 0, status = null, review = null;
     const selected = document.querySelector('.config-navigation [data-entity="oghma-custom"]');
@@ -54,11 +56,17 @@
         return value;
     }
     function renderStatus(value) {
-        statusBox.innerHTML='<h2>Installed catalog</h2>'+pairs([
-            ['Version',value.catalog_version ?? 'Not imported'],['Stored stock topics',value.stored_articles],
-            ['Topics with additions',value.custom_rows.addition ?? 0],['Custom-only topics',value.custom_rows.custom_only ?? 0],
-            ['Last imported',value.imported_at ?? 'Never']
+        statusBox.innerHTML='<h2>Installed Catalog</h2>'+pairs([
+            ['Version',value.catalog_version ?? 'Not imported'],['Stored Stock Topics',shownCount(value.stored_articles)],
+            ['Topics With Additions',shownCount(value.custom_rows.addition)],['Custom-Only Topics',shownCount(value.custom_rows.custom_only)],
+            ['Last Imported',value.imported_at ? localTime(value.imported_at) : 'Never']
         ]);
+    }
+    // Import times show in the viewer's zone; an unreadable value is shown as stored.
+    function localTime(value) {
+        const date=new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+' '+date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
     }
     // Controls disabled during a request drop keyboard focus; return it to the opener or the page.
     function refocus(target = null) {
@@ -79,10 +87,10 @@
             if(disposed || generation !== sequence)return;
             if(kind === 'status'){
                 if(!validStatus(value))throw new Error('Catalog status is incomplete. Refresh before reviewing a sync.');
-                status=value;renderStatus(status);notice.textContent='Status loaded. Reviewing the bundle does not import it.';
+                status=value;renderStatus(status);notice.textContent='';
             }else{
                 if(!validReview(value))throw new Error('The complete catalog review could not be verified. No sync is available.');
-                status=value.status;review=value;renderStatus(status);renderReview(value);notice.textContent='Bundle validation passed. No changes have been applied.';
+                status=value.status;review=value;renderStatus(status);renderReview(value);notice.textContent='The catalog checked out. Nothing has changed yet.';
             }
         }catch(error){if(!disposed && generation === sequence && error.name !== 'AbortError'){notice.setAttribute('role','alert');notice.textContent=error.message;}}
         finally{if(!disposed && generation === sequence){reading=false;controls();refocus(opener);}}

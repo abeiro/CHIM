@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 namespace Chim\Workers\RumorScanner;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
@@ -138,6 +139,8 @@ final class RumorScannerWorker implements WorkerInterface
                 $answer = $completion->complete([['role' => 'user', 'content' => $this->prompt($day, $log, $settings->scanRumorsPerDay)]], true,
                     ['purpose' => 'worker.' . self::NAME, 'request_id' => "day:{$day['day']}"]);
                 $proposals = self::proposals($answer, array_column($day['rumors'], 'update_id'), $settings->scanRumorsPerDay);
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                return $report->deferred();
             } catch (Throwable $exception) {
                 // The day stays unscanned and is asked again on the next run.
                 Logger::log(Logger::WARN, 'RumorScannerWorker', 'Scanning game day ' . $day['day'] . ' failed (' . $exception::class . ').');
@@ -368,6 +371,6 @@ final class RumorScannerWorker implements WorkerInterface
         }
         $connectorId = ConfigManager::resolveTaskConnector(null, ConfigManager::LLM_BACKGROUND_LARGE)['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => 1500]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('rumor_scan')]);
     }
 }

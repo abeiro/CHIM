@@ -21,8 +21,8 @@ Source: `src/features/narrator/NarratorActions.{h,cpp}`.
 
 Only while health reports `server.capabilities.narrator_actions` as JSON `true`
 (`ServerHandshake::narratorActionsGeneration()`). Only on the narrator checkpoint `generate` that
-answers the player's own line: no trigger, book reading, book summary, Smart Wait, scene commentary or
-bound object. That generate carries:
+answers the player's own line: no trigger, book reading, book summary, Smart Wait or scene commentary.
+That generate carries:
 
 ```json
 "narrator_actions": ["narrator_spawn_item", "narrator_give_gold", "narrator_teleport",
@@ -72,8 +72,6 @@ configured name, never by a fixed word ("Your narrator" only when no name is kno
 exact effect:
 
 > Sheogorath wants to give you 3 x Potion of Healing.
->
-> Allow it?
 
 It is shown in the CHIM confirmation (kind `narrator`, buttons Cancel / Allow, Cancel focused,
 page version 8). The game's message box (Cancel / Allow) asks instead when the dialog cannot own

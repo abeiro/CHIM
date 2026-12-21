@@ -54,7 +54,7 @@ final class RoutineReview {
         }
         try {
             $proposal = ScheduleManager::propose($change['action'], $change['item'], $view, $run['playthrough_id']);
-            $connector = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+            $connector = $config->decisionConnectorId();
             if (!$proposal || $connector === null) {
                 return null;
             }

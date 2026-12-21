@@ -120,7 +120,7 @@ savepoint inside an open one, with `SET LOCAL` search path (plugin schema first)
 `chim.plugin_id` and, when usable, `ROLE chim_plugins`. Inside an open transaction they are put back before the
 savepoint is released, and a failure rolls back to the savepoint, so core code never runs as the plugin role. The
 role is `NOLOGIN`, owns the plugin schemas and has `USAGE` and `SELECT` on the core schema (plus default privileges
-for core tables made later). Migration `Version20270223090000`, every install and upgrade, and Scan create and
+for core tables made later). Setup and Scan create and
 join it when the database account may (`PluginSchemas::setUp()`); otherwise plugin SQL keeps the account's rights
 and `PluginSchemas::status()` feeds the warning on Server Plugins and `plugin_database_guard` in `/api/v1/health/db`.
 It guards against mistakes; plugin PHP is trusted and is not sandboxed. Each process checks whether the role is
@@ -132,12 +132,12 @@ role with `--no-owner --no-privileges`, so after its migrations chim-dbadmin run
 the schemas go back to `chim_plugins` with the read and write grants. Row-level security, its policies and the
 plugins_data trigger come back with the dump. If that step fails, Scan on Server Plugins does the same.
 
-The write allowlist (`Version20270224090000`, granted again by `setUp()`): column `UPDATE` on
+The write allowlist (granted again by `setUp()`) includes column `UPDATE` on
 `core_npc.plugins_data`, where trigger `core_npc_plugins_data_guard` lets the role change only the
 `chim.plugin_id` key; and `INSERT`/`UPDATE`/`DELETE` on `core_oghma_custom` rows whose `plugin_id` is that id,
 enforced by row-level security (`core_oghma_custom_plugin_own`; the login owns the table and is not subject to
 it). Rows the plugin's `content.lore` made (source `import`, `provenance.plugin` set) are left out
-(`Version20270225090000`): lore sync owns them and would write SQL changes back. `core()->oghma()` (`Api/Core/OghmaWriter`) writes the same rows through `OghmaCustom`. Oghma prompt reads
+because lore sync would overwrite SQL changes. `core()->oghma()` (`Api/Core/OghmaWriter`) writes the same rows through `OghmaCustom`. Oghma prompt reads
 (`OghmaArticleDAO::searchIndex()`, `findCombined()`) skip rows of plugins that are not enabled, and
 `PluginData::purge()` deletes them. Grant a new table to plugin SQL only with a row or key guard like these.
 

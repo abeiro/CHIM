@@ -1,17 +1,18 @@
 {
     "format": "chim-item-description-catalog",
-    "format_version": 1,
-    "catalog_version": "herikaserver-5fe38b7-items-20260611005",
+    "format_version": 2,
+    "catalog_version": "herikaserver-5fe38b7-items-20260611005-tags1",
     "game": "The Elder Scrolls V: Skyrim",
     "rows_file": "descriptions.json",
-    "rows_bytes": 496048,
-    "rows_sha256": "f1e9a068de72d0979fcb5f6f523248c9b0bc1422f8f6bc323fd63eff1f798ff8",
+    "rows_bytes": 519316,
+    "rows_sha256": "0acdd4744f89392d572ac275a3ff51d61ae48a820201dbad64a80fb59148de33",
     "row_count": 1155,
     "row_fields": [
         "plugin",
         "baseid",
         "name",
-        "description"
+        "description",
+        "tags"
     ],
     "row_checksum": "row_sha256 is the SHA-256 of the JSON object of row_fields in this order, encoded with unescaped slashes and unescaped Unicode.",
     "key_rules": "plugin is the plugin file name as the donor wrote it; it is matched trimmed and lowercased. baseid is the FormID local to the plugin, eight uppercase hexadecimal digits with the load-order byte zero (00xxxxxx); a .esl plugin, always light, only has 00000xxx.",
@@ -55,5 +56,6 @@
         "gates": "debug/db_updates.php lines 3928-4142: descriptions, descriptions_custom, descriptions_defaults 20241114001, spell_descriptions 20241129001, faction_descriptions 20250115001, descriptions_schema_plugin_column 20260611005, descriptions_defaults 20260611005 and the combined_descriptions view",
         "fresh_rows": 1274
     },
-    "provenance": "Final factory rows of a fresh donor install, reconstructed by replaying the donor gate code on PostgreSQL 15 and checked field by field against an independent parse of the same blobs. Item rows only; text kept exactly. Not a claim of independent lore accuracy."
+    "provenance": "Final factory rows of a fresh donor install, reconstructed by replaying the donor gate code on PostgreSQL 15 and checked field by field against an independent parse of the same blobs. Item rows only; text kept exactly. Not a claim of independent lore accuracy.",
+    "tags": "tags is added by CHIM, not the donor: pipe-separated item tags, empty for most rows; \"alcohol\" marks the alcoholic drinks."
 }

@@ -79,7 +79,7 @@ body.hub-page .config-navigation {
     padding: 0 0 3px;
     border-bottom: 1px solid rgba(242, 124, 17, 0.22);
     color: #d5a56f;
-    /* Group labels are read before every click: a plain face in sentence case
+    /* Group labels are read before every click: a plain face in title case
        scans faster than small all-caps MagicCards. */
     font-family: 'Futura CondensedLight', Arial, sans-serif;
     font-size: 0.8em;

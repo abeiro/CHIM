@@ -26,10 +26,10 @@ final class ItemDescriptionImporter
     public const BUNDLED_PACKAGE = __DIR__ . '/../../resources/item-descriptions/herikaserver-5fe38b7-items-20260611005';
 
     private const PACKAGE_FORMAT = 'chim-item-description-catalog';
-    private const FORMAT_VERSION = 1;
+    private const FORMAT_VERSION = 2;
 
-    // The fields of a package row, in the order its row checksum covers them.
-    private const ROW_FIELDS = ['plugin', 'baseid', 'name', 'description'];
+    // The fields of a package row, in the order its row checksum covers them. tags may be empty.
+    private const ROW_FIELDS = ['plugin', 'baseid', 'name', 'description', 'tags'];
 
     // Largest files read.
     private const MAX_MANIFEST_BYTES = 1048576;
@@ -43,7 +43,7 @@ final class ItemDescriptionImporter
      * Reads a catalog package and checks it completely.
      *
      * @return array{catalog_version: string, rows_sha256: string, manifest_sha256: string, row_count: int,
-     *     rows: list<array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, row_sha256: string}>}
+     *     rows: list<array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, tags: string, row_sha256: string}>}
      * @throws InvalidArgumentException When anything in the package is wrong; nothing is half read.
      */
     public static function loadPackage(string $directory): array
@@ -109,12 +109,12 @@ final class ItemDescriptionImporter
     }
 
     /**
-     * Checks one package row: its four text fields, its checksum and its key; returns it as the tables store it.
+     * Checks one package row: its text fields, its checksum and its key; returns it as the tables store it.
      *
-     * The name and description are kept exactly, and must not be blank. The
+     * The name and description are kept exactly, and must not be blank; tags may be. The
      * plugin name the package wrote is kept as reported_plugin.
      *
-     * @return array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, row_sha256: string}
+     * @return array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, tags: string, row_sha256: string}
      */
     private static function packageRow(mixed $entry, int $index): array
     {
@@ -150,6 +150,7 @@ final class ItemDescriptionImporter
             'reported_plugin' => $ordered['plugin'],
             'name' => $ordered['name'],
             'description' => $ordered['description'],
+            'tags' => $ordered['tags'],
             'row_sha256' => $checksum,
         ];
     }

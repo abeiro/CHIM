@@ -98,7 +98,7 @@
         if (!assigned || typeof assigned.connectors !== 'object') return null;
         const settings = new Map();
         for (const [name,entry] of Object.entries(assigned.connectors || {})) {
-            if (entry?.type !== (isTts ? 'tts' : 'stt') || !validId(entry.connector_id) || entry.missing || entry.source === 'default_profile') continue;
+            if (entry?.type !== (isTts ? 'tts' : 'stt') || !validId(entry.connector_id) || entry.missing) continue;
             settings.set(entry.connector_id,[...(settings.get(entry.connector_id) || []),name + (entry.enabled === false ? ' (Off)' : '')]);
         }
         const profileCounts = new Map();
@@ -204,9 +204,7 @@
     const renderPanel = () => {
         const current = currentRecord();
         renderedFor = current;
-        const lead = 'One preset per service. Choose a service to set it up or change it.';
         const notes = [];
-        if (plainNewRefused) notes.push('New connectors start from a service below; nothing was created.');
         if (!state.complete) notes.push('Not every saved connector could be read, so services without a preset cannot be set up now. Reload to try again.');
         const cards = state.services.map((service,index) => {
             const primary = state.groups.get(service.id)[0] || null;
@@ -223,7 +221,6 @@
             </div></li>`;
         }).join('');
         box.innerHTML = `<h2 class="group-title cp-title" id="cp-title">Services</h2>
-            <p class="cp-lead">${escape(lead)}</p>
             ${notes.map((note) => `<p class="cp-note" role="${note === notes[0] && !state.complete ? 'alert' : 'note'}">${escape(note)}</p>`).join('')}
             ${state.services.length ? `<ul class="list-wrap cp-list" aria-label="${noun} services">${cards}</ul>` : `<p class="cp-note" role="alert">This server reports no ${noun} services.</p>`}`;
         root.classList.add('cp-on');
@@ -433,7 +430,7 @@
         if (!placeholder || placeholder.dataset.cp || !/No (connector selected|\w+ connector is open)/.test(placeholder.textContent)) return;
         placeholder.dataset.cp = '1';
         const text = placeholder.querySelector('p');
-        if (text) text.textContent = `Choose a service under Services to set it up or change it.`;
+        if (text) text.textContent = 'Choose a service on the left to set it up or change it.';
     };
     const scan = () => {
         // STT opens the connector in use by rewriting the URL after its own reads; mark that record once it shows.

@@ -112,7 +112,7 @@ class OpenAiJsonDriver implements LLMDriverInterface
         Logger::log(Logger::DEBUG, 'LLMDriver', $diagnostic);
 
         // Turbo sends a streamed reply to several providers of the same model and keeps the first that answers.
-        $raceProviders = $request->stream ? ProviderRace::providersFor($this->settings, $request->options) : [];
+        $raceProviders = $request->stream && empty($request->meta['single_model']) ? ProviderRace::providersFor($this->settings, $request->options) : [];
         try {
             $connection = $raceProviders === []
                 ? $this->transport->open($httpRequest)

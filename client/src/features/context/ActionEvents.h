@@ -1,6 +1,6 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, level-ups, learned shouts and Words of Power, going to sleep, spells, reanimations, returns from the dead, furniture,
-// mounting and dismounting, fast travel, transformations, items the player picks up from the world (book reads are sent by features/books/BookReads)
+// mounting and dismounting, fast travel, transformations, world pickups by the player or followers (book reads are sent by features/books/BookReads)
 // and what the GRIP mod reports: the player grabbing, touching, leading or pinning an NPC, and that NPC's mood. The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
@@ -20,7 +20,7 @@
 #include <unordered_map>
 
 namespace chim {
-    // Turns game events into actions. Every method runs on the game's main thread.
+    // Turns game events into actions. Game thread only, except for claimPickup.
     class ActionEvents {
     public:
         // Repeats of the same action by the same actor within these windows are dropped.
@@ -100,6 +100,20 @@ namespace chim {
         // The player picked up argCount of the item argItemId from the world. A positive
         // argMinimumStackValue skips priced stacks whose total gold value is below it; zero checks no price.
         static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount, std::int64_t argMinimumStackValue = 0);
+
+        // Any thread. Return true for the first receipt. Dialogue actions claim the move before calling the engine.
+        static bool claimPickup(RE::FormID argReceiver, RE::FormID argItemId, std::uint32_t argReference, std::uint64_t argOriginEpoch);
+
+        // A world reference moved into a follower's inventory outside the dialogue actions.
+        static void onWorldPickup(RE::FormID argReceiver, RE::FormID argItemId, std::int32_t argCount, std::uint64_t argOriginEpoch);
+
+        // Record a confirmed gain for the acquiring follower alone.
+        static void recordFollowerPickup(RE::Actor* argActor, RE::TESBoundObject* argItem, std::int32_t argCount, std::uint64_t argOriginEpoch);
+
+        // Game thread. The NPC argActor drank or ate argItem through CHIM (the consume action, or an item the player
+        // handed over). Sent as its consume_item with the item's base and plugin, so the server can tell alcohol
+        // apart and know when the NPC is drunk. Unlike the player's consume_item it is not a small gameplay event.
+        static void onNpcConsumed(RE::Actor* argActor, RE::AlchemyItem* argItem);
 
         // Game thread, once per session from SaveState's ready handler: the minimum stack value goes
         // back to zero for argSession and one GET of the pickup policy is queued for it.

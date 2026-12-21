@@ -315,7 +315,12 @@ final class DialogueEventRecorder
             $characters[] = ['rid' => self::canonical($listenerRid), 'role' => 'listener'];
         }
         $known = array_column($characters, 'rid');
-        foreach (self::rids($request['actors']['present'] ?? []) as $rid) {
+        // An actor the game marks out of earshot (hears: false, from the Speech mode) stays out of the line's history.
+        $hearing = array_filter(
+            is_array($request['actors']['present'] ?? null) ? $request['actors']['present'] : [],
+            static fn (mixed $actor): bool => !is_array($actor) || ($actor['hears'] ?? true) !== false
+        );
+        foreach (self::rids($hearing) as $rid) {
             if (!in_array($rid, $known, true)) {
                 $characters[] = ['rid' => $rid, 'role' => self::PRESENT];
                 $known[] = $rid;

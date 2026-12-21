@@ -2,6 +2,8 @@
 @media (min-width: 901px) {
     .control-page[data-control-tab="oghmadynamic"] .table-container { max-height:max(320px, calc(100dvh - 420px)); }
 }
+/* Space between the intro line and the view buttons. */
+.control-page[data-control-tab="oghmadynamic"] .control-card > .control-meta { margin:0 0 10px; }
 .control-page[data-control-tab="oghmadynamic"] .oghma-dynamic-appends { min-width:820px; }
 .control-page[data-control-tab="oghmadynamic"] .oghma-dynamic-milestones { min-width:640px; }
 .control-page[data-control-tab="oghmadynamic"] .oghma-dynamic-text { min-width:280px; }

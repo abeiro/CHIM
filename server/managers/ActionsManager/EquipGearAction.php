@@ -18,7 +18,7 @@ namespace Chim\Managers\ActionsManager;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\WorldManager\CrosshairDescription;
 
-final class EquipGearAction
+class EquipGearAction
 {
     /** The action name and the dialogue.action field the game reads. */
     public const ACTION = 'equip_gear';
@@ -95,7 +95,7 @@ final class EquipGearAction
      *
      * A form is kept only when base_rid is already the canonical eight uppercase
      * digits and base_plugin is already the registered wire identity. A repeated
-     * base_rid or a worn row is ambiguous. A stack of identical copies is one form:
+     * base_rid or the wrong worn state disqualifies the form. Removal also requires wear_slots. A stack of identical copies is one form:
      * the game equips one of them. A row the game marked as food, drink or potion
      * (consume_kind) is not gear and is never offered. A name never becomes a form.
      * A piece of clothing or armor keeps the body slots the game sent (wear_slots), which is also how a game
@@ -104,7 +104,7 @@ final class EquipGearAction
      * @param array<string, mixed>|null $inventory Canonical listener inventory after the plugin fence.
      * @return list<array{base_rid: string, base_plugin: string, wear_slots?: int}>
      */
-    public static function offeredForms(?array $inventory): array
+    public static function offeredForms(?array $inventory, bool $worn = false): array
     {
         $items = is_array($inventory['items'] ?? null) ? $inventory['items'] : [];
         $seen = [];
@@ -122,7 +122,8 @@ final class EquipGearAction
             if (is_int($item['wear_slots'] ?? null)) {
                 $form['wear_slots'] = $item['wear_slots'];
             }
-            $seen[$rid] = $form + ['ambiguous' => !is_int($count) || $count < 1 || ($item['equipped'] ?? null) !== false];
+            $seen[$rid] = $form + ['ambiguous' => !is_int($count) || $count < 1 || ($item['equipped'] ?? null) !== $worn
+                || ($worn && ($form['wear_slots'] ?? 0) < 1)];
         }
         $offered = [];
         foreach ($seen as $form) {
@@ -136,9 +137,9 @@ final class EquipGearAction
     }
 
     /** Freezes original ambiguity before a request plugin can remove or change a row. */
-    public static function freezeInventory(array $inventory): array
+    public static function freezeInventory(array $inventory, bool $worn = false): array
     {
-        $unique = array_column(self::offeredForms($inventory), 'base_plugin', 'base_rid');
+        $unique = array_column(self::offeredForms($inventory, $worn), 'base_plugin', 'base_rid');
         foreach ($inventory['items'] as $index => $item) {
             if (!isset($item['base_rid'], $unique[$item['base_rid']])) {
                 unset($inventory['items'][$index]['base_rid'], $inventory['items'][$index]['base_plugin']);
@@ -229,11 +230,11 @@ final class EquipGearAction
      * Builds the dialogue.action object from forms the fenced inventory offered: the first piece, then the others.
      *
      * @param list<array{base_rid: string, base_plugin: string}> $also
-     * @return array{equip_gear: array{base_rid: string, base_plugin: string, also?: list<array{base_rid: string, base_plugin: string}>}}
+     * @return array<string, array{base_rid: string, base_plugin: string, also?: list<array{base_rid: string, base_plugin: string}>}>
      */
     public static function result(string $baseRid, string $basePlugin, array $also = []): array
     {
-        return [self::RESULT_FIELD => ['base_rid' => $baseRid, 'base_plugin' => $basePlugin]
+        return [static::RESULT_FIELD => ['base_rid' => $baseRid, 'base_plugin' => $basePlugin]
             + ($also === [] ? [] : [self::ALSO_FIELD => $also])];
     }
 
@@ -281,11 +282,11 @@ final class EquipGearAction
      */
     public static function suppressReply(array $reply, array $model, bool $offered, array $forms): array
     {
-        if (!$offered || ($reply['action'] ?? null) !== self::ACTION) {
+        if (!$offered || ($reply['action'] ?? null) !== static::ACTION) {
             return $reply;
         }
         $sameItem = ($model['action_item'] ?? null) === ($reply['action_item'] ?? null);
-        if (($model['action'] ?? null) !== self::ACTION || !$sameItem
+        if (($model['action'] ?? null) !== static::ACTION || !$sameItem
             || self::hasRejectedArgument($model) || self::hasRejectedArgument($reply)
             || self::matchSet($model['action_item'] ?? null, $forms) === []) {
             $reply['action'] = '';
@@ -311,7 +312,7 @@ final class EquipGearAction
         }
         $list = self::choiceList($forms, $inventory);
         foreach ($rows as $index => $row) {
-            if (($row['name'] ?? null) !== self::ACTION) {
+            if (($row['name'] ?? null) !== static::ACTION) {
                 continue;
             }
             // The accepted forms are written once, in the item argument, not again in the description.
@@ -319,7 +320,7 @@ final class EquipGearAction
             $arguments['item'] = 'One of these exact base FormIDs, as 0x and eight hexadecimal digits '
                 . 'or eight hexadecimal digits: ' . $list . '. Never an item name.';
             if (array_column($forms, 'wear_slots') !== []) {
-                $arguments['item'] .= ' To put on several pieces, such as getting dressed, write the FormID of every piece '
+                $arguments['item'] .= ' For several pieces, write the FormID of every piece '
                     . 'of that outfit separated by commas, at most ' . self::MAX_PIECES . '.';
             }
             $row['arguments'] = $arguments;
@@ -332,7 +333,7 @@ final class EquipGearAction
     /** Renders the private selection for the single-step provider call. */
     public static function providerChoices(array $forms, ?array $inventory): string
     {
-        return '<equip_gear_choices>' . self::choiceList($forms, $inventory) . '</equip_gear_choices>';
+        return '<' . static::ACTION . '_choices>' . self::choiceList($forms, $inventory) . '</' . static::ACTION . '_choices>';
     }
 
     private static function choiceList(array $forms, ?array $inventory): string

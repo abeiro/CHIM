@@ -9,7 +9,7 @@
  * twice in one state, while its completion or failure is still offered after
  * its display. The row has no game time, so loading an
  * earlier save never brings an objective back. The mapping is read-only and
- * declares columns only. Migration Version20261126103000 creates the table
+ * declares columns only. The release schema creates the table
  * with its playthrough foreign key, as:
  *
  *     CREATE TABLE core_narrator_quest_occurrence (
