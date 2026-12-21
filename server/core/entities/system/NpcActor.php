@@ -83,6 +83,14 @@ class NpcActor extends AbstractNpcActor
     }
 
     /**
+     * Stores whether the game reports the actor as a vampire now; each registration that says it replaces the flag.
+     */
+    public static function setVampire(string $plugin, string $refId, bool $vampire): void
+    {
+        NpcActorDAO::setVampire($plugin, $refId, $vampire);
+    }
+
+    /**
      * Runs an editor write of one actor link under the key's lock, in one transaction.
      *
      * Refused (missing_character) without writing when the new owner does not exist.
