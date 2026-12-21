@@ -1,5 +1,5 @@
 // World objects the player turned into NPCs (Make this an NPC in the chat). Each one is bound once to one exact
-// reference with the talking-object binding (NarratorObject), registered through npc.add with kind "object", and
+// reference with the object binding (NarratorObject), registered through npc.add with kind "object", and
 // kept per save in the SKSE co-save, so a save made before it was created does not have it. See
 // docs/design/object-npcs.md.
 
@@ -56,7 +56,7 @@ namespace chim {
         static std::string create(const LoadSession& argSession, const nlohmann::json& argBinding, std::string argName, std::string argBio,
             bool argPrivate, const std::string& argVoice);
 
-        // True when argBinding already belongs to an object NPC of this save, so a talking object refuses it.
+        // True when argBinding already belongs to an object NPC of this save, so the item list leaves it out.
         static bool isBound(const nlohmann::json& argBinding);
 
         // Registers every saved object NPC whose exact reference resolves in this load (session ready). One that does

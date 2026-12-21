@@ -1,6 +1,6 @@
 <?php
 
-/** Fill missing profile fields for an existing talking object, once. */
+/** Fill missing profile fields for an existing Item NPC, once. */
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
@@ -20,7 +20,7 @@ if (!$id || $argc > 3) {
 }
 Database::boot();
 if (!Npc::isObject($id)) {
-    fwrite(STDERR, "No talking object with that character ID.\n");
+    fwrite(STDERR, "No Item NPC with that character ID.\n");
     exit(1);
 }
 try {

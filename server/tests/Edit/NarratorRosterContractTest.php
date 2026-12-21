@@ -3,10 +3,9 @@
 /**
  * Locks the narration-page roster contract that does not need a database.
  *
- * A witnessed sync stores confirmedObjects() and confirmedApplied() of the parent
- * checkpoint only. The child prepared in that same call is not a confirmation until
- * a later sync names it as parent. GET then reports that stored roster; an empty
- * stored roster is observed, and no stored row is not.
+ * A witnessed sync stores confirmedApplied() of the parent checkpoint only. The child
+ * prepared in that same call is not a confirmation until a later sync names it as
+ * parent. GET then reports observed once such a row is stored, and no stored row is not.
  */
 declare(strict_types=1);
 
@@ -21,70 +20,31 @@ final class NarratorRosterContractTest extends TestCase
 {
     private const PLAY = '11111111-1111-4111-8111-111111111111';
     private const ORDINARY = '22222222-2222-4222-8222-222222222222';
-    private const BOUND = '33333333-3333-4333-8333-333333333333';
+    private const OTHER = '33333333-3333-4333-8333-333333333333';
     private const ADDED_ON_CHILD = '44444444-4444-4444-8444-444444444444';
     private const DEFINITION = '55555555-5555-4555-8555-555555555555';
     private const REQUEST = '66666666-6666-4666-8666-666666666666';
 
     /**
-     * Projects only a positively bound entry, and only from the parent that was passed in.
+     * Keeps only whole revisions of narrator ids, and only from the parent that was passed in.
      */
-    public function testProjectsBoundObjectsFromTheConfirmedParent(): void
+    public function testAppliedRevisionsComeFromTheConfirmedParent(): void
     {
-        $binding = ['ref_plugin' => 'Skyrim.esm', 'ref_id' => '000ABCDE', 'base_plugin' => 'Skyrim.esm', 'base_id' => '00012345'];
         $parent = [
             'selected' => self::ORDINARY,
             'narrators' => [
                 self::ORDINARY => ['definition' => self::DEFINITION, 'head' => self::REQUEST],
-                self::BOUND => ['definition' => self::DEFINITION, 'head' => self::REQUEST, 'object' => $binding],
-                'loose' => ['definition' => self::DEFINITION, 'object' => ['ref_id' => '00000001']],
+                self::OTHER => ['definition' => self::DEFINITION, 'head' => self::REQUEST],
             ],
-            'authored_applied' => [self::ORDINARY => 4, self::BOUND => 2, 'loose' => 9, self::ADDED_ON_CHILD => '3'],
+            'authored_applied' => [self::ORDINARY => 4, self::OTHER => 2, 'loose' => 9, self::ADDED_ON_CHILD => '3'],
             'token' => self::REQUEST,
         ];
         $child = $parent;
-        $child['narrators'][self::ADDED_ON_CHILD] = ['definition' => self::DEFINITION, 'head' => null, 'object' => $binding];
         $child['authored_applied'][self::ORDINARY] = 5;
-        $definitions = [
-            self::ORDINARY => ['name' => 'Ada', 'voice' => 'ada', 'profile_id' => 3, 'personality' => 'calm', 'background' => '', 'style' => '  ',
-                'prompt_head' => 'secret', 'read_all_history' => true],
-            self::BOUND => ['name' => '  Urn  ', 'voice' => 'urn-voice', 'profile_id' => null, 'personality' => '', 'background' => 'Old pottery.',
-                'style' => 'terse', 'prompt_head' => 'do not show'],
-            self::ADDED_ON_CHILD => ['name' => 'Child only', 'voice' => 'child', 'profile_id' => 1, 'personality' => 'new'],
-        ];
 
-        $objects = NarratorAuthoring::confirmedObjects($parent, static fn (string $id, string $definition): ?array => $definition === self::DEFINITION ? $definitions[$id] : null);
-        $fromChild = NarratorAuthoring::confirmedObjects($child, static fn (string $id, string $definition): ?array => $definition === self::DEFINITION ? $definitions[$id] : null);
-
-        self::assertSame([
-            ['id' => self::BOUND, 'name' => 'Urn', 'voice' => 'urn-voice', 'profile_id' => null, 'background' => 'Old pottery.', 'style' => 'terse'],
-        ], $objects);
-        self::assertNotContains(self::ADDED_ON_CHILD, array_column($objects, 'id'));
-        self::assertContains(self::ADDED_ON_CHILD, array_column($fromChild, 'id'));
-        self::assertSame([self::ORDINARY => 4, self::BOUND => 2], NarratorAuthoring::confirmedApplied($parent));
-        self::assertSame([], NarratorAuthoring::confirmedObjects(['selected' => null, 'narrators' => []], static fn (): ?array => null));
+        self::assertSame([self::ORDINARY => 4, self::OTHER => 2], NarratorAuthoring::confirmedApplied($parent));
+        self::assertSame([self::ORDINARY => 5, self::OTHER => 2], NarratorAuthoring::confirmedApplied($child));
         self::assertSame([], NarratorAuthoring::confirmedApplied(['selected' => null, 'narrators' => []]));
-    }
-
-    /**
-     * A stored roster is read back without bindings or anything the page does not show.
-     */
-    public function testStoredRosterDropsAnythingOutsideTheObjectShape(): void
-    {
-        $stored = NarratorAuthoring::storedObjects([[
-            'id' => self::BOUND,
-            'name' => 'Urn',
-            'voice' => '',
-            'profile_id' => 8,
-            'personality' => 'quiet',
-            'object' => ['ref_id' => '000ABCDE'],
-            'history' => [['body' => 'private']],
-            'token' => self::REQUEST,
-        ]]);
-
-        self::assertSame([
-            ['id' => self::BOUND, 'name' => 'Urn', 'voice' => '', 'profile_id' => 8, 'personality' => 'quiet'],
-        ], $stored);
         self::assertSame([self::ORDINARY => 4], NarratorAuthoring::storedApplied([self::ORDINARY => 4, 'nope' => 1, 0 => 2]));
     }
 
@@ -174,10 +134,6 @@ final class NarratorRosterContractTest extends TestCase
         $missing = ['selected' => null, 'narrators' => []];
         self::assertFalse(NarratorAuthoring::selectShippedDefault(null, $missing));
         self::assertNull($missing['selected']);
-
-        $object = ['selected' => null, 'narrators' => [NarratorAuthoring::DEFAULT_ID => ['definition' => self::DEFINITION, 'object' => ['ref_id' => '1']]]];
-        self::assertFalse(NarratorAuthoring::selectShippedDefault(null, $object));
-        self::assertNull($object['selected']);
     }
 
     /**

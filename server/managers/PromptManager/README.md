@@ -145,7 +145,7 @@ from the game and the database is XML-escaped. Empty sections are omitted.
 The private narrator (`managers/Narrator/NarratorReply.php`) is not rendered by
 `render()`. Its editable wording in the Prompts Manager (`PromptWording::owned()`)
 is the opening role sentence of each kind of turn (`narrator_checkpoints` for an
-ordinary narrator's turn, `narrator_object` for a talking object,
+ordinary narrator's turn,
 `narrated_books`, `narrated_book_ending` and `narrated_book_summary`), the reply
 style rule (`narrator_reply_style`), the reply and scene commentary requests
 (`narrator_reply`, `narrator_commentary`) and the length and form of the

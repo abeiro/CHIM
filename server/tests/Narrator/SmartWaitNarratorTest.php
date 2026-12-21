@@ -32,7 +32,6 @@ final class SmartWaitNarratorTest extends TestCase
     private const SESSION = '0a1b2c3d-1111-4222-8333-444455556677';
     private const WAIT = '6c1f9d3e-2b4a-4c8d-9e0f-0000000000a1';
     private const NARRATOR = '7b2e4c1d-0000-4000-8000-0000000000b1';
-    private const OBJECT = '7b2e4c1d-0000-4000-8000-0000000000b2';
 
     private ?PostgresTestSchema $schema = null;
 
@@ -115,9 +114,6 @@ final class SmartWaitNarratorTest extends TestCase
         $base = ['playthrough_id' => self::PLAYTHROUGH, 'session_id' => self::SESSION];
         $parent = NarratorCheckpoints::handle($base + ['action' => 'edit', 'parent' => null, 'operation_id' => '7b2e4c1d-0000-4000-8000-0000000000c1',
             'narrator_id' => self::NARRATOR, 'settings' => ['name' => 'Probe']])['token'];
-        $parent = NarratorCheckpoints::handle($base + ['action' => 'edit', 'parent' => $parent, 'operation_id' => '7b2e4c1d-0000-4000-8000-0000000000c2',
-            'narrator_id' => self::OBJECT, 'settings' => ['name' => 'Old Lantern'],
-            'object' => ['ref_plugin' => 'Skyrim.esm', 'ref_id' => '000A2C94', 'base_plugin' => 'Skyrim.esm', 'base_id' => '00013BA3']])['token'];
         $generate = static fn (array $input): array => NarratorCheckpoints::handle($base + ['action' => 'generate', 'parent' => $parent] + $input);
         $wait = ['smart_wait' => ['request_id' => self::WAIT]];
 
@@ -129,23 +125,15 @@ final class SmartWaitNarratorTest extends TestCase
             'with a book summary' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT, 'book_summary' => ['rid' => '000A2C94']] + $wait,
             'with commentary' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT, 'commentary' => true] + $wait,
             'extra key' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT, 'smart_wait' => ['request_id' => self::WAIT, 'text' => 'x']],
+            // Talking objects were retired, so a binding is refused before any claim.
+            'with an object' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT,
+                'object' => ['ref_plugin' => 'Skyrim.esm', 'ref_id' => '000A2C94', 'base_plugin' => 'Skyrim.esm', 'base_id' => '00013BA3']] + $wait,
         ];
         foreach ($invalid as $case => $input) {
             try {
                 $generate($input);
                 $this->fail("The Smart Wait generate {$case} was accepted.");
             } catch (InvalidArgumentException) {
-                $this->addToAssertionCount(1);
-            }
-        }
-        // A bound object is addressed only by repeating its binding, which a Smart Wait may not carry, so it is refused
-        // both without and with the binding, before any claim.
-        $binding = ['ref_plugin' => 'Skyrim.esm', 'ref_id' => '000A2C94', 'base_plugin' => 'Skyrim.esm', 'base_id' => '00013BA3'];
-        foreach ([[], ['object' => $binding]] as $object) {
-            try {
-                $generate(['narrator_id' => self::OBJECT, 'operation_id' => self::WAIT] + $object + $wait);
-                $this->fail('A bound object told a Smart Wait.');
-            } catch (InvalidArgumentException|DomainException) {
                 $this->addToAssertionCount(1);
             }
         }

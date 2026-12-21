@@ -1,4 +1,4 @@
-// Private narrator turns: typed and spoken input, replies, targets and the bound objects a player addresses.
+// Private narrator turns: typed and spoken input, replies and targets.
 #pragma once
 
 #include "features/dialogue/DialogueRequests.h"
@@ -19,9 +19,8 @@ namespace chim {
         static constexpr auto DEFAULT_NARRATOR_ID = "6e617272-6174-4f72-8d65-6661756c7401";
         // The chat's line target for the whole chorus, in place of an entry/definition pair.
         static constexpr auto GROUP_TARGET = "group";
-        // The entry a turn speaks with, frozen when the turn begins: the selected narrator, one bound object
-        // with its exact binding, or another ordinary narrator the player talks to without selecting it
-        // (addressed). Replies and history are checked against this, never the selection. group marks a line to
+        // The entry a turn speaks with, frozen when the turn begins: the selected narrator, or another narrator
+        // the player talks to without selecting it (addressed). Replies and history are checked against this, never the selection. group marks a line to
         // the whole chorus: the entry stays empty until the server's route names the member it is for, which may
         // be the selected narrator, and a guest of that chain may be the selected narrator too. chosen marks an
         // automatic comment or book item of the selected narrator sent with speaker_choice: the answer may name
@@ -29,7 +28,6 @@ namespace chim {
         struct Addressee {
             std::string narratorId;
             std::string definitionId;
-            nlohmann::json object;
             bool addressed = false;
             bool group = false;
             bool chosen = false;
@@ -87,8 +85,7 @@ namespace chim {
         // narrator, a changed checkpoint, or a narrator reply or book item already waiting refuses it with a
         // narrator status and leaves that other work running. Returns false when nothing was armed.
         static bool requestBookSummary(const BookSummaryClaim& argClaim, const std::string& argRid, bool argRecorded);
-        // Game thread: true when argSession's applied checkpoint selects an ordinary narrator (not a bound object),
-        // the one a Smart Wait is told by. Only reads.
+        // Game thread: true when argSession's applied checkpoint selects a narrator, the one a Smart Wait is told by. Only reads.
         static bool hasSelectedNarrator(const LoadSession& argSession);
         // Game thread, right after a finished Smart Wait's time.skip was queued with argWaitRequestId: arms the selected
         // narrator's private account of that wait (narrator/checkpoint generate with smart_wait {request_id}, the same
@@ -177,34 +174,30 @@ namespace chim {
         // Any thread: drops a pending reply nobody asked for (welcome, random, bored or quest line).
         static void dropPendingAutomatic(const char* argReason);
         // Game thread, after a player cell event: a change of place (an interior cell, or an exterior's
-        // worldspace) cancels a pending private reply that is not bound to an object, with its generate.
+        // worldspace) cancels a pending private reply, with its generate.
         static void onPlayerCellChanged();
         // Empty while the player update hook runs; otherwise the one line the chat shows in the Private narrator
         // panel, since every automatic narrator feature starts from that update.
         static std::string automaticProblem();
-        // The configured name of the entry the player now addresses, the selected narrator, a bound object or
-        // another narrator talked to privately; empty while an NPC is the target. Any thread.
+        // The configured name of the entry the player now addresses, the selected narrator or another narrator
+        // talked to privately; empty while an NPC is the target. Any thread.
         static std::string targetName(const LoadSession& argSession);
         // Game thread: drops the narrator target when the entry it names is no longer in the applied manifest,
-        // such as a retired object or a selection that became null, so nothing is sent to an entry that is gone.
+        // such as a retired narrator or a selection that became null, so nothing is sent to an entry that is gone.
         static void dropMissingTarget(const LoadSession& argSession);
 
         // The chat target is opt-in; choosing an NPC leaves the saved narrator selection intact. A non-empty
-        // argObject addresses that entry instead of the selected narrator: a bound object, or another ordinary
-        // narrator, which stays unselected. argGroup with no object addresses the whole chorus. Changing any of
+        // argObject addresses that entry instead of the selected narrator: another narrator, which stays unselected. argGroup with no object addresses the whole chorus. Changing any of
         // them cancels the turn. The target lasts for this load only.
         static void setTarget(const LoadSession& argSession, bool argNarrator, std::string argObject = {}, bool argGroup = false);
         static bool isTarget(const LoadSession& argSession);
         // The whole chorus is the target, and the connection still reports narrator_group.
         static bool targetGroup(const LoadSession& argSession);
-        // The addressed object or unselected narrator, or empty while the selected narrator or an NPC is the
+        // The addressed unselected narrator, or empty while the selected narrator or an NPC is the
         // target. An entry that has since become the selected narrator reads as empty.
         static std::string targetObject(const LoadSession& argSession);
         // Read the addressed entry's saved transcript without advancing the persistent checkpoint.
         static bool refreshObjectHistory(const LoadSession& argSession, const std::string& argObject, std::string_view argExpectedParent);
-        // Any thread, plain IDs only: the addressed object was moved, stored, taken or unloaded. Cancels its
-        // turn, queued reply and playback while that turn is still the newest narrator work.
-        static void onObjectChanged(std::uint32_t argReference, std::uint32_t argBase);
         static std::string status(const LoadSession& argSession);
         static std::optional<Turn> begin(const LoadSession& argSession, std::string_view argExpectedTarget = {});
         static std::optional<Turn> beginVoice(const LoadSession& argSession, std::uint64_t argAdmission);
@@ -214,9 +207,7 @@ namespace chim {
         static bool sendLine(Turn argTurn, std::string argText);
         static bool sendVoice(Turn argTurn, std::string argText, VoiceCommit argCommit);
         static bool requestCommentary(Turn argTurn);
-        // argObject is a new entry's binding from NarratorObject::capture, or null for an ordinary definition.
-        static bool edit(const LoadSession& argSession, std::string argNarrator, nlohmann::json argSettings, std::string_view argExpectedParent,
-            nlohmann::json argObject = nullptr);
+        static bool edit(const LoadSession& argSession, std::string argNarrator, nlohmann::json argSettings, std::string_view argExpectedParent);
         // argDone, when set, hears once on the API worker whether the selection was applied; never when this returns false.
         static bool select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent,
             std::function<void(bool)> argDone = {});

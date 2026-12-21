@@ -10,8 +10,8 @@
  * default_narrator {id, revision, settings, built_in} preview. Naming a
  * playthrough adds its authored narrators, each with origin created or
  * discovered, observed_revision or null, and built_in, plus the shipped
- * narrator when no stored row or confirmed object already owns its name, plus
- * objects and observed for the last roster a witnessed sync confirmed. That
+ * narrator when no stored row already owns its name, plus observed once a
+ * witnessed sync confirmed a checkpoint. That
  * list does not write. A POST creates one when the id and
  * the revision are both null, or replaces one when both name the row the
  * caller read. A create may send request_id; the same id and settings return
@@ -30,8 +30,7 @@
  * of that branch. A retired row lists with retired true and refuses edits (409
  * retired). The scoped list adds selected_id, the narrator the last witnessed
  * checkpoint had selected, and branch_synced per item.
- * This route never changes a bound object. Dialogue history,
- * bindings, form ids and checkpoint tokens are never returned.
+ * Dialogue history, form ids and checkpoint tokens are never returned.
  *
  * Voice preview is not this path. It is GET and POST /api/v1/tts/narrator-preview
  * (NarratorVoicePreview): saved settings only, X-Chim-Request: voice-preview

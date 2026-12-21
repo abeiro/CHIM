@@ -296,11 +296,6 @@ final class PromptTemplateCatalog
             'label' => 'Background Life conversations',
             'use' => 'Writes a short conversation between a Background Life NPC and someone near it, or a merchant it traded with, from both profiles.',
         ],
-        'narrator_object' => [
-            'feature' => 'narration',
-            'label' => 'Object narration',
-            'use' => 'The narrator answers privately in the voice of an object.',
-        ],
         'smart_wait' => [
             'feature' => 'narration',
             'label' => 'Smart Wait narration',

@@ -3692,7 +3692,7 @@ namespace chim {
         if (!aimed) {
             aimed = aimedListener(Config::get().vr);
         }
-        // Keep room for the nearest actors even when the save has many talking objects.
+        // Keep room for the nearest actors even when the save has many object NPCs.
         const auto objects = objectChoices();
         std::vector<std::pair<float, RE::Actor*>> found;
         for (auto& handle : processLists->highActorHandles) {

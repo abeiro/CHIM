@@ -32,10 +32,8 @@
  *   window.chim4ChatSendResult(json) {"page", "request", "opening", "outcome"}  outcome of a send:
  *     "accepted" (queued for the server, not yet answered), "not_ready", "not_sent", "other_game" or
  *     "not_received" (it never reached the game and never will)
- * Bound objects (page version 11): a definition with "object" belongs to one object in the world. The target's
- * narrator data carries "selected" (null when only objects exist), "object" (the addressed object id or "") and
- * optionally "addressed" {"id", "history"}. {"action": "narratorEdit", "bindObject": true} binds a new definition
- * to the object under the crosshair; {"action": "narratorTarget", "target": "object", "narrator"} addresses it.
+ * The target's narrator data carries "selected" (null when no narrator is selected), "object" (the id of a narrator
+ * talked to without selecting it, or "") and optionally "addressed" {"id", "history"}.
  * Layout (page version 12): the page follows the original CHIM chatbox. While closed only the Recent Context
  * viewer shows, bottom left by default, with the public lines of chim4ChatAddLine. chim4ChatSetTarget opens the focused
  * window and moves that same panel under it; chim4ChatClearNarrator, sent when the game closes the chat, moves
@@ -72,7 +70,7 @@
  * lists the narrators. Pressing one sends {"action": "narratorPick", "narrator", "token", "opening", "checkpoint"}:
  * the plugin addresses it, and the chat stays open. The full narrator editor sits under Manage narrators in that tab.
  * Private talk (page version 46): pressing a narrator other than the selected one talks to it in private without
- * selecting it, like a bound object. The target's narrator "object" then names that ordinary narrator and
+ * selecting it. The target's narrator "object" then names that ordinary narrator and
  * "addressed" carries its own history; "selected" stays the active narrator, which keeps its automatic lines.
  * The Talking badge follows "object" when set, else "selected". Make active ({"action": "narratorSelect"}) is the
  * only way the page changes the selected narrator.
@@ -434,9 +432,6 @@
     var narratorProfile = document.getElementById('narrator-profile');
     // The server's profiles for the narrator form's Profile choice, as {id, label}; empty until the plugin sends them.
     var narratorProfiles = [];
-    var narratorBind = document.getElementById('narrator-bind');
-    var narratorObject = document.getElementById('narrator-object');
-    var narratorTalkObject = document.getElementById('narrator-talk-object');
     var narratorRetire = document.getElementById('narrator-retire');
     var narratorRetireConfirm = document.getElementById('narrator-retire-confirm');
     var narratorRetireQuestion = document.getElementById('narrator-retire-question');
@@ -990,12 +985,7 @@
         };
     }
 
-    // A definition bound to one object in the world; it can be addressed but never selected.
-    function isObjectEntry(entry) {
-        return !!(entry && entry.object && typeof entry.object === 'object');
-    }
-
-    // Shows the selected narrator's transcript, or the own transcript of an object or a narrator talked to in private
+    // Shows the selected narrator's transcript, or the own transcript of a narrator talked to in private
     // once the game has sent it. Only those histories are ever sent, so another ordinary definition chosen in the list
     // still shows the selected one's, and the label names whose transcript it is.
     function showNarratorHistory(id, entry) {
@@ -1019,7 +1009,7 @@
         var lines = narratorState && Array.isArray(narratorState.history) ? narratorState.history : [];
         var addressed = narratorState && narratorState.addressed;
         var talkedTo = !!(entry && addressed && addressed.id === id && id !== narratorState.selected);
-        if (isObjectEntry(entry) || talkedTo) {
+        if (talkedTo) {
             speaker = entry;
             lines = addressed && addressed.id === id && Array.isArray(addressed.history) ? addressed.history : [];
         }
@@ -1057,19 +1047,12 @@
         var id = narratorDefinition.value;
         var entry = narratorState && narratorState.definitions[id];
         var settings = entry ? entry.settings : {};
-        var object = isObjectEntry(entry);
         narratorFields.forEach(function (field) {
             var value = settings[field];
             document.getElementById('narrator-' + field).value = typeof value === 'string' ? value : '';
         });
         showNarratorProfileChoices(Number.isInteger(settings.profile_id) ? settings.profile_id : null);
-        // Only a new definition can be bound; an existing binding never changes.
-        narratorBind.hidden = !!id;
-        if (id) {
-            narratorObject.checked = false;
-        }
-        narratorSelect.disabled = !id || object || id === (narratorState && narratorState.selected);
-        narratorTalkObject.disabled = !object || !!(narratorState && narratorState.active && narratorState.object === id);
+        narratorSelect.disabled = !id || id === (narratorState && narratorState.selected);
         narratorRetire.hidden = !(narratorState && narratorState.retire === true && entry && id !== DEFAULT_NARRATOR_ID);
         hideRetireConfirm();
         showNarratorHistory(id, entry);
@@ -1096,7 +1079,7 @@
         }
     }
 
-    // The Narrator tab: one button per narrator (bound objects stay under Manage narrators). Pressing one talks
+    // The Narrator tab: one button per narrator. Pressing one talks
     // to it without making it the active narrator; pressing the one answering goes back to the NPCs. The chat
     // stays open.
     function showNarratorList() {
@@ -1105,7 +1088,7 @@
         var answering = narratorState && narratorState.active && !group ? (narratorState.object || narratorState.selected) : null;
         var ids = narratorState ? Object.keys(narratorState.definitions).filter(function (id) {
             var entry = narratorState.definitions[id];
-            return entry && entry.settings && typeof entry.settings.name === 'string' && !isObjectEntry(entry);
+            return entry && entry.settings && typeof entry.settings.name === 'string';
         }) : [];
         // The whole chorus comes first, once two narrators are in it.
         var chorus = narratorState && Array.isArray(narratorState.chorus) ? narratorState.chorus : [];
@@ -1158,13 +1141,12 @@
         narratorState = data && typeof data.definitions === 'object' && data.definitions ? data : null;
         narratorDefinition.textContent = '';
         narratorDefinition.add(new Option('New narrator', ''));
-        narratorObject.checked = false;
         var shown = '';
         if (narratorState) {
             Object.keys(narratorState.definitions).forEach(function (id) {
                 var entry = narratorState.definitions[id];
                 if (entry && entry.settings && typeof entry.settings.name === 'string') {
-                    narratorDefinition.add(new Option(entry.settings.name + (isObjectEntry(entry) ? ' (object)' : ''), id));
+                    narratorDefinition.add(new Option(entry.settings.name, id));
                 }
             });
             var addressedObject = narratorState.active && !narratorState.group && typeof narratorState.object === 'string' ? narratorState.object : '';
@@ -1186,7 +1168,7 @@
         narratorToggleMode.classList.toggle('random', active);
         // The badge stays hidden: the narrator list row already says who is talking.
         narratorToggleMode.hidden = true;
-        // An addressed object or narrator answers in place of the selected one, which stays selected.
+        // An addressed narrator answers in place of the selected one, which stays selected.
         var addressedEntry = active && narratorState.object ? narratorState.definitions[narratorState.object] : null;
         var addressedName = addressedEntry && addressedEntry.settings && typeof addressedEntry.settings.name === 'string' ?
             addressedEntry.settings.name : '';
@@ -1515,9 +1497,6 @@
     narratorSelect.addEventListener('click', function () {
         narratorCommand('narratorSelect', {narrator: narratorDefinition.value});
     });
-    narratorTalkObject.addEventListener('click', function () {
-        narratorCommand('narratorTarget', {target: 'object', narrator: narratorDefinition.value});
-    });
     // Retire asks in the panel first; only Retire in that question sends, for the definition it named.
     narratorRetire.addEventListener('click', function () {
         var id = narratorDefinition.value;
@@ -1549,8 +1528,7 @@
         narratorFields.forEach(function (field) {
             settings[field] = document.getElementById('narrator-' + field).value;
         });
-        var bindObject = narratorDefinition.value === '' && narratorObject.checked;
-        narratorCommand('narratorEdit', {narrator: narratorDefinition.value, settings: settings, bindObject: bindObject});
+        narratorCommand('narratorEdit', {narrator: narratorDefinition.value, settings: settings});
     });
 
     // A random id for this page load; crypto when the browser has it.
